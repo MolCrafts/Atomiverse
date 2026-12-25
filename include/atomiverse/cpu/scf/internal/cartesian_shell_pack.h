@@ -68,10 +68,10 @@ struct CartesianShellPack {
 };
 
 /// @brief libcint / PySCF Cartesian primitive norm for shell angular momentum.
-/// @param l Angular momentum (0, 1, 2, or 3).
+/// @param l Angular momentum (0 through 4).
 /// @param alpha Gaussian exponent [Bohr^-2].
 /// @return Physical normalization factor.
-/// @throws std::invalid_argument when `l` is outside 0..3.
+/// @throws std::invalid_argument when `l` is outside 0..4.
 inline double contraction_norm(int l, double alpha) {
     switch (l) {
     case 0:
@@ -82,10 +82,11 @@ inline double contraction_norm(int l, double alpha) {
         return ATV::phys_norm_d(alpha);
     case 3:
         return ATV::phys_norm_f(alpha);
+    case 4:
+        return ATV::phys_norm_g(alpha);
     default:
-        throw std::invalid_argument(
-            "contraction_norm: l=" + std::to_string(l)
-            + " is outside the Cartesian l<=3 device envelope");
+        throw std::invalid_argument("contraction_norm: l=" + std::to_string(l)
+                                    + " is outside the orbital range 0..4");
     }
 }
 

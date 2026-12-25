@@ -324,11 +324,11 @@ reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
 id = "hf.spherical"
 chapter = "hartree-fock.md"
 label = "Spherical AO transformations"
-scope = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+scope = "CPU s through g coefficients and def2-TZVPPD RHF gradients have archived PySCF pins. Live transformation rows remain pending."
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+reason = "CPU s through g coefficients and def2-TZVPPD RHF gradients have archived PySCF pins. Live transformation rows remain pending."
 
 [[capabilities]]
 id = "hf.ri_j"
@@ -364,21 +364,21 @@ reason = "CFMM accuracy/resource/scaling rows not migrated."
 id = "hf.native_rys"
 chapter = "hartree-fock.md"
 label = "Native Rys ERI"
-scope = "Public integral-level scientific and resource rows not migrated."
+scope = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
-reason = "Public integral-level scientific and resource rows not migrated."
+reason = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 
 [[capabilities]]
 id = "hf.device_eri"
 chapter = "hartree-fock.md"
 label = "Device ERI"
-scope = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+scope = "The CPU g-shell reference is archived. Device ERIs through g and their derivatives still need qualification."
 rows = []
 cpu = "not_implemented"
 cuda = "pending_migration"
-reason = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+reason = "The CPU g-shell reference is archived. Device ERIs through g and their derivatives still need qualification."
 
 [[capabilities]]
 id = "hf.ecp"

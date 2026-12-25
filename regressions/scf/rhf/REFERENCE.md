@@ -1089,3 +1089,47 @@ Both systems converge. `energy()` [Hartree] matches the pin. Sentinels
 `kEnergy = 42` eV, `kEnergyElectronic = −7` eV, positions, and `kAtom_f*`
 are unchanged. Non-convergence, a device-path miss, a mutated Frame, or
 an out-of-tolerance energy exits non-zero with `got / want / tol`.
+
+## Orbital g shells and RHF first derivatives
+
+External reference from PySCF 2.15.1 with libcint 6.2.1. Regenerate the
+[printed records](rhf_high_l.jsonl) from the repository root with
+
+```sh
+python tools/pyscf_oracle/pin_rhf_high_l.py tools/pyscf_oracle/inputs/rhf_high_l.json
+```
+
+The first ten lines give converged singlet energies (Ha) and gradients
+(Ha/Bohr in input atom order). ZnH⁺ uses the first two centers of the
+Bohr deck, ZnH₂ all three. Both use all-electron spherical def2-TZVPPD
+with the Zn g exponent 3.617. The controls use the water and H₂ coordinates
+in pin_scf.py (Å). The cart field selects the angular convention.
+PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
+1e-12 and 1e-10. grad/rhf.py grad_elec and grad_nuc supply the gradient.
+
+The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
+It requires convergence at 1e-12, checks both RHF run overloads and forces,
+and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
+are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
+Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
+
+Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
+libcint contraction coefficients, and the first and last AO tuples of
+Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs
+are zero-based, six per center (s,p,d,f,g, single-primitive g). The
+Cartesian checks use the printed radial coefficients or gto_norm for the
+single primitive. The molecular path normalizes Cartesian components
+before applying the correspondingly scaled transform. Coefficients are
+checked to 1e-12. The ip operators differentiate the electron, so the
+basis-center derivative has opposite sign. For a nucleus of charge Z the
+moving operator contributes −Z times iprinv plus its transpose.
+
+The Rys recurrence follows libcint g2e.c CINTg0_2e_2d and angular transfers.
+For order L, N = floor(L/2)+1 roots integrate Boys moments through 2N−1.
+Orders 16 and 17 both use nine roots. Multiplying both Miller seeds by
+the same factor preserves the recurrence ratios and cancels in F₀
+normalization, avoiding loss of range near zero. For each primitive
+quartet, contraction over a Cartesian block of B entries costs O(NB)
+after the axis recurrences. Differentiation uses 2αG(i+1)−iG(i−1)
+with the original normalization. Shell-local transforms and the dual
+density contraction avoid a molecular derivative ERI tensor.

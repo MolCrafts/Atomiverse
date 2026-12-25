@@ -56,12 +56,12 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | `hf.guess` | Hcore / MINAO initial guesses | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; UHF O2 explicitly covers two branches; full element/occupation guess capability not migrated. |
 | `hf.aspc` | ASPC density prediction | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent trajectory warm-start rows not migrated. |
 | `hf.spin_square` | Spin squared analysis | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; GHF Pab noncollinearity is not a complete S2 analysis benchmark. |
-| `hf.spherical` | Spherical AO transformations | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; def2-SVP molecular rows do not cover all l<=3 transformation cases. |
+| `hf.spherical` | Spherical AO transformations | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CPU s through g coefficients and def2-TZVPPD RHF gradients have archived PySCF pins. Live transformation rows remain pending. |
 | `hf.ri_j` | RI-J | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Auxiliary basis and matched RI model not migrated. |
 | `hf.ri_jk` | RI-JK | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Auxiliary basis and matched RI model not migrated. |
 | `hf.cfmm` | CFMM-J | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CFMM accuracy/resource/scaling rows not migrated. |
-| `hf.native_rys` | Native Rys ERI | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public integral-level scientific and resource rows not migrated. |
-| `hf.device_eri` | Device ERI | ○ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; not implemented; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders. |
+| `hf.native_rys` | Native Rys ERI | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending. |
+| `hf.device_eri` | Device ERI | ○ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; not implemented; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; The CPU g-shell reference is archived. Device ERIs through g and their derivatives still need qualification. |
 | `hf.ecp` | Effective core potentials | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; ECP model and semi-numerical force scope not migrated. |
 | `hf.x2c` | X2C one-electron | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic Hamiltonian/gradient rows not migrated. |
 | `hf.diagonalization` | SCF diagonalization | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Molecular SCF rows do not replace eigen residual, orthogonality and shared-capacity boundary tests. |
@@ -114,15 +114,15 @@ PW/GPW product paths are semi-local DFT — see [DFT § Periodic](dft.md#4-perio
 | Hcore / MINAO guess | MINAO: H, C, N, O, F only; else Hcore |
 | ASPC density predictor | AIMD warm start |
 | ⟨S²⟩ analysis |  |
-| Spherical (pure) AO | RHF energy, l ≤ 3 (def2-SVP, def2-TZVP, aug-cc-pVDZ): `launch_1e_integrals_lgt1` / `launch_eri_lgt1` plus the CPU CartToSph sandwich on device. Not a native spherical ERI. `cuda::scf::UHF` stays STO-3G l ≤ 1 (`launch_eri_sp`). l ≥ 4 throws `launch_eri_g` |
+| Spherical (pure) AO | CPU RHF energy and forces through g (def2-TZVPPD). CUDA RHF energy, l ≤ 3 (def2-SVP, def2-TZVP, aug-cc-pVDZ): `launch_1e_integrals_lgt1` / `launch_eri_lgt1` plus the CPU CartToSph sandwich on device. Not a native spherical ERI. `cuda::scf::UHF` stays STO-3G l ≤ 1 (`launch_eri_sp`). l ≥ 4 throws `launch_eri_g` |
 | RI-J / RI-JK | def2-universal JKFIT; SCF only |
 | CFMM-J | `Coulomb::CFMM` |
-| Native Rys ERI (l ≤ 3) | s/p/d/f |
+| Native Rys ERI (l ≤ 4) | CPU s/p/d/f/g values and first derivatives. ZnH⁺ and ZnH₂ with def2-TZVPPD exercised through RHF energy and forces against PySCF 2.15.1. |
 | Device ERI | STO-3G l ≤ 1: `launch_eri_sp`. Cartesian s/p/d/f, l ≤ 3: `launch_eri_lgt1`. Spherical l ≤ 3 is that tensor plus CartToSph. l ≥ 4 throws `launch_eri_g` |
 | ECP | Semi-numerical forces |
 | x2c-1e | `cpu::scf::RHF::forces(Frame&)` with `RHF::x2c = true` returns `GradientResult` and writes `kAtom_fx/fy/fz` [eV/Å] and `kEnergy` [eV] (`energy()` stays [Ha]). Molecular RHF: H2/STO-3G, H2O/6-31G, HCl/6-31G. An isolated atom is `RHF::run` only (Ar/def2-TZVP). `Hessian<RHF>::run` and `Hessian<UHF>::run` throw for `x2c=true`. No `x2c` on `cuda::scf::RHF`. Tutorial: [basis sets](../tutorial/ch04-basis-sets.md#nuclear-forces) |
 | Diagonalization | LAPACK / cuSOLVER |
 
-**Bases:** STO-3G, 6-31G, 6-31G\*, 6-31+G\*, def2-SVP, def2-TZVP, aug-cc-pVDZ, cc-pVDZ.
-STO-3G and the Pople sets are Cartesian; def2-SVP, def2-TZVP, aug-cc-pVDZ, and
+**Bases:** STO-3G, 6-31G, 6-31G\*, 6-31+G\*, def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, cc-pVDZ.
+STO-3G and the Pople sets are Cartesian; def2-SVP, def2-TZVP, def2-TZVPPD, aug-cc-pVDZ, and
 cc-pVDZ are spherical. cc-pVDZ is tabulated for hydrogen only.

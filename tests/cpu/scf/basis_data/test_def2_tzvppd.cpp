@@ -84,13 +84,10 @@ TEST(Def2TZVPPD, RawTable) {
 TEST(Def2TZVPPD, OrbitalAngularLimit) {
     constexpr Atom sc[] = {{21, {0, 0, 0}, 0}};
     const AtomList atoms{frame_at(sc)};
-    try {
-        const ShellList shells{atoms, kBasis};
-        FAIL() << "expected rejection of Sc g shell";
-    } catch (const std::runtime_error& e) {
-        EXPECT_NE(std::string_view(e.what()).find("l=4"),
-                  std::string_view::npos);
-    }
+    const ShellList shells{atoms, kBasis};
+    ASSERT_FALSE(shells.shells.empty());
+    EXPECT_EQ(shells.shells.back().l, 4);
+    EXPECT_EQ(shells.shells.back().cart, 14);
 }
 
 TEST(Def2TZVPPD, CudaHostSetup) {

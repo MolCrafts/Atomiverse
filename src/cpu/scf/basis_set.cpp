@@ -161,7 +161,7 @@ namespace {
 // normalization (phys_norm_s .. phys_norm_g) to the stored contraction
 // coefficients. `set_name` labels error messages (orbital BasisSet or
 // auxiliary AuxBasis name); `max_l` is the caller's angular cap —
-// kMaxLOrbital (f) for orbital bases whose shells feed the 4-center
+// kMaxLOrbital (g) for orbital bases whose shells feed the 4-center
 // engines, kMaxL (g) for density-fitting auxiliary bases that only ever
 // reach the 2-/3-center Rys paths.
 

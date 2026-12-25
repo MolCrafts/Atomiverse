@@ -828,14 +828,59 @@ TEST(RysEri, RysEriBlockMatchesPyscfThreeCenterGShell) {
     expect_pin(a12[0], 2.0932406152946608, "(s1 s2|s_aux)");
 }
 
-// ── Root budget: a 4-center g quartet must throw cleanly (the orbital
-//    basis is capped at f; only 2-/3-center paths carry g). ───────────
-TEST(RysEri, RysEriBlockRejectsFourCenterGQuartet) {
-    const double c0[3] = {0.0, 0.0, 0.0};
+// PySCF 2.15.1, pin_rhf_high_l.py, Cartesian xxxx and zzzz.
+TEST(RysEri, RysEriBlockFourCenterGQuartet) {
+    const double c0[3] = {};
     PrimBlock g(4, 0.9, c0);
-    std::vector<double> buf(15 * 15 * 15 * 15, 0.0);
-    EXPECT_THROW(native::rys_eri_block(g.blk, g.blk, g.blk, g.blk, buf.data()),
-                 std::runtime_error);
+    // Match libcint's radial normalization before the spherical sandwich.
+    g.coeff_store = native::gto_norm(4, 0.9);
+    std::vector<double> buf(15 * 15 * 15 * 15);
+    native::rys_eri_block(g.blk, g.blk, g.blk, g.blk, buf.data());
+    EXPECT_NEAR(buf.front(), 1.47170156351025, 1e-12);
+    EXPECT_NEAR(buf.back(), 1.47170156351025, 1e-12);
+}
+
+TEST(RysEri, RysEriBlockRejectsOrbitalH) {
+    const double c0[3] = {};
+    PrimBlock s(0, 0.9, c0);
+    auto h = s.blk;
+    h.l = 5;
+    h.n_cart = 21;
+    double buf[21] = {};
+    EXPECT_THROW(native::rys_eri_block(h, s.blk, s.blk, s.blk, buf),
+                 std::invalid_argument);
+}
+
+TEST(RysEri, RysEriBlockDerivContractedGQuartet) {
+    // Shells 4,10,16,22. PySCF ip1 has the opposite sign.
+    const double centers[][3] = {
+        {0, 0, 0}, {0.2, -0.6, 0.8}, {-0.7, 0.3, 0.1}, {0.1, 0.5, 0.7}};
+    double alpha[] = {0.9, 0.4},
+           coeff[] = {0.7470751769771943, 0.03442592325631634};
+    native::ShellBlock g[4]{};
+    for (int i = 0; i < 4; ++i) {
+        g[i].l = 4;
+        g[i].n_cart = 15;
+        g[i].n_prim = 2;
+        g[i].alpha = alpha;
+        g[i].coeff = coeff;
+        std::copy_n(centers[i], 3, g[i].center);
+    }
+    constexpr int n = 15 * 15 * 15 * 15;
+    std::vector<double> buf(3 * n);
+    const double want[] = {0.07774615076484326, -0.13415158478216016,
+                           0.25124194513411824};
+    for (int swap = 0; swap < 8; ++swap) {
+        std::fill(buf.begin(), buf.end(), 0.);
+        int a = (swap & 1), c = 2 + ((swap >> 1) & 1);
+        if (swap & 4)
+            std::swap(a, c);
+        native::rys_eri_block_deriv(g[a], g[a ^ 1], g[c], g[c ^ 1],
+                                    (swap & 4 ? 2 : 0) + (swap & 1),
+                                    buf.data());
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_NEAR(buf[axis * n], want[axis], 1e-11);
+    }
 }
 
 // ... while the heaviest supported 3-center case (ff|g·1) runs.

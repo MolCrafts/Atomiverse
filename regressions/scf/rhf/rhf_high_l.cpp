@@ -1,0 +1,149 @@
+// PySCF 2.15.1, pin_rhf_high_l.py. Standalone public RHF client.
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/methods.h"
+#include <cmath>
+#include <cstdio>
+#include <utility>
+
+int main() {
+    using namespace ATV;
+    using namespace units;
+    using cpu::scf::BasisSet;
+    constexpr double zinc[][3] = {
+        {0, 0, 0}, {2.50, 1.13, -0.91}, {-2.39, -0.86, 1.26}};
+    constexpr double water[][3] = {
+        {0, 0, .1173}, {0, .7572, -.4692}, {0, -.7572, -.4692}};
+    constexpr double hydrogen[][3] = {{0, 0, 0}, {0, 0, .74}};
+    struct Pin {
+        BasisSet basis;
+        int charge;
+        double energy;
+        double gradient[3][3];
+    };
+    constexpr Pin pins[] = {
+        {BasisSet::Def2TZVPPD,
+         1,
+         -1778.0701799049725,
+         {{0.004145385808896673, 0.0018737143856155658, -0.0015089204344327367},
+          {-0.004145385808896229, -0.0018737143856140115,
+           0.0015089204344316265}}},
+        {BasisSet::Def2TZVPPD,
+         0,
+         -1778.9280277849118,
+         {{-0.00828862028799196, -0.005563058798747911,
+           -0.00019951934991224718},
+          {-0.010678586477558483, -0.0030844355843964166, 0.00697199293819506},
+          {0.018967206765573508, 0.0086474943831516, -0.0067724735882988}}},
+        {BasisSet::STO3G,
+         0,
+         -74.9630231384629,
+         {{-2.5310057185711377e-16, 9.54097911787244e-16,
+           -0.061427759156956085},
+          {6.614298087071339e-16, -0.023641338733582984, 0.030713879578478487},
+          {-4.0832923685002137e-16, 0.023641338733582984,
+           0.03071387957847671}}},
+        {BasisSet::Pople631G,
+         0,
+         -75.98397447272194,
+         {{-3.8623913334287273e-17, 1.5308934675495323e-16,
+           0.023818684961889325},
+          {5.191330746742042e-16, -0.004413880601116471, -0.011909342480946883},
+          {-4.8050916133992e-16, 0.004413880601118247, -0.011909342480946439}}},
+        {BasisSet::Pople631Gs,
+         0,
+         -76.0105049882571,
+         {{1.2550338199645633e-16, 4.510890901261722e-16, 0.015545101375016301},
+          {-1.4742668177160283e-16, 0.007957415487555686,
+           -0.007772550687508595},
+          {2.1923299775139308e-17, -0.007957415487555242,
+           -0.007772550687509039}}},
+        {BasisSet::Pople631pGs,
+         0,
+         -76.01744136076431,
+         {{-3.4797714731690076e-17, 2.1421124422882364e-16,
+           0.017604673120394043},
+          {5.037790639585331e-16, 0.006254947290651458, -0.008802336560197244},
+          {-4.689813492268514e-16, -0.006254947290651014,
+           -0.008802336560197022}}},
+        {BasisSet::Def2SVP,
+         0,
+         -75.96098398708025,
+         {{8.054176920248083e-17, -3.285158717723149e-16, 0.018044507756141304},
+          {-4.0726183333200045e-16, 0.01107031919626067, -0.009022253878069542},
+          {3.26720064129527e-16, -0.011070319196259781,
+           -0.009022253878067543}}},
+        {BasisSet::Def2TZVP,
+         0,
+         -76.059004760577,
+         {{-3.5062911184462393e-16, -9.343949559576934e-18,
+           0.023934125447261145},
+          {1.02979807105069e-16, 0.011504746198378157, -0.011967062723629907},
+          {2.47649304739579e-16, -0.011504746198381266,
+           -0.011967062723631017}}},
+        {BasisSet::AugCcPVDZ,
+         0,
+         -76.04139351998703,
+         {{-4.300356102660222e-16, 3.194091056844066e-17, 0.021164733155239812},
+          {7.974265984998183e-17, 0.011030356993726453, -0.010582366577619906},
+          {3.5029295041598754e-16, -0.011030356993727342,
+           -0.01058236657762368}}},
+        {BasisSet::CcPVDZ,
+         0,
+         -1.1287000935564417,
+         {{9.867099271203221e-17, -2.04303093483738e-18, 0.006174140850469967},
+          {-9.867099271203201e-17, 2.0430309348373784e-18,
+           -0.006174140850469967}}},
+    };
+    bool ok = true;
+    for (const auto& [basis, charge, energy, grad] : pins) {
+        const bool zn = basis == BasisSet::Def2TZVPPD;
+        const bool h2 = basis == BasisSet::CcPVDZ;
+        const int n = h2 ? 2 : 3 - charge;
+        const auto* pos = zn ? zinc : (h2 ? hydrogen : water);
+        std::printf("%s\n", cpu::scf::basis_set_name(basis));
+        cpu::Frame frame(n);
+        frame.box = cpu::Box::cubic(20.);
+        for (int a = 0; a < n; ++a) {
+            frame.span(kAtom_atomic_number)[a] = a || h2 ? 1 : (zn ? 30 : 8);
+            int d = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                frame.span(key)[a] =
+                    convert(pos[a][d++], zn ? Length::Bohr : Length::Angstrom,
+                            Length::Angstrom);
+        }
+        cpu::scf::RHF rhf{basis, charge, 1e-12, 200};
+        auto check = [&](const char* entry) {
+            std::printf("charge %d %s %.16g Ha converged %d\n", charge, entry,
+                        rhf.energy(), int(rhf.converged()));
+            ok &= rhf.converged() && std::abs(rhf.energy() - energy) <= 1e-8;
+        };
+        frame.meta.get(kEnergy) = 42.;
+        rhf.run(std::as_const(frame));
+        check("const");
+        ok &= frame.meta.get(kEnergy) == 42.;
+        rhf.run(frame);
+        check("mutable");
+        ok &= std::abs(frame.meta.get(kEnergy) / kHartreeInEv - energy) <= 1e-8;
+        const auto result = rhf.forces(frame);
+        check("forces");
+        ok &= std::abs(result.energy / kHartreeInEv - energy) <= 1e-8
+              && result.energy == frame.meta.get(kEnergy);
+        int d = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+            double sum = 0.;
+            for (int a = 0; a < n; ++a) {
+                double g = -convert(result.forces(a, d), Force::eVPerAngstrom,
+                                    Force::HartreePerBohr);
+                std::printf("gradient[%d,%d] %.16g Ha/Bohr\n", a, d, g);
+                ok &= result.forces(a, d) == frame.span(key)[a]
+                      && std::abs(g - grad[a][d]) <= 1e-6;
+                sum += g;
+            }
+            ok &= std::abs(sum) <= 1e-8;
+            ++d;
+        }
+    }
+    return ok ? 0 : 1;
+}
