@@ -41,6 +41,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::GbObc2
 
+::: ATV::cpu::PairCoulDSF
+
+::: ATV::cpu::PairCoulWolf
+
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
 
