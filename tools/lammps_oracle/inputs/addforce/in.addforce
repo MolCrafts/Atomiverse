@@ -1,0 +1,29 @@
+clear
+units metal
+atom_style atomic
+atom_modify map array
+boundary p p p
+region box block 0 16 0 18 0 20
+create_box 3 box
+create_atoms 1 single 15.99 4 5
+create_atoms 2 single 1.24 4.5 5.25
+create_atoms 1 single 0.01 12 15
+create_atoms 2 single 8 9 10
+mass * 40
+set atom 1 image 2 -2 1
+set atom 3 image -1 1 -2
+group right id 1
+group left id 3
+velocity right set 20 0 0 units box
+velocity left set -20 0 0 units box
+{interaction}
+neigh_modify every 1 delay 0 check no
+group selected type {selected}
+fix integrate all nve
+fix pull selected addforce {force}
+fix_modify pull energy yes virial no
+compute pv all pressure NULL virial
+thermo_style custom step pe f_pull vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+timestep 0.001
+run 0 post no
