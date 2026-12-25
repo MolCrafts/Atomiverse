@@ -384,7 +384,8 @@ With HF and CUDA enabled, compile the same client as CUDA C++20 and link
 against `atomiverse`. It passes identical geometries, occupations and initial
 guesses to `MP2<UHF>{uhf}.run(frame, guess)` and
 `cuda::scf::MP2{cuda_uhf}.run(frame, guess)`. Both use an SCF tolerance of
-1e-12 and a 200-iteration cap. Both must match the PySCF pins above. The
+1e-12 and a 200-iteration cap. CPU UHF also uses the tight PySCF orbital
+gradient threshold of 1e-11. Both must match the PySCF pins above. The
 five energies must also agree between backends to 1e-9 relative in FP64.
 For the symmetry zero in OH, use 1e-12 Ha absolute. In single mode the
 Frame stores coordinates in FP32 without a correction column. Round the

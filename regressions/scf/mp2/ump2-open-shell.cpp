@@ -59,6 +59,7 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     cpu::Frame device_input(frame);
 #endif
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
+    uhf.conv_tol_grad = 1e-11;
     const auto result =
         MP2<UHF>{uhf}.run(frame, guess.has_alpha ? &guess : nullptr);
 #ifdef ATV_HAS_CUDA
