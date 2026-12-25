@@ -673,6 +673,30 @@ TEST(LammpsUnitsRespaRules, LangevinRunsWithAnOuterField) {
 }
 
 #ifdef ATV_HAS_KSPACE
+TEST(LammpsUnitsRespaRules, ThermostatRequiresRespaHooksOnTheRealDeck) {
+    const auto schedule = [](cpu::md::MD& md) {
+        md.set_respa(
+            ATV::md::Respa({4}).set_level(ATV::md::RespaTerm::dihedral, 2));
+    };
+    // Hold the PPPM/CHARMM deck and public registration path fixed. The
+    // standalone NoseHoover lacks the integration hooks of NoseHooverNH.
+    run_respa_deck(schedule, [](cpu::md::MD& md) {
+        md.set_thermostat(cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+    });
+    try {
+        run_respa_deck(schedule, [](cpu::md::MD& md) {
+            md.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 2.0});
+        });
+        FAIL() << "nose_hoover ran under run_style respa";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("nose_hoover"), std::string::npos)
+            << e.what();
+        EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(LammpsUnitsRespaRules, LangevinIsRefusedOnEverySubstep) {
     // An explicit phase override bypasses the thermostat's outer-level binding.
     try {
