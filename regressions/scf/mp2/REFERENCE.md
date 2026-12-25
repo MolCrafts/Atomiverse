@@ -368,10 +368,12 @@ denominator, so this equals the summed PySCF expression
 \(G(G-X)/(2\Delta)\). The dense four-step transform costs \(O(N^5)\)
 time and \(O(N^4)\) storage.
 
-The client supplies both backends with the same converged ROHF densities
-for O₂ and OH. This selects the O₂ root and fixes the initial orientation of
-the singly occupied OH π orbital. H₂O⁺ uses the default guess. Each backend
-then solves UHF independently. The client requires UHF convergence and absolute error below 1e-8 Ha on
+The client seeds O₂ with converged ROHF densities to select the same UHF
+root. For OH it prepares a common π density with CPU UHF (energy tolerance
+1e-12 Ha, gradient tolerance 1e-13, 200 iterations). H₂O⁺ uses the default
+guess. Only the initial spin densities are shared. Each backend solves UHF
+independently and uses its own orbitals and energies for MP2.
+The client requires UHF convergence and absolute error below 1e-8 Ha on
 `uhf.energy()` before comparing the two channels, correlation and total
 at 1e-6 Ha each against the original records. CPU and FP64 CUDA also require
 all five energies to agree with the tight records below to 1e-9 relative,

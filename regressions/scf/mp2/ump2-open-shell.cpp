@@ -43,8 +43,8 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     }
     frame.box = cpu::Box::cubic(20);
     SCFInitialGuess guess;
-    if (atoms.size() == 2) {
-        // Select the O2 root and orient the singly occupied OH pi orbital. Seed with ROHF densities.
+    if (alpha == 9 && beta == 7) {
+        // O2 has competing UHF stationary points. Seed with ROHF densities.
         ROHF rohf(BasisSet::STO3G, alpha, beta, charge);
         rohf.tol = 1e-12;
         rohf.max_iter = 200;
@@ -54,6 +54,16 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
         using Spin = SlaterDeterminant::Spin;
         guess = {rohf.determinant().density(Spin::alpha),
                  rohf.determinant().density(Spin::beta), true, true};
+    } else if (atoms.size() == 2) {
+        // Start both OH solves from the same open-shell pi density.
+        UHF seed(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
+        seed.conv_tol_grad = 1e-13;
+        seed.run(frame);
+        if (!seed.converged())
+            return false;
+        using Spin = SlaterDeterminant::Spin;
+        guess = {seed.determinant().density(Spin::alpha),
+                 seed.determinant().density(Spin::beta), true, true};
     }
 #ifdef ATV_HAS_CUDA
     cpu::Frame device_input(frame);
