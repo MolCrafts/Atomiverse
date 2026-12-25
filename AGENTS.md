@@ -35,7 +35,7 @@ carries its stable core; the contract holds the full mechanism detail.
 *measures*; molpy *analyzes and stores*. Interactive builds use the local
 checkout in `ATV_MOLPY_PATH` (default `../molpy`): the `molcxx/` bridge and
 the `molpy/` wheel must come from that same checkout. CI checks molpy out
-at `MOLPY_REF` from `.github/partners.env`; check the sibling out there to
+at `MOLPY_COMMIT` from `.github/ci.toml`; `tools/check.py` uses that commit to
 reproduce CI. molpy never imports Atomiverse. Capsule names come from the linked
 bridge (`molrs::frameref_capsule_name()`), are engine-private, and are never
 inferred from package names; capsule validation remains required.
@@ -224,12 +224,12 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 ## Build and gates
 
-CI checks CPU units and Python distributions. Nightly runs cover all CPU modules. Before handing work
-off, build and test with the CMake presets below; CUDA, MPI and the
-all-module build run on the GH200 node through `tools/gpu_job.sh`. Format C++
-with `clang-format -i` (`.clang-format` pins the style). Install the
-molcrafts-ci hooks once per clone with `molci doctor --install-hooks`
-(`molci-commit` / `molci-push`); never bypass them with `--no-verify`.
+`uvx pre-commit install` once per clone. A commit checks its own files; a push
+runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python`,
+incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
+check on every platform. Do not run the same tests by hand before a push. CUDA and
+MPI run on the GPU node through `tools/gpu_job.sh`. Format C++
+with `clang-format -i` (`.clang-format` pins the style). Never bypass the hooks with `--no-verify`.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 
@@ -258,7 +258,7 @@ job, never duplicate an uncertain submission. `tools/gpu_job.sh` /
 `tools/cpu_job.sh` are parameterised templates (`ATV_CMAKE_FLAGS`,
 `ATV_TARGETS`, `ATV_CTEST_RE`), not one script per task.
 
-The HF scientific campaign runs through `molci run benchmark-hf`
+The HF scientific campaign runs through `tools/check.py benchmark-hf`
 (see `benchmarks/README.md`).
 
 ## Architecture

@@ -127,7 +127,7 @@ option(ATV_BUILD_XC_ORACLE
        "Build libxc-backed XC oracle (test-only scaffolding; deletable after native parity is locked in)"
        OFF)
 # The local MolCrafts/molpy checkout (sibling ../molpy); CI checks it out at
-# MOLPY_REF from .github/partners.env.
+# MOLPY_COMMIT from .github/ci.toml.
 set(_atv_molpy_default "${CMAKE_SOURCE_DIR}/../molpy")
 if(DEFINED ENV{ATV_MOLPY_PATH})
     set(_atv_molpy_default "$ENV{ATV_MOLPY_PATH}")
