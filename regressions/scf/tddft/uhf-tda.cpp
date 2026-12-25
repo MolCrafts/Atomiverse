@@ -2,6 +2,7 @@
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/scf/tdhf.cuh"
 #include <cmath>
+#include <span>
 #endif
 #include <iomanip>
 #include <iostream>
@@ -51,18 +52,29 @@ int main(int argc, char** argv) {
     const int roots = oxygen ? 30 : 22;
     const auto device = response.run(roots);
     if (!gpu.last_scf_on_device() || !device.tda || device.alda
-        || !(std::abs(mf.energy() - gpu.energy()) < 1e-6))
+        || !(std::abs(mf.energy() - gpu.energy())
+             < 1e-9 * std::abs(mf.energy())))
         return 1;
-    // Individual vectors have arbitrary signs and degenerate roots can mix.
-    for (int start = 0, end; start < roots; start = end) {
-        end = start + 1;
-        while (end < roots
-               && result.energy_ev[end] - result.energy_ev[end - 1] < 1e-6)
-            ++end;
+    // PySCF multiplet sizes in energy order. A negative size marks a
+    // dipole-forbidden group. Neither backend chooses its own zero gate.
+    constexpr int o2[] = {-2, -1, -2, 1, 2,  -2, 1, 2,  -2, -1, 1,
+                          -2, -1, 1,  1, -2, 2,  1, -1, 1,  -1};
+    constexpr int water[] = {1, -1, 1, 1, 1, 1, 1, -1, 1, 1, 1,
+                             1, 1,  1, 1, 1, 1, 1, 1,  1, 1, 1};
+    const std::span<const int> groups =
+        oxygen ? std::span<const int>(o2) : std::span<const int>(water);
+    int start = 0;
+    for (int size : groups) {
+        const int end = start + std::abs(size);
+        if (end > roots)
+            return 1;
+        double strength = 0.;
         double df = 0., gram[3][3]{}, trace[2]{};
         for (int j = start; j < end; ++j) {
-            if (!(std::abs(result.energy_ev[j] - device.energy_ev[j]) < 1e-4))
+            if (!(std::abs(result.energy_ev[j] - device.energy_ev[j])
+                  < 1e-9 * result.energy_ev[j]))
                 return 1;
+            strength += result.oscillator_strength[j];
             df += result.oscillator_strength[j] - device.oscillator_strength[j];
             for (int a = 0; a < 3; ++a)
                 for (int b = 0; b < 3; ++b)
@@ -85,10 +97,16 @@ int main(int argc, char** argv) {
         for (auto& row : gram)
             for (double value : row)
                 norm += value * value;
-        if (!(std::abs(df) < 1e-3 && std::sqrt(norm) < 1e-4
-              && std::abs(trace[0]) < 1e-4 && std::abs(trace[1]) < 1e-4))
+        if (size < 0 && !(strength < 1e-9 && strength - df < 1e-9))
             return 1;
+        if (!(std::abs(df) < 1e-9 * (size < 0 ? 1. : strength)
+              && std::sqrt(norm) < 1e-9 && std::abs(trace[0]) < 1e-9
+              && std::abs(trace[1]) < 1e-9))
+            return 1;
+        start = end;
     }
+    if (start != roots)
+        return 1;
 #endif
     std::cout << std::setprecision(17);
     auto print = [](const auto& values) {
