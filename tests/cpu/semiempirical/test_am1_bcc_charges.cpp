@@ -5,6 +5,7 @@
 ///        without an SCF solve.
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/molpy.hpp"
+#include "rust/cxx.h"
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <vector>
@@ -21,12 +22,8 @@ TEST(AM1BCCCharges, ConstructorRejectsUnknownCorrection) {
     EXPECT_THROW((AM1BCCCharges{AM1{}, "gaff2"}), std::invalid_argument);
 }
 
-TEST(AM1BCCCharges, AssignRejectsMoleculeWithoutBonds) {
-    auto frame = molrs::frame_new();
-    const std::vector<std::uint64_t> zs = {6, 6};
-    molrs::frame_set_column_u64(*frame, "atoms", "atomic_number",
-                                {zs.data(), zs.size()});
-    EXPECT_THROW(AM1BCCCharges{}.assign(*frame), std::invalid_argument);
+TEST(AM1BCCCharges, ConstructorRejectsOpenShell) {
+    EXPECT_THROW((AM1BCCCharges{AM1{0, 3}}), std::invalid_argument);
 }
 
 TEST(AM1BCCCharges, AssignRejectsMoleculeWithoutCoordinates) {
@@ -37,4 +34,17 @@ TEST(AM1BCCCharges, AssignRejectsMoleculeWithoutCoordinates) {
     molrs::frame_set_column_u64(*frame, "bonds", "atomi", {i.data(), i.size()});
     molrs::frame_set_column_u64(*frame, "bonds", "atomj", {j.data(), j.size()});
     EXPECT_THROW(AM1BCCCharges{}.assign(*frame), std::invalid_argument);
+}
+
+TEST(AM1BCCCharges, AssignLeavesElementOnlyInputUnchangedOnMissingBonds) {
+    auto frame = molrs::frame_new();
+    const rust::String symbols[] = {"H", "H"};
+    molrs::frame_set_column_str(*frame, "atoms", "element", {symbols, 2});
+    const double x[] = {0.0, 0.74}, zero[] = {0.0, 0.0};
+    molrs::frame_set_column_f64(*frame, "atoms", "x", {x, 2});
+    molrs::frame_set_column_f64(*frame, "atoms", "y", {zero, 2});
+    molrs::frame_set_column_f64(*frame, "atoms", "z", {zero, 2});
+    EXPECT_THROW(AM1BCCCharges{}.assign(*frame), std::invalid_argument);
+    EXPECT_THROW(molrs::frame_column_u64(*frame, "atoms", "atomic_number"),
+                 rust::Error);
 }

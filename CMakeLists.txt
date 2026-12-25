@@ -676,6 +676,9 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/rm1_solver.cu
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
+        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
