@@ -399,6 +399,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/ipea.cpp
     )
+    if(NOT ATV_BUILD_PW)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/smearing.cpp)
+    endif()
     # Grimme D3 (DFTB2::d3) and D4 (GFN2) under SE-only cmake.
     # When HF is on, the same sources are listed under ATV_BUILD_HF — do
     # not double-compile.

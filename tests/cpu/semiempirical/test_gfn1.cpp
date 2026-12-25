@@ -74,3 +74,13 @@ TEST(GFN1, LaunchForceMatchesCentralFiniteDifference) {
 TEST(GFN1, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<GFN1>(qm::make_water);
 }
+
+TEST(GFN1, LaunchRejectsElectronCountsOutsideBasis) {
+    auto f = qm::make_h2();
+    cpu::Context ctx;
+    for (int charge : {4, -8}) {
+        GFN1 g(charge);
+        g.build({ctx, f});
+        EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::invalid_argument);
+    }
+}

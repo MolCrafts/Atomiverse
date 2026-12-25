@@ -13,6 +13,16 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "semiempirical.gfn1.fermi"
+chapter = "semiempirical.md"
+label = "GFN1-xTB closed-shell free energy and analytic forces"
+scope = "Isolated H/C/N/O molecules. Public CPU integer cases and internal thermal diagnostics against native xtb 6.8.0."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Thermal occupations and charge diagnostics still need public entry and independent verification."
+
+[[capabilities]]
 id = "post-hf.rmp2.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"

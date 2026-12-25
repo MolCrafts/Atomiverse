@@ -171,3 +171,69 @@ well-matching Cartesian components; the FD identity is the gradient gate.
 xtb wall **0.004 s** (1 thread). ATV wall **0.64 ms** →
 \(T_{\mathrm{atv}}/T_{\mathrm{xtb}}\approx 0.16\le 10\). Analytic path is one
 SCC + one gradient (replaces 18 energy solves).
+
+## Native xtb 6.8.0 thermal pins
+
+The earlier 6.7.1 sections above are historical. Retain their gates on methane
+energy (0.020 eV), water energy (0.005 eV) and the two selected water forces
+(0.005 eV/Å). The full water gradient differs between oracle versions.
+For example, the archived 6.7.1 oxygen y derivative is −0.0011077217607051
+Eh/Bohr. The 6.8.0 CLI at 300 K gives −0.0049719742959864 Eh/Bohr.
+This difference alone accounts for about 0.20 eV/Å. Do not infer its cause
+from a finite difference of the engine.
+
+`thermal-pins.jsonl` records the native xtb 6.8.0 (103e542) C API 20000
+results in input order, including all spin-summed occupations, eigenvalues,
+atomic charges (positive for electron loss), free energies and Cartesian gradients. Source decks
+are in `tools/tb_oracle/inputs/xtb/gfn1_fermi`. With the matching executable
+on PATH and its data available to xtb, run from the repository root
+
+```sh
+python tools/tb_oracle/pin_gfn1_fermi.py --library "$XTB_LIB/libxtb.so.6.8.0" \
+  --inputs tools/tb_oracle/inputs/xtb/gfn1_fermi \
+  --temperatures-k 0 300 10000 20000 --charge 0 --uhf 0 \
+  --accuracy 0.0001 --max-iter 500 \
+  --output regressions/semiempirical/gfn1-xtb/thermal-pins.jsonl
+```
+
+Pass the absolute shared library filename to `--library`. For a CLI cross-check
+copy one deck to mol.xyz in an empty directory and run
+`xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 10000 --acc 0.0001 --grad --norestart --iterations 500`.
+The printed SCF and wavefunction thresholds are 1e-10 Eh and 2e-9 e.
+Requested zero is clamped to 1e-6 K by the API, within integer filling.
+Stretched H2 at 10000 K gives −0.897315183412981 Eh with the lowest two
+occupations 1.3477966137448116 and 0.6520776755292621 e.
+
+### Calculation and comparison
+
+The references are xtb v6.8.0 `src/scc_core.f90` (scc, fermismear, dmat,
+electro), `src/scf_module.F90` (scf), `src/xtb/thirdorder.f90` and
+`src/xtb/gfn1.f90` (initHamiltonian, initCoulomb, initDispersion).
+Use electron excess rather than positive charge internally, so both the
+cubic energy and its potential use the negated atomic Γ. Use the complete
+molecular D3(BJ) reference set for C and N as well as H and O.
+
+Factor the overlap once per geometry with symmetric orthogonalization.
+At each SCC iteration solve for the chemical potential with unit orbital
+weights and spin degeneracy two, refining the count by safeguarded Newton
+steps. For T > 0.1 K use f = 1/(1 + exp((ε − μ)/kT)), n = 2f.
+At lower T fill pairs in ascending energy order. Form P = C diag(n) Cᵀ,
+and, only for forces, W = C diag(nε) Cᵀ from the accepted solution.
+Signed column scaling followed by GEMM costs O(N² times active orbitals)
+and permits negative ε. The dense eigensolve costs O(N³).
+The free energy is the internal energy plus
+2kT Σ [f ln f + (1 − f) ln(1 − f)]. At stationarity the variation
+from changing occupations is μ dN = 0. Use −Tr(W dS) in the gradient
+and convert to forces by multiplying by −27.211386245988 × 1.8897261245650618.
+
+Link `thermal.cpp` against atomiverse with C++20 and run
+`python check_thermal.py /path/to/client` in this directory. This exercises
+the integer cases via Evaluate in metal units. The thermal solver currently
+has an internal diagnostic check only. For that check, `check_thermal.py -`
+reads one line per pin in file order starting with GFN1, followed by free
+energy (eV), flattened forces (eV/Å), occupations, charges, Tr(PS), TS (eV)
+and shell residual (e). Absolute tolerances are 1e-4 eV for A, 1e-4 eV/Å
+per force component, 1e-5 e per occupation and charge, 1e-9 e for each
+electron total, and 1e-11 e for the shell residual. Enforcing integer filling
+or omitting entropy fails methane free energy at 10000 K. Using integer W
+alone fails the first hydrogen x force there.

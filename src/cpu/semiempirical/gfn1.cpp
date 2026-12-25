@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
@@ -296,7 +297,7 @@ void fill_shell_prims(Shell& sh, const Gfn1Element& el, int ish,
 }
 
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
-                     const double B[3], linalg::RealMatrix& S, double scale,
+                     const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
@@ -313,8 +314,8 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                                   pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
-            S(mu, nu) += scale * sij;
-            H(mu, nu) += scale * sij * hij;
+            S(nu, mu) = S(mu, nu) = sij;
+            H(nu, mu) = H(mu, nu) = sij * hij;
         }
     }
 }
@@ -343,7 +344,6 @@ struct Gfn1System {
     std::vector<double> cn;
     std::vector<Shell> sh;
     std::vector<int> atom_sh0; // first shell of atom
-    std::vector<int> atom_nsh;
     linalg::RealMatrix S;
     linalg::RealMatrix H0;
     std::vector<double> gamma; // n_sh * n_sh
@@ -356,21 +356,24 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
     sys.xyz.resize(static_cast<std::size_t>(n_at));
-    double n_elec = -static_cast<double>(charge);
+    BigInt n_elec = -static_cast<BigInt>(charge);
+    BigInt capacity = 0;
     for (int a = 0; a < n_at; ++a) {
         sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
+        n_elec += sys.el[a]->n_val;
+        capacity += 2 * sys.el[a]->n_ao;
         sys.xyz[static_cast<std::size_t>(a)] = {
             static_cast<double>(x[a]) * kA2Bohr,
             static_cast<double>(y[a]) * kA2Bohr,
             static_cast<double>(z[a]) * kA2Bohr};
     }
-    if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+    if (n_elec < 0 || n_elec > capacity)
+        throw std::invalid_argument(
+            "GFN1: charge puts electron count outside orbital capacity");
+    if (n_elec % 2 != 0)
         throw std::runtime_error(
-            "GFN1: odd/non-integer valence electron count not supported "
-            "(closed-shell energy foothold; open shell is spin-gfn-xtb)");
-    sys.n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+            "GFN1: closed shell requires an even electron count");
+    sys.n_occ = static_cast<int>(n_elec / 2);
 
     sys.cn.assign(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a) {
@@ -391,7 +394,7 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
     }
 
     sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
-    sys.atom_nsh.resize(static_cast<std::size_t>(n_at), 0);
+    sys.sh.reserve(2 * static_cast<std::size_t>(n_at));
     int ao = 0;
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *sys.el[static_cast<std::size_t>(a)];
@@ -411,52 +414,28 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
             sh.shpoly = ea.shpoly[ish];
             sh.hardness = ea.gam * ea.lgam[ish];
             sh.n0 = ea.refocc[ish];
-            sh.gam3 = ea.gam3;
+            sh.gam3 =
+                -ea.gam3; // xtb uses positive charge, q here is electron excess.
             sh.rad = ea.rad;
             fill_shell_prims(sh, ea, ish,
                              (sh.l == 0 && !sh.valence) ? s_val : nullptr);
-            if (sh.l == 0 && sh.valence)
-                s_val = nullptr; // set after push
             ao += sh.nao;
             sys.sh.push_back(std::move(sh));
             if (sys.sh.back().l == 0 && sys.sh.back().valence)
                 s_val = &sys.sh.back();
-            ++sys.atom_nsh[static_cast<std::size_t>(a)];
         }
-        (void)s_val;
     }
     sys.atom_sh0[static_cast<std::size_t>(n_at)] =
         static_cast<int>(sys.sh.size());
     sys.n_sh = static_cast<int>(sys.sh.size());
     sys.n_ao = ao;
 
-    // Polarization 2s must be orthogonalized against the atom's valence s.
-    // fill_shell_prims saw a pointer into a vector that may reallocate — redo.
-    for (int a = 0; a < n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const int ns = sys.atom_nsh[static_cast<std::size_t>(a)];
-        const Shell* val_s = nullptr;
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && sh.valence)
-                val_s = &sh;
-        }
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && !sh.valence && val_s) {
-                const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-                int ish = i;
-                fill_shell_prims(sh, ea, ish, val_s);
-            }
-        }
-    }
-
     sys.S = xt::zeros<double>({sys.n_ao, sys.n_ao});
     sys.H0 = xt::zeros<double>({sys.n_ao, sys.n_ao});
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const double* Ai = sys.xyz[static_cast<std::size_t>(si.atom)].data();
-        for (int j = 0; j < sys.n_sh; ++j) {
+        for (int j = 0; j <= i; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double* Bj =
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
@@ -480,7 +459,7 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
                     j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
                 hij *= hscale_pair(ea, ish, eb, jsh) * pi * pj;
             }
-            add_shell_block(si, Ai, sj, Bj, sys.S, 1.0, sys.H0, hij);
+            add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
         }
     }
 
@@ -488,15 +467,16 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-        for (int j = 0; j < sys.n_sh; ++j) {
+        for (int j = 0; j <= i; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
             const double dx = Ai[0] - Bj[0];
             const double dy = Ai[1] - Bj[1];
             const double dz = Ai[2] - Bj[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
-                gamma_ko(r, si.hardness, sj.hardness);
+            sys.gamma[static_cast<std::size_t>(j * sys.n_sh + i)] =
+                sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
+                    gamma_ko(r, si.hardness, sj.hardness);
         }
     }
     return sys;
@@ -524,21 +504,9 @@ double repulsive_e(const Gfn1System& sys) {
     return e;
 }
 
-double dispersion_e(const Gfn1System& sys, const int* type) {
-    std::vector<int> Z(static_cast<std::size_t>(sys.n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(sys.n_at));
-    for (int a = 0; a < sys.n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
-    return d3.energy;
-}
-
 struct SccOut {
+    double ts_eh = 0, electron_count = 0;
+    std::vector<double> occupations, charges;
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
@@ -549,24 +517,28 @@ struct SccOut {
 };
 
 SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
-                  double mix_beta, Runtime* host = nullptr) {
+                  double mix_beta, double kelvin, bool want_grad,
+                  Runtime* host = nullptr) {
     std::vector<double> q(static_cast<std::size_t>(sys.n_sh), 0.0);
     internal::ChargeMixer mixer(mix_beta, 6);
     SccOut out;
     linalg::RealMatrix H = sys.H0;
     std::pair<linalg::RealVector, linalg::RealMatrix> sol;
-    linalg::RealMatrix P_it;
-    std::vector<double> q_out;
+    internal::Gfn1Filling filling(sys.n_ao, sys.n_occ, kelvin);
+    const auto X = linalg::build_orthogonalization_matrix(sys.S);
+    std::vector<double> q_out(sys.n_sh);
+    std::vector<double> q_at(sys.n_at);
+    out.V.resize(sys.n_sh);
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
         host, max_scc, scc_tol,
         [&] {
-            std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
+            std::fill(q_at.begin(), q_at.end(), 0.);
             for (int i = 0; i < sys.n_sh; ++i)
                 q_at[static_cast<std::size_t>(
                     sys.sh[static_cast<std::size_t>(i)].atom)] +=
                     q[static_cast<std::size_t>(i)];
-            std::vector<double> V(static_cast<std::size_t>(sys.n_sh), 0.0);
+            auto& V = out.V;
             for (int i = 0; i < sys.n_sh; ++i) {
                 double v = 0;
                 for (int j = 0; j < sys.n_sh; ++j)
@@ -594,22 +566,19 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
             }
         },
         [&] {
-            sol = linalg::diagonalize_fock_generalized(H, sys.S);
-            const auto& C = sol.second;
-            P_it = xt::zeros<double>({sys.n_ao, sys.n_ao});
-            for (int o = 0; o < sys.n_occ; ++o)
-                for (int mu = 0; mu < sys.n_ao; ++mu)
-                    for (int nu = 0; nu < sys.n_ao; ++nu)
-                        P_it(mu, nu) += 2.0 * C(mu, o) * C(nu, o);
+            sol = linalg::diagonalize_fock(H, X);
+            filling.fill(sol.first);
+            filling.density(sol.second, out.P, false);
         },
         [&] {
-            q_out.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
+            out.electron_count = 0;
             for (int i = 0; i < sys.n_sh; ++i) {
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                 double pop = 0;
                 for (int ia = 0; ia < si.nao; ++ia)
                     for (int nu = 0; nu < sys.n_ao; ++nu)
-                        pop += P_it(si.ao0 + ia, nu) * sys.S(si.ao0 + ia, nu);
+                        pop += out.P(si.ao0 + ia, nu) * sys.S(si.ao0 + ia, nu);
+                out.electron_count += pop;
                 // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
                 q_out[static_cast<std::size_t>(i)] = pop - si.n0;
             }
@@ -630,19 +599,11 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
             + " e > scc_tol " + std::to_string(scc_tol)
             + "); raise max_scc or lower mix_beta");
 
-    // Rebuild P, W from the last diagonalization (q already mixed to q_out
-    // on the converged iteration).
-    const auto& eps = sol.first;
-    const auto& C = sol.second;
-    out.P = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    out.W = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    for (int o = 0; o < sys.n_occ; ++o)
-        for (int mu = 0; mu < sys.n_ao; ++mu)
-            for (int nu = 0; nu < sys.n_ao; ++nu) {
-                const double cc = C(mu, o) * C(nu, o);
-                out.P(mu, nu) += 2.0 * cc;
-                out.W(mu, nu) += 2.0 * eps(o) * cc;
-            }
+    // At fixed N the occupation derivative cancels against -T dS.
+    if (want_grad)
+        filling.density(sol.second, out.W, true);
+    out.ts_eh = filling.ts_eh();
+    out.occupations = std::move(filling.occ);
 
     double e_h0 = 0;
     for (int mu = 0; mu < sys.n_ao; ++mu)
@@ -654,7 +615,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
             e2 += 0.5 * q[static_cast<std::size_t>(i)]
                   * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
                   * q[static_cast<std::size_t>(j)];
-    std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
+    std::fill(q_at.begin(), q_at.end(), 0.);
     for (int i = 0; i < sys.n_sh; ++i)
         q_at[static_cast<std::size_t>(
             sys.sh[static_cast<std::size_t>(i)].atom)] +=
@@ -666,20 +627,11 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
         e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa
               * qa;
     }
-    out.energy_eh = e_h0 + e2 + e3;
-    out.q = q;
-    out.V.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
-    for (int i = 0; i < sys.n_sh; ++i) {
-        double v = 0;
-        for (int j = 0; j < sys.n_sh; ++j)
-            v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                 * q[static_cast<std::size_t>(j)];
-        const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
-        v += sys.sh[static_cast<std::size_t>(i)].gam3
-             * q_at[static_cast<std::size_t>(ia)]
-             * q_at[static_cast<std::size_t>(ia)];
-        out.V[static_cast<std::size_t>(i)] = v;
-    }
+    out.energy_eh = e_h0 + e2 + e3 - out.ts_eh;
+    for (double excess : q_at)
+        out.charges.push_back(-excess);
+    // out.V is the actual potential that produced the accepted orbitals.
+    out.q = std::move(q);
     return out;
 }
 
@@ -877,28 +829,11 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             }
         }
     }
-
-    std::vector<int> Z(static_cast<std::size_t>(n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
-    for (int a = 0; a < n_at; ++a) {
-        g[static_cast<std::size_t>(a)][0] -=
-            d3.forces[static_cast<std::size_t>(a)][0];
-        g[static_cast<std::size_t>(a)][1] -=
-            d3.forces[static_cast<std::size_t>(a)][1];
-        g[static_cast<std::size_t>(a)][2] -=
-            d3.forces[static_cast<std::size_t>(a)][2];
-    }
 }
 
 struct TotalOut {
+    double ts_ev = 0, electron_count = 0;
+    std::vector<double> occupations, charges;
     double energy_ev = 0;
     double residual = 0;
     int iterations = 0;
@@ -908,24 +843,41 @@ struct TotalOut {
 TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
                          const StorageReal* z, const int* type, int n_at,
                          int charge, double scc_tol, int max_scc,
-                         double mix_beta, bool want_grad,
+                         double mix_beta, double kelvin, bool want_grad,
                          Runtime* host = nullptr) {
     const Gfn1System sys = build_system(x, y, z, type, n_at, charge);
-    const SccOut scc = scc_energy(sys, scc_tol, max_scc, mix_beta, host);
+    auto scc =
+        scc_energy(sys, scc_tol, max_scc, mix_beta, kelvin, want_grad, host);
     const double e_rep = repulsive_e(sys);
-    const double e_disp = dispersion_e(sys, type);
+    // The CP2K subset lacks C and N. Use the full molecular BJ references.
+    gpw::D3MolecularWorkspace d3;
+    d3.resize(n_at);
+    d3.z.assign(type, type + n_at);
+    d3.pos = sys.xyz;
+    double e_disp = 0;
+    std::vector<std::array<double, 3>> forces(n_at);
+    d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8, kGfn1D3a1,
+                kGfn1D3a2, 40., 94.2, e_disp, forces);
     TotalOut out;
+    out.ts_ev = scc.ts_eh * kHa2eV;
+    out.electron_count = scc.electron_count;
+    out.occupations = std::move(scc.occupations);
+    out.charges = std::move(scc.charges);
     out.energy_ev = (scc.energy_eh + e_rep + e_disp) * kHa2eV;
     out.residual = scc.residual;
     out.iterations = scc.iterations;
-    if (want_grad)
+    if (want_grad) {
         nuclear_gradient(sys, scc, type, out.grad_ha_bohr);
+        for (int a = 0; a < n_at; ++a)
+            for (int k = 0; k < 3; ++k)
+                out.grad_ha_bohr[a][k] -= forces[a][k];
+    }
     return out;
 }
 
 } // namespace
 
-void GFN1::build(const BuildContext&) {}
+void GFN1::build(const BuildContext&) { (void)gpw::d3_molecular_reference(); }
 
 void GFN1::launch(const LaunchContext& ctx) {
     if (units::needs_conversion(ctx.frame, "electronic")) {
@@ -960,7 +912,7 @@ void GFN1::launch(const LaunchContext& ctx) {
     const bool do_f = with_forces && ctx.forces_requested;
     const TotalOut out =
         total_energy_eV(x, y, z, type, n_at, charge, scc_tol, max_scc, mix_beta,
-                        do_f, ctx.runtime.exec.runtime);
+                        0., do_f, ctx.runtime.exec.runtime);
     energy_ = out.energy_ev;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
