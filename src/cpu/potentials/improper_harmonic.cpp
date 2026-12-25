@@ -2,14 +2,12 @@
 /// @brief CPU ImproperHarmonic — V = K(χ − χ₀)².
 
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
-#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/internal/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
-#include <string>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -21,17 +19,7 @@ namespace cpu {
 ImproperHarmonic::ImproperHarmonic(std::vector<double> K,
                                    std::vector<double> chi0)
     : K_(std::move(K)), chi0_(std::move(chi0)) {
-    if (K_.empty() || K_.size() != chi0_.size()) {
-        throw std::invalid_argument(
-            "ImproperHarmonic: K and chi0 must be non-empty and same size");
-    }
-    for (std::size_t t = 0; t < K_.size(); ++t) {
-        if (!std::isfinite(K_[t]) || !std::isfinite(chi0_[t])) {
-            throw std::invalid_argument(
-                "ImproperHarmonic: non-finite K or chi0 at type "
-                + std::to_string(t));
-        }
-    }
+    ATV::internal::validate_improper_harmonic(K_, chi0_);
 }
 
 void ImproperHarmonic::build(const BuildContext& ctx) {
@@ -59,6 +47,12 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
         for (int i2 = 0; i2 < nlocal; ++i2) {
             const int ni = num_improper[i2];
             for (int m = 0; m < ni; ++m) {
+                const int type = improper_type(i2, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+                    throw std::runtime_error(
+                        "ImproperHarmonic: topology type "
+                        + std::to_string(type) + " has no coefficients ("
+                        + std::to_string(K_.size()) + " types given)");
                 const int i1 = rv.resolve(improper_atom(i2, 3 * m + 0));
                 const int i3 = rv.resolve(improper_atom(i2, 3 * m + 1));
                 const int i4 = rv.resolve(improper_atom(i2, 3 * m + 2));
@@ -70,7 +64,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(i2);
                 cache_.flat.push_back(i3);
                 cache_.flat.push_back(i4);
-                cache_.flat.push_back(improper_type(i2, m));
+                cache_.flat.push_back(type);
             }
         }
         cache_.mark_built(ctx);
@@ -86,6 +80,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
 
+    const ATV::internal::HarmonicImproperView table{K_.data(), chi0_.data()};
     md::ForcePass forces(ctx);
 
     // Each chunk keeps its own energy and virial and stores them once;
@@ -101,8 +96,6 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             const int i3 = tup[5 * t + 2];
             const int i4 = tup[5 * t + 3];
             const int type = tup[5 * t + 4];
-            if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
-                continue;
 
             dihedral_geom::Geometry g;
             const bool ok = dihedral_geom::fill(
@@ -116,21 +109,12 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             if (!ok)
                 continue;
 
-            const double K = K_[static_cast<std::size_t>(type)];
-            const double chi0 = chi0_[static_cast<std::size_t>(type)];
-            const double chi = std::atan2(g.sin_phi, g.cos_phi);
-            const double dchi = chi - chi0;
-            const double energy = K * dchi * dchi;
+            double energy, dE_dchi;
+            table.evaluate(type, g, energy, dE_dchi);
             energy_total += energy;
 
-            // dE/dχ = 2 K (χ − χ₀); d²E/dχ² = 2 K
-            const double dE_dchi = 2.0 * K * dchi;
-            const double d2E_dchi2 = 2.0 * K;
-            const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
-                dE_dchi, g.sin_phi, g.cos_phi, d2E_dchi2);
-
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x,
+            dihedral_geom::forces_from_dE_dphi(g, dE_dchi, f1x, f1y, f1z, f2x,
                                                f2y, f2z, f3x, f3y, f3z, f4x,
                                                f4y, f4z);
 

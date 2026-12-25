@@ -17,7 +17,15 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 #: via special-bonds weights, not to the torsion.
 Charmm = _cpp.DihedralCharmm
 
-__all__ = ["MultiHarmonic", "Charmm"]
+#: One periodic term with amplitude K [energy], multiplicity n (0..6)
+#: and phase delta [rad].
+TorsionTerm = _cpp.TorsionTerm
+
+#: Multi-term periodic torsion. Supply one sequence of TorsionTerm objects
+#: per dihedral type_id. Use an empty sequence for an unused type.
+Fourier = _cpp.DihedralFourier
+
+__all__ = ["MultiHarmonic", "Charmm", "TorsionTerm", "Fourier"]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

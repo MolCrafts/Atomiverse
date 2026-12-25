@@ -14,6 +14,9 @@
 // ImproperCvff::compute, stable_22Jul2025 (c7ae612a9497).
 #pragma once
 #include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/periodic_torsion.h"
+
+#include <type_traits>
 
 namespace ATV::internal {
 
@@ -92,5 +95,46 @@ ATV_GEOM_HD inline double cvff_force(const dihedral_geom::Geometry& g, double K,
     project(uy, vy, wy, f1y, f2y, f3y, f4y);
     project(uz, vz, wz, f1z, f2z, f3z, f4z);
     return K * (sign < 0 ? 2 - value : value);
+}
+
+struct PeriodicView {
+    const int* offset;
+    const double* K;
+    const int* n;
+    const double* cos_delta;
+    const double* sin_delta;
+    const char* active;
+
+    ATV_GEOM_HD bool enabled(int t) const { return active[t]; }
+    ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g,
+                              double& e, double& first) const {
+        double second;
+        torsion_sum(offset[t], offset[t + 1], K, n, cos_delta, sin_delta,
+                    g.cos_phi, g.sin_phi, e, first, second);
+    }
+};
+
+struct CvffView : PeriodicView {};
+
+template <class Law>
+ATV_GEOM_HD inline double
+torsion_force(const Law& law, int t, const dihedral_geom::Geometry& g,
+              double& f1x, double& f1y, double& f1z, double& f2x, double& f2y,
+              double& f2z, double& f3x, double& f3y, double& f3z, double& f4x,
+              double& f4y, double& f4z) {
+    if constexpr (std::is_same_v<Law, CvffView>) {
+        // Only a single cosine with phase 0 or π has the CVFF projection.
+        // A general periodic improper must retain every term and its phase.
+        const int k = law.offset[t];
+        if (law.offset[t + 1] == k + 1 && law.sin_delta[k] == 0)
+            return cvff_force(g, law.K[k], law.n[k], law.cos_delta[k], f1x, f1y,
+                              f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
+    }
+    // Periodic and harmonic laws both supply a signed derivative.
+    double energy, first;
+    law.evaluate(t, g, energy, first);
+    dihedral_geom::forces_from_dE_dphi(g, first, f1x, f1y, f1z, f2x, f2y, f2z,
+                                       f3x, f3y, f3z, f4x, f4y, f4z);
+    return energy;
 }
 } // namespace ATV::internal
