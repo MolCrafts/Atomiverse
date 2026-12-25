@@ -85,12 +85,13 @@ advanced from 12 to 12.012 to 12.024, and xy from 2.1 to 2.1021 to
 2.1042. The last run(0) preserved the cell. All four snapshots agreed
 with fresh evaluations in energy, forces and all six virial components.
 
-The strict backend comparison found three exceptions, each in atom 2's
-x force in both Evaluate and run(0). The relative differences were
-1.269e-9 for `p4-1-1-odd`, 1.006e-9 for `p5-1-1-even` and 1.297e-9
-for `p6-1-1-auto`. Each CUDA value equals the CPU value truncated
-toward zero to the shared force increment 1/(2³² × 964.8533212331002).
-Retain the original force tolerance when replaying these cases.
+The FP64 replay passed the componentwise 1e-9 comparison, including
+atom 2's small x force in `p4-1-1-odd`, `p5-1-1-even` and `p6-1-1-auto`.
+Those three cases detect truncation to the coarse fixed-point increment.
+The shared CUDA force accumulator preserves the remainder in a second
+integer word, with 2²⁴ residual increments per coarse increment.
+The stencil tests in `tests/cuda/longrange/test_pme.cu` also compare
+the reciprocal term alone to the CPU solver on the same Frame.
 
 For a negative control, remove the odd-order half-grid shift in
 `pppm_stencil_shift` in a disposable build. The order-5 tie at 7.5
@@ -112,6 +113,13 @@ retains (kG − k′G′)/2. Scalar sums use the pair average with multiplicity
 two inside the half spectrum and one on its boundary planes. This keeps
 the real part even when a Nyquist index does not reverse sign. Atomiverse
 reuses FFT plans and refreshes the influence tables on cell revisions.
+The CPU solver uses FFTW. The CUDA solver spreads charge with one thread
+per stencil slice and updates the density atomically. One thread per
+half-spectrum mode computes the influence and derivative tables when
+the device cell revision changes. After the forward cuFFT transform,
+the solver reduces energy and virial, fills three contiguous field spectra
+and performs one batched inverse. One thread per atom gathers all three
+components. Plans and mesh buffers persist across steps.
 The per-step work for a fixed cell is O(N p³ + M log M).
 
 
