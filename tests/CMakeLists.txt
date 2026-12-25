@@ -993,6 +993,7 @@ atv_unit_test(mpi/minimize/test_cg.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_fire.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_joint_cell_relax.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_lbfgs.cpp REQUIRES MINIMIZER RANKS 2 4)
+atv_unit_test(mpi/minimize/test_sd.cpp REQUIRES MINIMIZER RANKS 2 4)
 
 # ── mpi/observe ───────────────────────────────────────────────────────
 atv_unit_test(mpi/observe/test_classical_polarization.cpp RANKS 2)

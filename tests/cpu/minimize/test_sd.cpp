@@ -70,6 +70,21 @@ TEST(SteepestDescent, LaunchUsesConvertedAccelerationWithoutHistory) {
     EXPECT_EQ(f.span(kAtom_vx)[0], 7);
 }
 
+TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    cpu::Context ctx;
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fy)[0] = 4;
+    SteepestDescent sd(1e200, 1.25);
+    sd.build({ctx, f});
+    sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], 0.75);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], 1);
+    EXPECT_EQ(f.span(kAtom_z)[0], 0);
+}
+
 TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);

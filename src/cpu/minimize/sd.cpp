@@ -23,13 +23,19 @@ void SteepestDescent::build(const BuildContext& ctx) {
     mobile_ = internal::mobile_count(f, multi_rank_dd(ctx.runtime));
     const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const auto mass = f.span(kAtom_mass);
+    bool invalid = false;
     for (int i = 0; i < owned_count(ctx); ++i) {
         if (fixed && fixed[i])
             continue;
-        if (!std::isfinite(mass[i]) || mass[i] <= 0)
-            throw std::invalid_argument(
-                "Set finite positive atoms.mass for every mobile atom");
+        if (!std::isfinite(mass[i]) || mass[i] <= 0) {
+            invalid = true;
+            break;
+        }
     }
+    const LaunchContext reduction{ctx.runtime, ctx.frame, 0, 0};
+    if (global_max(reduction, invalid) != 0)
+        throw std::invalid_argument(
+            "Set finite positive atoms.mass for every mobile atom");
     measured_ = false;
     metrics_ = {};
 }
@@ -76,9 +82,9 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
         const double scale = impulse / mass[i];
         double dx = scale * fx[i], dy = scale * fy[i], dz = scale * fz[i];
         if (limit > 0) {
-            const double d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 > limit * limit) {
-                const double ratio = limit / std::sqrt(d2);
+            const double length = std::hypot(dx, dy, dz);
+            if (length > limit) {
+                const double ratio = limit / length;
                 dx *= ratio;
                 dy *= ratio;
                 dz *= ratio;

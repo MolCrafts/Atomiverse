@@ -3,13 +3,15 @@
 #include "replay.h"
 
 int main() {
-    replay([](ATV::cpu::Frame& f, Triple spring, double alpha, int budget) {
-        gpu::minimizer::Minimize opt;
-        opt.set_units("metal");
-        opt.set_evaluator(Quadratic(spring));
-        opt.set_optimizer(gpu::minimizer::CG(
-            alpha, ATV::minimizer::CGFormula::FletcherReeves));
-        opt.build();
-        return opt.run(f, budget);
-    });
+    replay_cases(
+        [](ATV::cpu::Frame& f, const Case& c, int budget) {
+            gpu::minimizer::Minimize opt;
+            opt.set_units("metal");
+            opt.set_evaluator(Quadratic(c.spring));
+            opt.set_optimizer(gpu::minimizer::CG(
+                c.alpha, ATV::minimizer::CGFormula::FletcherReeves));
+            opt.build();
+            return opt.run(f, budget);
+        },
+        fr_cases);
 }
