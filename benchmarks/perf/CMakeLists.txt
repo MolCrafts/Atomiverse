@@ -95,6 +95,7 @@ atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 # pw
