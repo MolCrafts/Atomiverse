@@ -56,6 +56,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::path::Dimer
+
 ::: ATV::minimizer::kAtomFixed
 
 ::: ATV::cpu::minimizer::LBFGS

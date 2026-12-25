@@ -522,6 +522,7 @@ atv_unit_test(cpu/observe/test_voronoi_volume.cpp)
 atv_unit_test(cpu/observe/test_widom.cpp)
 
 # ── cpu/path ──────────────────────────────────────────────────────────
+atv_unit_test(cpu/path/test_dimer.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_path_driver.cpp REQUIRES PATH)

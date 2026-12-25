@@ -1,6 +1,6 @@
 # path/saddle-search
 
-One case; every section below is run by `atv_regressions --case path/saddle-search` and keeps its own oracle record.
+`dimer_saddle.cpp` is a standalone public C++ client. Compile it as C++20 and link to `atomiverse` with PATH enabled.
 
 
 ## Reference — dimer inverted-harmonic saddle
@@ -24,6 +24,67 @@ DOI 10.1063/1.480097): finite-difference rotation of mode \(N\), climb with
 - `converged() == true`
 - distance of single atom to origin \(r < 0.1\) Å
 
+
+## Cartesian dimer checks
+
+The planar case starts at (0.35, 0.25) Å with δ = 0.01 Å, dR = 0.03 Å,
+12 rotations, seed 42 and a budget of 300 iterations. Require the above
+distance gate, reflected force norm below 0.02 eV/Å, rotational residual
+below 0.001 eV/Å and negative curvature. The analytic planar mode is +y.
+
+For the 3D checks use the same settings with a rotational tolerance of
+1e−10 eV/Å. Compare nonzero energy, physical and modified force components,
+mode, displacement, curvature and residual with relative tolerance 1e−9 in
+FP64. For analytic zeros use absolute tolerance 1e−12 in the corresponding
+units (eV, Å, eV/Å, eV/Å² or dimensionless). Modes are equivalent up to a
+global sign. The fixed rotation fixture takes positive y.
+
+### Signed quadratic and OpenMM samples
+
+Run `python tools/openmm_oracle/pin_fr_cg.py tools/openmm_oracle/inputs/dimer_saddle.json`.
+[OpenMM Reference 8.6.1.dev-b399af4 output](openmm.jsonl) records the
+midpoint, initial ends, trial ends, accepted ends and translated midpoint,
+in that order. The independent surface is
+\(V=x^2-y^2+z^2\), so \(F=(-2x,2y,-2z)\) and the Hessian has eigenvalues
+−2, 2, 2 eV/Å². At (0.15, 0.20, 0) Å the energy is −0.0175 eV and
+the force is (−0.30, 0.40, 0) eV/Å.
+
+For \(N=(0.6,0.8,0)\), the difference \(D=F_+-F_-=-2δHN\) is
+(−0.024, 0.032, 0) eV/Å. Thus \(C=-D·N/(2δ)=-0.56\) eV/Å² and
+\(p=|D-(D·N)N|=0.0384\) eV/Å. With \(C'=-p/δ\), the trial angle
+\(\tfrac12\operatorname{atan2}(-C',2|C|)=\arctan(3/4)\) already
+selects +y, giving curvature −2 eV/Å². The unit fixture fixes N.
+The public client uses a seeded Gaussian mode. All stable directions
+have the same eigenvalue, so the plane spanned by N and its rotational
+residual contains the exact unstable mode for any nonstationary start.
+
+Following Kästner and Sherwood, JCP **128**, 014106 (2008), equations 5–8,
+fit \(C(φ)=C+a(\cos 2φ-1)+b\sin 2φ\) with \(b=C'/2\) and
+\(a=(C-C_1+b\sin 2φ_1)/(1-\cos 2φ_1)\). The minimum occurs when
+\((\cos 2φ,\sin 2φ)\) points opposite \((a,b)\), giving the minimizing
+branch directly from half of atan2(−b,−a). Two force samples per direction
+and linear vector work and storage suffice. Recheck the accepted direction
+even at the rotation limit.
+
+Reflection yields \(G=(-0.30,-0.40,0)\) eV/Å. For \(g=|G|>0\), advance
+by \(sG/g\), with \(s=\min(dR,g/2)\) below unit force and dR otherwise.
+One translation exhausts the single-step budget at (0.132, 0.176, 0) Å.
+Require unconverged status and the final physical energy −0.013552 eV and
+forces (−0.264, 0.352, 0) eV/Å. At the origin of the positive control
+\(V=x^2+y^2+z^2\), all eigenvalues are +2, so zero force must never
+certify a saddle.
+
+### Coupled atoms
+
+On the six Cartesian coordinates take \(V=R^TR-2(u^TR)^2\), with
+\(u=(1,0,0,2,0,0)/\sqrt5\). The Hessian \(2I-4uu^T\) has eigenvalue
+−2 along u and +2 on its five-dimensional orthogonal complement.
+Reflection therefore gives \(G=-2R\). With initial x coordinates
+(0.15, 0.20) Å and other coordinates zero, the energy is −0.0585 eV
+and physical x forces are (0.14, 0.48) eV/Å. The first translation
+multiplies both coordinates and forces by 0.88 and energy by its square.
+The displacements differ by 0.006 Å. Restart there with force tolerance
+1e−10 eV/Å and require convergence at the origin.
 
 ## Reference — IRC on Müller–Brown
 

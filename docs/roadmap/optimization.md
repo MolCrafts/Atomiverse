@@ -37,7 +37,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | CI-NEB | ✓ | ○ | |
-| Dimer | ✓ | ○ | |
+| Dimer | ✓ | ○ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in `regressions/path/saddle-search`. |
 | Growing string | ✓ | ○ | |
 | IRC | ✓ | ○ | |
 | Eigenvector-following TS | ○ | ○ | |
