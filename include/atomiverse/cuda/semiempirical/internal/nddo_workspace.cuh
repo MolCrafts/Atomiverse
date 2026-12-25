@@ -21,6 +21,7 @@ struct NddoMetrics {
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
     Verdict verdict = Verdict::Continue;
+    bool valid = false;
 };
 
 void check_solver(cusolverStatus_t status);

@@ -551,7 +551,8 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
         state.runtime.loop.metrics->residual = m.density_delta;
     }
 #ifndef ATV_GPU_HIP
-    if (m.verdict != Verdict::Stop)
+    // Budget exhaustion also returns Stop, with a valid final iterate.
+    if (m.valid)
         work_.record_energy(m.energy);
     return m.verdict;
 #else

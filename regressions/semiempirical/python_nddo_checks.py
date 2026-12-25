@@ -86,6 +86,10 @@ def boundaries(pin, device):
     cold = method_for(pin, device)
     exhaust_budget(cold, frame_for(pin), k - 1)
     assert not cold.has_density()
+    # At k - 1 these fixtures already meet the energy pin despite the SCF failure.
+    near(cold.last_result().total_energy_ev, pin["total_energy_ev"], 1e-6)
+    if device == "cuda":
+        near(cold.last_result().heat_of_formation_kcal_mol, pin["heat_of_formation_kcal_mol"], 1e-6)
     for budget in (k, k + 1):
         cold, fresh = method_for(pin, device), frame_for(pin)
         cold.max_iter = budget
