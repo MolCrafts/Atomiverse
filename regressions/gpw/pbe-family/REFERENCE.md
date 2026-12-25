@@ -60,6 +60,50 @@ density payload: Tr(PαS) = 2 and Tr(PβS) = 1.
 The fixture does not qualify negative raw spin densities or the empty-β
 endpoint; those derivative domains are separate open questions.
 
+### Signed Γ UKS orbital energies
+
+`cp2k_uks_levels.json` records CP2K 2026.2 output for each of the four
+H₃ cases. In order, `levels_hartree` contains α 2 (occupied), β 1 (occupied)
+and β 2 (empty). All three energies retain their sign and absolute reference.
+The indexed `mo_lines` include the additional virtual orbital in each spin.
+CP2K prints the final rows in `qs_mo_io.F:write_mo_set_to_output_unit`.
+A PBE run with the timings threshold set to zero reported 48 calls to
+`cp_fm_syevd_base` for the 24 two-spin SCF steps. The six basis functions
+fall below the printed ELPA threshold of 64.
+
+The companion decks use the original input with local data filenames,
+numerical stress disabled, `ADDED_MOS 1` and the DFT MO print section.
+Only the final tables after convergence enter the pin. The pin generator
+requires the same 2/1 occupations and agreement with the original deck
+within 1e−10 Ha for energy and 1e−8 Ha/Bohr per force component. Energy,
+forces and diagonal stress in the JSON come from the original deck.
+
+Run from the repository root with CP2K data in `CP2K_DATA_DIR` and
+`ATV_BENCH_PERIODIC` pointing to the built `atv_periodic_dft` executable.
+
+```bash
+export OMP_NUM_THREADS=8
+python tools/cp2k_oracle/pin_gpw_uks_levels.py --cp2k cp2k.psmp \
+  --inputs tools/cp2k_oracle/inputs/gpw-uks-screening \
+  --output regressions/gpw/pbe-family/cp2k_uks_levels.json
+python -m benchmarks.periodic.gpw_uks_levels
+```
+
+The participant uses separate methods for `run(frame)` and `forces(frame)`.
+It retains the single-grid local potential, 2/1 fixed occupations,
+`eps_default = tol = 1e−10`, DIIS depth six and 100 iterations. The
+absolute orbital gate is 1e−5 Ha per level, chosen at the scale of
+`residual_tol` before comparison. This is an empirical tolerance.
+The fixed-density diagnostic rebuilds each spin Hamiltonian at the
+published density and checks each element of HC − SCε within 1e−5 Ha and
+CᵀSC − I within 1e−8. Rebuilding H measures finite-SCF consistency because
+the accepted raw Hamiltonian precedes the final density update.
+
+The comparison also applies the original energy, full force, diagonal
+stress and trace limits. With `--cuda` and `ATV_BENCH_PERIODIC_CUDA`
+set, it additionally requires 1e−9 relative FP64 agreement with the CPU
+for every signed component and each selected orbital.
+
 ## Status
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within

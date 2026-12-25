@@ -2,6 +2,7 @@
 #include "atomiverse/core/units.h"
 #ifdef ATV_HAS_GPW
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include <xtensor-blas/xlinalg.hpp>
 #endif
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -73,12 +74,60 @@ void check_quadrature(const Result& result,
     }
 }
 
+#ifdef ATV_HAS_GPW
+void print_levels(const cpu::gpw::GpwResult& result, const char* source) {
+    if (!result.converged || result.eps.size() < 2
+        || result.eps_beta.size() != result.eps.size())
+        throw std::runtime_error("Incomplete Gamma UKS spectrum");
+    std::cout << std::setprecision(17) << "ATV_UKS_" << source << ' '
+              << result.e_total;
+    for (const auto* spin : {&result.eps, &result.eps_beta}) {
+        if (!std::is_sorted(spin->begin(), spin->end()))
+            throw std::runtime_error("Unordered Gamma UKS spectrum");
+        for (double e : *spin)
+            std::cout << ' ' << e;
+    }
+    std::cout << '\n';
+}
+
+// The public result retains S but not the accepted raw Hamiltonians. Rebuild
+// H[P] once at the published densities to check the finite-SCF fixed point.
+void check_eigenpairs(const cpu::gpw::GpwDft& method, const cpu::Frame& frame) {
+    using Access = cpu::gpw::internal::GpwDftAccess;
+    const auto& r = method.last_result();
+    auto probe = Access::clone(method);
+    probe.max_iter = 0;
+    probe.build(frame);
+    const auto& h = Access::run(probe, Access::atoms_from_frame(method, frame),
+                                nullptr, &r.P, &r.P_beta);
+    auto check = [&](const auto& H, const auto& C, const auto& eps) {
+        const auto n = r.S.shape(0);
+        if (C.shape(0) != n || C.shape(1) != eps.size()
+            || H.shape() != r.S.shape())
+            throw std::runtime_error("Incomplete Gamma UKS eigenvectors");
+        const auto sc = xt::linalg::dot(r.S, C);
+        const auto hc = xt::linalg::dot(H, C);
+        const auto gram = xt::linalg::dot(xt::transpose(C), sc);
+        for (std::size_t k = 0; k < eps.size(); ++k) {
+            for (std::size_t i = 0; i < n; ++i)
+                require_close(hc(i, k), eps[k] * sc(i, k), method.residual_tol,
+                              "Gamma UKS eigenpair residual");
+            for (std::size_t j = 0; j <= k; ++j)
+                require_close(gram(j, k), j == k, 1e-8, "Gamma UKS C^T S C");
+        }
+    };
+    check(h.H_ks, r.C, r.eps);
+    check(h.H_ks_beta, r.C_beta, r.eps_beta);
+}
+#endif
+
 template <class Method, class Energy>
 void measure(Method& method, cpu::Frame& frame, Energy energy,
              double publication_scale, int stress_size, int spin,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
              int expected_kpoints = 0,
-             std::span<const std::array<double, 4>> reference_quadrature = {}) {
+             std::span<const std::array<double, 4>> reference_quadrature = {},
+             bool levels = false) {
     std::array<double, 6> sigma{};
     using cpu::pw::internal::Derivatives;
     constexpr bool is_pw =
@@ -156,6 +205,10 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
             }
         }
     } else if (spin) {
+#ifdef ATV_HAS_GPW
+        if (levels)
+            print_levels(force_result, "FORCES");
+#endif
         const auto& s = force_result.S;
         const auto& pa = force_result.P;
         const auto& pb = force_result.P_beta;
@@ -342,7 +395,7 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
-            bool gamma_centered = false, inversion = false;
+            bool gamma_centered = false, inversion = false, levels = false;
             std::vector<std::array<double, 4>> reference_quadrature;
             while (!std::cin.eof()) {
                 std::cin >> std::ws;
@@ -350,7 +403,9 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "gamma_centered") {
+                if (option == "levels") {
+                    levels = true;
+                } else if (option == "gamma_centered") {
                     gamma_centered = true;
                 } else if (option == "general") {
                     int count;
@@ -385,7 +440,7 @@ int main() {
                 {element, cpu::gpw::GaussianBasis(element, basis),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
-            auto run_gpw = [&]<class Method>() {
+            auto run_gpw = [&]<class Method>(bool run_only) {
                 const auto xc_type = functional(xc);
                 Method method = default_grid
                                     ? Method{kinds, xc_type}
@@ -420,6 +475,14 @@ int main() {
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;
                 method.build(frame);
+                if (run_only) {
+                    require_close(method.residual_tol, 1e-5, 0,
+                                  "Unexpected GPW residual threshold");
+                    print_levels(method.run(frame), "RUN");
+                    if constexpr (std::is_same_v<Method, cpu::gpw::GpwDft>)
+                        check_eigenpairs(method, frame);
+                    return;
+                }
                 if (seed_shift_bohr != 0) {
                     measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                             0, "ATV_PERIODIC_INITIAL");
@@ -434,7 +497,7 @@ int main() {
                     nk > 1 || !points.empty() || !reference_quadrature.empty();
                 measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                         expected_electrons, "ATV_PERIODIC_RESULT",
-                        bloch ? nk : 0, reference_quadrature);
+                        bloch ? nk : 0, reference_quadrature, levels);
                 if (first_atom_image != std::array<int, 3>{}) {
                     frame.span(kAtom_x)[0] += first_atom_image[0] * cell(0, 0);
                     frame.span(kAtom_y)[0] += first_atom_image[1] * cell(1, 1);
@@ -445,10 +508,14 @@ int main() {
                 }
             };
             if (representation == "gpw") {
-                run_gpw.operator()<cpu::gpw::GpwDft>();
+                if (levels)
+                    run_gpw.operator()<cpu::gpw::GpwDft>(true);
+                run_gpw.operator()<cpu::gpw::GpwDft>(false);
             } else {
 #ifdef ATV_HAS_CUDA
-                run_gpw.operator()<cuda::gpw::GpwDft>();
+                if (levels)
+                    run_gpw.operator()<cuda::gpw::GpwDft>(true);
+                run_gpw.operator()<cuda::gpw::GpwDft>(false);
 #else
                 return cuda_unavailable(representation);
 #endif
