@@ -17,6 +17,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::RKS
 
+::: ATV::cpu::scf::D3Zero
+
 ::: ATV::cpu::scf::UKS
 
 ::: ATV::cpu::scf::SlaterDeterminant
