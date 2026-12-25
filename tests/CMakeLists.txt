@@ -295,6 +295,8 @@ atv_unit_test(cpu/bias/test_angle_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_dihedral_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_distance_cv.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_harmonic_bias.cpp REQUIRES PATH)
+atv_unit_test(cpu/bias/test_rmsd_cv.cpp REQUIRES PATH)
+atv_unit_test(core/bias/internal/test_rmsd_fit.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_metadynamics.cpp REQUIRES PATH)
 atv_unit_test(cpu/bias/test_metadynamics_1d.cpp REQUIRES PATH)
 
@@ -761,6 +763,8 @@ atv_unit_test(cpu/xc/wb97m/test_kernel.cpp REQUIRES HF)
 
 # ── cuda/asynchronous ─────────────────────────────────────────────────
 atv_unit_test(cuda/asynchronous/test_capture_buffer.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
+
+atv_unit_test(cuda/bias/test_harmonic_bias.cu REQUIRES PATH)
 
 # ── cuda/communication ────────────────────────────────────────────────
 atv_unit_test(cuda/communication/test_multi_gpu.cu REQUIRES MD)
