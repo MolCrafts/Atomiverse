@@ -12,8 +12,10 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -120,6 +122,69 @@ __device__ void os_overlap_1d_device(work_t PA, work_t PB, work_t inv2g,
         }
     }
 }
+
+namespace internal {
+__global__ void dipole_pairs(double* out, SCFWorkspace ws, int n,
+                             const int* counts, const int* offsets) {
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n * (n + 1) / 2)
+        return;
+    int i = int((sqrt(1.0 + 8.0 * k) - 1) * 0.5);
+    int j = k - i * (i + 1) / 2;
+    int si = ws.d_ao_shell[i], sj = ws.d_ao_shell[j];
+    int a[3], b[3];
+    cart_ang_device(ws.d_shell_L[si], ws.d_ao_cart[i], a);
+    cart_ang_device(ws.d_shell_L[sj], ws.d_ao_cart[j], b);
+    const double *A = ws.d_shell_center + 3 * si,
+                 *B = ws.d_shell_center + 3 * sj;
+    double origin[3] = {}, charge = 0;
+    for (int atom = 0; atom < ws.natm; ++atom) {
+        double z = ws.d_atom_Z[atom];
+        charge += z;
+        for (int d = 0; d < 3; ++d)
+            origin[d] += z * ws.d_atom_pos[3 * atom + d];
+    }
+    for (int d = 0; d < 3; ++d)
+        origin[d] /= charge;
+    int ni = counts ? counts[si] : ws.n_prim,
+        nj = counts ? counts[sj] : ws.n_prim;
+    int oi = offsets ? offsets[si] : si * ni,
+        oj = offsets ? offsets[sj] : sj * nj;
+    double moments[3] = {};
+    for (int p = oi; p < oi + ni; ++p)
+        for (int q = oj; q < oj + nj; ++q) {
+            double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q], g = x + y;
+            double s[3], r[3];
+            for (int d = 0; d < 3; ++d) {
+                double delta = A[d] - B[d];
+                double base =
+                    sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);
+                // (r-O) chi_a = chi_(a+1) + (A-O) chi_a, with the
+                // unraised normalization. Raised f/f needs 5 x 4 cells.
+                double table[20];
+                os_overlap_1d_device(-y / g * delta, x / g * delta, 0.5 / g,
+                                     base, a[d] + 1, b[d], table);
+                int t = a[d] * (b[d] + 1) + b[d];
+                s[d] = table[t];
+                r[d] = table[t + b[d] + 1] + (A[d] - origin[d]) * s[d];
+            }
+            double c = ws.d_shell_coeff[p] * ws.d_shell_coeff[q];
+            for (int d = 0; d < 3; ++d)
+                moments[d] += c * r[d] * s[(d + 1) % 3] * s[(d + 2) % 3];
+        }
+    for (int d = 0; d < 3; ++d)
+        out[d * n * n + i + j * n] = out[d * n * n + j + i * n] = moments[d];
+}
+
+void launch_dipoles(double* out, const SCFWorkspace& ws, int n,
+                    const int* counts, const int* offsets,
+                    cudaStream_t stream) {
+    dipole_pairs<<<cuda::grid_size(n * (n + 1) / 2, cuda::kDefaultBlock),
+                   cuda::kDefaultBlock, 0, stream>>>(out, ws, n, counts,
+                                                     offsets);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+} // namespace internal
 
 __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3],
                                          work_t alpha_a, const work_t A[3],

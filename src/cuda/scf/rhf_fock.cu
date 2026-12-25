@@ -13,6 +13,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
 #include <type_traits>
@@ -477,7 +478,8 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
                     const std::vector<int>& shell_L,
                     const std::vector<int>& ao_start, prec_t* S_cart,
                     prec_t* T_cart, prec_t* V_cart, prec_t* ERI_cart, prec_t* S,
-                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph) {
+                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph,
+                    double* dipoles) {
     static_assert(std::is_same<prec_t, double>::value,
                   "spherical sandwich is double precision");
     const std::size_t n2 =
@@ -551,6 +553,11 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
     sand2(S_cart, S);
     sand2(T_cart, T);
     sand2(V_cart, V);
+    // sand2 consumes the full source into temp before writing the smaller
+    // destination. Compact in ascending axis order to preserve unread axes.
+    if (dipoles)
+        for (int d = 0; d < 3; ++d)
+            sand2(dipoles + d * n_cart * n_cart, dipoles + d * n_sph * n_sph);
 
     const int n_c2 = n_cart * n_cart;
     const int n_c3 = n_c2 * n_cart;
@@ -582,7 +589,8 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
     cudaFree(dC);
 }
 
-void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
+void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
+                          PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
@@ -638,6 +646,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     if (n_occ_ < 0 || n_occ_ > n)
         throw std::invalid_argument(
             "CUDA RHF: occupied orbital count must be between zero and nAO");
+    if (response)
+        response->build(n, n_occ_, n_cart, stream);
     int nn = n * n;
     int n4 = nn * nn;
 
@@ -810,6 +820,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     // Use the unified sp path for all device RHF so pure-s and mixed share
     // one contraction (avoids dual-kernel norm/layout drift).
     if (!ragged_) {
+        if (response)
+            launch_dipoles(response->dipoles, scf, n_cart, nullptr, nullptr,
+                           stream);
         ATV::cuda::scf::launch_1e_integrals_sp(
             scf.S, d_T_, d_V_, scf.d_shell_alpha, scf.d_shell_coeff,
             scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
@@ -847,6 +860,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             V_tgt = V_cart_d;
             ERI_tgt = ERI_cart_d;
         }
+        if (response)
+            launch_dipoles(response->dipoles, scf, n_cart, d_nprim, d_prim_off,
+                           stream);
         ATV::cuda::scf::launch_1e_integrals_lgt1(
             S_tgt, T_tgt, V_tgt, scf.d_shell_alpha, scf.d_shell_coeff, d_nprim,
             d_prim_off, scf.d_shell_center, scf.d_shell_L, scf.d_ao_shell,
@@ -863,7 +879,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             cublas_handle_ = handle_sph;
             apply_c2s_lgt1(handle_sph, stream, h_L, h_ao_start, S_cart_d,
                            T_cart_d, V_cart_d, ERI_cart_d, scf.S, d_T_, d_V_,
-                           scf.ERI, n_cart, n);
+                           scf.ERI, n_cart, n,
+                           response ? response->dipoles : nullptr);
             cudaFree(S_cart_d);
             cudaFree(T_cart_d);
             cudaFree(V_cart_d);

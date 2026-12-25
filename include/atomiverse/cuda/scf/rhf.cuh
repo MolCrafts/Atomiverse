@@ -58,6 +58,9 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 
+namespace internal {
+class PolarResponse;
+}
 struct RhfLoopState;
 class MP2;
 
@@ -158,6 +161,11 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame System state [Å, Z]. Not written.
     void run(const cpu::Frame& frame);
 
+    /// @brief Run energy-only RHF and solve static singlet CPHF.
+    /// @param frame Geometry in run units. Receives the RHF energy.
+    /// @return Symmetric 3 × 3 dipole polarizability in atomic units.
+    xt::xtensor<double, 2> polarizability(cpu::Frame& frame);
+
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
@@ -208,7 +216,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @return Iterations executed.
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool nuclear_forces, bool host_current = false,
-                    MP2* correlation = nullptr, bool accumulate = false);
+                    MP2* correlation = nullptr, bool accumulate = false,
+                    internal::PolarResponse* response = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
@@ -217,7 +226,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param nuclear_forces Refuse a basis with no device force kernel
     ///        before the SCF starts. Ignored by `run(const Frame&)`.
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
-                   bool host_current);
+                   bool host_current, internal::PolarResponse* response);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,

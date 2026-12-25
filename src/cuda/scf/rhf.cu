@@ -25,6 +25,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <stdexcept>
@@ -49,6 +50,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 
@@ -282,7 +284,7 @@ void RHF::release_engine_() {
 }
 
 void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
-                    bool host_current) {
+                    bool host_current, internal::PolarResponse* response) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -344,7 +346,7 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
         loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
                                                     tol, max_iter, level_shift);
     }
-    loop_->slot.cycle->build(ctx.stream, frame);
+    loop_->slot.cycle->build(ctx.stream, frame, response);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -403,7 +405,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, internal::PolarResponse* response) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -423,7 +425,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_force_device_ = false;
     energy_available_ = false;
     this->status_.reset();
-    assemble_(ctx, frame, nuclear_forces, host_current);
+    assemble_(ctx, frame, nuclear_forces, host_current, response);
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this
@@ -460,6 +462,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+    } else if (response) {
+        energy_ha_ = response->retrieve(loop_->slot.cycle->workspace(), frame,
+                                        static_cast<cudaStream_t>(ctx.stream));
     } else if (retrieve) {
         pull_energy_(ctx, frame);
     }
@@ -505,6 +510,35 @@ void RHF::release_backend_() {
 void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     release_engine_();
     this->destroy_borrowed_(ctx, frame);
+}
+
+xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            return polarizability(native);
+        });
+    energy_available_ = false;
+    cache_host_types(frame);
+    internal::PolarResponse response;
+    xt::xtensor<double, 2> result = xt::empty<double>({3, 3});
+    try {
+        setup_pass(frame);
+        auto& ctx = backend_->context();
+        ctx.exec.forces_requested = false;
+        ctx.exec.stress_requested = false;
+        drive_loop_(ctx, backend_->frame(), max_iter, false, true, nullptr,
+                    false, &response);
+        std::copy_n(response.tensor(), 9, result.data());
+        teardown_pass(frame, false);
+    } catch (...) {
+        energy_available_ = false;
+        try {
+            release_backend_();
+        } catch (...) {
+        }
+        throw;
+    }
+    return result;
 }
 
 void RHF::run(cpu::Frame& frame) {

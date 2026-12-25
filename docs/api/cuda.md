@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::RHF
 
+::: ATV::cuda::scf::RHF::polarizability
+
 ::: ATV::cuda::scf::UHF
 
 ::: ATV::cuda::scf::KUHF

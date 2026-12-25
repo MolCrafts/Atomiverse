@@ -48,6 +48,13 @@ cpu::Frame make_h2o() {
 
 } // anonymous namespace
 
+TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace) {
+    auto frame = make_h2o();
+    cuda::scf::RHF method{cpu::scf::BasisSet::STO3G, -4};
+    EXPECT_THROW(method.polarizability(frame), std::invalid_argument);
+    EXPECT_THROW(method.energy(), std::logic_error);
+}
+
 // Nested (set_evaluator / on(phase).add) budget is the SCF iteration cap.
 TEST(RHF, DefaultBudgetIsMaxIter) {
     cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
