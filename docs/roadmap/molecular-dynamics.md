@@ -104,7 +104,7 @@ cluster hardware.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Constant E-field | ✓ | ◐ | `FixEfield` (LAMMPS `fix efield`, constant path): \(F = qE\), field in V/Å; \(U = -\sum q\,E\cdot r^u\) through the image flags (orthorhombic and triclinic), no virial (LAMMPS `fix_modify virial` default off). CUDA `cuda::md::FixEfield`: device-only, graph-capturable; unit tests vs analytic and CPU on a charged pair, no external pin. Wire ID 38; Python `FixEfield` via `MD.set_evaluator` on CPU and CUDA |
+| Constant E-field | ✓ | ✓ | `FixEfield` (LAMMPS `fix efield`, constant path): \(F = qE\), field in V/Å; \(U = -\sum q\,E\cdot r^u\) through the image flags (orthorhombic and triclinic), no virial (LAMMPS `fix_modify virial` default off). CUDA `cuda::md::FixEfield`: device-only, graph-capturable; unit tests vs analytic and CPU on a charged pair. Python `Evaluate.set_evaluator` matches [LAMMPS single points](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/evaluate-mirrors/REFERENCE.md) in LJ and metal units with nonzero image flags on CPU and CUDA. Wire ID 38. Python MD uses `MD.set_evaluator` |
 | Oscillating E-field | ✓ | ○ | |
 | Constant-force pull | ✓ | ○ | |
 | Constant-velocity pull (SMD) | ◐ | ○ | No external pin; self-pinned case removed |
