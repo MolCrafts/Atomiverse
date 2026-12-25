@@ -201,3 +201,18 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     offset = 0 if shift is False else _lj(rc, eps, sig)
     expected = 0.5 * (_lj(1.25, eps, sig) - offset) + tail
     assert energy == pytest.approx(expected, rel=1e-9)
+
+    # The offset and tail are position independent. Only the tail contributes
+    # to the diagonal virial, in addition to the half-weighted pair.
+    sr6 = (sig / 1.25) ** 6
+    virial = 12 * eps * sr6 * (2 * sr6 - 1)
+    force = virial / 1.25
+    forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(forces, [[-force, 0, 0], [force, 0, 0]], rtol=1e-9, atol=1e-12)
+    pressure_tail = sum(
+        16 * math.pi * e * s**6 * (2 * s**6 - 3 * r**6) / (9 * r**9)
+        for e, s, r in [*diagonal, cross, cross]
+    ) / 40**3
+    assert frame.meta["stress"] == pytest.approx(
+        [virial + pressure_tail, pressure_tail, pressure_tail, 0, 0, 0], rel=1e-9, abs=1e-12
+    )
