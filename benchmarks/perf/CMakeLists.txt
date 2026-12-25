@@ -71,6 +71,7 @@ endfunction()
 # md
 atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gear_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp

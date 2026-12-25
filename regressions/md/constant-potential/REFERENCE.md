@@ -1,6 +1,6 @@
 # md/constant-potential
 
-One case; every section below is run by `atv_regressions --case md/constant-potential` and keeps its own oracle record.
+The historical sections preserve the former regression runner records. The constrained BO replay below is a standalone public MD client.
 
 
 ## Reference — constant-potential BO solve (parallel plate / madelung)
@@ -2075,3 +2075,88 @@ site off the \(L/2\) tie rather than rely on that coincidence.
 - Boundary-condition decomposition:
   `tools/metalwalls_oracle/inputs/metalwalls/dipole-electrode-joint/ewald_check.py`.
 - Map: MetalWalls capability **E5** (`dipole-electrode-joint`).
+
+## Constrained Gaussian BO minimum through MD
+
+**Oracle** — analytic, Reed, Lanning and Madden, JCP 126, 084704 (2007),
+DOI 10.1063/1.2464084, and MetalWalls, JOSS 5, 2373 (2020), eq. 6.
+MetalWalls c8ad175d implements the potential and neutrality construction in
+`electrode_charge.F90` (`setup_b`, `apply_A`, `compute_hessian`),
+`matrix_inversion.f90` (`solve`, lines 519–558) and `coulomb_self.f90`
+(`energy`, lines 221–225). The prescribed-charge cases follow by
+constraining the same minimum.
+
+The deck and scalar pin generator live in
+`tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained/`.
+The complete [printed pins](const-pot-bo-constrained.jsonl) include the
+inputs, Python 3.12.16 and mpmath 1.4.1 versions, and all force and virial
+components. Calculations use 80 decimal digits and metal units with
+\(k = 14.3996454784878811182\) eV Å/e². Initialization values are rounded here.
+
+| Case | Q₁ (e) | Q₂ (e) | ΔΨ (V) | Work (eV) | Total with self (eV) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| free | -0.084357979756707 | -0.067835395569815 | -0.9 | 0.03026416918308 | -0.090311429448837 |
+| neutral | 0.02075746913448 | -0.02075746913448 | -0.9 | -0.018681722221032 | -0.0038944739376934 |
+| global | -0.15191011358006 | -0.098089886419943 | -0.9 | 0.061719102222051 | -0.054621638233352 |
+| conq | 0.12 | -0.17 | -4.1668472804524 | 0 | 0.28560397660575 |
+| mixed | -0.044347532604488 | -0.17 | -2.399291453011 | 0.026608519562693 | 0.037275829662375 |
+| split | 0.16 | 0.16 | 0 | 0 | 0.93176410552 |
+
+For \(A=\left(\begin{smallmatrix}a&c\\c&d\end{smallmatrix}\right)\),
+the diagonal is \(k\eta_i\sqrt{2/\pi}\) and the coupling is
+\(k\operatorname{erf}(\eta_{12}r)/r\) with
+\(\eta_{12}^{-2}=\eta_1^{-2}+\eta_2^{-2}\). Set \(h=p-b\) where
+\(b_i=kq\operatorname{erf}(\eta_i r_{iq})/r_{iq}\) and only applied
+potentials enter \(p\). Minimize \(Q^TAQ/2-h^TQ\).
+
+- Free charges are \((dh_1-ch_2,ah_2-ch_1)/(ad-c^2)\).
+- At fixed sum \(T\), \(Q_1=[h_1-h_2+(d-c)T]/(a+d-2c)\) and
+  \(Q_2=T-Q_1\). Electrode neutrality uses zero, global uses −0.25 e.
+- Prescribed charges supersede neutrality. Their response is \(AQ+b\).
+  Mixed control gives \(Q_1=(h_1-cQ_2)/a\). Reflection symmetry splits
+  the single prescribed group equally in the last case.
+- Work is \(-p^TQ\). Each fixed-charge pair gives
+  \(F_{ij}=kQ_iq_j[\operatorname{erf}(x)-2x e^{-x^2}/\sqrt\pi]r_{ij}/r^3\),
+  with \(x=\eta_{ij}r\) or \(\eta_i r\) for a point ion. Sum
+  \(r_{ij}\otimes F_{ij}\) once per pair for the extensive virial.
+  Self energy contributes no virial.
+
+For fixed geometry the implementation factors A and the Schur matrix
+\(S=D^TA^{-1}D\) once and caches \(U=A^{-1}D\). Columns of D indicate
+prescribed groups, or one all-sites column enforces neutrality.
+Starting at \(Q_0=A^{-1}h\), solving \(S\lambda=t-D^TQ_0\) and adding
+\(U\lambda\) enforces the totals while satisfying stationarity.
+For m sites and at most m independent constraints setup costs O(m³)
+and storage O(m²). A primary-cell step with n ions costs O(m² + mn)
+before the separate neighbor-list walk.
+
+The client permutes rows, seeds both sites with 7 e and uses a 32 Å box.
+A mass of 1e30 keeps the trajectory ballistic to FP64 precision, so
+two 0.001 ps steps move the ion 0.25 Å along x. A 6 Å cutoff covers
+every pair. The separate electrode-force run omits the pair evaluator.
+Only applied groups enter ChargingWork. The checker uses 1e−9 relative
+per nonzero component and 1e−12 absolute for zeros and both constrained
+residuals in native units. The raw solve residual includes the neutrality
+shift and the raw charge residual is the absolute electrode sum.
+Reversing the first potential, dropping neutrality or moving BO to
+post_force must each fail the comparison.
+
+From the repository root, regenerate and compare the pins, then build the
+client using a temporary CMake project include with the usual dependencies.
+
+```sh
+deck=tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained
+case_dir=regressions/md/constant-potential
+python -B "$deck/pin_const_pot_bo.py" "$deck/cases.json" > pins.jsonl
+diff "$case_dir/const-pot-bo-constrained.jsonl" pins.jsonl
+tmp=$(mktemp -d)
+cat > "$tmp/client.cmake" <<'CMAKE'
+add_executable(verify_bo "${CMAKE_SOURCE_DIR}/regressions/md/constant-potential/const-pot-bo-constrained.cpp")
+target_link_libraries(verify_bo PRIVATE atomiverse)
+target_compile_features(verify_bo PRIVATE cxx_std_20)
+CMAKE
+cmake -S . -B "$tmp/build" -DATV_BUILD_MD=ON -DCMAKE_PROJECT_Atomiverse_INCLUDE="$tmp/client.cmake"
+cmake --build "$tmp/build" --target verify_bo
+"$tmp/build/verify_bo" > "$tmp/result"
+python "$case_dir/check_const_pot_bo.py" "$tmp/result"
+```

@@ -32,11 +32,10 @@ ChargingWork::ChargingWork(std::vector<int> electrode_types,
 }
 
 void ChargingWork::build(const BuildContext& ctx) {
-    (void)ctx;
-    // Type→Ψ map is fixed at construction; rebuild is a no-op for v1.
     psi_of_type_.clear();
     for (std::size_t k = 0; k < types_.size(); ++k)
-        psi_of_type_[types_[k]] = psi_V_[k];
+        psi_of_type_[types_[k]] =
+            ctx.runtime.units.electric_potential(psi_V_[k]);
 }
 
 void ChargingWork::launch(const LaunchContext& ctx) {
@@ -50,7 +49,6 @@ void ChargingWork::launch(const LaunchContext& ctx) {
         const auto it = psi_of_type_.find(static_cast<int>(type[i]));
         if (it == psi_of_type_.end())
             continue;
-        // E = -Σ Ψ_i Q_i  with Ψ [V], Q [e] → eV.
         work -= it->second * static_cast<double>(charge[i]);
     }
 

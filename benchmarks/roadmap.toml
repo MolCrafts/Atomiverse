@@ -608,3 +608,53 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "electrodes.bo-cholesky"
+chapter = "electrodes.md"
+label = "Const-pot BO (Cholesky)"
+scope = "Cached elastance and constraint factors in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
+
+[[capabilities]]
+id = "electrodes.electrode-psi-eta"
+chapter = "electrodes.md"
+label = "Per-electrode Ψ + η"
+scope = "Unequal widths and an off-axis ion in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
+
+[[capabilities]]
+id = "electrodes.conq"
+chapter = "electrodes.md"
+label = "Constant charge (conq)"
+scope = "Prescribed totals, mixed control and solved potentials in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
+
+[[capabilities]]
+id = "electrodes.neutrality"
+chapter = "electrodes.md"
+label = "Electroneutrality (electrode / global)"
+scope = "Zero and nonzero targets, superseded by conq in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
+
+[[capabilities]]
+id = "electrodes.electrode-charge-work"
+chapter = "electrodes.md"
+label = "Electrode atom forces / charging work"
+scope = "Point-ion force and applied-potential work, checked separately from Gaussian pair forces in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

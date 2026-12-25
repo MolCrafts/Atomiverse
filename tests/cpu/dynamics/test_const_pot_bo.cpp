@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -984,4 +985,105 @@ TEST(ConstPotBO,
      InitializeForcesDoesNotPredictOrRecordChargeHistoryInTrialEvaluation) {
     expect_flagged_replay_keeps_charge_history(
         &cpu::ExecServices::trial_evaluation);
+}
+
+TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    for (int type : {1, 3}) {
+        cpu::md::ConstPotBO bo(1.0);
+        bo.add_electrode(1, 0.5).add_electrode_charge(type, 0.2);
+        EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
+    }
+}
+
+TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance) {
+    cpu::Context ctx;
+    for (double r : {0.0, 1e-9, std::numeric_limits<double>::quiet_NaN()}) {
+        auto f = two_site_vacuum(r);
+        cpu::md::ConstPotBO bo(1.0);
+        bo.add_electrode(1, 0.0).add_electrode(2, 1.0);
+        EXPECT_THROW(bo.build({ctx, f}), std::runtime_error);
+    }
+}
+
+TEST(ConstPotBO, LaunchRejectsNonfiniteSolutionBeforePublication) {
+    auto f = single_site_plus_ion();
+    f.span(kAtom_charge)[1] = std::numeric_limits<double>::infinity();
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 0.0);
+    EXPECT_THROW(run_once(bo, f), std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_charge)[0], 0.0);
+}
+
+TEST(ConstPotBO, LaunchGlobalTargetTracksIonChargeAcrossSolves) {
+    auto f = single_site_plus_ion();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 0.0);
+    bo.electroneutrality = bo.global_electroneutrality = true;
+    bo.build({ctx, f});
+    for (double q : {0.5, -0.25}) {
+        f.span(kAtom_charge)[1] = q;
+        bo.launch({ctx, f, 0, 0});
+        EXPECT_DOUBLE_EQ(bo.neutrality_target(), -q);
+        EXPECT_NEAR(bo.total_charge(0), -q, 1e-12);
+        EXPECT_NEAR(bo.neutrality_residual(), std::abs(q), 1e-12);
+        EXPECT_GT(bo.solve_residual(), 0.0);
+    }
+}
+
+TEST(ConstPotBO, LaunchIncludesExplicitImagesInPointIonField) {
+    auto f = single_site_plus_ion();
+    cpu::md::ConstPotBO bo(3.0);
+    bo.add_electrode_charge(1, 1.0);
+    bo.xy_image_range = 1;
+    bo.write_electrode_forces = true;
+    run_once(bo, f);
+    // eta*r >= 9, so the Gaussian correction is below 1e-33.
+    // One central cell, four side neighbours and four corners.
+    const double field =
+        1.5 * (1.0 / 27 + 4 / std::pow(909., 1.5) + 4 / std::pow(1809., 1.5));
+    EXPECT_NEAR(f.span(kAtom_fz)[0], field, 1e-12);
+}
+
+TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths) {
+    auto f = two_site_vacuum(0);
+    cpu::md::ConstPotBO bo(2.0);
+    bo.add_electrode(1, 0.0, 1.0).add_electrode_charge(2, 0.25);
+    run_once(bo, f);
+    EXPECT_NEAR(bo.total_charge(0), -0.25 * std::sqrt(8.0 / 5.0), 1e-12);
+}
+
+TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1);
+    bo.add_electrode(1, 1).add_electrode(2, -1);
+    bo.rebuild_matrix_every_step = true;
+    bo.build({ctx, f});
+    for (double r : {4., 2.}) {
+        f.span(kAtom_z)[1] = 18 + r;
+        bo.launch({ctx, f, 0, 0});
+        EXPECT_NEAR(bo.total_charge(0),
+                    1 / (kSqrt2OverPi - std::erf(r / std::sqrt(2.)) / r),
+                    1e-12);
+    }
+}
+
+TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange) {
+    auto f = single_site_plus_ion();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 0.5);
+    bo.build({ctx, f});
+    EXPECT_DOUBLE_EQ(bo.electrode_potential(0), 0.5);
+    bo.use_cg = true;
+    bo.electroneutrality = false;
+    bo.launch({ctx, f, 0, 0});
+    EXPECT_GT(bo.total_charge(0), 0.0);
+    bo.use_cg = false;
+    bo.electroneutrality = true;
+    bo.launch({ctx, f, 1, 0});
+    EXPECT_NEAR(bo.total_charge(0), 0.0, 1e-12);
 }
