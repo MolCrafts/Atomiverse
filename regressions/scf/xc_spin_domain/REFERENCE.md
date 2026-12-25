@@ -102,3 +102,33 @@ GPW selects vacuum at equality to its sum cutoff, with zero left tangent.
 None of these jumps defines a two-sided derivative. GPW keeps both prepared
 potentials after flooring, even when the raw minority is negative. No
 canonical spectrum is inferred from a grid or point check.
+
+## Fixed-occupation H2
+
+Run `cp2k.psmp -i tools/cp2k_oracle/inputs/xc_spin_domain_h2.inp` with
+`CP2K_DATA_DIR` pointing to the distribution's data directory. CP2K
+2026.2 on 2026-12-25 printed
+
+```
+ Number of electrons:                                                          2
+ Number of electrons:                                                          0
+  *** SCF run converged in    19 steps ***
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -0.857086624153417
+```
+
+With the same CMake include as above, enable HF, PW and GPW, then run
+`cmake --build "$B" --target spin_spectrum && "$B/spin_spectrum"`.
+Enable CUDA at configure time to include the device comparison.
+The probe uses the first two H sites in the periodic PBE-family H3
+fixture and fixed occupations (2, 0). Both engines use DZV-GTH-PADE,
+GTH-PBE-q1, a periodic 12 × 11 × 10 bohr cell, a single 80 Ry grid
+(CP2K printed 36 × 32 × 30), grid local potentials and SCF threshold
+1e-10. The energy tolerance is 5e-6 Ha from the sibling
+`gpw/pbe-family/cp2k_uks_pins.h`. Each CUDA energy and all eight
+canonical levels must also agree with the matching CPU values to 1e-9
+relative. Trial zero warms the process. Each trial times only the public
+`run(frame)` call on a newly built method.
+
+The empty beta levels are a compatibility check for this input. CP2K
+pins only the total energy. The input of the older published spectrum
+has not been recovered, so its approximate levels are not targets here.

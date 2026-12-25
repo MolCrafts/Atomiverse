@@ -26,6 +26,7 @@
 
 using ATV::cpu::xc::evaluate_xc;
 using ATV::cpu::xc::XCType;
+using ATV::cuda::xc::SpinDensityPolicy;
 using ATV::cuda::xc::xc_pbe_grid;
 using ATV::cuda::xc::xc_pbe_spin_grid;
 
@@ -177,10 +178,11 @@ struct SpinTestBuffers {
 using RawSpinPoint = std::array<double, 8>;
 using RawSpinValue = std::array<double, 9>; // va,vb,epsilon,flux_a[3],flux_b[3]
 
-/// `xc_pbe_spin_grid` with the RawFunctional policy on a list of points
+/// `xc_pbe_spin_grid` with the requested density policy on a list of points
 /// (ρ_α, ρ_β, ∇ρ_α, ∇ρ_β).
 std::vector<RawSpinValue>
-run_raw_spin_points(XCType xc, const std::vector<RawSpinPoint>& points) {
+run_spin_points(XCType xc, const std::vector<RawSpinPoint>& points,
+                SpinDensityPolicy policy) {
     SpinTestBuffers buffers(nullptr);
     const auto n = points.size();
     std::array<std::vector<double>, 8> input;
@@ -196,8 +198,7 @@ run_raw_spin_points(XCType xc, const std::vector<RawSpinPoint>& points) {
     auto* epsilon = buffers.allocate<double>(n);
     ATV::cuda::xc::xc_pbe_spin_grid(
         xc, device[0], device[1], device[2], device[3], device[4], device[5],
-        device[6], device[7], va, vb, epsilon, int(n), nullptr,
-        ATV::cuda::xc::SpinDensityPolicy::RawFunctional);
+        device[6], device[7], va, vb, epsilon, int(n), nullptr, policy);
     std::array<const double*, 9> output = {va,        vb,        epsilon,
                                            device[2], device[3], device[4],
                                            device[5], device[6], device[7]};
@@ -206,7 +207,7 @@ run_raw_spin_points(XCType xc, const std::vector<RawSpinPoint>& points) {
         std::vector<double> values(n);
         check_cuda(cudaMemcpy(values.data(), output[channel],
                               n * sizeof(double), cudaMemcpyDeviceToHost),
-                   "raw spin point download");
+                   "spin point download");
         for (std::size_t i = 0; i < n; ++i)
             result[i][channel] = values[i];
     }
@@ -564,7 +565,7 @@ TEST_P(XcPbe, XcPbeSpinGridPotentialAndFluxMatchEnergyFiniteDifference) {
 // point API contract, including its signed-density extension. It does NOT
 // establish variationality of that unphysical extension or the regulated
 // empty-spin endpoint.
-TEST_P(XcPbe, XcPbeSpinGridRawFunctionalPolicyMatchesCpuEvaluateXc) {
+TEST_P(XcPbe, XcPbeSpinGridDistinguishesLocalMasksFromRawFluxes) {
     const std::vector<RawSpinPoint> points = {
         {.2, .1, .2, -.1, .1, -.1, .05, .02},
         {.2, 0, .1, .1, 0, 0, 0, 0},
@@ -573,9 +574,21 @@ TEST_P(XcPbe, XcPbeSpinGridRawFunctionalPolicyMatchesCpuEvaluateXc) {
         {-.01, .2, -.1, .05, .02, .2, -.1, .1},
         {0, 0, 0, 0, 0, 0, 0, 0},
         {-1e-4, 0, .01, 0, 0, 0, 0, 0}};
-    const auto actual = run_raw_spin_points(GetParam(), points);
+    const auto projected =
+        run_spin_points(GetParam(), points, SpinDensityPolicy::PositivePart);
+    const auto actual =
+        run_spin_points(GetParam(), points, SpinDensityPolicy::RawFunctional);
     for (std::size_t i = 0; i < points.size(); ++i) {
         const auto& p = points[i];
+        RawSpinValue pw{};
+        host_ref_spin(GetParam(), p[0], p[1], p[2], p[3], p[4], p[5], p[6],
+                      p[7], pw[0], pw[1], pw[2], pw[3], pw[4], pw[5], pw[6],
+                      pw[7], pw[8]);
+        for (int channel = 0; channel < 9; ++channel)
+            EXPECT_NEAR(projected[i][channel], pw[channel],
+                        std::min(1e-9 * std::abs(pw[channel]),
+                                 1e-11 * std::max(1., std::abs(pw[channel]))))
+                << "projected point=" << i << " channel=" << channel;
         double saa = 0, sab = 0, sbb = 0;
         for (int k = 0; k < 3; ++k) {
             saa += p[2 + k] * p[2 + k];
@@ -597,8 +610,10 @@ TEST_P(XcPbe, XcPbeSpinGridRawFunctionalPolicyMatchesCpuEvaluateXc) {
             }
         }
         for (int channel = 0; channel < 9; ++channel)
-            EXPECT_NEAR(actual[i][channel], expected[channel],
-                        1e-11 * std::max(1., std::abs(expected[channel])))
+            EXPECT_NEAR(
+                actual[i][channel], expected[channel],
+                std::min(1e-9 * std::abs(expected[channel]),
+                         1e-11 * std::max(1., std::abs(expected[channel]))))
                 << "point=" << i << " channel=" << channel;
         EXPECT_NEAR((p[0] + p[1]) * actual[i][2], cpu.energy_density, 1e-11);
     }
