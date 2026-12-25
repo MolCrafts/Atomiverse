@@ -53,7 +53,16 @@ mkdir decks logs
 python3 "$case_dir/decks.py" decks --stable
 python3 tools/qe_oracle/inputs/pw-spin-smear-stress/capture.py "$(command -v pw.x)" \
   --deck "decks/$name.in" --potential regressions/pw/mp1-stress/H_GTH_PBE_q1.gth --out captures
-python3 "$case_dir/check.py" ./empty_probe "$case_dir/pins/$name/pin.json" logs
+python3 "$case_dir/check.py" ./empty_probe "captures/$name/pin.json" logs
+```
+
+For offline replay, use the archived pin and its adjacent input deck.
+
+```sh
+case_dir=regressions/pw/empty-spin
+name=lsda-mp-atom-mesh-0.025
+mkdir archived-logs
+python3 "$case_dir/check.py" ./empty_probe "$case_dir/pins/$name/pin.json" archived-logs
 ```
 
 The probe runs public stress and forces on independent inputs and checks

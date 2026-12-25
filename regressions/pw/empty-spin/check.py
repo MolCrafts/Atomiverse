@@ -33,12 +33,13 @@ def compare(binary, source, output):
         runs.append(run.stdout)
         if run.returncode:
             break
-    (output / f'{name}.log').write_text(''.join(runs) + run.stderr)
+    stdout = ''.join(runs)
+    (output / f'{name}.log').write_text(stdout + run.stderr)
     result = {'case': name, 'passed': False, 'exit': run.returncode}
     if run.returncode:
         result['error'] = run.stderr[-250:]
         return result
-    lines = ''.join(runs).splitlines()
+    lines = stdout.splitlines()
 
     def row(label):
         fields, = [line.split()[1:] for line in lines if line.startswith(label + ' ')]
