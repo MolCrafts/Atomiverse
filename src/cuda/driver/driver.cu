@@ -29,12 +29,50 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
+#include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV {
 namespace cuda {
+
+namespace {
+template <class Policy>
+__global__ void vote_kernel(Policy policy, const ConvergenceMetrics* metrics,
+                            const int* enabled, Verdict* result) {
+    if (*enabled)
+        *result = policy(*metrics);
+}
+
+struct FiniteEnergy {
+    __device__ Verdict operator()(const ConvergenceMetrics& metrics) const {
+        return isfinite(metrics.energy) ? Verdict::Continue : Verdict::Stop;
+    }
+};
+} // namespace
+
+Criterion::DevicePolicy ForceConverged::device_policy() const {
+    // A derived class can override verdict without replacing this method.
+    if (typeid(*this) != typeid(ForceConverged))
+        return {};
+    return [thresholds = thresholds_](const ConvergenceMetrics* metrics, BigInt,
+                                      const int* enabled, Verdict* result,
+                                      void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            thresholds, metrics, enabled, result);
+    };
+}
+
+Criterion::DevicePolicy StopOnNaN::device_policy() const {
+    if (typeid(*this) != typeid(StopOnNaN))
+        return {};
+    return [](const ConvergenceMetrics* metrics, BigInt, const int* enabled,
+              Verdict* result, void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            FiniteEnergy{}, metrics, enabled, result);
+    };
+}
 
 // ── Backend ────────────────────────────────────────────────────────
 
@@ -637,7 +675,8 @@ void Backend::step(BigInt step_idx) {
         sync();
         throw_if_force_fault(frame_);
     }
-    observe_fault_(step_idx);
+    if (!context_.opt.batch)
+        observe_fault_(step_idx);
     ++loop_steps_;
     evaluation.accept();
 }

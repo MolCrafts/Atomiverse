@@ -23,6 +23,23 @@ namespace backend = ATV::cpu;
 using namespace ATV;
 
 namespace {
+#ifdef FIRE_CUDA
+struct Measurements {
+    ConvergenceMetrics latest{};
+    BigInt polls = 0;
+};
+
+__global__ void sample_metrics(const ConvergenceMetrics* metrics, BigInt step,
+                               const int* enabled, Verdict* vote,
+                               Measurements* output) {
+    if (!*enabled)
+        return;
+    *vote = step == output->polls ? Verdict::Continue : Verdict::Stop;
+    ++output->polls;
+    output->latest = *metrics;
+}
+#endif
+
 using Offsets = std::vector<double>;
 
 void check(const char* field, double actual, double expected) {
@@ -43,7 +60,7 @@ double energy(const Offsets& q) {
 }
 
 void replay(double cap, const std::vector<Offsets>& path, int budget,
-            bool early = false) {
+            bool early = false, bool host_only = false) {
     const int steps = early ? 2 : budget;
     const auto& final = path.at(steps);
     const int n = 2 * final.size();
@@ -77,6 +94,37 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     struct Sample : backend::Criterion {
         ConvergenceMetrics latest{};
         BigInt polls = 0;
+#ifdef FIRE_CUDA
+        Measurements* device = nullptr;
+        bool synchronous = false;
+        void build(const backend::BuildContext&) override {
+            if (!synchronous) {
+                ATV_CUDA_CHECK(
+                    backend::device_malloc(&device, sizeof(Measurements)));
+                ATV_CUDA_CHECK(cudaMemset(device, 0, sizeof(Measurements)));
+            }
+        }
+        DevicePolicy device_policy() const override {
+            if (synchronous)
+                return {};
+            return [this](const ConvergenceMetrics* metrics, BigInt step,
+                          const int* enabled, Verdict* vote, void* stream) {
+                sample_metrics<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                    metrics, step, enabled, vote, device);
+            };
+        }
+        void destroy(const backend::DestroyContext&) override {
+            if (device) {
+                Measurements result;
+                ATV_CUDA_CHECK(cudaMemcpy(&result, device, sizeof(result),
+                                          cudaMemcpyDeviceToHost));
+                ATV_CUDA_CHECK(cudaFree(device));
+                device = nullptr;
+                latest = result.latest;
+                polls = result.polls;
+            }
+        }
+#endif
         void launch(const backend::LaunchContext&) override {}
         std::string name() const override { return "sample"; }
         Verdict verdict(const backend::LoopState& state) override {
@@ -87,6 +135,11 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
             return Verdict::Continue;
         }
     } sample;
+#ifdef FIRE_CUDA
+    sample.synchronous = host_only;
+#else
+    (void)host_only;
+#endif
     backend::minimizer::Minimize opt;
     opt.add_criterion_ref(sample);
     opt.set_units("metal");
@@ -174,4 +227,7 @@ int main() {
     for (int t = 0; t <= 2; ++t)
         replay(0.9375, mixed, t);
     replay(0, free_path, 4, true);
+#ifdef FIRE_CUDA
+    replay(0, free_path, 4, true, true);
+#endif
 }

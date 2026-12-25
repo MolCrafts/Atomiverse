@@ -31,7 +31,10 @@ sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         const fixed_t* __restrict__ fz, const mixed_t* __restrict__ mass,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
-        mixed_t alpha, mixed_t ftm2v, const int* __restrict__ fixed, int n) {
+        mixed_t alpha, mixed_t ftm2v, const int* __restrict__ fixed, int n,
+        const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
@@ -82,7 +85,7 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass,
         a.image, frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
         mixed_t(alpha_), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
-        ctx.runtime.opt.fixed, n);
+        ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
     ++step_;
 }
 

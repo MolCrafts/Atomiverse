@@ -75,4 +75,25 @@ thread computes coefficients (1−α, α|v|/|F|) before updating α and h.
 On reversal the coefficients are (0,0) and h shrinks. A cold start keeps
 h. Each atom applies the coefficients to (v,F), adds hF, saves that
 velocity and clips only the drift h v. Periodic wrapping updates image
-counts. The shared convergence check still reads metrics on the host.
+counts. The CUDA replay also runs the early stop with a host-only sampler.
+
+### Bounded submission
+
+The policy sampler counts completed moves on device, verifies consecutive
+indices and retains the last metrics. Its host-only counterpart takes the
+synchronous path. Both must return the same two-move state. Each active
+move reduces the four force and displacement statistics, normalizes by
+the mobile degrees of freedom and differences consecutive energies before
+the registered policies vote. Success requires at least one requirement,
+every requirement satisfied and no stop. The first stop overrides a success.
+A terminal vote disables subsequent moves in the batch of up to 32, including
+force initialization, neighbor updates and trial evaluation. Invalid capture
+tickets retire without recording. Only the completed prefix enters the trace.
+The driver checks the count between batches, so the device storage for votes
+and records is O(number of criteria + batch size) even for a wide budget.
+
+L-BFGS uses the same gate around trials. From the saved origin x and slope
+g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and recomputes
+the wrapped position from x. On failure the optimizer restores the saved
+images, coordinates, force words and scalar bundle. The snapshot costs O(N)
+work and storage. The pair ring and cluster tile traversal are unchanged.

@@ -119,7 +119,9 @@ template <bool Energy, bool Virial, bool Derivative>
 __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
                                 int tile_slots, int extra_slots, int stride,
                                 EnergyTerm energy, acc_t* stress,
-                                acc_t* derivative) {
+                                acc_t* derivative, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const int chunks = (*tile_count + warp::subgroups_per_block(kTileBlock) - 1)
                        / warp::subgroups_per_block(kTileBlock);
@@ -168,7 +170,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     const int* __restrict__ tile_count, Box box_arg,
     const ClusterImage* __restrict__ images, force_t cut2, int owned_rows,
     const int* __restrict__ row_counts, fixed_t* fx, fixed_t* fy, fixed_t* fz,
-    ForceFault* fault, acc_t* partial, int partial_stride) {
+    ForceFault* fault, acc_t* partial, int partial_stride, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     using Param = typename Term::Param;
     const ForceBox box = box_arg.current().as<force_t>();
     // Device-decided owned count (multi-GPU), else the host count.
@@ -555,7 +559,7 @@ class ClusterTileEngine {
                     packed_.masks, tile_count_(), ctx.runtime.host_box,
                     p->cl_image, cut2, n_owned, f.row_counts, f.atoms.fx,
                     f.atoms.fy, f.atoms.fz, f.force_fault, partial_,
-                    partial_capacity_);
+                    partial_capacity_, ctx.runtime.opt.enabled);
         };
         if (ctx.runtime.host_box.ortho)
             run(std::true_type{});
@@ -613,7 +617,8 @@ class ClusterTileEngine {
                 <<<grid_size(partial_capacity_), kDefaultBlock, 0,
                    static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
                     partial_, tile_count_(), tile_slots_, extra_,
-                    partial_capacity_, energy, stress, derivative);
+                    partial_capacity_, energy, stress, derivative,
+                    ctx.runtime.opt.enabled);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
     }

@@ -123,10 +123,23 @@ cpu::Frame make_frame() {
     return frame;
 }
 
+__global__ void stop_after(BigInt completed, BigInt limit, const int* enabled,
+                           Verdict* result) {
+    if (*enabled)
+        *result = completed >= limit ? Verdict::Stop : Verdict::Continue;
+}
+
 /// @brief Stop after `n` iterations (any LAMMPS stop condition but MAXITER).
 class StopAfter : public cuda::Criterion {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
+    DevicePolicy device_policy() const override {
+        return [limit = n_](const ConvergenceMetrics*, BigInt iteration,
+                            const int* enabled, Verdict* vote, void* stream) {
+            stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                iteration + 1, limit, enabled, vote);
+        };
+    }
     std::string name() const override { return "stop_after"; }
     Verdict verdict(const cuda::LoopState& s) override {
         return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
@@ -366,6 +379,25 @@ TEST(Minimize, RunDoesNotNarrowWideBudget) {
     frame.box = cpu::Box::cubic(10);
     EXPECT_EQ(min.run(frame, BigInt{1} << 40), 1);
     EXPECT_EQ(force.calls, 2); // Preparation plus one iteration.
+}
+
+TEST(Minimize, RunStopsInsideSecondBatchWithExactTrace) {
+    auto frame = make_frame();
+    cuda::minimizer::Minimize min;
+    cuda::minimizer::LBFGS optimizer{5, 0.01, 10};
+    min.set_optimizer_ref(optimizer);
+    min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
+    min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
+    min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
+    min.add_criterion(StopAfter{35});
+    min.build();
+    EXPECT_EQ(min.run(frame, BigInt{1} << 40), 35);
+    EXPECT_EQ(min.stop_reason(), "stop_after");
+    EXPECT_FALSE(min.converged());
+    ASSERT_EQ(optimizer.trace().size(), 35u);
+    EXPECT_EQ(optimizer.trace().back().step, 35);
+    EXPECT_DOUBLE_EQ(optimizer.trace().back().energy, frame.meta.get(kEnergy));
+    EXPECT_DOUBLE_EQ(optimizer.trace().back().max_force, optimizer.max_force());
 }
 
 // Every iteration of `run` moves the state far beyond the tolerances, and a

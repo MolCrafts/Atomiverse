@@ -42,7 +42,7 @@ class ConvCheck {
     /// @brief Release all resources allocated in build().
     void destroy();
 
-    /// @brief Reduce the metrics, sync, publish them, record the trace entry.
+    /// @brief Publish metrics to the active batch or the synchronous host policy.
     ///
     /// The first sample has energy change 1e30. Later samples use the
     /// previous device record, even when the optimizer truncates its trace.
@@ -68,6 +68,7 @@ class ConvCheck {
     double max_force() const { return max_force_; }
 
   private:
+    friend class Minimize;
     int n_ = 0;                  ///< Atom count.
     acc_t* d_metrics_ = nullptr; ///< Device {max_f, sum_f2, max_disp, sum_d2}.
     ATV::minimizer::OptRecord* d_record_ = nullptr;

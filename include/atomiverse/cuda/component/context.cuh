@@ -119,7 +119,14 @@ struct ExecServices {
     bool energy_requested = true;
 };
 
+namespace minimizer::internal {
+struct Batch;
+}
+
 struct OptimizationServices {
+    minimizer::internal::Batch* batch = nullptr;
+    const int* enabled =
+        nullptr; ///< Device phase predicate, null outside bounded submission.
     const int* fixed = nullptr; ///< Borrowed device atoms.fixed for this run.
     int mobile = 0;             ///< Mobile rows when fixed is non-null.
     /// Reentrant force-phase service owned by the active minimizer: enqueues

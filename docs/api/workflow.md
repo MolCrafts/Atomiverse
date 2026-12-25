@@ -23,6 +23,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::Criterion
 
+::: ATV::cuda::Criterion
+
+::: ATV::cuda::Criterion::device_policy
+
 ::: ATV::cpu::ForceConverged
 
 ::: ATV::cpu::AllReplicasConverged
