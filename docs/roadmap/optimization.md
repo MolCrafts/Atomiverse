@@ -15,9 +15,9 @@ flag. Legend: [Roadmap index](index.md).
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
 | Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` |
 | FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
-| Steepest descent | ○ | ✓ | CPU: only as CG β = 0; no SD component |
+| Steepest descent | ✓ | ✓ | Mass-weighted, fixed-step C++ optimizer. CPU also accepts a per-atom displacement bound. Analytic steps and OpenMM forces in `regressions/minimizer/sd/`. |
 | Cartesian coordinates | ✓ | ✓ | |
-| Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS and FIRE, plus CUDA steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
+| Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS, FIRE and steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ○ | ○ | |
 | Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
