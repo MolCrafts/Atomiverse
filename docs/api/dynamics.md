@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::FixAddForce
 
+::: ATV::cuda::md::FixAddForce
+
 ::: ATV::cpu::md::NeighborList
 
 ::: ATV::cpu::PairLJCut

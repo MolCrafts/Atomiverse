@@ -16,6 +16,15 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#ifdef ADDFORCE_CUDA
+#include "atomiverse/cuda/dynamics/fix_addforce.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#endif
+
 namespace {
 using namespace ATV;
 
@@ -113,7 +122,14 @@ int main() {
     for (bool lj : {false, true})
         for (auto name : {"control", "empty", "pull"})
             for (bool dynamics : {false, true})
+#ifdef ADDFORCE_CUDA
+                replay<ATV::cuda::Evaluate, ATV::cuda::md::MD,
+                       ATV::cuda::NeighborList, ATV::cuda::PairLJCut,
+                       ATV::cuda::md::VelocityVerlet,
+                       ATV::cuda::md::FixAddForce>(lj, name, dynamics);
+#else
                 replay<cpu::Evaluate, cpu::md::MD, cpu::md::NeighborList<>,
                        cpu::PairLJCut, cpu::md::VelocityVerlet,
                        cpu::md::FixAddForce>(lj, name, dynamics);
+#endif
 }

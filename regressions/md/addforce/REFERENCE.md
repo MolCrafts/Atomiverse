@@ -59,3 +59,11 @@ Require untouched zeros exactly and allow 1e-12 absolute for other zero
 references. Compare the energy difference from the matching control to
 `pull` at step 0. At later steps the zero pair potential makes the total
 energy equal to the bias energy at the current geometry.
+
+For CUDA, compile the same source as CUDA C++20 with `ADDFORCE_CUDA`
+defined and link against the CUDA-enabled library. The kernel assigns one
+thread per owned atom. Matching threads add directly to their own fixed-point
+force rows. When energy is requested they read the current diagonal cell
+lengths on device and evaluate the same unwrapped dot product. Other lanes
+supply zero to the CUB block sum. One atomic addition per block accumulates
+energy, giving linear work and constant scratch space per block.

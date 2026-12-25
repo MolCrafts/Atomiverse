@@ -105,6 +105,7 @@ cluster hardware.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Constant E-field | ✓ | ◐ | `FixEfield` (LAMMPS `fix efield`, constant path): \(F = qE\), field in V/Å; \(U = -\sum q\,E\cdot r^u\) through the image flags (orthorhombic and triclinic), no virial (LAMMPS `fix_modify virial` default off). CUDA `cuda::md::FixEfield`: device-only, graph-capturable; unit tests vs analytic and CPU on a charged pair, no external pin. Wire ID 38; Python `FixEfield` via `MD.set_evaluator` on CPU and CUDA |
+| Constant force by type | ◐ | ◐ | C++ `md::FixAddForce` in Evaluate and Verlet, orthorhombic cells, signed image flags and no bias virial. [LAMMPS constant-force pins](../../regressions/md/addforce/REFERENCE.md) |
 | Oscillating E-field | ✓ | ○ | |
 | Constant-force pull | ✓ | ○ | |
 | Constant-velocity pull (SMD) | ◐ | ○ | No external pin; self-pinned case removed |
