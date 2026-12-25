@@ -89,6 +89,8 @@ atv_perf_cases(SOURCES md/gaff.cu
 atv_perf_cases(SOURCES md/residency.cu
                REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
 # minimize
+atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp
+               REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 # vibration

@@ -608,3 +608,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "optimization.internal-coordinates"
+chapter = "optimization.md"
+label = "Redundant internal-coordinate minimization"
+scope = "Single-rank fixed-cell C++ Minimize with ordered bonds, angles, proper torsions and optional fixed atoms."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived OpenMM and analytical cases in regressions/minimizer/internal-coordinates and native minimize.internal_coordinates.cpu timing case."
