@@ -15,6 +15,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VirtualSites::Redistribute
 
+::: ATV::cuda::md::VirtualSites
+
+::: ATV::cuda::md::VirtualSites::Place
+
+::: ATV::cuda::md::VirtualSites::Redistribute
+
 ::: ATV::cpu::md::FixFreeze
 
 ::: ATV::cuda::md::FixFreeze

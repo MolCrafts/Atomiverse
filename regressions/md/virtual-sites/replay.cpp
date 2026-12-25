@@ -1,4 +1,4 @@
-/// Public CPU MD virtual-site snapshots in the OpenMM deck's tag order.
+/// Public MD virtual-site snapshots in the OpenMM deck's tag order.
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -7,13 +7,25 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/dynamics/virtual_sites.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
+
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
 using namespace ATV;
 namespace {
-using Sites = cpu::md::VirtualSites;
+using Sites = backend::md::VirtualSites;
 constexpr TagInt tags[] = {61,  8,   92,  17,  44,  73,  31,
                            107, 115, 169, 143, 188, 109, 121};
 constexpr double parents[][3] = {
@@ -61,18 +73,24 @@ void replay(bool tilted, bool split, int pair_site) {
         }
     }
     Sites::Place place(sites);
-    cpu::md::MD sim;
+    backend::md::MD sim;
     sim.set_units("metal");
     sim.enable_profiling(ProfileLevel::off);
+
+    sim.set_integrator(backend::md::VelocityVerlet{.0005});
+#ifdef __CUDACC__
+    sim.set_thermo(1, {"press"});
+    sim.set_neighbor(backend::NeighborList{4, .3});
+#else
     sim.add_criterion(cpu::PressureConverged{0, 1e-12});
-    sim.set_integrator(cpu::md::VelocityVerlet{.0005});
     sim.set_neighbor(
         cpu::md::NeighborList<>{4, .3, 1, 0, false}.set_atom_sort(1, 1.0));
+#endif
     if (pair_site >= 0)
-        sim.set_evaluator(cpu::PairLJCut{{{1, 2, 1, 2}}, 4});
+        sim.set_evaluator(backend::PairLJCut{{{1, 2, 1, 2}}, 4});
     else
         sim.set_evaluator(
-            cpu::BondHarmonic{{.7, 1.1, .9, 1.2}, {1.4, 1.3, 1.6, 1.1}});
+            backend::BondHarmonic{{.7, 1.1, .9, 1.2}, {1.4, 1.3, 1.6, 1.1}});
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
     sim.on(md::Phase::post_force).add(Sites::Redistribute(sites), 50);

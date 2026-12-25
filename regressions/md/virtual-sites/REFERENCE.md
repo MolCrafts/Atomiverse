@@ -15,6 +15,14 @@ $E=K(r-r_0)^2$. OpenMM takes twice the spring coefficient in kJ/mol/nm²
 and ten times the cross coefficient in nm⁻¹. One eV per particle is
 96.48533212331002 kJ/mol.
 
+For the CUDA replay compile the same file as CUDA C++20. Each thread
+processes one independent site. For n = u × v, the cross term transforms
+under a deformation A as det(A) times the inverse transpose of A acting
+on n. Its extra force moment is c[(n·F)I − F⊗n − n⊗F]. Blocks reduce
+these six components before adding them to the system virial. Both
+kernels cost O(sites), with atomic deposits on shared parents. CUDA wraps
+sites each drift with image flags relative to parent zero.
+
 Compile `replay.cpp` as a C++20 client linked to `atomiverse`. Save its
 JSON lines as `snapshots.jsonl` and pass that path as a second argument
 after the deck to repeat the reference at each moving configuration.

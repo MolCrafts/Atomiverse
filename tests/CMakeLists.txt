@@ -813,6 +813,7 @@ atv_unit_test(cuda/dynamics/test_fix_langevin.cu REQUIRES MD NEIGHBOR POTENTIALS
 atv_unit_test(cuda/dynamics/test_fix_rattle.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_freeze.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_settle.cu REQUIRES MD NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/dynamics/test_virtual_sites.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_shake.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_init.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_kinetic_energy.cu REQUIRES MD)
