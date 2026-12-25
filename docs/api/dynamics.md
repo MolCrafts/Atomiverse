@@ -215,6 +215,14 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::PairLJClass2CoulLong
 
+## Stillinger–Weber
+
+::: ATV::cpu::SWPotential
+
+::: ATV::cpu::StillingerWeber
+
+::: ATV::cuda::StillingerWeber
+
 ## Single-type radial pairs
 
 ::: ATV::cuda::PairWCA

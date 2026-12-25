@@ -105,7 +105,7 @@ phi3    = lambda*eps*(cos(theta) - cos(theta0))^2
           * exp(gamma*sigma/(r_ij - a*sigma)) * exp(gamma*sigma/(r_ik - a*sigma))
 ```
 
-Silicon parameters, as published (`cpu/potentials/sw_data/sw_tables.h`):
+Silicon parameters, as published (`potentials/internal/sw_tables.h`):
 
 | eps [eV] | sigma [Å] | A | B | p | q | a | lambda | gamma | cos(theta0) |
 |---|---|---|---|---|---|---|---|---|---|
