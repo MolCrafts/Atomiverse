@@ -25,7 +25,9 @@ namespace scf {
 namespace internal {
 namespace {
 constexpr int kThreads = 256;
-constexpr int kLibraryLimit = 64;
+// Above one warp, batched syevj downloads the off-diagonal norm and
+// synchronizes the stream between sweeps on CUDA 13.
+constexpr int kLibraryLimit = 32;
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 constexpr int kMaxSweeps = 100;

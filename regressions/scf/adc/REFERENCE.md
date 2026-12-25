@@ -485,7 +485,9 @@ The occupied-slice transformation costs O(o n⁴) for n AO functions.
 The stored MO blocks cost O(o²v(v+c)). A panel of width m uses
 O(dm + m²) scratch in addition to O(dc) operator storage. Applying the
 operator costs O(dcm), projection O(dm²) and each Jacobi sweep O(m³).
-Use the identity panel through d = 215. Larger operators use a 64-column
+Use batched cuSOLVER Jacobi through order 32 and device cyclic Jacobi
+above that to avoid per-sweep host norm transfers. Use the identity panel
+through d = 215. Larger operators use a 64-column
 restarted Davidson space, up to 16 requested roots and 48 steps.
 Start from low diagonal coordinates including two-hole configurations.
 Precondition by the diagonal and reorthogonalize twice. Retain the lowest
