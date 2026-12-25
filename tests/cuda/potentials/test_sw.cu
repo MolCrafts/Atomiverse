@@ -1,0 +1,75 @@
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/sw.h"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/sw.cuh"
+#include "cuda/precision_helpers.h"
+#include <gtest/gtest.h>
+
+TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows) {
+    using namespace ATV;
+    const cpu::SWPotential si{molrs::Element::Si, "stillinger-weber"};
+    for (bool gan : {false, true})
+        for (bool full : {false, true}) {
+            auto host = gan ? cpu::StillingerWeber{"GaN", full}
+                            : cpu::StillingerWeber{si, full};
+            auto gpu = gan ? ATV::cuda::StillingerWeber{"GaN", full}
+                           : ATV::cuda::StillingerWeber{si, full};
+            cpu::Evaluate a;
+            ATV::cuda::Evaluate b;
+            a.set_units("metal");
+            b.set_units("metal");
+            a.set_neighbor(cpu::md::NeighborList<>{host.neighbor_cutoff(), .3});
+            b.set_neighbor(ATV::cuda::NeighborList{gpu.neighbor_cutoff(), .3});
+            a.set_evaluator_ref(host);
+            b.set_evaluator_ref(gpu);
+            a.build();
+            b.build();
+            const int n = gan ? 40 : 2;
+            cpu::Frame left(n), right(n);
+            auto h =
+                gan ? Mat3::diagonal(5, 5, 5) : Mat3::diagonal(3.1, 3.2, 3.3);
+            h(0, 1) = .41;
+            h(0, 2) = .22;
+            h(1, 2) = .31;
+            for (auto* f : {&left, &right}) {
+                f->box = cpu::Box(h);
+                for (int i = 0; i < n; ++i) {
+                    f->span(kAtom_type)[i] = 0;
+                    f->span(kAtom_mass)[i] = 1;
+                    f->span(kAtom_tag)[i] = n - i;
+                    f->span(kAtom_atomic_number)[i] =
+                        gan ? (i % 3 ? 31 : 7) : 14;
+                    f->span(kAtom_x)[i] =
+                        gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i;
+                    f->span(kAtom_y)[i] =
+                        gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i;
+                    f->span(kAtom_z)[i] =
+                        gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i;
+                }
+            }
+            a.run(left);
+            b.run(right);
+            auto check = [](double x, double y) {
+                const double tol =
+                    std::abs(x) <= 1e-12 ? 1e-11 : 1e-9 * std::abs(x);
+                EXPECT_NEAR(x, y,
+                            atv_test::tolerance<ATV::cuda::pos_t>(
+                                tol, 128 * std::max(1., std::abs(x))));
+            };
+            check(left.meta.get(kEnergy), right.meta.get(kEnergy));
+            check(left.meta.get(kEnergyPair), right.meta.get(kEnergyPair));
+            for (int d = 0; d < 6; ++d)
+                check(left.meta.get(kStress)[d], right.meta.get(kStress)[d]);
+            for (int i = 0; i < n; ++i) {
+                int j = 0;
+                while (j < n
+                       && left.span(kAtom_tag)[i] != right.span(kAtom_tag)[j])
+                    ++j;
+                ASSERT_LT(j, n);
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                    check(left.span(key)[i], right.span(key)[j]);
+            }
+        }
+}

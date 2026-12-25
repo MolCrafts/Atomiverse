@@ -69,3 +69,24 @@ coefficient for each accepted leg in batches of 64. A single batch costs
 O(z) exponentials for z neighbors. Longer rows revisit later batches for
 cross terms only, with O(z + z²/64) exponentials, O(z²) angle work and
 bounded scratch. Pair tallies occur only on the primary traversal.
+
+## CUDA comparison
+
+Compile the same client as CUDA C++20 with `SW_CUDA` defined. Feed the
+same inputs to `cuda::Evaluate` and compare by tag as above.
+
+The device walks the full cluster CSR twice. The first pass counts
+legs per center and a CUB exclusive scan assigns disjoint ranges for the
+second pass. For displacement d and radius R, each allowed translation
+satisfies |(H⁻¹d)ₐ + nₐ| ≤ R ‖rowₐ(H⁻¹)‖ by Cauchy–Schwarz.
+The Cartesian cutoff removes the extra candidates. A unique image needs
+only fractional rounding. Self translations retain their own moments.
+
+A warp owns a center. Row order selects one orientation per pair, with
+lexicographic translation order breaking self ties. Symmetric pair
+tables make this equivalent to tag parity. Lane j streams k > j, sums
+the force on j and deposits each k force. The subgroup reduces the
+negative leg sum for the center. Six image moments and energy reduce
+through block partials. For bounded image multiplicity the work is
+linear in candidate pairs plus the sum of squared coordination counts,
+with linear storage in centers and accepted legs.

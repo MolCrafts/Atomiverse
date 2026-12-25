@@ -8,6 +8,17 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/sw.h"
 
+#ifdef SW_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/sw.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
+namespace backend = ATV::cpu;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+
 using namespace ATV;
 
 int main() {
@@ -39,17 +50,16 @@ int main() {
                                 : ((mapping == "Ga,N") == (type == 1) ? 31 : 7);
         }
         for (bool full : {true, false}) {
-            auto sw =
-                mapping == "Si"
-                    ? cpu::StillingerWeber{cpu::SWPotential{molrs::Element::Si,
-                                                            "stillinger-weber"},
-                                           full}
-                    : cpu::StillingerWeber{"GaN", full};
-            cpu::Evaluate eval;
+            auto sw = mapping == "Si"
+                          ? backend::StillingerWeber{cpu::SWPotential{
+                                                         molrs::Element::Si,
+                                                         "stillinger-weber"},
+                                                     full}
+                          : backend::StillingerWeber{"GaN", full};
+            backend::Evaluate eval;
             eval.set_units("metal");
             eval.enable_profiling(ProfileLevel::off);
-            eval.set_neighbor(
-                cpu::md::NeighborList<>{sw.neighbor_cutoff(), .3, 1, 0, true});
+            eval.set_neighbor(List{sw.neighbor_cutoff(), .3});
             eval.set_evaluator_ref(sw);
             eval.build();
             for (int pass = 0; pass < 2; ++pass) {

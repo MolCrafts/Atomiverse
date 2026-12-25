@@ -158,6 +158,8 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cpu::StillingerWeber
 
+::: ATV::cuda::StillingerWeber
+
 ## Single-type radial pairs
 
 ::: ATV::cuda::PairWCA

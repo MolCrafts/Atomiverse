@@ -17,7 +17,7 @@ label = "Stillinger–Weber silicon and GaN"
 scope = "Evaluate with full or pair-only SW in metal units, including periodic images, forces and global virial."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "LAMMPS 20250722 pins in regressions/forcefield/sw. No live comparison row."
 
 [[capabilities]]

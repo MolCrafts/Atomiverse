@@ -20,7 +20,10 @@ struct SWPair {
           gamma_sigma(row.gamma * sigma), amplitude(row.A * row.eps), b(row.B) {
     }
 
-    double two_body(double r, double* derivative) const {
+#if defined(__CUDACC__) || defined(__HIPCC__)
+    __host__ __device__
+#endif
+        double two_body(double r, double* derivative) const {
         if (r >= cutoff) {
             if (derivative)
                 *derivative = 0;
