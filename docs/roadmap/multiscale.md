@@ -11,7 +11,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mulliken | ✓ | ✓ | |
-| Löwdin | ✓ | ○ | |
+| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
 | NPA / Hirshfeld / RESP / Gasteiger | ○ | ○ | |

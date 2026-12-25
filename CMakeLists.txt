@@ -865,6 +865,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/rhf.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
+            src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>

@@ -38,7 +38,7 @@ function(atv_install_headers target)
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
             "^cpu/multiscale/qmmm_electrostatic\\.h$"
             "^cpu/electronic/cpmd\\.h$"
-            "^cuda/observe/mulliken\\.cuh$")
+            "^cuda/observe/(mulliken|lowdin)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_PW)
         list(APPEND excluded "^(cpu|cuda)/planewave/" "^electronic/norm_conserving_potential\\.h$")

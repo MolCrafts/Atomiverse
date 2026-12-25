@@ -29,6 +29,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::D4
 
+::: ATV::cuda::LowdinOutputs
+
+::: ATV::cuda::lowdin_charge
+
+::: ATV::cuda::lowdin_spin
+
 ::: ATV::cuda::scf::MP2
 
 ::: ATV::cuda::scf::D3Zero

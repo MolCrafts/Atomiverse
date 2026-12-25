@@ -28,6 +28,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/delta_scf.cuh"
+#include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
@@ -172,6 +173,8 @@ struct UhfLoopState {
     std::vector<double> positions_bohr;
     std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
+    bool analyze = false;
+    std::shared_ptr<const LowdinOutputs> populations;
     UhfStage fock;
     UhfStage mix;
     UhfStage diag;
@@ -198,6 +201,18 @@ UHF::UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in,
       level_shift(level_shift_in), compute_force(compute_force_in),
       loop_(std::make_unique<UhfLoopState>()) {
     wire_stages_();
+}
+
+UHF& UHF::with_lowdin(bool enabled) & {
+    loop_->analyze = enabled;
+    return *this;
+}
+
+std::shared_ptr<const LowdinOutputs> UHF::result_handle() const {
+    if (!energy_available_ || !loop_->populations)
+        throw std::logic_error(
+            "lowdin: call with_lowdin() before standalone run");
+    return loop_->populations;
 }
 
 UHF::~UHF() { release_engine_(); }
@@ -385,7 +400,17 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     energy_available_ = false;
     loop_->determinant.reset();
     this->status_.reset();
+    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
+                          && &this->backend_->frame() == &frame;
+    loop_->populations.reset();
+    if (loop_->analyze && (!retrieve || !frame.scalars))
+        throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, host_current);
+    internal::Lowdin analysis;
+    if (loop_->analyze)
+        analysis.build(static_cast<cudaStream_t>(ctx.stream),
+                       loop_->slot.cycle->workspace(),
+                       &loop_->slot.cycle->beta());
     loop_->slot.cycle->begin(ctx.stream);
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -429,10 +454,13 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                  + std::to_string(cap) + " iterations");
     if (compute_force && ctx.exec.forces_requested)
         assemble_forces_(ctx, frame);
-    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
-                          && &this->backend_->frame() == &frame;
-    if (retrieve)
+    if (retrieve) {
+        if (loop_->analyze)
+            analysis.enqueue();
         pull_energy_(ctx, frame);
+        if (loop_->analyze)
+            loop_->populations = analysis.result();
+    }
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = true;
@@ -490,12 +518,12 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
 }
 
 void UHF::run(cpu::Frame& frame) {
+    energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         ATV::units::evaluate_in(frame, "electronic",
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
-    energy_available_ = false;
     cache_host_types(frame);
     if constexpr (kPrecisionMode == PrecisionMode::Single) {
         // Single-mode classical coordinates have no correction column.

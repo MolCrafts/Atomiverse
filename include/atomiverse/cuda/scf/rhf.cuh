@@ -52,6 +52,7 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV {
@@ -87,6 +88,15 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        nuclear forces after SCF (standalone `forces()` always
     ///        computes them). Mutable for `with_gradient` chaining only.
     bool compute_force = true;
+
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    RHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
 
     /// @brief Construct RHF parameters (primary public form).
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
