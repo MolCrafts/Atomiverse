@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
@@ -14,6 +15,14 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#ifdef __CUDACC__
+#include "atomiverse/cuda/dynamics/fix_move.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#endif
 
 namespace {
 using namespace ATV;
@@ -46,6 +55,7 @@ void write_state(const cpu::Frame& f, std::string_view name, BigInt step) {
 
 template <class Driver, class Neighbor, class Pair, class Verlet, class Move>
 void run(std::string_view name) {
+    constexpr bool cpu_driver = std::is_same_v<Driver, cpu::md::MD>;
     cpu::Frame f(4);
     f.box = cpu::Box::cubic(10);
     constexpr double initial[][6] = {{9.999, 3, 4, .01, .02, -.03},
@@ -63,15 +73,24 @@ void run(std::string_view name) {
             f.span(key)[i] = initial[j][k++];
         f.span(kAtom_image)(i, 2) = j == 1 ? -1 : 0;
     }
+    if (name == "cross") {
+        f.span(kAtom_y)[1] = .0005;
+        f.span(kAtom_vx)[0] = -.01;
+        f.span(kAtom_vy)[0] = -800;
+    }
     f.clear_tag_index();
     f.rebuild_tag_index(0, 4);
     constexpr double dt = .005;
     Move move{.4, -.2, .1, 0, dt};
     Driver sim;
     sim.set_units("lj");
-    if (name == "permuted")
-        sim.set_neighbor(Neighbor{3., .3, 1, 0, false}.set_atom_sort(1, 2.));
-    else
+    if (name == "permuted" || name == "cross") {
+        if constexpr (cpu_driver)
+            sim.set_neighbor(
+                Neighbor{3., .3, 1, 0, false}.set_atom_sort(1, 2.));
+        else
+            sim.set_neighbor(Neighbor{3., .001}); // Less than one drift.
+    } else
         sim.set_neighbor(Neighbor{3., .3});
     sim.set_evaluator(Pair{.8, 1., 3.});
     sim.set_integrator(Verlet{dt});
@@ -92,7 +111,7 @@ void run(std::string_view name) {
         const auto row = std::find(tags, tags + 4, 1) - tags;
         if (step == 0)
             initial_row = row;
-        if (step == 3 && name == "permuted" && row == initial_row)
+        if (cpu_driver && step == 3 && name == "permuted" && row == initial_row)
             throw std::runtime_error("Crossing atom did not change rows");
     }
     if (name == "split") {
@@ -101,10 +120,14 @@ void run(std::string_view name) {
         *std::find(tags, tags + 4, 1) = 99;
         f.clear_tag_index();
         f.rebuild_tag_index(0, 4);
+        using InputError = std::conditional_t<cpu_driver, std::runtime_error,
+                                              std::invalid_argument>;
         try {
             sim.run(f, 1);
-        } catch (const std::runtime_error& error) {
-            if (std::string_view(error.what()).find("identity")
+        } catch (const InputError& error) {
+            if (std::string_view(error.what())
+                    .find(cpu_driver ? "identity"
+                                     : "does not support these input changes")
                 != std::string_view::npos)
                 return;
             throw;
@@ -114,13 +137,25 @@ void run(std::string_view name) {
 }
 } // namespace
 
-int main() try {
+int main(int argc, char** argv) try {
     ATV::log_init({.console = false});
     ATV::report_logger().set_level(spdlog::level::off);
     std::cout << std::setprecision(17);
-    for (auto name : {"linear", "split", "reordered", "permuted"})
+    const std::string_view backend = argc == 1 ? "cpu" : argv[1];
+    for (auto name : {"linear", "split", "reordered", "permuted", "cross"}) {
+#ifdef __CUDACC__
+        if (backend == "cuda") {
+            run<ATV::cuda::md::MD, ATV::cuda::NeighborList,
+                ATV::cuda::PairLJCut, ATV::cuda::md::VelocityVerlet,
+                ATV::cuda::md::FixMove>(name);
+            continue;
+        }
+#endif
+        if (backend != "cpu")
+            throw std::invalid_argument("specify cpu or cuda");
         run<ATV::cpu::md::MD, ATV::cpu::md::NeighborList<>, ATV::cpu::PairLJCut,
             ATV::cpu::md::VelocityVerlet, ATV::cpu::md::FixMove>(name);
+    }
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;

@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::FixMove
 
+::: ATV::cuda::md::FixMove
+
 ::: ATV::cpu::md::FixAddForce
 
 ::: ATV::cuda::md::FixAddForce
