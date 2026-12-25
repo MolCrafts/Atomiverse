@@ -103,7 +103,9 @@ class LinearInterpolation : public ReplicaExpansion {
                   cpu::Frame& out) const override;
 
   private:
+    /// @cond
     friend class ATV::cuda::PathDriver;
+    /// @endcond
     cpu::Frame final_;
     int n_images_;
 };
@@ -136,7 +138,9 @@ class IdentityReplication : public ReplicaExpansion {
                   cpu::Frame& out) const override;
 
   private:
+    /// @cond
     friend class ATV::cuda::PathDriver;
+    /// @endcond
     std::vector<double> parameters_;
 };
 
