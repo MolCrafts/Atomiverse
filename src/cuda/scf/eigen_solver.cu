@@ -344,6 +344,16 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
 void EigenSolver::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ws.converged)
         return;
+    enqueue(ctx, ws);
+    ATV_CUDA_CHECK(
+        cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+    if (h_info_[0] != 0 || h_info_[1] != 0)
+        throw std::runtime_error(
+            "CUDA SCF eigensolver failed, info=" + std::to_string(h_info_[0])
+            + ", input_status=" + std::to_string(h_info_[1]));
+}
+
+const int* EigenSolver::enqueue(const SolverContext& ctx, SCFWorkspace& ws) {
     if (!d_info_ || ws.n != n_ || !ws.H || !ws.C || !ws.eig)
         throw std::logic_error(
             "CUDA SCF eigensolver: missing or changed workspace");
@@ -379,11 +389,7 @@ void EigenSolver::step(const SolverContext& ctx, SCFWorkspace& ws) {
             ws.H, static_cast<double*>(d_work_), ws.C, ws.eig, n_, d_info_);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (h_info_[0] != 0 || h_info_[1] != 0)
-        throw std::runtime_error(
-            "CUDA SCF eigensolver failed, info=" + std::to_string(h_info_[0])
-            + ", input_status=" + std::to_string(h_info_[1]));
+    return d_info_;
 }
 
 void EigenSolver::destroy(const SolverContext&, SCFWorkspace&) {

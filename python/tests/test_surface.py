@@ -21,7 +21,7 @@ namespace (pinned per row in test_namespaces.py):
   ``RHF`` / ``UHF`` / ``ROHF`` / ``GHF`` / ``RKS`` / ``UKS`` through
   ``atomiverse.scf``. They are compile-optional (``ATV_BUILD_HF``) and are
   included in the top-level ``__all__`` when the installed extension carries them.
-  CUDA HF builds additionally expose ``CudaRHF`` and ``CudaUHF``.
+  CUDA HF builds additionally expose ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 * Plane-wave DFT uses the concrete ``PW`` method (members → build → run).
   PW types are present only when the extension was
   built with ``ATV_BUILD_PW=ON``; the deleted functional entry is absent on
@@ -80,7 +80,7 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 _SCF_METHODS: tuple[str, ...] = (
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
 )
-_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaUHF")
+_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF")
 
 # ── Shared surface definitions ──────────────────────────────────────
 
@@ -196,6 +196,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "RKS",
         "UKS",
         "CudaRHF",
+        "CudaRKS",
         "CudaUHF",
         "Hessian",
         "HessianResult",

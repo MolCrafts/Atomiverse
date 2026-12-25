@@ -2,7 +2,7 @@
 
 Adapter factories import and fingerprint runtimes only. Each measured call
 constructs its own frame, molecule, integration grid and solver, then releases
-them. Gaussian CUDA KS is explicitly unavailable until a device method exists.
+them. CUDA participation requires the matching molecular method.
 """
 
 from __future__ import annotations
@@ -103,7 +103,8 @@ def row(
                 justification="Every analytic force component against live PySCF with full moving-grid response.",
             )
         )
-    if (method, xc, basis, task) == ("RKS", "LSDA", "STO-3G", "energy"):
+    cuda_lsda = (method, xc, basis, task) == ("RKS", "LSDA", "STO-3G", "energy")
+    if cuda_lsda:
         checks.extend(
             Check(
                 observable=name,
@@ -143,8 +144,10 @@ def row(
                 engine="atomiverse",
                 backend="cuda",
                 role="atv",
-                available=False,
-                unavailable_reason=f"Gaussian CUDA {method} is not implemented; CUDA PW/GPW are separate representations",
+                available=cuda_lsda,
+                unavailable_reason=None if cuda_lsda else (
+                    f"Gaussian CUDA {method} {xc}/{basis} {task} is not implemented"
+                ),
                 entrypoint="benchmarks.scf.dft:atv_adapter",
             ),
             Participant(
@@ -161,7 +164,7 @@ def row(
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
-    if not participant.available or participant.backend != "cpu":
+    if not participant.available or participant.backend not in {"cpu", "cuda"}:
         raise CapabilityUnavailable(
             participant.unavailable_reason or "Gaussian CUDA KS is not implemented"
         )
@@ -169,26 +172,27 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     molpy = importlib.import_module("molpy")
     scf = importlib.import_module("atomiverse.scf")
     threadpoolctl = importlib.import_module("threadpoolctl")
-    cls = getattr(scf, row.model["method"], None)
+    cuda = participant.backend == "cuda"
+    cls = getattr(scf, ("Cuda" if cuda else "") + row.model["method"], None)
     if cls is None or not hasattr(cls, "grid"):
         raise BindingMissing(
             "Public KS method with an explicit integration-grid control is required"
         )
     limits = threadpoolctl.threadpool_limits(limits=threads)
-    backend = scf.backend_info()
+    backend = scf.cuda_backend_info() if cuda else scf.backend_info()
     meta = _metadata(
         "atomiverse",
         importlib.import_module(cls.__module__),
         threadpoolctl,
         threads,
-        backend="cpu",
+        backend=participant.backend,
         backend_info=backend,
     )
     meta.update(
         requested_model=row.model,
         comparison_class="matched_accuracy",
         resource_mismatch=_thread_mismatch(meta["threadpools"], threads)
-        or backend.get("openmp_threads") != threads,
+        or (not cuda and backend.get("openmp_threads") != threads),
     )
 
     def run():
@@ -219,8 +223,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             )
         solver = cls(**kwargs)
         try:
-            solver.grid = row.model["grid"]
-            solver.max_memory_mb = participant.options["max_memory_mb"]
+            if not cuda:
+                solver.grid = row.model["grid"]
+                solver.max_memory_mb = participant.options["max_memory_mb"]
             for field in [
                 "init_guess",
                 "damping",
@@ -228,7 +233,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 "diis_space",
                 "diis_start_cycle",
             ]:
-                setattr(solver, field, row.model[field])
+                if cuda and field != "conv_tol_grad":
+                    if getattr(solver, field) != row.model[field]:
+                        raise ScientificFailure(f"CUDA RKS has a different {field}")
+                else:
+                    setattr(solver, field, row.model[field])
             if solver.grid != row.model["grid"] or solver.xc != row.model["xc"]:
                 raise ScientificFailure(
                     "Native KS grid or XC differs from the requested model"
@@ -284,7 +293,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "grid",
                     "tol",
                     "max_iter",
-                    "max_memory_mb",
+                    *([] if cuda else ["max_memory_mb"]),
                     "init_guess",
                     "damping",
                     "conv_tol_grad",

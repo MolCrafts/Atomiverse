@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF`` and ``CudaUHF``.
+``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -180,7 +180,8 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
 
 if hasattr(_cpp, "CudaRHF"):
     CudaRHF = _cpp.CudaRHF
+    CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += ["CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]

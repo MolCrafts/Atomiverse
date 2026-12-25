@@ -46,6 +46,8 @@ class EigenSolver {
     /// @brief Diagonalize H, writing sorted eigenvectors to C and values to eig.
     /// @param ctx Launch context (CUDA stream + device frame + step index).
     /// @param ws SCF electronic-structure workspace.
+    // Stream-ordered variant. Consume both device status words before reuse.
+    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
 
     /// @brief Free cuSOLVER handle and workspace.

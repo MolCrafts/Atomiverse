@@ -43,6 +43,31 @@ physical build at the accepted density, including $J[P]$. Following
 $\mathrm{Tr}(PH)+\mathrm{Tr}(PJ)/2+E_{xc}+E_{nuc}$.
 
 
+### Device evaluation of the water pin
+
+Use `cuda::scf::RKS` or `atomiverse.scf.CudaRKS` with the settings above.
+Compare each of the three scalars to the matching CPU result at 1e-9
+relative in FP64 in addition to the absolute PySCF bounds.
+
+The grid follows PySCF `dft/gen_grid.py::get_partition`. Translate one
+atomic template per element, multiply lower-triangle Becke switches in
+pair order, and filter signed weights at $|w|>10^{-30}$. Within each
+128-point tile, prefix ranks give local AO indices for columns with
+$\max|\phi|>10^{-14}$. Zero padding gives fixed batch strides. For the
+total density $P$ the row dot products of $\Phi P$ with $\Phi$ give
+$\rho$. Reduce $w\rho$ and $w\rho\epsilon_{xc}$ separately because
+the device LSDA kernel supplies energy per electron. Reduce
+$\Phi^T\mathrm{diag}(wv_{xc})\Phi$ over tiles in fixed order for each
+upper triangle element, then mirror it. This costs $O(Gn^2)$ for $G$
+points and $n$ orbitals. Dense Coulomb contraction costs $O(n^4)$ and
+uses the existing column-major ERIs directly as an $n^2$ square matrix.
+
+As in PySCF `scf/hf.py::kernel`, check the energy change and orbital
+gradient, then diagonalize the physical Fock matrix once more. Require
+both tests again at the updated density. The device retains the first
+such density and its three physical scalars through the scheduled budget.
+
+
 ## Reference — H₂O / STO-3G restricted BLYP total energy
 
 ### Method

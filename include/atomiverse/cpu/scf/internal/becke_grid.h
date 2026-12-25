@@ -26,12 +26,14 @@ class BeckeGrid {
     void response(const GridPoint* points, std::size_t count, double* dw,
                   double* normalized_weights = nullptr) const;
 
-  private:
     struct Pair {
         int a, b;
         double distance, inverse, inverse3, adjustment;
         std::array<double, 3> delta;
     };
+    const std::vector<Pair>& pairs() const noexcept { return pairs_; }
+
+  private:
     std::vector<native::Atom> atoms_;
     std::vector<Pair> pairs_;
     GridLevel level_;
