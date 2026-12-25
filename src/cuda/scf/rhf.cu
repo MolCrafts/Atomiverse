@@ -435,7 +435,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (esp)
         esp->prepare(static_cast<cudaStream_t>(ctx.stream),
                      &loop_->slot.cycle->workspace());
-    loop_->slot.cycle->begin(ctx.stream);
+    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;

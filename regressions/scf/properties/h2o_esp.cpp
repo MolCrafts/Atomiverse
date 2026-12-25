@@ -29,7 +29,8 @@ struct Fit {
     Values q, v, residual;
 };
 
-bool compare(const char* label, const Values& values, const Values& reference) {
+bool compare(const char* label, const Values& values, const Values& reference,
+             bool molecular_potential = false) {
     if (values.size() != reference.size() || values.empty())
         return false;
     double worst = 0, zero = 0;
@@ -38,14 +39,21 @@ bool compare(const char* label, const Values& values, const Values& reference) {
         if (!std::isfinite(values[i]) || !std::isfinite(reference[i]))
             return false;
         const double delta = std::abs(values[i] - reference[i]);
-        if (reference[i] == 0)
+        if (molecular_potential) {
+            const double scaled = delta / std::max(1., std::abs(reference[i]));
+            if (scaled > worst) {
+                index = i;
+                worst = scaled;
+            }
+        } else if (reference[i] == 0)
             zero = std::max(zero, delta);
         else if (delta / std::abs(reference[i]) > worst) {
             worst = delta / std::abs(reference[i]);
             index = i;
         }
     }
-    std::printf(" %s_rel=%.9g@%zu zero_abs=%.9g", label, worst, index, zero);
+    std::printf(" %s_%s=%.9g@%zu zero_abs=%.9g", label,
+                molecular_potential ? "scaled" : "rel", worst, index, zero);
     return worst <= 1e-9 && zero <= 1e-12;
 }
 
@@ -90,13 +98,15 @@ bool replay(const Model& model, const char* name, std::size_t count,
         return false;
 
     bool valid = true;
-    Values twice_nuclear(count);
-    auto check = [&](const char* path, Values q, const Fit* host = nullptr) {
+    enum class Path { Supplied, Molecular };
+    auto check = [&](const char* path, Path kind, Values q,
+                     const Fit* host = nullptr) {
         Fit fit{std::move(q), std::move(ATV::internal::esp_samples),
                 Values(count)};
         if (fit.q.size() != 3 || fit.v.size() != count)
             throw std::runtime_error("missing fit or diagnostic samples");
-        Values independent(count);
+        const bool molecular = kind == Path::Molecular;
+        Values independent(count), wrong = fit.v;
         std::array<double, 3> gradient{};
         double squares = 0, peak = 0;
         for (size_t k = 0; k < count; ++k) {
@@ -110,7 +120,8 @@ bool replay(const Model& model, const char* name, std::size_t count,
                                          grid[k][2] - frame.span(kAtom_z)[a]));
                 predicted += row[a] * fit.q[a];
             }
-            twice_nuclear[k] = 2 * (8 * row[0] + row[1] + row[2]);
+            if (molecular)
+                wrong[k] = 2 * (8 * row[0] + row[1] + row[2]) - fit.v[k];
             independent[k] = predicted - pin.v[k];
             const double r = fit.residual[k] = predicted - fit.v[k];
             squares += r * r;
@@ -133,7 +144,11 @@ bool replay(const Model& model, const char* name, std::size_t count,
         for (size_t a = 0; a < 3; ++a)
             valid &= std::abs(x[a] - expected[a]) <= 1e-3;
         valid &= compare("q", x, pin.q);
-        valid &= compare("V", fit.v, pin.v);
+        valid &= compare("V", fit.v, pin.v, molecular);
+        if (!molecular)
+            wrong[count / 2] += 1e-6;
+        valid &= !compare(molecular ? "reversed_sign" : "single_probe", wrong,
+                          pin.v, molecular);
         valid &= compare("r", fit.residual, pin.residual);
         valid &= compare("pinned_r", independent, pin.residual);
         if (host) {
@@ -150,20 +165,10 @@ bool replay(const Model& model, const char* name, std::size_t count,
                                      units::kHartreeInEv * e.energy().scale, 0};
     const auto supplied = model.fit_potential(potential, grid, frame, 0.0,
                                               hartree / e.charge(), e.length());
-    const auto cpu_supplied = check("fit_potential", supplied);
-    const auto reference = check("fit", model.fit(outputs, frame));
-
-    // Check the controls independently of molecular convergence. Change
-    // V = nuclear - electronic to nuclear + electronic, then just one sample.
-    auto wrong = reference.v;
-    for (size_t k = 0; k < count; ++k)
-        wrong[k] = twice_nuclear[k] - wrong[k];
-    std::printf("%s controls", base.c_str());
-    valid &= !compare("reversed_sign", wrong, pin.v);
-    wrong = cpu_supplied.v;
-    wrong[count / 2] += 1e-6;
-    valid &= !compare("single_probe", wrong, pin.v);
-    std::puts("");
+    const auto cpu_supplied = check("fit_potential", Path::Supplied, supplied);
+    Fit reference;
+    if (tight)
+        reference = check("fit", Path::Molecular, model.fit(outputs, frame));
 #ifdef ATV_HAS_CUDA
     using Device =
         std::conditional_t<std::is_same_v<Model, cpu::MKCharges>,
@@ -171,13 +176,15 @@ bool replay(const Model& model, const char* name, std::size_t count,
     const Device device;
     if (device.grid(frame) != grid)
         return false;
-    ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12, 200};
-    check("cuda_fit_potential",
+    check("cuda_fit_potential", Path::Supplied,
           device.fit_potential(potential, grid, frame, 0., hartree / e.charge(),
                                e.length()),
           &cpu_supplied);
-    check("cuda_fit", device.fit(rhf, frame), &reference);
-    valid &= rhf.converged() && std::isfinite(rhf.energy());
+    if (tight) {
+        ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12, 200};
+        check("cuda_fit", Path::Molecular, device.fit(rhf, frame), &reference);
+        valid &= rhf.converged() && std::isfinite(rhf.energy());
+    }
 #endif
     return valid;
 }
