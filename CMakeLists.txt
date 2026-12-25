@@ -779,6 +779,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
+        src/cpu/scf/rt_td.cpp
+        src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
         src/cpu/scf/g0w0.cpp

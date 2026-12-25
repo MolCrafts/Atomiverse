@@ -96,6 +96,7 @@ atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/rt_td_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 # pw
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)

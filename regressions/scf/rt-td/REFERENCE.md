@@ -1,0 +1,88 @@
+# Fixed-nuclei RHF impulse response
+
+Reproduce the JSON lines with PySCF 2.15.1 in atomic units from the repository root.
+
+```sh
+python -B tools/pyscf_oracle/rt_td.py --cases h2-1.4-bohr,h2-1.8-bohr,water-sto3g --scf-tol 1e-12 --grad-tol 1e-10 --td-tol 1e-10 --output regressions/scf/rt-td/pyscf.jsonl
+```
+
+The records contain the exact inputs, overlap, position matrices, canonical orbitals,
+energies, permanent dipole and all positive singlet roots (including dark states).
+Use Cartesian STO-3G, no symmetry, level shift or density fitting.
+
+## FP64 acceptance fixed before measurement
+
+For both H2 distances over 100 atomic time units require maximum absolute frozen
+density entry and dipole errors 1e-10, zero-field changes 1e-8, electron count
+error 1e-10, Hermiticity defect 1e-11 and MO idempotency defect 1e-9.
+Use z impulses ±1e-4 and ±5e-5 and steps 0.04, 0.02, 0.01. Require a ratio
+3–5 for successive maximum trajectory differences above roundoff. Extrapolate
+the central difference in kick squared and step squared. Require maximum H2
+response error 1e-5, pole error 1e-4 eV and oscillator strength error 1e-3.
+For water select z-bright modes with |d_z| > 0.1 and separation from other
+z-bright poles greater than 2π/T. Fit undamped sinusoids without oracle
+frequencies, reject ill-conditioned fits (condition number above 1e8), and
+match in frequency order. Extend T or refine steps to resolve these modes.
+For future FP64 backend comparison use relative 1e-9 with absolute floor
+1e-10 for near-zero dipole and density entries.
+
+## Independent solutions
+
+For centered H2 the MO position along z is d σ_x. Since σ_x² = I, separating
+even and odd powers gives exp(−iκdσ_x) = I cos θ − iσ_x sin θ, θ = κd.
+Spectral evolution (Sakurai and Napolitano, Modern Quantum Mechanics, ch. 2)
+multiplies these occupied amplitudes by exp(−i ε_g t) and exp(−i ε_u t).
+Thus D = 2QQ† has diagonals 2 cos² θ and 2 sin² θ and upper off-diagonal
+i sin(2θ) exp(i Δt), Δ = ε_u − ε_g. Compare C D Cᵀ to remove phase choices.
+The electronic dipole change is 2d sin(2θ) sin(Δt).
+
+For interacting propagation linearization of i D' = [H(D),D] couples the
+occupied–virtual and virtual–occupied blocks through J−K/2, giving the singlet
+A,B response of PySCF tdscf/rhf.py gen_tdhf_operation and TDHF.kernel
+(scf/_response_functions.py _gen_rhf_response). Each real mode contributes
+2 d_a d_z sin(ωt) to the central derivative of μ_a, with length-gauge moments
+from transition_dipole and f = 2ω|d|²/3 from oscillator_strength.
+
+## Replaying the comparison
+
+PySCF normally rescales contracted AOs to unit norm. Set
+`gto.mole.NORMALIZE_GTO=False` during molecule construction to match the
+primitive-normalized STO-3G coefficients used by `src/cpu/scf/basis_set.cpp`.
+The small departure of S from unit diagonal matters for AO density entries.
+The exact printed records are in [pyscf.jsonl](pyscf.jsonl), one per case.
+
+Compile [trajectory.cpp](trajectory.cpp) as a C++20 consumer of `atomiverse`.
+For example, run `./trajectory h2-1.4-bohr 0.01 10000 0.0001 1 1`. Arguments
+are case name, step, step count, z impulse, frozen flag and density stride.
+Each RT row contains time, three dipole components, electron count, Hermiticity
+and idempotency defects, then real/imaginary pairs in AO column order when
+requested. The two zero times bracket the kick.
+
+Form the central derivative for each kick magnitude on common times.
+Apply (4 fine − coarse)/3 first to kick magnitudes, then to the two finest
+timesteps. Compare successive differences using the maximum norm. Fit the
+z trace by linear least squares on sin(ωt) at each trial set of frequencies,
+minimizing the residual norm over frequencies. Initialize from local maxima
+of the Hann-windowed spectrum. Use the original unwindowed trace for fitting.
+For a fitted amplitude A, select bright modes by A > 2(0.1)². Compare
+f = ωA/3 for these pure z transitions. Reversing the kick or substituting
+a frozen trace must fail the interacting comparison. Dropping imaginary
+exchange must fail the complex Fock unit test.
+
+## Propagation
+
+In the canonical basis Q starts as the occupied identity columns. Apply
+exp(−iκ Cᵀr_z C) to Q. Each step forms P = 2(CQ)(CQ)†, then
+H = Cᵀ(h + J[P] − K[P]/2)C. The real AO integral (ij|kl) contributes
+Re(P_lk) to J_ji and P_lj to K_ki as weights. This single O(n⁴) traversal
+preserves imaginary exchange. Predict Q_half = exp(−i h_step H/2)Q,
+rebuild H there, then apply exp(−i h_step H_half) to the original Q.
+Midpoint sampling gives local error O(h_step³). Frozen evolution uses
+the diagonal orbital energies throughout.
+
+Each exponential acts on occupied columns by degree-16 Taylor recurrence
+V_j = (−i δ/j) H V_(j−1), V_0 = Q. Subdivide each action using the current
+maximum absolute row sum so x = |δ| ‖H‖∞ ≤ 1/2. The remainder per subdivision
+is bounded by exp(x)x¹⁷/17!. Each term costs O(n² n_occ). A dense real ERI
+tensor dominates storage apart from requested snapshots. No density
+renormalization is applied.

@@ -23,6 +23,16 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "excited-states.rt-tdhf"
+chapter = "excited-states.md"
+label = "Real-time TDHF"
+scope = "Fixed-nuclei closed-shell molecular RHF, length-gauge impulse, frozen or self-consistent Fock, complex AO density and dipole trajectory."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Public C++ client and PySCF STO-3G pins in regressions/scf/rt-td. Independent benchmark qualification pending."
+
+[[capabilities]]
 id = "post-hf.rmp2.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"

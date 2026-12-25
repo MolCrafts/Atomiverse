@@ -20,7 +20,10 @@ Response and many-body methods on HF/KS references. Legend:
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
 | CIS/TDA analytic forces | ◐ | ○ | `TDA<RHF>::forces`. Default analytic; FD fallback. No external pin; self-pinned cases removed |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
-| Real-time / CVS / REW TDDFT | ○ | ○ | |
+| Real-time TDHF (RHF) | ◐ | ○ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. H₂ and water STO-3G pins in `regressions/scf/rt-td`. |
+| Real-time TDDFT | ○ | ○ | |
+| CVS TDDFT | ○ | ○ | |
+| REW TDDFT | ○ | ○ | |
 
 ## 2. ADC
 
