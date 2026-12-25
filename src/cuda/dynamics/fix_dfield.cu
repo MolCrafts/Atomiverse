@@ -4,7 +4,6 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
-#include <bit>
 
 namespace ATV::cuda::md {
 namespace {
@@ -22,14 +21,7 @@ __global__ void apply_field(Frame::Atoms atoms, int n, ForceFault* fault,
 } // namespace
 
 std::uint64_t FixDfield::graph_epoch() const {
-    const std::array<std::uint64_t, 4> parameters{
-        std::bit_cast<std::uint64_t>(Dx), std::bit_cast<std::uint64_t>(Dy),
-        std::bit_cast<std::uint64_t>(Dz), polarization_feedback};
-    if (parameters != last_parameters_) {
-        last_parameters_ = parameters;
-        ++epoch_;
-    }
-    return epoch_;
+    return revision_.update(Dx, Dy, Dz, polarization_feedback);
 }
 
 void FixDfield::build(const BuildContext& ctx) {

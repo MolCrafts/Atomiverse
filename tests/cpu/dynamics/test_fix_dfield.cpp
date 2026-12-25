@@ -197,3 +197,18 @@ TEST(FixDfield, LaunchRejectsTiltedCell) {
     cpu::md::FixDfield field(0, 0, .5);
     EXPECT_THROW(launch_once(field, f), std::runtime_error);
 }
+
+TEST(FixDfield, ForceRevisionInvalidatesCachedKickWhenRestoringVacuum) {
+    cpu::md::FixDfield field(0, 0, 0);
+    const auto vacuum = field.force_revision();
+    field.polarization_feedback = true;
+    const auto feedback = field.force_revision();
+    EXPECT_NE(feedback, vacuum);
+    field.Dz = .375;
+    const auto displaced = field.force_revision();
+    EXPECT_NE(displaced, feedback);
+    EXPECT_EQ(field.force_revision(), displaced);
+    field.Dz = 0;
+    field.polarization_feedback = false;
+    EXPECT_NE(field.force_revision(), displaced);
+}

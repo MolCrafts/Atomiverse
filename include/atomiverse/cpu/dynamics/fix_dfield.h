@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/dfield_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
@@ -57,6 +58,12 @@ class FixDfield : public cpu::Bias {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
+    /// @brief Identify field changes before the first kick of a continued run.
+    /// @return Revision of the displacement vector and feedback flag.
+    std::uint64_t force_revision() const override {
+        return revision_.update(Dx, Dy, Dz, polarization_feedback);
+    }
+
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
@@ -70,6 +77,7 @@ class FixDfield : public cpu::Bias {
     double last_Ez() const noexcept { return last_Ez_; }
 
   private:
+    mutable ATV::internal::DfieldRevision revision_;
     double last_u_ = 0.0;
     double last_Pz_ = 0.0;
     double last_Ez_ = 0.0;

@@ -1,10 +1,10 @@
 #pragma once
 
+#include "atomiverse/core/internal/dfield_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/observe/internal/polarization.cuh"
-#include <array>
 #include <cstdint>
 
 namespace ATV::cuda::md {
@@ -49,8 +49,7 @@ class FixDfield : public cuda::Potential {
     double last_Ez() const noexcept { return moments_.host.reported_ez; }
 
   private:
-    mutable std::array<std::uint64_t, 4> last_parameters_{};
-    mutable std::uint64_t epoch_ = 0;
+    mutable ATV::internal::DfieldRevision revision_;
     internal::Polarization moments_;
     units::Conversion field_units_;
     double four_pi_k_ = 0;
