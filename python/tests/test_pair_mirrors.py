@@ -99,7 +99,8 @@ def test_table_energy_shift_switch(shift: bool) -> None:
     assert energy == pytest.approx(expected, rel=1e-12)
 
 
-def test_coulomb_constant_and_special_weights() -> None:
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+def test_coulomb_constant_and_special_weights(driver) -> None:
     # Chain 0-1-2-3 on x: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
     # weight 0.25, with an explicit constant k.
     k = 14.39914
@@ -107,7 +108,15 @@ def test_coulomb_constant_and_special_weights() -> None:
     frame = _frame(
         [(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
     )
-    energy = _energy(frame, CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k))
+    pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
+    if driver is MD:
+        energy = _energy(frame, pair)
+    else:
+        sim = driver(units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 1.0))
+        sim.set_evaluator(pair)
+        sim.run(frame)
+        energy = float(frame.meta["energy"])
     assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
     assert math.isfinite(energy)
 

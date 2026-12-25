@@ -6,7 +6,7 @@ Canonical deep path: ``atomiverse.driver.single_point``; top-level
 runs one pass of the ``Evaluate`` driver preset.
 """
 
-from atomiverse._binding import _cpp, has_domain, require_cpp, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_cpp
 from atomiverse._units import resolve as _resolve_units
 
 
@@ -124,7 +124,7 @@ class Evaluate:
         if (
             self.device == "cpu"
             and has_domain("potentials")
-            and isinstance(method, _cpp.PairCoulSoft)
+            and isinstance(method, (_cpp.PairCoulSoft, _cpp.PairCoulCut, _cpp.CoulLong))
         ):
             self._requires_charge = True
         self._built = False
@@ -144,8 +144,8 @@ class Evaluate:
         if not self._built:
             self.build()
         if self._requires_charge and "charge" not in frame["atoms"]:
-            raise RuntimeError("CoulSoft requires a charge column in frame['atoms']")
+            raise RuntimeError("Coulomb evaluation requires a charge column in frame['atoms']")
         self._cpp.run(frame)
 
 
-__all__ = ["single_point", "Evaluate"]
+__all__ = ["Evaluate", "single_point"]

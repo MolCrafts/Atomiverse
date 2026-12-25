@@ -18,6 +18,7 @@
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
@@ -25,6 +26,7 @@
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "radial_setters.h"
 #endif
 #include "atv_source_stamp.h"
@@ -266,6 +268,26 @@ NB_MODULE(_atomiverse, m) {
         evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
         evaluate, install);
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::PairCoulCutParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_pair_coul_cut(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::CoulLongParams& p) {
+            self.set_evaluator(ATV::cpu::task::internal::make_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](ATV::cpu::Evaluate& self,
+           const ATV::cpu::task::KSpaceEwaldParams& p) {
+            self.set_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+        },
+        nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
         [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
