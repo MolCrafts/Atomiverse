@@ -67,17 +67,18 @@ constexpr md::Phase kStep[] = {
     md::Phase::initial_integrate, md::Phase::pre_exchange,
     md::Phase::final_integrate, md::Phase::end_of_step};
 
-/// The CPU class runs pre_exchange every step here, as on a reneighbor
-/// step, so it wraps rows like the CUDA class does inside its move.
+/// Rebuild every step by default, or only on a requested flip.
 md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate,
-                            int steps, int tchain) {
+                            int steps, int tchain, bool reuse = false) {
     cpu::Context ctx;
     ctx.md.n_dof_global = md::degrees_of_freedom(f.nlocal());
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)
         for (auto phase : kStep)
-            sllod.launch({ctx, f, slot_of(phase), s});
+            if (!reuse || phase != md::Phase::pre_exchange
+                || ctx.md.reneighbor_requested)
+                sllod.launch({ctx, f, slot_of(phase), s});
     return sllod.thermostat_chain();
 }
 
@@ -290,4 +291,22 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
         EXPECT_GT(device.span(kAtom_vx)[i], .08);
     }
     expect_same_state(device, reference, kTol);
+}
+
+TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
+    for (int sign : {-1, 1}) {
+        auto cell = Mat3::diagonal(10., 9., 8.);
+        cell(0, 1) = sign * 4.95;
+        auto reference = sheared_input(cell, kN + 1);
+        auto device = sheared_input(cell, kN + 1);
+        for (auto* frame : {&reference, &device}) {
+            frame->span(kAtom_image)(0, 1) = 2;
+            frame->span(kAtom_y)[kN] = 8.82;
+        }
+        cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
+        cuda_run(device, md::kFlowXY, sign * .01, 2, 1);
+        EXPECT_EQ(device.span(kAtom_image)(0, 1), 3);
+        EXPECT_EQ(device.span(kAtom_image)(kN, 1), 1);
+        expect_same_state(device, reference, kTol);
+    }
 }
