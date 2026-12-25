@@ -18,7 +18,11 @@ Lines 1–2 are isolated charged and neutral particles, 3–5 cover containment,
 partial overlap with a bond, and separation, 6 includes a neutral screening
 site, 7–8 straddle the 0.6 nm cutoff, and 9 crosses a periodic face. Lines
 10–12 test 31, 32 and 33 atoms. The zero-stiffness bond adds no energy.
-The GB pair still participates.
+The GB pair still participates. Line 13 places a pair at the 0.1 nm cutoff
+in a 0.2 nm periodic cube with a 0.05 nm neighbor skin. The larger sphere
+contains the smaller screening sphere, so only one directed screening term
+contributes. Particle zero is at the larger x coordinate so the OpenMM
+Reference tie direction agrees with the nearest-even box convention.
 
 Each record gives total, polar (zero surface tension) and ACE (zero charges)
 energies in kJ/mol and Cartesian forces in kJ/mol/nm. With each atom in turn
@@ -29,7 +33,9 @@ Each reported radius is K divided by twice the corresponding probe energy.
 The extensive compression-positive virial is Σ (xᵢ − x₀) ⊗ Fᵢ in
 xx, yy, zz, xy, xz, yz order, in kJ/mol. All cases admit one consistent
 unwrapping around particle zero, so this is the negative derivative of the
-energy under homogeneous strain without a cutoff crossing.
+energy under homogeneous strain without a cutoff crossing. At the half-box
+tie the reported virial uses the selected image directly, since the energy
+has no two-sided strain derivative there.
 
 ## Public comparison
 
@@ -82,7 +88,8 @@ sets the coefficients and `ReferenceObc.cpp` implements
    forces. The virial uses the same pair displacement and forces.
 
 The three passes visit half-list pairs or stream the upper triangle.
-Periodic displacements use the supplied image coordinates once. The existing
+At the cutoff, opposite periodic images can both appear. Keep the displacement
+aligned with Box::min_image of the owned coordinates, matching CUDA. The existing
 tag index maps image endpoints to owned accumulators on the single rank.
 Thread slots reduce in index order. For P candidate pairs, N atoms and T
 threads the work is O(P + NT) and auxiliary storage is O(NT), excluding

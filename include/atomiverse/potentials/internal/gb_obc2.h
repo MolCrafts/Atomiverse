@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
@@ -17,46 +18,54 @@ struct ObcType {
     double radius, offset, scaled, area_energy;
 };
 
-inline double obc_dielectric(const std::vector<double>& radii,
-                             const std::vector<double>& scales, bool unbounded,
-                             double cutoff, double solute, double solvent,
-                             double gamma) {
-    if (radii.empty() || radii.size() != scales.size())
-        throw std::invalid_argument(
-            "GbObc2: supply a radius and screen for each type");
-    for (const auto* table : {&radii, &scales})
-        for (double value : *table)
-            if (!std::isfinite(value) || value <= 0)
-                throw std::invalid_argument(
-                    "GbObc2: radii and screens must be finite and positive");
-    if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent)
-        || solvent <= 0 || !std::isfinite(gamma) || gamma < 0)
-        throw std::invalid_argument("GbObc2: supply positive dielectrics and "
-                                    "nonnegative surface tension");
-    if (!std::isfinite(cutoff) || (unbounded ? cutoff != 0 : cutoff <= 0))
-        throw std::invalid_argument(
-            "GbObc2: use zero for NoCutoff or a positive cutoff");
-    return 1 / solvent - 1 / solute;
-}
+struct ObcModel {
+    enum class Mode { NoCutoff, CutoffNonPeriodic, CutoffPeriodic };
+    std::vector<double> radii, scales;
+    Mode mode;
+    double cutoff, gamma, dielectric_difference;
 
-inline std::vector<ObcType> obc_types(const auto& units,
-                                      const std::vector<double>& radii,
-                                      const std::vector<double>& scales,
-                                      double gamma_) {
-    const double nm = units.length_from_angstrom(10);
-    const double gamma =
-        gamma_ * 1000
-        / (units::avogadro * units.physical().energy().scale * nm * nm);
-    std::vector<ObcType> types(radii.size());
-    for (size_t i = 0; i < types.size(); ++i) {
-        const double a = radii[i] - 0.009 * nm, surface = radii[i] + 0.14 * nm;
-        if (!(a > 0))
-            throw std::invalid_argument("GbObc2: radius must exceed 0.009 nm");
-        types[i] = {radii[i], a, a * scales[i],
-                    4 * std::numbers::pi * gamma * surface * surface};
+    ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc,
+             double solute, double solvent, double tension)
+        : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc),
+          gamma(tension) {
+        if (radii.empty() || radii.size() != scales.size())
+            throw std::invalid_argument(
+                "GbObc2: supply a radius and screen for each type");
+        for (const auto* table : {&radii, &scales})
+            for (double value : *table)
+                if (!std::isfinite(value) || value <= 0)
+                    throw std::invalid_argument("GbObc2: radii and screens "
+                                                "must be finite and positive");
+        if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent)
+            || solvent <= 0 || !std::isfinite(gamma) || gamma < 0)
+            throw std::invalid_argument(
+                "GbObc2: supply positive dielectrics and "
+                "nonnegative surface tension");
+        if (!std::isfinite(cutoff)
+            || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
+            throw std::invalid_argument(
+                "GbObc2: use zero for NoCutoff or a positive cutoff");
+        dielectric_difference = 1 / solvent - 1 / solute;
     }
-    return types;
-}
+
+    std::vector<ObcType> types(const auto& units) const {
+        const double nm = units.length_from_angstrom(10);
+        const double tension =
+            gamma * 1000
+            / (units::avogadro * units.physical().energy().scale * nm * nm);
+        std::vector<ObcType> types(radii.size());
+        for (size_t i = 0; i < types.size(); ++i) {
+            const double a = radii[i] - 0.009 * nm,
+                         surface = radii[i] + 0.14 * nm;
+            if (!(a > 0))
+                throw std::invalid_argument(
+                    "GbObc2: radius must exceed 0.009 nm");
+            types[i] = {radii[i], a, a * scales[i],
+                        4 * std::numbers::pi * tension * surface * surface};
+        }
+        return types;
+    }
+};
 
 // OpenMM ReferenceObc::computeBornRadii / computeBornEnergyForces, b399af4.
 // All lengths are in the same units. The derivative pass needs only

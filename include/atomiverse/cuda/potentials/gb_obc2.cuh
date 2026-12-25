@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
+#include "atomiverse/potentials/internal/gb_obc2.h"
 #include <memory>
 #include <span>
 #include <vector>
@@ -14,7 +15,7 @@ namespace ATV::cuda {
 class GbObc2 final : public Potential, public NeighborConsumer {
   public:
     /// @brief Select the displacement and neighbor convention.
-    enum class Mode { NoCutoff, CutoffNonPeriodic, CutoffPeriodic };
+    using Mode = potentials::internal::ObcModel::Mode;
     /// @brief Construct a solvent model indexed by zero-based atom type.
     /// @param radii Intrinsic radii in run length units.
     /// @param scales Dimensionless screening factors.
@@ -39,9 +40,9 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     /// @return Energy in run units.
     double ace_energy() const { return ace_; }
     std::string name() const override { return "gb/obc2"; }
-    double neighbor_cutoff() const override { return cutoff_; }
+    double neighbor_cutoff() const override { return model_.cutoff; }
     const NeighborConsumer* as_neighbor_consumer() const override {
-        return cutoff_ > 0 ? this : nullptr;
+        return model_.cutoff > 0 ? this : nullptr;
     }
     void build(const BuildContext&) override;
     void launch(const LaunchContext&) override;
@@ -53,9 +54,9 @@ class GbObc2 final : public Potential, public NeighborConsumer {
   private:
     struct State;
     std::unique_ptr<State> state_;
-    std::vector<double> radii_, scales_, born_;
+    potentials::internal::ObcModel model_;
+    std::vector<double> born_;
     std::vector<TagInt> tags_;
-    Mode mode_;
-    double cutoff_, dielectric_difference_, gamma_, polar_ = 0, ace_ = 0;
+    double polar_ = 0, ace_ = 0;
 };
 } // namespace ATV::cuda

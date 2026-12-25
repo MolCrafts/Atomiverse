@@ -16,7 +16,7 @@ namespace ATV::cpu {
 class GbObc2 final : public Potential, public NeighborConsumer {
   public:
     /// @brief Select the displacement and neighbor convention.
-    enum class Mode { NoCutoff, CutoffNonPeriodic, CutoffPeriodic };
+    using Mode = potentials::internal::ObcModel::Mode;
     /// @brief Construct a solvent model indexed by zero-based atom type.
     /// @param radii Intrinsic radii in run length units.
     /// @param scales Dimensionless screening factors.
@@ -41,13 +41,13 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     /// @return Energy in run units.
     double ace_energy() const { return ace_; }
     std::string name() const override { return "gb/obc2"; }
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    AccReal neighbor_cutoff() const override { return model_.cutoff; }
     const NeighborConsumer* as_neighbor_consumer() const override {
-        return cutoff_ > 0 ? this : nullptr;
+        return model_.cutoff > 0 ? this : nullptr;
     }
     bool requires_full_frame() const override { return true; }
     bool requires_tag_index() const override {
-        return mode_ == Mode::CutoffPeriodic;
+        return model_.mode == Mode::CutoffPeriodic;
     }
     std::span<const GhostField> declare_ghosts() const override {
         static constexpr std::array fields = {
@@ -60,9 +60,8 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext&) override;
 
   private:
-    std::vector<double> radii_, scales_;
-    Mode mode_;
-    double cutoff_, dielectric_difference_, gamma_, k_ = 0;
+    potentials::internal::ObcModel model_;
+    double k_ = 0;
     std::vector<potentials::internal::ObcType> types_;
     std::vector<TagInt> tags_;
     std::vector<double> born_, chain_, partials_;

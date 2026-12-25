@@ -11,12 +11,8 @@
 namespace ATV::cpu {
 GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
                double cutoff, double solute, double solvent, double gamma)
-    : radii_(std::move(radii)), scales_(std::move(scales)), mode_(mode),
-      cutoff_(cutoff), gamma_(gamma) {
-    dielectric_difference_ = potentials::internal::obc_dielectric(
-        radii_, scales_, mode == Mode::NoCutoff, cutoff, solute, solvent,
-        gamma);
-}
+    : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent,
+             gamma) {}
 
 void GbObc2::build(const BuildContext& ctx) {
     if (!ctx.frame.has("atoms", kAtom_type.key)
@@ -24,8 +20,8 @@ void GbObc2::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "GbObc2: supply atoms.type and atoms.charge");
     const auto& units = ctx.runtime.units;
-    k_ = units.coulomb_constant() * dielectric_difference_;
-    types_ = potentials::internal::obc_types(units, radii_, scales_, gamma_);
+    k_ = units.coulomb_constant() * model_.dielectric_difference;
+    types_ = model_.types(units);
     const int n = ctx.frame.nlocal();
     tags_.resize(n);
     born_.resize(n);
@@ -43,12 +39,12 @@ void GbObc2::launch(const LaunchContext& ctx) {
     using namespace potentials::internal;
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    const auto* list = cutoff_ > 0 ? ctx.runtime.md.pair_list : nullptr;
-    if (cutoff_ > 0 && !list)
+    const auto* list = model_.cutoff > 0 ? ctx.runtime.md.pair_list : nullptr;
+    if (model_.cutoff > 0 && !list)
         throw std::runtime_error("GbObc2: install a half neighbor list");
-    if (mode_ == Mode::CutoffPeriodic)
+    if (model_.mode == Mode::CutoffPeriodic)
         for (int d = 0; d < 3; ++d)
-            if (!(f.box.face_height(d) >= 2 * cutoff_))
+            if (!(f.box.face_height(d) >= 2 * model_.cutoff))
                 throw std::invalid_argument(
                     "GbObc2: periodic cell width must cover twice the cutoff");
     md::ForcePass pass(ctx);
@@ -71,7 +67,7 @@ void GbObc2::launch(const LaunchContext& ctx) {
     // Periodic images already carry shifted coordinates. Resolve just the
     // scalar endpoints to their owners, so no ghost-sized scratch is needed.
     std::optional<md::ResolveView> owners;
-    if (mode_ == Mode::CutoffPeriodic) {
+    if (model_.mode == Mode::CutoffPeriodic) {
         owners.emplace(ctx);
         for (int i = 0; i < n; ++i)
             if (owners->resolve(tag[i]) != i)
@@ -83,7 +79,7 @@ void GbObc2::launch(const LaunchContext& ctx) {
                 throw std::runtime_error("GbObc2: image has no local owner");
         }
     }
-    const double inv_cutoff = list ? 1 / cutoff_ : 0;
+    const double inv_cutoff = list ? 1 / model_.cutoff : 0;
     bool coincident = false;
     pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident)
@@ -121,10 +117,20 @@ void GbObc2::launch(const LaunchContext& ctx) {
                         coincident = true;
                         continue;
                     }
-                    if (list && r2 > cutoff_ * cutoff_)
+                    if (list && r2 > model_.cutoff * model_.cutoff)
                         continue;
                     const int j =
                         image < n ? image : owners->resolve(tag[image]);
+                    // At half a cell both opposite images can be in the
+                    // list. Keep the one selected from the owned rows, as
+                    // in the CUDA walk, regardless of half-list orientation.
+                    if (owners && r2 == model_.cutoff * model_.cutoff) {
+                        double mx = x[i] - x[j], my = y[i] - y[j],
+                               mz = z[i] - z[j];
+                        f.box.min_image(mx, my, mz);
+                        if (dx * mx + dy * my + dz * mz < 0)
+                            continue;
+                    }
                     visit(i, j, r2, dx, dy, dz);
                 }
             }

@@ -49,9 +49,9 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms,
         const auto box = t.box.current();
         for (int d = 0; d < 3; ++d) {
             const auto* a = box.inv_cell + 3 * d;
-            if (!(4 * t.cutoff * t.cutoff
-                      * (a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
-                  <= 1))
+            const double height =
+                1 / sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+            if (!(height >= 2 * t.cutoff))
                 atomicOr(w.error, 2);
         }
     }
@@ -198,12 +198,8 @@ struct GbObc2::State {
 
 GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
                double cutoff, double solute, double solvent, double gamma)
-    : radii_(std::move(radii)), scales_(std::move(scales)), mode_(mode),
-      cutoff_(cutoff),
-      dielectric_difference_(obc_dielectric(radii_, scales_,
-                                            mode == Mode::NoCutoff, cutoff,
-                                            solute, solvent, gamma)),
-      gamma_(gamma) {}
+    : model_(std::move(radii), std::move(scales), mode, cutoff, solute, solvent,
+             gamma) {}
 GbObc2::~GbObc2() = default;
 GbObc2::GbObc2(GbObc2&&) noexcept = default;
 void GbObc2::destroy(const DestroyContext&) { state_.reset(); }
@@ -215,12 +211,12 @@ void GbObc2::build(const BuildContext& ctx) {
             "GbObc2: supply atoms.type and atoms.charge");
     if (f.row_counts || f.n_local() != f.n_atoms())
         throw std::invalid_argument("GbObc2: use a single device");
-    if (cutoff_ && !ctx.runtime.md.pair_list)
+    if (model_.cutoff && !ctx.runtime.md.pair_list)
         throw std::invalid_argument("GbObc2: install a cluster neighbor list");
     state_ = std::make_unique<State>();
     auto& s = *state_;
-    s.types = obc_types(ctx.runtime.units, radii_, scales_, gamma_);
-    s.k = ctx.runtime.units.coulomb_constant() * dielectric_difference_;
+    s.types = model_.types(ctx.runtime.units);
+    s.k = ctx.runtime.units.coulomb_constant() * model_.dielectric_difference;
     const int n = f.n_local(), slots = ((n + width - 1) / width) * width;
     s.slots.resize(slots);
     s.born.resize(slots);
@@ -242,9 +238,9 @@ void GbObc2::launch(const LaunchContext& ctx) {
         throw std::runtime_error("GbObc2: rebuild after changing atom count");
     if (!n)
         return;
-    const auto* p = cutoff_ ? ctx.runtime.md.pair_list : nullptr;
+    const auto* p = model_.cutoff ? ctx.runtime.md.pair_list : nullptr;
     const int clusters = (n + width - 1) / width;
-    if (cutoff_ && (!p || !p->cl_row_ptr || p->num_clusters != clusters))
+    if (model_.cutoff && (!p || !p->cl_row_ptr || p->num_clusters != clusters))
         throw std::runtime_error("GbObc2: rebuild the cluster list");
     Tiles tiles{p ? p->cl_orig_index : nullptr,
                 p ? p->cl_row_ptr : nullptr,
@@ -255,8 +251,8 @@ void GbObc2::launch(const LaunchContext& ctx) {
                 n,
                 clusters,
                 p ? p->cluster_pair_capacity : 0,
-                cutoff_,
-                mode_ == Mode::CutoffPeriodic,
+                model_.cutoff,
+                model_.mode == Mode::CutoffPeriodic,
                 ctx.runtime.host_box};
     Work w{s.slots.data().get(), s.born.data().get(),     s.chain.data().get(),
            s.radii.data().get(), s.partials.data().get(), s.direct.data().get(),
