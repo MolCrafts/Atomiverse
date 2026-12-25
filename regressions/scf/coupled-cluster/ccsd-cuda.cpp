@@ -1,6 +1,5 @@
 /// @brief Public restricted CCSD energy and stopping checks for backend parity.
 /// Standalone archived client. See REFERENCE.md for the PySCF 2.15.1 inputs.
-#include <chrono>
 #include <cmath>
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/scf/ccsd.cuh"
@@ -27,12 +26,7 @@ bool compare(const char* name, cpu::Frame frame, const Pin* pin) {
     for (bool diis : {false, true}) {
         Rhf mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
         Ccsd method{mf, diis, 0, 1e-10, 100};
-        const auto start = std::chrono::steady_clock::now();
         const auto result = method.run(frame);
-        const double seconds = std::chrono::duration<double>(
-                                   std::chrono::steady_clock::now() - start)
-                                   .count();
-        std::printf("%s diis=%d t_s=%.9g ", name, diis, seconds);
         const double reference = mf.energy();
         std::printf("%s diis=%d reference=%.17g correlation=%.17g total=%.17g "
                     "Ha iterations=%d\n",
@@ -105,6 +99,10 @@ int main() {
             GPU gpu_ref{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
             auto cpu = Ccsd{cpu_ref, diis}.run(std::as_const(*input));
             auto gpu = DeviceCC{gpu_ref, diis}.run(std::as_const(*input));
+            std::printf("diis=%d E_corr [Ha] CPU %.17g CUDA %.17g, "
+                        "E_RHF [Ha] CPU %.17g CUDA %.17g\n",
+                        diis, cpu.e_corr, gpu.e_corr, cpu_ref.energy(),
+                        gpu_ref.energy());
             if (!(gpu_ref.last_scf_on_device()
                   && std::abs(cpu.e_corr - gpu.e_corr)
                          <= 1e-9 * std::abs(cpu.e_corr)
