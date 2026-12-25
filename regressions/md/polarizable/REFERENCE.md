@@ -978,3 +978,28 @@ last walk evaluates the fixed-moment derivative and counts each directed
 virial with weight ½. For N atoms and M candidate directed pairs the
 work is O((N + M)(2 + converged iterations)), plus constant launch
 overhead per scheduled iteration. Temporary storage beyond the list is O(N).
+
+### Periodic PIM energy at liquid density
+
+The same Python command also prints a bulk energy pin. Repeat a 4 Å cubic
+cell 40 × 25 × 25 times with a +1 e cation at the origin and a −1 e anion
+at (1.5, 2, 2) Å. Only the anion polarizes (α = 1.5 Å³). Use a strict
+10 Å cutoff, a = 0.39, b = 1.5 Å⁻¹ and the metal constant above. Compare
+the double precision polarization energy at an SCC tolerance of 1e−12 e·Å
+to 1e−9 relative accuracy.
+
+Translations make all anions equivalent. Reflection in y and z leaves
+only the x component. Anion charges cancel by inversion, so sum the
+cation field E and the anion tensor component C = Σ Txx at one anion.
+The scalar equation m = α(E + Cm) gives m = αE/(1 − αC) and
+U = −25,000 K m E/2. The largest coordinate offset is 2 Å, so cell
+indices −3 through 3 cover the sphere. The oracle costs one cutoff
+neighborhood regardless of the number of repetitions. It predicts the
+energy of this periodic lattice only. Both public drivers evaluate
+every site without symmetry reduction.
+
+Python 3.12.16 printed the neighbor count, anion moment (e·Å) and energy (eV).
+
+```text
+# bulk N=50000 neighbors mx U 140 0.021469148748256266 -59.10969799468256
+```
