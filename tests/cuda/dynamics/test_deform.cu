@@ -4,7 +4,6 @@
 ///        the coordinates scale together, so fractional coordinates are
 ///        preserved; and one MD step against the CPU class in every units
 ///        style.
-#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>
@@ -17,6 +16,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -56,8 +56,11 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
     constexpr BigInt origin = (BigInt{1} << 31) - 1;
     constexpr int steps = 3;
     const long long clock_steps[steps] = {origin, origin + 1, origin + 2};
-    const thrust::device_vector<long long> clock(clock_steps,
-                                                 clock_steps + steps);
+    long long* device_steps = nullptr;
+    ATV_CUDA_CHECK(
+        ATV::cuda::device_malloc(&device_steps, sizeof(clock_steps)));
+    ATV_CUDA_CHECK(cudaMemcpy(device_steps, clock_steps, sizeof(clock_steps),
+                              cudaMemcpyHostToDevice));
     for (const bool trate : {false, true})
         for (const int axis : {0, 1, 2}) {
             SCOPED_TRACE(std::string(trate ? "trate" : "erate") + " axis "
@@ -90,7 +93,7 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                 deform.build({context, frame});
                 for (int s = 0; s < steps; ++s) {
                     if (replay)
-                        context.device_step = clock.data().get() + s;
+                        context.device_step = device_steps + s;
                     deform.launch({context, frame,
                                    slot_of(md::Phase::initial_integrate),
                                    replay ? origin : origin + s});
@@ -137,6 +140,7 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                 }
             }
         }
+    ATV_CUDA_CHECK(cudaFree(device_steps));
 }
 
 TEST(Deform, LaunchMatchesCpuAfterOneMdStep) {
