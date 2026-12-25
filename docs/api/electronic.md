@@ -73,6 +73,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::semiempirical::RM1
 
+::: ATV::cpu::semiempirical::DFTB0
+
+::: ATV::cuda::semiempirical::DFTB0
+
 ::: ATV::cpu::semiempirical::DFTB2
 
 ::: ATV::cpu::semiempirical::GFN1

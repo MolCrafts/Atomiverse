@@ -640,3 +640,33 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "dftb0-energy"
+chapter = "semiempirical.md"
+label = "Non-SCC DFTB0 energy"
+scope = "Band sum and repulsion within 1e-6 eV of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
+
+[[capabilities]]
+id = "dftb0-charges"
+chapter = "semiempirical.md"
+label = "DFTB0 Mulliken charges"
+scope = "Each gross atomic charge within 1e-7 e of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
+
+[[capabilities]]
+id = "dftb0-forces"
+chapter = "semiempirical.md"
+label = "Analytic DFTB0 forces"
+scope = "Each Cartesian force component within 1e-5 eV/Å of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."

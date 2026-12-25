@@ -106,6 +106,8 @@ atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
 # semiempirical
+atv_perf_cases(SOURCES semiempirical/dftb0_cpu.cpp REQUIRES SEMIEMPIRICAL)
+atv_perf_cases(SOURCES semiempirical/dftb0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp
                        semiempirical/nddo_energy_cpu.cpp
                REQUIRES SEMIEMPIRICAL)

@@ -269,6 +269,7 @@ atv_unit_test(electronic/test_xc_functional.cpp REQUIRES HF)
 
 # ── semiempirical ─────────────────────────────────────────────────────
 atv_unit_test(semiempirical/test_am1_parameters.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(semiempirical/internal/test_dftb0_density.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_nddo_geometry.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_nddo_parameters.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(semiempirical/test_rm1_parameters.cpp REQUIRES SEMIEMPIRICAL)
@@ -967,6 +968,9 @@ atv_unit_test(cuda/scf/internal/test_uhf_fock.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_uhf_guess.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
+if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/semiempirical/test_dftb0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
+endif()
 atv_unit_test(cuda/semiempirical/internal/test_nddo_fock.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_hcore.cu REQUIRES SEMIEMPIRICAL)
