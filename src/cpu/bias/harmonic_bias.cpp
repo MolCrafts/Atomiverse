@@ -70,45 +70,25 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
     f.meta.get(kEnergy) += last_u_;
-    if (!force && !stress)
-        return;
-
     const double scale = -k_ * d;
-    auto* fx = force ? f.span(kAtom_fx).data() : nullptr;
-    auto* fy = force ? f.span(kAtom_fy).data() : nullptr;
-    auto* fz = force ? f.span(kAtom_fz).data() : nullptr;
-    md::Voigt6 virial;
-    // Zero tuple torque gives W_ab = W_ba. Prefer the contraction with
-    // smaller absolute terms to limit cancellation near planar torsions.
-    double transpose[3]{}, upper_norm[3]{}, lower_norm[3]{};
+    if (stress) {
+        md::Voigt6 virial;
+        tuple.geometry.virial(tuple.count, scale, virial.v);
+        virial.flush_to(f.meta.get(kStress));
+    }
+    if (!force)
+        return;
+    auto* fx = f.span(kAtom_fx).data();
+    auto* fy = f.span(kAtom_fy).data();
+    auto* fz = f.span(kAtom_fz).data();
     const int n = compact_ ? tuple.count : f.nlocal();
     for (int i = 0; i < n; ++i) {
         const auto* g =
             compact_ ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;
-        const double x = scale * g[0], y = scale * g[1], z = scale * g[2];
-        if (force) {
-            const int row = compact_ ? tuple.rows[i] : i;
-            fx[row] += x;
-            fy[row] += y;
-            fz[row] += z;
-        }
-        if (stress) {
-            const auto* r = tuple.geometry.offset[i];
-            virial.add_pair(r[0], r[1], r[2], x, y, z);
-            const double upper[] = {r[0] * y, r[0] * z, r[1] * z};
-            const double lower[] = {r[1] * x, r[2] * x, r[2] * y};
-            for (int j = 0; j < 3; ++j) {
-                transpose[j] += lower[j];
-                upper_norm[j] += std::abs(upper[j]);
-                lower_norm[j] += std::abs(lower[j]);
-            }
-        }
-    }
-    if (stress) {
-        for (int j = 0; j < 3; ++j)
-            if (lower_norm[j] < upper_norm[j])
-                virial.v[3 + j] = transpose[j];
-        virial.flush_to(f.meta.get(kStress));
+        const int row = compact_ ? tuple.rows[i] : i;
+        fx[row] += scale * g[0];
+        fy[row] += scale * g[1];
+        fz[row] += scale * g[2];
     }
 }
 

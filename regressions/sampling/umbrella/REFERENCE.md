@@ -124,3 +124,19 @@ The built-in kernels use constant storage and work per tuple between
 row changes. Revalidation scans local tags once per revision to detect
 duplicates even when the index retains only the first occurrence.
 The dense CV interface additionally clears three entries per local atom.
+
+### CUDA replay
+
+Compile the same client as a CUDA translation unit to select
+`cuda::Evaluate` and `cuda::bias::HarmonicBias`. Pass the same CPU CV
+objects and deck. Compare both row orders against OpenMM and each other
+using the component tolerances above.
+
+One block owns a restraint. At setup and on a cached tag mismatch the
+block scans owned rows in parallel, claiming each selected slot by atomic
+compare-and-swap. Missing and duplicate matches invalidate the tuple.
+The scan costs O(nlocal) work with constant storage. Otherwise the block
+checks only the selected rows. A single lane evaluates the same imaged
+geometry, signed gradients and virtual work as the CPU in FP64. It adds
+forces through the Frame force codec and forms stress before quantization.
+Each restraint costs constant work between remaps and needs no reduction.

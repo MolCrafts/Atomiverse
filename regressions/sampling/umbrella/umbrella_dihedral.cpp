@@ -1,4 +1,4 @@
-// Public CPU replay of the OpenMM tuple deck. See REFERENCE.md for the
+// Public replay of the OpenMM tuple deck. See REFERENCE.md for the
 // numeric stream order. Repeat on the same driver with reversed Frame rows.
 #include <iomanip>
 #include <iostream>
@@ -9,6 +9,13 @@
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/bias/harmonic_bias.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
 
 using namespace ATV;
 
@@ -40,8 +47,8 @@ int main() {
                                                          tags[2], tags[3]);
         else
             return 1;
-        cpu::bias::HarmonicBias bias(std::move(cv), spring, center);
-        cpu::Evaluate driver;
+        backend::bias::HarmonicBias bias(std::move(cv), spring, center);
+        backend::Evaluate driver;
         driver.on(evaluate::Phase::evaluate).add_ref(bias);
         driver.build();
         cpu::Frame frame(5);

@@ -7,6 +7,10 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
+namespace ATV::cuda::bias {
+class HarmonicBias;
+}
+
 namespace ATV {
 namespace cpu {
 namespace bias {
@@ -26,6 +30,7 @@ class DihedralCV : public CollectiveVariable {
 
   private:
     friend class HarmonicBias;
+    friend class ATV::cuda::bias::HarmonicBias;
     TagInt tags_[4];
     mutable int rows_[4]{};
     mutable std::uint64_t revision_ = 0;

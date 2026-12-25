@@ -15,6 +15,31 @@ struct Geometry {
     double value;
     double offset[4][3]{};
     double gradient[4][3]{};
+
+    // Zero torque gives W_ab = W_ba. Use the contraction with smaller
+    // absolute terms to limit cancellation near planar torsions.
+    ATV_CV_HD void virial(int count, double scale, double* v) const {
+        double transpose[3]{}, upper_norm[3]{}, lower_norm[3]{};
+        for (int i = 0; i < count; ++i) {
+            const auto* r = offset[i];
+            const auto* g = gradient[i];
+            const double x = scale * g[0], y = scale * g[1], z = scale * g[2];
+            v[0] += r[0] * x;
+            v[1] += r[1] * y;
+            v[2] += r[2] * z;
+            const double upper[] = {r[0] * y, r[0] * z, r[1] * z};
+            const double lower[] = {r[1] * x, r[2] * x, r[2] * y};
+            for (int j = 0; j < 3; ++j) {
+                v[3 + j] += upper[j];
+                transpose[j] += lower[j];
+                upper_norm[j] += fabs(upper[j]);
+                lower_norm[j] += fabs(lower[j]);
+            }
+        }
+        for (int j = 0; j < 3; ++j)
+            if (lower_norm[j] < upper_norm[j])
+                v[3 + j] = transpose[j];
+    }
 };
 
 ATV_CV_HD inline double dot(const double* a, const double* b) {

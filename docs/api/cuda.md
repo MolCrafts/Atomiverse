@@ -16,3 +16,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::Evaluate
 
 ::: ATV::cuda::single_point
+
+## Harmonic restraints
+
+::: ATV::cuda::bias::HarmonicBias
