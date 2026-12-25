@@ -8,36 +8,37 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "../../cpu/io/molpy_meta.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
 #include "rust/cxx.h"
 
 namespace ATV::semiempirical::internal {
 
-// Subtracting the diagonal population from the core charge can amplify
-// small density errors in near-neutral atoms. Keep invalid inputs visible
-// to the solver's control validation.
-inline double am1_bcc_density_tol(double requested) {
-    return std::isfinite(requested) ? std::min(requested, 1.e-13) : requested;
-}
-
-inline void validate_am1_bcc(int multiplicity, const std::string& correction) {
-    if (multiplicity != 1)
+inline void configure_am1_bcc(cpu::semiempirical::AM1& method,
+                              const std::string& correction) {
+    if (method.multiplicity != 1)
         throw std::invalid_argument(
             "AM1BCCCharges requires singlet multiplicity");
     if (correction != "bcc" && correction != "abcg2")
         throw std::invalid_argument("unknown BCC correction '" + correction
                                     + "'; expected bcc or abcg2");
+    // Near-neutral charges amplify small density errors. Keep invalid
+    // controls visible to the solver's validation.
+    if (std::isfinite(method.density_tol))
+        method.density_tol = std::min(method.density_tol, 1.e-13);
 }
 
 template <class Method>
 std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction,
-                                   const molrs::FrameRef& molecule) {
+                                   const molrs::FrameRef& molecule,
+                                   NDDOResult& last_result) {
     ::rust::Vec<double> x, y, z;
     ::rust::Vec<std::uint64_t> atomic_numbers, bond_i, bond_j;
     // The bridge writes atoms.charge. A cloned FrameRef aliases its source,
@@ -106,9 +107,8 @@ std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction,
                                 {bond_i.data(), bond_i.size()});
     molrs::frame_set_column_u64(*graph, "bonds", "atomj",
                                 {bond_j.data(), bond_j.size()});
-    am1.build(work);
-    const auto& base =
-        am1.run(static_cast<const cpu::Frame&>(work)).mulliken_charges;
+    auto& populations = am1.run(std::as_const(work));
+    const auto& base = populations.mulliken_charges;
     auto result =
         molrs::bcc_model_new({correction.data(), correction.size()})
             ->assign(*graph,
@@ -120,6 +120,8 @@ std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction,
     output.reserve(result.size());
     for (const auto value : result)
         output.push_back(charge(value));
+    // Publish only after correction succeeds, keeping borrowed results stable.
+    last_result = std::move(populations);
     return output;
 }
 

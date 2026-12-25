@@ -9,7 +9,6 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <cmath>
-#include <utility>
 
 namespace ATV::cuda::semiempirical {
 namespace {
@@ -30,7 +29,6 @@ __global__ void decide(internal::NddoMetrics* m, int cap, double dtol,
 // when two successive graphs happen to have the same atomic numbers.
 struct PopulationSolve {
     const cpu::semiempirical::AM1& method;
-    const double dtol;
     internal::NddoWorkspace w;
     cuda::Frame frame{};
     cudaStream_t stream = nullptr;
@@ -39,8 +37,7 @@ struct PopulationSolve {
     cusolverDnParams_t solver_params = nullptr;
 
     explicit PopulationSolve(const cpu::semiempirical::AM1& am1)
-        : method(am1), dtol(ATV::semiempirical::internal::am1_bcc_density_tol(
-                           am1.density_tol)),
+        : method(am1),
           w(ATV::semiempirical::SemiEmpiricalMethod::AM1, am1.charge) {}
 
     ~PopulationSolve() {
@@ -110,8 +107,9 @@ struct PopulationSolve {
             // back to the fixed input address recorded by the residual node.
             ATV_CUDA_CHECK(cudaMemcpyAsync(w.next, w.p, bytes,
                                            cudaMemcpyDeviceToDevice, stream));
-            decide<<<1, 1, 0, stream>>>(w.metrics, method.max_iter, dtol,
-                                        method.energy_tol, loop);
+            decide<<<1, 1, 0, stream>>>(w.metrics, method.max_iter,
+                                        method.density_tol, method.energy_tol,
+                                        loop);
             ATV_CUDA_CHECK(cudaGetLastError());
         } catch (...) {
             cudaStreamEndCapture(stream, &captured);
@@ -121,7 +119,8 @@ struct PopulationSolve {
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
     }
 
-    const NDDOResult& run(const cpu::Frame&) {
+    NDDOResult& run(const cpu::Frame& source) {
+        build(source);
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
         internal::atomic_charges(w.n_atoms, w.n, w.atoms, w.p, w.charges,
                                  stream);
@@ -131,7 +130,7 @@ struct PopulationSolve {
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         const auto& m = *w.host_metrics;
         if (m.pair_error || m.eigen_info || !std::isfinite(m.energy)
-            || !(m.density_delta <= dtol
+            || !(m.density_delta <= method.density_tol
                  && m.energy_delta <= method.energy_tol))
             throw std::runtime_error(
                 "CUDA AM1-BCC SCF failed or did not converge");
@@ -147,8 +146,7 @@ struct PopulationSolve {
 AM1BCCCharges::AM1BCCCharges(const cpu::semiempirical::AM1& method,
                              std::string_view correction)
     : method_(method), correction_(correction) {
-    ATV::semiempirical::internal::validate_am1_bcc(method.multiplicity,
-                                                   correction_);
+    ATV::semiempirical::internal::configure_am1_bcc(method_, correction_);
     if (method.max_iter <= 0 || !std::isfinite(method.density_tol)
         || method.density_tol <= 0 || !std::isfinite(method.energy_tol)
         || method.energy_tol <= 0)
@@ -158,9 +156,7 @@ AM1BCCCharges::AM1BCCCharges(const cpu::semiempirical::AM1& method,
 
 std::vector<double> AM1BCCCharges::assign(molrs::FrameRef& molecule) {
     PopulationSolve solve(method_);
-    auto charges = ATV::semiempirical::internal::assign_am1_bcc(
-        solve, correction_, molecule);
-    last_result_ = std::move(solve.w.result);
-    return charges;
+    using ATV::semiempirical::internal::assign_am1_bcc;
+    return assign_am1_bcc(solve, correction_, molecule, last_result_);
 }
 } // namespace ATV::cuda::semiempirical
