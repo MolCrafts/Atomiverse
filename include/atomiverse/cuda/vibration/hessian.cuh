@@ -20,7 +20,7 @@ class Hessian final : public Driver<ATV::vib::Phase> {
     Hessian();
     ~Hessian() override;
     /// @brief Evaluate all displacements and the equilibrium geometry.
-    /// @param frame Molecular coordinates (Å in metal units), atomic numbers and force fields. Preserved.
+    /// @param frame Molecular coordinates (Å in metal units), atomic numbers, charges and topology. Preserved.
     /// @return Cartesian curvature (eV/Å²), signed frequencies (cm⁻¹) and mass-weighted modes.
     cpu::vib::HessianResult run(cpu::Frame& frame);
     /// @brief Access the most recent successful run.

@@ -337,11 +337,16 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
         // Instantiate the conditional rebuild graph once on the reference
         // geometry, after all tile consumers have installed their hooks.
         backend_->prepare_run();
+#ifdef ATV_HAS_NEIGHBOR
         for_each_pending_mut([&](Component& c) {
-            if (c.as_neighbor_provider())
-                c.initialize_forces({backend_->context(), backend_->frame(),
-                                     slot_of(Phase::force), 0});
+            if (auto* list = dynamic_cast<NeighborList*>(&c)) {
+                // A borrowed list may have had a multi-GPU rebuild cadence.
+                list->set_rebuild_on_request(false);
+                list->initialize_forces({backend_->context(), backend_->frame(),
+                                         slot_of(Phase::force), 0});
+            }
         });
+#endif
         for (BigInt d = 0; d <= 2 * ws.n; ++d)
             step_once(d);
         ws.finish();

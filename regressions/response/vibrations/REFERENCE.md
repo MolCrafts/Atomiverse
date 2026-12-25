@@ -274,8 +274,8 @@ Cartesian and mass-weighted curvature, signed frequencies and spectral
 projectors between clients. As a negative control, replace k/2 with k/4 in
 the CUDA client. The displaced energy and force comparison must fail.
 
-The CUDA driver accepts harmonic bonds with fixed rows. Frame upload
-resolves bond endpoints by tag. For n = 3N, column j first holds F(+h)
+The CUDA driver keeps Frame rows fixed. Frame upload resolves bonded
+endpoints by tag. For n = 3N, column j first holds F(+h)
 and is then overwritten with (F(−h) − F(+h))/(2h). The last evaluation
 uses the undisplaced coordinates. One thread per triangular entry writes
 the symmetric curvature and its mass-weighted counterpart W. Masses and
@@ -311,8 +311,7 @@ uses 1e−9 relative and 1e−12 absolute.
 Use OpenMM 8.6.1.dev-b399af4 (b399af4725573963b46d6c1083fdcf7a37615857)
 and PySCF 2.15.1. Build the standalone C++ client as above with NEIGHBOR
 and KSPACE also enabled. The checker runs the original bonds first, then
-the general deck in both input orders. Supply a second executable only
-when it supports the same general deck.
+the general deck in both input orders. Pass both clients for backend parity.
 
 ```sh
 V=regressions/response/vibrations
@@ -328,7 +327,7 @@ for suffix, steps in [("_half", [0.0005]), ("_quarter", [0.00025]), ("", [0, 0.0
     path.write_text("".join(line for line in lines
                             if abs(json.loads(line)["delta_angstrom"]) in steps))
 PYTHON
-python "$V/check_fd_hessian.py" /path/to/fd_hessian
+python "$V/check_fd_hessian.py" /path/to/fd_cpu /path/to/fd_gpu
 ```
 
 The 894 JSON lines contain 888 sample records and six PySCF mode records
@@ -339,8 +338,8 @@ for the neutral cell. This is the molecular projection at fixed cell,
 not a phonon calculation. Masses follow Z, with a deliberately different
 Frame mass column. Tags stay with atoms when input rows reverse. Map both
 coordinate indices and the displacement sequence back to deck order.
-The two passes request sorting and use skins of 0.5 and 0.0005 Å. The
-latter is shorter than the displacement and exercises neighbor rebuilds.
+CPU disables requested row sorting. The two passes use skins of 0.5 and
+0.0005 Å. The latter is shorter than the displacement and exercises neighbor rebuilds.
 ZeroStress precedes the force sources. The observer reads each force
 column once per pass. Reconstruct the centered stencil from the observed
 samples and require agreement with the returned symmetric matrix within
@@ -398,10 +397,31 @@ Negative controls independently halve the angle coefficient, place
 the sample observer before the reciprocal contribution, or exchange
 the first two sampled x forces. Each must fail the sample comparison.
 For timing use `atv_perf run --case vibration.hessian-lj.cpu --threads 1`
+or the matching `--case vibration.hessian-lj.cuda`
 with `--variant dense` for the full 216-atom displacement and eigensolve,
 or `--variant bulk-force` for one displaced 50,653-atom Evaluate call.
 Both use reduced density 0.8, cutoff 2.5σ and skin 0.3σ. The bulk case
 measures one evaluation including setup, without a dense matrix.
+
+### Row order and soft modes
+
+The CUDA neighbor list prepares its conditional rebuild graph on the
+reference geometry. At each displacement its device skin test chooses
+whether to rebuild the cluster list. Hilbert sorting permutes tile slots
+only. The kernels accumulate forces in Frame rows, so the difference
+kernel uses the original Cartesian indices even when the tile order
+changes. Direct Ewald uses the same fixed cell and reciprocal vectors at
+every displacement, including the final undisplaced evaluation.
+
+The angle-only case has two soft modes. Projection and diagonalization
+can perturb a small eigenvalue by order n ε times the spectral radius,
+where n = 3N and ε is FP64 machine epsilon. When |λ| is below
+n √ε max|λ|, CPU re-evaluates the lifted mode q with the Cartesian
+Rayleigh quotient (M⁻¹ᐟ²q)ᵀ H (M⁻¹ᐟ²q) / (qᵀq) in extended precision
+before converting units. This costs O(n²) per soft mode. The quotient
+equals the projected eigenvalue because q is in the internal subspace.
+The CUDA QR reduction uses the trailing block directly. Both input
+orders retain the original frequency and subspace tolerances.
 
 ### Independent truncation bounds
 

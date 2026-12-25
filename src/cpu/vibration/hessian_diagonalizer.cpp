@@ -1,11 +1,11 @@
 /// @file cpu/vibration/hessian_diagonalizer.cpp
-/// @brief cpu::vib::HessianDiagonalizer — verbatim port of PySCF
+/// @brief cpu::vib::HessianDiagonalizer — based on PySCF
 ///        `pyscf/hessian/thermo.py::harmonic_analysis`.
 ///
 /// Reproduces `_get_TR`, `_get_rotor_type`, `rotation_const`, the QR
 /// translation/rotation projector, the projected diagonalization, and
-/// the `freq_au -> cm^-1` conversion. The reference-port-fidelity rule
-/// applies: the numerics mirror PySCF, they are not paraphrased.
+/// the `freq_au -> cm^-1` conversion. A Cartesian Rayleigh quotient
+/// refines soft eigenvalues before conversion.
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
 
@@ -230,28 +230,41 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
                                   std::abs(force_const_au(n_modes - 1)));
     const double soft =
         dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
-    std::vector<long double> displacement(dim);
-    int n_imag = 0;
+    // The displacement pass is complete. Reuse its force scratch.
+    auto& displacement = ws_->f_plus;
     for (int i = 0; i < n_modes; ++i) {
         double lambda = force_const_au(i);
         if (std::abs(lambda) < soft) {
             long double norm = 0;
             for (int j = 0; j < dim; ++j) {
                 const long double q = mode(j, i);
-                displacement[j] =
-                    q / std::sqrt(static_cast<long double>(mass[j / 3]));
+                displacement[j] = mode(j, i) / std::sqrt(mass[j / 3]);
                 norm += q * q;
             }
             long double curvature = 0;
             for (int j = 0; j < dim; ++j) {
                 long double row = 0;
                 for (int k = 0; k < dim; ++k)
-                    row += ws_->hessian(j, k) * displacement[k];
+                    row += static_cast<long double>(ws_->hessian(j, k))
+                           * displacement[k];
                 curvature += displacement[j] * row;
             }
             lambda = static_cast<double>(
                 curvature / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
         }
+        // A refined near-degenerate pair can exchange order.
+        int pos = i;
+        while (pos > 0 && lambda < force_const_au(pos - 1)) {
+            force_const_au(pos) = force_const_au(pos - 1);
+            for (int j = 0; j < dim; ++j)
+                std::swap(mode(j, pos), mode(j, pos - 1));
+            --pos;
+        }
+        force_const_au(pos) = lambda;
+    }
+    int n_imag = 0;
+    for (int i = 0; i < n_modes; ++i) {
+        const double lambda = force_const_au(i);
         if (lambda < 0.0) {
             ws_->frequencies(i) = -std::sqrt(-lambda) * au2cm;
             ++n_imag;

@@ -7,7 +7,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 
-#ifdef ATV_HAS_CUDA
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -23,8 +23,8 @@ namespace {
 using namespace ATV;
 using namespace atv_perf;
 
-template <class Hessian, class Evaluate, class Neighbor, class Pair>
-void measure_lj(Session& s, Hessian& hessian) {
+template <class Evaluate, class Neighbor, class Pair>
+void measure_lj(Session& s, auto& hessian) {
     log_init({.level = spdlog::level::warn});
     const bool dense = s.variant() == "dense";
     const int side = s.size(dense ? 6 : 37);
@@ -77,25 +77,26 @@ void measure_lj(Session& s, Hessian& hessian) {
         s.metric("energy", frame.meta.get(kEnergy), "eV");
     }
 }
+
 ATV_PERF_CASE(s, {"vibration.hessian-lj.cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Unshifted LJ at reduced density 0.8",
                   {"dense", "bulk-force"}}) {
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
-    measure_lj<cpu::vib::Hessian, cpu::Evaluate, cpu::md::NeighborList<>,
-               cpu::PairLJCut>(s, driver);
+    measure_lj<cpu::Evaluate, cpu::md::NeighborList<>, cpu::PairLJCut>(s,
+                                                                       driver);
 }
 
-#ifdef ATV_HAS_CUDA
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 ATV_PERF_CASE(s, {"vibration.hessian-lj.cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "Unshifted LJ at reduced density 0.8",
                   {"dense", "bulk-force"}}) {
     ATV::cuda::vib::Hessian driver;
-    measure_lj<ATV::cuda::vib::Hessian, ATV::cuda::Evaluate,
-               ATV::cuda::NeighborList, ATV::cuda::PairLJCut>(s, driver);
+    measure_lj<ATV::cuda::Evaluate, ATV::cuda::NeighborList,
+               ATV::cuda::PairLJCut>(s, driver);
 }
 #endif
 } // namespace
