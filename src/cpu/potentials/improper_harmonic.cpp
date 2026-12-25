@@ -112,11 +112,9 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             double energy, dE_dchi, d2E_dchi2;
             table.evaluate(type, g, energy, dE_dchi, d2E_dchi2);
             energy_total += energy;
-            const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
-                dE_dchi, g.sin_phi, g.cos_phi, d2E_dchi2);
 
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x,
+            dihedral_geom::forces_from_dE_dphi(g, dE_dchi, f1x, f1y, f1z, f2x,
                                                f2y, f2z, f3x, f3y, f3z, f4x,
                                                f4y, f4z);
 

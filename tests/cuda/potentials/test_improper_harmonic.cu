@@ -35,9 +35,10 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial) {
     // towards −z and +z gives χ = −π/2 and +π/2 respectively.
     const double L = kBondedBox;
     const double r[][3] = {{L - 1, 2, 2}, {L - 1, 1, 2}, {0, 1, 2}, {0, 1, 1},
-                           {L - 1, 5, 2}, {L - 1, 4, 2}, {0, 4, 2}, {0, 4, 3}};
-    cpu::Frame host(8);
-    for (int i = 0; i < 8; ++i) {
+                           {L - 1, 5, 2}, {L - 1, 4, 2}, {0, 4, 2}, {0, 4, 3},
+                           {L - 1, 8, 2}, {L - 1, 7, 2}, {0, 7, 2}, {0, 8, 2}};
+    cpu::Frame host(12);
+    for (int i = 0; i < 12; ++i) {
         host.span(kAtom_tag)[i] = i;
         host.span(kAtom_mass)[i] = 1;
         host.span(kAtom_x)[i] = r[i][0];
@@ -46,12 +47,17 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial) {
     }
     host.box = cpu::Box::cubic(L);
     host.clear_tag_index();
-    host.rebuild_tag_index(0, 8);
+    host.rebuild_tag_index(0, 12);
     host.add_improper(0, 1, 2, 3, 0);
     host.add_improper(4, 5, 6, 7, 1);
+    // Planar quartet with a nonzero target. Reversal preserves the torque,
+    // endpoint exchange reverses it. A disabled row contributes nothing.
+    host.add_improper(11, 10, 9, 8, 1);
+    host.add_improper(11, 9, 10, 8, 2);
+    host.add_improper(8, 9, 10, 11, 3);
     ChainsDeviceInput input(host);
 
-    const std::vector<double> K{0.75, 0.25}, chi0{2.0, -0.3};
+    const std::vector<double> K{0.75, 0.25, 0.5, 0}, chi0{2.0, -0.3, 0.5, 1};
     cpu::Context ctx;
     cpu::ImproperHarmonic ref(K, chi0);
     ref.build({ctx, host});
@@ -62,20 +68,22 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial) {
     style.build({input.context, input.frame});
     style.launch({input.context, input.frame, 0, 0});
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    cpu::Frame result(8);
+    cpu::Frame result(12);
     ATV::cuda::to_cpu(input.frame, result);
     style.destroy({input.context, input.frame});
 
     // The first displacement exceeds π in magnitude and must stay unwrapped.
     const double d0 = -units::pi / 2 - chi0[0], d1 = units::pi / 2 - chi0[1];
-    const double energy = K[0] * d0 * d0 + K[1] * d1 * d1;
+    const double energy = K[0] * d0 * d0 + K[1] * d1 * d1
+                          + K[1] * chi0[1] * chi0[1] + K[2] * chi0[2] * chi0[2];
     constexpr double tol =
         atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 12);
     EXPECT_NEAR(result.meta.get(kEnergyImproper), energy, tol);
     EXPECT_NEAR(result.span(kAtom_fy)[3], -2 * K[0] * d0, tol);
+    EXPECT_NEAR(result.span(kAtom_fz)[8], 0.65, tol);
     expect_only_term(result, host, kEnergyImproper, tol);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 12; ++i)
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], tol)
                 << "row " << i;
     for (int c = 0; c < 6; ++c)

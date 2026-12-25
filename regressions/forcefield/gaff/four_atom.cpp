@@ -56,20 +56,21 @@ int main() {
     constexpr double deg = std::numbers::pi / 180;
     for (int z : {-1, 1}) {
         const int xyz[4][3] = {{1, 2, 3 * z}, {0, 0, 0}, {2, 1, z}, {3, 3, -z}};
-        for (bool proper : {true, false}) {
+        for (int topology = 0; topology < 5; ++topology) {
             cpu::Frame f(4);
             f.box = cpu::Box::cubic(20);
             for (int i = 0; i < 4; ++i) {
-                f.span(kAtom_tag)[i] = i;
+                const int tag = (i + 1) % 4;
+                f.span(kAtom_tag)[i] = tag;
                 f.span(kAtom_type)[i] = 0;
                 f.span(kAtom_mass)[i] = 1;
-                f.span(kAtom_x)[i] = 10 + xyz[i][0];
-                f.span(kAtom_y)[i] = 10 + xyz[i][1];
-                f.span(kAtom_z)[i] = 10 + xyz[i][2];
+                f.span(kAtom_x)[i] = 10 + xyz[tag][0];
+                f.span(kAtom_y)[i] = 10 + xyz[tag][1];
+                f.span(kAtom_z)[i] = 10 + xyz[tag][2];
             }
             f.clear_tag_index();
             f.rebuild_tag_index(0, 4);
-            if (proper) {
+            if (topology == 0) {
                 f.add_dihedral(0, 1, 2, 3, 1);
                 measure(
                     f, "charmm", z,
@@ -77,7 +78,7 @@ int main() {
                 measure(f, "fourier", z,
                         backend::DihedralFourier(
                             {{}, {{4, 1, 37 * deg}, {3, 3, 112 * deg}}}));
-            } else {
+            } else if (topology == 1) {
                 f.add_improper(0, 1, 2, 3, 1);
                 for (int sign : {-1, 1})
                     measure(f, sign > 0 ? "cvff_plus" : "cvff_minus", z,
@@ -90,6 +91,21 @@ int main() {
                                   : "harmonic_0",
                         z,
                         backend::ImproperHarmonic({0, 10}, {0, angle * deg}));
+            } else {
+                if (topology == 2)
+                    f.add_improper(3, 2, 1, 0, 1);
+                else if (topology == 3)
+                    f.add_improper(3, 1, 2, 0, 1);
+                else {
+                    f.add_improper(0, 1, 2, 3, 1);
+                    f.add_improper(3, 1, 2, 0, 2);
+                }
+                const char* name = topology == 2   ? "harmonic_reverse"
+                                   : topology == 3 ? "harmonic_exchange"
+                                                   : "harmonic_overlap";
+                measure(f, name, z,
+                        backend::ImproperHarmonic({0, 10, 4},
+                                                  {0, 25 * deg, 25 * deg}));
             }
         }
     }

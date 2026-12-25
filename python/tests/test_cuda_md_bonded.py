@@ -216,6 +216,12 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
         if driver == "Evaluate"
         else MD(device=device, units="lj", dt=0.001)
     )
+    tags = np.arange(4)
+    if style == "combined":
+        tags = np.array([2, 0, 3, 1], dtype=np.int32)
+        atoms = bonded_frame["atoms"]
+        atoms.insert("tag", tags)
+        bonded_frame["atoms"] = atoms
     energy = {"dihedral": 0.0, "improper": 0.0}
     fz0 = 0.0
     for potential, channel, value, derivative in (
@@ -231,7 +237,13 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
     assert float(bonded_frame.meta["energy"]) == pytest.approx(sum(energy.values()))
     for channel, expected in energy.items():
         assert float(bonded_frame.meta[f"energy_{channel}"]) == pytest.approx(expected)
-    assert _cols(bonded_frame, ("fz",))[0, 0] == pytest.approx(fz0)
+    expected = np.array([[0, 0, fz0], [0, 0, -fz0], [fz0, 0, 0], [-fz0, 0, 0]])
+    np.testing.assert_allclose(
+        _cols(bonded_frame, ("fx", "fy", "fz")),
+        expected[np.argsort(tags)],
+        rtol=1e-9,
+        atol=1e-10,
+    )
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])

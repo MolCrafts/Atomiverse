@@ -47,8 +47,8 @@ struct TupleView {
     const int *i, *j, *k, *l, *type;
 };
 
-// One tuple per thread in FP64 (the CPU loop's arithmetic): geometry, the
-// type's term sum, the dE/dφ → dV/dcos map and the four forces; energy and
+// Each thread evaluates one tuple in FP64, sums its terms and projects
+// dE/dφ onto four forces. Energy and
 // the six virial components reduce in one CUB collective.
 template <class Law>
 __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
@@ -74,10 +74,8 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
                                 g)) {
             double e, dE_dphi, d2E_dphi2;
             table.evaluate(t, g, e, dE_dphi, d2E_dphi2);
-            const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
-                dE_dphi, g.sin_phi, g.cos_phi, d2E_dphi2);
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x,
+            dihedral_geom::forces_from_dE_dphi(g, dE_dphi, f1x, f1y, f1z, f2x,
                                                f2y, f2z, f3x, f3y, f3z, f4x,
                                                f4y, f4z);
             v = acc_t(e);

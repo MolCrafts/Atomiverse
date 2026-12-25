@@ -208,7 +208,7 @@ and that library on the search path.
 python -B tools/lammps_oracle/pin_four_atom.py > regressions/forcefield/gaff/four_atom.jsonl
 ~~~
 
-Each line identifies the deck by `case` and reflection by `z`. At step zero
+Each line records `lammps_version=20250722` and identifies the deck by `case` and reflection by `z`. At step zero
 the script reads `energy` (potential energy), `edihed` and `eimp` from
 LAMMPS thermo and gathers `forces` as Cartesian triples in atom tag order.
 Line 1 (`gaff_fourier_cvff`, `z=null`) uses the original `in.torsion` deck
@@ -245,6 +245,25 @@ the LAMMPS `stable_22Jul2025` sources give the following forms.
   and \(+25^\circ\) for a single signed target \(+25^\circ\).
   `harmonic_minus25` reverses those inputs for a target of \(-25^\circ\).
   `harmonic_0` uses zero for both reflections.
+
+Lines 16–21 use the same two reflections and a signed target of \(+25^\circ\).
+Full reversal (4,3,2,1) preserves the angle. Exchanging only the endpoints
+(4,2,3,1) negates it, so the LAMMPS target becomes \(+25z\) degrees.
+The overlap deck combines the original and exchanged tuples with separate
+types, \(K=10\) and \(4\) eV/rad² respectively. Forces add by atom tag.
+The client shifts the row order cyclically to check tag resolution.
+
+For an independent signed control, set the sites to \((0,1,0),(0,0,0),
+(1,0,0),(1,c,s)\) Å with \(c=\cos\chi, s=\sin\chi\). Writing
+\(D=2K(\chi-\chi_0)\), the forces are \(F_1=-F_2=(0,0,D)\) and
+\(F_4=-F_3=(0,Ds,-Dc)\). Summing \(r_i\otimes F_i\) gives the virial
+\((0,Dcs,-Dcs,0,0,Ds^2)\). At zero angle the forces can remain nonzero.
+For general consecutive bonds \(b_i\), let \(n_i=b_i\times b_{i+1}\).
+Rotating the end bonds about the central axis gives
+\(F_1=D|b_2|n_1/|n_1|^2\) and \(F_4=-D|b_2|n_2/|n_2|^2\).
+Torque balance gives \(F_2+F_1=((b_3\cdot b_2)F_4-(b_1\cdot b_2)F_1)/|b_2|^2\).
+Force balance fixes \(F_3\). This constant-cost projection also applies to
+periodic terms with \(D=dE/d\phi\) and avoids division by \(\sin\phi\).
 
 For double precision, compare energy and each Cartesian force component
 to LAMMPS at \(10^{-8}\) relative tolerance. Compare CUDA against CPU
