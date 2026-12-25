@@ -68,9 +68,10 @@ if __name__ == "__main__":
         for name, geometry in [
             ("shake", {"x1": 6, "x2": 6.872, "x3": 9.8, "image": 0}),
             ("shake-image", {"x1": 23.5, "x2": 0.372, "x3": 3.3, "image": 1}),
+            ("shake-cross", {"x1": 23.95, "x2": 0.822, "x3": 3.75, "image": 1}),
         ]:
             if args.nh:
                 replay(sim, name + "/nvt", geometry, f"nvt {TEMPERATURE}")
                 replay(sim, name + "/npt", geometry, f"npt {TEMPERATURE} {PRESSURE}")
-            else:
+            elif name != "shake-cross":
                 replay(sim, name, geometry, "nve")

@@ -8,6 +8,9 @@ root with single-rank LAMMPS 22 July 2025 (20250722). The script fills
 periodic translation](../shake-csvr/REFERENCE.md). SHAKE precedes the
 integrator so the pressure calculation includes its virial. The bond
 crosses the x face in the translated case. Atom 2 has x image +1.
+For `shake-cross`, translate the periodic case another 0.45 along x to
+(23.95, 0.822, 3.75). LAMMPS 20250722 changes the x image of tag 1
+from 0 to +1 at step 42 in both ensembles. Tag 2 stays at +1.
 
 In reduced LJ units the step is 0.1 and SHAKE uses tolerance 1e-8 and
 500 iterations. Both ensembles use T = 0.01, damping time 10, three chain
@@ -19,7 +22,7 @@ with twice the kinetic energy divided by the reported temperature.
 After run zero, continue 100 times with `run 1 pre no post no`. At each
 step take the tag 2 minus tag 1 displacement and reduce each component
 modulo the **current** cell length to its nearest image. The residual is
-the absolute difference between its Euclidean norm and 1.09. All four
+the absolute difference between its Euclidean norm and 1.09. All six
 initial residuals are zero. The following pin output gives the maximum
 over steps 1–100 and the first step attaining it.
 
@@ -28,6 +31,8 @@ over steps 1–100 and the first step attaining it.
 {"version": 20250722, "shake/npt/max": [2.7497294039502407e-06, 44]}
 {"version": 20250722, "shake-image/nvt/max": [1.0342757139625292e-07, 100]}
 {"version": 20250722, "shake-image/npt/max": [2.7497294050604637e-06, 44]}
+{"version": 20250722, "shake-cross/nvt/max": [1.0342756984194068e-07, 100]}
+{"version": 20250722, "shake-cross/npt/max": [2.7497294035061515e-06, 44]}
 ```
 
 ## Replay and interpretation
@@ -39,8 +44,20 @@ and Frame. Compare the last record with `nh-continuous`, which runs 100
 steps in one call. Each array contains potential energy, nine force and
 nine position components in tag order, six configurational virials
 (xx, yy, zz, xy, xz, yz), nine velocity components and three box lengths.
+The separate `images` array lists xyz image triples in tag order. Check
+that each unwrapped position x + H·image changes continuously through
+the crossing (less than 0.03 per component per step for this input).
 LAMMPS virials are the pressure tensor without kinetic terms multiplied
 by volume divided by nktv2p.
+
+To isolate the reaction at each sample, remove `fix constraint` from
+the deck, use `fix integrate all nve`, set the box to the sampled lengths,
+scatter the sampled coordinates in tag order and issue `run 0`. Subtract
+these LJ forces and virials from the corresponding constrained sample.
+The forces on tags 1 and 2 must cancel and tag 3 must have no reaction.
+For r the minimum-image displacement of tag 1 from tag 2, check the six
+virial differences against r ⊗ F₁ using the reaction on tag 1. Subtracting
+two independently integrated trajectories would also measure LJ drift.
 
 Compare each peak independently. Smaller passes. Allow 1e-8 relative
 plus 256 machine epsilons times 25 for coordinate subtraction and
