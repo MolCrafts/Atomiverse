@@ -69,6 +69,7 @@
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
+#include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
@@ -366,6 +367,20 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+    rhf.def(
+        "polarizability",
+        [](MethodHandle<RHF>& self, nb::object frame) {
+            self.run(frame);
+            xt::xtensor<double, 2> alpha;
+            {
+                nb::gil_scoped_release release;
+                alpha = ATV::cpu::scf::Polarizability<RHF>{self.method}.run();
+            }
+            return to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
+        },
+        nb::arg("frame"),
+        "Run RHF once, write the energy [eV] and return the clamped-nuclei "
+        "static dipole polarizability (3, 3) [a.u.]. Forces are unchanged.");
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)

@@ -156,3 +156,56 @@ bash tools/setup_pyscf_env.sh
   unphysically small (~0.04 a.u.). The regression is engine-vs-engine at
   identical theory level, not a comparison to experiment (~9–10 a.u.
   isotropic for water).
+
+## Static RHF response from independent fields (PySCF 2.15.1)
+
+The earlier 2.14.0 water pin remains a separate diagonal check. Reproduce the
+additional dipoles from the repository root with
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python tools/pyscf_oracle/pin_rhf_polarizability.py \
+  --input tools/pyscf_oracle/inputs/rhf-polarizability.json \
+  --output regressions/scf/properties/rhf-polarizability-pyscf.json
+```
+
+Each case records neutral singlet atoms in Å, basis, Cartesian flag, AO count
+and highest angular momentum. The Gaussian tables in
+`include/atomiverse/cpu/scf/basis_data/` use PySCF contractions.
+Each `records` entry gives the version, applied field, RHF energy (Ha,
+without nuclear field coupling), convergence and dipole (a.u.). PySCF
+`scf/hf.py` functions `kernel` and `dip_moment` use the original core plus
+$F\cdot r$ with `int1e_r` about the center of nuclear charge. Each independent
+solve uses energy tolerance $10^{-14}$ Ha, gradient tolerance $10^{-10}$
+and 200 cycles. Nuclei stay fixed.
+
+For each normalized direction $d$ in deck order, the four records are
+$+h,-h,+h/2,-h/2$ with $h=0.0002$ a.u. Set
+$D(h)=[\mu(hd)-\mu(-hd)]/(2h)$. Compare every component of
+$\alpha d$ with $[4D(h/2)-D(h)]/3$ at absolute tolerance $10^{-5}$ a.u.
+The first three directions test all nine tensor entries. The two oblique
+directions use their own fields. The maximum change between step sizes
+over all cases was $7.91\times10^{-7}$ a.u. or less.
+
+| Case | Basis and AO count | Richardson diagonal (a.u.) |
+|---|---|---|
+| water | Cartesian STO-3G, 7 | 0.04190869, 5.20973255, 2.12715818 |
+| rotated asymmetric water | Cartesian STO-3G, 7 | 4.10134691, 1.58166048, 1.55538496 |
+| axial H₂ | Cartesian STO-3G, 2 | 0, 0, 3.06629533 |
+| cart_d | Cartesian 6-31G*, 19 | 5.90343985, 4.42058803, 3.94896703 |
+| pure_d | spherical def2-SVP, 24 | 5.90655899, 4.47624279, 4.06418728 |
+| pure_f (Ar) | spherical def2-TZVP, 37 | 6.34712324, 6.34712319, 6.34712335 |
+
+The standalone `static-polariz-h2o.cpp` checks both water pins. The public
+Python call `RHF(...).polarizability(frame)` and the live benchmark in
+`benchmarks/scf/bench_polarizability.py` use one zero-field RHF reference.
+Native settings are $10^{-12}$ Ha and 200 iterations, with the default
+$\sqrt{\mathrm{tol}}$ DIIS threshold in the standalone client and
+$10^{-8}$ in the HF benchmark. The dense equivalent of PySCF
+`scf/cphf.py:solve_nos1` uses $B_b=C_v^T r_b C_o$, the singlet orbital
+Hessian $H$, and one factorization for $HU=-B$ with three columns.
+This costs $O((n_o n_v)^3)$ for the solve and $O((n_o n_v)^2)$ Hessian
+storage. The closed-shell density derivative gives $\alpha=-4B^T U$.
+Require finite matrices, $\|HU+B\|_\infty\le10^{-11}
+(\|H\|_\infty\|U\|_\infty+\|B\|_\infty)$ (exact zero at zero scale)
+and maximum raw $|\alpha_{ab}-\alpha_{ba}|\le10^{-10}$ a.u. before averaging.

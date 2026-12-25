@@ -204,11 +204,13 @@ reason = "No native PySCF ROHF Hessian; numerical-oracle scope must be explicit 
 id = "hf.polarizability"
 chapter = "hartree-fock.md"
 label = "RHF static polarizability"
-scope = "Response rows not migrated."
-rows = []
-cpu = "pending_migration"
+scope = "Static RHF tensor and two oblique dipole derivatives against live PySCF fields in Cartesian and spherical bases."
+rows = ["rhf.polarizability.water", "rhf.polarizability.rotated", "rhf.polarizability.axial", "rhf.polarizability.cart_d", "rhf.polarizability.pure_d", "rhf.polarizability.pure_f", "rhf.polarizability.chains"]
+cpu_rows = ["rhf.polarizability.water", "rhf.polarizability.rotated", "rhf.polarizability.axial", "rhf.polarizability.cart_d", "rhf.polarizability.pure_d", "rhf.polarizability.pure_f", "rhf.polarizability.chains"]
+cuda_rows = []
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "Response rows not migrated."
+reason = "CPU finite-field pins cover six molecular and atomic cases. Water chains are performance workloads. CUDA response is pending."
 
 [[capabilities]]
 id = "hf.stability"

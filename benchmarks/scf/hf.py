@@ -61,7 +61,9 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     result = [Participant(id="atv.cpu", backend="cpu", required=True,
                           options={"max_memory_mb": 4000.0}, **common)]
     cuda_reason = None
-    if method not in {"RHF", "UHF"}:
+    if task == "polarizability":
+        cuda_reason = "CUDA RHF polarizability is not implemented"
+    elif method not in {"RHF", "UHF"}:
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"
@@ -219,6 +221,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 result = correlation.run(frame)
                 if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
+            elif row.task == "polarizability":
+                alpha = solver.polarizability(frame)
+                if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
+                    raise ScientificFailure("Invalid static dipole tensor")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 from_frame = np.column_stack([np.asarray(frame["atoms"][k]) for k in ["fx", "fy", "fz"]])
@@ -239,6 +245,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "polarizability":
+                directions = np.asarray(row.model["directions"])
+                directions = directions / np.linalg.norm(directions, axis=1, keepdims=True)
+                observables["dipole_response"] = (directions @ alpha.T).tolist()
             if correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
@@ -263,7 +273,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_mixing_norm"] = norm
             observed = dict(iterations=int(solver.iterations()), converged=True,
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
-                            solver_type=type(solver).__name__, energy_only=row.task != "forces",
+                            solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation is not None:
@@ -290,6 +300,16 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if participant.backend == "cuda" and hasattr(scf, "cuda_synchronize"):
                 scf.cuda_synchronize()
     return run
+
+
+def field_derivatives(records, step):
+    """Richardson response and step sensitivity for each independent direction."""
+    import numpy as np
+
+    mu = np.asarray([record["dipole"] for record in records]).reshape(-1, 4, 3)
+    coarse = (mu[:, 0] - mu[:, 1]) / (2 * step)
+    fine = (mu[:, 2] - mu[:, 3]) / step
+    return (4 * fine - coarse) / 3, float(np.max(np.abs(fine - coarse)))
 
 
 def pyscf_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -377,10 +397,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     dm0[mu, n+mu] = dm0[n+mu, mu] = c*s
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
+            if row.task == "polarizability":
+                mf.conv_tol = 1e-14
+                mf.conv_tol_grad = 1e-10
             energy = float(mf.kernel(dm0=dm0))
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "polarizability":
+                from tools.pyscf_oracle.pin_rhf_polarizability import field_records
+
+                step = row.model["step"]
+                records = field_records(mf, row.model["directions"], step)
+                response, sensitivity = field_derivatives(records, step)
+                observables["dipole_response"] = response.tolist()
             if mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
@@ -422,6 +452,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.task == "polarizability":
+                settings["max_step_difference"] = sensitivity
             if correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
                                 frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)

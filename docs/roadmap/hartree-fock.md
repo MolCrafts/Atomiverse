@@ -43,7 +43,7 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | `hf.rhf.hessian` | RHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 | `hf.uhf.hessian` | UHF analytic Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Independent live CPHF Hessian rows not migrated. |
 | `hf.rohf.hessian` | ROHF finite-difference Hessian | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows. |
-| `hf.polarizability` | RHF static polarizability | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Response rows not migrated. |
+| `hf.polarizability` | RHF static polarizability | ◐ | ○ | CPU C++ and Python response checked against PySCF 2.15.1 finite fields for water, H₂ and Ar through f shells (1e−5 a.u.). Official benchmark qualification and CUDA response pending. |
 | `hf.stability` | HF stability analysis | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Noncollinear H3 does not substitute for general stability-analysis rows. |
 | `hf.periodic.gamma` | Gamma-point periodic RHF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Periodic lattice/truncation model and independent oracle not migrated. |
 | `hf.periodic.krhf` | k-point RHF | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; CPU and partial CUDA public periodic surfaces need separate matched model and residency rows. |
@@ -83,7 +83,7 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | UHF / ROHF / GHF analytic gradient | `forces(Frame&)`. CUDA UHF uses `launch_uhf_forces_sp` on STO-3G l ≤ 1 (same envelope as the energy). ROHF and GHF gradients stay on the CPU |
 | RHF / UHF analytic Hessian | CPHF: `Hessian<RHF>::run(Frame&)` / `Hessian<UHF>::run(Frame&)` (`pyscf.hessian.rhf` / `uhf`) |
 | ROHF Hessian | `Hessian<ROHF>::run(Frame&)` — `central_difference_nuclear_hessian` of analytic `forces` (not CPHF; PySCF has no `hessian.ROHF`) |
-| RHF static polarizability | `Polarizability<RHF>::run()` after `RHF::run` (no Frame). Not an SCF method |
+| RHF static polarizability | C++ `Polarizability<RHF>::run()` after `RHF::run(frame)`. Python `RHF.polarizability(frame)` runs RHF once and returns a 3 × 3 tensor in atomic units. |
 | Stability analysis | `Stability<RHF>::run` after `RHF::run` (Seeger–Pople). Not an SCF method |
 
 ### Gaps
