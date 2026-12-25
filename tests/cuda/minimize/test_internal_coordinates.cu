@@ -288,4 +288,145 @@ TEST(WilsonSearch, JudgePreservesFirstAcceptanceAndEnforcesTrialLimit) {
     for (int i = 0; i < 7; ++i)
         EXPECT_EQ(int(results[i]), 1) << i;
 }
+
+struct TrialFrame {
+    ATV::cpu::Frame host{3};
+    ATV::cuda::Frame frame;
+    thrust::device_vector<int> fixed{1, 0, 0};
+    Box box{};
+    TrialFrame(bool bond = false) {
+        using namespace ATV;
+        host.box = cpu::Box::cubic(10);
+        double cell[] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+        box.assign_cell(cell);
+        for (int i = 0; i < 3; ++i) {
+            host.span(kAtom_mass)[i] = 12;
+            host.span(kAtom_tag)[i] = i + 1;
+            host.span(kAtom_type)[i] = 0;
+            host.span(kAtom_x)[i] = i;
+        }
+        host.span(kAtom_image)(2, 0) = 4;
+        host.meta.get(kEnergy) = 5;
+        host.meta.get(kEnergyBond) = 5;
+        host.meta.get(kStress)[3] = 6;
+        if (bond) {
+            host.clear_tag_index();
+            host.rebuild_tag_index(0, 3);
+            host.add_bond(1, 2, 0);
+            host.build_special_list();
+        }
+        frame = cpu::to_cuda(host);
+        thrust::device_vector<double> fx{8., -2., 1.}, zero(3);
+        ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(),
+                                zero.data().get(), 3, nullptr);
+    }
+    ~TrialFrame() { ATV::cuda::destroy(frame); }
+    TrialState read(const WilsonTrials& trials) {
+        TrialState state;
+        ATV_CUDA_CHECK(cudaMemcpy(&state, trials.device(), sizeof(state),
+                                  cudaMemcpyDeviceToHost));
+        return state;
+    }
+};
+TEST(WilsonTrials, ConstructorRejectsMigration) {
+    TrialFrame data;
+    auto migrating = data.frame;
+    migrating.row_counts = data.fixed.data().get();
+    EXPECT_THROW(WilsonTrials(migrating, nullptr, nullptr),
+                 std::invalid_argument);
+}
+TEST(WilsonTrials, DirectionRejectsNonfiniteOriginAndReorderedTags) {
+    TrialFrame data;
+    WilsonTrials trials(data.frame, nullptr, nullptr);
+    double bad = NAN;
+    ATV_CUDA_CHECK(cudaMemcpy(data.frame.scalars, &bad, sizeof(bad),
+                              cudaMemcpyHostToDevice));
+    trials.direction(data.box, 1, 1, nullptr);
+    EXPECT_TRUE(data.read(trials).invalid);
+    ATV_CUDA_CHECK(cudaMemset(data.frame.scalars, 0, sizeof(double)));
+    ATV_CUDA_CHECK(
+        cudaMemset(data.frame.atoms.tag, 0, 3 * sizeof(std::int64_t)));
+    trials.direction(data.box, 1, 1, nullptr);
+    EXPECT_TRUE(data.read(trials).invalid);
+}
+TEST(WilsonTrials, DirectionIgnoresAllFixedReactions) {
+    TrialFrame data(true);
+    data.fixed[1] = data.fixed[2] = 1;
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 1, 1, nullptr);
+    auto t = data.read(trials);
+    EXPECT_FALSE(t.invalid);
+    EXPECT_EQ(t.search.step, 0);
+    EXPECT_EQ(t.iterations, 0);
+}
+TEST(WilsonTrials, ProposeUsesOneScaleAndOneSlopeWithoutTopology) {
+    TrialFrame data;
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 1, 0.5, nullptr);
+    trials.propose(data.box, 0.5, nullptr);
+    auto t = data.read(trials);
+    EXPECT_TRUE(t.evaluate);
+    EXPECT_DOUBLE_EQ(t.search.step, 0.25);
+    EXPECT_DOUBLE_EQ(t.slope, -1.25);
+}
+TEST(WilsonTrials, ProposeWithholdsEveryFragmentUntilSingularBondRecovers) {
+    using namespace ATV;
+    TrialFrame data(true);
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 1, 1, nullptr);
+    trials.propose(data.box, 1, nullptr);
+    auto t = data.read(trials);
+    EXPECT_FALSE(t.evaluate);
+    EXPECT_EQ(t.search.attempt, 1);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_EQ(data.host.span(kAtom_x)[2], 2);
+    trials.propose(data.box, 1, nullptr);
+    EXPECT_TRUE(data.read(trials).evaluate);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_DOUBLE_EQ(data.host.span(kAtom_x)[1], 0.5);
+    EXPECT_DOUBLE_EQ(data.host.span(kAtom_x)[2], 2.25);
+}
+TEST(WilsonTrials, RestorePreservesFirstAcceptance) {
+    using namespace ATV;
+    TrialFrame data;
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 1, 0.5, nullptr);
+    trials.propose(data.box, 0.5, nullptr);
+    ATV_CUDA_CHECK(cudaMemset(data.frame.scalars, 0, sizeof(SystemScalars)));
+    trials.judge(nullptr);
+    trials.propose(data.box, 0.5, nullptr);
+    trials.restore(nullptr);
+    auto t = data.read(trials);
+    EXPECT_TRUE(t.search.accepted);
+    EXPECT_FALSE(t.evaluate);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_EQ(data.host.meta.get(kEnergy), 0);
+    EXPECT_EQ(data.host.span(kAtom_x)[1], 0.5);
+}
+TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection) {
+    using namespace ATV;
+    TrialFrame data;
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 9, 18, nullptr);
+    trials.propose(data.box, 18, nullptr);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_EQ(data.host.span(kAtom_image)(2, 0), 5);
+    SystemScalars uphill{};
+    uphill.energy = 10;
+    ATV_CUDA_CHECK(cudaMemcpy(data.frame.scalars, &uphill, sizeof(uphill),
+                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(
+        cudaMemset(data.frame.atoms.fx, 0, 9 * sizeof(ATV::cuda::fixed_t)));
+    trials.judge(nullptr);
+    EXPECT_EQ(data.read(trials).search.attempt, 1);
+    trials.restore(nullptr);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_EQ(data.host.span(kAtom_image)(2, 0), 4);
+    EXPECT_EQ(data.host.span(kAtom_x)[2], 2);
+    EXPECT_NEAR(data.host.span(kAtom_fx)[0], 8, 1e-12);
+    EXPECT_NEAR(data.host.span(kAtom_fx)[1], -2, 1e-12);
+    EXPECT_EQ(data.host.meta.get(kEnergy), 5);
+    EXPECT_EQ(data.host.meta.get(kEnergyBond), 5);
+    EXPECT_EQ(data.host.meta.get(kStress)[3], 6);
+}
 } // namespace

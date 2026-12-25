@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include <algorithm>
 #include <cfloat>
+#include <memory>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -447,4 +448,29 @@ struct WilsonStorage {
                 p + 3 * m};
     }
 };
+
+// Device state shared by all fragments. Only evaluate authorizes a force
+// phase. The driver consumes failure and iteration counts at its own gates.
+struct TrialState {
+    WilsonSearch search{};
+    SystemScalars origin{};
+    double slope = 0;
+    long long iterations = 0;
+    bool evaluate = false, invalid = false;
+};
+
+struct WilsonTrials {
+    WilsonTrials(const Frame&, const int* fixed, cudaStream_t);
+    ~WilsonTrials();
+    void direction(Box, double inverse, double cap, cudaStream_t);
+    void propose(Box, double cap, cudaStream_t);
+    void judge(cudaStream_t);
+    void restore(cudaStream_t);
+    TrialState* device() const;
+
+  private:
+    struct Storage;
+    std::unique_ptr<Storage> storage;
+};
+
 } // namespace ATV::cuda::minimizer::internal

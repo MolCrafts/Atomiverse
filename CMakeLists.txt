@@ -710,6 +710,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
+            src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
             src/cuda/minimize/conv_check.cu
