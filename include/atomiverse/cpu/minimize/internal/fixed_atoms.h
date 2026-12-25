@@ -2,6 +2,8 @@
 
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -29,6 +31,19 @@ inline std::optional<int> mobile_count(const Frame& f, bool migrating) {
         mobile += fixed[i] == 0;
     }
     return mobile;
+}
+
+// Strained anchors can bury a mobile step in total-energy roundoff.
+// Integrating the projected slope is exact for a quadratic along the step.
+inline double projected_energy_change(double origin, double trial, double alpha,
+                                      double slope0, double slope) {
+    const double change = trial - origin;
+    const double noise =
+        4 * std::numeric_limits<double>::epsilon() * std::abs(origin);
+    if (std::isfinite(noise) && std::isfinite(slope)
+        && std::abs(alpha * slope0) <= noise && std::abs(change) <= noise)
+        return 0.5 * alpha * (slope0 + slope);
+    return change;
 }
 
 inline void require_unconstrained_cell(const Frame& f) {

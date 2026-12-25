@@ -42,12 +42,15 @@ massless gradient after evaluating the whole system.
 
 The coupled minimum has a finite baseline of 2 eV. Close to it even a
 meaningful gradient can predict a decrease below the resolution of the
-total energy. In strong-Wolfe bracketing and zoom, when both |αφ′(0)| and
-|φ(α)−φ(0)| are at most 4 ε |φ(0)| (double machine epsilon ε), use the
-slope sign to bracket the stationary point. On this positive-definite
-quadratic the directional derivative is strictly increasing. Its zero is
-the line minimum. This constant-cost comparison retains the strong curvature
-test and does not change the projected force thresholds or physical energy.
+total energy. When at least one atom is fixed, CPU CG and
+L-BFGS supply the shared strong-Wolfe search with the energy change from
+the origin. If both |αφ′(0)| and |φ(α)−φ(0)| are at most 4 ε |φ(0)|
+(double machine epsilon ε), the projected callback estimates the change
+as α(φ′(0)+φ′(α))/2. This trapezoidal integral is exact here because the
+projected slope is linear in α. For a smooth nonquadratic objective it
+has O(α³) local error. It costs constant time using the two available
+slopes. The Frame keeps the evaluated energy. The Armijo and curvature
+tests are unchanged, as are searches without fixed atoms.
 
 ## Device projection
 

@@ -258,6 +258,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         // that step, the frame already holds the committed geometry's forces.
         double last_alpha = 0;
         bool last_valid = false;
+        const bool projected_wolfe =
+            mobile_.value_or(n) < n && ls_mode_ == LineSearchMode::StrongWolfe;
         auto phi = [&](double alpha, bool need_slope) -> LsSample {
             last_valid = false;
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
@@ -285,6 +287,9 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
                             + -sp_fz[i] * dir[i * 3 + 2];
             }
             s.dphi = global_sum(ctx, gd_local);
+            if (projected_wolfe)
+                s.f = internal::projected_energy_change(ls_phi0_, s.f, alpha,
+                                                        ls_gd0_, s.dphi);
             return s;
         };
 
@@ -298,8 +303,9 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
             const double alpha_max = std::max(cap_now, ls_min_alpha_);
             const double alpha_init = std::min(1.0, alpha_max);
             if (ls_mode_ == LineSearchMode::StrongWolfe)
-                return strong_wolfe(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
-                                    ls_c2_, max_ls_, alpha_max);
+                return strong_wolfe(phi, projected_wolfe ? 0.0 : ls_phi0_,
+                                    ls_gd0_, alpha_init, ls_c1_, ls_c2_,
+                                    max_ls_, alpha_max);
             return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
                                     ls_contract_, max_ls_, ls_min_alpha_);
         };

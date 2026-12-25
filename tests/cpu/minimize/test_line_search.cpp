@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 
 using namespace ATV::cpu::minimizer;
@@ -211,8 +212,24 @@ TEST(LineSearch, ArmijoBacktrackExhaustionDoesNotMarkUphillAlphaAcceptable) {
 
 TEST(LineSearch, StrongWolfeBracketsBySlopeBelowEnergyResolution) {
     // The exact quadratic 2 + 1e-18 (alpha - 0.75)^2 rounds to 2.
-    auto phi = [](double a, bool) { return LsSample{2, 2e-18 * (a - 0.75)}; };
-    auto step = strong_wolfe(phi, 2, -1.5e-18, 1, 1e-4, 0.1, 20, 2);
+    auto phi = [](double a, bool) {
+        const double slope = 2e-18 * (a - 0.75);
+        return LsSample{
+            internal::projected_energy_change(2, 2, a, -1.5e-18, slope), slope};
+    };
+    auto step = strong_wolfe(phi, 0, -1.5e-18, 1, 1e-4, 0.1, 20, 2);
     ASSERT_TRUE(step.ok);
     EXPECT_DOUBLE_EQ(step.alpha, 0.75);
+}
+
+TEST(LineSearch, StrongWolfeRejectsOneUlpRiseInBracketAndZoom) {
+    for (double minimum : {1.0, 0.5}) {
+        auto phi = [minimum](double a, bool) {
+            return LsSample{std::nextafter(2.0, 3.0), 1e-18 * (a - minimum)};
+        };
+        auto step = strong_wolfe(phi, 2, -minimum * 1e-18, 1, 1e-4, 0.1, 20, 2);
+        EXPECT_FALSE(step.ok);
+        EXPECT_FALSE(step.sufficient_decrease);
+        EXPECT_DOUBLE_EQ(step.alpha, 0);
+    }
 }
