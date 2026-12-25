@@ -209,3 +209,34 @@ OH's degenerate π orbitals can rotate around z between solves. Compare
 the O 2px, 2py block in its principal axes using the printed off-diagonal
 (sum for total, difference for spin). Its eigenvalues are 1 and 2 for
 population, 0 and 1 for spin. The atomic checks use the unrotated results.
+
+### Cartesian CUDA replay
+
+With CUDA and HF enabled the same client also runs each geometry with
+`with_gradient(false).with_lowdin()` and reads `cuda::lowdin_charge` and
+`cuda::lowdin_spin` from `result_handle()`. Both methods use a 200 iteration
+limit. CPU uses a 1e-12 Ha energy tolerance and a 1e-12 DIIS residual.
+CUDA uses a 1e-12 density residual. In addition to the PySCF and sum checks
+above, each FP64 CUDA result must agree with the CPU within 1e-9 relative
+error, including exact zero restricted spin.
+
+For diagonal Rᵢᵢ = √Sᵢᵢ and R⁻¹ S R⁻¹ = U Λ Uᵀ, transform the occupied
+columns as Y = U √Λ Uᵀ R C_occ. Squared row norms give the diagonal of
+Y Yᵀ, the same transformed density used by the CPU. Concatenate UHF
+occupied columns before both matrix multiplies, then sum and subtract
+their spin-resolved populations. RHF uses the same row norm twice.
+The Cartesian AO-to-shell and shell-to-atom maps assign populations to
+nuclei. For n AOs, k occupied columns and A atoms, the eigensolve costs
+O(n³), the transforms O(n²k), and the reductions O(nk + An). Scratch is
+O(n² + nk + A) plus solver workspace. Only two A-element arrays and a
+status word cross the device boundary for this analysis.
+
+Compile the replay as CUDA C++20 when linking the CUDA library. For the
+three cases in table order, the FP64 device replay printed these atomic
+results in electronic units (rounded to 12 decimal places).
+
+| Case | Charge [e] | Spin [electrons] |
+| --- | --- | --- |
+| Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
+| Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
+| OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |

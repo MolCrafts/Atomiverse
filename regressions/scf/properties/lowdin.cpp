@@ -1,4 +1,5 @@
 // Public RHF/UHF Löwdin replay. PySCF 2.15.1 pins and units in REFERENCE.md.
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -7,17 +8,29 @@
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/methods.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#endif
+
 using namespace ATV;
 
 namespace {
 bool check(auto& method, cpu::Frame& frame, const std::vector<double>& charge,
            const std::vector<double>& spin, int unpaired) {
+    using Clock = std::chrono::steady_clock;
+    method.with_gradient(false);
+    method.conv_tol_grad =
+        1e-12; // Resolve populations beyond the default sqrt(tol).
+    const auto start = Clock::now();
     method.run(frame);
     if (!method.converged())
         return false;
     const auto handle = method.result_handle();
     const auto q = cpu::lowdin_charge(handle, frame);
     const auto sigma = cpu::lowdin_spin(handle, frame);
+    std::printf("CPU t_s %.9g\n",
+                std::chrono::duration<double>(Clock::now() - start).count());
     if (q.size() != charge.size() || sigma.size() != spin.size())
         return false;
     double sum_q = 0, sum_spin = 0;
@@ -30,6 +43,39 @@ bool check(auto& method, cpu::Frame& frame, const std::vector<double>& charge,
         ok &= unpaired ? std::abs(sigma[i] - spin[i]) <= 1e-6 : sigma[i] == 0;
     }
     std::printf("sum q %.17g spin %.17g\n", sum_q, sum_spin);
+#ifdef ATV_HAS_CUDA
+    auto compare = [&](auto& gpu) {
+        gpu.with_gradient(false).with_lowdin();
+        const auto begin = Clock::now();
+        gpu.run(frame);
+        const auto result = gpu.result_handle();
+        const auto dq = ATV::cuda::lowdin_charge(result, frame);
+        const auto ds = ATV::cuda::lowdin_spin(result, frame);
+        std::printf(
+            "CUDA t_s %.9g\n",
+            std::chrono::duration<double>(Clock::now() - begin).count());
+        double total_q = 0, total_spin = 0;
+        for (std::size_t i = 0; i < q.size(); ++i) {
+            std::printf("CUDA atom %zu q %.17g spin %.17g\n", i, dq[i], ds[i]);
+            total_q += dq[i];
+            total_spin += ds[i];
+            ok &= std::abs(dq[i] - q[i]) <= 1e-9 * std::abs(q[i]);
+            ok &= std::abs(ds[i] - sigma[i]) <= 1e-9 * std::abs(sigma[i]);
+            ok &= std::abs(dq[i] - charge[i]) <= 1e-6;
+            ok &= unpaired ? std::abs(ds[i] - spin[i]) <= 1e-6 : ds[i] == 0;
+        }
+        ok &= std::abs(total_q) <= 1e-10
+              && std::abs(total_spin - unpaired) <= 1e-10;
+    };
+    if constexpr (requires { method.n_alpha; }) {
+        ATV::cuda::scf::UHF gpu{
+            method.basis, method.n_alpha, method.n_beta, 0, 1e-12, 200};
+        compare(gpu);
+    } else {
+        ATV::cuda::scf::RHF gpu{method.basis, 0, 1e-12, 200};
+        compare(gpu);
+    }
+#endif
     return ok && std::abs(sum_q) <= 1e-10
            && std::abs(sum_spin - unpaired) <= 1e-10;
 }

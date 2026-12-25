@@ -11,7 +11,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mulliken | ✓ | ✓ | |
-| Löwdin charge and spin | ✓ | ○ | PySCF Cartesian RHF water and UHF OH (`scf/properties/lowdin.cpp`) |
+| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ○ | `AM1BCCCharges`; ATV AM1 + molpy BCC typing; matches AmberTools antechamber at fixed geometry |
 | NPA / Hirshfeld / RESP / Gasteiger | ○ | ○ | |

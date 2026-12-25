@@ -48,6 +48,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
@@ -194,6 +195,8 @@ class RhfConverged : public cuda::Criterion {
 struct RhfLoopState {
     EngineSlot slot;
     internal::NuclearIdentity identity;
+    bool analyze = false;
+    std::shared_ptr<const LowdinOutputs> populations;
     RhfStage fock;
     RhfStage mix;
     RhfStage diag;
@@ -219,6 +222,18 @@ RHF::RHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in,
       level_shift(level_shift_in), compute_force(compute_force_in),
       loop_(std::make_unique<RhfLoopState>()) {
     wire_stages_();
+}
+
+RHF& RHF::with_lowdin(bool enabled) & {
+    loop_->analyze = enabled;
+    return *this;
+}
+
+std::shared_ptr<const LowdinOutputs> RHF::result_handle() const {
+    if (!energy_available_ || !loop_->populations)
+        throw std::logic_error(
+            "lowdin: call with_lowdin() before standalone run");
+    return loop_->populations;
 }
 
 RHF::~RHF() { release_engine_(); }
@@ -315,6 +330,10 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
     last_force_device_ = false;
     const cpu::scf::internal::CudaRhfRoute route =
         cpu::scf::internal::classify_cuda_rhf(basis, h_Z, natm);
+    if (loop_->analyze && basis != cpu::scf::BasisSet::STO3G
+        && basis != cpu::scf::BasisSet::Pople631Gs)
+        throw std::invalid_argument(
+            "lowdin: RHF requires Cartesian STO-3G or 6-31G*");
     if (route.kind == cpu::scf::internal::CudaRhfRouteKind::MissingKernel) {
         throw std::invalid_argument(
             std::string("cuda::scf::RHF: missing kernel ")
@@ -423,6 +442,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_force_device_ = false;
     energy_available_ = false;
     this->status_.reset();
+    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
+                          && &this->backend_->frame() == &frame;
+    loop_->populations.reset();
+    if (loop_->analyze && (!retrieve || correlation || !frame.scalars))
+        throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, nuclear_forces, host_current);
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
@@ -431,6 +455,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (correlation)
         correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame,
                                      accumulate);
+    internal::Lowdin analysis;
+    if (loop_->analyze)
+        analysis.build(static_cast<cudaStream_t>(ctx.stream),
+                       loop_->slot.cycle->workspace(), nullptr);
     loop_->slot.cycle->begin(ctx.stream);
 
     ctx.loop.status = &this->status_;
@@ -453,15 +481,17 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "cuda::scf::RHF: SCF did not converge within the iteration budget");
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
-    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
-                          && &this->backend_->frame() == &frame;
     if (correlation) {
         correlation->evaluate_device_(loop_->slot.cycle->workspace(), ctx,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
     } else if (retrieve) {
+        if (loop_->analyze)
+            analysis.enqueue();
         pull_energy_(ctx, frame);
+        if (loop_->analyze)
+            loop_->populations = analysis.result();
     }
     this->iterations_ = iters;
     energy_available_ = retrieve;
@@ -508,12 +538,12 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
 }
 
 void RHF::run(cpu::Frame& frame) {
+    energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         ATV::units::evaluate_in(frame, "electronic",
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
-    energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
@@ -531,12 +561,12 @@ void RHF::run(cpu::Frame& frame) {
 }
 
 void RHF::run(const cpu::Frame& frame) {
+    energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto native = ATV::units::convert(frame, "electronic");
         run(std::as_const(native));
         return;
     }
-    energy_available_ = false;
     // Scratch so setup cannot touch the caller's columns. No retrieve:
     // to_cpu would overwrite positions, forces, and kEnergy.
     cpu::Frame scratch(frame);
