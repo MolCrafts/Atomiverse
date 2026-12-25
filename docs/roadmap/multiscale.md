@@ -14,7 +14,8 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Löwdin | ✓ | ○ | |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ○ | `AM1BCCCharges`; ATV AM1 + molpy BCC typing; matches AmberTools antechamber at fixed geometry |
-| NPA / Hirshfeld / RESP / Gasteiger | ○ | ○ | |
+| Gasteiger–Marsili (PEOE) | ◐ | ○ | `GasteigerCharges` matches AmberTools 26.0 GAS labels and six-decimal charges on eight explicit-hydrogen graphs, including acetate and methylammonium. |
+| NPA / Hirshfeld / RESP | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 
 ## 2. Implicit solvent

@@ -407,6 +407,15 @@ for term in system.evaluators:
 opt.run(system.frame, 2000)
 ```
 
+For Gasteiger–Marsili partial charges, use
+`charges = av.GasteigerCharges(charge=1).assign(mol)` at the charge assignment
+step above. Supply one connected `molpy.Atomistic` graph with explicit
+hydrogens. GAS typing uses the connectivity and ignores existing GAFF labels.
+The result is an owned float64 array in elementary charges, in graph order.
+The graph stays unchanged. If you omit `charge`, the model sums the graph's
+formal charges, counting missing values as zero. An unsupported GAS type or
+a disagreement with the requested total raises an error.
+
 For a periodic system keep the force field's own cutoffs (GAFF: 10 Å) — or,
 for Ewald electrostatics, replace its `coul/cut` style and compose `CoulLong` +
 `KSpacePME` / `KSpacePPPM` yourself; that is a different model, not a
