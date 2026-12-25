@@ -7,7 +7,6 @@
 ///        ghost contract and the style name.
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -25,6 +24,7 @@
 
 #include "core/typed_lj_cases.h"
 #include "cpu/potentials/ghost_charge_helpers.h"
+#include "cpu/potentials/special_bonds_helpers.h"
 #include "cpu/potentials/typed_lj_helpers.h"
 
 using namespace ATV;
@@ -164,7 +164,7 @@ TEST(PairLJCutCoulLong, LaunchInitializesSpecialScaleCacheAtZeroListVersion) {
 }
 
 TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
-    cpu::Frame f(4);
+    auto f = pot_test::four_atom_chain();
     f.box = cpu::Box::cubic(20);
     const double xyz[][3] = {{0, 0, 0},
                              {1.25, 0.5, 0.375},
@@ -172,16 +172,11 @@ TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
                              {2.25, 2.25, 2.125}};
     const double q[] = {0.7, -0.2, 0.1, -0.6};
     for (int i = 0; i < 4; ++i) {
-        f.span(kAtom_tag)[i] = i;
         f.span(kAtom_charge)[i] = q[i];
         f.span(kAtom_x)[i] = xyz[i][0];
         f.span(kAtom_y)[i] = xyz[i][1];
         f.span(kAtom_z)[i] = xyz[i][2];
     }
-    f.rebuild_tag_index(0, 4);
-    for (int i = 0; i < 3; ++i)
-        f.add_bond(i, i + 1, 0);
-    f.build_special_list();
 
     // Only the first row is published. All six pairs lie inside the style cutoff.
     cpu::md::PairList pairs;
@@ -220,11 +215,13 @@ TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
             virial[d] += scalar * tensor[d];
     }
     for (int version = 0; version < 2; ++version) {
+        if (version == 1) {
+            std::swap(pairs.neighbors[0], pairs.neighbors[1]);
+            ++pairs.version;
+        }
         for (bool stress : {true, false}) {
-            f.meta.get(kEnergy) = f.meta.get(kEnergyPair) = 0;
+            pot_test::zero_forces_energy(f);
             f.meta.get(kStress).fill(17);
-            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-                std::fill_n(f.span(key).data(), 4, 0);
             pair.launch({ctx, f, 0, 0, true, stress});
             EXPECT_NEAR(f.meta.get(kEnergy), energy, 1e-13);
             EXPECT_NEAR(f.meta.get(kEnergyPair), energy, 1e-13);
@@ -237,8 +234,6 @@ TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
                 EXPECT_NEAR(f.meta.get(kStress)[d],
                             17 + (stress ? virial[d] : 0), 1e-13);
         }
-        std::swap(pairs.neighbors[0], pairs.neighbors[1]);
-        ++pairs.version;
     }
     pair.destroy({ctx, f});
 }
