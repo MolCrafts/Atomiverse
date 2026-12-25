@@ -274,3 +274,37 @@ TEST(FixLincs, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
 TEST(FixLincs, LaunchHoldsRigidRotorWithZeroMolecularPressure) {
     dyn_test::expect_rigid_rotor_molecular_pressure<cpu::md::FixLincs>();
 }
+
+TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection) {
+    // Orthogonal incident edges decouple. A tangential drift of 3/5 of
+    // the radius requires a radial factor of 4/5 in one correction.
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(kBox);
+    constexpr double x[] = {1, 0, -1, 0}, y[] = {0, 1, 0, -1};
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_x)[i] = 5 + x[i];
+        f.span(kAtom_y)[i] = 5 + y[i];
+        f.span(kAtom_z)[i] = 5;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = 0;
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 4);
+    for (int i = 0; i < 4; ++i)
+        f.add_bond(i, (i + 1) % 4, 0);
+    cpu::md::FixLincs fix(1, 1e-12, 1);
+    fix.constrain_bond(0, std::sqrt(2.0));
+    cpu::Context ctx;
+    fix.build({ctx, f});
+    fix.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_x)[i] -= .6 * y[i];
+        f.span(kAtom_y)[i] += .6 * x[i];
+    }
+    fix.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
+    EXPECT_EQ(fix.last_position_iters(), 1);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_NEAR(f.span(kAtom_x)[i], 5 + .8 * x[i] - .6 * y[i], 1e-12);
+        EXPECT_NEAR(f.span(kAtom_y)[i], 5 + .8 * y[i] + .6 * x[i], 1e-12);
+    }
+}
