@@ -19,6 +19,7 @@ using path::Phase;
 constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
 constexpr std::array velocities{kAtom_vx, kAtom_vy, kAtom_vz};
+constexpr std::array<TagInt, 2> tags{41, 7};
 constexpr std::array direction{1., 2., 2.};
 
 void place(cpu::Frame& f, double q) {
@@ -35,7 +36,9 @@ void print_state(const char* label, int image, const cpu::Frame& f) {
     for (int i = 0; i < 2; ++i)
         for (int a = 0; a < 3; ++a)
             std::printf("%s%.17g", i || a ? "," : "", f.span(positions[a])[i]);
-    std::printf("]");
+    std::printf("],\"tags\":[%lld,%lld]",
+                static_cast<long long>(f.span(kAtom_tag)[0]),
+                static_cast<long long>(f.span(kAtom_tag)[1]));
 }
 
 void report(const char* label, int iterations, const cpu::Frame& initial) {
@@ -48,7 +51,9 @@ void report(const char* label, int iterations, const cpu::Frame& initial) {
                 throw std::runtime_error(
                     "collapse overwrote force or velocity");
     if (initial.box.volume() != 32768 || initial.span(kAtom_num_bond)[0] != 1
-        || initial.span(kAtom_bond_atom)(0, 0) != 1
+        || initial.span(kAtom_bond_atom)(0, 0) != tags[1]
+        || initial.span(kAtom_tag)[0] != tags[0]
+        || initial.span(kAtom_tag)[1] != tags[1]
         || initial.span(kAtom_bond_type)(0, 0) != 0)
         throw std::runtime_error("collapse changed cell or bond");
 }
@@ -60,7 +65,7 @@ void cases(Observe observe) {
     initial.box = cpu::Box::cubic(32);
     initial.meta.get(kStep) = -1;
     for (int i = 0; i < 2; ++i) {
-        initial.span(kAtom_tag)[i] = i;
+        initial.span(kAtom_tag)[i] = tags[i];
         initial.span(kAtom_type)[i] = 0;
         initial.span(kAtom_mass)[i] = 1;
         for (int a = 0; a < 3; ++a) {
@@ -71,9 +76,9 @@ void cases(Observe observe) {
     }
     initial.clear_tag_index();
     initial.rebuild_tag_index(0, initial.nlocal());
-    initial.add_bond(0, 1, 0);
+    initial.add_bond(tags[0], tags[1], 0);
     place(initial, 0.5);
-    cpu::Frame product(2);
+    auto product = initial;
     product.box = cpu::Box::cubic(64);
     for (auto key : positions)
         product.span(key)[0] = 0;

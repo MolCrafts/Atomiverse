@@ -24,7 +24,7 @@ class HarmonicStep final : public cpu::Optimizer {
                 for (int atom = 0; atom < 2; ++atom)
                     f.span(key)[atom] = i + 1;
             f.meta.get(kStep) = i;
-            print_state(label_, i, f);
+            print_state(label_, static_cast<int>(f.meta.get(kStep)), f);
             std::printf(",\"step\":%lld,\"parameter\":%.17g,\"force\":[",
                         static_cast<long long>(ctx.step), band.parameter(i));
             double peak = 0;

@@ -32,7 +32,7 @@ for case, spec in inputs["cases"].items():
             virial = [d[a] * force[b] for a, b in ((0, 0), (1, 1), (2, 2),
                                                    (0, 1), (0, 2), (1, 2))]
             satisfied = max(map(abs, force)) <= Fraction(inputs["threshold"])
-            state = dict(case=case, image=i, xyz=[0, 0, 0, *map(float, d)],
+            state = dict(case=case, image=i, tags=inputs["tags"], xyz=[0, 0, 0, *map(float, d)],
                          energy=float(energy), virial=list(map(float, virial)))
             print(json.dumps(dict(**provenance, **state, step=s, parameter=parameter,
                                   flag=relax and (endpoint or satisfied),

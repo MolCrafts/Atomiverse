@@ -57,3 +57,26 @@ matches the strict comparison in `LinearInterpolation::collapse`. Identity
 always selects image zero. For M images of N atoms and B bonds, storage
 takes O(MN + B) and a force evaluation plus this case's band step takes
 O(M(N + B)) work. Only the case recorder retains a trace across evaluations.
+
+The two aligned rows carry global tags 41 and 7. Each sample reads these
+from its image, including the device tag column on CUDA. Require the ordered
+pair exactly on every sample and collapse, and partner tag 7 on the caller's
+bond. Image identity comes from the serializable step written by the band
+operation. Swapping tags, sharing force storage or stopping on the first
+satisfied image must each break the comparison.
+
+For a residency audit, collect a CUDA graph node trace of the client. In the
+last (backslide) launch count six groups of five clears and harmonic force
+passes, each followed by one band update and one collective decision. Check
+that the replay contains no host decisions, allocations, blocking transfers,
+device-to-host copies or waits. Exclude setup and final retrieval.
+
+For timing, alternate `atv_perf run --case path.replica-cpu` and
+`atv_perf run --case path.replica-cuda` with the same settings. The default
+29³ periodic cells each hold one dimer in 4³ Å³, giving 48,778 atoms and
+24,389 bonds per image. Five images span lengths 1.5 to 1 Å with rest length
+1 Å. For 32 evaluations the interior atoms advance along x by
+0.25 Å²/eV times their x force, except after the last evaluation. This
+halves the extension. The initial endpoint remains the maximum, restoring
+the input for the next sample. Time the whole public call, including
+expansion and collapse. The flat bond list needs no radial cutoff.

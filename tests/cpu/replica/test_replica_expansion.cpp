@@ -29,6 +29,9 @@ cpu::Frame two_atoms(double x0, double x1) {
     f.span(ATV::kAtom_z)[1] = 0.0;
     f.span(ATV::kAtom_mass)[0] = f.span(ATV::kAtom_mass)[1] = 1.0;
     f.span(ATV::kAtom_type)[0] = f.span(ATV::kAtom_type)[1] = 1;
+    f.span(kAtom_tag)[0] = 41;
+    f.span(kAtom_tag)[1] = 7;
+    f.span(kAtom_fx)[0] = 9;
     f.box = ATV::cpu::Box::cubic(20.0);
     return f;
 }
@@ -41,10 +44,14 @@ TEST(LinearInterpolation, ExpandPlacesImagesAlongTheChord) {
     cpu::Frame final_state = two_atoms(0.0, 5.0); // atom 1 travels 4 A
 
     cpu::LinearInterpolation expand{final_state, 5};
-    const auto reps = expand.expand(initial);
+    auto reps = expand.expand(initial);
 
     ASSERT_EQ(reps.size(), 5u);
     for (int k = 0; k < 5; ++k) {
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(reps[k].frame.span(kAtom_fx)[0], 9);
+        reps[k].frame.span(kAtom_fx)[0] = k;
         const double t = double(k) / 4.0;
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[1], 1.0 + t * 4.0, 1e-12);
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[0], 0.0, 1e-12)
@@ -80,10 +87,14 @@ TEST(IdentityReplication, ExpandCopiesGeometryAndTagsParameters) {
     cpu::IdentityReplication expand{
         {300.0, 350.0, 400.0, 450.0}}; // a temperature ladder
 
-    const auto reps = expand.expand(initial);
+    auto reps = expand.expand(initial);
     ASSERT_EQ(reps.size(), 4u);
     EXPECT_EQ(expand.n_replicas(), 4);
-    for (const auto& r : reps) {
+    for (auto& r : reps) {
+        EXPECT_EQ(r.frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(r.frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(r.frame.span(kAtom_fx)[0], 9);
+        r.frame.span(kAtom_fx)[0] = 0;
         EXPECT_NEAR(r.frame.span(ATV::kAtom_x)[1], 1.0, 1e-14)
             << "identity replication changed the "
                "geometry";

@@ -10,6 +10,8 @@ namespace gpu = ATV::cuda;
 struct Sample {
     double xyz[6], force[6], parameter;
     SystemScalars scalars;
+    TagInt tags[2];
+    int image;
     bool flag;
 };
 
@@ -23,10 +25,12 @@ __global__ void advance(gpu::ReplicaBand band, const long long* iteration,
     if (s == 0 && (band.steps[j] != -1 || frame.box[0] != 32))
         asm("trap;");
     band.steps[j] = j;
+    row.image = band.steps[j];
     row.parameter = band.parameters[j];
     row.scalars = *frame.scalars;
     double peak = 0;
     for (int i = 0; i < 2; ++i) {
+        row.tags[i] = a.tag[i];
         a.vx[i] = a.vy[i] = a.vz[i] = j + 1;
         row.xyz[3 * i] = gpu::load_position(a.x, a.x_corr, i);
         row.xyz[3 * i + 1] = gpu::load_position(a.y, a.y_corr, i);
@@ -110,7 +114,8 @@ void observe(const char* label, int budget, cpu::Frame initial,
                 snapshot.meta.get(kStress)[k] = row.scalars.stress[k];
                 snapshot.span(positions[k % 3])[k / 3] = row.xyz[k];
             }
-            print_state(label, j, snapshot);
+            std::copy_n(row.tags, 2, snapshot.span(kAtom_tag).data());
+            print_state(label, row.image, snapshot);
             std::printf(",\"step\":%d,\"parameter\":%.17g,\"force\":[", s,
                         row.parameter);
             for (int k = 0; k < 6; ++k)

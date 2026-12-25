@@ -26,14 +26,14 @@ TEST(PathDriver, RunSelectsFirstMaximumAfterOneEvaluation) {
     cpu::Frame initial(2);
     initial.box = cpu::Box::cubic(32);
     for (int i = 0; i < 2; ++i) {
-        initial.span(kAtom_tag)[i] = i;
+        initial.span(kAtom_tag)[i] = i ? 7 : 41;
         initial.span(kAtom_mass)[i] = 1;
         initial.span(kAtom_x)[i] = i;
         initial.span(kAtom_y)[i] = initial.span(kAtom_z)[i] = 0;
         initial.span(kAtom_fx)[i] = 7;
     }
     initial.rebuild_tag_index(0, 2);
-    initial.add_bond(0, 1, 0);
+    initial.add_bond(41, 7, 0);
     auto end = initial;
     end.span(kAtom_x)[1] = 3;
     cpu::LinearInterpolation expansion(end, 3);
@@ -55,6 +55,9 @@ TEST(PathDriver, RunSelectsFirstMaximumAfterOneEvaluation) {
     EXPECT_EQ(initial.meta.get(kStep), expected.meta.get(kStep));
     EXPECT_EQ(initial.meta.get(kEnergy), expected.meta.get(kEnergy));
     EXPECT_EQ(initial.span(kAtom_x)[1], expected.span(kAtom_x)[1]);
+    EXPECT_EQ(initial.span(kAtom_tag)[0], 41);
+    EXPECT_EQ(initial.span(kAtom_tag)[1], 7);
+    EXPECT_EQ(initial.span(kAtom_bond_atom)(0, 0), 7);
     EXPECT_EQ(initial.span(kAtom_fx)[1], 7);
 }
 
