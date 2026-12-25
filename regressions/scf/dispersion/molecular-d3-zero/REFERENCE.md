@@ -73,3 +73,31 @@ normalized reference weights through both coordination numbers. The
 independent CN and pair cutoffs have zero smoothing width. Three serial
 pair passes take quadratic time with linear atom storage and fixed
 element tables.
+
+## CUDA replay
+
+Compile the same client as CUDA C++20 to select `cuda::Evaluate`. In the
+CMake include above, add the following target after CUDA is enabled.
+
+```cmake
+configure_file("${CMAKE_SOURCE_DIR}/regressions/scf/dispersion/molecular-d3-zero/evaluate.cpp"
+               "${CMAKE_BINARY_DIR}/d3_evaluate.cu" COPYONLY)
+add_executable(d3_evaluate_cuda "${CMAKE_BINARY_DIR}/d3_evaluate.cu")
+set_target_properties(d3_evaluate_cuda PROPERTIES CUDA_STANDARD 20)
+target_link_libraries(d3_evaluate_cuda PRIVATE atomiverse)
+```
+
+Use the same decks, translations and tolerances. The 100 Å cubic box
+and 32 Å neighbor cutoff with 0.5 Å skin cover both physical cutoffs.
+Each edge must exceed twice the search radius and leave more than the
+search radius after subtracting twice the largest displacement from
+atom zero on that axis. This conservative test excludes image contacts.
+
+Each warp traverses one row of the full directed cluster list. Lanes
+exchange unwrapped coordinates and atom indices, ignoring classical
+exclusion masks. Each lane owns one atom's CN, normalized reference
+weights, direct force and derivative of the energy with respect to CN.
+Both directions contribute half the pair energy to a block reduction.
+The final traversal adds the full chain force using the sum of the two
+CN derivatives. For fixed reference count the cost is linear in atoms
+plus candidate tiles, with linear atom scratch and fixed element tables.

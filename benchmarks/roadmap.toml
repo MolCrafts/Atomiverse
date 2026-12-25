@@ -475,9 +475,9 @@ label = "Isolated molecular PBE-D3(0)"
 scope = "Two-body correction energy and analytic forces for water and eight waters against live simple-dftd3 1.7.0. No ATM or stress."
 rows = ["d3zero.pbe.forces"]
 cpu_rows = ["d3zero.pbe.forces"]
-cuda_rows = []
+cuda_rows = ["d3zero.pbe.forces"]
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
 
 [[capabilities]]

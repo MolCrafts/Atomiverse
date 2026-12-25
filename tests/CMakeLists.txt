@@ -922,6 +922,7 @@ atv_unit_test(cuda/record/test_thermo.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 # ── cuda/scf ──────────────────────────────────────────────────────────
 atv_unit_test(cuda/scf/test_device_integrals.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_rhf.cu REQUIRES HF)
+atv_unit_test(cuda/scf/test_d3_zero.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_scf_evaluator.cu)
 atv_unit_test(cuda/scf/internal/test_convergence_check.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_diis_mixer.cu REQUIRES HF)

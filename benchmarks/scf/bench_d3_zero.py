@@ -15,7 +15,7 @@ from tools.pyscf_oracle.pin_molecular_d3_zero import pin
 
 def evaluate(row, system, participant, threads):
     """One process invocation per sample, including setup and teardown."""
-    binary = shutil.which("d3_evaluate")
+    binary = shutil.which("d3_evaluate_cuda" if participant.backend == "cuda" else "d3_evaluate")
     if not binary:
         raise FileNotFoundError("Put the molecular-d3-zero Evaluate client on PATH")
     digest = file_hash(binary)
@@ -101,6 +101,14 @@ SPEC = Method(
                     backend="cpu",
                     role="atv",
                     required=True,
+                    entrypoint="benchmarks.scf.bench_d3_zero:evaluate",
+                ),
+                Participant(
+                    id="atv.cuda",
+                    engine="atomiverse",
+                    backend="cuda",
+                    cpu_reference="atv.cpu",
+                    role="atv",
                     entrypoint="benchmarks.scf.bench_d3_zero:evaluate",
                 ),
                 Participant(
