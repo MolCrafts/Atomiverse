@@ -20,7 +20,7 @@ under `md`.
 | Per-electrode Ψ + η | ✓ | ○ | |
 | Constant charge (conq) | ✓ | ○ | |
 | Electroneutrality (electrode / global) | ✓ | ○ | |
-| Gaussian electrode charge | ✓ | ○ | |
+| Gaussian electrode charge | ✓ | ○ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2) |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ○ | |

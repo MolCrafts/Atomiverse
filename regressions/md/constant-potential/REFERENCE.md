@@ -893,7 +893,7 @@ G_{ij}(r)=\frac{\mathrm{erf}(\eta_{ij} r)}{r},\quad
 G_{ii}=\eta_i\sqrt{\frac{2}{\pi}}.
 \]
 
-Energy (ATV metal units, `units::coulomb = 14.399645` eV·Å/e²):
+Energy (archived metal prefactor 14.399645 eV·Å/e²):
 
 \[
 U=\texttt{coulomb}\Big[
@@ -931,6 +931,78 @@ Cubic box \(L=100\) Å (min-image irrelevant at this spacing), cutoff 40 Å.
 **Pin:** \(E = 1.938689655050537\) eV  
 **Tol:** \(|E - E_{\mathrm{pin}}| < 10^{-9}\) eV  
 **API:** `cpu::Evaluate` + `cpu::PairGaussianCoul{40, {0, 1.0}, /*self=*/true}`
+
+### Fixed-charge public checks
+
+Reed, Lanning and Madden, JCP 126, 084704 (2007),
+[DOI 10.1063/1.2464084](https://doi.org/10.1063/1.2464084).
+Run `python -B pin_gaussian_coul.py cases.json` in
+`tools/metalwalls_oracle/inputs/metalwalls/gaussian-electrode-charge/`.
+Python 3.12.16 and mpmath 1.4.1 at 80 decimal digits give
+\(K=8.9875517923\times10^9\times1.602176634\times10^{-19}/10^{-10}
+=14.3996454784878811182\) eV Å/e² at unit dielectric.
+
+The five-site ion terms cancel by symmetry. The two edges, two opposed
+pairs, two diagonals and four self terms give
+\(E/K=[G(2)-G(10)-G(\sqrt{104})+G_{ii}]/8=0.1346345451606992665897\).
+The current metal energy is 1.938689719471535629908 eV.
+The archived pin above used 14.399645. The standalone
+`gaussian-electrode-charge.cpp` rescales the measured energy by
+\(14.399645/K\) before applying the original absolute tolerance.
+
+For the dimer let \(d=r_0-r_1\) be the minimum-image displacement,
+\(r=|d|\), \(x=\eta_{01}r\). Differentiation gives
+\(F_0=K q_0 q_1 [\mathrm{erf}(x)-2x e^{-x^2}/\sqrt\pi]d/r^3\)
+and \(F_1=-F_0\). The pin script checks the derivative with `mp.diff`.
+For two points the bracket is one. For small \(x<0.05\) the CPU derivative
+uses the Taylor expansion of the bracket,
+\(4x^3(1/3-x^2/5+x^4/14-x^6/54)/\sqrt\pi\), to avoid cancellation.
+The evaluation costs constant work per listed pair plus one linear pass
+over owned atoms for the optional diagonal. The latter adds no force or
+virial. Neither a charge solve nor a reciprocal sum enters this energy.
+
+`gaussian-coul-tiles.cpp` uses public Evaluate with a 12 Å cube, cutoff
+3 Å, skin 0.3 Å, charges (0.75, −0.5) e and widths (−1, 0.8, 1.4, 0.00001)
+Å⁻¹ by type. The oblique displacement is (0.75, 0.5, 0.25) Å.
+The following output lists pair energy without self, the diagonal increment
+(both eV), force on site zero (eV/Å), and compression-positive virial
+(xx, yy, zz, xy, xz, yz in eV).
+
+~~~text
+unequal  -3.70510595355314600484  4.595701923328107593183
+  -0.7974122014568465649676 -0.5316081343045643766451 -0.2658040671522821883225
+  -0.5980591510926349237257 -0.2658040671522821883225 -0.06645101678807054708064 -0.3987061007284232824838 -0.1993530503642116412419 -0.1329020335761410941613
+mixed  -4.099088238351303598264  2.585082331872060521165
+  -1.126921909804934017829 -0.7512812732032893452193 -0.3756406366016446726096
+  -0.8451914323537005133717 -0.3756406366016446726096 -0.09391015915041116815241 -0.5634609549024670089144 -0.2817304774512335044572 -0.1878203183008223363048
+reverse  -4.099088238351303598264  1.148925480832026898296
+  -1.126921909804934017829 -0.7512812732032893452193 -0.3756406366016446726096
+  -0.8451914323537005133717 -0.3756406366016446726096 -0.09391015915041116815241 -0.5634609549024670089144 -0.2817304774512335044572 -0.1878203183008223363048
+point  -5.772700700518946364743  0.0
+  -4.948029171873382598352 -3.298686114582255065568 -1.649343057291127532784
+  -3.711021878905036948764 -1.649343057291127532784 -0.412335764322781883196 -2.474014585936691299176 -1.237007292968345649588 -0.8246715286455637663919
+diffuse  -0.00006093097489129841751039  0.00003231352914840075651457
+  -3.046548744493834738147e-15 -2.031032496329223158764e-15 -1.015516248164611579382e-15
+  -2.28491155837037605361e-15 -1.015516248164611579382e-15 -2.538790620411528948456e-16 -1.523274372246917369073e-15 -7.616371861234586845367e-16 -5.077581240823057896911e-16
+cut  0  4.595701923328107593183
+  0 0 0
+  0 0 0 0 0 0
+outside  0  4.595701923328107593183
+  0 0 0
+  0.0 0 0 0.0 0.0 0
+isolated  0  2.585082331872060521165
+  0 0 0
+  0 0 0 0 0 0
+~~~
+
+The 17 independent replicas use four-Å spacing. Energy and virial scale
+by 17 and each site's force stays unchanged. Crossing the periodic face
+leaves the unequal-width pin unchanged. The empty table reproduces the
+point pin. Axial separations of 3 and 3.125 Å exclude the pair. The
+isolated site keeps only its diagonal. Both self settings check total and
+pair energy, every force by tag and all six virials. FP64 tolerance is
+1e-9 relative for every nonzero value and 1e-12 absolute in the reported
+units for exact zeros.
 
 ### Geometry — toy \(Q\) vs point-charge \(A\)
 
