@@ -68,7 +68,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
-| GFN1 | ◐ | ○ | Closed-shell H/C/N/O integer energies and analytic forces compared with xtb 6.8.0. CPU thermal gradients and CUDA filling and fixed-density SCC contractions have internal checks only. CUDA lacks a public GFN1 evaluator. |
+| GFN1 | ◐ | ○ | Closed-shell H/C/N/O integer energies and analytic forces compared with xtb 6.8.0. CPU thermal gradients and CUDA filling, geometry, fixed-density SCC and gradients excluding D3 have internal checks only. CUDA lacks a public GFN1 evaluator. |
 | GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
 | GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
 | IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only |

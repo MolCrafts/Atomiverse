@@ -269,3 +269,33 @@ columns. Only the first shell contributes the atomic cubic energy.
 A final reduction sums the partial energies. For N orbitals and M shells
 this takes O(N² + M²) work and O(N) scratch. Fixed-density comparisons
 exercise these contractions independently of device convergence or forces.
+
+### Device geometry and gradient at fixed electronic state
+
+The device calculation uses the same normalized contracted s and p primitives
+as the CPU path, including the projected second hydrogen s shell. For a
+primitive pair with exponents α and β, let d = A − B, t = α + β and
+μ = αβ/t. The Gaussian product integral is
+(π/t)³ᐟ² exp(−μ d²). A p component multiplies this by −βdᵢ/t on A or
+αdⱼ/t on B. For two p components the polynomial is their product plus
+δᵢⱼ/(2t). Differentiate the polynomial and Gaussian together. Store the
+transposed overlap derivative with opposite sign by translation invariance.
+Only force requests need this derivative matrix.
+
+As in xtb 6.8.0 `scf_module.F90` (`build_SDQH0`, `build_dSDQH0`),
+form H₀ from the coordination-shifted levels, shell scale and overlap.
+For each interatomic AO pair the gradient includes
+2[Pμν dH₀μν + (Pμν(Vᵢ+Vⱼ)/2 − Wμν)dSμν]. The factor two accounts for
+the symmetric entry. A separate reduction gives the level response
+dA/dCNₐ = −Σᵢ∈ₐ kCNᵢ Σⱼ scaleᵢⱼ Σμ∈ᵢ,ν∈ⱼ Pμν Sμν.
+Combine both centers' responses with the radial coordination derivative,
+the shell polynomial derivative, dγ/dr = −rγ³ and repulsion. One block
+per atom sums its own derivatives, avoiding atomic updates. For the bounded
+H/C/N/O contractions the work and matrix storage are quadratic in AO
+count, with one additional response scalar per atom.
+
+The fixed-state comparison uses the CPU accepted P, W, V and shell excess
+at each pinned geometry and temperature. Compare each gradient component
+at 1e-9 relative or 1e-12 Hartree/Bohr for roundoff near zero. Both sides
+exclude D3 here. This comparison isolates geometry and differentiation.
+A full thermal force comparison still requires device SCC and dispersion.
