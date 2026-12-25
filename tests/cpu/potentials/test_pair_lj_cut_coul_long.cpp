@@ -7,6 +7,7 @@
 ///        ghost contract and the style name.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -160,6 +161,86 @@ TEST(PairLJCutCoulLong, LaunchInitializesSpecialScaleCacheAtZeroListVersion) {
     EXPECT_NEAR(frame.span(kAtom_fx)[0], -12.0 * (2.0 * invr6 * invr6 - invr6),
                 1e-14);
     pair.destroy({context, frame});
+}
+
+TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds) {
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    const double xyz[][3] = {{0, 0, 0},
+                             {1.25, 0.5, 0.375},
+                             {1.75, 1.625, 1.25},
+                             {2.25, 2.25, 2.125}};
+    const double q[] = {0.7, -0.2, 0.1, -0.6};
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_charge)[i] = q[i];
+        f.span(kAtom_x)[i] = xyz[i][0];
+        f.span(kAtom_y)[i] = xyz[i][1];
+        f.span(kAtom_z)[i] = xyz[i][2];
+    }
+    f.rebuild_tag_index(0, 4);
+    for (int i = 0; i < 3; ++i)
+        f.add_bond(i, i + 1, 0);
+    f.build_special_list();
+
+    // Only the first row is published. All six pairs lie inside the style cutoff.
+    cpu::md::PairList pairs;
+    pairs.cutoff = 1;
+    pairs.inum = 4;
+    pairs.ilist = {0, 1, 2, 3};
+    pairs.numneigh = {3, 0, 0, 0};
+    pairs.firstneigh = {0, 3, 3, 3};
+    pairs.neighbors = {3, 1, 2};
+    pairs.total_pairs = 3;
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    const double lj[] = {0.25, 0.5, 0.75}, coul[] = {0.875, 0.625, 0.375};
+    cpu::PairLJCutCoulLong pair({{0, 0, 1, 1}}, kAlpha, 8);
+    pair.set_special_bonds(lj[0], lj[1], lj[2], coul[0], coul[1], coul[2])
+        .set_energy_shift(false);
+    pair.build({ctx, f});
+
+    // For the chain's first atom, partner index equals bond distance.
+    double energy = 0, force[4][3]{}, virial[6]{};
+    for (int j = 1; j < 4; ++j) {
+        const auto& [x, y, z] = xyz[j];
+        const double r2 = x * x + y * y + z * z, r = std::sqrt(r2);
+        const double u6 = 1 / (r2 * r2 * r2), qq = q[0] * q[j];
+        const Exact ref = exact(r2, kAlpha);
+        const double correction = (1 - coul[j - 1]) / r;
+        energy += 4 * lj[j - 1] * u6 * (u6 - 1) + qq * (ref.e - correction);
+        const double scalar = 24 * lj[j - 1] * u6 * (2 * u6 - 1) / r2
+                              + qq * (ref.f - correction / r2);
+        for (int d = 0; d < 3; ++d) {
+            force[j][d] = scalar * xyz[j][d];
+            force[0][d] -= force[j][d];
+        }
+        const double tensor[] = {x * x, y * y, z * z, x * y, x * z, y * z};
+        for (int d = 0; d < 6; ++d)
+            virial[d] += scalar * tensor[d];
+    }
+    for (int version = 0; version < 2; ++version) {
+        for (bool stress : {true, false}) {
+            f.meta.get(kEnergy) = f.meta.get(kEnergyPair) = 0;
+            f.meta.get(kStress).fill(17);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                std::fill_n(f.span(key).data(), 4, 0);
+            pair.launch({ctx, f, 0, 0, true, stress});
+            EXPECT_NEAR(f.meta.get(kEnergy), energy, 1e-13);
+            EXPECT_NEAR(f.meta.get(kEnergyPair), energy, 1e-13);
+            for (int i = 0; i < 4; ++i) {
+                EXPECT_NEAR(f.span(kAtom_fx)[i], force[i][0], 1e-13);
+                EXPECT_NEAR(f.span(kAtom_fy)[i], force[i][1], 1e-13);
+                EXPECT_NEAR(f.span(kAtom_fz)[i], force[i][2], 1e-13);
+            }
+            for (int d = 0; d < 6; ++d)
+                EXPECT_NEAR(f.meta.get(kStress)[d],
+                            17 + (stress ? virial[d] : 0), 1e-13);
+        }
+        std::swap(pairs.neighbors[0], pairs.neighbors[1]);
+        ++pairs.version;
+    }
+    pair.destroy({ctx, f});
 }
 
 // ── Typed per-pair cutoffs (shared with PairLJCut) ────────────────────────
