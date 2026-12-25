@@ -40,6 +40,25 @@
 namespace nb = nanobind;
 using namespace ATV;
 
+namespace ATV::python {
+
+SoftRun::SoftRun(SoftTerms& terms) : terms(terms) {
+    if (terms.running)
+        throw std::runtime_error("soft pair is already running");
+    terms.running = true;
+    for (auto& term : terms.attachments)
+        term->state = SoftAttachment::State::busy;
+}
+
+SoftRun::~SoftRun() {
+    terms.running = false;
+    for (auto& term : terms.attachments)
+        term->state = success ? SoftAttachment::State::ready
+                              : SoftAttachment::State::stale;
+}
+
+} // namespace ATV::python
+
 void bind_potentials(nb::module_& m) {
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",

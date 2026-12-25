@@ -38,19 +38,8 @@ struct SoftTerms {
 struct SoftRun {
     SoftTerms& terms;
     bool success = false;
-    explicit SoftRun(SoftTerms& terms) : terms(terms) {
-        if (terms.running)
-            throw std::runtime_error("soft pair is already running");
-        terms.running = true;
-        for (auto& term : terms.attachments)
-            term->state = SoftAttachment::State::busy;
-    }
-    ~SoftRun() {
-        terms.running = false;
-        for (auto& term : terms.attachments)
-            term->state = success ? SoftAttachment::State::ready
-                                  : SoftAttachment::State::stale;
-    }
+    explicit SoftRun(SoftTerms& terms);
+    ~SoftRun();
 };
 
 struct SoftParams {
