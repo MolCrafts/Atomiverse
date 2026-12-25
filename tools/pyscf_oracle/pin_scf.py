@@ -1003,6 +1003,8 @@ def main() -> int:
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)
+        out["e_corr_ss_ha"] = float(m2.e_corr_ss)
+        out["e_corr_os_ha"] = float(m2.e_corr_os)
         if hasattr(mf, "spin_square"):
             ss, mult = mf.spin_square()
             out["s2"] = float(ss)

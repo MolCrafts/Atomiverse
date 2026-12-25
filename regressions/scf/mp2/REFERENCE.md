@@ -339,6 +339,42 @@ digits; ⟨S²⟩ − 2 ≈ 3.410858×10⁻³ (same contamination).
   (`posthf-eri-block-mp2`, `frozen-core-mp2-h2o`); slug = queue id `ump2-o2-sto3g`.
 
 
+## Open-shell UMP2 spin channels
+
+[Standalone C++ case](ump2-open-shell.cpp), linked against `atomiverse` with HF
+enabled. The reference is PySCF 2.15.1, Cartesian STO-3G, all electrons
+correlated, unscaled. All three UHF calculations printed `converged: true`.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py ump2 --geom o2 --basis sto-3g --charge 0 --spin 2 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom oh --basis sto-3g --charge 0 --spin 1 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom water --basis sto-3g --charge 1 --spin 1 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.6339467854502 | -74.3626332768421 | -74.65589871362084 |
+| `e_corr_ss_ha` | -0.045877590878761185 | 0.0 | -0.0016351229571212123 |
+| `e_corr_os_ha` | -0.050515553251017656 | -0.015799144730521106 | -0.026030203117600275 |
+| `e_corr_ha` | -0.09639314412977884 | -0.015799144730521106 | -0.027665326074721486 |
+| `e_tot_mp2_ha` | -147.73033992958 | -74.37843242157263 | -74.68356403969557 |
+
+PySCF's `pyscf/mp/ump2.py` (`_make_eris`, `kernel`) transforms the αα, αβ
+and ββ occupied–virtual blocks. With \(G=(ia|jb)\), \(X=(ib|ja)\) and
+\(\Delta=\epsilon_i+\epsilon_j-\epsilon_a-\epsilon_b\), the opposite-spin sum
+uses \(G^2/\Delta\) once. For each same-spin block the CPU sums
+\((G-X)^2/(4\Delta)\). Swapping the two virtual indices preserves the
+denominator, so this equals the summed PySCF expression
+\(G(G-X)/(2\Delta)\). The dense four-step transform costs \(O(N^5)\)
+time and \(O(N^4)\) storage.
+
+The client seeds O₂ with converged ROHF densities to select the same UHF
+root. It requires UHF convergence and absolute error below 1e-8 Ha on
+`uhf.energy()` before comparing the two channels, correlation and total
+at 1e-6 Ha each. Channel and total additivity and the Frame total converted
+from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
+is nonempty even though its same-spin pin vanishes by symmetry.
+
 ## Reference — O₂ UMP2/STO-3G analytic nuclear gradient
 
 Oracle protocol: offline PySCF pin (`tools/pyscf_oracle/pin_scf.py`); numbers
