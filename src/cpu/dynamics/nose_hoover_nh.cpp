@@ -537,27 +537,35 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     const int total = force_count(ctx);
     const double half[] = {ax, ay, az};
     Mat3 cell = f.box.cell();
-    // FixNH::remap scales xy with y, and xz/yz with z. Frame stores
-    // lattice vectors in columns, so each column gets its own factor.
-    for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i)
-            cell(i, j) *= half[j];
-
-    if (f.box.is_orthorhombic() || (ax == ay && ay == az)) {
+    if (f.box.is_orthorhombic()
+        || (eps_dot_[0] == eps_dot_[1] && eps_dot_[1] == eps_dot_[2])) {
+        using ATV::md::internal::nh_drift;
+        const double sx = std::expm1(dt * eps_dot_[0]);
+        const double sy = std::expm1(dt * eps_dot_[1]);
+        const double sz = std::expm1(dt * eps_dot_[2]);
+        const double strain[] = {sx, sy, sz};
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = std::fma(sp_vx[i], dt, sp_x[i] * ax) * ax;
-            sp_y[i] = std::fma(sp_vy[i], dt, sp_y[i] * ay) * ay;
-            sp_z[i] = std::fma(sp_vz[i], dt, sp_z[i] * az) * az;
+            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], sx, dt * ax);
+            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], sy, dt * ay);
+            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], sz, dt * az);
         }
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
         for (int i = n; i < total; ++i) {
-            sp_x[i] = sp_x[i] * ax * ax;
-            sp_y[i] = sp_y[i] * ay * ay;
-            sp_z[i] = sp_z[i] * az * az;
+            sp_x[i] = std::fma(sp_x[i], sx, sp_x[i]);
+            sp_y[i] = std::fma(sp_y[i], sy, sp_y[i]);
+            sp_z[i] = std::fma(sp_z[i], sz, sp_z[i]);
         }
     } else {
+        // FixNH::remap scales xy with y, and xz/yz with z. Frame stores
+        // lattice vectors in columns, so each column gets its own factor.
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) *= half[j];
         // Both half-remaps preserve fractional coordinates. Since H changes
         // to H D, their Cartesian transform is the same H D H^-1.
         const Mat3 remap = cell * f.box.inv_cell();
@@ -571,10 +579,10 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
             sp_y[i] = r[1];
             sp_z[i] = r[2];
         }
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) *= half[j];
     }
-    for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i)
-            cell(i, j) *= half[j];
     f.box.set_cell(cell);
 
     // The per-rank slab bounds (sublo/subhi) were set by Backend::set_frame

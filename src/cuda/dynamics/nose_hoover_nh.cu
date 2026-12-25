@@ -35,7 +35,7 @@ struct NptParameters {
 struct NptHistory {
     double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
     double kt, mass, kinetic, reference_volume;
-    double eps[3], scale[3], half_dilation[3];
+    double eps[3], scale[3], strain[3], drift[3];
     Box next_box;
     bool anisotropic;
 };
@@ -160,8 +160,9 @@ __device__ void next_cell(NptHistory& h, const geom_t* cell, Box seed,
         next[k] = cell[k];
     for (int a = 0; a < 3; ++a) {
         const double half = exp(0.5 * dt * h.eps[a]);
-        h.half_dilation[a] = half;
-        next[4 * a] = cell[4 * a] * half * half;
+        h.drift[a] = dt * half;
+        h.strain[a] = expm1(dt * h.eps[a]);
+        next[4 * a] = std::fma(cell[4 * a], h.strain[a], cell[4 * a]);
     }
     seed.resident = nullptr;
     seed.assign_cell(next);
@@ -364,7 +365,7 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
                                     pos_t* yc, pos_t* zc, const mixed_t* vx,
                                     const mixed_t* vy, const mixed_t* vz,
                                     ImageInt* image, const NptHistory* history,
-                                    geom_t* cell, mixed_t dt, int n,
+                                    geom_t* cell, int n,
                                     const ForceFault* fault) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (state_frozen(fault))
@@ -375,12 +376,13 @@ __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
             cell[4 * a] = h.next_box.cell[4 * a];
     if (i >= n)
         return;
-    const mixed_t ax = mixed_t(h.half_dilation[0]);
-    const mixed_t ay = mixed_t(h.half_dilation[1]);
-    const mixed_t az = mixed_t(h.half_dilation[2]);
-    mixed_t value[3] = {std::fma(vx[i], dt, load_position(x, xc, i) * ax) * ax,
-                        std::fma(vy[i], dt, load_position(y, yc, i) * ay) * ay,
-                        std::fma(vz[i], dt, load_position(z, zc, i) * az) * az};
+    using ATV::md::internal::nh_drift;
+    mixed_t value[3] = {nh_drift(load_position(x, xc, i), vx[i],
+                                 mixed_t(h.strain[0]), mixed_t(h.drift[0])),
+                        nh_drift(load_position(y, yc, i), vy[i],
+                                 mixed_t(h.strain[1]), mixed_t(h.drift[1])),
+                        nh_drift(load_position(z, zc, i), vz[i],
+                                 mixed_t(h.strain[2]), mixed_t(h.drift[2]))};
     for (int a = 0; a < 3; ++a) {
         const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
         value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;
@@ -619,7 +621,7 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
                                             level_dt); // P6 cell
             propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-                a.image, history, f.box, mixed_t(level_dt), n,
+                a.image, history, f.box, n,
                 f.force_fault); // P6
         }
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {

@@ -11,6 +11,12 @@
 
 using namespace ATV;
 
+TEST(DynamicsMath, NhDriftCombinesSubUlpRemapAndTranslation) {
+    // The half-dilation rounds to one and the translation alone ties down.
+    EXPECT_EQ(md::internal::nh_drift(1., 0x1p-53, std::expm1(0x1p-54), 1.),
+              std::nextafter(1., 2.));
+}
+
 TEST(DynamicsMath, ShakePredictRetainsSubUlpDisplacements) {
     // Both terms are below half a spacing at x, but together round up.
     constexpr double x = 16.0;

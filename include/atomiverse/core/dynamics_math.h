@@ -20,6 +20,13 @@ ATV_MD_HD inline BigInt degrees_of_freedom(BigInt atoms,
 }
 
 namespace internal {
+// Combine both NH half-remaps before rounding at the coordinate scale.
+// strain = expm1(dt * omega_dot), drift = dt * exp(dt * omega_dot / 2).
+template <typename T>
+ATV_MD_HD inline T nh_drift(T x, T v, T strain, T drift) {
+    return x + std::fma(x, strain, v * drift);
+}
+
 // Round the displacement before adding it to the coordinate. A second
 // rounding at box scale would be amplified by 1/dt² in the reaction force.
 template <typename T>
