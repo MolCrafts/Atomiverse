@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cuda/potentials/pair_dpd.cuh"
+#include "energy_term_helpers.h"
 #include "radial_helpers.h"
 
 TEST(PairDpd, LaunchMatchesCpuWithNoiseAndConservativeVirial) {
@@ -27,4 +28,14 @@ TEST(PairDpd, BuildRejectsOutOfRangeType) {
         cuda::PairDpd{std::vector<std::vector<double>>{{25}}, 1, 1, 2, 0.01});
     eval.build();
     EXPECT_THROW(eval.run(f), std::invalid_argument);
+}
+
+TEST(PairDpd, BuildRejectsMissingVelocity) {
+    using namespace atv_test::potentials;
+    ChainsDeviceInput input(chains_frame());
+    auto* vx = std::exchange(input.frame.atoms.vx, nullptr);
+    ATV::cuda::PairDpd pair{25, 4.5, 1, 1, 0.005};
+    EXPECT_THROW(pair.build({input.context, input.frame}),
+                 std::invalid_argument);
+    input.frame.atoms.vx = vx;
 }

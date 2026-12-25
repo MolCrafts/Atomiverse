@@ -2,14 +2,16 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
 #include <utility>
 
 namespace {
 using namespace ATV;
 using namespace atv_perf;
 
-const std::vector<std::string> radial_styles{
-    "wca", "yukawa", "buck", "morse", "fene-wca", "lj-soft", "coul-soft"};
+const std::vector<std::string> radial_styles{"wca",       "yukawa",   "buck",
+                                             "morse",     "fene-wca", "lj-soft",
+                                             "coul-soft", "dpd"};
 
 ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
                                                  : "md.radial-cuda",
@@ -36,6 +38,7 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
             frame.span(kAtom_vz)[i] = 0;
     }
 
+    std::optional<backend::PairDpd> dpd;
     backend::md::MD md;
     md.set_units("lj");
     md.set_integrator(backend::md::VelocityVerlet{1e-5});
@@ -58,7 +61,11 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
         install(backend::PairLJSoft{1, 1, 3});
     else if (style == "coul-soft")
         install(backend::PairCoulSoft{3, 1});
-    else
+    else if (style == "dpd") {
+        dpd.emplace(25, 4.5, 1, 2.5, 1e-5, 37291);
+        md.set_neighbor(RadialList{dpd->pair_cutoff(), 0.3});
+        md.set_evaluator_ref(*dpd);
+    } else
         throw UsageError("unknown radial pair style");
     if (style == "fene-wca") {
         frame.rebuild_tag_index(0, n);
@@ -75,13 +82,29 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu"
     s.measure(steps, "step", advance);
     s.attach(md);
     double kinetic = 0;
-    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+    double momentum2 = 0;
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+        double momentum = 0;
         for (int i = 0; i < n; ++i) {
             const double v = frame.span(key)[i];
             kinetic += 0.5 * v * v;
+            momentum += v;
         }
+        momentum2 += momentum * momentum;
+    }
     const double potential = frame.meta.get(kEnergy);
     s.metric("potential", potential, "lj");
+    if (dpd) {
+        s.metric("temperature", (2 * kinetic - momentum2 / n) / (3.0 * (n - 1)),
+                 "lj");
+        s.metric("momentum", std::sqrt(momentum2), "lj");
+#ifdef __CUDACC__
+        const int tiles = dpd->packed_tiles();
+        s.metric("packed_tiles", tiles, "count");
+        s.metric("tiles_per_atom", double(tiles) / n, "count/atom");
+#endif
+        return;
+    }
     s.check_invariant("nve_drift", (potential + kinetic - initial) / n, 1e-6,
                       "lj/atom",
                       "Velocity Verlet at dt=1e-5 with unit masses and zero "

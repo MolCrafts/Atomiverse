@@ -41,17 +41,18 @@ void sample(const char* key, double x, double end, double gamma,
         f.span(kAtom_vz)[i] = moving && !j ? 0.5 : 0;
     }
     const std::vector<std::vector<double>> matrix{{25, 17}, {17, 25}};
-    const auto install = [&](auto& driver, auto& pair) {
+    const auto install = [&](auto& driver, auto& pair, auto& list) {
         driver.set_units("lj");
         driver.enable_profiling(ProfileLevel::off);
-        driver.set_neighbor(List{2.5, 0.3});
+        driver.set_neighbor_ref(list);
         driver.set_evaluator_ref(pair);
     };
     backend::PairDpd pair =
         typed ? backend::PairDpd(matrix, gamma, 1, 2.5, 0.005, 37291)
               : backend::PairDpd(25, gamma, 1, 2.5, 0.005, 37291);
+    List list{2.5, 0.3};
     backend::Evaluate eval;
-    install(eval, pair);
+    install(eval, pair, list);
     eval.build();
     for (int step = 0; step < draws; ++step) {
         pair.set_step(step);
@@ -73,19 +74,30 @@ void sample(const char* key, double x, double end, double gamma,
         backend::PairDpd thermostat =
             typed ? backend::PairDpd(matrix, gamma, 1, 2.5, dt, 37291)
                   : backend::PairDpd(25, gamma, 1, 2.5, dt, 37291);
+        // Small skin forces rebuilds for the periodic pair. The other
+        // dimer must refresh velocities while reusing its original tiles.
+        List neighbors{2.5, typed ? 0.01 : 0.3};
         backend::md::MD md;
-        install(md, thermostat);
+        install(md, thermostat, neighbors);
+        thermostat.set_step(typed ? 17 : 0);
         md.set_integrator(backend::md::VelocityVerlet{0.005});
         md.build();
         md.run(trajectory, 8);
+#ifdef DPD_CUDA
+        const int builds = neighbors.rebuild_count();
+        if (typed ? builds < 2 : builds != 1)
+            throw std::runtime_error("unexpected dimer neighbor rebuild count");
+#endif
         std::printf("{\"%s-md-%g\":[%.17g", key, dt,
                     trajectory.meta.get(kEnergy));
-        for (int i = 0; i < 2; ++i)
+        for (int tag : {1, 2}) {
+            const int i = trajectory.span(kAtom_tag)[0] == tag ? 0 : 1;
             std::printf(
                 ",%.17g,%.17g,%.17g,%.17g,%.17g,%.17g",
                 trajectory.span(kAtom_x)[i], trajectory.span(kAtom_y)[i],
                 trajectory.span(kAtom_z)[i], trajectory.span(kAtom_vx)[i],
                 trajectory.span(kAtom_vy)[i], trajectory.span(kAtom_vz)[i]);
+        }
         std::puts("]}");
     }
 }

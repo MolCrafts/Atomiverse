@@ -85,6 +85,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::PairDpd
 
+::: ATV::cuda::PairDpd::packed_tiles
+
 ::: ATV::cuda::PairYukawa
 
 ::: ATV::cuda::PairBuck

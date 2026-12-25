@@ -48,14 +48,17 @@ identical seed, step and tags. Compare this difference to the LAMMPS
 drag minus image forces (zero temperature removes LAMMPS noise).
 Compare drag and thermal energy and virial to image and scalar respectively.
 The thermal force is one independent sample. The MD rows report PE,
-positions and velocities after eight steps with the same integrator dt
+positions and velocities in tag order after eight steps with the same integrator dt
 and two constructor timesteps. Require identical results within each pair.
-For FP64 backend comparisons use 1e-9 relative per component.
+The periodic typed run starts at stream offset 17 with skin 0.01 to force
+a neighbor rebuild. The scalar run uses offset zero and skin 0.3 to reuse
+the list while velocities change. For FP64 backend comparisons use 1e-9 relative per component.
 
 ## Statistical protocol
 
 Run the dimer client with `draws` for 65,536 fixed-geometry evaluations.
-For LAMMPS continue the thermal deck for 65,536 steps without an integrator,
+Run `python tools/lammps_oracle/pin_dpd_draws.py draws.dump` on one
+rank of LAMMPS 20250722 to continue the thermal deck for 65,536 steps without an integrator,
 sampling forces at steps 1 through 65,536. Project the first force on d/r,
 subtract a w − γ w² u and divide by σ w/√dt. Require absolute mean and
 absolute lag-one correlation ≤ 5/√n, absolute sample variance error
@@ -71,7 +74,22 @@ the next 40,000. Require the two-sided 99% Student interval over replica
 means inside [0.98, 1.02] and the 99% Welch interval for the difference
 of independent backend and LAMMPS means inside [−0.02, 0.02].
 
-The LAMMPS 20250722 `fix sample` scalar at step 40000, extracted with
+Reproduce the LAMMPS records in order with one rank per invocation.
+
+```bash
+for i in {0..31}; do python tools/lammps_oracle/pin_dpd_bulk.py "$i"; done
+```
+
+Build `bulk.cpp` like `dimer.cpp` and pass one replica index per invocation.
+Atomiverse uses independent seeds 25981 + 137i for DPD and 1289 + 103i
+for normal initial velocities with the center of mass removed. Each row
+gives the index, sample mean and largest absolute momentum component
+over the run. With unit masses, the observer computes
+T = (Σ|v|² − |Σv|²/256)/765. A single CUDA block reduces the four sums
+over 256 atoms using CUB. The device step gates accumulation, and only
+the final statistics cross to the host. Both clients require 40,000 samples.
+The LAMMPS rows give the index, sample mean and three final momentum
+components. The LAMMPS 20250722 `fix sample` scalar at step 40000, extracted with
 `sim.extract_fix("sample", 0, 0)` in replica order (four replicas per line),
 is the external reference for the temperature comparison.
 
@@ -86,7 +104,7 @@ is the external reference for the temperature comparison.
 1.010192247994179 1.0018544951990642 1.0062628252228312 0.9995451463099447
 ```
 
-For the single-GPU client compile the same source as CUDA C++20 with
+For the single-GPU clients compile the same sources as CUDA C++20 with
 `DPD_CUDA` defined. The packed neighbor tiles exchange stable tags and
 types plus current velocities by warp shuffle. Both differences in the
 projection are reversed together, preserving their dot product. Each

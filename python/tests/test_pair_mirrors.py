@@ -163,3 +163,27 @@ def test_coul_soft_requires_charge(device, driver):
             sim.run(frame, 0)
         else:
             sim.run(frame)
+
+
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+def test_dpd_moving_pair(driver):
+    reference = None
+    for device in DEVICES:
+        frame = _frame([(0, 0, 0), (0.75, 0.5, 0.25)], [0, 0], None)
+        for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5)):
+            frame["atoms"].insert(key, np.array([v, 0.0]))
+        sim = driver(device=device, units="lj")
+        sim.set_neighbor(NeighborList(2.5, 0.3))
+        sim.set_evaluator(Dpd(25, 4.5, 1, 2.5, 0.005, seed=37291))
+        if driver is MD:
+            sim.set_integrator(VelocityVerlet(0.005))
+            sim.run(frame, 1)
+        else:
+            sim.run(frame)
+        forces = np.stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+        assert np.isfinite(forces).all() and np.all(forces != 0)
+        np.testing.assert_allclose(forces[:, 0], -forces[:, 1], rtol=1e-9, atol=0)
+        if reference is None:
+            reference = forces.copy()
+        else:
+            np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)

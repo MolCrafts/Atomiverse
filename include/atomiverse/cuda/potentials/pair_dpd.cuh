@@ -39,6 +39,9 @@ class PairDpd : public Pair, public TimestepConsumer {
     /// @brief Offset the tag-keyed stream for a restarted driver.
     /// @param step Signed offset [steps].
     void set_step(BigInt step);
+    /// @brief Read the latest packed neighbor count after a run (synchronizes).
+    /// @return Number of 32 by 32 tiles.
+    int packed_tiles() const;
     std::string name() const override { return "dpd"; }
     bool graph_capturable() const override { return true; }
     TimestepConsumer* as_timestep_consumer() override { return this; }

@@ -45,6 +45,8 @@ PairDpd::~PairDpd() = default;
 PairDpd::PairDpd(PairDpd&&) noexcept = default;
 PairDpd& PairDpd::operator=(PairDpd&&) noexcept = default;
 
+int PairDpd::packed_tiles() const { return state_->tiles.packed_tiles(); }
+
 void PairDpd::set_step(BigInt step) { state_->term.origin = step; }
 
 void PairDpd::set_timestep(double dt) {
