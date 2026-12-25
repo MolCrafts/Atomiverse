@@ -35,12 +35,12 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
         host.span(kAtom_tag)[i] = i + 1;
         host.span(kAtom_mass)[i] = 1;
         host.span(kAtom_type)[i] = 1 + i % 2;
-        host.span(kAtom_x)[i] = 1.5;
-        host.span(kAtom_y)[i] = 2;
-        host.span(kAtom_z)[i] = 3;
-        host.span(kAtom_image)(i, 0) = -2;
-        host.span(kAtom_image)(i, 1) = 1;
-        host.span(kAtom_image)(i, 2) = -1;
+        host.span(kAtom_x)[i] = 1.5 + (i % 13) * .25;
+        host.span(kAtom_y)[i] = 2 + (i % 7) * .5;
+        host.span(kAtom_z)[i] = 3 + (i % 11) * .125;
+        host.span(kAtom_image)(i, 0) = i % 5 - 2;
+        host.span(kAtom_image)(i, 1) = i % 3 - 1;
+        host.span(kAtom_image)(i, 2) = i % 7 - 3;
         host.span(kAtom_fx)[i] = host.span(kAtom_fy)[i] =
             host.span(kAtom_fz)[i] = 0;
     }
