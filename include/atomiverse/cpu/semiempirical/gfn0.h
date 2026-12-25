@@ -11,7 +11,10 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 
-/// @brief GFN0-xTB non-SCC energy and analytic nuclear forces for H/C/N/O.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O.
+///
+/// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
+/// [e], including energy-only calls. D4 uses its own internal charges.
 ///
 /// Production GFN0 (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019,
 /// DOI 10.26434/chemrxiv.8326202.v1): erf coordination number, electronegativity

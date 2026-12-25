@@ -804,8 +804,8 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence) {
         return;
     } else {
         // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
-        ::ATV::cuda::xc::xc_lsda_grid(d_rho_r_in_, d_V_xc_r_, d_exc_r_, nr,
-                                      stream_);
+        ::ATV::cuda::xc::internal::xc_lsda_pw_grid(d_rho_r_in_, d_V_xc_r_,
+                                                   d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr,
                                    omega_ / static_cast<double>(nr),
                                    d_scalars_ + 0, d_xc_partials_, stream_);

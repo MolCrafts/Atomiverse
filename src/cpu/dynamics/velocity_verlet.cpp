@@ -9,7 +9,8 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
 
-#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
@@ -18,6 +19,14 @@ namespace md {
 // ── VelocityVerlet ───────────────────────────────────────────────
 
 VelocityVerlet::VelocityVerlet(double dt) : dt_(dt) {}
+
+void VelocityVerlet::build(const BuildContext& ctx) {
+    const auto mass = ctx.frame.span(kAtom_mass);
+    for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        if (mass[i] < 0 || !std::isfinite(mass[i]))
+            throw std::invalid_argument(
+                "VelocityVerlet: set finite nonnegative masses");
+}
 
 void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
@@ -50,6 +59,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1)
         for (int i = 0; i < n; ++i) {
+            if (sp_mass[i] == 0)
+                continue;
             const double dtfm = dtf / sp_mass[i];
             sp_vx[i] += dtfm * sp_fx[i];
             sp_vy[i] += dtfm * sp_fy[i];
@@ -63,6 +74,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1)
         for (int i = 0; i < n; ++i) {
+            if (sp_mass[i] == 0)
+                continue;
             const double dtfm = dtf / sp_mass[i];
             sp_vx[i] += dtfm * sp_fx[i];
             sp_vy[i] += dtfm * sp_fy[i];

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
-from benchmarks.scf.hf import BOHR_IN_ANGSTROM
+from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ROOT = Path(__file__).resolve().parents[2]
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
@@ -217,6 +217,8 @@ def method_spec(method: str) -> Method:
         else [
             ("h2-rks-ortho", 0, PBE_VARIANTS),
             ("h3-uks-ortho", 1, ("PBE", *PBE_VARIANTS)),
+            ("h3-uks-u-szv", 1, ("PBE",)),
+            ("h3-uks-u-dzv", 1, ("PBE",)),
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
@@ -248,7 +250,8 @@ def method_spec(method: str) -> Method:
         multigrid = fixture_id.endswith("-multigrid")
         kpoints = "-kpoints" in fixture_id
         silicon = fixture_id.startswith("si4-")
-        cpu_only = not pw and spin and kpoints and multigrid
+        plus_u = fixture_id.startswith("h3-uks-u-")
+        cpu_only = plus_u or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
             folder = f"{archive_id}-{xc.lower()}"
             if pw:
@@ -296,6 +299,17 @@ def method_spec(method: str) -> Method:
             # All cutoff ladders sample the same H2 multigrid system.
             system_id = re.sub(r"-(default|manual|implicit|small-relative|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system_id = re.sub(r"-(zero|signed)-weighted-kpoints$", "-weighted-kpoints", system_id)
+            if plus_u:
+                system_id = "h3-uks-ortho"
+                basis = fixture_id[-3:].upper()
+                path = ROOT / "tools/cp2k_oracle/inputs/gpw-u" / f"{basis}.inp"
+                # Match CP2K's printed 2006 CODATA [a.u.] -> [eV] conversion.
+                controls.update(
+                    basis=f"{basis}-GTH-PADE",
+                    plus_u_shells=1 if basis == "SZV" else 2,
+                    u_minus_j_ev=HARTREE_IN_EV / 27.2113838565563,
+                    stress_components=[],
+                )
             system, geometry = _fixture(method, system_id, path, spin)
             if fixture_id == "h2-rks-small-relative-multigrid":
                 # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
@@ -322,6 +336,24 @@ def method_spec(method: str) -> Method:
                     justification="Original PBE-family gate on all six PW components or the three supported GPW diagonal components.",
                 ),
             ]
+            if plus_u:
+                checks = [check for check in checks if check.observable != "stress"]
+                checks.extend(
+                    [
+                        Check(
+                            observable="eu_ha",
+                            unit="Ha",
+                            atol=1e-8,
+                            justification="100 times the SCF threshold, checked at tighter convergence.",
+                        ),
+                        Check(
+                            observable="occupations",
+                            unit="electrons",
+                            atol=0.00050001,
+                            justification="CP2K F8.3 diagonals and traces plus 1e-8 absolute allowance.",
+                        ),
+                    ]
+                )
             if boundary:
                 checks += [
                     check.model_copy(update={"observable": f"translated_{check.observable}"})
@@ -339,12 +371,14 @@ def method_spec(method: str) -> Method:
                 grid_label += f", REL_CUTOFF {geometry['rel_cutoff']:g} Ry"
             if fixture_id == "h2-rks-implicit-multigrid":
                 grid_label = " / CP2K MGRID defaults"
+            if plus_u:
+                grid_label = f" / net Mulliken +U {basis}"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability=f"dft.{method}.periodic",
-                    task="energy_forces_stress",
+                    capability="dft.gpw.plus-u" if plus_u else f"dft.{method}.periodic",
+                    task="energy_forces" if plus_u else "energy_forces_stress",
                     model={
                         "method": method,
                         "xc": xc,

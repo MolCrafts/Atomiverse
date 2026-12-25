@@ -1,0 +1,73 @@
+#include "band.h"
+#include "atomiverse/cpu/path/path_driver.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+namespace {
+// Record the evaluated geometry before any move. Only the driver decides
+// whether the whole band has converged.
+class HarmonicStep final : public cpu::Optimizer {
+  public:
+    explicit HarmonicStep(Case test) : test_(test) {}
+    std::string name() const override { return "harmonic_step"; }
+    void launch(const cpu::LaunchContext& ctx) override {
+        auto& band = *ctx.runtime.path.replicas;
+        int satisfied = 0;
+        for (int i = 0; i < band.size(); ++i) {
+            auto& f = band.frame(i);
+            if (f.box.volume() != 32768
+                || f.meta.get(kStep) != (ctx.step == 0 ? -1 : i))
+                throw std::runtime_error("image lost initial box or metadata");
+            for (auto key : velocities)
+                for (int atom = 0; atom < 2; ++atom)
+                    f.span(key)[atom] = i + 1;
+            if (ctx.step == 0)
+                f.meta.get(kStep) = i;
+            double force[6];
+            double peak = 0;
+            for (int atom = 0; atom < 2; ++atom)
+                for (int a = 0; a < 3; ++a) {
+                    const double v = f.span(forces[a])[atom];
+                    peak = std::max(peak, std::abs(v));
+                    force[3 * atom + a] = v;
+                }
+            const bool done =
+                test_.relax
+                && (i == 0 || i == band.size() - 1 || peak <= 0.125);
+            band.set_converged(i, done);
+            satisfied += done;
+            print_sample(test_.label, i, f, ctx.step, band.parameter(i), force,
+                         done);
+            if (ctx.step + 1 == test_.budget) {
+                // No force pass remains. Distinguish image-only data from the caller.
+                f.span(kAtom_bond_type)(0, 0) = 1;
+                f.box = cpu::Box::cubic(16);
+                continue;
+            }
+            if (ctx.step == 0 && i == 2 && test_.perturb)
+                place(f, 2);
+            else if (test_.relax && !done)
+                place(f, 0.5 * (1 + f.span(kAtom_x)[1]));
+        }
+        if (band.converged_fraction() != double(satisfied) / band.size())
+            throw std::runtime_error("incorrect collective fraction");
+    }
+
+  private:
+    Case test_;
+};
+
+void observe(Case test, cpu::Frame initial,
+             const cpu::ReplicaExpansion& expansion) {
+    cpu::PathDriver driver;
+    driver.set_units("metal");
+    driver.set_threads(1);
+    driver.enable_profiling(ProfileLevel::off);
+    driver.on(Phase::force)
+        .add(cpu::ZeroStress{}, -998)
+        .add(cpu::BondHarmonic{{0.5}, {3.0}}, 0);
+    driver.on(Phase::search_direction).add(HarmonicStep{test}, 0);
+    driver.build();
+    const int iterations = driver.run(initial, expansion, test.budget);
+    report(test.label, iterations, initial);
+}
+} // namespace
+int main() { cases(observe); }

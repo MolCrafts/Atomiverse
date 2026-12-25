@@ -1,6 +1,8 @@
 # scf/tddft
 
-One case; every section below is run by `atv_regressions --case scf/tddft` and keeps its own oracle record.
+See [closed-shell CIS](cis/REFERENCE.md) for the separate PySCF 2.15.1 singlet and triplet pins.
+
+The sections below preserve the oracle records of the retired `scf/tddft` regression case.
 
 
 ## CH2O HF/6-31G* TDA + TDHF/RPA excitation energies — reference values

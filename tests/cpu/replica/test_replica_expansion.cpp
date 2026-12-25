@@ -29,6 +29,9 @@ cpu::Frame two_atoms(double x0, double x1) {
     f.span(ATV::kAtom_z)[1] = 0.0;
     f.span(ATV::kAtom_mass)[0] = f.span(ATV::kAtom_mass)[1] = 1.0;
     f.span(ATV::kAtom_type)[0] = f.span(ATV::kAtom_type)[1] = 1;
+    f.span(kAtom_tag)[0] = 41;
+    f.span(kAtom_tag)[1] = 7;
+    f.span(kAtom_fx)[0] = 9;
     f.box = ATV::cpu::Box::cubic(20.0);
     return f;
 }
@@ -41,10 +44,14 @@ TEST(LinearInterpolation, ExpandPlacesImagesAlongTheChord) {
     cpu::Frame final_state = two_atoms(0.0, 5.0); // atom 1 travels 4 A
 
     cpu::LinearInterpolation expand{final_state, 5};
-    const auto reps = expand.expand(initial);
+    auto reps = expand.expand(initial);
 
     ASSERT_EQ(reps.size(), 5u);
     for (int k = 0; k < 5; ++k) {
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(reps[k].frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(reps[k].frame.span(kAtom_fx)[0], 9);
+        reps[k].frame.span(kAtom_fx)[0] = k;
         const double t = double(k) / 4.0;
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[1], 1.0 + t * 4.0, 1e-12);
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[0], 0.0, 1e-12)
@@ -80,10 +87,14 @@ TEST(IdentityReplication, ExpandCopiesGeometryAndTagsParameters) {
     cpu::IdentityReplication expand{
         {300.0, 350.0, 400.0, 450.0}}; // a temperature ladder
 
-    const auto reps = expand.expand(initial);
+    auto reps = expand.expand(initial);
     ASSERT_EQ(reps.size(), 4u);
     EXPECT_EQ(expand.n_replicas(), 4);
-    for (const auto& r : reps) {
+    for (auto& r : reps) {
+        EXPECT_EQ(r.frame.span(kAtom_tag)[0], 41);
+        EXPECT_EQ(r.frame.span(kAtom_tag)[1], 7);
+        EXPECT_EQ(r.frame.span(kAtom_fx)[0], 9);
+        r.frame.span(kAtom_fx)[0] = 0;
         EXPECT_NEAR(r.frame.span(ATV::kAtom_x)[1], 1.0, 1e-14)
             << "identity replication changed the "
                "geometry";
@@ -118,4 +129,40 @@ TEST(LinearInterpolation, CollapseSelectsHighestEnergyImage) {
     EXPECT_NEAR(out.span(ATV::kAtom_x)[1], reps[2].frame.span(ATV::kAtom_x)[1],
                 1e-14);
     EXPECT_NEAR(out.meta.get(ATV::kEnergy), 2.5, 1e-14);
+}
+
+TEST(LinearInterpolation, CollapseKeepsFirstEndpointOnTie) {
+    auto initial = two_atoms(0.0, 1.0);
+    cpu::LinearInterpolation expansion{two_atoms(0.0, 5.0), 3};
+    auto images = expansion.expand(initial);
+    images[0].frame.meta.get(kEnergy) = 2.0;
+    images[1].frame.meta.get(kEnergy) = 1.0;
+    images[2].frame.meta.get(kEnergy) = 2.0;
+
+    auto out = two_atoms(0.0, -1.0);
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 1.0);
+    EXPECT_EQ(out.meta.get(kEnergy), 2.0);
+}
+
+TEST(IdentityReplication, CollapseCopiesFirstGeometryAndMetadataOnly) {
+    auto out = two_atoms(0.0, 1.0);
+    out.span(kAtom_fx)[0] = 7;
+    out.span(kAtom_vx)[0] = 9;
+    cpu::IdentityReplication expansion{{300, 350}};
+    auto images = expansion.expand(out);
+    auto& first = images[0].frame;
+    first.span(kAtom_x)[1] = 3;
+    first.span(kAtom_fx)[0] = 4;
+    first.span(kAtom_vx)[0] = 5;
+    first.box = cpu::Box::cubic(10);
+    first.meta.get(kEnergy) = 1;
+    images[1].frame.meta.get(kEnergy) = 2;
+
+    expansion.collapse(images, out);
+    EXPECT_EQ(out.span(kAtom_x)[1], 3);
+    EXPECT_EQ(out.meta.get(kEnergy), 1);
+    EXPECT_EQ(out.span(kAtom_fx)[0], 7);
+    EXPECT_EQ(out.span(kAtom_vx)[0], 9);
+    EXPECT_EQ(out.box.volume(), 8000);
 }
