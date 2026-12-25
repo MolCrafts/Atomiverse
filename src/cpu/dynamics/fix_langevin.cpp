@@ -58,14 +58,11 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     // Per-step seed mixed in. Atom identity = global tag, so the same
     // atom on different rank counts gets the same kick (modulo
     // floating-point reduction noise elsewhere).
-    // Setup precedes the first production draw. A later re-preparation
-    // reuses the preceding completed step, without shifting production RNG.
-    const std::int64_t noise_step =
-        static_cast<std::int64_t>(ctx.step)
-        - (ctx.runtime.exec.initializing_forces ? 1 : 0);
+    const auto counter = ATV::md::internal::langevin_counter(
+        ctx.step, ctx.runtime.exec.initializing_forces);
     const std::uint64_t base =
         static_cast<std::uint64_t>(seed_) * 0x9E3779B97F4A7C15ULL
-        + static_cast<std::uint64_t>(noise_step) * 0xBF58476D1CE4E5B9ULL;
+        + counter * 0xBF58476D1CE4E5B9ULL;
 
     // gfactor1 multiplies v -> drag force (temperature-independent, as
     // LAMMPS `gfactor1`).

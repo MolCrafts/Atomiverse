@@ -5,6 +5,7 @@
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/respa.h"
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 
 namespace ATV::md::internal {
@@ -26,17 +27,29 @@ void validate_langevin_level(const LaunchContext& ctx) {
             "fix_langevin requires outermost post_force under run_style respa");
 }
 
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define ATV_LANGEVIN_HD __host__ __device__
+#else
+#define ATV_LANGEVIN_HD
+#endif
+
+// Setup replays the preceding completed step. At step zero, unsigned
+// wraparound reserves a distinct draw before the first production kick.
+ATV_LANGEVIN_HD inline std::uint64_t langevin_counter(BigInt step, bool setup) {
+    return static_cast<std::uint64_t>(step) - setup;
+}
+
 // LAMMPS Respa::run increments ntimestep before recurse. Advance only
 // the production setpoint, leaving the random stream on the original step.
-#if defined(__CUDACC__) || defined(__HIPCC__)
-__host__ __device__
-#endif
-    inline double langevin_target(double start, double stop, BigInt step,
-                                  BigInt first, BigInt last, bool respa,
-                                  bool setup) {
+ATV_LANGEVIN_HD inline double langevin_target(double start, double stop,
+                                              BigInt step, BigInt first,
+                                              BigInt last, bool respa,
+                                              bool setup) {
     if (respa && !setup && step < last)
         ++step;
     return ramp_target(start, stop, step, first, last);
 }
+
+#undef ATV_LANGEVIN_HD
 
 } // namespace ATV::md::internal
