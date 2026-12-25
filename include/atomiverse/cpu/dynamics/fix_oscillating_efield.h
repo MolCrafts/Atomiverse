@@ -7,7 +7,6 @@
 #include <cmath>
 #include <stdexcept>
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -44,6 +43,8 @@ namespace md {
 /// a timestep; pin energy via `potential` atom-style variable matching
 /// \(\phi=-\mathbf{E}\cdot\mathbf{r}\)).
 ///
+/// Setup samples the current completed step. A Verlet force evaluation
+/// after drift samples the next step, including across continued runs.
 /// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask).
 ///
 /// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────

@@ -5,9 +5,6 @@ from benchmarks.scf.hf import eight_water_chain, row
 _rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["water"])
 _rhf.systems[0].tiers.insert(0, "smoke")
 _participants = [p for p in _rhf.participants if p.id != "gpu4pyscf.cuda"]
-_cuda = next(p for p in _participants if p.id == "atv.cuda")
-_cuda.available = False
-_cuda.unavailable_reason = "Native CUDA RMP2 awaits a public Python binding"
 
 SPEC = Method(id="rmp2", rows=[Row(
     id="rmp2.sto3g.energy",

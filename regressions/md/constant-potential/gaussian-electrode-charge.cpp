@@ -1,4 +1,4 @@
-/// @file regressions/md/gaussian-electrode-charge/reg_gaussian-electrode-charge.cpp
+/// @file regressions/md/constant-potential/gaussian-electrode-charge.cpp
 /// Gaussian electrode charge kernels vs published Reed / MetalWalls form.
 ///
 /// Offline pin: analytic evaluation of the literature kernel (no live MetalWalls
@@ -14,7 +14,6 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 #include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
-#include "harness/registry.h"
 
 namespace atv_reg_md_gaussian_electrode_charge {
 
@@ -25,8 +24,8 @@ namespace {
 // ── Fixed-Q 5-atom parallel-plate toy (REFERENCE.md) ───────────────────
 // Electrode η = 1.0 Å⁻¹ (type 1); ion is point (type 0).
 // q_L = +0.25 on L0,L1; q_R = −0.25 on R0,R1; q_ion = +1.
-// Literature kernel energy at qqr2e = units::coulomb. Scaled onto qqrd2e
-// where the engine is called.
+// Literature kernel energy at the rounded prefactor used in the published fixture.
+constexpr double kArchivedK = 14.399645;
 constexpr double kEFixedMetal = 1.938689655050537;
 
 // ── Toy 2-site BO: A Q = Ψ, neutrality, antisymmetric Ψ ───────────────
@@ -47,9 +46,8 @@ double solve_two_site_q1(double A11, double A12, double Psi1, double Psi2) {
 
 int run() {
     const double eta = 1.0;
-    const double K = ATV::units::UnitSystem::lj().coulomb_constant();
-    const double kEFixedPin = kEFixedMetal * K / ATV::units::coulomb;
-    const double kQGaussPin = kQGaussMetal * ATV::units::coulomb / K;
+    const double K = ATV::units::coulomb;
+    const double kQGaussPin = kQGaussMetal * kArchivedK / K;
     int nfail = 0;
 
     // ── 1. Fixed-Q energy via public Evaluate + PairGaussianCoul ────────
@@ -73,6 +71,7 @@ int run() {
     f.box = cpu::Box::cubic(100.0);
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     // type 0 = point (η≤0), type 1 = Gaussian η=1
     eval.set_evaluator(cpu::PairGaussianCoul{40.0, {0.0, eta}, true});
     // PairGaussianCoul is a NeighborConsumer (it has a neighbour-listed bulk
@@ -84,10 +83,10 @@ int run() {
     eval.build();
     eval.run(f);
 
-    const double E = f.meta.get(kEnergy);
-    std::printf("fixed-Q energy: E=%.12e pin=%.12e |dE|=%.3e\n", E, kEFixedPin,
-                std::fabs(E - kEFixedPin));
-    if (!near(E, kEFixedPin, 1e-9)) {
+    const double E = f.meta.get(kEnergy) * kArchivedK / K;
+    std::printf("fixed-Q energy: E=%.12e pin=%.12e |dE|=%.3e\n", E,
+                kEFixedMetal, std::fabs(E - kEFixedMetal));
+    if (!near(E, kEFixedMetal, 1e-9)) {
         std::printf("FAIL energy pin\n");
         ++nfail;
     }
@@ -140,5 +139,4 @@ int run() {
 
 } // namespace atv_reg_md_gaussian_electrode_charge
 
-ATV_REGRESSION("md/constant-potential", "gaussian-electrode-charge",
-               atv_reg_md_gaussian_electrode_charge::run);
+int main() { return atv_reg_md_gaussian_electrode_charge::run(); }
