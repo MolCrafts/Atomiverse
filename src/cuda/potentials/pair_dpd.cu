@@ -19,13 +19,13 @@ struct PairDpd::State {
 PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
                  double dt, std::uint64_t seed)
     : Pair(cutoff), state_(std::make_unique<State>()) {
-    potentials::internal::validate_dpd(a, gamma, temperature, cutoff, dt);
+    potentials::internal::validate_dpd(a, gamma, temperature, cutoff);
     state_->amplitudes.push_back(a);
     state_->temperature = temperature;
     state_->term.gamma = gamma;
     state_->term.cutoff = cutoff;
     state_->term.seed = seed;
-    set_timestep(dt);
+    state_->term.inv_sqrt_dt = potentials::internal::dpd_inv_sqrt_dt(dt);
 }
 
 PairDpd::PairDpd(std::vector<std::vector<double>> matrix, double gamma,
@@ -47,13 +47,20 @@ PairDpd& PairDpd::operator=(PairDpd&&) noexcept = default;
 
 int PairDpd::packed_tiles() const { return state_->tiles.packed_tiles(); }
 
-void PairDpd::set_step(BigInt step) { state_->term.origin = step; }
+void PairDpd::set_step(BigInt step) {
+    const auto origin = static_cast<std::uint64_t>(step);
+    if (state_->term.origin != origin) {
+        state_->term.origin = origin;
+        ++epoch_;
+    }
+}
 
 void PairDpd::set_timestep(double dt) {
-    if (!std::isfinite(dt) || dt <= 0)
-        throw std::invalid_argument(
-            "PairDpd: timestep must be finite and positive");
-    state_->term.inv_sqrt_dt = 1 / std::sqrt(dt);
+    const double scale = potentials::internal::dpd_inv_sqrt_dt(dt);
+    if (state_->term.inv_sqrt_dt != scale) {
+        state_->term.inv_sqrt_dt = scale;
+        ++epoch_;
+    }
 }
 
 void PairDpd::build(const BuildContext& ctx) {

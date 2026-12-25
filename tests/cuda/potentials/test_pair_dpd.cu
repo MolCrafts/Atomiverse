@@ -3,6 +3,23 @@
 #include "energy_term_helpers.h"
 #include "radial_helpers.h"
 
+TEST(PairDpd, GraphEpochTracksEffectiveStreamArguments) {
+    ATV::cuda::PairDpd pair{25, 4.5, 1, 2.5, 0.005};
+    const auto initial = pair.graph_epoch();
+    pair.set_step(0);
+    pair.set_timestep(0.005);
+    EXPECT_EQ(pair.graph_epoch(), initial);
+    pair.set_step(-17);
+    EXPECT_EQ(pair.graph_epoch(), initial + 1);
+    pair.set_step(-17);
+    EXPECT_EQ(pair.graph_epoch(), initial + 1);
+    pair.set_timestep(0.01);
+    EXPECT_EQ(pair.graph_epoch(), initial + 2);
+    pair.set_timestep(0.01);
+    EXPECT_THROW(pair.set_timestep(0), std::invalid_argument);
+    EXPECT_EQ(pair.graph_epoch(), initial + 2);
+}
+
 TEST(PairDpd, LaunchMatchesCpuWithNoiseAndConservativeVirial) {
     ATV::cpu::PairDpd host{25, 4.5, 300, 2.5, 0.005, 37291};
     ATV::cuda::PairDpd device{25, 4.5, 300, 2.5, 0.005, 37291};
@@ -53,6 +70,62 @@ TEST(PairDpd, BuildRejectsMissingVelocity) {
     input.frame.atoms.vx = vx;
 }
 
+namespace {
+void check_by_tag(ATV::cpu::Frame& a, ATV::cpu::Frame& b) {
+    using namespace ATV;
+    const int n = a.nlocal();
+    ASSERT_EQ(n, b.nlocal());
+    radial::check(a.meta.get(kEnergy), b.meta.get(kEnergy));
+    for (int i = 0; i < 6; ++i)
+        radial::check(a.meta.get(kStress)[i], b.meta.get(kStress)[i]);
+    b.rebuild_tag_index(0, n);
+    const auto& index = b.meta.get(cpu::kTagIndex);
+    for (int i = 0; i < n; ++i) {
+        const int j = index.at(a.span(kAtom_tag)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            radial::check(a.span(key)[i], b.span(key)[j]);
+    }
+}
+} // namespace
+
+TEST(PairDpd, LaunchPreservesSmallForceAfterThermostatCancellation) {
+    using namespace ATV;
+    cpu::Frame a(2);
+    a.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 2; ++i) {
+        a.span(kAtom_tag)[i] = i + 1;
+        a.span(kAtom_type)[i] = 0;
+        a.span(kAtom_mass)[i] = 1;
+        a.span(kAtom_x)[i] = 4 + 0.75 * i;
+        a.span(kAtom_y)[i] = 4 + 0.5 * i;
+        a.span(kAtom_z)[i] = 4 + 0.25 * i;
+        a.span(kAtom_vx)[i] = i ? 0 : 0.25;
+        a.span(kAtom_vy)[i] = i ? 0 : -0.125;
+        a.span(kAtom_vz)[i] = i ? 0 : 0.5;
+    }
+    auto b = a;
+    cpu::PairDpd host_pair{25, 4.5, 1, 2.5, 0.005, 37291};
+    cuda::PairDpd device_pair{25, 4.5, 1, 2.5, 0.005, 37291};
+    // At this draw the old single-word deposit lost over 1e-9 of Fz.
+    host_pair.set_step(25126);
+    device_pair.set_step(25126);
+    cpu::Evaluate host;
+    cuda::Evaluate device;
+    host.set_units("lj");
+    device.set_units("lj");
+    host.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    device.set_neighbor(cuda::NeighborList{2.5, 0.3});
+    host.set_evaluator_ref(host_pair);
+    device.set_evaluator_ref(device_pair);
+    host.build();
+    device.build();
+    host.run(a);
+    device.run(b);
+    ASSERT_GT(std::abs(a.span(kAtom_fz)[0]), 0);
+    ASSERT_LT(std::abs(a.span(kAtom_fz)[0]), 0.001);
+    check_by_tag(a, b);
+}
+
 TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile) {
     using namespace ATV;
     constexpr int n = 33;
@@ -87,15 +160,5 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile) {
     device.build();
     host.run(a);
     device.run(b);
-
-    radial::check(a.meta.get(kEnergy), b.meta.get(kEnergy));
-    for (int i = 0; i < 6; ++i)
-        radial::check(a.meta.get(kStress)[i], b.meta.get(kStress)[i]);
-    b.rebuild_tag_index(0, n);
-    const auto& index = b.meta.get(cpu::kTagIndex);
-    for (int i = 0; i < n; ++i) {
-        const int j = index.at(a.span(kAtom_tag)[i]);
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            radial::check(a.span(key)[i], b.span(key)[j]);
-    }
+    check_by_tag(a, b);
 }

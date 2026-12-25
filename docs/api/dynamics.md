@@ -1,6 +1,6 @@
 # Molecular dynamics and minimization
 
-The CPU MD and minimization drivers and the components the tutorials mount on them. Each has a CUDA counterpart under `cuda/` with the same name.
+The CPU MD and minimization drivers and the components the tutorials mount on them.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -9,11 +9,19 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::FixAddForce
+
+::: ATV::cuda::md::FixAddForce
+
 ::: ATV::cpu::md::NeighborList
 
 ::: ATV::cpu::PairLJCut
 
 ::: ATV::cpu::PairDpd
+
+::: ATV::cpu::md::FixWallLJ1043
+
+::: ATV::cuda::md::FixWallLJ1043
 
 ::: ATV::cpu::minimizer::Minimize
 

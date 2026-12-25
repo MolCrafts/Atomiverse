@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from itertools import product
 
 import numpy as np
 import pytest
@@ -166,21 +167,37 @@ def test_coul_soft_requires_charge(device, driver):
 
 
 @pytest.mark.parametrize("driver", [Evaluate, MD])
-def test_dpd_moving_pair(driver):
+@pytest.mark.parametrize("gamma", [0.0, 4.5])
+def test_dpd_moving_pair(driver, gamma):
     reference = None
-    for device in DEVICES:
-        frame = _frame([(0, 0, 0), (0.75, 0.5, 0.25)], [0, 0], None)
+    xyz = np.array([(0, 0, 0), (0.75, 0.5, 0.25)])
+    tags = np.array([17, 93], dtype=np.int32)
+    for device, order in product(DEVICES, ([0, 1], [1, 0])):
+        frame = _frame(xyz[order], [0, 0], None)
+        frame["atoms"].insert("tag", tags[order])
         for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5)):
-            frame["atoms"].insert(key, np.array([v, 0.0]))
+            frame["atoms"].insert(key, np.array([v, 0.0])[order])
         sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(2.5, 0.3))
-        sim.set_evaluator(Dpd(25, 4.5, 1, 2.5, 0.005, seed=37291))
+        sim.set_evaluator(Dpd(25, gamma, 1, 2.5, 0.005, seed=37291))
         if driver is MD:
             sim.set_integrator(VelocityVerlet(0.005))
-            sim.run(frame, 1)
+            sim.run(frame, 1 if gamma else 0)
         else:
             sim.run(frame)
         forces = np.stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+        rows = np.argsort(frame["atoms"]["tag"])
+        np.testing.assert_array_equal(np.asarray(frame["atoms"]["tag"])[rows], tags)
+        forces = forces[:, rows]
+        if gamma == 0:
+            r = np.linalg.norm(xyz[1])
+            w = 1 - r / 2.5
+            assert frame.meta["energy"] == pytest.approx(
+                0.5 * 25 * 2.5 * w**2, rel=1e-9
+            )
+            np.testing.assert_allclose(
+                forces[:, 0], -25 * w * xyz[1] / r, rtol=1e-9, atol=0
+            )
         assert np.isfinite(forces).all() and np.all(forces != 0)
         np.testing.assert_allclose(forces[:, 0], -forces[:, 1], rtol=1e-9, atol=0)
         if reference is None:

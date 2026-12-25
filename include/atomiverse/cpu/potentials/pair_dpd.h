@@ -4,9 +4,7 @@
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <array>
-#include <cmath>
 #include <span>
-#include <stdexcept>
 
 #include <cstdint>
 #include <string>
@@ -53,12 +51,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
-    void set_timestep(double dt) override {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "PairDpd: timestep must be finite and positive");
-        dt_ = dt;
-    }
+    void set_timestep(double dt) override;
     /// @brief DPD's dissipative term is \(v_j - v_i\), so ghost rows carry
     /// velocities. This is the ONLY style in the tree that reads a neighbour
     /// velocity; a run without it does not ship them.
@@ -86,7 +79,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
         GhostField::read_stable(kAtom_type, "PairDpd"),
     };
     std::span<const GhostField> declare_ghosts() const override {
-        if (multi_)
+        if (!a_mat_.empty())
             return kTypedGhosts;
         return kGhosts;
     }
@@ -160,16 +153,13 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
   private:
     double a_default_ = 0;
     std::vector<std::vector<double>> a_mat_;
-    bool multi_ = false;
     double gamma_ = 0;
     double temperature_ = 0;
-    double dt_ = 1;
-    double cutoff_sq_ = 0;
+    double inv_sqrt_dt_;
     std::uint64_t seed_ = 1;
     /// Stream index of loop step 0; see `set_step`.
     BigInt stream_origin_ = 0;
 
-    double a_of_(int ti, int tj) const;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 

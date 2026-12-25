@@ -15,29 +15,21 @@ namespace cpu {
 
 PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
                  double dt, std::uint64_t seed)
-    : Pair(cutoff), a_default_(a), multi_(false), gamma_(gamma),
-      temperature_(temperature), dt_(dt), seed_(seed) {
-    potentials::internal::validate_dpd(a, gamma, temperature, cutoff, dt);
-    cutoff_sq_ = cutoff * cutoff;
+    : Pair(cutoff), a_default_(a), gamma_(gamma), temperature_(temperature),
+      inv_sqrt_dt_(potentials::internal::dpd_inv_sqrt_dt(dt)), seed_(seed) {
+    potentials::internal::validate_dpd(a, gamma, temperature, cutoff);
 }
 
 PairDpd::PairDpd(std::vector<std::vector<double>> a_matrix, double gamma,
                  double temperature, double cutoff, double dt,
                  std::uint64_t seed)
-    : Pair(cutoff), a_mat_(std::move(a_matrix)), multi_(true), gamma_(gamma),
-      temperature_(temperature), dt_(dt), seed_(seed) {
-    potentials::internal::validate_dpd(0, gamma, temperature, cutoff, dt);
-    potentials::internal::validate_dpd_matrix(a_mat_);
-    cutoff_sq_ = cutoff * cutoff;
+    : PairDpd(0, gamma, temperature, cutoff, dt, seed) {
+    potentials::internal::validate_dpd_matrix(a_matrix);
+    a_mat_ = std::move(a_matrix);
 }
 
-double PairDpd::a_of_(int ti, int tj) const {
-    if (!multi_)
-        return a_default_;
-    if (ti < 0 || tj < 0 || static_cast<std::size_t>(ti) >= a_mat_.size()
-        || static_cast<std::size_t>(tj) >= a_mat_.size())
-        throw std::runtime_error("PairDpd: atom type out of a_matrix range");
-    return a_mat_[static_cast<std::size_t>(ti)][static_cast<std::size_t>(tj)];
+void PairDpd::set_timestep(double dt) {
+    inv_sqrt_dt_ = potentials::internal::dpd_inv_sqrt_dt(dt);
 }
 
 void PairDpd::compute(const LaunchContext& ctx) {
@@ -46,10 +38,9 @@ void PairDpd::compute(const LaunchContext& ctx) {
     const double sigma = std::sqrt(
         2.0 * gamma_ * ctx.runtime.units.boltzmann_constant() * temperature_);
     const double rc = pair_cutoff();
-    const double inv_sqrt_dt = 1.0 / std::sqrt(dt_);
     // The single-amplitude form needs no force-field type; only the
     // per-type `a_matrix` form reads (and so requires) the column.
-    const int* type = multi_ ? f.span(kAtom_type).data() : nullptr;
+    const int* type = a_mat_.empty() ? nullptr : f.span(kAtom_type).data();
     const auto tags = f.span(kAtom_tag);
 
     // Pair virial, Voigt xx yy zz xy xz yz — Σ Δr ⊗ F^C, LAMMPS sign
@@ -88,9 +79,12 @@ void PairDpd::compute(const LaunchContext& ctx) {
 
     // The per-type amplitude table throws on a type outside it; surface that
     // here, serially, rather than inside the threaded walk.
-    if (multi_)
+    if (type)
         for (int i = 0; i < f.n_total(); ++i)
-            (void)a_of_(type[i], type[i]);
+            if (type[i] < 0
+                || static_cast<std::size_t>(type[i]) >= a_mat_.size())
+                throw std::runtime_error(
+                    "PairDpd: atom type out of a_matrix range");
 
     // F^R draws from a pair-seeded stream (seed, step, the two tags), never
     // from thread order, so a threaded run is as reproducible as the rest
@@ -100,10 +94,10 @@ void PairDpd::compute(const LaunchContext& ctx) {
         const int* type;
         const TagInt* tag;
         const StorageReal *vx, *vy, *vz;
-        double rc_sq, rc, sigma, inv_sqrt_dt;
+        double rc, sigma;
         std::uint64_t stream_step;
 
-        double cutoff_sq() const { return rc_sq; }
+        double cutoff_sq() const { return rc * rc; }
         int row(int i) const { return i; }
 
         md::PairTermX operator()(int i, const md::PairSite& p,
@@ -123,8 +117,8 @@ void PairDpd::compute(const LaunchContext& ctx) {
                                    + p.dz * (vz[i] - vz[j]);
                 const double theta = potentials::internal::dpd_gaussian(
                     self->seed_, stream_step, tag[i], tag[j]);
-                force =
-                    pair.force(dot, self->gamma_, sigma, inv_sqrt_dt, theta);
+                force = pair.force(dot, self->gamma_, sigma, self->inv_sqrt_dt_,
+                                   theta);
             }
             return {.fpair = force,
                     .energy = pair.energy,
@@ -137,10 +131,8 @@ void PairDpd::compute(const LaunchContext& ctx) {
                         f.span(kAtom_vx).data(),
                         f.span(kAtom_vy).data(),
                         f.span(kAtom_vz).data(),
-                        cutoff_sq_,
                         rc,
                         sigma,
-                        inv_sqrt_dt,
                         stream_step};
     loop_.run(ctx, kernel, "PairDpd").flush_to(ctx);
 }

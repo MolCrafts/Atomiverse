@@ -19,12 +19,18 @@
 namespace ATV::potentials::internal {
 
 inline void validate_dpd(double a, double gamma, double temperature,
-                         double cutoff, double dt) {
-    if (!std::isfinite(a) || !std::isfinite(cutoff) || !std::isfinite(dt)
+                         double cutoff) {
+    if (!std::isfinite(a) || !std::isfinite(cutoff)
         || !std::isfinite(temperature) || !std::isfinite(gamma)
-        || !(cutoff > 0.0) || !(dt > 0.0) || !(temperature > 0.0)
-        || !(gamma >= 0.0))
+        || !(cutoff > 0.0) || !(temperature > 0.0) || !(gamma >= 0.0))
         throw std::invalid_argument("PairDpd: invalid parameters");
+}
+
+inline double dpd_inv_sqrt_dt(double dt) {
+    if (!std::isfinite(dt) || dt <= 0)
+        throw std::invalid_argument(
+            "PairDpd: timestep must be finite and positive");
+    return 1 / std::sqrt(dt);
 }
 
 inline void

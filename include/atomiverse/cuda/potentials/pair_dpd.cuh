@@ -44,6 +44,9 @@ class PairDpd : public Pair, public TimestepConsumer {
     int packed_tiles() const;
     std::string name() const override { return "dpd"; }
     bool graph_capturable() const override { return true; }
+    /// @brief Identify the stream arguments captured by the tile kernel.
+    /// @return Revision used by the graph and initial force caches.
+    std::uint64_t graph_epoch() const override { return epoch_; }
     TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
@@ -54,6 +57,7 @@ class PairDpd : public Pair, public TimestepConsumer {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    std::uint64_t epoch_ = 0;
     struct State;
     std::unique_ptr<State> state_;
 };

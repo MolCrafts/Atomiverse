@@ -1,4 +1,5 @@
 // Public LJ-unit dimer client for tools/lammps_oracle/inputs/dpd/in.dimer.
+#include <cmath>
 #include <cstdio>
 #include <string_view>
 
@@ -99,6 +100,31 @@ void sample(const char* key, double x, double end, double gamma,
                 trajectory.span(kAtom_vy)[i], trajectory.span(kAtom_vz)[i]);
         }
         std::puts("]}");
+#ifdef DPD_CUDA
+        if (!typed && dt == 0.005) {
+            // Reuse the captured steps with a new stream. A fresh driver
+            // starts at step zero, eight draws behind the live driver.
+            auto restarted = trajectory;
+            thermostat.set_step(31);
+            md.run(trajectory, 8);
+            backend::PairDpd shifted{25, gamma, 1, 2.5, dt, 37291};
+            shifted.set_step(31 + 8);
+            List fresh_list{2.5, 0.3};
+            backend::md::MD fresh;
+            install(fresh, shifted, fresh_list);
+            fresh.set_integrator(backend::md::VelocityVerlet{0.005});
+            fresh.build();
+            fresh.run(restarted, 8);
+            for (auto field :
+                 {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+                for (int i = 0; i < 2; ++i) {
+                    const double ref = restarted.span(field)[i];
+                    if (!(std::abs(trajectory.span(field)[i] - ref)
+                          <= 1e-9 * std::abs(ref)))
+                        throw std::runtime_error("DPD stream restart mismatch");
+                }
+        }
+#endif
     }
 }
 } // namespace

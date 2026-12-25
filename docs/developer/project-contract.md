@@ -565,7 +565,8 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   OpenMM mixed strategy, knob `ATV_CUDA_PREC_MODE`): `force_t` force math,
   `pos_t` coordinates (+ FP32 correction column in mixed mode), `mixed_t`
   integration state, `geom_t` cell (FP64), `acc_t` reductions (FP64),
-  `fixed_t` 64-bit fixed-point forces. Integrators reconstruct/split
+  `fixed_t` fixed-point forces (a 64-bit coarse sum plus a 64-bit residual in
+  double mode, the coarse sum alone otherwise). Integrators reconstruct/split
   coordinates (`precision.cuh`) and refuse a faulted force (`ForceFault`;
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.
