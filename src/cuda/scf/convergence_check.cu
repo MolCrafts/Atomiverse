@@ -8,6 +8,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -44,7 +45,7 @@ __global__ void reset_hf_convergence(prec_t* metrics) {
 __global__ void update_hf_converged(int* flag, prec_t* residual,
                                     prec_t* metrics,
                                     const SystemScalars* scalars, prec_t tol,
-                                    int step) {
+                                    prec_t orbital_limit, int step) {
     const prec_t energy_ev = scalars->energy;
     const prec_t delta_ha = fabs(energy_ev - metrics[0]) / units::kHartreeInEv;
     const prec_t density = hypot(metrics[1], metrics[2]);
@@ -54,7 +55,7 @@ __global__ void update_hf_converged(int* flag, prec_t* residual,
     *residual = orbital;
     *flag = step > 0 && isfinite(energy_ev) && isfinite(delta_ha)
             && isfinite(density) && isfinite(orbital) && density < tol
-            && delta_ha < tol && orbital < sqrt(tol);
+            && delta_ha < tol && orbital < orbital_limit;
 }
 
 } // namespace
@@ -96,7 +97,13 @@ void ConvergenceCheck::build(const SolverContext& ctx, SCFWorkspace& ws) {
     }
 }
 
-void ConvergenceCheck::reset(void* stream) {
+void ConvergenceCheck::reset(void* stream, double gradient_limit) {
+    // The orthonormal RHF commutator has two opposite transpose blocks
+    // ±2 F_vo. Its Frobenius norm is sqrt(2) times the orbital gradient norm.
+    orbital_limit_ = std::sqrt(tol_);
+    if (gradient_limit > 0)
+        orbital_limit_ =
+            std::min(orbital_limit_, std::sqrt(2.) * gradient_limit);
     if (d_metrics_) {
         reset_hf_convergence<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
             d_metrics_);
@@ -150,7 +157,8 @@ void ConvergenceCheck::step_hf(const SolverContext& ctx, SCFWorkspace& ws,
             cudaMemsetAsync(d_metrics_ + 4, 0, sizeof(prec_t), stream));
     update_hf_converged<<<1, 1, 0, stream>>>(
         ws.d_converged, ws.d_residual, d_metrics_, ctx.frame.scalars,
-        static_cast<prec_t>(tol_), ctx.step);
+        static_cast<prec_t>(tol_), static_cast<prec_t>(orbital_limit_),
+        ctx.step);
     ATV_CUDA_CHECK(cudaGetLastError());
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 }

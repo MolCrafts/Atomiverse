@@ -732,6 +732,26 @@ cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
 
 [[capabilities]]
+id = "mk"
+chapter = "multiscale.md"
+label = "Merz–Kollman ESP charges"
+scope = "C++ RHF/6-31G* water and supplied potentials."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
+
+[[capabilities]]
+id = "chelpg"
+chapter = "multiscale.md"
+label = "CHELPG ESP charges"
+scope = "C++ RHF/6-31G* water and supplied potentials."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
+
+[[capabilities]]
 id = "multiscale.point-charge"
 chapter = "multiscale.md"
 label = "Fixed point-charge embedding"

@@ -972,6 +972,7 @@ atv_unit_test(cuda/record/test_thermo.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 
 # ── cuda/scf ──────────────────────────────────────────────────────────
 atv_unit_test(cuda/scf/test_device_integrals.cu REQUIRES HF)
+atv_unit_test(cuda/observe/test_esp_charges.cu REQUIRES HF)
 if(ATV_BUILD_CUDA)
     atv_unit_test(cuda/scf/test_dftd4.cu REQUIRES HF)
 endif()
