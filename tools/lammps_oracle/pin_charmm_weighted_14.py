@@ -28,8 +28,14 @@ CASES = (
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", choices=("lj", "coul"))
-    only = parser.parse_args().only
+    parser.add_argument(
+        "--isolated", action="store_true", help="Separate the ordinary dimer"
+    )
+    args = parser.parse_args()
+    only = args.only
     template = DECK.read_text()
+    if args.isolated:
+        template = template.replace("11.25 10.5 10.25", "15 10.5 10.25")
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
         version = sim.version()
         if version != 20250722:

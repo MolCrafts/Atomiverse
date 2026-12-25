@@ -2,7 +2,7 @@
 
 import json
 import math
-import sys
+import argparse
 from pathlib import Path
 
 
@@ -28,11 +28,14 @@ def compare(actual, expected, tolerance):
     return worst
 
 
-if len(sys.argv) < 2:
-    sys.exit("usage: compare.py CPU.jsonl [CUDA.jsonl]")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--isolated", action="store_true")
+parser.add_argument("cpu")
+parser.add_argument("cuda", nargs="*")
+args = parser.parse_args()
 
 pins = {}
-for stem in ("lammps", "lj", "coul"):
+for stem in ("isolated",) if args.isolated else ("lammps", "lj", "coul"):
     with Path(__file__).with_name(stem + ".jsonl").open() as source:
         for row in map(json.loads, source):
             if row["version"] != 20250722 or row["case"] in pins:
@@ -42,7 +45,7 @@ for stem in ("lammps", "lj", "coul"):
 drivers = ("Evaluate", "MD")
 required = {(driver, case) for driver in drivers for case in pins}
 cpu = {}
-for path in sys.argv[1:]:
+for path in [args.cpu, *args.cuda]:
     seen = set()
     rejected = 0
     external = parity = 0.0
@@ -58,7 +61,7 @@ for path in sys.argv[1:]:
                 rejected += 1
                 continue
             external = max(external, compare(row, pins[row["case"]], 1e-8))
-            if path == sys.argv[1]:
+            if path == args.cpu:
                 cpu[key] = row
             else:
                 parity = max(parity, compare(row, cpu[key], 1e-9))

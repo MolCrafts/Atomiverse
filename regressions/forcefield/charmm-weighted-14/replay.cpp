@@ -28,7 +28,8 @@ using List = ATV::cpu::md::NeighborList<>;
 #endif
 using namespace ATV;
 
-void replay(std::string name, std::string only, bool md, bool mutate) {
+void replay(std::string name, std::string only, bool md, bool mutate,
+            bool isolated) {
     constexpr double xyz[][3] = {
         {23, 4, 4},       {0, 5, 4.25},         {1.25, 5.25, 5},
         {2.5, 4.5, 4.75}, {1.5, 3.25, 4.5},     {0, 3, 3.75},
@@ -46,6 +47,8 @@ void replay(std::string name, std::string only, bool md, bool mutate) {
         frame.span(kAtom_y)[i] = xyz[i][1];
         frame.span(kAtom_z)[i] = xyz[i][2];
     }
+    if (isolated)
+        frame.span(kAtom_x)[7] = 15; // Separate the ordinary dimer.
     frame.rebuild_tag_index(0, 9);
     for (int i = 0; i < 6; ++i)
         frame.add_bond(i, (i + 1) % 6, 0);
@@ -145,11 +148,21 @@ void replay(std::string name, std::string only, bool md, bool mutate) {
     std::puts("]}");
 }
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
+    bool isolated = false, mutate = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg(argv[i]);
+        if (arg == "--isolated")
+            isolated = true;
+        else if (arg == "mutate")
+            mutate = true;
+        else
+            throw std::invalid_argument("expected [--isolated] [mutate]");
+    }
     for (bool md : {false, true})
         for (auto only : {"", "_lj", "_coul"})
             for (auto name :
                  {"zero", "unit", "mixed", "inherited", "endpoint_only",
                   "split", "repeated", "shared", "duplicate"})
-                replay(name, only, md, argc > 1);
+                replay(name, only, md, mutate, isolated);
 }

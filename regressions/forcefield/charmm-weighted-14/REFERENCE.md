@@ -120,3 +120,28 @@ changes the combined unit weight to 0.9 and must fail on total energy.
 The comparator checks total, pair and dihedral energy, 27 tag-ordered
 force components and six extensive virials, using the tolerances above.
 The split case must reproduce unit. Repeated adds angular energy alone.
+
+## Isolating the endpoint in reduced precision
+
+The ordinary dimer uses the nonbonded tile arithmetic. Its energy changes
+with precision even in the zero-weight control. To measure the torsion and
+its endpoint independently, move atom 8 from x = 11.25 to x = 15, beyond
+the dimer cutoff. All charged endpoints, angular terms, shell exclusions
+and pair evaluators stay in place. Generate the additional 27 records with
+the same LAMMPS version and compare at the same tolerances. Keep the full
+deck comparison as a separate check.
+
+```bash
+pin=tools/lammps_oracle/pin_charmm_weighted_14.py
+{
+    python -B "$pin" --isolated
+    python -B "$pin" --isolated --only lj
+    python -B "$pin" --isolated --only coul
+} > "$case_dir/isolated.jsonl"
+for device in cpu cuda; do
+    "$work/$device/replay" --isolated | grep '^{"case"' > "$work/$device-isolated.jsonl"
+    "$work/$device/replay" --isolated mutate | grep '^{"case"' > "$work/mutated.jsonl"
+    if python "$case_dir/compare.py" --isolated "$work/mutated.jsonl"; then exit 1; fi
+done
+python "$case_dir/compare.py" --isolated "$work/cpu-isolated.jsonl" "$work/cuda-isolated.jsonl"
+```
