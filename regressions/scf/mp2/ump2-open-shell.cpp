@@ -43,8 +43,8 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     }
     frame.box = cpu::Box::cubic(20);
     SCFInitialGuess guess;
-    if (alpha == 9 && beta == 7) {
-        // O2 has competing UHF stationary points. Seed with ROHF densities.
+    if (atoms.size() == 2) {
+        // Select the O2 root and orient the singly occupied OH pi orbital. Seed with ROHF densities.
         ROHF rohf(BasisSet::STO3G, alpha, beta, charge);
         rohf.tol = 1e-12;
         rohf.max_iter = 200;
@@ -57,13 +57,11 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     }
 #ifdef ATV_HAS_CUDA
     cpu::Frame device_input(frame);
-
 #endif
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
     const auto result =
         MP2<UHF>{uhf}.run(frame, guess.has_alpha ? &guess : nullptr);
 #ifdef ATV_HAS_CUDA
-
     ATV::cuda::scf::UHF device(BasisSet::STO3G, alpha, beta, charge, 1e-12,
                                200);
     if (guess.has_alpha) {
