@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from contextlib import ExitStack
 from itertools import product
 from operator import itemgetter
 from pathlib import Path
@@ -29,28 +30,27 @@ def sample(case, device, chunks):
     atoms.insert("tag", np.array([1, 2], dtype=np.int32))
     frame["atoms"] = atoms
 
+    stretch = case["rate"] > 0
+    request_stress = device == "cuda" and not stretch and chunks == (4,)
+
+    def run_md(sim, epsilon, schedule):
+        # Keep CPU timing summaries out of the JSON stream.
+        sim.enable_profiling("off")
+        sim.set_neighbor(NeighborList(2.5))
+        sim.set_evaluator(PairLJCut(epsilon, 1, 2.5, energy_shift=True))
+        for steps in schedule:
+            sim.run(frame, steps)
+
     sim = MD(dt=0.01, device=device, units="lj")
-    # Keep CPU timing summaries out of the JSON stream.
-    sim.enable_profiling("off")
     # A distinct fallback makes the comparison sensitive to clock negotiation.
     sim.set_deform(case["mode"], case["rate"], 0.03, "xyz".index(case["axis"]))
-    sim.set_neighbor(NeighborList(2.5))
-    stretch = case["rate"] > 0
-    sim.set_evaluator(PairLJCut(0 if stretch else 1, 1, 2.5, energy_shift=True))
-    request_stress = device == "cuda" and not stretch and chunks == (4,)
-    if request_stress:
-        with TemporaryDirectory() as tmp:
+    with ExitStack() as stack:
+        if request_stress:
+            tmp = stack.enter_context(TemporaryDirectory())
             sim.set_pressure_series(Path(tmp) / "pressure.csv", 1, 1.0, 0)
-            sim.run(frame, 4)
-    else:
-        for steps in chunks:
-            sim.run(frame, steps)
+        run_md(sim, 0 if stretch else 1, chunks)
     if stretch:
-        static = MD(dt=0.01, device=device, units="lj")
-        static.enable_profiling("off")
-        static.set_neighbor(NeighborList(2.5))
-        static.set_evaluator(PairLJCut(1, 1, 2.5, energy_shift=True))
-        static.run(frame, 0)
+        run_md(MD(dt=0.01, device=device, units="lj"), 1, (0,))
 
     # Probe only the virial when CUDA MD had no pressure consumer.
     stress_frame = frame

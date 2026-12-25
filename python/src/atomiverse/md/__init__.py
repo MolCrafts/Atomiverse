@@ -275,7 +275,8 @@ class MD:
         pr = type(component) is _cpp.ParrinelloRahmanNPT
         thermostats = pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
-        if self._deforming and (barostats or type(component) is _cpp.NvtSllod):
+        sllod = type(component) is _cpp.NvtSllod
+        if self._deforming and (barostats or sllod):
             raise ValueError("set_deform already controls the box")
         clash = (
             "thermostat"
@@ -296,7 +297,7 @@ class MD:
         self._cpp.set_integrator(component)
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
-        self._nvt_sllod = type(component) is _cpp.NvtSllod
+        self._nvt_sllod = sllod
         self._gear_pc = gear_pc
         self._built = False
         return self

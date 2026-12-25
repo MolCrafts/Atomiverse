@@ -55,6 +55,7 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
     // the captured host step stays fixed while the device clock advances.
     constexpr BigInt origin = (BigInt{1} << 31) - 1;
     constexpr int steps = 3;
+    const cpu::Frame input = tilted_input();
     const long long clock_steps[steps] = {origin, origin + 1, origin + 2};
     long long* device_steps = nullptr;
     ATV_CUDA_CHECK(
@@ -67,8 +68,7 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                          + std::to_string(axis));
             const double rate = 2e-3, dt = 1.0;
 
-            cpu::Frame reference = tilted_input();
-            const cpu::Frame input = tilted_input();
+            cpu::Frame reference = input;
             {
                 cpu::Context ctx;
                 cpu::md::Deform deform(trate ? cpu::md::Deform::Mode::trate
@@ -81,9 +81,21 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                                    origin + s});
             }
 
+            const double L0 = input.box.cell()(axis, axis);
+            const double t = steps * dt;
+            const double want =
+                trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
+            EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
+            // Three remaps each round a coordinate and its scale in a
+            // 10 Å cell.
+            const double cart_tol =
+                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps * L0);
+            const double frac_tol =
+                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps);
+
             for (bool replay : {false, true}) {
                 SCOPED_TRACE(replay ? "device clock" : "host clock");
-                cpu::Frame device = tilted_input();
+                cpu::Frame device = input;
                 ATV::cuda::Frame frame = cpu::to_cuda(device);
                 ATV::cuda::Context context;
                 ATV::cuda::md::Deform deform(
@@ -103,22 +115,11 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                 deform.destroy({context, frame});
                 ATV::cuda::destroy(frame);
 
-                const double L0 = input.box.cell()(axis, axis);
-                const double t = steps * dt;
-                const double want =
-                    trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
-                EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
                 for (int a = 0; a < 3; ++a)
                     for (int b = 0; b < 3; ++b)
                         EXPECT_NEAR(device.box.cell()(a, b),
                                     reference.box.cell()(a, b), 1e-12)
                             << "cell(" << a << "," << b << ")";
-                // Three remaps each round a coordinate and its scale in a
-                // 10 Å cell.
-                const double cart_tol = atv_test::tolerance<ATV::cuda::mixed_t>(
-                    1e-10, 2 * steps * L0);
-                const double frac_tol =
-                    atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps);
                 for (int i = 0; i < 4; ++i) {
                     const Vec3 r{device.span(kAtom_x)[i],
                                  device.span(kAtom_y)[i],
