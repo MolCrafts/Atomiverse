@@ -1,6 +1,6 @@
 # gpw/bands-dos
 
-One case; every section below is run by `atv_regressions --case gpw/bands-dos` and keeps its own oracle record.
+These archived cases have separate oracle records. The public comparison lives in `benchmarks/periodic/gpw_spectra.py`.
 
 
 ## Reference — GPW band structure on diamond Si (bct 4-atom cell)
@@ -16,8 +16,11 @@ Public API:
 
 ```cpp
 cpu::gpw::GpwDft dft{{cpu::gpw::Kind{Si, basis, pot}}, /*cutoff_ry=*/150.0,
-                     cpu::gpw::XcKind::PBE};  // + knobs: k_mesh, n_occ, …
-dft.build(frame);       // positions [Å], Z in kAtom_type, orthorhombic box [Å]
+                     cpu::xc::XCType::PBE};
+dft.ngrids = 1;
+dft.k_mesh[0] = dft.k_mesh[1] = dft.k_mesh[2] = 2;
+dft.n_occ = 8;
+dft.build(frame);       // positions [Å], Z in kAtom_atomic_number, orthorhombic box [Å]
 cpu::gpw::Bands bands;  // members: n_bands, kfrac / set_diamond_path
 auto br = bands.compute(dft, frame);
 // br.eigenvalues_ha[ik][ib], gap_ha, e_vbm_ha, e_cbm_ha [Hartree]
@@ -579,6 +582,26 @@ VBM or μ using an interpolated final trapezoid. The Gaussian curve is
 The two curves have different normalization and cannot be compared binwise.
 For future FP64 backend comparisons require identical dimensions and spin
 labels and relative error at most 1e-9 with a 1e-12 absolute floor at zero.
+
+### Device Gaussian reduction
+
+Two blocks find the highest occupied and lowest empty levels in linear
+work over the spin and k rows. They compare energy first and prefer the
+earlier spin and k row on ties, preserving the CPU scan order. Row ranks
+and the reporting cap exclude padded entries. An absent conduction edge
+has index −1 so the caller can distinguish it from a zero energy.
+
+The internal DOS operation takes sorted mesh levels and a device cutoff.
+A block scans the first and last retained level in each spin and k row
+to set the common grid when no window is specified. Each (spin, bin)
+block reduces the Gaussian sum above over the retained levels using CUB.
+The final block adds the spin channels and reduces trapezoids. If the
+cutoff lies a fraction `t` across an interval of width `h`, the contribution
+is `t h [2 D_i + t (D_{i+1} - D_i)] / 2`, the integral of the linear
+interpolant. Work scales as spins × bins × k points × retained bands.
+Only the output curves, grid and count need global storage beyond the inputs.
+The kernel comparison checks broadening and integration given levels.
+It does not validate the SCF, occupations or path eigensystem.
 
 ### External records and limits
 

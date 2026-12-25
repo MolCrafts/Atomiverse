@@ -950,6 +950,7 @@ if(ATV_BUILD_GPW)
                 src/cuda/gpw/internal/ao_diis_eigen.cu
                 src/cuda/gpw/internal/product_weight_pack.cu
                 src/cuda/gpw/internal/kpoint_collocate.cu
+                src/cuda/gpw/internal/kpoint_dos.cu
                 src/cuda/gpw/internal/kpoint_integrate.cu
                 src/cuda/gpw/internal/kpoint_diis_eigen.cu
                 src/cuda/gpw/internal/kpoint_stvnl.cu
