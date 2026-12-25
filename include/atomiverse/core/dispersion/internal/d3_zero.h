@@ -1,8 +1,35 @@
 /// @file core/dispersion/internal/d3_zero.h
 /// @brief Molecular two-body terms from simple-dftd3 1.7.0 damping/zero.f90.
 #pragma once
+#include "atomiverse/core/physical_units.h"
+#include <cmath>
+#include <stdexcept>
 
 namespace ATV::dispersion::internal {
+inline void validate_d3_zero(double s6, double s8, double rs6, double rs8,
+                             double cn_cutoff, double pair_cutoff) {
+    for (double scale : {s6, s8})
+        if (!std::isfinite(scale) || scale < 0)
+            throw std::invalid_argument(
+                "D3Zero: scales must be finite and nonnegative");
+    for (double value : {rs6, rs8, cn_cutoff, pair_cutoff})
+        if (!std::isfinite(value) || value <= 0)
+            throw std::invalid_argument("D3Zero: radius scales and cutoffs "
+                                        "must be finite and positive");
+}
+
+struct D3Units {
+    double to_bohr, from_hartree, from_atomic_force;
+
+    void prepare(const units::PhysicalUnits& run) {
+        constexpr auto au =
+            units::PhysicalUnits::from_style(units::Style::electron);
+        to_bohr = units::Conversion(run.length(), au.length()).scale();
+        from_hartree = units::Conversion(au.energy(), run.energy()).scale();
+        from_atomic_force = units::Conversion(au.force(), run.force()).scale();
+    }
+};
+
 struct D3ZeroPair {
     double q;                      ///< C8/C6 [Bohr²].
     double radius6_sq, radius8_sq; ///< (rs_n R0)² [Bohr²].

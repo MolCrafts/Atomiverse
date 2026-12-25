@@ -1,7 +1,7 @@
 /// @file cuda/scf/d3_zero.cu
 /// @brief Directed cluster evaluation of simple-dftd3 1.7.0 molecular
 /// ncoord.f90, model.f90 and damping/zero.f90. See the molecular D3 pins.
-#include "atomiverse/core/units.h"
+#include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
@@ -33,7 +33,7 @@ struct Atom {
 
 struct Data {
     int n;
-    double to_bohr, energy_scale, force_scale;
+    dispersion::internal::D3Units units;
     Element* element;
     dispersion::internal::D3ZeroPair* damping;
     double* c6;
@@ -64,7 +64,8 @@ __global__ void prepare(Data d, Frame::Atoms a, Box box, double search,
         d.atom[i] = {0, 0, 0, 0};
         return;
     }
-    d.atom[i] = {p.x * d.to_bohr, p.y * d.to_bohr, p.z * d.to_bohr, p.species};
+    d.atom[i] = {p.x * d.units.to_bohr, p.y * d.units.to_bohr,
+                 p.z * d.units.to_bohr, p.species};
 }
 
 __global__ void weights(Data d) {
@@ -176,9 +177,9 @@ __global__ void walk(Data d, PairList list, double cutoff2, double s6,
         d.force[i] = f;
     }
     if constexpr (pass == Pass::chain) {
-        add_force_owned(atoms.fx, i, d.force_scale * f.x, fault);
-        add_force_owned(atoms.fy, i, d.force_scale * f.y, fault);
-        add_force_owned(atoms.fz, i, d.force_scale * f.z, fault);
+        add_force_owned(atoms.fx, i, d.units.from_atomic_force * f.x, fault);
+        add_force_owned(atoms.fy, i, d.units.from_atomic_force * f.y, fault);
+        add_force_owned(atoms.fz, i, d.units.from_atomic_force * f.z, fault);
     }
 }
 
@@ -190,7 +191,7 @@ __global__ void publish(Data d, double* energy) {
         sum += d.energy[i];
     const double total = Reduce(temp).Sum(sum);
     if (threadIdx.x == 0)
-        *energy += total * d.energy_scale;
+        *energy += total * d.units.from_hartree;
 }
 } // namespace
 
@@ -210,12 +211,8 @@ D3Zero::D3Zero(double s6, double s8, double rs6, double rs8, double cn_cutoff,
                double pair_cutoff)
     : s6_(s6), s8_(s8), rs6_(rs6), rs8_(rs8), cn_cutoff_(cn_cutoff),
       pair_cutoff_(pair_cutoff) {
-    for (double scale : {s6, s8})
-        if (!std::isfinite(scale) || scale < 0)
-            throw std::invalid_argument("D3Zero: invalid scale");
-    for (double value : {rs6, rs8, cn_cutoff, pair_cutoff})
-        if (!std::isfinite(value) || value <= 0)
-            throw std::invalid_argument("D3Zero: invalid radius or cutoff");
+    dispersion::internal::validate_d3_zero(s6, s8, rs6, rs8, cn_cutoff,
+                                           pair_cutoff);
 }
 
 D3Zero::~D3Zero() = default;
@@ -236,16 +233,12 @@ void D3Zero::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "D3Zero: populate Frame.span(kAtom_atomic_number) with elemental "
             "Z");
-    const auto& run = ctx.runtime.units.physical();
-    constexpr auto au =
-        units::PhysicalUnits::from_style(units::Style::electron);
-    d.to_bohr = units::Conversion(run.length(), au.length()).scale();
-    d.energy_scale = units::Conversion(au.energy(), run.energy()).scale();
-    d.force_scale = units::Conversion(au.force(), run.force()).scale();
+    d.units.prepare(ctx.runtime.units.physical());
     const auto* list = ctx.runtime.md.pair_list;
     if (!list
         || !(list->skin > 0
-             && list->cutoff >= std::max(cn_cutoff_, pair_cutoff_) / d.to_bohr))
+             && list->cutoff
+                    >= std::max(cn_cutoff_, pair_cutoff_) / d.units.to_bohr))
         throw std::invalid_argument("D3Zero: set NeighborList covering both "
                                     "cutoffs with positive skin");
     const auto& box = ctx.runtime.host_box;
