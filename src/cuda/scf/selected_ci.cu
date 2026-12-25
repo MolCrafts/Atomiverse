@@ -117,32 +117,9 @@ __global__ void candidates(Space d, int side, double cutoff,
     int row = blockIdx.x;
     if (!flags[row] || d.state->skip_selection)
         return;
-    __shared__ int used;
-    Mask s = d.spin[side].masks[row];
-    Mask* out = keys + offsets[row] * stride;
-    if (!threadIdx.x) {
-        out[0] = s;
-        used = 1;
-    }
-    __syncthreads();
-    for (int p = threadIdx.x; p < d.n * d.n; p += threads) {
-        int a = p / d.n, i = p % d.n;
-        if (!(s >> i & 1) || (s >> a & 1)
-            || weights[row] * d.maxima[p] <= cutoff)
-            continue;
-        auto single = s ^ (Mask{1} << a) ^ (Mask{1} << i);
-        out[atomicAdd(&used, 1)] = single;
-        if (i >= d.occ || a < d.occ)
-            continue;
-        for (int j = 0; j < i; ++j)
-            if (s >> j & 1)
-                for (int b = a + 1; b < d.n; ++b)
-                    if (!(s >> b & 1)
-                        && 0.5 * fabs(d.eri(a, i, b, j)) * weights[row]
-                               > cutoff)
-                        out[atomicAdd(&used, 1)] =
-                            single ^ (Mask{1} << b) ^ (Mask{1} << j);
-    }
+    internal::emit_candidates(d.spin[side].masks[row], d.n, d.occ, d.g,
+                              d.maxima, weights[row], cutoff,
+                              keys + offsets[row] * stride);
 }
 __global__ void validate_count(Space d, int side, const Mask* unique) {
     auto& c = *d.state;
