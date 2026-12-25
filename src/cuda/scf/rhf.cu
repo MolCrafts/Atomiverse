@@ -330,10 +330,10 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
     last_force_device_ = false;
     const cpu::scf::internal::CudaRhfRoute route =
         cpu::scf::internal::classify_cuda_rhf(basis, h_Z, natm);
-    if (loop_->analyze && basis != cpu::scf::BasisSet::STO3G
-        && basis != cpu::scf::BasisSet::Pople631Gs)
-        throw std::invalid_argument(
-            "lowdin: RHF requires Cartesian STO-3G or 6-31G*");
+    if (loop_->analyze
+        && cpu::scf::angular_convention(basis)
+               != cpu::scf::basis_data::AngularConvention::Cartesian)
+        throw std::invalid_argument("lowdin: RHF requires a Cartesian basis");
     if (route.kind == cpu::scf::internal::CudaRhfRouteKind::MissingKernel) {
         throw std::invalid_argument(
             std::string("cuda::scf::RHF: missing kernel ")

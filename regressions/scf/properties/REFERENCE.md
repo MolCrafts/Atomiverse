@@ -160,7 +160,7 @@ bash tools/setup_pyscf_env.sh
 ## Ordinary Löwdin charge and spin (lowdin.cpp)
 
 Run `python tools/pin_charges_oracle.py` from the repository root with
-PySCF 2.15.1. The three neutral Cartesian calculations converged with MINAO
+PySCF 2.15.1. The five neutral Cartesian calculations converged with MINAO
 and `conv_tol=1e-12`. Coordinates in Å follow the atom order below.
 Water uses O (0, 0, 0.1173), H (0, 0.7572, −0.4692), H (0, −0.7572, −0.4692).
 OH uses O at the origin and H (0, 0, 0.96966).
@@ -169,6 +169,8 @@ OH uses O at the origin and H (0, 0, 0.96966).
 | --- | --- | --- | --- | --- |
 | H₂O RHF/6-31G* | (5, 5) | −76.01050498825703 | −0.7284015337457603, 0.36420076687288194, 0.36420076687288094 | 0, 0, 0 |
 | H₂O RHF/STO-3G | (5, 5) | −74.96302313846292 | −0.25302172635316467, 0.126510863176583, 0.12651086317657412 | 0, 0, 0 |
+| H₂O RHF/6-31G | (5, 5) | −75.98397447272197 | −0.5815654066627296, 0.29078270333136624, 0.29078270333136846 | 0, 0, 0 |
+| H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
 | OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
 
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
@@ -235,7 +237,7 @@ O(n² + nk + A) plus solver workspace. Only two A-element arrays and a
 status word cross the device boundary for this analysis.
 
 Compile the replay as CUDA C++20 when linking the CUDA library. For the
-three cases in table order, the FP64 device replay printed these atomic
+three cases below, the FP64 device replay printed these atomic
 results in electronic units (rounded to 12 decimal places).
 
 | Case | Charge [e] | Spin [electrons] |

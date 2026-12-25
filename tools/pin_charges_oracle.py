@@ -192,10 +192,11 @@ def main():
     mf.kernel()
     pin_lowdin(mf)
 
-    water = scf.RHF(gto.M(atom=mol.atom, basis="sto-3g", cart=True, unit="Angstrom"))
+    water = [scf.RHF(gto.M(atom=mol.atom, basis=basis, cart=True, unit="Angstrom"))
+             for basis in ("sto-3g", "6-31g", "6-31+g*")]
     oh = scf.UHF(gto.M(atom="O 0 0 0; H 0 0 0.96966", basis="sto-3g",
                        cart=True, unit="Angstrom", spin=1))
-    for method in (water, oh):
+    for method in (*water, oh):
         method.conv_tol = mf.conv_tol
         method.kernel()
         pin_lowdin(method)
