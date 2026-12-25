@@ -23,6 +23,8 @@ void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i] = static_cast<cuda::mixed_t>(frame.span(key)[i]);
         frame.span(kAtom_charge)[i] = 99;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            frame.span(key)[i] = 42;
     }
     cpu::Frame reference(frame);
     cpu::semiempirical::GFN0 host(charge);
@@ -61,6 +63,9 @@ void compare_launch(cpu::Frame& frame, int charge, bool method, bool request) {
                 EXPECT_NEAR(frame.span(key)[i], force,
                             1.e-12 + 1.e-9 * std::abs(force));
             }
+        } else {
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                EXPECT_EQ(frame.span(key)[i], 42);
         }
     }
 }

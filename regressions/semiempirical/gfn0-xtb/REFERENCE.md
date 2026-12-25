@@ -44,7 +44,9 @@ modes. Absolute limits are 1e-3 eV for total energy, 1e-7 e per charge
 including zeros. The archived comparison convention is
 `F = -gradient * 27.211386245988 / 0.52917726`. Charge sums must agree
 within 1e-10 e and net forces within 1e-9 eV/Å per axis. Energy-only calls
-must leave zero forces. The client also checks the 6.7.1 methanol energy
+start with zero forces. Disabling force retrieval on the driver preserves
+the input force columns. Disabling forces on the method leaves the driver’s
+zeroed accumulators unchanged. The client also checks the 6.7.1 methanol energy
 and water energy and force pins below. Halving the GFN0 BJ damping
 parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
 energy or force comparison.
