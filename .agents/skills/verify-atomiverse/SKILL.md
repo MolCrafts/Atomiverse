@@ -74,6 +74,7 @@ tack autodev slot --slots 4 -- env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verif
 
 ## Radial matrix
 
+For fresh data go to [Fresh FP64 comparison](#fresh-fp64-comparison).
 Use the product checkout containing `regressions/forcefield/radial/pairs.cpp`.
 The same client runs both backends. To recheck the archived comparison without
 building, run from the product worktree root on the Tack host.
@@ -90,17 +91,54 @@ python3 "$D/check_matrix.py" "$D/gpu/gpu.jsonl" "$D/gpu/cpu.jsonl" > /dev/null
 The first two calls use `lammps.jsonl` beside the checker. The third compares
 CUDA with CPU. A replay verifies saved arrays only.
 
-For a fresh run, use a new Tack job directory. Generate fresh pins with the
-Drive command into the new directory. Stage `clients.cmake`, `check_matrix.py`
-and `python_accuracy.py` from `$D` alongside them. Follow the build and drive
-commands in `$D/run.sh` with the current commit and source checksums.
-Use the RTX 5090 (sm_120) and build `cpu_pairs` and `gpu_pairs` in FP64.
-The CMake include compiles the client as C++20 and CUDA C++20 with
-`RADIAL_CUDA` for CUDA. Run both without arguments. Keep raw stdout and
-extract lines starting with `{` for the three checks above. CUDA warnings can
-share stdout even with `ATV_LOG_LEVEL=off`. Require all 110 records.
+### Fresh FP64 comparison
 
-For Python, build `_atomiverse` with `/opt/atv-venv/bin` first on PATH.
+Complete Launch, Doctor and Drive on the host first. Keep the shell variables
+and use the same product revision. The verifier evidence directory below
+supplies the job recipe, client definitions and checker. Inspect the recipe
+before submitting. It checks the staged sources and starts LAMMPS with the
+image Python and the mounted site-packages. The host interpreter symlink
+under `/oracle/bin` does not resolve in the image.
+
+```bash
+T=$(dirname "$E")/run.sPAoyt3I
+J=$R/autodev-capability/verify-wca-cuda-${E##*.}
+mkdir "$J"
+cp "$T"/{run.sh,clients.cmake,check_matrix.py} "$E"/{commit,lammps.jsonl} "$J/"
+test "$(git rev-parse HEAD)" = "$(cat "$E/commit")"
+git diff --quiet HEAD
+git ls-files -z | xargs -0 sha256sum > "$J/checksums"
+cat "$J/run.sh"
+label=autodev-verify-wca-cuda-${J##*-}
+tack compute submit --label "$label" --request-key "$label" --project-root "$J" \
+  --image harbor.will/personal-lijichen/molq-atomiverse-devbox@sha256:f5721c246b0c523743dc286041dc283ce7bce9a675284d01c26a1edf69e96eae \
+  --gpus 1 --cpus 32 --memory-gib 96 --time-limit 7200 \
+  --mount "$PWD:/src" --mount "$J:/job" --mount "$R/atv-deps:/deps" \
+  --mount "$R/oracles/lammps:/oracle" --json -- bash /job/run.sh > "$J/job.json"
+```
+
+Resume a queued job from its saved receipt. The job uses 16 build workers,
+checks FP64 and dynamic libraries, runs the PairWCA CUDA unit and drives
+`cpu_pairs` and `gpu_pairs` without arguments. Both use the public Evaluate
+driver. Require 110 records per comparison. The WCA benchmark times both
+devices in the same job. Keep raw output because CUDA warnings can share
+stdout with JSON.
+
+```bash
+read -r id run < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["id"],d["ref"]["run_id"])' "$J/job.json")
+tack compute wait "$id" --timeout 7200 | tee "$E/wait"
+cp "$J"/{job.json,run.sh,checksums,clients.cmake,check_matrix.py} "$E/"
+cp -aT "$J/.molq/jobs/$run" "$E/gpu"
+for table in cpu-errors gpu-errors parity; do
+  test "$(wc -l < "$E/gpu/$table.jsonl")" -eq 110
+done
+test -s "$E/gpu/results.json"
+```
+
+The job removes its private build on exit. Preserve the run directory.
+For an optional Python comparison, use `python_accuracy.py` from the archived
+matrix directory `$D` in a separate job.
+Build `_atomiverse` with `/opt/atv-venv/bin` first on PATH.
 From `/src-copy` in the job, run
 
 ```bash
