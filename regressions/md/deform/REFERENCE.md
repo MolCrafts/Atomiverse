@@ -6,8 +6,11 @@ Atomiverse Python environments.
 
 ~~~sh
 python -B tools/lammps_oracle/pin_deform.py > regressions/md/deform/lammps.jsonl
-python -B regressions/md/deform/uniaxial.py
+python -B regressions/md/deform/uniaxial.py --cuda
 ~~~
+
+Omit `--cuda` for a CPU-only replay. With it, each record includes both
+backends, their errors against LAMMPS and CUDA errors against CPU.
 
 The deck is `tools/lammps_oracle/inputs/deform/in.uniaxial`. Each JSON line
 records one final sample in reduced LJ units. Lines 1–6 use engineering
@@ -32,6 +35,12 @@ diagonal transformation D, (DH)⁻¹Dr = H⁻¹r. This costs one scalar update
 and one multiply per atom, linear in atom count. To match it, control xy
 and xz for x strain and yz for y strain. A tilt h_ab takes engineering
 rate R h_ab(0)/L_b(0) or true rate R. Unspecified LAMMPS tilts stay fixed.
+
+On CUDA, one thread reads the device step and live diagonal, stores the
+activation step and length on first use, and updates the row and scale.
+The next kernel on that stream applies the scale to one position column
+in parallel, including position corrections. Graph replay uses the same
+device clock. Both backends use the integrator timestep when published.
 
 ## Sampling and comparison
 

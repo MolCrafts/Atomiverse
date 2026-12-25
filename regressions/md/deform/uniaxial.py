@@ -1,5 +1,6 @@
 """Replay the archived fix deform dimers through the public Python drivers."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -48,7 +49,30 @@ def sample(case, device):
     }
 
 
+def compare(result, reference, tolerance):
+    errors = {}
+    for key, actual in result.items():
+        expected = np.asarray(reference[key])
+        assert actual.shape == expected.shape, key
+        assert np.isfinite(actual).all() and np.isfinite(expected).all(), key
+        delta = abs(actual - expected)
+        nonzero = expected != 0
+        relative = np.max(delta[nonzero] / abs(expected[nonzero]), initial=0)
+        absolute = np.max(delta[~nonzero], initial=0)
+        errors[key] = {
+            "relative": float(relative),
+            "zero_absolute": float(absolute),
+        }
+        assert relative <= tolerance and absolute <= 1e-12, (key, actual, expected)
+    return errors
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--cuda", action="store_true", help="also check CUDA against CPU and LAMMPS"
+    )
+    args = parser.parse_args()
     pins = Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
     assert len(pins) == 12
     for line in pins:
@@ -56,29 +80,12 @@ if __name__ == "__main__":
         result = sample(case, "cpu")
         case["positions"] = np.reshape(case["positions"], (2, 3)) - case["lo"]
         case["forces"] = np.reshape(case["forces"], (2, 3))
-        errors = {}
-        for key, actual in result.items():
-            expected = np.asarray(case[key])
-            assert actual.shape == expected.shape, key
-            assert np.isfinite(actual).all() and np.isfinite(expected).all(), key
-            delta = abs(actual - expected)
-            nonzero = expected != 0
-            relative = np.max(delta[nonzero] / abs(expected[nonzero]), initial=0)
-            absolute = np.max(delta[~nonzero], initial=0)
-            errors[key] = {
-                "relative": float(relative),
-                "zero_absolute": float(absolute),
-            }
-            assert relative <= 1e-8 and absolute <= 1e-12, (key, actual, expected)
-        print(
-            json.dumps(
-                {
-                    "mode": case["mode"],
-                    "axis": case["axis"],
-                    "rate": case["rate"],
-                    "errors": errors,
-                    "cpu": {k: v.tolist() for k, v in result.items()},
-                },
-                allow_nan=False,
-            )
-        )
+        record = {k: case[k] for k in ("mode", "axis", "rate")}
+        record["errors"] = compare(result, case, 1e-8)
+        record["cpu"] = {k: v.tolist() for k, v in result.items()}
+        if args.cuda:
+            gpu = sample(case, "cuda")
+            record["cuda_errors"] = compare(gpu, case, 1e-8)
+            record["parity"] = compare(gpu, result, 1e-9)
+            record["cuda"] = {k: v.tolist() for k, v in gpu.items()}
+        print(json.dumps(record, allow_nan=False))

@@ -390,8 +390,6 @@ class MD:
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
         compression. Only one component may control the box.
         """
-        if not hasattr(self._cpp, "set_deform"):
-            raise ValueError(f"set_deform is unavailable on {self.device}")
         if (
             self._deforming
             or getattr(self, "_barostatted", False)

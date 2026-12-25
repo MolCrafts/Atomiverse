@@ -7,6 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
+from atomiverse._binding import _cpp
 from atomiverse.md import MD
 from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import NoseHooverNH, NvtSllod
@@ -14,11 +15,16 @@ from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 
 
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def device(request):
+    return request.param
+
+
 @pytest.mark.parametrize("mode", ["erate", "trate"])
 @pytest.mark.parametrize("axis", range(3))
 @pytest.mark.parametrize("rate", [-1.0, 0.0, 1.0])
 @pytest.mark.parametrize("tilts", [[0, 0, 0], [1.4, 0.8, 1.6]])
-def test_set_deform_preserves_fractional_positions(mode, axis, rate, tilts):
+def test_set_deform_preserves_fractional_positions(device, mode, axis, rate, tilts):
     cell = np.array([[12, tilts[0], tilts[1]], [0, 14, tilts[2]], [0, 0, 16.0]])
     fractional = np.array([[0.25, 0.5], [0.2, 0.6], [0.3, 0.7]])
     frame = molpy.Frame()
@@ -35,7 +41,7 @@ def test_set_deform_preserves_fractional_positions(mode, axis, rate, tilts):
 
     for chunks in [(4,), (1, 3)]:
         sample = frame.copy()
-        sim = MD(dt=0.01, units="lj")
+        sim = MD(device=device, dt=0.01, units="lj")
         sim.set_neighbor(NeighborList(2.5)).set_evaluator(LJCut(1, 1, 2.5))
         # The integrator publishes 0.01, overriding the supplied 0.03.
         assert sim.set_deform(mode, rate, 0.03, axis) is sim
@@ -68,8 +74,8 @@ def test_set_deform_preserves_fractional_positions(mode, axis, rate, tilts):
         ("erate", 1, 1, 3),
     ],
 )
-def test_set_deform_invalid_arguments_leave_slot_free(args):
-    sim = MD()
+def test_set_deform_invalid_arguments_leave_slot_free(device, args):
+    sim = MD(device=device)
     with pytest.raises(ValueError, match="set_deform"):
         sim.set_deform(*args)
     sim.set_deform("erate", 0, 1)
@@ -83,24 +89,24 @@ def test_set_deform_invalid_arguments_leave_slot_free(args):
         ("set_integrator", NvtSllod(1, 1, 0.01, 0.01, 0)),
     ],
 )
-def test_set_deform_conflicts_in_either_order(setter, component):
-    first = MD().set_deform("erate", 1, 0.01)
+def test_set_deform_conflicts_in_either_order(device, setter, component):
+    first = MD(device=device).set_deform("erate", 1, 0.01)
     with pytest.raises(ValueError, match="box"):
         getattr(first, setter)(component)
-    second = MD()
+    second = MD(device=device)
     getattr(second, setter)(component)
     with pytest.raises(ValueError, match="box"):
         second.set_deform("erate", 1, 0.01)
 
 
-def test_set_deform_rejects_duplicate():
-    sim = MD().set_deform("erate", 1, 0.01)
+def test_set_deform_rejects_duplicate(device):
+    sim = MD(device=device).set_deform("erate", 1, 0.01)
     with pytest.raises(ValueError, match="box"):
         sim.set_deform("trate", 1, 0.01)
 
 
-def test_set_deform_after_run(argon_frame):
-    sim = MD(dt=0.01, units="lj")
+def test_set_deform_after_run(device, argon_frame):
+    sim = MD(device=device, dt=0.01, units="lj")
     sim.set_neighbor(NeighborList(2.5)).set_evaluator(LJCut(1, 1, 2.5))
     sim.run(argon_frame, 1)
     with pytest.raises(RuntimeError, match="already run"):

@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -33,7 +34,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -187,21 +187,8 @@ struct MdHandle {
 
     void set_deform(const std::string& mode, double rate, double dt, int axis) {
         require_configurable_("set_deform");
-        using Deform = cpu::md::Deform;
-        if (mode != "erate" && mode != "trate")
-            throw std::invalid_argument(
-                "set_deform: mode must be erate or trate");
-        if (!std::isfinite(rate))
-            throw std::invalid_argument("set_deform: rate must be finite");
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "set_deform: dt must be finite and positive");
-        if (axis < 0 || axis > 2)
-            throw std::invalid_argument("set_deform: axis must be 0, 1 or 2");
-        const auto law =
-            mode == "erate" ? Deform::Mode::erate : Deform::Mode::trate;
-        driver.on(ATV::md::Phase::initial_integrate)
-            .add(Deform{law, rate, dt, axis}, 200);
+        ATV::python::register_deform<cpu::md::Deform>(driver, mode, rate, dt,
+                                                      axis);
         unmirrored_.push_back("deform");
     }
 
