@@ -1,0 +1,204 @@
+"""Compare atv_periodic_dft GPW spectra with offline CP2K pins."""
+
+import argparse
+import json
+import math
+import subprocess
+import time
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.hf import HARTREE_IN_EV
+
+PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
+
+
+def deck(case, pin):
+    na = case.startswith("na")
+    spin = int(case.startswith("uks"))
+    if na:
+        model = (
+            "PADE 600 1e-6 80"
+            if "fine" in case or "tight" in case
+            else "PADE 150 1e-6 80"
+        )
+        kind = "GTH-PBE-q9 DZVP-MOLOPT-SR-GTH"
+        atoms = ["11 22.99 0 0 0", "11 22.99 2.1125 2.1125 2.1125"]
+        x = z = 4.225
+    else:
+        model = "PBE 150 1e-8 60"
+        kind = "GTH-PBE-q4 DZVP-MOLOPT-GTH"
+        z = 5.43
+        x = z / math.sqrt(2) if "archive" in case else 3.83959
+        atoms = [
+            f"14 28.085 {a * x} {b * x} {c * z}"
+            for a, b, c in [(0, 0, 0), (0.5, 0.5, 0.5), (0.5, 0, 0.25), (0, 0.5, 0.75)]
+        ]
+    eps = "1e-12" if "tight" in case else "1e-7"
+    occ = 9 if na else 8
+    mesh = pin["weight_kfrac"]
+    options = ["full" if len(mesh) == 2 else "inversion", str(len(mesh))]
+    for row in mesh:
+        options.extend(map(str, row))
+    if len(mesh) == 2:
+        # Independent input weights. The CP2K quadrature above checks normalization.
+        a, b = {"si-weighted": (1, 3), "si-moderate": (2, 3), "si-changed": (3, 1)}[
+            case
+        ]
+        options.append(f"general 2 0 0 0 {a} 0.25 0.25 0.25 {b}")
+    samples = 0
+    if "path" in case:
+        samples = (3 if na else 4) + int("long" in case)
+    return (
+        " ".join(
+            [
+                f"gpw {model} {spin} {len(atoms)}",
+                f"{x} 0 0 0 {x} 0 0 0 {z}",
+                *atoms,
+                f"{kind} {eps} 6 1e-4 1 default default 0 0 2 2 2 {2 * occ} 0 0 0 0",
+                *options,
+                f"spectra {samples} {16 if na else 12} {occ} {occ} {0.02 if na else 0}",
+            ]
+        )
+        + "\n"
+    )
+
+
+def run(binary, case, pin):
+    start = time.perf_counter()
+    proc = subprocess.run(
+        [binary], input=deck(case, pin), text=True, stdout=subprocess.PIPE, check=True
+    )
+    seconds = time.perf_counter() - start
+    records = defaultdict(list)
+    for line in proc.stdout.splitlines():
+        if line.startswith("ATV_"):
+            label, *values = line.split()
+            records[label].append(list(map(float, values)))
+    return {"case": case, "seconds": seconds, "records": records}
+
+
+def check(case, records, pin):
+    """Evaluate external and historical gates separately, with no energy alignment."""
+    path = "path" in case
+    na = case.startswith("na")
+    uks = case.startswith("uks")
+    (summary,) = records["ATV_BANDS" if path else "ATV_DOS"]
+    energy, mu, gap, *details = summary
+    rows = np.asarray(records["ATV_PATH" if path else "ATV_MESH"])
+    ref = pin["bands"]
+    levels = np.asarray([r["energy_ev"] for r in ref]) / HARTREE_IN_EV
+    # CP2K prints occupied + SCF ADDED_MOS + path ADDED_MOS. The archived
+    # path requests only the lowest 12 Si or 16 Na bands. DOS uses all AOs.
+    count = (16 if na else 12) if path else levels.shape[1]
+    values = rows[:, 4:]
+    if values.shape != (len(ref), count if path else (18 if na else 52)):
+        raise ValueError(f"{case}: unexpected spectrum dimensions {values.shape}")
+    if not np.isfinite(rows).all() or not np.isfinite(summary).all():
+        raise ValueError(f"{case}: nonfinite spectral output")
+    delta = compare_values(values[:, :count], levels[:, :count], 1e-3, 0)
+    checks = {
+        "energy": abs(energy - pin["energy_ha"]) <= 1e-3,
+        "spin": compare_values(rows[:, 0], [r["spin"] for r in ref], 0, 0)["pass"],
+        "k": compare_values(rows[:, 1:4], [r["k"] for r in ref], 5e-9, 0)["pass"],
+        "levels": delta["pass"],
+        "sorted": np.all(np.diff(values, axis=1) >= 0),
+    }
+    if uks:
+        checks["closed_shell"] = np.max(np.abs(values[::2] - values[1::2])) < 1e-6
+    if na:
+        checks["fermi"] = abs(mu - pin["fermi_ha"]) <= (0.05 if path else 0.02)
+        if "fine" not in case and "tight" not in case:
+            checks["historical_freeze"] = abs(energy + 92.126330608378) <= (
+                1e-3 if path else 1e-4
+            )
+    if path:
+        if na:
+            checks["crossing"] = np.any(
+                (values.min(axis=0) < mu) & (values.max(axis=0) > mu)
+            )
+        else:
+            vbm, cbm = details
+            local = (values[:, 8] - values[:, 7]) * HARTREE_IN_EV
+            checks["gamma_extrema"] = vbm == cbm == 0
+            checks["local_gaps"] = np.all(local > 0)
+            checks["gamma_gap"] = abs(local[0] - 0.893516) <= 0.05
+            checks["path_gap"] = abs(gap * HARTREE_IN_EV - 0.893516) <= 0.05
+    else:
+        bins = np.asarray(records["ATV_BIN"])
+        checks["grid"] = (
+            np.isfinite(bins).all()
+            and bins.shape == (400, 4 if uks else 2)
+            and np.all(np.diff(bins[:, 0]) > 0)
+        )
+        curves = bins[:, 1:]
+        checks["density"] = np.all(curves >= 0) and np.all(curves.max(axis=0) > 0)
+        occupations = np.asarray(pin["dos_ha_density_occupation"])[:, 2::2].sum(axis=0)
+        checks["occupation"] = compare_values(
+            occupations, [8, 8] if uks else [18 if na else 16], 1e-6, 0
+        )["pass"]
+        checks["integral"] = abs(details[0] - occupations.sum()) <= (2 if na else 1.5)
+        if not na:
+            checks["mesh_gap"] = gap * HARTREE_IN_EV >= 0.1
+        if uks:
+            checks["spin_integrals"] = compare_values(details[1:], occupations, 1.5, 0)[
+                "pass"
+            ]
+            checks["closure"] = abs(sum(details[1:]) - details[0]) <= 0.05
+    return {
+        "failures": [key for key, ok in checks.items() if not ok],
+        "energy_error_ha": energy - pin["energy_ha"],
+        "level_error_ha": delta["max_abs_error"],
+    }
+
+
+if __name__ == "__main__":
+    pins = json.loads(PINS.read_text())
+    cases = {
+        Path(p["input"]).stem: p for p in pins if p["input"].startswith("gpw-spectra/")
+    }
+    for name, band_pin, dos_pin in zip(
+        ("si", "uks", "na"), pins[:3], pins[3:6], strict=True
+    ):
+        cases[name + "-long-path"] = band_pin
+        # The archived DOS decks print histograms only. Their matched mesh
+        # decks supply the additional frozen eigenvalue rows.
+        mesh = cases[name + "-mesh"]
+        if mesh["weight_kfrac"] != dos_pin["weight_kfrac"]:
+            raise ValueError("DOS and supplemental mesh differ")
+        cases[name + "-mesh"] = {**dos_pin, "bands": mesh["bands"]}
+        if name != "na":
+            for kind in ("mesh", "path"):
+                cases[f"{name}-archive-{kind}"] = cases[f"{name}-{kind}"]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("cases", nargs="*", help=", ".join(cases))
+    args = parser.parse_args()
+    if unknown := set(args.cases) - cases.keys():
+        parser.error(f"Unknown spectral cases: {sorted(unknown)}")
+    failed = False
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        jobs = {
+            c: pool.submit(run, args.binary, c, cases[c]) for c in args.cases or cases
+        }
+        for case, job in jobs.items():
+            result = job.result()
+            pin = cases[case]
+            report = check(case, result["records"], pin)
+            if case == "si-moderate":
+                wrong = check(case, result["records"], cases["si-weighted"])
+                report["wrong_weight_failures"] = wrong["failures"]
+                if (
+                    "energy" not in wrong["failures"]
+                    or "levels" not in wrong["failures"]
+                ):
+                    report["failures"].append("negative_control")
+            failed |= bool(report["failures"])
+            print(
+                json.dumps(dict(**result, **report, cp2k=pin["cp2k"]), allow_nan=False)
+            )
+    raise SystemExit(int(failed))

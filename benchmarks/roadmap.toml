@@ -546,3 +546,13 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "dft.gpw.spectra"
+chapter = "dft.md"
+label = "GPW frozen bands and spin-resolved Gaussian DOS"
+scope = "Si4 RKS/UKS, unequal Si mesh weights and smeared Na2 against CP2K 2026.2. Na2 needs 600 Ry and EPS_DEFAULT 1e-12 for the tested path levels."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Standalone public C++ comparison in benchmarks.periodic.gpw_spectra. The 150 Ry Na levels and the Gamma-heavy Si occupied integral miss their gates."

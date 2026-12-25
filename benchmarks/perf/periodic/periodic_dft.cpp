@@ -2,6 +2,7 @@
 #include "atomiverse/core/units.h"
 #ifdef ATV_HAS_GPW
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "gpw_spectra.h"
 #endif
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -41,6 +42,8 @@ int cuda_unavailable(const std::string& representation) {
 XCType functional(const std::string& name) {
     if (name == "PW86PBE")
         return XCType::PW86PBE;
+    if (name == "PADE")
+        return XCType::PADE;
     if (name == "PBE")
         return XCType::PBE;
     if (name == "PBEsol")
@@ -342,6 +345,9 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
+            bool spectra = false;
+            int samples = 0, levels = 0, alpha = 2, beta = 1;
+            double degauss = 0;
             bool gamma_centered = false, inversion = false;
             std::vector<std::array<double, 4>> reference_quadrature;
             while (!std::cin.eof()) {
@@ -350,7 +356,16 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "gamma_centered") {
+                if (option == "spectra") {
+                    std::cin >> samples >> levels >> alpha >> beta >> degauss;
+                    if (representation != "gpw" || samples < 0 || samples == 1
+                        || levels < 0 || degauss < 0
+                        || alpha + beta != expected_electrons
+                        || (!spin && alpha != beta) || seed_shift_bohr != 0)
+                        throw std::invalid_argument(
+                            "Invalid GPW spectral case");
+                    spectra = true;
+                } else if (option == "gamma_centered") {
                     gamma_centered = true;
                 } else if (option == "general") {
                     int count;
@@ -392,8 +407,8 @@ int main() {
                                     : Method{kinds, std::stod(cutoff_token),
                                              xc_type, subgrid_cutoffs};
                 if (spin) {
-                    method.n_alpha = 2;
-                    method.n_beta = 1;
+                    method.n_alpha = alpha;
+                    method.n_beta = beta;
                 }
                 method.max_iter = max_iter;
                 method.tol = tol;
@@ -416,6 +431,25 @@ int main() {
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
                 method.stress_axes = {true, true, true};
+                if constexpr (std::is_same_v<Method, cpu::gpw::GpwDft>) {
+                    if (spectra) {
+                        if (!spin)
+                            method.n_occ = alpha;
+                        if (degauss > 0) {
+                            method.smearing = electronic::Smearing::fermi_dirac;
+                            method.degauss = degauss;
+                            method.extra_bands = 4;
+                            method.mix = 0.4;
+                        }
+                        method.build(frame);
+                        measure_spectrum<cpu::gpw::Bands, cpu::gpw::Dos>(
+                            method, frame, samples, levels);
+                        if (!reference_quadrature.empty())
+                            check_quadrature(method.last_result(),
+                                             reference_quadrature);
+                        return;
+                    }
+                }
                 auto& first_x = frame.span(kAtom_x)[0];
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;

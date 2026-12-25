@@ -23,12 +23,13 @@ using namespace ATV::cpu::gpw;
 // ── Free functions ────────────────────────────────────────────────────────
 
 TEST(BandsDos, GapFromSpectrumLocatesIndirectGap) {
-    // 2 k-points, 3 bands; n_occ=2.
+    // 3 k-points, 3 bands; n_occ=2.
     // k0: -1, -0.1, 1.0  → VBM candidate -0.1
     // k1: -1, -0.5, 0.2  → CBM 0.2
     std::vector<std::vector<double>> evals = {
         {-1.0, -0.1, 1.0},
         {-1.0, -0.5, 0.2},
+        {-1.0, -0.1, 0.2}, // Tied extrema retain the first indices.
     };
     double e_vbm = 0, e_cbm = 0;
     int vk = -1, ck = -1, vb = -1, cb = -1;
@@ -55,6 +56,13 @@ TEST(BandsDos, GaussianDosSinglePeakIntegratesToTwiceItsWeight) {
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/1.0), 2.0, 1e-3);
 }
 
+TEST(BandsDos, GaussianDosResolvesUnequalWeights) {
+    std::vector<double> energy, dos;
+    gaussian_dos({-0.5, 0.5}, {0.25, 0.75}, -1, 1, 2001, 0.05, energy, dos);
+    EXPECT_NEAR(integrate_dos_to(energy, dos, 0), 0.5, 1e-12);
+    EXPECT_NEAR(integrate_dos_to(energy, dos, 1), 2, 1e-12);
+}
+
 TEST(BandsDos, GaussianDosScalesWithSpinDegeneracy) {
     std::vector<double> evals = {0.0};
     std::vector<double> weights = {1.0};
@@ -72,6 +80,7 @@ TEST(BandsDos, IntegrateDosToStopsAtCutoff) {
     const double sigma = 0.05;
     gaussian_dos(evals, weights, /*e_min=*/-1.0, /*e_max=*/1.0, /*n_bins=*/4001,
                  sigma, energy, dos);
+    EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 2}, {0, 2, 4}, 1.5), 2.25);
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/0.0), 1.0, 2e-2);
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/-1.0), 0.0, 1e-6);
 }
@@ -102,7 +111,8 @@ TEST(Bands, SetDiamondPathIncludesGammaAndX) {
     EXPECT_TRUE(has_X);
     // n_seg=4 → 4 samples per segment; 5 segments with shared joins:
     // start + 5*(4-1) = 1 + 15 = 16.
-    EXPECT_EQ(bands.kfrac.size(), 16u);
+    ASSERT_EQ(bands.kfrac.size(), 16u);
+    EXPECT_EQ(bands.kfrac[12], G);
 }
 
 TEST(Bands, ComputeRejectsDispersion) {
