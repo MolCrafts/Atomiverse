@@ -60,17 +60,12 @@ __global__ void advance(gpu::ReplicaBand band, const long long* iteration,
 
 class HarmonicStep final : public gpu::Optimizer, public gpu::BandOperation {
     Sample* device_{};
-    int budget_;
-    bool relax_, perturb_;
+    Case test_;
 
   public:
     std::vector<Sample> samples;
-    HarmonicStep(std::string_view mode, int budget, int count)
-        : budget_(budget),
-          relax_(mode == "relax" || mode == "budget" || mode == "backslide"),
-          perturb_(mode == "identity" || mode == "interior"
-                   || mode == "backslide"),
-          samples(count * budget) {}
+    HarmonicStep(Case test, int count)
+        : test_(test), samples(count * test.budget) {}
     std::string name() const override { return "harmonic_step"; }
     bool graph_capturable() const override { return true; }
     void build(const gpu::BuildContext&) override {
@@ -81,7 +76,8 @@ class HarmonicStep final : public gpu::Optimizer, public gpu::BandOperation {
         auto band = *ctx.runtime.replicas;
         advance<<<1, band.size, 0,
                   static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            band, ctx.runtime.device_step, budget_, relax_, perturb_, device_);
+            band, ctx.runtime.device_step, test_.budget, test_.relax,
+            test_.perturb, device_);
     }
     void on_retrieve(const gpu::BuildContext&) override {
         ATV_CUDA_CHECK(cudaMemcpy(samples.data(), device_,
@@ -93,17 +89,16 @@ class HarmonicStep final : public gpu::Optimizer, public gpu::BandOperation {
     }
 };
 
-void observe(const char* label, int budget, cpu::Frame initial,
+void observe(Case test, cpu::Frame initial,
              const cpu::ReplicaExpansion& expansion) {
     int m = expansion.n_replicas();
-    HarmonicStep step(label, budget, m);
+    HarmonicStep step(test, m);
     gpu::PathDriver driver;
     driver.set_units("metal");
-    driver.enable_profiling(ProfileLevel::off);
     driver.set_evaluator(gpu::BondHarmonic{{0.5}, {3.0}});
     driver.on(Phase::search_direction).add_ref(step, 0);
     driver.build();
-    int iterations = driver.run(initial, expansion, budget);
+    int iterations = driver.run(initial, expansion, test.budget);
     bool converged = true;
     cpu::Frame snapshot(2);
     for (int s = 0; s < iterations; ++s) {
@@ -116,18 +111,14 @@ void observe(const char* label, int budget, cpu::Frame initial,
                 snapshot.span(positions[k % 3])[k / 3] = row.xyz[k];
             }
             std::copy_n(row.tags, 2, snapshot.span(kAtom_tag).data());
-            print_state(label, row.image, snapshot);
-            std::printf(",\"step\":%d,\"parameter\":%.17g,\"force\":[", s,
-                        row.parameter);
-            for (int k = 0; k < 6; ++k)
-                std::printf("%s%.17g", k ? "," : "", row.force[k]);
-            std::printf("],\"flag\":%s}\n", row.flag ? "true" : "false");
+            print_sample(test.label, row.image, snapshot, s, row.parameter,
+                         row.force, row.flag);
             converged &= row.flag;
         }
     }
     if (driver.converged() != converged)
         throw std::runtime_error("incorrect collective status");
-    report(label, iterations, initial);
+    report(test.label, iterations, initial);
 }
 } // namespace
 int main() { cases(observe); }

@@ -6,14 +6,10 @@ namespace {
 // whether the whole band has converged.
 class HarmonicStep final : public cpu::Optimizer {
   public:
-    HarmonicStep(const char* label, int budget)
-        : label_(label), budget_(budget) {}
+    explicit HarmonicStep(Case test) : test_(test) {}
     std::string name() const override { return "harmonic_step"; }
     void launch(const cpu::LaunchContext& ctx) override {
         auto& band = *ctx.runtime.path.replicas;
-        const std::string_view mode(label_);
-        const bool relax =
-            mode == "relax" || mode == "budget" || mode == "backslide";
         int satisfied = 0;
         for (int i = 0; i < band.size(); ++i) {
             auto& f = band.frame(i);
@@ -25,32 +21,30 @@ class HarmonicStep final : public cpu::Optimizer {
                     f.span(key)[atom] = i + 1;
             if (ctx.step == 0)
                 f.meta.get(kStep) = i;
-            print_state(label_, static_cast<int>(f.meta.get(kStep)), f);
-            std::printf(",\"step\":%lld,\"parameter\":%.17g,\"force\":[",
-                        static_cast<long long>(ctx.step), band.parameter(i));
+            double force[6];
             double peak = 0;
             for (int atom = 0; atom < 2; ++atom)
                 for (int a = 0; a < 3; ++a) {
                     const double v = f.span(forces[a])[atom];
                     peak = std::max(peak, std::abs(v));
-                    std::printf("%s%.17g", atom || a ? "," : "", v);
+                    force[3 * atom + a] = v;
                 }
             const bool done =
-                relax && (i == 0 || i == band.size() - 1 || peak <= 0.125);
+                test_.relax
+                && (i == 0 || i == band.size() - 1 || peak <= 0.125);
             band.set_converged(i, done);
             satisfied += done;
-            std::printf("],\"flag\":%s}\n", done ? "true" : "false");
-            if (ctx.step + 1 == budget_) {
+            print_sample(test_.label, i, f, ctx.step, band.parameter(i), force,
+                         done);
+            if (ctx.step + 1 == test_.budget) {
                 // No force pass remains. Distinguish image-only data from the caller.
                 f.span(kAtom_bond_type)(0, 0) = 1;
                 f.box = cpu::Box::cubic(16);
                 continue;
             }
-            if (ctx.step == 0 && i == 2
-                && (mode == "interior" || mode == "identity"
-                    || mode == "backslide"))
+            if (ctx.step == 0 && i == 2 && test_.perturb)
                 place(f, 2);
-            else if (relax && !done)
+            else if (test_.relax && !done)
                 place(f, 0.5 * (1 + f.span(kAtom_x)[1]));
         }
         if (band.converged_fraction() != double(satisfied) / band.size())
@@ -58,11 +52,10 @@ class HarmonicStep final : public cpu::Optimizer {
     }
 
   private:
-    const char* label_;
-    int budget_;
+    Case test_;
 };
 
-void observe(const char* label, int budget, cpu::Frame initial,
+void observe(Case test, cpu::Frame initial,
              const cpu::ReplicaExpansion& expansion) {
     cpu::PathDriver driver;
     driver.set_units("metal");
@@ -71,10 +64,10 @@ void observe(const char* label, int budget, cpu::Frame initial,
     driver.on(Phase::force)
         .add(cpu::ZeroStress{}, -998)
         .add(cpu::BondHarmonic{{0.5}, {3.0}}, 0);
-    driver.on(Phase::search_direction).add(HarmonicStep{label, budget}, 0);
+    driver.on(Phase::search_direction).add(HarmonicStep{test}, 0);
     driver.build();
-    const int iterations = driver.run(initial, expansion, budget);
-    report(label, iterations, initial);
+    const int iterations = driver.run(initial, expansion, test.budget);
+    report(test.label, iterations, initial);
 }
 } // namespace
 int main() { cases(observe); }

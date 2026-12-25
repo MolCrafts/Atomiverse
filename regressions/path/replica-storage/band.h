@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/stage.h"
@@ -39,6 +38,24 @@ void print_state(const char* label, int image, const cpu::Frame& f) {
     std::printf("],\"tags\":[%lld,%lld]",
                 static_cast<long long>(f.span(kAtom_tag)[0]),
                 static_cast<long long>(f.span(kAtom_tag)[1]));
+}
+
+struct Case {
+    const char* label;
+    int budget;
+    bool relax = false;
+    bool perturb = false;
+};
+
+void print_sample(const char* label, int image, const cpu::Frame& f,
+                  long long step, double parameter, const double (&force)[6],
+                  bool flag) {
+    print_state(label, image, f);
+    std::printf(",\"step\":%lld,\"parameter\":%.17g,\"force\":[", step,
+                parameter);
+    for (int k = 0; k < 6; ++k)
+        std::printf("%s%.17g", k ? "," : "", force[k]);
+    std::printf("],\"flag\":%s}\n", flag ? "true" : "false");
 }
 
 void report(const char* label, int iterations, const cpu::Frame& initial) {
@@ -84,15 +101,20 @@ void cases(Observe observe) {
         product.span(key)[0] = 0;
     place(product, 1.5);
     cpu::LinearInterpolation linear{product, 5};
-    observe("tie", 1, initial, linear);
-    observe("interior", 2, initial, linear);
+    observe(Case{"tie", 1}, initial, linear);
+    observe(Case{.label = "interior", .budget = 2, .perturb = true}, initial,
+            linear);
     auto identical = initial;
     place(identical, 1.25);
-    observe("identity", 2, identical,
+    observe(Case{.label = "identity", .budget = 2, .perturb = true}, identical,
             cpu::IdentityReplication{{300, 350, 425, 550, 700}});
-    observe("relax", 6, initial, linear);
-    observe("budget", 2, initial, linear);
-    observe("backslide", 8, initial, linear);
+    observe(Case{.label = "relax", .budget = 6, .relax = true}, initial,
+            linear);
+    observe(Case{.label = "budget", .budget = 2, .relax = true}, initial,
+            linear);
+    observe(
+        Case{.label = "backslide", .budget = 8, .relax = true, .perturb = true},
+        initial, linear);
 }
 
 } // namespace

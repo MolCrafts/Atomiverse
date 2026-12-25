@@ -52,12 +52,12 @@ struct Storage {
 };
 
 __global__ void initialize(ReplicaBand band, Frame initial, std::int64_t step,
-                           bool linear, double* params) {
+                           double* linear_params) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
     if (j >= band.size)
         return;
-    if (linear)
-        params[j] = double(j) / (band.size - 1);
+    if (linear_params)
+        linear_params[j] = double(j) / (band.size - 1);
     band.steps[j] = step;
     band.converged[j] = 0;
     auto& f = band.frames[j];
@@ -158,11 +158,12 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
                     int max_iter) {
     if (plan_.slots.empty())
         throw std::logic_error("Call PathDriver::build before run");
-    if (typeid(expansion) != typeid(cpu::LinearInterpolation)
-        && typeid(expansion) != typeid(cpu::IdentityReplication))
+    const auto* linear =
+        typeid(expansion) == typeid(cpu::LinearInterpolation)
+            ? &static_cast<const cpu::LinearInterpolation&>(expansion)
+            : nullptr;
+    if (!linear && typeid(expansion) != typeid(cpu::IdentityReplication))
         throw std::invalid_argument("Unsupported CUDA replica expansion");
-    auto linear = dynamic_cast<const cpu::LinearInterpolation*>(&expansion);
-    auto identity = dynamic_cast<const cpu::IdentityReplication*>(&expansion);
     const int n = frame.nlocal(), m = expansion.n_replicas();
     if (m < 2 || m > 65535 || n <= 0
         || (linear && linear->final_.nlocal() != n))
@@ -231,7 +232,9 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
                 ++axis;
             }
         } else {
-            ATV_CUDA_CHECK(cudaMemcpy(params, identity->parameters_.data(),
+            const auto& identity =
+                static_cast<const cpu::IdentityReplication&>(expansion);
+            ATV_CUDA_CHECK(cudaMemcpy(params, identity.parameters_.data(),
                                       m * sizeof(double),
                                       cudaMemcpyHostToDevice));
         }
@@ -287,7 +290,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
         int tiles = (n - 1) / 256 + 1;
         ATV_CUDA_CHECK(cudaMemsetAsync(p, 0, sizeof(Progress), stream));
         initialize<<<(m + 255) / 256, 256, 0, stream>>>(
-            band, owner, frame.meta.get(kStep), linear != nullptr, params);
+            band, owner, frame.meta.get(kStep), linear ? params : nullptr);
         expand<<<dim3(tiles, m), 256, 0, stream>>>(band, owner, end, n);
         ATV_CUDA_CHECK(cudaGraphLaunch(storage.exec, stream));
         // CUB ArgMax returns the first occurrence on equal energies.
