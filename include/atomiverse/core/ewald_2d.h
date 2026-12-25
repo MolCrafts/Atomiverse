@@ -18,9 +18,8 @@ inline void validate_split(double alpha, double cutoff, double accuracy) {
                                     "and cutoff, 0 < accuracy < 1");
 }
 
-template <class Position, class Charge>
-double occupied_span(int n, double height, Position x, Position y, Position z,
-                     Charge q) {
+template <class Position, class Normal, class Charge>
+double occupied_span(int n, Position x, Position y, Normal z, Charge q) {
     double low = std::numeric_limits<double>::infinity(), high = -low;
     long double net = 0, magnitude = 0;
     for (int i = 0; i < n; ++i) {
@@ -28,9 +27,6 @@ double occupied_span(int n, double height, Position x, Position y, Position z,
             || !std::isfinite(q[i]))
             throw std::invalid_argument(
                 "Ewald2D: positions and charges must be finite");
-        if (z[i] < 0 || z[i] >= height)
-            throw std::invalid_argument(
-                "Ewald2D: keep the occupied slab inside [0,Lz)");
         low = std::min(low, double(z[i]));
         high = std::max(high, double(z[i]));
         net += q[i];

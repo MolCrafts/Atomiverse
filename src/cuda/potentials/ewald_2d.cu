@@ -15,6 +15,13 @@ struct Force {
     double x, y, z;
 };
 
+// Reconstruct once per launch so tiles, phases and moments see the same z.
+__global__ void unwrap_z(Frame::Atoms a, int n, double height, pos_t* z) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        z[i] = double(a.z[i]) + height * a.image[3 * i + 2];
+}
+
 // One block per (G,t). Neutrality lets the G=0 block subtract q before
 // summing, retaining the small real part even when cos(u) rounds to 1.
 template <bool Zero>
@@ -131,11 +138,13 @@ __global__ void finish(Frame::Atoms a, int n, ForceFault* fault,
 
 struct Ewald2D::State {
     internal::ClusterTileEngine<tile::Coulomb, true> tiles;
+    pos_t* open_z = nullptr;
     Mode* modes = nullptr;
     Factor* sums = nullptr;
     Force* forces = nullptr;
     int count, zero, parts, n;
     ~State() {
+        cudaFree(open_z);
         cudaFree(modes);
         cudaFree(sums);
         cudaFree(forces);
@@ -168,8 +177,15 @@ void Ewald2D::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(cudaMemcpy(z.data(), a.z, bytes, cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(
         cudaMemcpy(q.data(), a.charge, bytes, cudaMemcpyDeviceToHost));
+    std::vector<ImageInt> image(3 * n);
+    ATV_CUDA_CHECK(cudaMemcpy(image.data(), a.image,
+                              image.size() * sizeof(ImageInt),
+                              cudaMemcpyDeviceToHost));
+    for (int i = 0; i < n; ++i)
+        z[i] += lz * image[3 * i + 2];
     const double span = ATV::longrange::internal::occupied_span(
-        n, lz, x.data(), y.data(), z.data(), q.data());
+                            n, x.data(), y.data(), z.data(), q.data())
+                        + 1 / alpha_;
     const ATV::longrange::SlabQuadrature grid(lx, ly, span, alpha_, accuracy_);
     const double ke = ctx.runtime.units.coulomb_constant();
     const auto limit = std::numeric_limits<int>::max() - kDefaultBlock;
@@ -178,6 +194,7 @@ void Ewald2D::build(const BuildContext& ctx) {
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.n = n;
+    ATV_CUDA_CHECK(device_malloc(&s.open_z, n * sizeof(pos_t)));
     s.count = grid.modes.size() * grid.nodes.size();
     s.zero = grid.nodes.size();
     s.parts = std::min(256, grid_size(s.count, width));
@@ -212,12 +229,15 @@ void Ewald2D::compute(const LaunchContext& ctx) {
     auto& frame = ctx.frame;
     if (frame.n_local() != s.n)
         throw std::runtime_error("Ewald2D: rebuild after changing atom count");
-    const auto& a = frame.atoms;
+    auto a = frame.atoms;
+    unwrap_z<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
+        a, s.n, ctx.runtime.host_box.cell[8], s.open_z);
+    a.z = s.open_z;
     const auto& tiles = s.tiles;
     const double self = ATV::longrange::self_energy_prefactor(
         alpha_, ctx.runtime.units.coulomb_constant());
     auto run = [&]<bool E, bool V>() {
-        tiles.tiles<E, V>(ctx, force_t(cutoff_ * cutoff_));
+        tiles.tiles<E, V>(ctx, force_t(cutoff_ * cutoff_), s.open_z);
         structure<true><<<s.zero, 128, 0, stream>>>(a, s.n, s.modes, s.sums);
         if (s.count > s.zero)
             structure<false><<<s.count - s.zero, 128, 0, stream>>>(

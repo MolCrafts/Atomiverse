@@ -4,9 +4,10 @@
 #include <memory>
 
 namespace ATV::cuda {
-/// @brief Complete neutral xy-periodic point-charge interaction for Evaluate.
-/// Use a single GPU, fixed orthorhombic cell, charges and occupied z span.
-/// Keep z inside [0,Lz). Install once without other Coulomb or k-space terms.
+/// @brief Complete neutral xy-periodic point-charge interaction.
+/// Use a single GPU, fixed orthorhombic cell and fixed charges.
+/// The z image count tracks open motion. Rebuild before the occupied span
+/// grows by more than 1/alpha. Install once without other Coulomb or k-space terms.
 class Ewald2D final : public Pair {
   public:
     /// @brief Select real and reciprocal truncations.

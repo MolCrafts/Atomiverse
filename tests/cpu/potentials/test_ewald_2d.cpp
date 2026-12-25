@@ -56,6 +56,15 @@ TEST(Ewald2D, LaunchAccumulatesSheetForceAndExtensiveVirial) {
     EXPECT_NEAR(f.span(kAtom_fz)[1], 2 - field, 1e-12);
     EXPECT_NEAR(f.meta.get(kStress)[2], 3 - 80 * field, 1e-12);
     EXPECT_NEAR(f.meta.get(kEnergy), 1 + f.meta.get(kEnergyPair), 1e-13);
+
+    // Translate both ions by 20. Only the second crosses the storage cell.
+    f.span(kAtom_z)[0] = 21;
+    f.span(kAtom_z)[1] = 1;
+    f.span(kAtom_image)(1, 2) = 1;
+    solver.launch({runtime, f, 0, 0});
+    EXPECT_NEAR(f.span(kAtom_fz)[0], 2 + 2 * field, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fz)[1], 2 - 2 * field, 1e-12);
+    EXPECT_NEAR(f.meta.get(kStress)[2], 3 - 160 * field, 1e-12);
 }
 
 TEST(Ewald2D, DeclareGhostsRequestsStableCharge) {

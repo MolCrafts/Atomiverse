@@ -12,8 +12,9 @@
 namespace ATV::cpu {
 /// @brief Complete point-charge electrostatics for a neutral orthorhombic slab.
 /// Periodic in x and y only. Use once with a half list and no other Coulomb
-/// or k-space term. Keep z inside the cell and the occupied span fixed or
-/// smaller than at build. No bonded exclusions or neutralizing background.
+/// or k-space term. The z image count tracks open motion. Rebuild
+/// before the occupied span grows by more than 1/alpha. No bonded exclusions
+/// or neutralizing background.
 class Ewald2D final : public Potential, public NeighborConsumer {
   public:
     /// @brief Set the real-space split and reciprocal truncation.
@@ -54,6 +55,7 @@ class Ewald2D final : public Potential, public NeighborConsumer {
     md::PairLoop loop_;
     std::optional<ATV::longrange::SlabQuadrature> grid_;
     using Phase = std::complex<double>;
+    std::vector<double> open_z_;
     std::vector<Phase> normal_;
     struct Partial {
         std::vector<Phase> planar, phase;

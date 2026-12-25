@@ -96,7 +96,7 @@ start at the smallest planar wave number in width and grow subject to
 width ≤ 2α and width × occupied span ≤ 8. No vacuum height enters.
 For each weighted energy U, planar W_ab = U [δ_ab − 2G_aG_b(β + 1/s)].
 Differentiate the phase for forces and use Σ(zᵢ−z₀)Fᵢa for W_az.
-The single-rank half list contributes only unshifted-z images. No slab
+The single-rank half list contributes only images matching the open z separation. No slab
 correction, background, bonded exclusions or electrode charge solve enters.
 Install the evaluator once without another Coulomb pair or reciprocal term.
 
@@ -123,4 +123,31 @@ where k = (G,t) and the weight includes kₑ. One thread per ion combines
 partitions, multiplies by 2qᵢ and adds the normal moments and self energy.
 The same reduction combines these partials with the real-space tallies.
 Reciprocal work is O(NMT) and storage is O(MT + NP) with P ≤ 256.
-The cell, charge set and occupied span are fixed for one evaluation.
+
+## Open-z MD crossing
+
+Keep the cell and charges fixed. The Frame stores wrapped coordinates and
+image counts. Both solver paths reconstruct Zᵢ = zᵢ + Lz imageᵢ,z once
+per force evaluation, using O(N) scratch reserved at build. CPU accepts
+a half-list displacement when it differs from Zᵢ − Zⱼ by less than half
+a cell height. Other copies differ by whole cell heights. CUDA indexes
+the reconstructed array by the original Frame rows in each tile. The
+normal phases and virial moments use the same coordinates as the real term.
+The grid allows one screening length 1/α of extra span beyond the initial
+max(Z) − min(Z). Rebuild before exceeding this allowance. A common
+translation consumes none of it.
+
+Use the public MD driver with velocity Verlet, dt = 0.001, lj units,
+unit masses, charges +1 and −1 at (2,2,1) and (2,2,91), a 12 × 10 × 92
+cell, cutoff 4.7, skin 0.2, α = 1.35 and accuracy 1e−16. Request energy
+and pressure each step. Run zero steps for the `far` reference, then
+start fresh and run one step from rest for `md1`. Repeat from the initial
+positions with both z velocities set to 2000 for `cross`. The second
+ion ends near Z = 93, stored as z ≈ 1 with image count 1. Changing only
+Lz to 120 must reproduce the same `cross` observables with image count 0.
+
+The [MD reference configurations](../../../tools/metalwalls_oracle/inputs/literature/parry_2d_md_cases.json)
+use the initial Parry forces in Z(t+dt) = Z(t) + v dt + F dt²/(2m).
+Regenerate [the MD records](md-pins.jsonl) with the same command above,
+substituting `parry_2d_md_cases.json` for `parry_2d_cases.json`.
+Apply the same tolerances to energy, forces and all six virials.

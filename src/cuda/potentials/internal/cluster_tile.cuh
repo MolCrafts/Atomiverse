@@ -161,7 +161,7 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
 template <class Term, bool Ortho, bool Energy, bool Virial, bool OpenZ>
 __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     Term term, const pos_t* __restrict__ cx, const pos_t* __restrict__ cy,
-    const pos_t* __restrict__ cz,
+    const pos_t* __restrict__ cz, const pos_t* open_z,
     const typename Term::Param* __restrict__ params,
     const int* __restrict__ index, const int* __restrict__ packed_ci,
     const int* __restrict__ packed_j, const std::uint32_t* __restrict__ masks,
@@ -198,6 +198,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
             by = cy[sj];
             bz = cz[sj];
             pb = params[sj];
+        }
+        if constexpr (OpenZ) {
+            // Open coordinates follow Frame rows, not sorted cluster slots.
+            if (ai >= 0)
+                az = open_z[ai];
+            if (bj >= 0)
+                bz = open_z[bj];
         }
         const unsigned mask = masks[slot];
         force_t fi[3] = {}, fj[3] = {};
@@ -505,8 +512,10 @@ class ClusterTileEngine {
     /// @brief Enqueue the tile force of the step.
     /// @param ctx Launch context (the list of build() is the published one).
     /// @param cut2 Outer squared cutoff of the term [Å²].
+    /// @param open_z Frame-order unwrapped coordinates for OpenZ tiles.
     template <bool Energy, bool Virial>
-    void tiles(const LaunchContext& ctx, force_t cut2) const {
+    void tiles(const LaunchContext& ctx, force_t cut2,
+               const pos_t* open_z = nullptr) const {
         const PairList* p = ctx.runtime.md.pair_list;
         if (p != list_ || p->hooks != hooks_)
             throw std::runtime_error("cuda pair tile engine: neighbor list "
@@ -523,10 +532,10 @@ class ClusterTileEngine {
             constexpr bool O = decltype(ortho)::value;
             cluster_tile<Term, O, Energy, Virial, OpenZ>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
-                    term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
-                    packed_.ci, packed_.j, packed_.masks, tile_count_(),
-                    ctx.runtime.host_box, p->cl_image, cut2, n_owned,
-                    f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
+                    term_, p->cl_x, p->cl_y, p->cl_z, open_z, params_,
+                    p->cl_orig_index, packed_.ci, packed_.j, packed_.masks,
+                    tile_count_(), ctx.runtime.host_box, p->cl_image, cut2,
+                    n_owned, f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
                     f.force_fault, partial_, partial_capacity_);
         };
         if (ctx.runtime.host_box.ortho)

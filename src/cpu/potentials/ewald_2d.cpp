@@ -10,29 +10,35 @@
 namespace ATV::cpu {
 namespace {
 struct SlabReal {
-    const StorageReal *q, *z;
+    const StorageReal* q;
+    const double* z;
     const int* owner;
-    double rc2, alpha, ke;
+    double rc2, alpha, ke, height;
 
     double cutoff_sq() const { return rc2; }
-    double row(int i) const { return ke * q[i]; }
-    void prepare(double, const double* r2, int n, md::PairChunk& chunk) const {
+    int row(int i) const { return i; }
+    void prepare(int, const double* r2, int n, md::PairChunk& chunk) const {
         md::ewald_pair_factors(r2, n, alpha, chunk.a, chunk.b);
     }
-    md::PairTerm operator()(double qi, const md::PairSite& p,
+    md::PairTerm operator()(int i, const md::PairSite& p,
                             const md::PairChunk& chunk) const {
-        // A shifted ghost retains its owner's z exactly for every xy image.
-        if (owner && z[p.j] != z[owner[p.j]])
+        // The half list can hold several periodic copies. Only the one
+        // whose displacement matches the open separation is physical.
+        const int j = owner ? owner[p.j] : p.j;
+        if (std::abs(p.dz - (z[i] - z[j])) > .5 * height)
             return {};
-        const double qq = qi * q[p.j];
+        const double qq = ke * q[i] * q[p.j];
         return {qq * chunk.b[p.k], qq * chunk.a[p.k]};
     }
 };
 
-double occupied_span(const Frame& f) {
+double occupied_span(const Frame& f, double* z) {
+    const auto image = f.span(kAtom_image);
+    const auto wrapped = f.span(kAtom_z);
+    for (int i = 0; i < f.nlocal(); ++i)
+        z[i] = double(wrapped[i]) + f.box.cell()(2, 2) * image(i, 2);
     return ATV::longrange::internal::occupied_span(
-        f.nlocal(), f.box.cell()(2, 2), f.span(kAtom_x), f.span(kAtom_y),
-        f.span(kAtom_z), f.span(kAtom_charge));
+        f.nlocal(), f.span(kAtom_x), f.span(kAtom_y), z, f.span(kAtom_charge));
 }
 } // namespace
 
@@ -53,7 +59,8 @@ void Ewald2D::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "Ewald2D: require one rank, occupied orthorhombic cell and planar "
             "periods > 2*cutoff");
-    span_ = occupied_span(f);
+    open_z_.resize(count_);
+    span_ = occupied_span(f, open_z_.data()) + 1 / alpha_;
     grid_.emplace(lx_, ly_, span_, alpha_, accuracy_);
     loop_.reset();
     int threads = 1;
@@ -83,14 +90,16 @@ void Ewald2D::launch(const LaunchContext& ctx) {
         throw std::runtime_error("Ewald2D: single-rank image owners required");
     if (!grid_ || f.nlocal() != count_ || !f.box.is_orthorhombic()
         || f.box.cell()(0, 0) != lx_ || f.box.cell()(1, 1) != ly_
-        || occupied_span(f) > span_)
+        || occupied_span(f, open_z_.data()) > span_)
         throw std::runtime_error(
             "Ewald2D: rebuild after changing the planar cell, atom count or "
             "increasing the occupied span");
     const double ke = ctx.runtime.units.coulomb_constant();
     const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y),
-                      *z = f.span(kAtom_z), *q = f.span(kAtom_charge);
-    const SlabReal kernel{q, z, owner, cutoff_ * cutoff_, alpha_, ke};
+                      *q = f.span(kAtom_charge);
+    const double* z = open_z_.data();
+    const SlabReal kernel{
+        q, z, owner, cutoff_ * cutoff_, alpha_, ke, f.box.cell()(2, 2)};
     auto totals = loop_.run(ctx, md::PairRows::of(*mdctx.pair_list), kernel);
     const auto& grid = *grid_;
     const int blocks = static_cast<int>(partials_.size());
