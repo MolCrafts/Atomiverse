@@ -48,6 +48,9 @@ class EigenSolver {
     /// @param ws SCF electronic-structure workspace.
     void step(const SolverContext& ctx, SCFWorkspace& ws);
 
+    /// @brief Enqueue one solve. Consume both device status words before reuse.
+    const int* enqueue(const SolverContext& ctx, SCFWorkspace& ws);
+
     /// @brief Free cuSOLVER handle and workspace.
     /// @param ctx Destroy context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.

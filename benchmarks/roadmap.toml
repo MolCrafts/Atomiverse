@@ -164,11 +164,11 @@ reason = "Relativistic molecular rows not migrated."
 id = "hf.delta_scf"
 chapter = "hartree-fock.md"
 label = "Delta-SCF / MOM / IMOM"
-scope = "Excited-state occupation and stability inputs not migrated."
+scope = "UHF MOM and IMOM alpha promotions in STO-3G on N2 and water."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Excited-state occupation and stability inputs not migrated."
+cuda = "pending_migration"
+reason = "Archived PySCF 2.15.1 energies, spin masks and densities in regressions/scf/uhf/delta-scf await live benchmark migration."
 
 [[capabilities]]
 id = "hf.rhf.hessian"

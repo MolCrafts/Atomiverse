@@ -186,6 +186,15 @@ class AccumulatingStub final : public cpu::Potential {
 
 } // namespace
 
+TEST(MeanFieldMethod, SetMomReferenceAcceptsEmptyBetaChannel) {
+    UHF method{BasisSet::STO3G, 1, 0};
+    const RealMatrix C = {{1., 0.}, {0., 1.}};
+    const RealVector eps = {-0.5, 0.5};
+    const SlaterDeterminant det(C, eps, RealVector{0., 1.}, 1, C, eps,
+                                RealVector{0., 0.}, 0);
+    EXPECT_NO_THROW(method.set_mom_reference(det));
+}
+
 TEST(MeanFieldMethod, DefaultBudgetIsIterationCap) {
     // HF is a pure tag; a mean-field method is a nestable Driver, not a
     // Component.
