@@ -143,35 +143,9 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
     table_.build(max_type + 1, energy_shift_ && !switched);
     switch_pairs_.clear();
     if (switched) {
-        // GROMACS force switch per inverse power p of U = C r⁻ᵖ (Abraham et
-        // al., GROMACS manual "Modified non-bonded interactions"):
-        // A = −p C ((p+4) r_c − (p+1) r₁) / (r_c^{p+2} (r_c − r₁)²),
-        // B =  p C ((p+3) r_c − (p+1) r₁) / (r_c^{p+2} (r_c − r₁)³),
-        // offset = −C r_c⁻ᵖ + A w³/3 + B w⁴/4 with w = r_c − r₁.
         switch_pairs_.reserve(table_.pairs().size());
-        for (const LJPairCoeff& row : table_.pairs()) {
-            internal::LJForceSwitch sw;
-            if (row.epsilon != 0 && row.cut_lj > 0) {
-                const double rc = row.cut_lj, r1 = switch_inner_, w = rc - r1;
-                if (!(w > 0))
-                    throw std::invalid_argument(
-                        "PairLJCutCoulLong: force-switch radius must lie "
-                        "below every active LJ cutoff");
-                for (const int p : {12, 6}) {
-                    const double c = p == 12 ? row.lj3 : -row.lj4;
-                    const double at_cut = c / std::pow(rc, p);
-                    const double a = -p * at_cut * ((p + 4) * rc - (p + 1) * r1)
-                                     / (rc * rc * w * w);
-                    const double b = p * at_cut * ((p + 3) * rc - (p + 1) * r1)
-                                     / (rc * rc * w * w * w);
-                    sw.quadratic_force += a;
-                    sw.cubic_force += b;
-                    sw.energy_offset +=
-                        -at_cut + w * w * w * (a / 3 + b * w / 4);
-                }
-            }
-            switch_pairs_.push_back(sw);
-        }
+        for (const LJPairCoeff& row : table_.pairs())
+            switch_pairs_.emplace_back(row, switch_inner_);
     }
     walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }

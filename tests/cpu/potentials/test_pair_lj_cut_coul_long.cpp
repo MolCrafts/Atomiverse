@@ -363,6 +363,13 @@ cpu::PairLJCutCoulLong switched_coul_long() {
 } // namespace
 
 TEST(PairLJCutCoulLong, SetForceSwitchZeroesForceAndEnergyAtCutoff) {
+    for (double r : {kCut01, kCut01 + 1e-6}) {
+        const auto at =
+            coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
+        EXPECT_EQ(at.energy, 0);
+        EXPECT_EQ(at.fx[1], 0);
+        EXPECT_EQ(at.w[0], 0);
+    }
     const double r = kCut01 - 1e-6;
     const auto got =
         coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
@@ -393,12 +400,78 @@ TEST(PairLJCutCoulLong, SetForceSwitchKeepsForceBelowInnerAndEnergyIntegral) {
     EXPECT_GT(std::abs(mid.fx[1] - lj_force(kEps01, kSig01, kCut01, r)), 1e-6);
 }
 
+TEST(PairLJCutCoulLong, SetForceSwitchUsesResolvedCutoffs) {
+    // Hermite integrals in regressions/forcefield/lj-force-switch/analytic.txt.
+    // The x force in the off-axis record for tag 1 is one third of F.
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 1, 2, 5}};
+    auto run = [&](int type, double r) {
+        return coul_long(pot_test::typed_dimer(0, type, r),
+                         typed_coul_long(rows)
+                             .set_type_coeff({0, 1, 1, 1, 4.5})
+                             .set_energy_shift(type == 0)
+                             .set_force_switch(2));
+    };
+    pot_test::expect_pair(run(0, 1.9375), -0.06111158315465779,
+                          -0.2253103599489765, 1.9375);
+    pot_test::expect_pair(run(0, 2), -0.04844913156157556, -0.181640625, 2);
+    pot_test::expect_pair(run(0, 2.0625), -0.03821845683168106,
+                          -0.1470220674836132, 2.0625);
+    pot_test::expect_pair(run(0, 2.5), -0.004931990878440313,
+                          -0.03034313868079458, 2.5);
+    pot_test::expect_pair(run(1, 2.5), -0.014538158494990106,
+                          -0.03885280424984718, 2.5);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchLeavesOtherTermsIndependent) {
+    // Inactive LJ row with a shorter cutoff than the switch. Compare the
+    // same charged dimer with and without a longer-ranged attraction.
+    const std::vector<LJTypeCoeff> rows{{0, 0, 0, 1, 1}};
+    const double r = 3;
+    auto frame = [=] {
+        return pot_test::typed_dimer(0, 0, r, false, 0.1, -0.1);
+    };
+    const auto plain = coul_long(frame(), typed_coul_long(rows));
+    const auto got =
+        coul_long(frame(), typed_coul_long(rows)
+                               .set_r4_attraction({{0, 0, 1, 1, 4}})
+                               .set_force_switch(2));
+    EXPECT_NEAR(got.energy, plain.energy + r4(1, 1, 4, r), kTol);
+    EXPECT_NEAR(got.fx[1], plain.fx[1] + r4_force(1, 1, 4, r), kTol);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchZeroRestoresEnergyShift) {
+    const double r = 7;
+    pot_test::expect_pair(coul_long(pot_test::typed_dimer(0, 1, r),
+                                    switched_coul_long().set_force_switch(0)),
+                          lj_shifted(kEps01, kSig01, kCut01, r),
+                          lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
 TEST(PairLJCutCoulLong, SetForceSwitchLeavesBondedPairUnswitched) {
     const double r = 7.0;
     pot_test::expect_pair(
         coul_long(pot_test::typed_dimer(0, 1, r, true),
                   switched_coul_long().set_special_bonds(1, 1, 1, 1, 1, 1)),
         lj(kEps01, kSig01, r), lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
+TEST(PairLJCutCoulLong,
+     SetForceSwitchDistinguishesAdjacentOrdinaryAndListedPairs) {
+    // Only the first of two equal-length interactions is listed.
+    auto f = pot_test::typed_line({0, 0, 0}, {10, 12.5, 15}, false);
+    f.add_bond(0, 1, 0);
+    f.build_special_list();
+    const auto got =
+        coul_long(std::move(f), typed_coul_long({{0, 0, 1, 1, 3}})
+                                    .set_special_bonds(1, 1, 1, 1, 1, 1)
+                                    .set_force_switch(2));
+    const double listed = lj_force(1, 1, 3, 2.5);
+    constexpr double ordinary = -0.03034313868079458;
+    EXPECT_NEAR(got.energy, lj(1, 1, 2.5) - 0.004931990878440313, kTol);
+    EXPECT_NEAR(got.fx[0], -listed, kTol);
+    EXPECT_NEAR(got.fx[1], listed - ordinary, kTol);
+    EXPECT_NEAR(got.fx[2], ordinary, kTol);
+    EXPECT_NEAR(got.w[0], 2.5 * (listed + ordinary), kTol);
 }
 
 TEST(PairLJCutCoulLong, SetForceSwitchRejectsNegativeRadius) {
@@ -410,6 +483,11 @@ TEST(PairLJCutCoulLong, SetForceSwitchRejectsNegativeRadius) {
 TEST(PairLJCutCoulLong, BuildRejectsForceSwitchWithTailOrPastCutoff) {
     EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0),
                            switched_coul_long().set_tail_correction(true)),
+                 std::invalid_argument);
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0),
+                           typed_coul_long(diagonal_rows())
+                               .set_tail_correction(true)
+                               .set_force_switch(kSwitchInner)),
                  std::invalid_argument);
     // kCut0 = 6 is the smallest active cutoff.
     EXPECT_THROW(
