@@ -1120,9 +1120,10 @@ It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
 are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
 Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
-For records 1–13 at a CPU orbital residual tolerance of 1e-11 the 39 energies and 111
-gradient components differed from PySCF by at most 1.37e-11 Ha and
-1.57e-11 Ha/Bohr. The displaced geometry has a resolved x response
+For records 1–14 at a CPU orbital residual tolerance of 1e-11, the 42 energies
+and 120 gradient components differed from a fresh PySCF 2.15.1 replay by
+at most 1.01e-11 Ha and 1.57e-11 Ha/Bohr. The Cartesian ZnH₂ energy was
+−1778.9298186081824 Ha against the archived −1778.929818608181 Ha. The displaced geometry has a resolved x response
 on all three centers.
 
 For isolated RHF, a Cartesian reflection through p = (min x + max x)/2

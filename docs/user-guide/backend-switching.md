@@ -32,6 +32,28 @@ cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
 rhf.run(frame);                       // same Frame, same key, same units
 ```
 
+### Choosing the angular convention
+
+Use `cpu::scf::BasisSet::Def2TZVPPD` for spherical orbitals or
+`cpu::scf::BasisSet::Def2TZVPPDCartesian` to keep every Cartesian component.
+Both choices use the same radial contractions and core potentials. The
+choice applies to every shell. A g shell has nine spherical functions or
+15 Cartesian functions, so switching conventions changes the variational
+space and can change the energy. Match the convention when comparing
+energies or forces to another program.
+
+With an HF build, select the same conventions in Python by name.
+
+```python
+from atomiverse.scf import RHF
+
+spherical = RHF(basis="def2-TZVPPD")
+cartesian = RHF(basis="def2-TZVPPD-Cartesian")
+print(spherical.basis, cartesian.basis)
+```
+
+### Open shells
+
 Open shell is the same shape. `n_alpha` and `n_beta` are constructor
 arguments, and `run` / `forces` still take one `cpu::Frame`:
 
