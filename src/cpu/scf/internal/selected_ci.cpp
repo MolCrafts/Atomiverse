@@ -20,22 +20,13 @@ SelectedSpace::SelectedSpace(const SelectedCI& method,
                              int electrons_per_spin)
     : options(method), h(one), g(two), n(one.shape(0)),
       occ(electrons_per_spin) {
-    if (n < 1 || n > 56 || occ < 1 || occ > n || h.shape(1) != h.shape(0)
+    if (n < 1 || n > selected_ci_max_orbitals || occ < 1 || occ > n
+        || h.shape(1) != h.shape(0)
         || !std::all_of(g.shape().begin(), g.shape().end(),
                         [&](auto d) { return d == h.shape(0); }))
         throw std::invalid_argument(
             "SelectedCI: invalid orbital or electron dimensions");
-    if (!(options.select_cutoff >= 0 && std::isfinite(options.select_cutoff)
-          && options.ci_coeff_cutoff >= 0 && options.ci_coeff_cutoff < 1
-          && options.tol > 0 && options.tol < 1 && options.start_tol > 0
-          && std::isfinite(options.start_tol) && options.tol_decay_rate > 0
-          && options.tol_decay_rate <= 1 && options.level_shift > 0
-          && std::isfinite(options.level_shift))
-        || options.max_space < 2 || options.max_space > 1024
-        || options.max_cycle < 1 || options.max_strings < 1
-        || options.max_strings > 4096)
-        throw std::invalid_argument(
-            "SelectedCI: invalid thresholds or workspace bounds");
+    validate_selected_ci(options, selected_ci_cpu_width);
     capacity = std::min<long long>(options.max_strings, choose(n, occ));
     const int size = capacity * capacity;
     width = std::min(options.max_space, size);

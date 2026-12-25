@@ -2,6 +2,7 @@
 // lib/mcscf/select_ci.c SCIselect_strs. See regressions/scf/selected-ci.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
+#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -9,7 +10,6 @@
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/selected_ci.cuh"
 #include <algorithm>
-#include <climits>
 #include <cmath>
 #include <cub/block/block_reduce.cuh>
 #include <cub/device/device_radix_sort.cuh>
@@ -497,8 +497,8 @@ cudaGraph_t while_body(cudaGraph_t graph, cudaGraphConditionalHandle handle,
 
 void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream) {
     int n = ws.n, occ = ws.n_occ;
-    if (n < 1 || n > 56 || occ < 1 || occ > n || !ws.C || !ws.ERI || !ws.Hcore
-        || !ws.d_V_nuc)
+    if (n < 1 || n > cpu::scf::internal::selected_ci_max_orbitals || occ < 1
+        || occ > n || !ws.C || !ws.ERI || !ws.Hcore || !ws.d_V_nuc)
         throw std::invalid_argument(
             "SelectedCI: require live RHF integrals and 1 to 56 MOs");
     Workspace w;
@@ -728,15 +728,7 @@ cpu::scf::SelectedCIResult SelectedCI::run(cpu::Frame& frame) {
             return run(native);
         });
     orbitals_.clear();
-    if (!(select_cutoff >= 0 && std::isfinite(select_cutoff)
-          && ci_coeff_cutoff >= 0 && ci_coeff_cutoff < 1 && tol > 0 && tol < 1
-          && start_tol > 0 && std::isfinite(start_tol) && tol_decay_rate > 0
-          && tol_decay_rate <= 1 && level_shift > 0
-          && std::isfinite(level_shift))
-        || max_strings < 1 || max_strings > 4096 || max_cycle < 1
-        || max_cycle > INT_MAX / 57 || max_space < 2 || max_space > 32)
-        throw std::invalid_argument(
-            "SelectedCI: invalid thresholds or workspace bounds");
+    cpu::scf::internal::validate_selected_ci(*this, 32);
     rhf_.energy_available_ = false;
     rhf_.cache_host_types(frame);
     try {

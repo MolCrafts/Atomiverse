@@ -401,12 +401,14 @@ SelectedCIResult SelectedCI::run(Frame& frame) {
                                   [&](Frame& native) { return run(native); });
     if (rhf_.periodic || rhf_.ri != RI::None)
         throw std::invalid_argument("SelectedCI requires molecular exact RHF");
+    internal::validate_selected_ci(*this, internal::selected_ci_cpu_width);
     drive_converged(rhf_, frame, nullptr, "SelectedCI::run");
     using Spin = SlaterDeterminant::Spin;
     const auto& det = rhf_.determinant();
     const xt::xtensor<double, 2> c = det.coefficients(Spin::alpha);
     const int n = static_cast<int>(c.shape(1));
-    if (n > 56 || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
+    if (n > internal::selected_ci_max_orbitals
+        || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
         throw std::invalid_argument(
             "SelectedCI requires closed shell and <= 56 MOs");
     rhf_.materialize_eri_();
