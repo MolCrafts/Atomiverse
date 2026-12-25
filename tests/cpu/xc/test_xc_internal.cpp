@@ -58,7 +58,7 @@ TEST(XcInternal, B88ShortRangeExchangeSpinMatchesLibxcItyhPins) {
 
 TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch) {
     // vsigma of ITYH-B88 (mu = 0.33, sigma = 0) on both sides of the
-    // a = 1.35 switch between the closed form and the large-a series.
+    // current and historical switches between closed form and series.
     // Reference: the libxc maple attenuation expression evaluated with
     // mpmath at 60 significant digits (A(a) and A'(a) exactly, then
     // vsigma = -beta rho^{-4/3} (A + a A'/2)). Holds without extended
@@ -66,9 +66,12 @@ TEST(XcInternal, B88ShortRangeExchangeSpinIsAccurateAcrossSeriesSwitch) {
     struct Exact {
         double rho, vsigma;
     };
-    constexpr std::array<Exact, 2> exact = {{
+    constexpr std::array<Exact, 4> exact = {{
+        {7.5e-5, -1.2703222488519170428},                 // a = 1.0038
+        {7.6e-5, -1.2695440388483076174},                 // a = 0.9994
         {3.0000000000000001e-05, -1.3113306765390006835}, // a = 1.3624 (series)
-        {3.1999999999999999e-05, -1.3091450472014801258}, // a = 1.3334 (closed)
+        {3.1999999999999999e-05,
+         -1.3091450472014801258}, // a = 1.3334 (formerly closed)
     }};
     for (const auto& e : exact) {
         double energy, vrho, vsigma;

@@ -71,10 +71,12 @@ floored spin densities. Use direct 2ρs/ρ fractions in VWN5 and LYP.
 For each occupied spin reuse B88 energy f and its derivatives in ITYH.
 With a = ω√(−f/(18π))/ρs, the attenuated energy is f A(a).
 For G = A + a A′/2, its density derivative is G fρ − f a A′/ρs and
-its σ derivative is G fσ. At a ≥ 1.35 evaluate the attenuation polynomial
-through a⁻¹⁸ and its derivative together. Computing G directly removes
-the cancelling a⁻² terms. The extra term resolves the derivative near
-the series boundary without changing the analytic limit.
+its σ derivative is G fσ. At a ≥ 1 evaluate the attenuation polynomial
+through a⁻²² and its derivative together. Computing G directly removes
+the cancelling a⁻² terms. At a = 1.3334 the FP64 device
+closed form missed the standalone σ derivative by 5.90e-12. Starting
+the series at one avoids this subtraction. For q = a⁻² ≤ 1, the first
+omitted term bounds the alternating remainder in G by 6.02e-19 q¹².
 
 ## Device evaluation
 
@@ -90,7 +92,7 @@ expressions for A and its derivative before evaluating
 
     G = 1 − 4a√π erf(1/(2a)) + (8/3)u [3 + (12u − 3)m].
 
-Use a A′ = 2(G − A). The unit sweep brackets a = 1.35 at zero gradient.
+Use a A′ = 2(G − A). The unit sweep brackets a = 1 and 1.35 at zero gradient.
 
 For LYP, let n be the sum of floored densities, x = 2ρα/n, y = 2ρβ/n.
 In the CPU Miehlich expression, the product of each spin's inverse
