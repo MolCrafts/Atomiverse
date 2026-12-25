@@ -14,8 +14,8 @@ TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
     const auto tags = frame.span(kAtom_tag);
     frame.add_bond(tags[1], tags[0], 0);
 
-    cuda::Evaluate driver;
-    driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});
+    ATV::cuda::Evaluate driver;
+    driver.set_evaluator(ATV::cuda::semiempirical::GasteigerCharges{});
     driver.build();
     driver.run(frame);
     const auto q = frame.span(kAtom_charge);

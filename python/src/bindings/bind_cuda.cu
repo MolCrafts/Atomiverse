@@ -102,6 +102,7 @@
 
 using namespace ATV;
 namespace {
+namespace cuda = ATV::cuda;
 void require_local_cuda() {
     if (cpu::task::LauncherGate{}.active())
         throw std::runtime_error(
@@ -573,6 +574,7 @@ struct CudaMinimizeHandle {
 } // namespace
 
 void bind_cuda(nb::module_& m) {
+    namespace cuda = ATV::cuda;
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
