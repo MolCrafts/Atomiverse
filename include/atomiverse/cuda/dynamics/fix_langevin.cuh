@@ -4,7 +4,10 @@
 
 #include "atomiverse/cuda/component/thermostat.cuh"
 
+#include "atomiverse/cuda/component/timestep_protocol.cuh"
+#include <cmath>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -44,8 +47,20 @@ namespace md {
 ///
 /// @see cpu::md::FixLangevin for the CPU reference + LAMMPS audit
 ///      verdict table.
-class FixLangevin : public cuda::Thermostat {
+class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
   public:
+    cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
+    bool timestep_required() const override { return false; }
+    void set_timestep(double dt) override {
+        if (!std::isfinite(dt) || dt <= 0.0)
+            throw std::invalid_argument(
+                "FixLangevin: timestep must be finite and positive");
+        if (dt != dt_) {
+            dt_ = dt;
+            ++epoch_;
+        }
+    }
+
     /// @brief Construct Langevin thermostat.
     /// @param T_start Ramp start temperature [K].
     /// @param T_stop  Ramp end temperature [K]. `< 0` ⇒ no ramp,
@@ -77,6 +92,8 @@ class FixLangevin : public cuda::Thermostat {
     std::string name() const override { return "fix_langevin"; }
     Role role() const override { return 0; }
     /* role via Thermostat base */
+    /// @brief Apply setup and production forces on the outermost level.
+    bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
     bool provides_force() const override { return true; }

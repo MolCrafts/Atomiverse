@@ -126,3 +126,22 @@ TEST(FixLangevin, ProvidesEnergyReturnsFalse) {
 TEST(FixLangevin, LaunchDragMatchesCpuAfterOneMdStep) {
     atv_test::dynamics::expect_one_step_matches_cpu("LangevinDrag");
 }
+
+TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
+    cpu::Frame host(1);
+    StreamDeviceInput input(host);
+    const md::Respa schedule({2, 3});
+    input.context.md.respa = &schedule;
+    ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
+    EXPECT_TRUE(thermostat.supports_respa());
+    thermostat.set_run_span(7, 11);
+    thermostat.before_launch({input.context, input.frame, 0, 7, true});
+    EXPECT_EQ(thermostat.T_target(), 100);
+    thermostat.before_launch({input.context, input.frame, 0, 7});
+    EXPECT_EQ(thermostat.T_target(), 150);
+    thermostat.before_launch({input.context, input.frame, 0, 10});
+    EXPECT_EQ(thermostat.T_target(), 300);
+    input.context.md.respa = nullptr;
+    thermostat.before_launch({input.context, input.frame, 0, 10});
+    EXPECT_EQ(thermostat.T_target(), 250);
+}

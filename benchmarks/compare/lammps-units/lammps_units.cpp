@@ -31,11 +31,13 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/io/lammps_coeffs.h"
@@ -649,24 +651,43 @@ TEST(LammpsUnitsRespaRules, CharmmDihedralMustShareThePairLevel) {
                  std::invalid_argument);
 }
 
+// Isolate fix placement from the deck's PPPM and CHARMM level rules.
+template <typename Integrator, typename Extra>
+void run_respa_field(Integrator integrator, Extra extra) {
+    auto s = load("real");
+    cpu::md::MD md;
+    md.set_units("real");
+    md.set_threads(1);
+    md.set_respa(ATV::md::Respa({4}));
+    md.set_integrator(std::move(integrator));
+    md.set_evaluator(cpu::md::FixEfield{0.3, -0.1, 0.2});
+    extra(md);
+    md.build();
+    md.run(s.frame, 1);
+}
+
+TEST(LammpsUnitsRespaRules, LangevinRunsWithAnOuterField) {
+    run_respa_field(cpu::md::VelocityVerlet{2.0}, [](cpu::md::MD& md) {
+        md.set_thermostat(cpu::md::FixLangevin{300, 300, 100, 2, 1u});
+    });
+}
+
+TEST(LammpsUnitsRespaRules, NVELimitIsRefused) {
+    EXPECT_THROW(
+        run_respa_field(cpu::md::NVELimit(2.0, 0.1), [](cpu::md::MD&) {}),
+        std::invalid_argument);
+}
+
 TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
-    // fix langevin has no post_force_respa here: refused, never run on the
-    // wrong level.
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     try {
-        run_respa_deck(
-            [](cpu::md::MD& md) {
-                md.set_respa(ATV::md::Respa({4}).set_level(
-                    ATV::md::RespaTerm::dihedral, 2));
-            },
-            [](cpu::md::MD& md) {
-                md.set_thermostat(
-                    cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
-            });
-        FAIL() << "fix langevin ran under run_style respa";
+        run_respa_field(cpu::md::VelocityVerlet{2.0}, [](cpu::md::MD& md) {
+            md.on(ATV::md::Phase::post_force)
+                .add(cpu::md::FixAddForce{1, 0, 0, 1});
+        });
+        FAIL() << "fix addforce ran under run_style respa";
     } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("fix_addforce"), std::string::npos)
+            << e.what();
         EXPECT_NE(std::string(e.what()).find("run_style respa"),
                   std::string::npos)
             << e.what();

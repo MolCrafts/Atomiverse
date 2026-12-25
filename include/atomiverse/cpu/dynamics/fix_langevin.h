@@ -127,6 +127,8 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
 
     std::string name() const override { return "fix_langevin"; }
     /* role via Thermostat base */
+    /// @brief Apply setup and production forces on the outermost level.
+    bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
     bool provides_force() const override { return true; }

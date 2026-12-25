@@ -50,8 +50,13 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     // extrapolating. With the default span (`nlast_ <= nfirst_`) or
     // `T_stop_ == T_start_`, `T_live_` stays at `T_start_` — the
     // no-ramp default.
-    T_live_ =
-        ATV::md::ramp_target(T_start_, T_stop_, ctx.step, nfirst_, nlast_);
+    // Respa::run increments ntimestep before recurse. Keep the random
+    // stream on the original step and avoid advancing past the ramp end.
+    const bool advance = ctx.runtime.md.respa
+                         && !ctx.runtime.exec.initializing_forces
+                         && ctx.step < nlast_;
+    T_live_ = ATV::md::ramp_target(T_start_, T_stop_, ctx.step + advance,
+                                   nfirst_, nlast_);
 
     // Per-step seed mixed in. Atom identity = global tag, so the same
     // atom on different rank counts gets the same kick (modulo

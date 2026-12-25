@@ -1,0 +1,125 @@
+"""Check public MD samples against the archived pins and free-particle draws."""
+
+import argparse
+import json
+from itertools import product
+from pathlib import Path
+
+import numpy as np
+
+PINS = (
+    Path(__file__).resolve().parents[3]
+    / "regressions/md/respa-fixes/lammps-20250722.jsonl"
+)
+SCHEDULES = ([4], [2, 3])
+RAMP = (0, 1, 2, 12)
+
+
+def compare(record, ref, context, tolerance):
+    if record["step"] != ref["step"]:
+        raise ValueError((context, "unexpected step", record["step"]))
+    worst = 0
+    for key in ("x", "v", "f", "energy", "stress"):
+        if key not in ref:
+            continue
+        actual, expected = np.asarray(record[key]), np.asarray(ref[key])
+        if actual.shape != expected.shape or not np.all(np.isfinite(expected)):
+            raise ValueError((context, key, "invalid reference or shape"))
+        delta = abs(actual - expected)
+        if not np.all(
+            delta <= np.where(expected == 0, 1e-12, tolerance * abs(expected))
+        ):
+            raise ValueError((context, key, actual, expected))
+        worst = max(worst, np.max(delta / np.where(expected == 0, 1, abs(expected))))
+    return float(worst)
+
+
+def moments(raw, name):
+    # Pool seeds, tags and Cartesian components separately at each checkpoint.
+    force, velocity = raw.transpose(3, 0, 2, 1, 4).reshape(2, 2, 4, -1)
+    steps = np.array(RAMP)[:, None]
+    noise = force + velocity - np.where(steps, 0.002 * force, 0)
+    z = noise / np.sqrt(2 * (1 + steps / 6) / 0.004)
+    mean = z.mean(axis=-1)
+    second = (z * z).mean(axis=-1)
+    centered = (z - mean[..., None]) / z.std(axis=-1, keepdims=True)
+    corr = (centered[:, :2] * centered[:, 1:3]).mean(axis=-1)
+    bound = 5 / np.sqrt(z.shape[-1])
+    for values, target, limit in (
+        (mean, 0, bound),
+        (second, 1, bound * np.sqrt(2)),
+        (corr, 0, bound),
+    ):
+        if not np.all(abs(values - target) <= limit):
+            raise ValueError((name, values, limit))
+    print(
+        json.dumps(
+            dict(
+                engine=name,
+                mean=mean.tolist(),
+                second=second.tolist(),
+                correlation=corr.tolist(),
+            )
+        )
+    )
+    return np.stack((mean, second))
+
+
+def check(path, pins, oracle, cpu=None):
+    with path.open() as stream:
+        records = iter(json.loads(line) for line in stream if line.startswith("{"))
+        saved = []
+        external = parity = 0
+        for loops, drag, field in product(SCHEDULES, (False, True), (False, True)):
+            for step in (0, 1, 3, 7, 12):
+                context = (loops, drag, field, step)
+                ref = pins[len(saved)]
+                if context != tuple(ref[k] for k in ("loops", "drag", "field", "step")):
+                    raise ValueError(("wrong pin", context))
+                record = next(records)
+                external = max(external, compare(record, ref, context, 1e-8))
+                if cpu is not None:
+                    parity = max(
+                        parity, compare(record, cpu[len(saved)], context, 1e-9)
+                    )
+                saved.append(record)
+            compare(next(records), record, context, 1e-9)
+            for ref in saved[-3:]:
+                compare(next(records), ref, context, 1e-9)
+        print(json.dumps(dict(engine=path.name, lammps_max=external, cpu_max=parity)))
+        raw = np.empty((2, 8, 4, 2, 12288))
+        for i, seed in product(range(2), range(8)):
+            for j, step in enumerate(RAMP):
+                record = next(records)
+                if record["step"] != step or not np.isfinite(record["x"]).all():
+                    raise ValueError((i, seed, step))
+                raw[i, seed, j] = record["f"], record["v"]
+            compare(next(records), record, (i, seed), 1e-9)
+            for step in (3, 7, 12):
+                chunk = next(records)
+                if chunk["step"] != step:
+                    raise ValueError((i, seed, step))
+            compare(chunk, record, (i, seed), 1e-9)
+        if next(records, None) is not None:
+            raise ValueError("extra samples")
+    difference = moments(raw, path.name) - oracle
+    if not np.all(
+        abs(difference) <= 5 * np.sqrt(np.array([2, 4])[:, None, None] / 98304)
+    ):
+        raise ValueError(("engine differences", difference))
+    return saved
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ramps", type=Path)
+    parser.add_argument("cpu", type=Path)
+    parser.add_argument("cuda", type=Path, nargs="?")
+    args = parser.parse_args()
+    pins = list(map(json.loads, PINS.read_text().splitlines()))
+    if len(pins) != 40:
+        raise ValueError("expected 40 LAMMPS pins")
+    oracle = moments(np.load(args.ramps).reshape(2, 8, 4, 2, 12288), "LAMMPS")
+    cpu = check(args.cpu, pins, oracle)
+    if args.cuda:
+        check(args.cuda, pins, oracle, cpu)
