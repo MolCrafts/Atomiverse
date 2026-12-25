@@ -7,6 +7,14 @@
 
 namespace ATV::cuda::md {
 
+namespace internal {
+struct MoveOrigin {
+    std::int64_t tag;
+    double x, y, z;
+    int row;
+};
+} // namespace internal
+
 /// @brief Prescribe linear motion for one atom type in full-frame Verlet.
 /// Register the same instance at initial_integrate (+200) and post_force
 /// (+150). Forces on moving atoms are projected to zero, including at setup.
@@ -39,16 +47,11 @@ class FixMove : public cuda::Component, public cuda::TimestepConsumer {
     void destroy(const DestroyContext&) override;
 
   private:
-    struct Origin {
-        std::int64_t tag;
-        double x, y, z;
-        int row;
-    };
     double vx_, vy_, vz_;
     int type_;
     double dt_;
     std::optional<BigInt> start_;
-    thrust::device_vector<Origin> origins_;
+    thrust::device_vector<internal::MoveOrigin> origins_;
     thrust::device_vector<int> index_;
 };
 

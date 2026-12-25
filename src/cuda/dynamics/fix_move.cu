@@ -17,10 +17,9 @@
 namespace ATV::cuda::md {
 namespace {
 
-template <class Origin>
 __global__ void drift(Frame::Atoms a, int n, int type, Box cell,
-                      const Origin* origins, const int* index, int count,
-                      const long long* device_step, long long step,
+                      const internal::MoveOrigin* origins, const int* index,
+                      int count, const long long* device_step, long long step,
                       long long start, double dt, double vx, double vy,
                       double vz, ForceFault* fault) {
     if (!forces_consumable(fault, a.tag, device_step, step))
@@ -96,7 +95,7 @@ void FixMove::build(const BuildContext& ctx) {
     const auto image = host.span(kAtom_image);
     const auto x = host.span(kAtom_x), y = host.span(kAtom_y),
                z = host.span(kAtom_z);
-    std::vector<Origin> selected;
+    std::vector<internal::MoveOrigin> selected;
     for (int i = 0; i < n; ++i) {
         if (types[i] != type_)
             continue;
