@@ -371,7 +371,9 @@ time and \(O(N^4)\) storage.
 The client seeds O₂ with converged ROHF densities to select the same UHF
 root. It requires UHF convergence and absolute error below 1e-8 Ha on
 `uhf.energy()` before comparing the two channels, correlation and total
-at 1e-6 Ha each. Channel and total additivity and the Frame total converted
+at 1e-6 Ha each. In FP64, SS, OS and correlation each require a relative
+error at most 1e-9 against PySCF instead. A zero pin always uses 1e-12 Ha
+absolute. Channel and total additivity and the Frame total converted
 from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
 is nonempty even though its same-spin pin vanishes by symmetry.
 

@@ -7,7 +7,7 @@
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
-#include <chrono>
+#include <stdexcept>
 #endif
 
 #include <array>
@@ -56,21 +56,30 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     }
 #ifdef ATV_HAS_CUDA
     cpu::Frame device_input(frame);
-    const auto start = std::chrono::steady_clock::now();
+
 #endif
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
     const auto result =
         MP2<UHF>{uhf}.run(frame, guess.has_alpha ? &guess : nullptr);
 #ifdef ATV_HAS_CUDA
-    const auto middle = std::chrono::steady_clock::now();
+
     ATV::cuda::scf::UHF device(BasisSet::STO3G, alpha, beta, charge, 1e-12,
                                200);
+    if (guess.has_alpha) {
+        auto invalid = guess;
+        invalid.has_beta = false;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            try {
+                ATV::cuda::scf::MP2{device}.run(device_input, &invalid);
+                return false;
+            } catch (const std::invalid_argument&) {
+                invalid.has_beta = true;
+                invalid.P_beta.resize({1, 1});
+            }
+        }
+    }
     const auto gpu = ATV::cuda::scf::MP2{device}.run(
         device_input, guess.has_alpha ? &guess : nullptr);
-    const auto end = std::chrono::steady_clock::now();
-    std::printf("{\"case\":\"%s\",\"cpu_s\":%.9g,\"cuda_s\":%.9g}\n", name,
-                std::chrono::duration<double>(middle - start).count(),
-                std::chrono::duration<double>(end - middle).count());
     const double cuda_values[] = {device.energy(), gpu.e_corr_ss, gpu.e_corr_os,
                                   gpu.e_corr, gpu.e_tot};
 #endif
@@ -90,17 +99,27 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
                  < 1e-12;
 #endif
     for (int i = 0; i < 5; ++i) {
-#ifdef ATV_HAS_CUDA
-        const double delta = std::abs(cuda_values[i] - got[i]);
-        std::printf("%s CUDA %s %.17g Ha PySCF 2.15.1 %.17g CPU delta=%.4e\n",
-                    name, labels[i], cuda_values[i], pin[i], delta);
-        ok &= std::abs(cuda_values[i] - pin[i]) < (i == 0 ? 1e-8 : 1e-6);
-        ok &= delta <= (pin[i] == 0 ? 1e-12 : 1e-9 * std::abs(got[i]));
+        const auto matches = [&](const char* backend, double value) {
+            const double error = std::abs(value - pin[i]);
+            std::printf("%s %s %s %.17g Ha PySCF 2.15.1 %.17g abs_error=%.6e",
+                        name, backend, labels[i], value, pin[i], error);
+            if (pin[i] != 0)
+                std::printf(" rel_error=%.6e", error / std::abs(pin[i]));
+            std::puts("");
+            if (pin[i] == 0)
+                return error <= 1e-12;
+#if !defined(ATV_HAS_CUDA) || defined(ATV_CUDA_PRECISION_DOUBLE)
+            if (i >= 1 && i <= 3)
+                return error <= 1e-9 * std::abs(pin[i]);
 #endif
-        const double error = std::abs(got[i] - pin[i]);
-        std::printf("%s %s %.17g Ha PySCF 2.15.1 %.17g abs_error=%.4e\n", name,
-                    labels[i], got[i], pin[i], error);
-        ok &= error < (i == 0 ? 1e-8 : 1e-6);
+            return error < (i == 0 ? 1e-8 : 1e-6);
+        };
+        ok &= matches("CPU", got[i]);
+#ifdef ATV_HAS_CUDA
+        ok &= matches("CUDA", cuda_values[i]);
+        ok &= std::abs(cuda_values[i] - got[i])
+              <= (pin[i] == 0 ? 1e-12 : 1e-9 * std::abs(got[i]));
+#endif
         if (!ok && i == 0)
             return false;
     }
