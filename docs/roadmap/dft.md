@@ -927,7 +927,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | D4 | ✓ | ✓ | ○ | Molecular E: [scf/dispersion][scf-disp]; GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins |
 | TS | ○ | ✓ | ○ | [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete |
 | MBD@rsSCS | ○ | ✓ | ○ | [gpw/mbd][gpw-mbd], [gpw/hirshfeld][gpw-hirshfeld]; libMBD E pins; force/stress public-consumer coverage incomplete |
-| XDM | ◐ | ◐ | ○ | Molecular `scf::XDM` on matched neutral restricted H/O STO-3G determinants with supplied atom splines, two-body BJ energy and fixed-parameter forces ([postg pins][mol-xdm]). No density response. [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
+| XDM | ◐ | ◐ | ◐ | CPU and CUDA molecular `scf::XDM` on matched neutral restricted H/O STO-3G determinants with supplied atom splines, two-body BJ energy and fixed-parameter forces ([postg pins][mol-xdm]). No density response. [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
 | vdW-DF / rVV10 | ○ | ✓ | ○ | [gpw/vdw-df][gpw-vdw]: SC nonlocal potential + F/σ in the recorded envelope |
 | vdW-DF2 / optB88-vdW | ○ | ◐ | ○ | Same kernel path; no end-to-end pin (cases removed) |
 | VV10 (stock) | ○ | ○ | ○ | **Blocked** — no CP2K `TYPE VV10` |

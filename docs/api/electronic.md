@@ -15,6 +15,7 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::XDM
+::: ATV::cuda::scf::XDM
 
 ::: ATV::cpu::scf::UKS
 

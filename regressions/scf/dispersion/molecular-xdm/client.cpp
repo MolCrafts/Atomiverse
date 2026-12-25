@@ -1,6 +1,9 @@
 #include "../../../../tools/postg_oracle/atom_input.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/xdm.h"
+#ifdef XDM_CUDA
+#include "atomiverse/cuda/scf/xdm.cuh"
+#endif
 #include <iomanip>
 #include <iostream>
 using namespace ATV;
@@ -8,8 +11,13 @@ using namespace ATV::cpu::scf;
 int main(int argc, char** argv) {
     if (argc != 3)
         return 2;
-    XDM model(BasisSet::STO3G, std::stod(argv[2]), 1.102,
-              postg_oracle::read_atoms(argv[1]));
+#ifdef XDM_CUDA
+    using Model = ATV::cuda::scf::XDM;
+#else
+    using Model = XDM;
+#endif
+    Model model(BasisSet::STO3G, std::stod(argv[2]), 1.102,
+                postg_oracle::read_atoms(argv[1]));
     int n, nao, no;
     std::cin.exceptions(std::ios::failbit);
     std::cin >> n >> nao >> no;

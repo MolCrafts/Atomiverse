@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/scf/xdm.h"
+#include "atomiverse/cpu/scf/internal/xdm.h"
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -54,24 +54,25 @@ double neutral(const XDM::Reference& ref, double scale, double r) {
     return std::abs(c[0] + u * (c[1] + u * (c[2] + u * c[3]))) / (r * r);
 }
 
-struct RadialNode {
-    int center;
-    double r, weight;
-};
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
 
 XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> refs)
     : basis_(basis), a1_(a1), a2_(a2), references_(std::move(refs)) {
+    internal::validate_xdm(basis, a1, a2, references_);
+}
+
+void internal::validate_xdm(BasisSet basis, double a1, double a2,
+                            std::span<const XDM::Reference> references) {
     if (basis != BasisSet::STO3G || !std::isfinite(a1 + a2) || a1 < 0 || a2 <= 0
-        || references_.empty())
+        || references.empty())
         throw std::invalid_argument("XDM requires STO-3G, finite a1 >= 0, a2 > "
                                     "0 and neutral atom data");
-    for (const auto& ref : references_) {
+    for (const auto& ref : references) {
         if ((ref.z != 1 && ref.z != 8) || ref.spline.empty()
             || !(ref.volume > 0 && ref.alpha > 0)
             || !std::isfinite(ref.volume + ref.alpha)
-            || std::count_if(references_.begin(), references_.end(),
+            || std::count_if(references.begin(), references.end(),
                              [&](const auto& x) { return x.z == ref.z; })
                    != 1)
             throw std::invalid_argument("XDM requires one positive free volume "
@@ -87,22 +88,23 @@ XDM::Pair XDM::pair(std::size_t i, std::size_t j) const {
     return math::xdm_pair<Pair>(atoms_.at(i), atoms_.at(j), a1_, a2_);
 }
 
-double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
+internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det,
+                             BasisSet basis,
+                             std::span<const XDM::Reference> references) {
     const int n = frame.nlocal();
     if (n < 1 || frame.nghost() || !det.restricted())
         throw std::invalid_argument("XDM requires a complete isolated molecule "
                                     "and restricted determinant");
-    const AtomList mol(frame);
+    mol = AtomList(frame);
     const auto& centers = mol.atoms;
-    std::vector<const Reference*> refs;
-    std::vector<double> scale(n), sep(std::size_t(n) * n);
-    std::vector<RadialNode> nodes;
+    scale.resize(n);
+    sep.resize(std::size_t(n) * n);
     for (int i = 0; i < n; ++i) {
         const auto& a = centers[i];
         const auto it =
-            std::find_if(references_.begin(), references_.end(),
+            std::find_if(references.begin(), references.end(),
                          [&](const auto& ref) { return ref.z == a.Z; });
-        if (it == references_.end())
+        if (it == references.end())
             throw std::invalid_argument("XDM missing neutral reference for Z="
                                         + std::to_string(a.Z));
         refs.push_back(&*it);
@@ -124,16 +126,17 @@ double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
                                  / ((nr + 1) * (1 - q) * (1 - q))});
         }
     }
-    const ShellList shells(mol, basis_);
+    shells = ShellList(mol, basis);
     const int nao = shells.n_basis;
     constexpr auto spin = SlaterDeterminant::Spin::alpha;
     const auto& c = det.coefficients(spin);
     const auto& occ = det.occupations(spin);
-    const int no = det.n_electrons(spin);
+    no = det.n_electrons(spin);
     if (c.shape()[0] != std::size_t(nao) || no * 2 != mol.n_electrons)
         throw std::invalid_argument(
             "XDM requires matching neutral AO and electron counts");
-    std::vector<double> occupied(std::size_t(nao) * no), max_c(nao);
+    occupied.resize(std::size_t(nao) * no);
+    max_c.resize(nao);
     int col = 0;
     for (std::size_t j = 0; j < occ.size(); ++j) {
         if (occ(j) == 0)
@@ -150,7 +153,13 @@ double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
         ++col;
     }
     det.validate(internal::IntegralWorkspace::overlap(shells));
+}
 
+double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
+    const auto [mol, shells, refs, scale, sep, occupied, max_c, nodes, no] =
+        internal::XDMInput(frame, det, basis_, references_);
+    const auto& centers = mol.atoms;
+    const int n = frame.nlocal(), nao = shells.n_basis;
     // One radial shell per tile. Fixed tile ownership of sums makes the
     // final reduction independent of OpenMP scheduling and team size.
     // Bound partial moment storage independently of the number of shells.

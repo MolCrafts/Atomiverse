@@ -94,3 +94,24 @@ The postg damping conversion uses 0.52917720859 Å/Bohr.
 For G points, A atoms, K AOs and L occupied orbitals, quadrature costs
 O(G(KL + A²)). Radial tiles have fixed reduction order and bounded
 partial sums. Pair diagnostics are recomputed on demand.
+
+### CUDA replay and decomposition
+
+In a CUDA build with HF enabled, the same client CMake include adds
+`molecular_xdm_cuda`. Pass that executable to the same checker. Both
+methods consume the same Frame and supplied determinant. This comparison
+excludes orbital optimization and density response.
+
+The device processes up to 8192 points per batch. Lanes advance along
+points in each coordinate and derivative plane. Distance tiles feed the
+Becke products and the spline values give the Hirshfeld denominator.
+Stacking the five planes makes the orbital contraction one FP64 GEMM
+per batch. Each point solves the same bounded hole equation. Block sums
+for each atom accumulate into fixed slots across batches, then reduce to
+one atomic record. A triangular array of 16 by 16 atom tiles evaluates
+each pair once. Its row and negated column sums give equal and opposite
+forces, reduced in tile order. The arithmetic cost is unchanged. Device
+scratch scales as O(batch × (K + L + A) + A²), independent of the
+total number of quadrature points. Only the final atomic records, forces,
+status and scalar energy are copied back. Pair diagnostics use the same
+combination rules on demand.
