@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -35,6 +36,7 @@
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
+#include "atomiverse/cuda/dynamics/deform.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
@@ -714,6 +716,16 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("observer"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA ConfigurationalTemperature observer.")
+        .def(
+            "set_deform",
+            [](CudaMdHandle& self, const std::string& mode, double rate,
+               double dt, int axis) {
+                self.require_configurable();
+                ATV::python::register_deform<cuda::md::Deform>(
+                    self.driver, mode, rate, dt, axis);
+            },
+            nb::arg("mode"), nb::arg("rate"), nb::arg("dt"),
+            nb::arg("axis") = 0)
         .def(
             "set_pressure_series",
             [](CudaMdHandle& self, const std::string& path, int every,

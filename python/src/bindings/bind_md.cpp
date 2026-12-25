@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
+#include "deform_setter.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -49,6 +50,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
+#include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -181,6 +183,13 @@ struct MdHandle {
         require_configurable_("set_respa");
         driver.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.push_back("respa");
+    }
+
+    void set_deform(const std::string& mode, double rate, double dt, int axis) {
+        require_configurable_("set_deform");
+        ATV::python::register_deform<cpu::md::Deform>(driver, mode, rate, dt,
+                                                      axis);
+        unmirrored_.push_back("deform");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator) {
@@ -1218,6 +1227,8 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("comp"),
             "NVT SLLOD. Not mirrored into the MPI task payload.")
+        .def("set_deform", &MdHandle::set_deform, nb::arg("mode"),
+             nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)
         .def(
             "set_barostat",
             [](MdHandle& self, const cpu::task::BerendsenBarostatParams& p) {
