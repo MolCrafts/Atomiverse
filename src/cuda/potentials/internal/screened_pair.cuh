@@ -6,6 +6,7 @@
 ///        tile engine. `Repulsion` selects the LJ form (`tile::typed_lj`).
 ///
 /// A pair whose nearest bond-graph shell (1, 2, 3) has weights ≠ (1, 1)
+/// (or any weights when the ordinary LJ interaction is switched)
 /// leaves the tiles and is evaluated here, with minimum image, as LAMMPS
 /// `PairLJCutCoulLong::compute` / `PairLJClass2CoulLong::compute` do with a
 /// kspace partner (`src/KSPACE/pair_lj_cut_coul_long.cpp`,
@@ -66,7 +67,6 @@ screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
         box.min_image(dx, dy, dz);
         const force_t r2 = dx * dx + dy * dy + dz * dz;
         if (r2 > 0) {
-            const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2), ar = alpha / inv;
             force_t fr = 0, en = 0;
             if (t.lj_scale != 0) {
                 const tile::Contribution lj =
@@ -75,13 +75,24 @@ screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
                 en = lj.energy;
             }
             if (r2 < coul_cut2) {
-                const force_t qq = qqrd2e * q[i] * q[j] * inv;
-                const force_t screened = t.coul_scale - erf(ar);
-                fr += qq
-                      * (screened
-                         + force_t(1.1283791670955126) * ar * exp(-ar * ar))
-                      * inv2;
-                en += qq * screened;
+                if (t.coul_scale == 1) {
+                    // Match the ordinary tile even when erf(alpha*r) rounds to one.
+                    const potentials::CoulKernel coul{qqrd2e, alpha, coul_cut2};
+                    const auto c = coul.raw(r2, q[i], q[j]);
+                    fr += c.fpair;
+                    en += c.energy;
+                } else {
+                    const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2),
+                                  ar = alpha / inv;
+                    const force_t qq = qqrd2e * q[i] * q[j] * inv;
+                    const force_t screened = t.coul_scale - erf(ar);
+                    fr += qq
+                          * (screened
+                             + force_t(potentials::CoulKernel::kEwaldF) * ar
+                                   * exp(-ar * ar))
+                          * inv2;
+                    en += qq * screened;
+                }
             }
             const force_t f[3] = {fr * dx, fr * dy, fr * dz};
             adds.add(0, fx, i, -f[0], fault);

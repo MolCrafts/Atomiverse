@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -303,6 +304,33 @@ TEST(PairLJCutCoulLong, SetForceSwitchMatchesCpuAndPreservesUnitWeightBonds) {
                      g.span(kAtom_fx)[1], g.meta.get(kStress)[0]},
                     c.meta.get(kEnergy), c.span(kAtom_fx)[1], 2.5);
     }
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchPreservesScreenedUnitWeightEnergy) {
+    // The reciprocal energy would hide erfc(6) in the total. Leave it out
+    // and place the charged pair beyond the LJ cutoff but inside kCut.
+    struct ZeroReciprocal final : cuda::KSpace {
+        std::string name() const override { return "zero-reciprocal"; }
+        cuda::LongRangeContract long_range_contract() const override {
+            return {cuda::LongRangeRole::ReciprocalSpace, 1.5};
+        }
+        void compute(const cuda::LaunchContext&) override {}
+    };
+    auto energy = [](bool bonded) {
+        const auto f =
+            run_cuda(dimer(0, 0, 4, bonded, 1, -1),
+                     cuda::PairLJCutCoulLong({{0, 0, 1, 1, 3}}, 1.5, kCut)
+                         .set_special_bonds(1, 1, 1, 1, 1, 1)
+                         .set_force_switch(2),
+                     ZeroReciprocal{});
+        return f.meta.get(kEnergy);
+    };
+    const double ordinary = energy(false);
+    ASSERT_LT(ordinary, 0);
+    EXPECT_NEAR(energy(true) / ordinary, 1,
+                atv_test::tolerance<cuda::force_t>(1e-12, 8));
+    if constexpr (std::is_same_v<cuda::force_t, double>)
+        EXPECT_NEAR(ordinary / (-std::erfc(6.) / 4), 1, 1e-12);
 }
 
 TEST(PairLJCutCoulLong,
