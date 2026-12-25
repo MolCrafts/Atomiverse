@@ -87,6 +87,21 @@ multiplier on the displacement is the energy divided by r², plus
 retains its ordinary weight. The correction uses the existing neighbor
 walk, with one lookup per surviving charged pair and no additional walk.
 
+### Python replay
+
+Use both `Evaluate.run(frame)` and `MD.run(frame, 0)` with reduced LJ units,
+`NeighborList(7, 0.5)` and, for MD, `VelocityVerlet(1e-5)`. Supply the three
+weights in shell order to `CoulCut(7, s12, s13, s14)` (add `coulomb=0.5`
+for `custom`) or to `CoulLong(0.32, 7, s12, s13, s14)`. Pair the latter with
+`KSpaceEwald(0.32, exp(-64.5 * (pi / (16 * 0.32))**2))`.
+
+For each driver and device, concatenate `frame.meta["energy"]`, the
+`fx, fy, fz` triples sorted by atom tag and all six entries of
+`frame.meta["stress"]` in xx, yy, zz, xy, xz, yz order. These are extensive
+virials, so no volume conversion is needed on the Atomiverse side. Compare
+all 31 components (199 for each evaluator order in the replicated cell)
+against the same pins and apply the same FP64 device tolerances as in C++.
+
 ## Cutoff and topology controls
 
 The mixed-weight cases `inside`, `boundary` and `outside` add bonds 1–4

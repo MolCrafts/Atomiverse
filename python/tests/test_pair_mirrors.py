@@ -102,12 +102,12 @@ def test_table_energy_shift_switch(shift: bool) -> None:
 @pytest.mark.parametrize("driver", [MD, Evaluate])
 @pytest.mark.parametrize("device", DEVICES)
 def test_coulomb_constant_and_special_weights(driver, device) -> None:
-    # Chain 0-1-2-3 on x: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
+    # Chain 0-1-2-3 with spacing 1.5: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
     # weight 0.25, with an explicit constant k.
     k = 14.39914
     q = [0.3, -0.1, 0.2, -0.4]
     frame = _frame(
-        [(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
+        [(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
     )
     pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
     if driver is MD:
@@ -118,7 +118,11 @@ def test_coulomb_constant_and_special_weights(driver, device) -> None:
         sim.set_evaluator(pair)
         sim.run(frame)
         energy = float(frame.meta["energy"])
-    assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
+    expected = 0.25 * k * q[0] * q[3] / 4.5
+    assert energy == pytest.approx(expected, rel=1e-12)
+    # W = U n ⊗ n with unit direction (2, 2, -1) / 3.
+    virial = expected * np.array([4, 4, 1, 4, -2, -2]) / 9
+    np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-12, atol=0)
     assert math.isfinite(energy)
 
 
@@ -128,6 +132,7 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
     # A neutral chain keeps the reciprocal energy identical for both runs.
     # At unit spacing the bare sums by shell are -3, +1 and -1/3.
     energies = []
+    virials = []
     for pair in (CoulLong(0.32, CUTOFF), CoulLong(0.32, CUTOFF, s12=0, s13=0.5, s14=0.25)):
         sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(CUTOFF, 0.5))
@@ -145,8 +150,13 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
             else:
                 sim.run(frame)
             energies.append(float(frame.meta["energy"]))
-    assert energies[2] - energies[0] == pytest.approx(2.75, rel=1e-12)
-    assert energies[3] - energies[1] == pytest.approx(2.75 / 4, rel=1e-12)
+            virials.append(np.asarray(frame.meta["stress"], dtype=np.float64))
+    # Only the bare x-directed correction changes between the two runs.
+    for i, delta in enumerate((2.75, 2.75 / 4)):
+        assert energies[i + 2] - energies[i] == pytest.approx(delta, rel=1e-12)
+        np.testing.assert_allclose(
+            virials[i + 2] - virials[i], [delta, 0, 0, 0, 0, 0], rtol=1e-12, atol=1e-12
+        )
 
 
 @pytest.mark.parametrize("device", DEVICES)
