@@ -17,6 +17,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
+#include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 using ATV::cpu::scf::internal::ewald_nuclear;
 using ATV::cpu::scf::internal::fft3;
@@ -172,4 +173,22 @@ TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode) {
               std::vector<int>{1});
     EXPECT_THROW(kuhf_cycle_open(frame, basis, mesh, 2, 0, 0),
                  std::runtime_error);
+}
+
+TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate) {
+    using namespace cpu::scf::internal;
+    HydrogenCell h;
+    const int mesh[3]{1, 1, 2};
+    auto cycle = krhf_cycle_open(h.frame, h.basis, mesh, 0, 0.2);
+    krhf_cycle_fock(*cycle);
+    const auto snapshot = krhf_cycle_filling(*cycle);
+    ASSERT_TRUE(snapshot.mu);
+    EXPECT_GT(snapshot.entropy, 0);
+    krhf_cycle_diagonalize(*cycle);
+    krhf_cycle_density(*cycle);
+    EXPECT_GT(krhf_cycle_residual(*cycle), 1e-10);
+    const auto& evaluated = krhf_cycle_filling(*cycle);
+    EXPECT_EQ(snapshot.occupations, evaluated.occupations);
+    EXPECT_EQ(snapshot.mu, evaluated.mu);
+    EXPECT_EQ(snapshot.entropy, evaluated.entropy);
 }

@@ -749,6 +749,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
+        src/cpu/scf/internal/krhf_fermi.cpp
         src/cpu/scf/internal/cfmm_j.cpp
         src/cpu/scf/internal/density_fitting.cpp
         src/cpu/scf/internal/xc_response_kernel.cpp

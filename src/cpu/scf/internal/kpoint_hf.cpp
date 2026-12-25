@@ -3,6 +3,7 @@
 ///        KUHF iteration is `cpu::scf::KUHF`; this file only steps one cycle.
 
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
+#include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
@@ -1028,6 +1029,9 @@ double energy_step(double energy, double& previous, bool& have_previous) {
 
 struct KrhfCycle {
     Setup setup;
+    double sigma = 0;
+    std::vector<double> spectrum;
+    KrhfFilling current, evaluated;
     std::vector<CMat> dm;
     std::vector<CMat> fock;
     std::vector<std::vector<double>> eps;
@@ -1040,13 +1044,16 @@ struct KrhfCycle {
 void krhf_cycle_delete(KrhfCycle* cycle) { delete cycle; }
 
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int charge) {
+                               const int k_mesh[3], int charge, double sigma) {
     KrhfCycleOwner own(new KrhfCycle, &krhf_cycle_delete);
+    own->sigma = sigma;
     own->setup = setup_krhf(frame, basis, k_mesh, charge);
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
     own->fock = own->setup.H;
     krhf_cycle_diagonalize(*own);
     krhf_cycle_density(*own);
+    // Reserve both occupation buffers before the first density update.
+    own->evaluated.occupations = own->current.occupations;
     return own;
 }
 
@@ -1059,6 +1066,7 @@ void krhf_cycle_fock(KrhfCycle& c) {
         build_k(s.ao, {&c.dm, 1}, s.coords, s.kpts, s.coul_k, s.mesh, s.vol);
     std::vector<CMat> vhf;
     assemble_vhf_fock(s.H, vj, vk.front(), -0.5, c.fock, vhf);
+    std::swap(c.current, c.evaluated);
     c.energy = energy_elec(c.dm, s.H, vhf) + s.enuc;
 }
 
@@ -1067,15 +1075,40 @@ void krhf_cycle_diagonalize(KrhfCycle& c) {
 }
 
 void krhf_cycle_density(KrhfCycle& c) {
-    // khf.get_occ (fill 2) then make_rdm1.
-    std::vector<std::vector<double>> occ;
-    dm_from_eps(c.eps, c.cmo, c.setup.nocc, 2.0, c.dm, occ);
+    auto& occ = c.current.occupations;
+    if (c.sigma == 0) {
+        dm_from_eps(c.eps, c.cmo, c.setup.nocc, 2.0, c.dm, occ);
+        c.current.electrons = 2.0 * c.setup.nocc / c.setup.nk;
+        return;
+    }
+    krhf_fermi(c.eps, c.setup.nocc, c.sigma, c.spectrum, c.current);
+    c.dm.resize(occ.size());
+    for (std::size_t k = 0; k < occ.size(); ++k)
+        c.dm[k] = make_rdm1(c.cmo[k], occ[k]);
+}
+
+const KrhfFilling& krhf_cycle_filling(const KrhfCycle& c) {
+    return c.evaluated;
+}
+
+double krhf_cycle_residual(const KrhfCycle& c) {
+    double change = 0;
+    if (c.sigma > 0) {
+        const auto& occ = c.current.occupations;
+        for (std::size_t k = 0; k < occ.size(); ++k)
+            for (std::size_t a = 0; a < occ[k].size(); ++a)
+                change =
+                    std::max(change, std::abs(occ[k][a]
+                                              - c.evaluated.occupations[k][a]));
+    }
+    return change;
 }
 
 double krhf_cycle_energy(const KrhfCycle& c) { return c.energy; }
 
 double krhf_cycle_delta(KrhfCycle& c) {
-    return energy_step(c.energy, c.previous, c.have_previous);
+    return energy_step(c.energy - c.sigma * c.evaluated.entropy, c.previous,
+                       c.have_previous);
 }
 
 struct KuhfCycle {

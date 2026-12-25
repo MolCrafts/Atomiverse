@@ -123,6 +123,7 @@ KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
 /// `KSCF.get_fock`, `energy_elec`, `eig`, `make_rdm1`) and
 /// `pyscf/scf/hf.py` `kernel`, with DIIS left off (`get_fock` `diis=None`).
 struct KrhfCycle;
+struct KrhfFilling;
 
 /// @brief Destroy a cycle allocated by `krhf_cycle_open`.
 void krhf_cycle_delete(KrhfCycle* cycle);
@@ -136,8 +137,16 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 /// @param basis Gaussian basis (s functions).
 /// @param k_mesh Monkhorst–Pack divisions.
 /// @param charge Cell charge [e].
+/// @param sigma Fermi width [Ha], zero for integer filling.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int charge);
+                               const int k_mesh[3], int charge,
+                               double sigma = 0);
+
+/// Occupations used for the most recent energy trace.
+const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
+
+/// Largest change in spin-summed occupations, zero for integer filling.
+double krhf_cycle_residual(const KrhfCycle& cycle);
 
 /// @brief `KSCF.get_fock` + `energy_elec` for the current density.
 ///        vhf = J − ½K. Stores the total energy [Hartree] including E_nn.
@@ -152,7 +161,7 @@ void krhf_cycle_density(KrhfCycle& cycle);
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double krhf_cycle_energy(const KrhfCycle& cycle);
 
-/// @brief |ΔE| [Hartree] against the previous fock energy, or +∞ on the
+/// @brief |ΔA| [Hartree] against the previous fock energy, or +∞ on the
 ///        first call. Records the current energy as the next baseline.
 ///        Does not decide convergence.
 double krhf_cycle_delta(KrhfCycle& cycle);

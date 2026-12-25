@@ -9,6 +9,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::UHF
 
+::: ATV::cuda::scf::KRHF
+
 ::: ATV::cuda::scf::KUHF
 
 ::: ATV::cuda::scf::UHF::delta_scf

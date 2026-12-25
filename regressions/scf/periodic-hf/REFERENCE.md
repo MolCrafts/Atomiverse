@@ -172,3 +172,43 @@ energy-change criterion freezes the first accepted energy and the
 occupations saved at Fock input. Subsequent launches can reuse scratch
 but cannot change the verdict, masks or solver error. The Driver reduces
 the verdict after retrieval.
+
+## Restricted finite-temperature filling
+
+Absolute gates fixed before pinning for the H₂ cells below are 1e-6 Ha
+for internal energy E and Helmholtz energy A, 1e-8 eV for Frame conversion,
+1e-6 per weighted occupation and per-cell entropy S (in kB), and 1e-12
+electrons per cell. Compare μ to 1e-6 Ha at 0.10 and 0.05 Ha. The colder
+gapped controls test the limit of the occupations and energies, since
+floating-point electron counts become flat across the gap. On identical
+well-conditioned spectra require 1e-12 for μ, occupations, N and S.
+The client additionally checks μ to 1e-6 Ha at both colder positive widths
+to detect changes in the FP64 plateau selected by bisection.
+Use 1e-12 Ha SCF thresholds and PySCF gradient tolerance 1e-8.
+
+Run the external pin from the source root using PySCF 2.15.1.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python tools/pyscf_oracle/pin_krhf_fermi.py \
+  --kmesh 1,1,2 2,1,1 2,1,2 --sigma-ha 0.10 0.05 0.01 0.001 0 \
+  --conv-tol 1e-12 --conv-tol-grad 1e-8
+```
+
+[`krhf-fermi.jsonl`](krhf-fermi.jsonl) contains all 15 printed lines, including
+the unwrapped k vectors in inverse Bohr, FFT grid, cutoff, energies in Ha,
+and raw and weighted occupations. For example, the 1×1×2 mesh at 0.10 Ha
+gives `e_tot = -1.3376977868203779` and `e_free = -1.3580669583242102`.
+Compile `krhf-fermi.cpp` as a C++20 client linked to `atomiverse` with HF
+enabled. It checks both Frame overloads and retains the integer controls.
+
+PySCF's `pbc/scf/smearing.py::_SmearingKSCF.get_occ` calls
+`scf/smearing.py::_smearing_optimize` with `_fermi_smearing_occ`. The
+pin recovers μ from this routine and checks its output against `mo_occ`.
+For B retained bands over K points, each bisection pass costs O(B) time
+and the spectrum and output buffers take O(B) space. Solve
+Σ f = Nmesh/2 with f = 1/(1 + exp((ε − μ)/σ)), cutting off at argument 40.
+Use the closer count at adjacent representable endpoints. The density
+uses 2f because FFTDF already averages over K. The per-cell entropy is
+−2 Σ [f log f + (1−f) log(1−f)] / K, with zero endpoint contributions.
+The energy trace and entropy use the same incoming density, so A = E − σS
+is the Helmholtz energy of that iteration.
