@@ -6,6 +6,12 @@
 #include <array>
 
 namespace ATV::cuda::md {
+namespace internal {
+struct PolarizationSample {
+    double mu[3], p[3];
+};
+} // namespace internal
+
 /// @brief End-of-step polarization of owned charges in an orthorhombic cell.
 /// Accessors report the most recently retrieved sample.
 class ClassicalPolarization : public cuda::Observer {
@@ -46,10 +52,6 @@ class ClassicalPolarization : public cuda::Observer {
     }
 
   private:
-    struct Observe;
-    struct Sample {
-        double mu[3], p[3];
-    };
-    internal::Polarization<Sample> moments_;
+    internal::Polarization<internal::PolarizationSample> moments_;
 };
 } // namespace ATV::cuda::md

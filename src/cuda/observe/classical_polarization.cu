@@ -30,8 +30,10 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
 
 } // namespace internal
 
-struct ClassicalPolarization::Observe {
-    __device__ void operator()(Sample& result, const internal::Moment& mu,
+namespace {
+struct Observe {
+    __device__ void operator()(internal::PolarizationSample& result,
+                               const internal::Moment& mu,
                                double volume) const {
         for (int j = 0; j < 3; ++j) {
             result.mu[j] = mu[j];
@@ -39,6 +41,8 @@ struct ClassicalPolarization::Observe {
         }
     }
 };
+} // namespace
+
 void ClassicalPolarization::launch(const LaunchContext& ctx) {
     moments_.reduce(ctx, Observe{});
 }

@@ -8,6 +8,12 @@
 #include <cstdint>
 
 namespace ATV::cuda::md {
+namespace internal {
+struct DfieldSample {
+    double pz, ez, reported_ez, energy;
+};
+} // namespace internal
+
 /// @brief Displacement field on owned charges in an orthorhombic cell.
 /// Vacuum coupling is -D·μ. With feedback the z term becomes the
 /// Zhang–Sprik electric enthalpy. Neither contributes to the virial.
@@ -50,11 +56,7 @@ class FixDfield : public cuda::Potential {
 
   private:
     mutable ATV::internal::DfieldRevision revision_;
-    struct Sample {
-        double pz, ez, reported_ez, energy;
-    };
-    struct Displacement;
-    internal::Polarization<Sample> moments_;
+    internal::Polarization<internal::DfieldSample> moments_;
     units::Conversion field_units_;
     double four_pi_k_ = 0;
 };
