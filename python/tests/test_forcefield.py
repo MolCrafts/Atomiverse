@@ -208,6 +208,10 @@ def test_compile_opls_fourth_harmonic_at_45_degrees():
     "style, coefficients",
     [
         ("charmm", dict(k=1.5, periodicity=3, phase=37.0, w=0.0)),
+        (
+            "periodic",
+            dict(k1=1.5, periodicity1=3, phase1=37.0, k2=0.5, periodicity2=2, phase2=81.0),
+        ),
         ("opls", dict(k1=1.0, k2=-2.0, k3=-3.0, k4=4.0)),
     ],
 )
@@ -223,6 +227,9 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
     frame["atoms"].insert("tag", tags)
     ff = _torsion_forcefield(style, **coefficients)
     system = avff.compile(ff, frame, units="real")
+    if style == "periodic":
+        # Both CHARMM terms accumulate on the same four atoms.
+        assert system.frame["dihedrals"].n_rows == 2
     cpu = MD(units=system.units, dt=0.001)
     cuda = Evaluate(device="cuda", units=system.units)
     for term in system.evaluators:
