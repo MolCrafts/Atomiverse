@@ -50,7 +50,7 @@ class Metallic {
         weights_{nullptr, cudaFree};
     Device<int> spin_{nullptr, cudaFree};
     Device<Filling> result_{nullptr, cudaFree};
-    Device<double4> partial_{nullptr, cudaFree};
+    Device<double3> partial_{nullptr, cudaFree};
     Device<cuDoubleComplex> scaled_{nullptr, cudaFree},
         trial_{nullptr, cudaFree};
 };

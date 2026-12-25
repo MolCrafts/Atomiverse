@@ -1539,6 +1539,20 @@ before computing −σΣ w g s. At fixed Ne the occupation derivative of
 the free energy cancels by s′ = x f′, leaving P = C diag(q) C† and
 W = C diag(qε) C† in the force contractions.
 
+The private CUDA filling unit uses the same count tolerance of 1e−10
+electrons as `electronic::find_fermi_level`. A CUB block reduction sums
+the weighted count and, for MP, its first two derivatives together.
+For larger spectra a resident cooperative grid shares block partials.
+Each block reduces these in the same order before choosing its next
+trial. The MP step from the Gaussian root minimizes the squared count
+error with backtracking and a bracketed fallback. The final pass writes
+signed occupations, spin populations and −TS. For B bands and p resident
+blocks the reduction costs O(B + p²) work per trial, with p capped at
+one block width. Scaling the columns before a conjugate-transpose GEMM
+preserves negative weights and costs O(n²m) for n AOs and retained rank
+m per spin and k point. Only active, successful trials publish matrices.
+These unit checks cover filling and projection independently of SCF.
+
 Compare printed FORCE_EVAL energy, entropic term and Fermi level within
 1e−5 Ha, each force component within 1e−5 Ha/Bohr and each occupation
 and weighted population within 1e−5 electrons. For an insulating plateau

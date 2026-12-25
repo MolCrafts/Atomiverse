@@ -14,21 +14,21 @@ using electronic::Smearing;
 constexpr int threads = 256;
 constexpr double tolerance = 1e-10;
 
-// The four lanes hold either bounds, (N,N',N'',unused), or spin totals and -TS.
+// The three lanes hold either bounds, (N,N',N''), or spin totals and -TS.
 struct Combine {
     bool bounds;
-    __device__ double4 operator()(double4 a, double4 b) const {
+    __device__ double3 operator()(double3 a, double3 b) const {
         if (bounds)
-            return {fmin(a.x, b.x), fmax(a.y, b.y), a.z + b.z, 0};
-        return {a.x + b.x, a.y + b.y, a.z + b.z, 0};
+            return {fmin(a.x, b.x), fmax(a.y, b.y), a.z + b.z};
+        return {a.x + b.x, a.y + b.y, a.z + b.z};
     }
 };
 
-__device__ double4 reduce(double4 local, double4* partial,
+__device__ double3 reduce(double3 local, double3* partial,
                           bool bounds = false) {
-    using Reduce = cub::BlockReduce<double4, threads>;
+    using Reduce = cub::BlockReduce<double3, threads>;
     __shared__ typename Reduce::TempStorage tmp;
-    __shared__ double4 total;
+    __shared__ double3 total;
     Combine combine{bounds};
     auto sum = Reduce(tmp).Reduce(local, combine);
     if (threadIdx.x == 0)
@@ -42,8 +42,8 @@ __device__ double4 reduce(double4 local, double4* partial,
         grid.sync();
         // At most one partial per lane. Replicate the small second reduction
         // so every block makes the same branch decision without polling.
-        double4 identity = bounds ? make_double4(INFINITY, -INFINITY, 0, 0)
-                                  : make_double4(0, 0, 0, 0);
+        double3 identity = bounds ? make_double3(INFINITY, -INFINITY, 0)
+                                  : make_double3(0, 0, 0);
         auto item = threadIdx.x < gridDim.x ? partial[threadIdx.x] : identity;
         sum = Reduce(tmp).Reduce(item, combine);
         if (threadIdx.x == 0)
@@ -92,11 +92,11 @@ struct Spectrum {
     const double *levels, *weights;
     const int* spin;
     double* q;
-    double4* partial;
+    double3* partial;
 
-    __device__ double4 evaluate(double mu, Smearing mode,
+    __device__ double3 evaluate(double mu, Smearing mode,
                                 bool publish = false) const {
-        double4 v{};
+        double3 v{};
         for (size_t i = blockIdx.x * threads + threadIdx.x; i < size;
              i += gridDim.x * threads) {
             Law law((levels[i] - mu) / width, mode, order);
@@ -177,11 +177,11 @@ __global__ void solve_level(Spectrum spectrum, Filling* out,
                             const int* active) {
     if (active && !*active)
         return;
-    double4 bounds = {INFINITY, -INFINITY, 0, 0};
+    double3 bounds = {INFINITY, -INFINITY, 0};
     for (size_t i = blockIdx.x * threads + threadIdx.x; i < spectrum.size;
          i += threads * gridDim.x) {
         double e = spectrum.levels[i];
-        bounds = Combine{true}(bounds, {e, e, double(!isfinite(e)), 0});
+        bounds = Combine{true}(bounds, {e, e, double(!isfinite(e))});
     }
     bounds = reduce(bounds, spectrum.partial, true);
     const bool leader = blockIdx.x == 0 && threadIdx.x == 0;
