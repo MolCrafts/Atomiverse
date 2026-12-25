@@ -331,6 +331,32 @@ TEST(XcFunctional, EvaluateXcLsdaStaysFiniteAcrossDensities) {
 // evaluate_xc: PBE family and optB88-vdW
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(XcFunctional, EvaluateXcPbeSelectsActiveSideAtDensityCutoffs) {
+    for (double a : {0., std::nextafter(1e-12, 0.)}) {
+        const auto p = evaluate_xc(XCType::PBE, a, 0., .02, 0., 0.);
+        for (double x : {p.energy_density, p.vrho_alpha, p.vrho_beta,
+                         p.vsigma_aa, p.vsigma_ab, p.vsigma_bb})
+            EXPECT_EQ(x, 0.);
+    }
+    EXPECT_LT(evaluate_xc(XCType::PBE, 1e-12, 0.).energy_density, 0.);
+    for (double b :
+         {0., std::nextafter(5e-13, 0.), 5e-13, std::nextafter(5e-13, 1.)}) {
+        const auto p = evaluate_xc(XCType::PBE, .2, b, .02, 0., 0.);
+        const auto q = evaluate_xc(XCType::PBE, b, .2, 0., 0., .02);
+        EXPECT_NEAR(p.energy_density, q.energy_density, 1e-12);
+        EXPECT_NEAR(p.vrho_alpha, q.vrho_beta, 1e-12);
+        EXPECT_NEAR(p.vrho_beta, q.vrho_alpha, 1e-12);
+        EXPECT_NEAR(p.vsigma_aa, q.vsigma_bb, 1e-12);
+        EXPECT_NEAR(p.vsigma_ab, q.vsigma_ab, 1e-12);
+        EXPECT_DOUBLE_EQ(p.vsigma_bb, q.vsigma_aa);
+        // Correlation depends only on aa + 2 ab + bb.
+        if (b < 5e-13)
+            EXPECT_EQ(p.vsigma_bb, .5 * p.vsigma_ab);
+        else
+            EXPECT_LT(p.vsigma_bb, 0.);
+    }
+}
+
 TEST(XcFunctional, EvaluateXcPbeAtZeroGradientStaysNearLsda) {
     // PBE with σ=0 has F_x = 1 and H = 0, but its LSDA base is PW92 while
     // LSDA mode uses VWN5: the two differ by O(1e-4 Ha), never by more than

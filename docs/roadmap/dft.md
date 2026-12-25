@@ -483,7 +483,12 @@ Complete-method solves stay outside unit tests: archived cases go to
   not an accepted repair. Preserve the established physical point law;
   qualify any discrete caller map and its derivative as a separate contract.
   Positive-density finite differences and CPU/device parity alone do not
-  close these boundary questions. [Contract and compatibility study](../developer/xc-spin-domain.md).
+  close these boundary questions. The CPU replay in
+  `regressions/scf/xc_spin_domain/` matches the projected signed Fourier
+  work and inactive tangent. The physical point comparison with LibXC
+  7.2.2 fails on 38 of 50 inputs, including minority potentials at zero
+  occupation and gradient derivatives near density cutoffs.
+  [Contract and compatibility study](../developer/xc-spin-domain.md).
 - [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
   assembly without re-upload, implement device AO Pulay and cold start, then
   close multi-k setup/payload and stress transfers. Native consistency and

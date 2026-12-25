@@ -183,7 +183,10 @@ struct XCOutput {
 /// @brief Evaluate XC functional at a single grid point.
 ///
 /// Returns f_xc per volume, E_xc = integral f_xc dr, and derivatives
-/// of that same energy density for V_xc construction.
+/// for V_xc construction. PBE expects nonnegative spin densities and a
+/// positive semidefinite gradient Gram matrix. At regularized points its
+/// analytic potentials omit the Jacobian of density floors and clipping.
+/// Signed inputs have no variational guarantee.
 ///
 /// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
 ///

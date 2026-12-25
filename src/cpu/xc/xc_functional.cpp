@@ -953,7 +953,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
         // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has
-        // its own rho_s < kRhoMin/2 early-return (libxc-matched empty spin).
+        // its own rho_s < kRhoMin/2 cutoff, distinct from LibXC screening.
         // PBEsol: μ=10/81, β=0.046 (Perdew 2008 / libxc PBE_SOL).
         // revPBE: κ=1.245, μ/β as PBE (Zhang & Yang 1998 / libxc PBE_R).
         // RPBE: κ/μ/β as PBE, exponential F_x (Hammer et al. 1999 / GGA_X_RPBE).

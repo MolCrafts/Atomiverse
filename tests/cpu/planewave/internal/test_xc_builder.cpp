@@ -833,6 +833,38 @@ TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
     }
 }
 
+TEST(XCBuilder, StepSpinMasksOnlyLocalPbePotentialForInactiveSpin) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    for (auto& spin : ws.rho_spin_G)
+        spin.fill(Complex(0));
+    ws.rho_spin_G[0][0] = .2;
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto pbe = cpu::xc::XCType::PBE;
+    for (double offset : {0., -.01}) {
+        // beta = offset + amplitude cos(pi x), always nonpositive.
+        const double amplitude = offset == 0 ? 0 : .004;
+        ws.rho_spin_G[1][0] = offset;
+        ws.rho_spin_G[1][1] = ws.rho_spin_G[1][2] = amplitude / 2;
+        ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+        builder.step_spin(ws, pbe);
+        // Unit constant direction selects the local mean. The cosine
+        // direction tests the flux through <q_beta, D cos(pi x)>.
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), 0., 1e-12);
+        double work = 0;
+        for (int i = 0; i < 8; ++i) {
+            const double d = -M_PI * std::sin(i * M_PI / 4);
+            const double g = amplitude * d;
+            const auto point = cpu::xc::evaluate_xc(pbe, .2, 0., 0., 0., g * g);
+            work += 2 * point.vsigma_bb * g * d / 8;
+        }
+        EXPECT_NEAR(ws.V_xc_spin_G[1][1].real(), work, 1e-12);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][1].imag(), 0., 1e-12);
+    }
+}
+
 TEST(XCBuilder, StepVirialMatchesAffineDerivativeOfEnergy) {
     static const char* names[] = {"RKS_LSDA",   "RKS_PBE",  "RKS_PBEsol",
                                   "RKS_revPBE", "RKS_RPBE", "RKS_PW86PBE"};

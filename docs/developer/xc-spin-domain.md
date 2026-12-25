@@ -41,6 +41,30 @@ virtual spectrum. GpwResult publishes beta virtual levels even with no
 occupied beta orbitals. Current Bands/DOS admission requires both spins
 occupied, and current unrestricted TDA/TDDFT is LSDA-only.
 
+## Projected plane-wave and prepared GPW inputs
+
+For raw spin densities $r_s$, the projected point takes $p_s=\max(r_s,0)$
+and gradients $g_s=D r_s$ of the original fields. At smooth points the
+periodic quadrature adjoint gives
+
+$$
+V_a = \mathbf{1}_{r_a>0} v_a -
+\nabla\cdot(2v_{aa}g_a+v_{ab}g_b).
+$$
+
+Exchange the spin indices for $V_b$. At zero the local term selects the
+inactive side. The flux remains active because projection acts only on
+the local density argument. Applying this rule to a regularized analytic
+potential defines an operator. Equality to a derivative of the literal
+energy also requires the inner point derivatives to agree.
+
+GPW PBE instead clips both spins at zero, sets both to zero for a clipped
+sum at or below $10^{-10}$ and otherwise raises each to at least
+$10^4\epsilon_{\rm double}$ in bohr$^{-3}$. It keeps the original gradients
+and both prepared local potentials, including an empty channel. The
+archived `regressions/scf/xc_spin_domain/` case distinguishes this convention
+from the projected map and records the LibXC 7.2.2 endpoint comparison.
+
 ## Requirements for a future discrete extension
 
 A grid caller needing a variational extension must specify its primal energy,

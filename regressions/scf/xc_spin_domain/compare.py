@@ -1,0 +1,81 @@
+"""Compare offline spin_probe stdout against both LibXC experiments."""
+
+import json
+import math
+import sys
+from pathlib import Path
+
+case = Path(__file__).parent
+pins = {}
+for line in (case / "libxc.jsonl").read_text().splitlines():
+    row = json.loads(line)
+    pins[row["mode"], row["point"], row["id"]] = row
+
+results = {}
+for line in sys.stdin:
+    name, *values = line.split()
+    results[name] = list(map(float, values))
+
+
+def disagreements(labels, actual, expected):
+    return [
+        label
+        for label, got, ref in zip(labels, actual, expected, strict=True)
+        if not math.isclose(got, ref, rel_tol=1e-12, abs_tol=1e-12 if ref else 0)
+    ]
+
+
+failed = False
+channels = ["energy", "va", "vb", "saa", "sab", "sbb"]
+for mode in ("default", "adjusted"):
+    errors = 0
+    points = {}
+    for line in (case / "points.tsv").read_text().splitlines():
+        name, *fields = line.split()
+        inputs = list(map(float, fields))
+        x, c = (pins[mode, name, k] for k in (101, 130))
+        if not x["input"] == c["input"] == inputs:
+            raise ValueError(name)
+        total = [a + b for a, b in zip(x["output"], c["output"], strict=True)]
+        total[0] *= sum(inputs[:2])
+        points[name] = total
+        observed = results[name]
+        mismatch = disagreements(channels, observed[:6], total)
+        if mismatch:
+            errors += 1
+            exchange = x["output"].copy()
+            exchange[0] *= sum(inputs[:2])
+            dx = disagreements(channels, observed[6:], exchange)
+            print(mode, name, "total", mismatch, "exchange", dx)
+    print(mode, errors, "of", len(points), "points disagree")
+    failed |= errors != 0
+
+    for field in ("signed", "kink"):
+        # Work per volume along constant and cosine directions in each spin.
+        expected = [0.0] * 5
+        for i in range(8):
+            phase = math.pi * i / 4
+            d = -math.pi * math.sin(phase)
+            g = 0.004 * d if field == "signed" else 0
+            f, va, _, _, sab, sbb = points[f"wave_{i}" if field == "signed" else "flat"]
+            expected[0] += f / 8
+            expected[1] += va / 8
+            # va is pi-periodic, so its work against cos vanishes.
+            expected[2] += sab * g * d / 8
+            expected[4] += 2 * sbb * g * d / 8
+        mismatch = disagreements(
+            ["f", "a0", "a1", "b0", "b1"], results[field], expected
+        )
+        print(mode, field, expected, "disagreements", mismatch)
+        failed |= bool(mismatch)
+
+    # A constant projected beta at zero has zero inactive tangent. In the
+    # unprojected energy the density factor instead contributes epsilon_c.
+    tangent = pins[mode, "flat", 130]["output"][0]
+    potential, slope = results["raw"]
+    print(mode, "raw beta operator", potential, "slope", slope, "reference", tangent)
+    failed |= math.isclose(
+        potential, tangent, abs_tol=1e-12, rel_tol=1e-12
+    ) or not math.isclose(slope, tangent, abs_tol=1e-12, rel_tol=1e-12)
+
+sys.exit(int(failed))
