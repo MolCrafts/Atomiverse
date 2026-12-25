@@ -22,9 +22,10 @@ __global__ void advance(gpu::ReplicaBand band, const long long* iteration,
     auto& row = samples[s * band.size + j];
     auto& frame = band.frames[j];
     auto& a = frame.atoms;
-    if (s == 0 && (band.steps[j] != -1 || frame.box[0] != 32))
+    if (band.steps[j] != (s == 0 ? -1 : j) || frame.box[0] != 32)
         asm("trap;");
-    band.steps[j] = j;
+    if (s == 0)
+        band.steps[j] = j;
     row.image = band.steps[j];
     row.parameter = band.parameters[j];
     row.scalars = *frame.scalars;

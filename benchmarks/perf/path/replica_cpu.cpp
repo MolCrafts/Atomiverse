@@ -23,8 +23,7 @@ class InteriorStep final : public cpu::Optimizer {
         }
     }
 };
-} // namespace
-namespace {
+
 ATV_PERF_CASE(s, {"path.replica-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

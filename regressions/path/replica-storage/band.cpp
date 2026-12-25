@@ -17,13 +17,14 @@ class HarmonicStep final : public cpu::Optimizer {
         int satisfied = 0;
         for (int i = 0; i < band.size(); ++i) {
             auto& f = band.frame(i);
-            if (ctx.step == 0
-                && (f.box.volume() != 32768 || f.meta.get(kStep) != -1))
+            if (f.box.volume() != 32768
+                || f.meta.get(kStep) != (ctx.step == 0 ? -1 : i))
                 throw std::runtime_error("image lost initial box or metadata");
             for (auto key : velocities)
                 for (int atom = 0; atom < 2; ++atom)
                     f.span(key)[atom] = i + 1;
-            f.meta.get(kStep) = i;
+            if (ctx.step == 0)
+                f.meta.get(kStep) = i;
             print_state(label_, static_cast<int>(f.meta.get(kStep)), f);
             std::printf(",\"step\":%lld,\"parameter\":%.17g,\"force\":[",
                         static_cast<long long>(ctx.step), band.parameter(i));

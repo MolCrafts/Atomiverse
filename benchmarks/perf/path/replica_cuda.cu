@@ -30,8 +30,7 @@ class InteriorStep final : public gpu::Optimizer, public gpu::BandOperation {
             band, ctx.runtime.device_step, atoms_, budget_);
     }
 };
-} // namespace
-namespace {
+
 ATV_PERF_CASE(s, {"path.replica-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
