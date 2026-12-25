@@ -113,7 +113,7 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx) {
             on_wall_i = i < on_wall_i ? i : on_wall_i;
             continue;
         }
-        if (delta >= rc)
+        if (delta > rc)
             continue;
 
         const double rinv = 1.0 / delta;
@@ -133,7 +133,10 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx) {
             force[i] -= fwall;
 
         // U = coeff1/r^10 - coeff2/r^4 - coeff3/(r+c4)^3 - offset
-        u += coeff1_ * r10inv - coeff2_ * r4inv - coeff3_ * rp3_inv - offset_;
+        // At rc only the force survives. Avoid roundoff in V(rc) - offset.
+        if (delta < rc)
+            u += coeff1_ * r10inv - coeff2_ * r4inv - coeff3_ * rp3_inv
+                 - offset_;
     }
 
     // Raise before any of this launch's energy reaches the Frame: a
