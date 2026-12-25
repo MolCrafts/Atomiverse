@@ -1,10 +1,7 @@
 /// @file cuda/gpw/internal/product_collocate.cu
 /// @brief Device product-Gaussian collocation for GPW density.
 ///
-/// Periodic path: sphere-window collocate matching CPU `collocate_one` /
-/// collint wrap — evaluate at **unwrapped** r near the product center, wrap
-/// the storage index into the primary cell (cuda-gpw-product-collocate-pbc).
-/// Non-periodic: full-grid raw continuous formula (tests / foothold).
+/// The shared product window wraps periodic indices and clips isolated ones.
 #include "product_window.cuh"
 
 namespace ATV {
@@ -13,49 +10,6 @@ namespace gpw {
 namespace internal {
 
 namespace {
-
-__device__ __forceinline__ double product_shape_raw(const DeviceProduct& q,
-                                                    const double r[3]) {
-    if (q.weight == 0.0)
-        return 0.0;
-    const double dx = r[0] - q.pc[0];
-    const double dy = r[1] - q.pc[1];
-    const double dz = r[2] - q.pc[2];
-    const double r2 = dx * dx + dy * dy + dz * dz;
-    double v = q.weight * exp(-q.p * r2);
-    for (int d = 0; d < 3; ++d) {
-        const double da = r[d] - q.ra[d];
-        const double db = r[d] - q.rb[d];
-        v *= ipow_nonneg(da, q.la[d]) * ipow_nonneg(db, q.lb[d]);
-    }
-    return v;
-}
-
-/// @brief Full-grid continuous (non-periodic / foothold).
-__global__ void
-collocate_products_fullgrid_kernel(const DeviceProduct* __restrict__ prods,
-                                   int nprod, int n0, int n1, int n2, double L0,
-                                   double L1, double L2, double o0, double o1,
-                                   double o2, double* __restrict__ rho) {
-    const long ntot =
-        static_cast<long>(n0) * static_cast<long>(n1) * static_cast<long>(n2);
-    const long idx = static_cast<long>(blockIdx.x) * blockDim.x
-                     + static_cast<long>(threadIdx.x);
-    if (idx >= ntot)
-        return;
-    const int k = static_cast<int>(idx % n2);
-    const long t = idx / n2;
-    const int j = static_cast<int>(t % n1);
-    const int i = static_cast<int>(t / n1);
-    const double r[3] = {
-        o0 + L0 * static_cast<double>(i) / static_cast<double>(n0),
-        o1 + L1 * static_cast<double>(j) / static_cast<double>(n1),
-        o2 + L2 * static_cast<double>(k) / static_cast<double>(n2)};
-    double acc = 0.0;
-    for (int q = 0; q < nprod; ++q)
-        acc += product_shape_raw(prods[q], r);
-    rho[idx] += acc;
-}
 
 struct DensityScatter {
     double* rho;
@@ -86,7 +40,7 @@ collocate_products_sphere_kernel(const DeviceProduct* __restrict__ products,
     if (!(window.radius2 > 0.0))
         return;
     DensityScatter scatter{rho, product.weight};
-    visit_periodic_product(grid, product, window, cache, scatter);
+    visit_product(grid, product, window, cache, scatter);
 }
 
 __global__ void integrate_rho_kernel(const double* __restrict__ rho, long nr,
@@ -118,22 +72,8 @@ void collocate_products(const CollocateGridDesc& grid,
     if (ntot <= 0)
         return;
 
-    if (grid.periodic) {
-        auto window_grid = grid;
-        if (!(window_grid.eps_win > 0.0))
-            window_grid.eps_win = 1e-14;
-        collocate_products_sphere_kernel<<<nprod, kProductWindowBlock, 0,
-                                           stream>>>(d_prods, window_grid,
-                                                     d_rho);
-    } else {
-        constexpr int kBlock = 256;
-        const int grid_dim =
-            static_cast<int>((ntot + kBlock - 1) / static_cast<long>(kBlock));
-        collocate_products_fullgrid_kernel<<<grid_dim, kBlock, 0, stream>>>(
-            d_prods, nprod, grid.n[0], grid.n[1], grid.n[2], grid.L[0],
-            grid.L[1], grid.L[2], grid.origin[0], grid.origin[1],
-            grid.origin[2], d_rho);
-    }
+    collocate_products_sphere_kernel<<<nprod, kProductWindowBlock, 0, stream>>>(
+        d_prods, grid, d_rho);
 }
 
 void collocate_product(const CollocateGridDesc& grid,

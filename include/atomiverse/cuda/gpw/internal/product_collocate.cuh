@@ -4,11 +4,8 @@
 /// Mirrors the continuous product density that CPU `collint_collocate_product`
 /// (CP2K collint) samples on `UniformGrid`:
 ///   shape(r) = weight · (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
-/// Periodic orthorhombic cells use a **sphere-window** collocate matching CPU
-/// `collocate_one` / collint wrap: evaluate at unwrapped r near the product
-/// center, wrap the storage index (cuda-gpw-product-collocate-pbc). Device
-/// kernels; non-periodic foothold still walks the full primary grid. Not a
-/// full GPW SCF product: no multigrid, no P-scatter, no geometry batching.
+/// Periodic grids wrap storage indices. Isolated grids clip the shared
+/// collocation and integration window to the physical mesh.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -27,7 +24,7 @@ struct CollocateGridDesc {
     double L[3] = {0, 0, 0};      ///< box lengths [Bohr].
     double origin[3] = {0, 0, 0}; ///< lower corner [Bohr].
     /// @brief When true, collocate/integrate use sphere-window PBC wrap.
-    /// Default true — CUDA GPW product rejects Martyna–Tuckerman.
+    /// When false, both directions screen the bare shape with max(1, mag).
     bool periodic = true;
     /// @brief Sphere window eps for product_radius.
     /// Default mass-margin class (eps_default·1e-4) matches product-collocate-pbc

@@ -54,6 +54,21 @@ The latter compares the Hartree energy, effective potential and integrated
 product with the CPU grid build at 1e-9 relative tolerance (maximum norm
 for the field). These stage checks do not establish SCF or force parity.
 
+For an isolated product with exponent \(p\), degree \(l\) and maximum
+Cartesian center displacement \(d\), the bare shape is bounded by
+\((r+d)^l e^{-pr^2}\). Split the exponential in half. The polynomial times
+one half decreases beyond \(r_* = \sqrt{l/p}\), so the shape is bounded by
+\((r_*+d)^l e^{-pr^2/2}\). For s products use the exact Gaussian instead.
+Both directions use the radius where this bound times the larger of one
+and the group magnitude reaches the window threshold. Subtract the mesh
+origin before converting the center to indices and intersect the resulting
+box with the physical mesh. Cached one-dimensional factors give work
+linear in the axis lengths plus the visited box volume per product.
+With the same screened samples \(A_{gq}\), density weights \(w_q\) and
+potential \(V_g\), the discrete check is
+\(V^T(Aw)=w^T(A^TV)\) to 1e-12 absolute on a shifted mesh. Wrapping the
+clipped face must fail the direct Gaussian check at 1e-14 absolute.
+
 Absolute ceilings are 1e-3 Ha for energy and 1e-3 Ha/Bohr for every force
 component, including zeros. The water net-force norm must be ≤5e-4 Ha/Bohr.
 The 10 Å water image effect fits inside these limits. To distinguish

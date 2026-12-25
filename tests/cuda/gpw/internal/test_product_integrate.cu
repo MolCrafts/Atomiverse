@@ -436,3 +436,49 @@ TEST(ProductIntegrate,
     cudaFree(d_V);
     cudaFree(d_acc);
 }
+
+TEST(ProductIntegrate, IntegrateProductsIsAdjointOnClippedShiftedMesh) {
+    const UniformGrid grid{{7, 8, 9}, {7., 8., 9.}, {-12., 3., 20.}};
+    auto desc = to_desc(grid);
+    desc.periodic = false;
+    desc.eps_win = 0.08;
+    const double center[3] = {-12.2, 10.1, 20.3};
+    auto q = make_ss(1., center);
+    q.mag = 2.;
+    q.weight = -0.25;
+    const auto V = make_V(grid);
+    const auto bytes = V.size() * sizeof(double);
+    auto* product = static_cast<DeviceProduct*>(dmalloc(sizeof(q)));
+    auto* potential = static_cast<double*>(dmalloc(bytes));
+    auto* density = static_cast<double*>(dmalloc(bytes));
+    auto* integral = static_cast<double*>(dmalloc(sizeof(double)));
+    check_cuda(cudaMemcpy(product, &q, sizeof(q), cudaMemcpyHostToDevice),
+               "product");
+    check_cuda(cudaMemcpy(potential, V.data(), bytes, cudaMemcpyHostToDevice),
+               "potential");
+    check_cuda(cudaMemset(density, 0, bytes), "zero density");
+    collocate_products(desc, product, 1, density);
+    integrate_products(desc, product, 1, potential, integral);
+    std::vector<double> rho(V.size());
+    double acc;
+    check_cuda(cudaMemcpy(rho.data(), density, bytes, cudaMemcpyDeviceToHost),
+               "density");
+    check_cuda(cudaMemcpy(&acc, integral, sizeof(acc), cudaMemcpyDeviceToHost),
+               "integral");
+    cudaFree(product);
+    cudaFree(potential);
+    cudaFree(density);
+    cudaFree(integral);
+
+    double dot = 0.;
+    for (long i = 0; i < grid.npts(); ++i) {
+        double r[3];
+        grid.point(i, r);
+        const double shape = host_product_shape_bare(q, r);
+        const double expected =
+            shape * q.mag >= desc.eps_win ? q.weight * shape : 0.;
+        EXPECT_NEAR(rho[i], expected, 1e-14) << i;
+        dot += rho[i] * V[i];
+    }
+    EXPECT_NEAR(dot, q.weight * acc, 1e-12);
+}

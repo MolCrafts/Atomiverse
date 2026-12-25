@@ -7,7 +7,7 @@
 ///   shape(r) = (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
 ///   acc_q    = Σ_g V_g · shape_q(r_g)
 /// (no `DeviceProduct.weight`, no grid weight — matches collint; caller folds
-/// k · w_cell later). Device kernels evaluate the formula at every grid point
+/// k · w_cell later). Device kernels visit the collocation window
 /// (z-fast layout matching `cpu::gpw::UniformGrid::point`). Not a full GPW
 /// SCF product: no multigrid, no P-scatter, no geometry batching.
 #pragma once
