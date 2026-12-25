@@ -13,6 +13,9 @@ backend evidence and saved comparisons.
 See [screened LJ and SHAKE](paired.md) for the CPU and CUDA entry points,
 archived comparisons and build requirements.
 
+See [GPW net Mulliken DFT+U and SHAKE drift](gpw-u-and-shake.md) for the
+CP2K and LAMMPS comparisons on the landed revisions.
+
 ## Paired field, solvent and electronic structure runs
 
 Read the CPU and CUDA fields in the product checkout's
