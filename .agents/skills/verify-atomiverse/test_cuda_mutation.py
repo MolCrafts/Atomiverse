@@ -79,7 +79,7 @@ class MutationTests(unittest.TestCase):
         replay.validate(report, False)
         with self.assertRaises(ValueError):
             replay.validate(report, True)
-        report["failures"] = 6
+        report["failures"] = report["tests"]
         for suite, cases in suites.items():
             for case in cases:
                 pin = replay.PIN[suite + "." + case["name"]]

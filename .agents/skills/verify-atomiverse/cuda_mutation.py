@@ -61,6 +61,7 @@ PIN = {
 FILTER = "--gtest_filter=" + ":".join(PIN)
 LIB = "libatomiverse.a"
 EXE = "tests/atv_tests_cuda"
+PROGRAMS = {"baseline": "baseline", "mutant": EXE}
 PROD = "CMakeFiles/atomiverse.dir/"
 SUITE = "tests/CMakeFiles/atv_tests_cuda.dir/"
 DEVICE = "CMakeFiles/atv_tests_cuda.dir/cmake_device_link.o"
@@ -170,12 +171,13 @@ def inspect(build, source):
         members.count(member) == 1 and Path(test).name not in members,
         "archive membership",
     )
+    edges = objects + list(inputs)
+    hashes = {edge: digest(build / edge) for edge in edges}
     content = subprocess.check_output([ar, "p", build / LIB, member])
     require(
-        hashlib.sha256(content).hexdigest() == digest(build / production),
+        hashlib.sha256(content).hexdigest() == hashes[production],
         "stale archive member",
     )
-    edges = objects + list(inputs)
     require(
         cache["CMAKE_BUILD_TYPE"] == "Release"
         and cache["ATV_CUDA_PREC_MODE"] == "double"
@@ -192,7 +194,7 @@ def inspect(build, source):
     return {
         "graph": hashlib.sha256(json.dumps(graph).encode()).hexdigest(),
         "compile": [commands[obj] for obj in objects],
-        "sha256": {edge: digest(build / edge) for edge in edges},
+        "sha256": hashes,
         "compiler": subprocess.check_output(
             [cache["CMAKE_CUDA_COMPILER"], "--version"], text=True
         ).strip(),
@@ -238,7 +240,7 @@ def build_pair(args, record):
         require(proc.wait() == 0, "archive failed")
 
     package = root / "pair.tar"
-    for mode in ("baseline", "mutant"):
+    for mode, path in PROGRAMS.items():
         if mode == "mutant":
             record["stage"] = "mutation"
             mutate(source)
@@ -246,7 +248,6 @@ def build_pair(args, record):
         with (root / "build.log").open("w+") as log:
             result = subprocess.run(
                 [args.builder, source, build, package, "atv_tests_cuda", *FLAGS],
-                check=False,
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
@@ -272,7 +273,7 @@ def build_pair(args, record):
                 names.append(suite + line.strip())
         require(sorted(names) == sorted(PIN), listing)
         if mode == "baseline":
-            shutil.copy2(build / EXE, build / "baseline")
+            shutil.copy2(build / EXE, build / path)
             offset = (build / ".ninja_log").stat().st_size
 
     record["stage"] = "provenance"
@@ -289,10 +290,9 @@ def build_pair(args, record):
 
 
 def validate(report, mutant):
-    expected = len(PIN) if mutant else 0
     require(
         report["tests"] == len(PIN)
-        and report["failures"] == expected
+        and report["failures"] == (len(PIN) if mutant else 0)
         and not report["disabled"]
         and not report["errors"],
         "wrong counts",
@@ -313,17 +313,18 @@ def validate(report, mutant):
                 and not case.get("skipped"),
                 name,
             )
+            expected = PIN[name] if mutant else {}
             lines = []
             for failure in case.get("failures", []):
                 message = failure["failure"]
                 match = re.search(
                     r"(?:^|/)test_internal_coordinates\.cu:(\d+)\n", message
                 )
-                require(match and mutant, message)
+                require(match, message)
                 line = int(match[1])
-                require(line in PIN[name] and PIN[name][line] in message, message)
+                require(line in expected and expected[line] in message, message)
                 lines.append(line)
-            require(set(lines) == (set(PIN[name]) if mutant else set()), name)
+            require(set(lines) == expected.keys(), name)
             results[name] = lines
     require(results.keys() == PIN.keys(), "missing tests")
     return results
@@ -337,7 +338,8 @@ def run_pair(args, record):
         gpu=subprocess.check_output(["nvidia-smi", "-L"], text=True).strip(),
     )
     require(proof["stage"] == "built" and "error" not in proof, "incomplete build")
-    for mode, path in (("baseline", "baseline"), ("mutant", EXE)):
+    for mode, path in PROGRAMS.items():
+        mutant = mode == "mutant"
         record["stage"] = "startup"
         program = args.build / path
         require(digest(program) == proof[mode]["sha256"][EXE], f"wrong {mode} binary")
@@ -347,7 +349,6 @@ def run_pair(args, record):
             output = Path(temp) / "result.json"
             result = subprocess.run(
                 [program, FILTER, f"--gtest_output=json:{output}"],
-                check=False,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -356,9 +357,9 @@ def run_pair(args, record):
             require(
                 output.is_file() and result.returncode in (0, 1), result.stdout[-1200:]
             )
-            record["stage"] = "baseline" if mode == "baseline" else "assertions"
-            require(result.returncode == int(mode == "mutant"), result.stdout[-1200:])
-            record[mode] = validate(json.loads(output.read_text()), mode == "mutant")
+            record["stage"] = "assertions" if mutant else "baseline"
+            require(result.returncode == int(mutant), result.stdout[-1200:])
+            record[mode] = validate(json.loads(output.read_text()), mutant)
     record["stage"] = "verified"
 
 
@@ -370,13 +371,13 @@ if __name__ == "__main__":
     build.add_argument("builder", type=Path)
     build.add_argument("scratch", type=Path)
     build.add_argument("output", type=Path)
-    build.set_defaults(action=build_pair)
+    build.set_defaults(action=build_pair, stage="snapshot")
     run = commands.add_parser("run")
     run.add_argument("build", type=Path)
     run.add_argument("proof", type=Path)
-    run.set_defaults(action=run_pair)
+    run.set_defaults(action=run_pair, stage="startup")
     options = parser.parse_args()
-    evidence = {"stage": "snapshot" if options.action == build_pair else "startup"}
+    evidence = {"stage": options.stage}
     try:
         options.action(options, evidence)
     except Exception as error:
