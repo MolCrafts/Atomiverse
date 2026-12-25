@@ -56,6 +56,7 @@
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include "atomiverse/cuda/scf/selected_ci.cuh"
 #endif
 
@@ -436,10 +437,11 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
                                    static_cast<int>(this->plan().slots.size()));
 }
 
+template <class Correlation>
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                     bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate, SelectedCI* selected,
-                     internal::IpRequest* ip) {
+                     bool nuclear_forces, bool host_current,
+                     Correlation* correlation, bool accumulate,
+                     SelectedCI* selected, internal::IpRequest* ip) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -556,6 +558,17 @@ const SCFWorkspace& RHF::reference_() const {
     return loop_->reference;
 }
 
+template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
+                                   bool, MP2*, bool, SelectedCI*,
+                                   internal::IpRequest*);
+#ifndef ATV_GPU_HIP
+template int RHF::drive_loop_<internal::FCIDevice>(cuda::Context&, cuda::Frame&,
+                                                   int, bool, bool,
+                                                   internal::FCIDevice*, bool,
+                                                   SelectedCI*,
+                                                   internal::IpRequest*);
+#endif
+
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->build_borrowed_(ctx, frame);
 }
@@ -631,9 +644,9 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip) {
     cache_host_types(scratch);
     try {
         this->setup_pass(scratch);
-        drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*nuclear_forces=*/false, /*host_current=*/true,
-                    nullptr, false, nullptr, ip);
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
+                         max_iter, /*nuclear_forces=*/false,
+                         /*host_current=*/true, nullptr, false, nullptr, ip);
         release_backend_();
     } catch (...) {
         energy_available_ = false;

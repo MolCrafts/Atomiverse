@@ -711,8 +711,8 @@ cpu::scf::SelectedCIResult SelectedCI::run(cpu::Frame& frame) {
         auto& ctx = rhf_.backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        rhf_.drive_loop_(ctx, rhf_.backend_->frame(), rhf_.max_iter, false,
-                         true, nullptr, false, this);
+        rhf_.drive_loop_<MP2>(ctx, rhf_.backend_->frame(), rhf_.max_iter, false,
+                              true, nullptr, false, this);
         rhf_.release_backend_();
     } catch (...) {
         orbitals_.clear();
