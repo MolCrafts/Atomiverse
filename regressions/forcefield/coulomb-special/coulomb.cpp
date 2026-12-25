@@ -7,6 +7,15 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#ifdef COULOMB_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/coul_long.cuh"
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/ewald.h"
@@ -14,9 +23,10 @@
 #include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
-using List = cpu::md::NeighborList<>;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+using namespace ATV;
 
 int main() {
     constexpr double xyz[][3] = {
@@ -33,12 +43,17 @@ int main() {
         double s12, s13, s14;
     };
     constexpr Case cases[] = {
-        {"ordinary", 1, 1, 1},    {"s12", 0, 1, 1},          {"s13", 1, 0, 1},
-        {"s14", 1, 1, 0},         {"mixed", .25, .5, .75},   {"zero", 0, 0, 0},
-        {"custom", .25, .5, .75}, {"composed", .25, .5, .75}};
+        {"ordinary", 1, 1, 1},      {"s12", 0, 1, 1},
+        {"s13", 1, 0, 1},           {"s14", 1, 1, 0},
+        {"mixed", .25, .5, .75},    {"zero", 0, 0, 0},
+        {"custom", .25, .5, .75},   {"inside", .25, .5, .75},
+        {"boundary", .25, .5, .75}, {"outside", .25, .5, .75},
+        {"composed", .25, .5, .75}, {"reverse", .25, .5, .75}};
     for (bool screened : {false, true}) {
         for (auto [name, s12, s13, s14] : cases) {
-            const bool composed = name == "composed";
+            const bool composed = name == "composed" || name == "reverse";
+            const bool edge =
+                name == "inside" || name == "outside" || name == "boundary";
             if (screened && (name == "custom" || composed))
                 continue;
             backend::Evaluate eval;
@@ -51,13 +66,15 @@ int main() {
                 eval.set_evaluator(std::move(pair));
                 eval.set_evaluator(backend::KSpaceEwald{alpha, accuracy});
             } else {
+                if (name == "reverse")
+                    eval.set_evaluator(backend::PairCoulCut{cutoff});
                 backend::PairCoulCut pair{cutoff};
                 if (name != "ordinary")
                     pair.set_special_bonds(s12, s13, s14);
                 if (name == "custom")
                     pair.set_coulomb_constant(.5);
                 eval.set_evaluator(std::move(pair));
-                if (composed)
+                if (name == "composed")
                     eval.set_evaluator(backend::PairCoulCut{cutoff});
             }
             eval.build();
@@ -80,6 +97,13 @@ int main() {
             for (int offset = 0; offset < n; offset += 8)
                 for (auto [i, j] : bonds)
                     f.add_bond(offset + i, offset + j, 0);
+            if (edge) {
+                f.span(kAtom_x)[6] = name == "inside"    ? 5.999
+                                     : name == "outside" ? 6.001
+                                                         : 6;
+                f.add_bond(0, 3, 0);
+                f.add_bond(0, 6, 0);
+            }
             f.build_special_list();
             std::vector<int> order(n);
             for (int run = 0; run < (name == "mixed" ? 2 : 1); ++run) {

@@ -59,8 +59,8 @@ def _frame(xyz, types, charges, bonds=()) -> molpy.Frame:
     return frame
 
 
-def _energy(frame, *terms) -> float:
-    sim = MD()
+def _energy(frame, *terms, device="cpu") -> float:
+    sim = MD(device=device)
     sim.set_integrator(VelocityVerlet(0.5))
     sim.set_neighbor(NeighborList(CUTOFF, 1.0))
     for term in terms:
@@ -100,7 +100,8 @@ def test_table_energy_shift_switch(shift: bool) -> None:
 
 
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_coulomb_constant_and_special_weights(driver) -> None:
+@pytest.mark.parametrize("device", DEVICES)
+def test_coulomb_constant_and_special_weights(driver, device) -> None:
     # Chain 0-1-2-3 on x: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
     # weight 0.25, with an explicit constant k.
     k = 14.39914
@@ -110,9 +111,9 @@ def test_coulomb_constant_and_special_weights(driver) -> None:
     )
     pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
     if driver is MD:
-        energy = _energy(frame, pair)
+        energy = _energy(frame, pair, device=device)
     else:
-        sim = driver(units="lj")
+        sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(CUTOFF, 1.0))
         sim.set_evaluator(pair)
         sim.run(frame)
@@ -122,12 +123,13 @@ def test_coulomb_constant_and_special_weights(driver) -> None:
 
 
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_coul_long_weights_correct_bare_interaction(driver):
+@pytest.mark.parametrize("device", DEVICES)
+def test_coul_long_weights_correct_bare_interaction(driver, device):
     # A neutral chain keeps the reciprocal energy identical for both runs.
     # At unit spacing the bare sums by shell are -3, +1 and -1/3.
     energies = []
     for pair in (CoulLong(0.32, CUTOFF), CoulLong(0.32, CUTOFF, s12=0, s13=0.5, s14=0.25)):
-        sim = driver(device="cpu", units="lj")
+        sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(CUTOFF, 0.5))
         sim.set_evaluator(pair)
         sim.set_evaluator(KSpaceEwald(0.32))
@@ -185,11 +187,14 @@ def test_radial_set_evaluator(device, driver, terms, expected):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_coul_soft_requires_charge(device, driver):
+@pytest.mark.parametrize("pair", [CoulSoft(3, 1), CoulCut(3), CoulLong(0.32, 3)])
+def test_coulomb_requires_charge(device, driver, pair):
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
-    sim.set_evaluator(CoulSoft(3, 1))
+    sim.set_evaluator(pair)
+    if isinstance(pair, CoulLong):
+        sim.set_evaluator(KSpaceEwald(0.32))
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
     with pytest.raises(RuntimeError, match="charge"):

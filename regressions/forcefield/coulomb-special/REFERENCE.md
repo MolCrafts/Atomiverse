@@ -86,3 +86,30 @@ multiplier on the displacement is the energy divided by r², plus
 2Bx exp(−x²) / (√π r²) for the screened style. The reciprocal term
 retains its ordinary weight. The correction uses the existing neighbor
 walk, with one lookup per surviving charged pair and no additional walk.
+
+## Cutoff and topology controls
+
+The mixed-weight cases `inside`, `boundary` and `outside` add bonds 1–4
+and 1–7. Closing the ring makes 1–4 a first-shell pair even though a
+three-bond path also connects it. The minimum image of 1–7 crosses the
+periodic boundary at distances 6.999, 7 and 7.001 respectively. Only the
+first enters the real-space sum. The client emits a second evaluation
+of `composed` as `reverse` with the ordinary evaluator installed first.
+Compare both with the same composed pin.
+
+For CUDA compile the client as CUDA C++20 with `COULOMB_CUDA` defined.
+Compare with the FP64 CPU result at 1e-9 relative per nonzero component
+and 1e-12 absolute for zeros. The tile walk tests squared distance before
+looking up the partner tag in the current row's nearest-shell list. These
+lists come from `Frame::build_special_list()` and follow row permutations.
+Unit weights bypass the search. For P accepted pairs and maximum list
+width S the force work after distance screening is O(P(1 + S)), with
+O(N) gathered charges and row numbers in addition to the existing Frame
+and tile storage. No evaluator changes a shared neighbor mask.
+
+For screened pairs the same subtraction from erfc applies to the first
+and second radial derivatives. The bare correction has zero Laplacian
+away from the origin. The reciprocal sum uses ordinary charges, as in
+LAMMPS `KSPACE/ewald.cpp`, `Ewald::compute`. For each nonzero mode g the
+full ±g sum contributes 2πk exp(−g²/(4α²)) |Σ qⱼ exp(i g·rⱼ)|²/(Vg²).
+Subtract kαΣ qⱼ²/√π for self interaction. All cases are neutral.

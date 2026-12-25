@@ -7,8 +7,8 @@ label = "Standalone cut and screened Coulomb special pairs"
 scope = "Independent 1–2, 1–3 and 1–4 Coulomb weights in Evaluate and MD, with an optional cut constant or a matched Ewald split."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "CPU Evaluate has archived LAMMPS cases in regressions/forcefield/coulomb-special. No live benchmark row exists. CUDA CoulLong accepts ordinary pairs only."
+cuda = "pending_migration"
+reason = "Standalone cut and screened Coulomb have archived LAMMPS cases in regressions/forcefield/coulomb-special. No live benchmark row exists."
 
 [[capabilities]]
 id = "forcefield.gaff.parameterization"

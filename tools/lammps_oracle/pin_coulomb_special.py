@@ -19,6 +19,9 @@ CASES = {
     "zero": "0 0 0",
     "edited": MIXED,
     "custom": MIXED,
+    "inside": MIXED,
+    "boundary": MIXED,
+    "outside": MIXED,
 }
 EWALD = """
 pair_modify table 0
@@ -27,11 +30,15 @@ kspace_modify gewald 0.32 kmax/ewald 8 8 8
 """
 
 
-def replay(sim, charges, weights, interaction, dielectric=1):
+def replay(sim, charges, weights, interaction, dielectric=1, x7=None):
     sim.commands_string(
         DECK.format(
             charges="\n".join(
                 f"set type {i} charge {q}" for i, q in enumerate(charges, 1)
+            ),
+            x7=6 if x7 is None else x7,
+            extra_bonds="" if x7 is None else (
+                "create_bonds single/bond 1 1 4\ncreate_bonds single/bond 1 1 7"
             ),
             weights=weights,
             dielectric=dielectric,
@@ -47,18 +54,19 @@ def totals(raw):
 
 def pins(sim):
     for case, weights in CASES.items():
+        x7 = {"inside": 5.999, "boundary": 6, "outside": 6.001}.get(case)
         charges = CHARGES[:-2] + (0, 0) if case == "edited" else CHARGES
         dielectric = 2 if case == "custom" else 1
         cut = replay(
-            sim, charges, weights, "pair_style coul/cut 7\npair_coeff * *", dielectric
+            sim, charges, weights, "pair_style coul/cut 7\npair_coeff * *", dielectric, x7
         )
         yield {"style": "cut", "case": case, "values": totals(cut), "native": cut}
         if case == "custom":
             continue
 
         native = "pair_style coul/long 7\npair_coeff * *" + EWALD
-        ordinary = replay(sim, charges, ORDINARY, native)
-        weighted = replay(sim, charges, weights, native)
+        ordinary = replay(sim, charges, ORDINARY, native, x7=x7)
+        weighted = replay(sim, charges, weights, native, x7=x7)
         # No pair is closer than 0.5. Only Lepton contributes real space.
         overlay = [
             "pair_style hybrid/overlay coul/long 0.5 lepton 7",
@@ -69,7 +77,7 @@ def pins(sim):
                 overlay.append(
                     f'pair_coeff {i} {j} lepton "({qi})*({qj})*erfc(0.32*r)/r"'
                 )
-        exact = replay(sim, charges, ORDINARY, "\n".join(overlay) + EWALD)
+        exact = replay(sim, charges, ORDINARY, "\n".join(overlay) + EWALD, x7=x7)
         values = [
             e + (w - o)
             for e, w, o in zip(

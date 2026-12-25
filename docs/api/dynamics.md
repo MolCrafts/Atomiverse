@@ -89,4 +89,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::PairLJSoft
 
+::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::CoulLong
+
 ::: ATV::cuda::PairCoulSoft
