@@ -32,6 +32,12 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         assert item.model["pyscf_grid_level"] == 3
         assert item.model["pyscf_xc"] == PYSCF_XC[item.model["xc"]]
         assert item.checks[0].atol == 1e-8
+        if item.id == "rks.lsda.sto3g.energy":
+            assert {c.observable: c.atol for c in item.checks} == {
+                "energy_hartree": 1e-8,
+                "grid_electrons": 1e-8,
+                "grid_xc_hartree": 1e-8,
+            }
         if item.task == "forces":
             assert item.model["grid_response"]
             assert any(

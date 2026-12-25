@@ -1,6 +1,46 @@
 # scf/rks
 
-One case; every section below is run by `atv_regressions --case scf/rks` and keeps its own oracle record.
+Each archived case keeps its own oracle record.
+
+## Water LSDA grid and total energy
+
+The live case is `rks.lsda.sto3g.energy` in `benchmarks/scf/bench_rks.py`.
+Use neutral singlet water from `benchmarks/systems/hf.json`, Cartesian
+STO-3G, Slater exchange and VWN5 correlation. Reproduce the external pin
+[water_lsda.json](water_lsda.json) from the repository root with
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/pyscf_oracle/pin_scf.py rks \
+  --geom water --basis sto-3g --xc 'LDA_X,LDA_C_VWN' --conv-tol 1e-12 \
+  --rks-grid-diagnostics
+```
+
+PySCF 2.15.1 with libxc 7.2.2 printed `"converged": true`,
+`"e_tot_ha": -74.73203885387369` and, for the final density,
+`"ngrid": 10.000000203604419` and `"exc_ha": -8.875977902713409`.
+Compare the numerical count to 1e-8 electrons and both energies to 1e-8 Ha
+absolute. The level-3 Treutler–Ahlrichs grid uses NWChem pruning, original
+Becke partitioning, Treutler radii adjustment and zero density cutoff.
+MINAO, zero damping, DIIS space 8 from cycle 1, a 1e-8 gradient tolerance
+and a 200-cycle cap match the live case.
+
+PySCF `dft/numint.py::nr_rks` supplies the integrated count, XC energy
+and potential matrix for both MINAO and final total densities. To replay
+these fixed inputs on the native STO-3G contractions, let
+$D_{ii}=1/\sqrt{S_{ii}}$ for native overlap $S$. PySCF normalizes each
+contraction, so $\Phi_{Py}=\Phi_{native}D$. Pass $DP_{Py}D/2$ per spin to
+the restricted grid engine and compare $DV_{native}D$ to each pinned
+matrix (1e-8 Ha absolute per element). The transformation preserves the
+point density. Compare the restricted batch energy densities (Ha/Bohr³)
+and potentials (Ha) against `dft/libxc.py::eval_xc` to 1e-12 absolute.
+
+For equal spins only the paramagnetic VWN channel contributes. With
+$x=\sqrt{r_s}$ the potential is
+$4\epsilon_x/3+\epsilon_c-x\epsilon_c'(x)/6$. This evaluates one channel
+per point in linear time. Reuse the cached AO blocks for one final
+physical build at the accepted density, including $J[P]$. Following
+`dft/rks.py::energy_elec`, the total is
+$\mathrm{Tr}(PH)+\mathrm{Tr}(PJ)/2+E_{xc}+E_{nuc}$.
 
 
 ## Reference — H₂O / STO-3G restricted BLYP total energy

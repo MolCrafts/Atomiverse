@@ -103,6 +103,19 @@ def row(
                 justification="Every analytic force component against live PySCF with full moving-grid response.",
             )
         )
+    if (method, xc, basis, task) == ("RKS", "LSDA", "STO-3G", "energy"):
+        checks.extend(
+            Check(
+                observable=name,
+                unit=unit,
+                atol=1e-8,
+                justification="PySCF nr_rks on the converged density without grid removal.",
+            )
+            for name, unit in (
+                ("grid_electrons", "electrons"),
+                ("grid_xc_hartree", "Ha"),
+            )
+        )
     selected = systems(*names)
     if basis != "STO-3G":
         for system in selected:
@@ -241,6 +254,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
             observables = {"energy_hartree": energy}
+            if row.id == "rks.lsda.sto3g.energy":
+                observables.update(
+                    grid_electrons=float(solver.grid_electrons()),
+                    grid_xc_hartree=float(solver.grid_xc_energy()),
+                )
             if forces is not None:
                 forces *= BOHR_IN_ANGSTROM / HARTREE_IN_EV
                 if (
@@ -360,6 +378,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.id == "rks.lsda.sto3g.energy":
+                count, exc, _ = solver._numint.nr_rks(
+                    mol, solver.grids, solver.xc, solver.make_rdm1()
+                )
+                observables.update(
+                    grid_electrons=float(count), grid_xc_hartree=float(exc)
+                )
             if row.task == "forces":
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]

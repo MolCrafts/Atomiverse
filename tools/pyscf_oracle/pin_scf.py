@@ -276,7 +276,14 @@ def main() -> int:
         default="C-PCM",
         help="PySCF solvent method string (default C-PCM)",
     )
+    p.add_argument(
+        "--rks-grid-diagnostics",
+        action="store_true",
+        help="Pin matched level-3 RKS quadrature and LDA point values",
+    )
     args = p.parse_args()
+    if args.rks_grid_diagnostics and args.method != "rks":
+        p.error("--rks-grid-diagnostics requires rks")
 
     try:
         import pyscf
@@ -915,8 +922,60 @@ def main() -> int:
         out["x2c"] = "sfx2c1e"
         out["xuncontract"] = False
 
+    if args.rks_grid_diagnostics:
+        if dft.libxc.xc_type(mf.xc) != "LDA":
+            p.error("--rks-grid-diagnostics requires an LDA functional")
+        mf.grids.level = 3
+        mf.small_rho_cutoff = 0.0
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-8
+        mf.max_cycle = 200
+        mf.damp = 0.0
+        mf.diis_space = 8
+        mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
     e = mf.kernel()
+    if args.rks_grid_diagnostics:
+        if not mf.converged:
+            raise RuntimeError("RKS did not converge")
+        import numpy as np
+
+        def integrate(dm):
+            count, exc, vxc = mf._numint.nr_rks(mol, mf.grids, mf.xc, dm)
+            return dict(
+                density=dm.tolist(),
+                ngrid=float(count),
+                exc_ha=float(exc),
+                vxc_ha=vxc.tolist(),
+            )
+
+        rho = np.array([0.0, 1e-16, 1e-15, 1e-14, 1e-10, 0.01, 0.5, 10.0])
+        eps, potential = dft.libxc.eval_xc(mf.xc, rho, deriv=1)[:2]
+        out.update(
+            libxc=dft.libxc.libxc_version(),
+            grid=dict(
+                level=mf.grids.level,
+                points=mf.grids.weights.size,
+                radial=mf.grids.radi_method.__name__,
+                prune=mf.grids.prune.__name__,
+                partition=mf.grids.becke_scheme.__name__,
+                radii_adjust=mf.grids.radii_adjust.__name__,
+                small_rho_cutoff=mf.small_rho_cutoff,
+            ),
+            init_guess=mf.init_guess,
+            conv_tol_grad=mf.conv_tol_grad,
+            max_cycle=mf.max_cycle,
+            damping=mf.damp,
+            diis_space=mf.diis_space,
+            diis_start_cycle=mf.diis_start_cycle,
+            final=integrate(mf.make_rdm1()),
+            minao=integrate(mf.get_init_guess(key="minao")),
+            points=dict(
+                rho_bohr3=rho.tolist(),
+                energy_density=(rho * eps).tolist(),
+                vrho_ha=potential[0].tolist(),
+            ),
+        )
     out["e_tot_ha"] = float(e)
     out["converged"] = bool(mf.converged)
     if args.pcm and hasattr(mf, "with_solvent"):
