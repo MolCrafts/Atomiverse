@@ -54,6 +54,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_uccsd.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -428,36 +429,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
-    nb::class_<Uccsd>(
-        m, "UCCSD", "Canonical all-electron UCCSD on a borrowed UHF reference.")
-        .def(
-            "__init__",
-            [](Uccsd* self, MethodHandle<UHF>& uhf, bool diis, int frozen,
-               double tol, int max_iter) {
-                new (self) Uccsd(uhf.method, diis, frozen, tol, max_iter);
-            },
-            nb::arg("uhf"), nb::arg("diis") = true, nb::arg("frozen") = 0,
-            nb::arg("tol") = 1e-10, nb::arg("max_iter") = 100,
-            nb::keep_alive<1, 2>())
-        .def_ro("frozen", &Uccsd::frozen)
-        .def_prop_ro("residual_l2", &Uccsd::residual_l2)
-        .def_prop_ro("residual_max", &Uccsd::residual_max)
-        .def(
-            "run",
-            [](Uccsd& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                CCSDResult result;
-                {
-                    nb::gil_scoped_release release;
-                    result = self.run(work);
-                }
-                ATV::cpu::to_molpy(work, *ref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh UHF and UCCSD. Return energies in Hartree and publish "
-            "the total in Frame units.");
+    bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(

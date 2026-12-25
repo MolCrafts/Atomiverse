@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::CCSD
 
+::: ATV::cuda::scf::CCSD<ATV::cuda::scf::UHF>
+
 ::: ATV::cpu::scf::CCSDResult
 
 ::: ATV::cpu::scf::KUHF

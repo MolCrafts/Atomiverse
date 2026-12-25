@@ -197,6 +197,7 @@ if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaUHF = _cpp.CudaUHF
+    CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaMP2", "CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += ["CudaMP2", "CudaRHF", "CudaUHF", "CudaUCCSD", "cuda_backend_info", "cuda_synchronize"]

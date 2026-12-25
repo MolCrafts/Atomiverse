@@ -12,8 +12,6 @@ _uhf = row(
     guess="minao",
 )
 _cpu, _cuda, _oracle, _ = _uhf.participants
-_cuda.available = False
-_cuda.unavailable_reason = "Native CUDA UCCSD is not implemented"
 SPEC = Method(
     id="uccsd",
     rows=[

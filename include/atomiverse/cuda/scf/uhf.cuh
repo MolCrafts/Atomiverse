@@ -57,6 +57,8 @@ namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+template <class Method>
+class CCSD;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
 class UHF : public cuda::Driver<ATV::scf::Phase>,
@@ -166,6 +168,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    friend class CCSD<UHF>;
+    void ground_state_(cpu::Frame&, CCSD<UHF>&);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
