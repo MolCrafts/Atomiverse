@@ -5,9 +5,9 @@
 #include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include <algorithm>
-#include <cub/block/block_reduce.cuh>
 #include <limits>
 
 namespace ATV::cuda::gpw::internal {
