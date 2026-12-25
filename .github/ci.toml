@@ -10,21 +10,13 @@ rust = true
 [check.versions]
 run = "python3 tools/check.py versions"
 
-[check.cpp]
-paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "rust-toolchain.toml", ".github/ci.toml"]
+[check.test]
+paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "rust-toolchain.toml"]
 os = ["linux", "macos"]
 setup = "tools/ci-setup.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 tools/check.py cpp python"
-
-[check.python]
-paths = ["python/*"]
-os = ["linux", "macos"]
-setup = "tools/ci-setup.sh"
-cache = ["build/ccache", "build/check-cache"]
-timeout = 120
-run = "python3 tools/check.py python"
 
 [check.package]
 stage = "master"
@@ -34,9 +26,8 @@ run = "python3 tools/check.py package"
 
 [check.docs]
 stage = "master"
-setup = "tools/ci-setup.sh"
-cache = ["build/ccache", "build/check-cache"]
-timeout = 120
+setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
+timeout = 60
 run = "python3 tools/check.py docs"
 
 [check.lint]

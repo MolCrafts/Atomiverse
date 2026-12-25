@@ -49,10 +49,14 @@ def molpy_commit() -> str:
     return toml(".github/ci.toml")["env"]["MOLPY_COMMIT"]
 
 
+def rust() -> str:
+    return toml("rust-toolchain.toml")["toolchain"]["channel"]
+
+
 def molpy_cache() -> Path:
-    """One place per host and molpy commit: its source and its wheel, for every worktree."""
+    """One place per host, molpy commit and Rust: molpy's source and wheel, for every worktree."""
     root = os.environ.get("ATV_CHECK_CACHE") or Path.home() / ".cache/atomiverse-check"
-    return Path(root) / molpy_commit()
+    return Path(root) / f"{molpy_commit()[:12]}-rust-{rust()}"
 
 
 @contextlib.contextmanager
@@ -156,6 +160,8 @@ def native(kind: str = "cpu") -> Path:
             "CMAKE_BUILD_WITH_INSTALL_RPATH": "ON",
             "BLA_VENDOR": "OpenBLAS",
             "CMAKE_CXX_COMPILER_LAUNCHER": shutil.which("ccache") or "",
+            "Rust_TOOLCHAIN": rust(),
+            "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
         },
     )
     run_config(config, resolve_source(str(ROOT)), build_dir=build)
@@ -204,7 +210,7 @@ def check_python() -> None:
 
 
 def check_docs() -> None:
-    native()
+    molpy_wheel()
     run(PYTHON, "-m", "zensical", "build", "--clean", "--strict")
 
 
@@ -260,6 +266,11 @@ def main(names: list[str]) -> None:
     if not names or set(names) - set(CHECKS):
         sys.exit(f"usage: tools/check.py {{{','.join(CHECKS)}}}...")
     os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    # molpy's wheel and the C++ bridge exchange frames only when one Rust built both;
+    # molpy's own rust-toolchain.toml would choose another for the wheel.
+    os.environ["RUSTUP_TOOLCHAIN"] = rust()
+    # molpy's release profile (LTO, one codegen unit) is for the published wheel.
+    os.environ.update(CARGO_PROFILE_RELEASE_LTO="false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
     for name in names:
         CHECKS[name]()

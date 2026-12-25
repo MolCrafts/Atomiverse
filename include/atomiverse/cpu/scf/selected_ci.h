@@ -34,7 +34,9 @@ struct SelectedCIResult {
 
   private:
     friend class SelectedCI;
+    /// @cond
     friend class ATV::cuda::scf::SelectedCI;
+    /// @endcond
     void publish(Frame& frame, double reference_energy);
     std::vector<std::uint64_t> alpha_, beta_;
     std::vector<double> coefficients_;

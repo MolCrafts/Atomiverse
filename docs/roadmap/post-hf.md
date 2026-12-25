@@ -13,7 +13,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| RMP2 | ✓ | ✓ | Canonical O(N⁵). Python `scf.MP2(rhf).run(frame)` runs fresh RHF and correlation on the backend of the supplied `RHF` or `CudaRHF`. `scf.CudaMP2` requires `CudaRHF`. Both match PySCF within 1e-6 Ha for all five [benchmark](../../benchmarks/scf/bench_rmp2.py) energies on water and the eight-water chain in STO-3G. `cuda::scf::MP2{cuda_rhf}.run(Frame&)` consumes device RHF orbitals/ERIs for energy; occupied tiling, cuBLAS contractions and CUB spin-channel reduction. Dense reference limit 215 AOs; timed by `benchmarks/perf/scf/mp2.cu` |
+| RMP2 | ✓ | ✓ | Canonical O(N⁵). Python `scf.MP2(rhf).run(frame)` runs fresh RHF and correlation on the backend of the supplied `RHF` or `CudaRHF`. `scf.CudaMP2` requires `CudaRHF`. Both match PySCF within 1e-6 Ha for all five [benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rmp2.py) energies on water and the eight-water chain in STO-3G. `cuda::scf::MP2{cuda_rhf}.run(Frame&)` consumes device RHF orbitals/ERIs for energy; occupied tiling, cuBLAS contractions and CUB spin-channel reduction. Dense reference limit 215 AOs; timed by `benchmarks/perf/scf/mp2.cu` |
 | UMP2 | ✓ | ○ | `MP2` on `UHF` |
 | ROMP2 | ✓ | ○ | UMP2 on ROHF reference |
 | Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable |
@@ -22,7 +22,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
 | ROMP2 gradient | ○ | ○ | |
 | MP2 Hessian | ○ | ○ | |
-| RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](../../benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).run(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
+| RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).run(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
 | RMP4(SDTQ) | ✓ | ○ | Closed-shell |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |
 
@@ -31,7 +31,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | FCI (determinant-driven) | ✓ | ✓ | `FCI<RHF>{mf}.run(frame)` in `cpu::scf` and `cuda::scf` uses all orbitals and electrons up to 14 spatial orbitals and 2,000 determinants. PySCF checks in `regressions/scf/multireference/REFERENCE.md` cover He, H₂, H₂O and H₂O²⁺ in Cartesian STO-3G. |
-| Variational selected CI | ◐ | ◐ | CUDA 12.4+ conditional graphs, up to 32 Davidson columns. C++ `SelectedCI{rhf}.run(frame)`, one real closed-shell ground state, up to 56 orbitals. [PySCF 2.15.1 pins](../../regressions/scf/selected-ci/REFERENCE.md) for H₂, H₆ and H₈. No perturbative correction or Python binding. |
+| Variational selected CI | ◐ | ◐ | CUDA 12.4+ conditional graphs, up to 32 Davidson columns. C++ `SelectedCI{rhf}.run(frame)`, one real closed-shell ground state, up to 56 orbitals. [PySCF 2.15.1 pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/selected-ci/REFERENCE.md) for H₂, H₆ and H₈. No perturbative correction or Python binding. |
 | Heat-bath CI | ○ | ○ | |
 
 CIS excitation energies live under
