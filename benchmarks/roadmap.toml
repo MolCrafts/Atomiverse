@@ -431,6 +431,16 @@ cuda = "not_implemented"
 reason = "CPU GHF shares the automatic exact J/K engine; a separately budget-constrained benchmark row has not been migrated."
 
 [[capabilities]]
+id = "dft.d4.molecular"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D4"
+scope = "Energy and Cartesian forces with EEQ and ATM off/on for neutral and charged molecules"
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "The public D4 energy and forces replay in regressions/scf/dispersion uses dftd4 4.3.1 pins. No scientific benchmark row covers this replay."
+
+[[capabilities]]
 id = "dft.rks.energy"
 chapter = "dft.md"
 label = "RKS molecular energy"

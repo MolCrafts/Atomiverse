@@ -201,12 +201,13 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**,
 
 **1 × 10⁻⁶ Ha.** Job gate for the pure dispersion energy. With matching
 geometry, PBE-D4 parameters, EEQ2019 charges, and in-tree reference
-polarizability tables, Atomiverse tracks the two-body term of simple-dftd4 /
-PySCF to well below micro-Hartree (ATM on H₂O is ~3×10⁻¹¹ Ha).
+polarizability tables, the comparison includes both BJ and ATM terms.
+Set `s9 = 1` explicitly to match PySCF. The ATM contribution on H₂O is
+only 3.34 × 10⁻¹¹ Ha, too small for this tolerance to detect its omission.
 
 ### What is checked
 
-`cpu::scf::D4{}.energy(frame)` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
+`cpu::scf::D4{.s9 = 1.0}.energy(frame)` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
 of the pinned −0.000195303719 Ha. Non-finite or out-of-tolerance exits
 non-zero with `got / want / tol`.
 
