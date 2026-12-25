@@ -45,7 +45,7 @@ void write_state(const cpu::Frame& f, bool image, BigInt step) {
                 throw std::runtime_error("missing atom in SHAKE result");
             for (auto key : {x, y, z}) {
                 std::cout << ',';
-                number(f.span(key)[row]);
+                number(f.span(key)[static_cast<std::size_t>(row)]);
             }
         }
     };

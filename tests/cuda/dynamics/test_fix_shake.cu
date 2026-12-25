@@ -60,6 +60,7 @@ TEST(FixShake, LaunchRepairsVelocityChangeBeforeDrift) {
     shake.launch(
         {input.context, input.frame, slot_of(md::Phase::initial_integrate), 1});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    shake.destroy({input.context, input.frame});
     ATV::cuda::to_cpu(input.frame, host);
     // Equal and opposite impulses retain the mass-weighted COM velocity.
     for (int i = 0; i < 2; ++i)
