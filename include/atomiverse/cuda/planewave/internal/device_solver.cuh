@@ -315,8 +315,10 @@ class DeviceBandSolver {
     ///        spectrum, coefficients and status stay on the device.
     /// @param tolerance Certified band residual norm [Ha]; the solve stops at
     ///        `final_band_solve_target(tolerance)`.
+    /// @param trial Optional device Ritz vectors from the preceding SCF.
     void enqueue_final_bands(FinalBandDestination out, double* spectrum,
-                             FinalBandStatus* status, double tolerance);
+                             FinalBandStatus* status, double tolerance,
+                             const cufftDoubleComplex* trial = nullptr);
     void accumulate_device_density(const cufftDoubleComplex* panel,
                                    const double* occupations, double volume);
 

@@ -598,6 +598,9 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                              frozen ? frozen->scf_destination() : nullptr);
         if (!frozen)
             publish_scf(solver.retrieve_fermi());
+        else if (!spin_polarized)
+            // Preserve the converged panel before the final solve clears it.
+            solver.stash_ritz(0);
     } else if (spin_polarized && use_smear) {
         AccReal mu_ha = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
         const int n_bs = n_bands;
