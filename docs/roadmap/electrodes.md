@@ -2,7 +2,7 @@
 
 Tutorial: [Electrodes](../tutorial/electrodes.md).
 
-Constant-potential electrodes are **Components on `cpu::md::MD`**, not a
+Constant-potential electrodes are **Components on MD**, not a
 driver category. Membership is atom type on the Frame
 (`add_electrode(type, psi)`); solved charges write `kAtom_charge`. The constrained two-site decks in
 `regressions/md/constant-potential/const-pot-bo-constrained.cpp` exercise the
@@ -15,16 +15,16 @@ under `md`.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Const-pot BO (Cholesky) | ✓ | ○ | Cached elastance and constraint factors |
+| Const-pot BO (Cholesky) | ✓ | ◐ | Cached elastance and constraint factors |
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
-| Per-electrode Ψ + η | ✓ | ○ | Unequal widths and an off-axis ion |
-| Constant charge (conq) | ✓ | ○ | Prescribed totals, mixed control and solved potentials |
-| Electroneutrality (electrode / global) | ✓ | ○ | Zero and nonzero targets, superseded by conq |
+| Per-electrode Ψ + η | ✓ | ◐ | Unequal widths and an off-axis ion |
+| Constant charge (conq) | ✓ | ◐ | Prescribed totals, mixed control and solved potentials |
+| Electroneutrality (electrode / global) | ✓ | ◐ | Zero and nonzero targets, superseded by conq |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
-| Electrode atom forces / charging work | ✓ | ○ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces |
+| Electrode atom forces / charging work | ✓ | ◐ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces |
 | Frozen electrode atoms | ✓ | ○ | |
 | QEq (bulk, ≠ electrode) | ✓ | ○ | See also [Force Fields](force-fields.md) |
 | MPI charge halo | ✓ | ○ | `const-pot-charge-halo-mpi` |

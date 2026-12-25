@@ -170,6 +170,7 @@ SystemScalars gather_scalars(const cpu::Frame& f) {
     sc.energy_angle = meta_or_zero(f, kEnergyAngle);
     sc.energy_dihedral = meta_or_zero(f, kEnergyDihedral);
     sc.energy_improper = meta_or_zero(f, kEnergyImproper);
+    sc.energy_charging_work = meta_or_zero(f, kEnergyChargingWork);
     sc.kinetic = meta_or_zero(f, kKinetic);
     sc.conserved = meta_or_zero(f, kConserved);
     sc.thermostat_energy = meta_or_zero(f, kThermostatEnergy);
@@ -194,6 +195,7 @@ void scatter_scalars(cpu::Frame& f, const SystemScalars& sc) {
     meta_put(f, kEnergyAngle, sc.energy_angle);
     meta_put(f, kEnergyDihedral, sc.energy_dihedral);
     meta_put(f, kEnergyImproper, sc.energy_improper);
+    meta_put(f, kEnergyChargingWork, sc.energy_charging_work);
     meta_put(f, kKinetic, sc.kinetic);
     meta_put(f, kConserved, sc.conserved);
     meta_put(f, kThermostatEnergy, sc.thermostat_energy);

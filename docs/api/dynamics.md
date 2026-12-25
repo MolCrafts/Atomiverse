@@ -43,7 +43,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::ConstPotBO
 
+::: ATV::cuda::md::ConstPotBO
+
 ::: ATV::cpu::electrodes::ChargingWork
+
+::: ATV::cuda::electrodes::ChargingWork
 
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul

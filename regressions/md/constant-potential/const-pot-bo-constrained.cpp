@@ -6,6 +6,17 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#ifdef BO_CUDA
+#include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/electrodes/charging_work.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
+
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -13,8 +24,10 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+using namespace ATV;
 
 namespace {
 void run(std::string_view mode, bool full, int steps) {
@@ -67,11 +80,14 @@ void run(std::string_view mode, bool full, int steps) {
     sim.set_integrator(backend::md::VelocityVerlet{0.001});
     sim.on(md::Phase::pre_force).add_ref(bo, -50);
     if (full) {
-        sim.set_neighbor(backend::md::NeighborList<>{6.0, 0.5});
+        sim.set_neighbor(List{6.0, 0.5});
         sim.set_evaluator(
             backend::PairGaussianCoul{6.0, {0, eta, 1.4, 0}, true});
     }
     sim.set_evaluator(backend::electrodes::ChargingWork{types, volts});
+#ifdef BO_CUDA
+    sim.set_thermo(0, {"step", "press"});
+#endif
     sim.build();
     sim.run(f, steps);
     std::printf(R"({"id":"%s","step":%d,"full":%d,"values":[)", mode.data(),

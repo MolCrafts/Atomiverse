@@ -124,6 +124,7 @@ struct MrecRecorder::Impl {
         f.meta.set(kEnergyAngle, sc.energy_angle);
         f.meta.set(kEnergyDihedral, sc.energy_dihedral);
         f.meta.set(kEnergyImproper, sc.energy_improper);
+        f.meta.set(kEnergyChargingWork, sc.energy_charging_work);
         f.meta.set(kKinetic, sc.kinetic);
         f.meta.set(kConserved, sc.conserved);
         f.meta.set(kThermostatEnergy, sc.thermostat_energy);

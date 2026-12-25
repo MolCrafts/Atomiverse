@@ -30,6 +30,7 @@ __device__ void scale_scalars(SystemScalars& s, double factor) {
     s.energy_angle *= factor;
     s.energy_dihedral *= factor;
     s.energy_improper *= factor;
+    s.energy_charging_work *= factor;
     s.kinetic *= factor;
     s.conserved *= factor;
     for (int k = 0; k < 6; ++k) {

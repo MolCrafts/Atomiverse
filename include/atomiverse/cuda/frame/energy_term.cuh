@@ -23,7 +23,7 @@ namespace cuda {
 ///        (LAMMPS thermo keywords `epair`, `ebond`, `eangle`, `edihed`,
 ///        `eimp`). Reciprocal-space and tail energies count as `Pair`, as on
 ///        CPU and in LAMMPS `epair`.
-enum class EnergyKind { Pair, Bond, Angle, Dihedral, Improper };
+enum class EnergyKind { Pair, Bond, Angle, Dihedral, Improper, ChargingWork };
 
 /// @brief Device sink of one style's energy: total + term [eV].
 struct EnergyTerm {
@@ -67,6 +67,9 @@ inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind,
         break;
     case EnergyKind::Dihedral:
         term = &scalars->energy_dihedral;
+        break;
+    case EnergyKind::ChargingWork:
+        term = &scalars->energy_charging_work;
         break;
     case EnergyKind::Improper:
         term = &scalars->energy_improper;

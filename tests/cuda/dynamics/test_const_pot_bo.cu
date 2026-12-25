@@ -1,0 +1,73 @@
+#include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
+#include "cuda/dynamics/noise_helpers.h"
+
+namespace {
+using namespace ATV;
+using ATV::cuda::md::ConstPotBO;
+using atv_test::dynamics::StreamDeviceInput;
+TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_tag)[i] = 10 - i;
+        f.span(kAtom_type)[i] = 1 + i / 2 + (i == 3);
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = i == 3 ? .25 : 0;
+        f.span(kAtom_x)[i] = i + 2;
+        f.span(kAtom_y)[i] = 1;
+        f.span(kAtom_z)[i] = i * 2;
+    }
+    f.rebuild_tag_index(0, 4);
+    StreamDeviceInput input(f);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO ref(1.4);
+    ConstPotBO device(1.4);
+    auto setup = [](auto& bo) {
+        bo.add_electrode(1, .5, .8).add_electrode_charge(2, -.125);
+        bo.rebuild_matrix_every_step = true;
+        bo.Ez = .05;
+        bo.write_electrode_forces = true;
+    };
+    setup(ref);
+    setup(device);
+    ref.build({ctx, f});
+    ref.launch({ctx, f, 0, 0});
+    device.build({input.context, input.frame});
+    ATV_CUDA_CHECK(
+        cudaStreamBeginCapture(input.stream, cudaStreamCaptureModeThreadLocal));
+    device.launch({input.context, input.frame, 0, 0});
+    cudaGraph_t graph;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(input.stream, &graph));
+    cudaGraphExec_t exec;
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+    for (int step = 0; step < 3; ++step)
+        ATV_CUDA_CHECK(cudaGraphLaunch(exec, input.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    ATV_CUDA_CHECK(cudaGraphExecDestroy(exec));
+    ATV_CUDA_CHECK(cudaGraphDestroy(graph));
+    device.on_retrieve({input.context, input.frame});
+    ASSERT_EQ(device.n_electrode(), 3);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(device.charges()[i], ref.charges()[i],
+                    1e-9 * std::abs(ref.charges()[i]));
+    EXPECT_NEAR(device.total_charge(1), -.125, 1e-12);
+    EXPECT_NEAR(device.electrode_potential(1), ref.electrode_potential(1),
+                1e-9 * std::abs(ref.electrode_potential(1)));
+    EXPECT_LT(device.solve_residual(), 1e-12);
+}
+TEST(ConstPotBO, BuildRejectsCoincidentSites) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_type)[i] = 1;
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 1;
+    }
+    StreamDeviceInput input(f);
+    ConstPotBO bo(1);
+    bo.add_electrode(1, .5);
+    EXPECT_THROW(bo.build({input.context, input.frame}), std::runtime_error);
+}
+} // namespace

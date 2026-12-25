@@ -1,0 +1,25 @@
+#include "atomiverse/cuda/electrodes/charging_work.cuh"
+#include "cuda/dynamics/noise_helpers.h"
+
+namespace {
+using namespace ATV;
+using ATV::cuda::electrodes::ChargingWork;
+TEST(ChargingWork, LaunchSumsOnlyAppliedPotentials) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_type)[i] = i + 1;
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = i + 1;
+    }
+    atv_test::dynamics::StreamDeviceInput input(f);
+    ChargingWork work({1, 2}, {.5, -1});
+    work.build({input.context, input.frame});
+    work.launch({input.context, input.frame, 0, 0});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    work.on_retrieve({input.context, input.frame});
+    EXPECT_DOUBLE_EQ(work.last_work(),
+                     input.context.units.electric_potential(1.5));
+}
+} // namespace
