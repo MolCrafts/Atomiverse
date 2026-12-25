@@ -2,8 +2,8 @@
 /// @brief Host pack of Cartesian contracted shells for the CUDA l>1 RHF path.
 ///
 /// Setup only: exponents, raw contraction coefficients, and AO maps. No
-/// integrals. The device step evaluates them (`launch_1e_integrals_lgt1`,
-/// `launch_eri_lgt1`, l ≤ 3). PySCF `scf.hf.get_jk` / `scf.hf.get_veff` consume
+/// integrals. Device Hermite tiles evaluate shells through g.
+/// PySCF `scf.hf.get_jk` / `scf.hf.get_veff` consume
 /// Cartesian `int2e` (`pyscf.scf._vhf.direct` with `intor='int2e_cart'`).
 /// Spherical bases then apply the same CartToSph sandwich as the CPU pack.
 #pragma once
@@ -24,20 +24,16 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief Highest angular momentum `launch_eri_lgt1` evaluates (Cartesian f).
-inline constexpr int kCudaCartesianLgt1Max = 3;
+/// @brief Highest orbital angular momentum of the CUDA RHF Hermite tiles.
+inline constexpr int kCudaCartesianLgt1Max = 4;
 
-/// @brief Named when a shell has l ≥ 4 (no device g-ERI).
-inline constexpr const char* kMissingKernelEriG = "launch_eri_g";
-
-/// @brief Named when Cartesian l ≤ 2 forces are requested (energy kernel only).
-inline constexpr const char* kMissingKernelForcesLgt1 =
-    "launch_rhf_forces_lgt1";
+/// @brief Named when a shell has l ≥ 5.
+inline constexpr const char* kMissingKernelEriH = "launch_eri_h";
 
 /// @brief Which CUDA RHF integral path a basis + nuclear charges take.
 enum class CudaRhfRouteKind {
     Sto3gSp,       ///< Uniform STO-3G, every shell l ≤ 1 (`launch_*_sp`).
-    CartesianLgt1, ///< Cartesian shells, max l ≤ 3 (spherical uses c2s).
+    CartesianLgt1, ///< Cartesian shells, max l ≤ 4 (spherical uses c2s).
     MissingKernel, ///< Device kernel does not exist; do not host-fill ERIs.
 };
 
@@ -51,7 +47,7 @@ struct CudaRhfRoute {
 /// @brief Ragged contracted-shell list (one angular shell, not one AO).
 ///
 /// Coefficients are the table values, **not** physically normalized.
-/// `launch_*_lgt1` multiplies by `contraction_norm(l, alpha)`.
+/// The Fock builder multiplies by `contraction_norm(l, alpha)`.
 struct CartesianShellPack {
     int n_shells = 0;
     int n_ao = 0;
@@ -195,7 +191,7 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
             max_l = sh.l;
     });
     if (max_l > kCudaCartesianLgt1Max)
-        return {CudaRhfRouteKind::MissingKernel, kMissingKernelEriG};
+        return {CudaRhfRouteKind::MissingKernel, kMissingKernelEriH};
     if (const auto family = default_orbital_ecp(basis); !family.empty()) {
         const auto& table = EcpPotential::family_table(family);
         for (int a = 0; a < natm; ++a) {
@@ -206,8 +202,7 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm) {
                                               "integrals are unavailable.");
         }
     }
-    // Spherical l ≤ 3 stays on this route. The fock build sandwiches
-    // S, T, V, and the Cartesian ERI with CartToSph (integrals.cpp).
+    // Spherical shells use the same device tiles with local transforms.
     return {CudaRhfRouteKind::CartesianLgt1, nullptr};
 }
 

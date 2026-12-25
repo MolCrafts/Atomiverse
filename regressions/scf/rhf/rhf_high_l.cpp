@@ -2,9 +2,14 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
-#include "atomiverse/cpu/scf/methods.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/rhf.cuh"
+#endif
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <utility>
 
 int main() {
@@ -97,7 +102,8 @@ int main() {
            -0.006174140850469967}}},
     };
     bool ok = true;
-    for (const auto& [basis, charge, energy, grad] : pins) {
+    auto evaluate = [&](const Pin& pin) {
+        const auto& [basis, charge, energy, grad] = pin;
         const bool zn = basis == BasisSet::Def2TZVPPD;
         const bool h2 = basis == BasisSet::CcPVDZ;
         const int n = h2 ? 2 : 3 - charge;
@@ -113,7 +119,11 @@ int main() {
                     convert(pos[a][d++], zn ? Length::Bohr : Length::Angstrom,
                             Length::Angstrom);
         }
+#ifdef __CUDACC__
+        ATV::cuda::scf::RHF rhf{basis, charge, 1e-12, 200};
+#else
         cpu::scf::RHF rhf{basis, charge, 1e-12, 200};
+#endif
         auto check = [&](const char* entry) {
             std::printf("charge %d %s %.16g Ha converged %d\n", charge, entry,
                         rhf.energy(), int(rhf.converged()));
@@ -126,7 +136,15 @@ int main() {
         rhf.run(frame);
         check("mutable");
         ok &= std::abs(frame.meta.get(kEnergy) / kHartreeInEv - energy) <= 1e-8;
+        const auto start = std::chrono::steady_clock::now();
         const auto result = rhf.forces(frame);
+        std::printf("forces_seconds %.9g\n",
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - start)
+                        .count());
+#ifdef __CUDACC__
+        ok &= rhf.last_scf_on_device() && rhf.last_force_on_device();
+#endif
         check("forces");
         ok &= std::abs(result.energy / kHartreeInEv - energy) <= 1e-8
               && result.energy == frame.meta.get(kEnergy);
@@ -143,6 +161,16 @@ int main() {
             }
             ok &= std::abs(sum) <= 1e-8;
             ++d;
+        }
+    };
+    for (const auto& pin : pins) {
+        try {
+            evaluate(pin);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "%s charge %d failed, %s\n",
+                         cpu::scf::basis_set_name(pin.basis), pin.charge,
+                         e.what());
+            ok = false;
         }
     }
     return ok ? 0 : 1;

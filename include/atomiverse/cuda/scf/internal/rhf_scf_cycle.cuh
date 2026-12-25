@@ -60,7 +60,7 @@ class RhfScfCycle {
                 const int* atom_of_mol, int n_occ, double tol, int max_iter,
                 double level_shift = 0.0);
 
-    /// @brief Device RHF from ragged Cartesian shells (l ≤ 3).
+    /// @brief Device RHF from ragged Cartesian shells (l ≤ 4).
     ///
     /// Raw table coefficients. See `RHFFockDevice`'s ragged constructor.
     /// @param n_prim_total Length of the flat `alpha` / `coeff` lists.

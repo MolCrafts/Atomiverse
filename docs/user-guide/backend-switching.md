@@ -51,22 +51,12 @@ mathematics: the code is compact and the linear algebra stays close to the
 physics. The CUDA path keeps the calculation device-resident; for the shells
 its kernels cover, no scientific data returns to the host mid-SCF.
 
-!!! warning "The CUDA SCF covers far less than the CPU one"
+!!! warning "Check the method and basis before switching"
 
-    The shape is the same; the coverage is not. Device Hartree–Fock is
-    `cuda::scf::RHF` and `cuda::scf::UHF` — there is no `RKS`, `UKS`,
-    `ROHF`, or `GHF` on device. Device-native integrals and analytic forces
-    cover Cartesian RHF shells with l ≤ 3 (`launch_*_sp` / `launch_*_lgt1`,
-    spherical def2 / cc via CartToSph) and UHF on STO-3G s/p.
-    `cuda::scf::UHF` **throws** outside that envelope
-    (`launch_eri_sp`, `launch_uhf_forces_sp`). `cuda::scf::RHF` throws
-    `launch_eri_g` (l ≥ 4) or
-    `launch_rhf_forces_lgt1` (forces outside STO-3G l ≤ 1) and does not fill
-    ERIs on the host. The plane-wave
-    backend is similarly narrower on device
-    than on host (LDA, spin-unpolarized). The
-    [roadmap](../roadmap/index.md) is the per-method statement of what each
-    backend actually does.
+    Consult the [Hartree–Fock roadmap](../roadmap/hartree-fock.md) for
+    angular momentum, effective core potential, and gradient coverage.
+    Unsupported bases raise an exception. Device RHF keeps the integrals
+    on the GPU throughout the solve.
 
 Either method also binds as an evaluator inside an outer driver, again with the
 same call on both devices:

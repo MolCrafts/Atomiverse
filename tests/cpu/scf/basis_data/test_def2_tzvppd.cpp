@@ -103,8 +103,8 @@ TEST(Def2TZVPPD, CudaHostSetup) {
               Route::CartesianLgt1);
     const int sc[] = {21};
     const auto route = internal::classify_cuda_rhf(kBasis, sc, 1);
-    EXPECT_EQ(route.kind, Route::MissingKernel);
-    EXPECT_STREQ(route.missing_kernel, internal::kMissingKernelEriG);
+    EXPECT_EQ(route.kind, Route::CartesianLgt1);
+    EXPECT_EQ(route.missing_kernel, nullptr);
     const int iodine[] = {53};
     EXPECT_THROW(internal::classify_cuda_rhf(kBasis, iodine, 1),
                  std::invalid_argument);

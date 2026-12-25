@@ -2,25 +2,11 @@
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
 ///
-/// **Energy path:** device integrals only — no host ERI fill.
-/// STO-3G l ≤ 1 uses `launch_*_sp`. Cartesian shells with l ≤ 3 use
-/// `launch_*_lgt1` (6-31G, 6-31G*, 6-31+G*, def2-TZVP f). Spherical
-/// bases with l ≤ 3 (def2-SVP, def2-TZVP) evaluate those Cartesian
-/// integrals and sandwich with CartToSph on device. l ≥ 4 throws
-/// `launch_eri_g`. The iteration is the Driver plan (PySCF
-/// `scf.hf.kernel` / `get_veff` = J − ½K via `scf._vhf.direct`
-/// `int2e_cart`).
-///
-/// **Forces:** STO-3G s/p analytic on device (`launch_rhf_forces_sp`).
-/// Any other energy with forces requested throws
-/// `launch_rhf_forces_lgt1`. Use `with_gradient(false)` for that energy,
-/// or `cpu::scf::RHF` for gradients. `run(const Frame&)` does not request
-/// forces and does not write the host Frame. The total is PySCF
-/// `scf.hf.energy_tot` (`energy_elec` + nuclear repulsion), stored on
-/// `energy()` [Hartree].
+/// Uniform STO-3G uses the s/p kernels. Ragged shells use Hermite tiles
+/// for energy and direct analytic gradients through g.
 
 #ifdef ATV_HAS_HF
-
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -281,8 +267,7 @@ void RHF::release_engine_() {
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
-                    bool host_current) {
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -319,19 +304,7 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
         throw std::invalid_argument(
             std::string("cuda::scf::RHF: missing kernel ")
             + route.missing_kernel
-            + ". Cartesian l<=3 is launch_eri_lgt1 on device (spherical "
-              "l<=3 sandwiches with CartToSph). l>=4 needs launch_eri_g. "
-              "No host ERI fill — use cpu::scf::RHF for this basis.");
-    }
-    if (nuclear_forces
-        && route.kind != cpu::scf::internal::CudaRhfRouteKind::Sto3gSp) {
-        throw std::invalid_argument(
-            std::string("cuda::scf::RHF::forces: missing kernel ")
-            + cpu::scf::internal::kMissingKernelForcesLgt1
-            + ". Device analytic gradients cover STO-3G l<=1 "
-              "(launch_rhf_forces_sp) only. Cartesian l<=3 energy: "
-              "with_gradient(false). Forces: "
-              "cpu::scf::RHF{basis}.forces(frame).");
+            + ". Use a basis with orbital angular momentum through g.");
     }
 
     release_engine_();
@@ -351,24 +324,27 @@ void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
     const auto& ws = loop_->slot.cycle->workspace();
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     const bool device_forces =
-        ws.device_sp_shells && ws.n > 0 && ws.P && ws.C && ws.eig
-        && ws.d_shell_alpha && ws.d_shell_atom && ws.d_shell_L && ws.d_ao_shell
-        && ws.d_ao_cart && ws.d_atom_pos && ws.d_W && ws.d_gradient
-        && frame.atoms.fx && frame.atoms.fy && frame.atoms.fz;
+        (ws.device_sp_shells || ws.hermite) && ws.n > 0 && ws.P && ws.C
+        && ws.eig && ws.d_shell_alpha && ws.d_shell_atom && ws.d_shell_L
+        && ws.d_ao_shell && ws.d_ao_cart && ws.d_atom_pos && ws.d_W
+        && ws.d_gradient && frame.atoms.fx && frame.atoms.fy && frame.atoms.fz;
     if (!device_forces) {
         throw std::runtime_error(
             "cuda::scf::RHF: compute_force is set but the device "
-            "s/p force workspace is incomplete (P/C/eig/shell maps).");
+            "force workspace is incomplete (P/C/eig/shell maps).");
     }
     launch_build_W_rhf(ws.d_W, ws.C, ws.eig, ws.n, ws.n_occ, stream);
     // The analytic gradient is assembled in FP64 and then published to the
     // Frame's fixed-point force columns (overwrite semantics).
     double* d_grad = ws.d_gradient;
-    launch_rhf_forces_sp(d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm, ws.P,
-                         ws.d_W, ws.d_shell_alpha, ws.d_shell_coeff,
-                         ws.d_shell_center, ws.d_shell_atom, ws.d_shell_L,
-                         ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
-                         ws.d_atom_pos, ws.n, ws.n_prim, ws.natm, stream);
+    if (ws.hermite)
+        ws.hermite->forces(ws, stream);
+    else
+        launch_rhf_forces_sp(d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm,
+                             ws.P, ws.d_W, ws.d_shell_alpha, ws.d_shell_coeff,
+                             ws.d_shell_center, ws.d_shell_atom, ws.d_shell_L,
+                             ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
+                             ws.d_atom_pos, ws.n, ws.n_prim, ws.natm, stream);
     cuda::store_forces(frame, d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm,
                        ws.natm, stream);
     last_force_device_ = true;
@@ -423,7 +399,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_force_device_ = false;
     energy_available_ = false;
     this->status_.reset();
-    assemble_(ctx, frame, nuclear_forces, host_current);
+    assemble_(ctx, frame, host_current);
     const bool device = loop_->slot.cycle->device_integrals();
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this

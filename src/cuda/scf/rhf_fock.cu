@@ -7,12 +7,12 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
 #include <type_traits>
@@ -418,7 +418,7 @@ RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, const double* alpha,
         if (L < 0 || L > cpu::scf::internal::kCudaCartesianLgt1Max) {
             throw std::invalid_argument(
                 std::string("cuda::scf::RHF: missing kernel ")
-                + cpu::scf::internal::kMissingKernelEriG
+                + cpu::scf::internal::kMissingKernelEriH
                 + " for angular momentum l=" + std::to_string(L));
         }
     }
@@ -468,126 +468,10 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
     coeff_mol_.assign(coeff_atom, coeff_atom + nflat);
 }
 
-// Cartesian → spherical sandwich. Same algebra as
-// IntegralWorkspace::c2s in integrals.cpp (CartToSph::block, row
-// rescaled by 1/sqrt(S_ii), column normalized in the Cartesian overlap).
-// Four-index order matches the column-major ERI
-// (i + j n + k n^2 + l n^3) contracted one index at a time.
-void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
-                    const std::vector<int>& shell_L,
-                    const std::vector<int>& ao_start, prec_t* S_cart,
-                    prec_t* T_cart, prec_t* V_cart, prec_t* ERI_cart, prec_t* S,
-                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph) {
-    static_assert(std::is_same<prec_t, double>::value,
-                  "spherical sandwich is double precision");
-    const std::size_t n2 =
-        static_cast<std::size_t>(n_cart) * static_cast<std::size_t>(n_cart);
-    std::vector<double> hS(n2);
-    cudaMemcpyAsync(hS.data(), S_cart, n2 * sizeof(double),
-                    cudaMemcpyDeviceToHost, stream);
-    cudaStreamSynchronize(stream);
-    auto Sij = [&](int i, int j) {
-        return hS[static_cast<std::size_t>(i + j * n_cart)];
-    };
-    cpu::scf::internal::CartToSph tables;
-    std::vector<double> hC(static_cast<std::size_t>(n_cart)
-                               * static_cast<std::size_t>(n_sph),
-                           0.0);
-    int col = 0;
-    for (int s = 0; s < static_cast<int>(shell_L.size()); ++s) {
-        const int L = shell_L[static_cast<std::size_t>(s)];
-        const int ao0 = ao_start[static_cast<std::size_t>(s)];
-        const int nc = (L + 1) * (L + 2) / 2;
-        const int ns = 2 * L + 1;
-        const auto& m = tables.block(L);
-        for (int j = 0; j < ns; ++j) {
-            std::vector<double> v(static_cast<std::size_t>(nc));
-            for (int i = 0; i < nc; ++i) {
-                const double diag = Sij(ao0 + i, ao0 + i);
-                if (!(diag > 0.0)) {
-                    throw std::runtime_error(
-                        "cuda::scf::RHF: Cartesian overlap diagonal is not "
-                        "positive; cannot build the spherical transform");
-                }
-                v[static_cast<std::size_t>(i)] = m(i, j) / std::sqrt(diag);
-            }
-            double nrm2 = 0.0;
-            for (int i = 0; i < nc; ++i)
-                for (int k = 0; k < nc; ++k)
-                    nrm2 += v[static_cast<std::size_t>(i)]
-                            * Sij(ao0 + i, ao0 + k)
-                            * v[static_cast<std::size_t>(k)];
-            if (!(nrm2 > 0.0)) {
-                throw std::runtime_error(
-                    "cuda::scf::RHF: spherical column norm is not positive");
-            }
-            const double inv = 1.0 / std::sqrt(nrm2);
-            for (int i = 0; i < nc; ++i)
-                hC[static_cast<std::size_t>((ao0 + i) + (col + j) * n_cart)] =
-                    v[static_cast<std::size_t>(i)] * inv;
-        }
-        col += ns;
-    }
-    if (col != n_sph) {
-        throw std::runtime_error(
-            "cuda::scf::RHF: spherical AO count does not match shell L");
-    }
-    prec_t* dC = nullptr;
-    ATV::cuda::device_malloc(&dC, hC.size() * sizeof(prec_t));
-    cudaMemcpyAsync(dC, hC.data(), hC.size() * sizeof(prec_t),
-                    cudaMemcpyHostToDevice, stream);
-    prec_t* temp = nullptr;
-    ATV::cuda::device_malloc(&temp, static_cast<std::size_t>(n_cart)
-                                        * static_cast<std::size_t>(n_sph)
-                                        * sizeof(prec_t));
-    const prec_t one = 1;
-    const prec_t zero = 0;
-    auto sand2 = [&](prec_t* src, prec_t* dst) {
-        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n_cart, n_sph, n_cart,
-                     &one, src, n_cart, dC, n_cart, &zero, temp, n_cart);
-        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n_sph, n_sph, n_cart,
-                     &one, dC, n_cart, temp, n_cart, &zero, dst, n_sph);
-    };
-    sand2(S_cart, S);
-    sand2(T_cart, T);
-    sand2(V_cart, V);
-
-    const int n_c2 = n_cart * n_cart;
-    const int n_c3 = n_c2 * n_cart;
-    const std::size_t n4c =
-        static_cast<std::size_t>(n_c2) * static_cast<std::size_t>(n_c2);
-    prec_t* scratch = nullptr;
-    ATV::cuda::device_malloc(&scratch, n4c * sizeof(prec_t));
-    // Contract i (fastest): (n_sph × n_cart^3) = C^T * ERI.
-    detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n_sph, n_c3, n_cart, &one,
-                 dC, n_cart, ERI_cart, n_cart, &zero, scratch, n_sph);
-    // Contract j, one (k,l) block at a time.
-    cublasDgemmStridedBatched(
-        handle, CUBLAS_OP_N, CUBLAS_OP_N, n_sph, n_sph, n_cart, &one, scratch,
-        n_sph, static_cast<long long>(n_sph) * n_cart, dC, n_cart, 0, &zero,
-        ERI_cart, n_sph, static_cast<long long>(n_sph) * n_sph, n_c2);
-    // Contract k, one l block at a time.
-    const int ns2 = n_sph * n_sph;
-    cublasDgemmStridedBatched(
-        handle, CUBLAS_OP_N, CUBLAS_OP_N, ns2, n_sph, n_cart, &one, ERI_cart,
-        ns2, static_cast<long long>(ns2) * n_cart, dC, n_cart, 0, &zero,
-        scratch, ns2, static_cast<long long>(ns2) * n_sph, n_cart);
-    // Contract l into the spherical tensor.
-    const int ns3 = ns2 * n_sph;
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, ns3, n_sph, n_cart, &one,
-                 scratch, ns3, dC, n_cart, &zero, ERI, ns3);
-    cudaStreamSynchronize(stream);
-    cudaFree(temp);
-    cudaFree(scratch);
-    cudaFree(dC);
-}
-
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
-    int* d_nprim = nullptr;
-    int* d_prim_off = nullptr;
 
     // Pure-s broadcast ctor: expand atom block → molecular shells now.
     if (pure_s_broadcast_) {
@@ -621,13 +505,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     const int n_shells = n_shells_;
     int n_cart = 0;
     int n_sph = 0;
-    int max_l = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
         n_cart += (L + 1) * (L + 2) / 2;
         n_sph += 2 * L + 1;
-        if (L > max_l)
-            max_l = L;
     }
     if (n_cart != n_ao_) {
         throw std::runtime_error(
@@ -793,22 +674,21 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
         cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
         scf.d_converged = static_cast<int*>(d_ptr);
     }
-    // Device forces (pure-s and mixed s/p) need W after SCF.
-    // Ragged l≤2 energy does not own launch_rhf_forces_lgt1.
     scf.device_sp_shells = !ragged_;
-    if (!ragged_) {
-        ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t));
-        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-            &scf.d_gradient,
-            3 * static_cast<std::size_t>(natm) * sizeof(double)));
-    }
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
 
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
     cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
 
-    // ── 3. Device integral kernels (s+p MD/OS; pure-s is the l=0 subset) ─
-    // Use the unified sp path for all device RHF so pure-s and mixed share
-    // one contraction (avoids dual-kernel norm/layout drift).
+    cublasHandle_t handle;
+    if (cublasCreate(&handle) != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("RHF: failed to create cuBLAS handle");
+    cublas_handle_ = handle;
+    if (cublasSetStream(handle, stream) != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("RHF: failed to set cuBLAS stream");
+
     if (!ragged_) {
         ATV::cuda::scf::launch_1e_integrals_sp(
             scf.S, d_T_, d_V_, scf.d_shell_alpha, scf.d_shell_coeff,
@@ -820,67 +700,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
             n, n_prim_, stream);
     } else {
-        ATV::cuda::device_malloc(&d_nprim, n_shells * sizeof(int));
-        ATV::cuda::device_malloc(&d_prim_off, n_shells * sizeof(int));
-        cudaMemcpyAsync(d_nprim, nprim_.data(), n_shells * sizeof(int),
-                        cudaMemcpyHostToDevice, stream);
-        cudaMemcpyAsync(d_prim_off, prim_off_.data(), n_shells * sizeof(int),
-                        cudaMemcpyHostToDevice, stream);
-        prec_t* S_tgt = scf.S;
-        prec_t* T_tgt = d_T_;
-        prec_t* V_tgt = d_V_;
-        prec_t* ERI_tgt = scf.ERI;
-        prec_t* S_cart_d = nullptr;
-        prec_t* T_cart_d = nullptr;
-        prec_t* V_cart_d = nullptr;
-        prec_t* ERI_cart_d = nullptr;
-        if (spherical_) {
-            const std::size_t n2c = static_cast<std::size_t>(n_cart)
-                                    * static_cast<std::size_t>(n_cart);
-            const std::size_t n4c = n2c * n2c;
-            ATV::cuda::device_malloc(&S_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&T_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&V_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&ERI_cart_d, n4c * sizeof(prec_t));
-            S_tgt = S_cart_d;
-            T_tgt = T_cart_d;
-            V_tgt = V_cart_d;
-            ERI_tgt = ERI_cart_d;
-        }
-        ATV::cuda::scf::launch_1e_integrals_lgt1(
-            S_tgt, T_tgt, V_tgt, scf.d_shell_alpha, scf.d_shell_coeff, d_nprim,
-            d_prim_off, scf.d_shell_center, scf.d_shell_L, scf.d_ao_shell,
-            scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_cart, natm, max_l,
-            stream);
-        ATV::cuda::scf::launch_eri_lgt1(
-            ERI_tgt, scf.d_shell_alpha, scf.d_shell_coeff, d_nprim, d_prim_off,
-            scf.d_shell_center, scf.d_shell_L, d_ao_start, n_shells, n_cart,
-            max_l, stream);
-        if (spherical_) {
-            cublasHandle_t handle_sph;
-            cublasCreate(&handle_sph);
-            cublasSetStream(handle_sph, stream);
-            cublas_handle_ = handle_sph;
-            apply_c2s_lgt1(handle_sph, stream, h_L, h_ao_start, S_cart_d,
-                           T_cart_d, V_cart_d, ERI_cart_d, scf.S, d_T_, d_V_,
-                           scf.ERI, n_cart, n);
-            cudaFree(S_cart_d);
-            cudaFree(T_cart_d);
-            cudaFree(V_cart_d);
-            cudaFree(ERI_cart_d);
-        }
+        scf.hermite = std::make_shared<HermiteIntegrals>();
+        scf.hermite->build(scf, h_L, h_atom_of, nprim_, prim_off_, spherical_,
+                           handle, d_T_, d_V_, stream);
     }
 
-    // ── 4. Hcore = T + V ──────────────────────────────────────────────
-    cublasHandle_t handle;
-    if (spherical_) {
-        handle = static_cast<cublasHandle_t>(cublas_handle_);
-    } else {
-        cublasCreate(&handle);
-        cublasSetStream(handle, stream);
-        cublas_handle_ = handle;
-    }
-
+    // Hcore = T + V
     cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
     work_t one = work_t(1);
@@ -935,8 +760,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaFree(d_work_solver);
     cudaFree(d_info);
     cudaFree(d_ao_start);
-    cudaFree(d_nprim);
-    cudaFree(d_prim_off);
     // Wave 7: d_V_nuc stays as the sole nuclear-repulsion source for SCF energy;
     // host scf.V_nuc is unused on the device-integral path.
 }

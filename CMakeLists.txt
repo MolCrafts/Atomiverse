@@ -843,6 +843,7 @@ if(ATV_BUILD_HF)
             src/cuda/linalg/pulay.cu
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
+            src/cuda/scf/hermite_integrals.cu
             src/cuda/scf/uhf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu

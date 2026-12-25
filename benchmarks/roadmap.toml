@@ -374,11 +374,11 @@ reason = "CPU quartets through four g shells and first derivatives use up to nin
 id = "hf.device_eri"
 chapter = "hartree-fock.md"
 label = "Device ERI"
-scope = "The CPU g-shell reference is archived. Device ERIs through g and their derivatives still need qualification."
+scope = "Device Hermite tiles through g have CPU Rys comparisons for values and derivatives. Live resource and transformation rows remain pending."
 rows = []
 cpu = "not_implemented"
 cuda = "pending_migration"
-reason = "The CPU g-shell reference is archived. Device ERIs through g and their derivatives still need qualification."
+reason = "Device Hermite tiles through g have CPU Rys comparisons for values and derivatives. Live resource and transformation rows remain pending."
 
 [[capabilities]]
 id = "hf.ecp"

@@ -818,10 +818,9 @@ engine; on this geometry the device is 3e-8 Ha (6-31G*) and 4e-7 Ha
 
 ### Device leg
 
-`cuda::scf::RHF` with `with_gradient(false)` (analytic forces outside
-STO-3G l ≤ 1 still throw `launch_rhf_forces_lgt1`). The SCF must report
-`last_scf_on_device()` and must not report `last_force_on_device()`.
-There is no host ERI fill. l ≥ 4 throws `launch_eri_g`.
+This energy-only case uses `cuda::scf::RHF` with `with_gradient(false)`.
+The SCF must report `last_scf_on_device()` and must not report
+`last_force_on_device()`. There is no host ERI fill.
 
 
 ## Reference — H₂O dimer HF/6-31G* Boys–Bernardi counterpoise
@@ -1133,3 +1132,36 @@ quartet, contraction over a Cartesian block of B entries costs O(NB)
 after the axis recurrences. Differentiation uses 2αG(i+1)−iG(i−1)
 with the original normalization. Shell-local transforms and the dual
 density contraction avoid a molecular derivative ERI tensor.
+
+### CUDA shell tiles
+
+Compile the same client as CUDA C++20 to exercise `cuda::scf::RHF`.
+Both builds use the same deck, charge, convergence threshold and checks.
+The CUDA force call must also report device SCF and device forces.
+
+For a primitive pair with sum exponent p and product center P, the
+McMurchie–Davidson expansion starts at E₀ = 1 with the pair exponential
+factored out. Raising a power on A gives
+E′ₜ = (P−A) Eₜ + Eₜ₋₁/(2p) + (t+1) Eₜ₊₁ along that axis.
+Overlap uses the product of the three zero-order coefficients times
+(π/p)^(3/2). The kinetic operator applies −½ times the Laplacian on B.
+
+For Coulomb integrals, ρ = pq/(p+q) and Rⁿ₀₀₀ = (−2ρ)ⁿ Fₙ(ρ|P−Q|²).
+Rⁿₜ₊₁,ᵤ,ᵥ = t Rⁿ⁺¹ₜ₋₁,ᵤ,ᵥ + (P−Q)ₓ Rⁿ⁺¹ₜ,ᵤ,ᵥ and likewise for y and z.
+Attraction sets ρ = p and Q to the nucleus. Contracting the pair expansions
+against R⁰ at the summed Hermite indices gives the original Gaussian
+integral because derivatives with respect to Q supply the ket parity
+(−1)^(τ+ν+φ). The simplex recurrence takes O(L⁴) work and two O(L³)
+layers per active block. With B Cartesian AO tuples and H₁ and H₂ Hermite
+terms per pair, the direct sum costs O(B H₁ H₂) per primitive quartet.
+
+Each canonical quartet transforms one shell index at a time before
+scattering distinct shell permutations. Gradients use C P Cᵀ and C W Cᵀ
+once per solve. The exchange weight averages both ket orders. The first
+three center derivatives use the original primitive coefficients, and
+translation invariance supplies the fourth. A common-center quartet
+contributes zero. The moving nuclear operator similarly cancels the sum
+of its two basis derivatives. Fixed slots per atom and axis allow
+segmented reduction before adding nuclear repulsion and converting the
+negative gradient to eV/Å. This path evaluates derivatives without
+screening or storing a molecular derivative tensor.

@@ -18,10 +18,14 @@
 #pragma once
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include <memory>
 
 namespace ATV {
 namespace cuda {
 namespace scf {
+namespace internal {
+class HermiteIntegrals;
+}
 
 /// @brief SCF electronic-structure workspace -- all arrays on device.
 ///
@@ -92,6 +96,7 @@ struct SCFWorkspace {
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
+    std::shared_ptr<internal::HermiteIntegrals> hermite;
 };
 
 } // namespace scf
