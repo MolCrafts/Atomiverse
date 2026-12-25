@@ -136,3 +136,42 @@ TEST(ImproperHarmonic, LaunchForceOnlyAccumulatesOverlappingTuples) {
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], tol)
                 << "row " << i;
 }
+
+TEST(ImproperHarmonic, LaunchStressOnlyReducesAcrossBlocks) {
+    auto host = chains_frame();
+    // Six chain tuples plus a full block, leaving a partial block to reduce.
+    for (int i = 0; i < 128; ++i)
+        host.add_improper(0, 1, 2, 3, 2);
+    ChainsDeviceInput input(host);
+    const std::vector<double> K{0.1, 0.2, 0.1 / 128}, chi0{0.2, -0.3, 0.4};
+    cpu::Context runtime;
+    cpu::ImproperHarmonic ref(K, chi0);
+    ref.build({runtime, host});
+    ref.launch({runtime, host, 0, 0, true, true});
+    ref.destroy({runtime, host});
+
+    ATV::cuda::ImproperHarmonic style(K, chi0);
+    style.build({input.context, input.frame});
+    ATV::cuda::LaunchContext ctx{input.context, input.frame, 0, 0};
+    ctx.energy_requested = false;
+    ctx.forces_requested = false;
+    ctx.stress_requested = true;
+    style.launch(ctx);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cpu::Frame result(host.nlocal());
+    ATV::cuda::to_cpu(input.frame, result);
+    style.destroy({input.context, input.frame});
+
+    EXPECT_EQ(result.meta.get(kEnergy), 0);
+    EXPECT_EQ(result.meta.get(kEnergyImproper), 0);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < host.nlocal(); ++i)
+            EXPECT_EQ(result.span(key)[i], 0);
+    // FP32 coordinate rounding affects the wrapped chain's bond vectors.
+    constexpr double tol = atv_test::tolerance<ATV::cuda::pos_t>(1e-11, 128);
+    for (int c = 0; c < 6; ++c) {
+        const double expected = host.meta.get(kStress)[c];
+        EXPECT_NEAR(result.meta.get(kStress)[c], expected, rel(expected, tol))
+            << "component " << c;
+    }
+}
