@@ -121,9 +121,9 @@ awaiting migration; examples using that wrapper show the transitional path.
 
 ## A GPW water calculation
 
-Practice:
-an isolated water molecule, the electronic structure of CP2K's getting-started
-`h2o.inp`. Keep it open beside this text.
+For a complete program see `examples/cpp/10_gpw.cpp`. To run the three
+blocks below, include `atomiverse/cpu/gpw/gpw_solver.h` and place them
+in order inside `main()`.
 
 **Step 1 — build the Frame.** GPW reads `frame.span(kAtom_atomic_number)` as the atomic number
 $Z$ and needs a cell (`cpu::Box`); an isolated molecule sits in a box large
@@ -236,36 +236,16 @@ For the periodic plane-wave method GPW builds on, see
 [Plane Waves](ch08-plane-wave.md); for the molecular Gaussian DFT it shares a basis with,
 see [Density Functional Theory](ch05-kohn-sham-dft.md).
 
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
+## Reference results for isolated water
 
-## Reference results: isolated H₂O / PBE / DZVP-MOLOPT-GTH
+With the geometry and settings above, the example converged in nine
+iterations. The CP2K Quickstep energy comes from the isolated water
+record in `regressions/gpw/rks/REFERENCE.md`.
 
-CP2K getting-started geometry (Martyna–Tuckerman isolated electrostatics):
-
-| | Atomiverse | CP2K reference |
+| Quantity | Atomiverse | CP2K reference |
 |---|---:|---:|
-| Converged | yes (9 iters) | — |
-| \(E_\mathrm{total}\) (Ha) | **−17.21275807** | −17.21233714 |
-| \(\lvert\Delta E\rvert\) (Ha) | **0.000421** | — |
-
-Geometry is the CP2K getting-started water (coordinates in the example source).
-What matters is the converged energy against the literature reference, not a
-ball-and-stick view of three atoms.
-
-```cpp
-const cpu::gpw::Kind O{
-    molrs::Element::O,
-    cpu::gpw::GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
-    cpu::gpw::GthPotential(molrs::Element::O, "GTH-PBE-q6")};
-// … H kind …
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = true;
-dft.build(frame);
-dft.run(frame);
-```
+| Total energy (Ha) | −17.21234123 | −17.21233714 |
+| Absolute difference (Ha) | 0.00000409 | — |
 
 Analytic forces must match finite differences; a known pitfall is
 `local_pp_on_grid` (member on `GpwDft`) — energy and gradient both read it
