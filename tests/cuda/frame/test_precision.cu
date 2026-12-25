@@ -140,7 +140,7 @@ TEST(Precision, EncodeForceRejectsOutOfRangeAndTruncatesTowardZero) {
     // OpenMM's range: 2^63 / 2^32 = 2^31 kJ/mol/nm.
     EXPECT_NEAR(limit, 2147483648.0 / cuda::kKjPerMolNmPerEvPerAngstrom,
                 1.0e-3);
-    cuda::fixed_t word = 0;
+    cuda::fixed_t word{};
     EXPECT_TRUE(cuda::encode_force(0.999 * limit, word));
     EXPECT_TRUE(cuda::encode_force(-0.999 * limit, word));
     EXPECT_FALSE(cuda::encode_force(1.001 * limit, word));
@@ -151,13 +151,24 @@ TEST(Precision, EncodeForceRejectsOutOfRangeAndTruncatesTowardZero) {
     EXPECT_FALSE(
         cuda::encode_force(std::numeric_limits<float>::infinity(), word));
     // Truncation toward zero is symmetric and below one resolution step.
-    cuda::fixed_t up = 0, down = 0;
+    cuda::fixed_t up{}, down{};
     ASSERT_TRUE(cuda::encode_force(1.234567890123, up));
     ASSERT_TRUE(cuda::encode_force(-1.234567890123, down));
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+    EXPECT_EQ(up.coarse, -down.coarse);
+    EXPECT_EQ(up.residual, -down.residual);
+    EXPECT_EQ(up.coarse,
+              static_cast<long long>(1.234567890123 * cuda::kForceFixedScale));
+#else
     EXPECT_EQ(up, -down);
+#endif
     EXPECT_LE(std::abs(cuda::decode_force<double>(up) - 1.234567890123),
               cuda::kForceFixedResolution);
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+    EXPECT_DOUBLE_EQ(1.234567890123, cuda::decode_force<double>(up));
+#else
     EXPECT_GE(1.234567890123, cuda::decode_force<double>(up));
+#endif
 }
 
 TEST(Precision, AddForceRaisesAccumulationFaultOnWrap) {
@@ -182,3 +193,98 @@ TEST(Precision, StoreForceRaisesConversionFaultOnNan) {
     EXPECT_EQ(read_fault(d).kinds, cuda::ForceFault::kConversion);
     cuda::destroy(d);
 }
+
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+namespace {
+__global__ void contend_k(cuda::fixed_t* force, cuda::ForceFault* fault,
+                          int permutation) {
+    const int thread = blockIdx.x * blockDim.x + threadIdx.x;
+    const int index =
+        permutation == 0
+            ? thread
+            : (permutation == 1 ? 767 - thread : (thread * 101) % 768);
+    constexpr double values[] = {-0.04185794752139746, 0.04153052211364241,
+                                 0.00021663280812055216};
+    cuda::DeferredForceAdds<1> adds;
+    adds.add(0, force, 0, values[index % 3], fault);
+    adds.check(fault);
+}
+
+__global__ void fault_k(cuda::fixed_t* force, cuda::ForceFault* fault) {
+    force[0] = {0, LLONG_MAX};
+    cuda::add_fixed(force, 0, {0, 1}, fault);
+}
+
+__global__ void consume_k(cuda::fixed_t* force, cuda::ForceFault* fault,
+                          const std::int64_t* tags) {
+    if (cuda::forces_consumable(fault, tags, 17))
+        force[0] = {};
+}
+} // namespace
+
+TEST(Precision, AddForceMaintainsBothWordsUnderContention) {
+    auto host = make_frame(3, 10.);
+    cuda::Frame d = cpu::to_cuda(host);
+    for (int i = 0; i < 3; ++i)
+        contend_k<<<6, 128>>>(d.atoms.fx + i, d.force_fault, i);
+    cuda::fixed_t words[3];
+    ASSERT_EQ(
+        cudaMemcpy(words, d.atoms.fx, sizeof(words), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    EXPECT_EQ(read_fault(d).kinds, 0u);
+    EXPECT_EQ(words[0], words[1]);
+    EXPECT_EQ(words[0], words[2]);
+    constexpr double exact =
+        (-0.04185794752139746 + 0.04153052211364241) + 0.00021663280812055216;
+    EXPECT_NEAR(cuda::decode_force<double>(words[0]), 256 * exact, 1.e-16);
+    cuda::destroy(d);
+}
+
+TEST(Precision, ForcesConsumableRefusesResidualOverflow) {
+    auto host = make_frame(1, 10.);
+    cuda::Frame d = cpu::to_cuda(host);
+    fault_k<<<1, 1>>>(d.atoms.fx, d.force_fault);
+    consume_k<<<1, 1>>>(d.atoms.fx, d.force_fault, d.atoms.tag);
+    const auto fault = read_fault(d);
+    EXPECT_EQ(fault.kinds, cuda::ForceFault::kAccumulation);
+    EXPECT_EQ(fault.step, 17);
+    EXPECT_EQ(fault.tag, 41);
+    EXPECT_THROW(cuda::to_cpu(d, host), std::runtime_error);
+    cuda::destroy(d);
+}
+#endif
+
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+namespace {
+__global__ void carry_k(cuda::fixed_t* force, cuda::ForceFault* fault, int sign,
+                        bool owned) {
+    const double tick = sign * cuda::kForceFixedResolution / 1024;
+    if (owned) {
+        for (int i = 0; i < 1024; ++i)
+            cuda::add_force_owned(force, 0, tick, fault);
+    } else {
+        cuda::DeferredForceAdds<1> adds;
+        adds.add(0, force, 0, tick, fault);
+        adds.check(fault);
+    }
+}
+} // namespace
+
+TEST(Precision, AddForceDetectsResidualOnlyCarryAtBothLimits) {
+    for (int sign : {-1, 1}) {
+        for (bool owned : {false, true}) {
+            auto host = make_frame(1, 10.);
+            cuda::Frame d = cpu::to_cuda(host);
+            const cuda::fixed_t initial{sign * LLONG_MAX, 0};
+            ASSERT_EQ(cudaMemcpy(d.atoms.fx, &initial, sizeof(initial),
+                                 cudaMemcpyHostToDevice),
+                      cudaSuccess);
+            carry_k<<<owned ? 1 : 8, owned ? 1 : 128>>>(
+                d.atoms.fx, d.force_fault, sign, owned);
+            ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+            EXPECT_EQ(read_fault(d).kinds, cuda::ForceFault::kAccumulation);
+            cuda::destroy(d);
+        }
+    }
+}
+#endif
