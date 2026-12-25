@@ -21,7 +21,7 @@ flag. Legend: [Roadmap index](index.md).
 | Internal / redundant internals | ○ | ○ | |
 | Variable-cell (iso / aniso) | ✓ | ○ | + joint atom+cell; cell geometry must be supported by the evaluator |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
-| Constrained opt | ○ | ○ | |
+| Constrained opt | ◐ | ○ | Single-rank fixed-cell distance constraints by bond type with projected gradients. Analytic and OpenMM checks in `regressions/minimizer/distance-constraints-opt/`. |
 
 CPU PME/PPPM use `FFTW_ESTIMATE` plans, so a minimization or trajectory is
 bit-reproducible across processes for a given thread count (a timed

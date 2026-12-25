@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
@@ -315,6 +316,64 @@ double lj_energy(cpu::Frame f) {
     eval.build();
     eval.run(f);
     return f.meta.get(kEnergy);
+}
+
+ATV_PERF_CASE(s, {"minimize.distance-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Projected descent on periodic LJ dimers",
+                  {"lj"},
+                  0.03,
+                  1e-5}) {
+    const int side = s.size(23);
+    if (side < 4 || side > 812)
+        throw UsageError("Use an FCC side between 4 and 812");
+    const BigInt steps = s.steps(10);
+    auto initial = lj_frame(side);
+    const int n = initial.nlocal();
+    initial.clear_tag_index();
+    initial.rebuild_tag_index(0, n);
+    for (int i = 0; i < n; i += 2)
+        initial.add_bond(i + 1, i + 2, 1);
+    initial.build_special_list();
+    const double distance = kFccA / std::sqrt(2.);
+    cpu::minimizer::Minimize opt;
+    if (s.threads() > 0)
+        opt.set_threads(s.threads());
+    opt.set_units("lj");
+    opt.set_optimizer(
+        cpu::minimizer::ProjectedGradient({{1, distance}}, 0.002));
+    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff});
+    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
+    opt.add_criterion(cpu::minimizer::DistanceConverged{1e-10});
+    opt.build();
+    s.instrument(opt);
+    auto run = [&](cpu::Frame& f) {
+        if (opt.run(f, steps) != steps)
+            throw std::runtime_error("Distance run stopped before budget");
+    };
+    s.warmup([&] {
+        auto f = initial;
+        run(f);
+    });
+    std::vector<cpu::Frame> frames(s.repeats(), initial);
+    size_t next = 0;
+    s.measure(steps, "iteration", [&] { run(frames[next++]); });
+    const auto& f = frames.back();
+    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    double residual = 0;
+    for (int i = 0; i < n; i += 2) {
+        double dx = x[i] - x[i + 1], dy = y[i] - y[i + 1], dz = z[i] - z[i + 1];
+        f.box.min_image(dx, dy, dz);
+        residual =
+            std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
+    }
+    s.metric("atoms", n, "count");
+    s.metric("constraints", n / 2, "count");
+    s.check_invariant("distance_residual", residual, 1e-12, "1",
+                      "Maximum relative dimer length error");
+    s.check_cpu_twin("final_energy", f.meta.get(kEnergy), lj_energy(f), 1e-10,
+                     1e-10, "epsilon", "Fresh Evaluate with rebuilt neighbors");
 }
 
 ATV_PERF_CASE(s, {"minimize.cpu",

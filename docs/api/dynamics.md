@@ -58,6 +58,41 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::minimizer::kAtomFixed
 
+::: ATV::cpu::minimizer::ProjectedGradient
+
+::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::minimizer::kDistanceReaction
+
+::: ATV::minimizer::kProjectedGradient
+
+For fixed-cell minimization on one rank, select distances by Frame bond
+type and keep the topology unchanged. For example, constrain type 1 to
+two length units with an initial scale of 0.1 length units per force unit.
+
+```cpp
+ATV::cpu::minimizer::ProjectedGradient step({{1, 2.0}}, 0.1);
+ATV::cpu::minimizer::Minimize opt;
+opt.set_optimizer_ref(step);
+opt.set_evaluator(ATV::cpu::BondHarmonic{{0.5, 0.0}, {0.0, 0.0}});
+opt.add_criterion(ATV::cpu::minimizer::DistanceConverged{1e-10});
+opt.build();
+opt.run(frame, 500);
+```
+
+Each selected pair must occur once. Use unambiguous minimum images.
+Components with up to 24 active bonds need independent constraint rows.
+Larger components must be trees with at most one fixed atom. A bond
+between two fixed atoms must already have its target length.
+Even a zero-step run projects the starting geometry and evaluates forces.
+The criterion checks maximum relative length error and maximum projected
+atomic force together.
+
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
+`kProjectedGradient` as three-component columns in force units. The
+gradient is zero on fixed rows. The reaction includes only distance
+constraints. `kStress` includes their virial in energy units.
+
 ::: ATV::cpu::minimizer::LBFGS
 
 `ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
