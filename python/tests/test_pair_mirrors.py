@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 import pytest
@@ -148,6 +149,9 @@ def _radial_energy(device, driver, frame, *terms):
         sim.set_evaluator(term)
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
+        if device == "cuda":
+            # CUDA MD tallies the step-zero virial only for a pressure consumer.
+            sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         sim.run(frame, 0)
     else:
         sim.run(frame)
