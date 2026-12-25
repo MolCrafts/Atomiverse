@@ -170,7 +170,8 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
-def test_cuda_mp2_frozen_water_matches_cpu():
+@pytest.mark.parametrize("method", ["MP2", "CudaMP2"])
+def test_cuda_mp2_frozen_water_matches_cpu(method):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -189,7 +190,7 @@ def test_cuda_mp2_frozen_water_matches_cpu():
     expected = scf.MP2(cpu, frozen=1).run(frame)
     frame_energy = frame.meta["energy"]
     frame.meta["energy"] = 0.0
-    actual = scf.CudaMP2(cuda, frozen=1).run(frame)
+    actual = getattr(scf, method)(cuda, frozen=1).run(frame)
 
     assert cuda.last_scf_on_device()
     assert actual.frozen == expected.frozen == 1
@@ -214,6 +215,7 @@ def test_cuda_mp2_reference_lifetime_and_frozen_space():
     assert method.frozen == result.frozen == 1
     assert result.e_corr == result.e_corr_os == result.e_corr_ss == 0.0
     assert scf.CudaMP2(scf.CudaRHF("STO-3G")).run(h2_frame()).e_corr < 0
+    assert scf.MP2(scf.CudaRHF("STO-3G")).run(h2_frame()).e_corr < 0
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")

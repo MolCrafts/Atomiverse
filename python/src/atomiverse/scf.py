@@ -74,7 +74,8 @@ Constructors
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
-    Canonical MP2 on an ``RHF`` or ``CudaRHF`` reference, respectively. Each
+    ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
     It returns an ``MP2Result`` with total,
     correlation, opposite-spin and same-spin energies in Hartree and writes
@@ -170,7 +171,17 @@ backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
-    MP2 = _cpp.MP2
+    if hasattr(_cpp, "CudaRHF"):
+        class MP2(_cpp.MP2):
+            """Canonical MP2 on the backend of the supplied RHF reference."""
+
+            def __new__(cls, rhf, frozen=0):
+                if isinstance(rhf, CudaRHF):
+                    return CudaMP2(rhf, frozen=frozen)
+                return super().__new__(cls)
+    else:
+        MP2 = _cpp.MP2
+
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
 
