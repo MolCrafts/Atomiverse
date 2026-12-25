@@ -175,6 +175,26 @@ TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSymmetricSphericalPairs) {
     check(BasisSet::Def2SVP, false, true);
 }
 
+TEST(ExactJK, ComputeRepeatsDenseSymmetricContractionExactly) {
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000.);
+    ASSERT_TRUE(engine.cached());
+    const int n = ints.n_basis;
+    RealMatrix p = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            p(i, j) = std::sin(i + j + 0.2);
+    RealMatrix j, k, repeated_j, repeated_k;
+    const int previous = omp_get_max_threads();
+    omp_set_num_threads(4);
+    engine.compute(p, j, k);
+    engine.compute(p, repeated_j, repeated_k);
+    omp_set_num_threads(previous);
+    EXPECT_TRUE(std::equal(j.begin(), j.end(), repeated_j.begin()));
+    EXPECT_TRUE(std::equal(k.begin(), k.end(), repeated_k.begin()));
+}
+
 TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads) {
     // ATV_BUILD_HF requires OpenMP.
     const int previous = omp_get_max_threads();
