@@ -1,6 +1,26 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "forcefield.wall.lj93"
+chapter = "force-fields.md"
+label = "Fixed LJ 9-3 wall"
+scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
+
+[[capabilities]]
+id = "forcefield.wall.lj126"
+chapter = "force-fields.md"
+label = "Fixed LJ 12-6 wall"
+scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
+
+[[capabilities]]
 id = "forcefield.coulomb.special"
 chapter = "force-fields.md"
 label = "Standalone cut and screened Coulomb special pairs"
