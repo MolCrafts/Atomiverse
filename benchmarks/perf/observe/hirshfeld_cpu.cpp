@@ -17,7 +17,7 @@ using namespace atv_perf;
 
 // Independent eight-water clusters at 30 A^3 per water. Reuse the sampled
 // input, measuring the complete public partition including preparation.
-void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& partition) {
+void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges) {
     const int count = s.size(s.variant() == "ensemble" ? 2083 : 1);
     if (count < 1)
         throw UsageError("--size must be positive (number of clusters)");
@@ -59,7 +59,7 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& partition) {
     std::vector<double> q;
     auto run = [&] {
         for (int i = 0; i < count; ++i)
-            q = partition(frame, grid, beta);
+            q = charges(frame, grid, beta);
     };
     s.warmup(run);
     s.measure(count, "cluster", run);
