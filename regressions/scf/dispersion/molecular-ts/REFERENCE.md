@@ -94,3 +94,17 @@ With G points, N atoms and K AOs, the grid costs O(G(K² + N²))
 including Becke response. Only the point list spans G. AO and derivative
 buffers span one batch. The isolated pair sum costs O(N²). The dense
 RHF response retains O(K⁴) ERIs and the existing CPHF skeleton derivatives.
+
+## Device pair contraction
+
+For supplied volume ratios, partition the atoms into tiles of 16 and
+pad the tile count T to odd. Round k pairs tiles k+i and k−i modulo T,
+for 0 ≤ i ≤ (T−1)/2. Every pair has a unique midpoint since 2 is
+invertible modulo T. At i=0 take only the strict lower triangle.
+Each block reduces the two endpoint contributions by row and by
+transposed column. Count energy at the first endpoint only. Disjoint
+tile ownership within a round and stream ordering between rounds give
+a fixed accumulation order without floating-point atomics. The work
+is O(N²) with O(N) device storage and constant scratch per block.
+This checks the fixed-volume derivative and adjoints independently
+of the density and orbital response.
