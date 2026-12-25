@@ -59,6 +59,15 @@ Only a strict excursion past half the x length schedules the next
 positions. This remap leaves velocity alone even on a simultaneous
 crossing. Ordinary `Domain::pbc` subtracts Hdot n for removed image n.
 
+On CUDA the first half-step measures peculiar kinetic energy once and
+later steps reuse the carried value. The final half-step combines the
+force kick and measurement. CUB reduces each block in double precision,
+then the last block advances the chain after all blocks contribute.
+The drift wraps ordinary crossings. When a flip is pending, the flip
+kernel transforms each image and wraps the position in the new basis
+without accessing velocities. The last block publishes the updated cell.
+Both reductions use device counters on the MD stream.
+
 ## Record comparison
 
 - Thermo columns are lo xyz, hi xyz, xy xz yz, PE, lab KE, total energy,

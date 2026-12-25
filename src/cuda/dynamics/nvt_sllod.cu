@@ -274,10 +274,8 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
 __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
                          pos_t* __restrict__ z, pos_t* __restrict__ xc,
                          pos_t* __restrict__ yc, pos_t* __restrict__ zc,
-                         mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-                         mixed_t* __restrict__ vz, ImageInt* __restrict__ image,
-                         geom_t* __restrict__ box, Device* d, int n,
-                         const ForceFault* fault) {
+                         ImageInt* __restrict__ image, geom_t* __restrict__ box,
+                         Device* d, int n, const ForceFault* fault) {
     if (state_frozen(fault) || !ATV::md::sllod_flip_pending(d->flow))
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -294,7 +292,8 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         double px = load_position(x, xc, i);
         double py = load_position(y, yc, i);
         double pz = load_position(z, zc, i);
-        double ux = vx[i], uy = vy[i], uz = vz[i];
+        // Null h_rate suppresses the velocity jump for Domain::remap_all.
+        double ux = 0, uy = 0, uz = 0;
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flipped.h, flipped.h_inv,
                            nullptr, shift);
@@ -302,9 +301,6 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y,
         store_position(x, xc, i, static_cast<mixed_t>(px));
         store_position(y, yc, i, static_cast<mixed_t>(py));
         store_position(z, zc, i, static_cast<mixed_t>(pz));
-        vx[i] = static_cast<mixed_t>(ux);
-        vy[i] = static_cast<mixed_t>(uy);
-        vz[i] = static_cast<mixed_t>(uz);
     }
     __syncthreads();
     __shared__ bool is_last;
@@ -562,9 +558,9 @@ void NvtSllod::launch(const LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::pre_exchange)) {
         if (!can_flip_)
             return;
-        flip_box<<<grid, block, 0, stream>>>(
-            a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-            a.image, frame.box, d, n, frame.force_fault);
+        flip_box<<<grid, block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr,
+                                             a.z_corr, a.image, frame.box, d, n,
+                                             frame.force_fault);
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
         measure_thermostat<true><<<grid, block, 0, stream>>>(
             a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr,

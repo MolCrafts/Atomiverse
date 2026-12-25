@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -38,22 +39,24 @@ namespace {
 constexpr double kTol = atv_test::tolerance<ATV::cuda::mixed_t>(1e-11, 64 * 10);
 constexpr int kN = 6;
 
-cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0)) {
-    cpu::Frame f(kN);
+cpu::Frame sheared_input(const Mat3& cell = Mat3::diagonal(10.0, 9.0, 8.0),
+                         int count = kN) {
+    cpu::Frame f(count);
     const double x[kN] = {0.5, 3.0, 9.9, 5.0, 7.5, 2.0};
     const double y[kN] = {8.95, 2.0, 4.0, 0.05, 6.0, 7.0};
     const double z[kN] = {1.0, 7.9, 3.0, 4.0, 0.1, 5.5};
     const double vx[kN] = {0.01, -0.02, 0.15, 0.0, 0.03, -0.01};
     const double vy[kN] = {0.12, 0.01, -0.02, -0.1, 0.0, 0.02};
     const double vz[kN] = {0.0, 0.14, 0.01, -0.03, -0.12, 0.0};
-    for (int i = 0; i < kN; ++i) {
-        f.span(kAtom_x)[i] = x[i];
-        f.span(kAtom_y)[i] = y[i];
-        f.span(kAtom_z)[i] = z[i];
-        f.span(kAtom_vx)[i] = vx[i];
-        f.span(kAtom_vy)[i] = vy[i];
-        f.span(kAtom_vz)[i] = vz[i];
-        f.span(kAtom_mass)[i] = 1.0 + 0.5 * i;
+    for (int i = 0; i < count; ++i) {
+        const int row = i % kN;
+        f.span(kAtom_x)[i] = x[row];
+        f.span(kAtom_y)[i] = y[row];
+        f.span(kAtom_z)[i] = z[row];
+        f.span(kAtom_vx)[i] = vx[row];
+        f.span(kAtom_vy)[i] = vy[row];
+        f.span(kAtom_vz)[i] = vz[row];
+        f.span(kAtom_mass)[i] = 1.0 + 0.5 * row;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     }
@@ -115,7 +118,8 @@ double unwrapped(const cpu::Frame& f, int i, int a) {
 
 void expect_same_state(const cpu::Frame& device, const cpu::Frame& reference,
                        double tol) {
-    for (int i = 0; i < kN; ++i) {
+    ASSERT_EQ(device.nlocal(), reference.nlocal());
+    for (int i = 0; i < reference.nlocal(); ++i) {
         for (int a = 0; a < 3; ++a)
             EXPECT_NEAR(unwrapped(device, i, a), unwrapped(reference, i, a),
                         tol)
@@ -248,13 +252,18 @@ TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) {
 TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     Mat3 cell = Mat3::diagonal(10., 9., 8.);
     cell(0, 1) = 4.95;
-    auto reference = sheared_input(cell);
-    auto device = sheared_input(cell);
-    // Atom 0 crosses y on the second step, during the pending flip.
-    reference.span(kAtom_y)[0] = device.span(kAtom_y)[0] = 8.82;
+    // Exercise last-block publication with a partial block. Its last row
+    // repeats row zero and crosses y on the flip step too.
+    constexpr int last = (ATV::cuda::kDefaultBlock / kN + 1) * kN;
+    auto reference = sheared_input(cell, last + 1);
+    auto device = sheared_input(cell, last + 1);
+    for (int i : {0, last})
+        reference.span(kAtom_y)[i] = device.span(kAtom_y)[i] = 8.82;
     cpu_run(reference, md::kFlowXY, .01, 2, 1);
     cuda_run(device, md::kFlowXY, .01, 2, 1);
-    EXPECT_EQ(device.span(kAtom_image)(0, 1), 1);
-    EXPECT_GT(device.span(kAtom_vx)[0], .08);
+    for (int i : {0, last}) {
+        EXPECT_EQ(device.span(kAtom_image)(i, 1), 1);
+        EXPECT_GT(device.span(kAtom_vx)[i], .08);
+    }
     expect_same_state(device, reference, kTol);
 }
