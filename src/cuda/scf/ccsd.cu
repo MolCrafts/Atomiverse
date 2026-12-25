@@ -488,7 +488,13 @@ cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
         if (!result_.converged)
             throw std::invalid_argument(
                 "CCSD: amplitudes did not converge within the iteration cap");
-        mf_.teardown_pass(frame, false);
+        // The packet already contains the only requested observable. A
+        // classical Frame download would round the caller's coordinates.
+        mf_.release_backend_();
+        const double energy = result_.e_tot * units::kHartreeInEv;
+        frame.meta.get(kEnergy) = energy;
+        if (frame.meta.contains(kEnergyElectronic.key))
+            frame.meta.get(kEnergyElectronic) = energy;
     } catch (...) {
         result_.converged = false;
         try {

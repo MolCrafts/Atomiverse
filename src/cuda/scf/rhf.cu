@@ -195,6 +195,7 @@ class RhfConverged : public cuda::Criterion {
 struct RhfLoopState {
     EngineSlot slot;
     internal::NuclearIdentity identity;
+    std::vector<double> positions_bohr;
     RhfStage fock;
     RhfStage mix;
     RhfStage diag;
@@ -263,6 +264,19 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
     if (n <= 0) {
         host_Z_.clear();
         return;
+    }
+    // Preserve electronic input before classical pos_t rounding. Mixed
+    // reconstruction can also perturb nearly dependent DIIS histories.
+    if constexpr (kPrecisionMode != PrecisionMode::Double) {
+        auto& positions = loop_->positions_bohr;
+        positions.resize(3 * frame.nlocal());
+        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+                   z = frame.span(kAtom_z);
+        for (std::size_t i = 0; i < frame.nlocal(); ++i) {
+            positions[3 * i] = x[i] * units::kAngstromInBohr;
+            positions[3 * i + 1] = y[i] * units::kAngstromInBohr;
+            positions[3 * i + 2] = z[i] * units::kAngstromInBohr;
+        }
     }
     host_Z_.resize(static_cast<std::size_t>(n));
     const auto type = frame.span(kAtom_atomic_number);
@@ -345,7 +359,10 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
         loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
                                                     tol, max_iter, level_shift);
     }
-    loop_->slot.cycle->build(ctx.stream, frame);
+    loop_->slot.cycle->build(ctx.stream, frame,
+                             host_current && !loop_->positions_bohr.empty()
+                                 ? loop_->positions_bohr.data()
+                                 : nullptr);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {

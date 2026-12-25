@@ -111,7 +111,8 @@ class RHFFockDevice {
                   const double* coeff_atom, int n_occ,
                   double level_shift = 0.0);
 
-    void build(const SolverContext& ctx, SCFWorkspace& ws);
+    void build(const SolverContext& ctx, SCFWorkspace& ws,
+               const double* positions_bohr = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 

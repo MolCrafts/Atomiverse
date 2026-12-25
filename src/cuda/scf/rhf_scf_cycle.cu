@@ -174,7 +174,8 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
                                         level_shift_);
 }
 
-void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
+void RhfScfCycle::build(void* stream, cuda::Frame& frame,
+                        const double* positions_bohr) {
     SolverContext ctx{stream, frame, 0};
     switch (path_) {
     case Path::RHFHostIntegrals:
@@ -185,7 +186,7 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
         convergence_->build(ctx, workspace_);
         break;
     case Path::RHFDeviceIntegrals:
-        rhf_fock_device_->build(ctx, workspace_);
+        rhf_fock_device_->build(ctx, workspace_, positions_bohr);
         diis_->build(ctx, workspace_);
         eigen_->build(ctx, workspace_);
         rhf_density_->build(ctx, workspace_);
