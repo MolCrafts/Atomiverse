@@ -598,3 +598,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "longrange.ewald-2d"
+chapter = "force-fields.md"
+label = "Open-z point-charge Ewald"
+scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."

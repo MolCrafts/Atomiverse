@@ -46,6 +46,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairDpd
 
+::: ATV::cpu::Ewald2D
+
+::: ATV::cuda::Ewald2D
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
