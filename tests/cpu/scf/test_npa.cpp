@@ -12,6 +12,25 @@ TEST(NPA, RunRejectsGhostsBeforePublishing) {
 }
 
 namespace internal {
+TEST(NpaBasis, GroupReusesInterleavedShellsAndRejectsUnsupportedInputs) {
+    NpaBasis basis;
+    basis.species = {8, 1, 0, 119};
+    NpaBasis::GroupIndex index(basis.species.size());
+    basis.group(index, 0, 0);
+    basis.group(index, 1, 0);
+    basis.group(index, 0, 1);
+    const auto& oxygen = basis.group(index, 0, 0);
+    EXPECT_EQ(basis.groups.size(), 3u);
+    EXPECT_EQ(&oxygen, &basis.groups.front());
+    EXPECT_EQ(oxygen.core, 1);
+    EXPECT_EQ(oxygen.minimal, 2);
+    EXPECT_THROW(basis.group(index, 0, -1), std::invalid_argument);
+    EXPECT_THROW(basis.group(index, 0, kMaxLOrbital + 1),
+                 std::invalid_argument);
+    EXPECT_THROW(basis.group(index, 2, 0), std::invalid_argument);
+    EXPECT_THROW(basis.group(index, 3, 0), std::invalid_argument);
+}
+
 TEST(NpaBasis, PopulationsWeightValenceAndFollowPermutedOwners) {
     // For one occupied AO, S12=t and weights (1,t²) up to a common
     // factor. The second component of sqrt(W S W) e1 follows from the

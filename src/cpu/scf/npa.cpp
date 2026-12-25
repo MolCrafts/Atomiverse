@@ -10,7 +10,6 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -95,7 +94,7 @@ RealMatrix orthogonalize(const RealMatrix& x, const RealMatrix& s) {
     auto [e, u] = xt::linalg::eigh(gram);
     RealMatrix scaled = u;
     for (size_t j = 0; j < e.size(); ++j) {
-        if (!(e(j) > 1e-15))
+        if (!(e(j) > NpaBasis::rank_cutoff))
             throw std::runtime_error("NPA: rank-deficient weighted overlap");
         xt::view(scaled, xt::all(), j) /= std::sqrt(e(j));
     }
@@ -103,11 +102,21 @@ RealMatrix orthogonalize(const RealMatrix& x, const RealMatrix& s) {
 }
 } // namespace
 
-NpaGroup& NpaBasis::add_group(int atom, int l, int z) {
+NpaGroup& NpaBasis::group(GroupIndex& index, int atom, int l) {
+    const int z = species.at(atom);
+    if (l < 0 || l > kMaxLOrbital || l >= int(counts[0].core.size()) || z < 1
+        || z > counts[std::size(counts) - 1].last)
+        throw std::invalid_argument(
+            "NPA: unsupported element or angular momentum");
+    // One-based indices survive reallocation and leave zero for unseen groups.
+    auto& id = index.at(atom)[l];
+    if (id)
+        return groups[id - 1];
     const auto* row = std::lower_bound(
         std::begin(counts), std::end(counts), z,
         [](const ShellCounts& r, int value) { return r.last < value; });
     groups.push_back({atom, l, row->core[l], row->minimal[l], {}});
+    id = static_cast<int>(groups.size());
     return groups.back();
 }
 
@@ -116,32 +125,24 @@ void NpaBasis::update(const IntegralView& ints) {
         throw std::invalid_argument("NPA: ECP cores are unsupported");
     // The borrowed method's basis is immutable. Its shell order depends
     // only on the ordered species, never on coordinates.
-    std::vector<int> z;
-    for (const auto& atom : ints.atoms)
-        z.push_back(atom.Z);
-    if (!z.empty() && species == z && dimension == ints.n_basis
-        && spherical == ints.spherical())
-        return;
-    if (z.empty() || ints.shell_atom.size() != ints.shells.size())
-        throw std::invalid_argument("NPA: incomplete shell ownership");
-    std::vector<std::array<int, kMaxLOrbital + 1>> index(z.size());
     NpaBasis next;
-    int ao = 0;
+    next.spherical = ints.spherical();
+    for (const auto& atom : ints.atoms)
+        next.species.push_back(atom.Z);
+    if (!next.species.empty() && species == next.species
+        && dimension == ints.n_basis && spherical == next.spherical)
+        return;
+    if (next.species.empty() || ints.shell_atom.size() != ints.shells.size())
+        throw std::invalid_argument("NPA: incomplete shell ownership");
+    GroupIndex index(next.species.size());
+    auto& ao = next.dimension;
     for (const auto& b : blocks_from_shells(ints.shells)) {
         const int a = ints.shell_atom.at(b.ao_start);
         const int l = b.l;
-        if (l < 0 || l > kMaxLOrbital || z.at(a) < 1
-            || z.at(a) > counts[std::size(counts) - 1].last)
-            throw std::invalid_argument(
-                "NPA: unsupported element or angular momentum");
-        auto& id = index[a][l];
-        if (!id) {
-            next.add_group(a, l, z[a]);
-            id = static_cast<int>(next.groups.size());
-        }
-        const int d = ints.spherical() ? 2 * l + 1 : b.n_cart;
-        auto& indices = next.groups[id - 1].radial.emplace_back(d, -1);
-        if (ints.spherical())
+        auto& group = next.group(index, a, l);
+        const int d = next.spherical ? 2 * l + 1 : b.n_cart;
+        auto& indices = group.radial.emplace_back(d, -1);
+        if (next.spherical)
             std::iota(indices.begin(), indices.end(), ao);
         for (int k = 0; k < b.n_cart; ++k) {
             const auto& sh = ints.shells.at(b.ao_start + k);
@@ -149,7 +150,7 @@ void NpaBasis::update(const IntegralView& ints) {
                 || sh.cart < 0 || sh.cart >= b.n_cart)
                 throw std::invalid_argument(
                     "NPA: inconsistent shell components");
-            if (!ints.spherical()) {
+            if (!next.spherical) {
                 if (indices[sh.cart] != -1)
                     throw std::invalid_argument(
                         "NPA: duplicate Cartesian component");
@@ -160,10 +161,7 @@ void NpaBasis::update(const IntegralView& ints) {
     }
     if (ao != ints.n_basis)
         throw std::invalid_argument("NPA: shell dimension mismatch");
-    groups = std::move(next.groups);
-    species = std::move(z);
-    dimension = ao;
-    spherical = ints.spherical();
+    *this = std::move(next);
 }
 
 std::vector<std::array<double, 2>>
@@ -214,11 +212,12 @@ NpaBasis::populations(const RealMatrix& s, const SlaterDeterminant& det) const {
             }
         auto [occ, v] = linalg::diagonalize_fock_generalized(p, metric);
         for (int cut : {core, minimal})
-            if (cut > 0 && cut < r && occ(r - cut) - occ(r - cut - 1) <= 1e-12)
+            if (cut > 0 && cut < r
+                && occ(r - cut) - occ(r - cut - 1) <= occupation_tolerance)
                 throw std::runtime_error(
                     "NPA: ambiguous occupation at shell partition");
         for (int j = 0; j < r; ++j) {
-            const int space = j < core ? 0 : j < minimal ? 1 : 2;
+            const int space = group.space(j);
             // Scale before projection: (I-CC^T S) B W = V W.
             const double scale = space == 1 ? occ(r - 1 - j) : 1;
             spaces[space].push_back(
@@ -253,7 +252,7 @@ NpaBasis::populations(const RealMatrix& s, const SlaterDeterminant& det) const {
     }
     const RealMatrix error =
         dot(xt::transpose(c), dot(s, c)) - xt::eye<double>(n);
-    if (!(xt::linalg::norm(error) < 1e-9))
+    if (!(xt::linalg::norm(error) < orthogonality_tolerance))
         throw std::runtime_error("NPA: nonorthogonal natural orbitals");
     // Restoration rotates within each atom and leaves each spin trace invariant.
     std::vector<std::array<double, 2>> result(species.size());

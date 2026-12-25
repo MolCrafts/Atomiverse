@@ -61,7 +61,7 @@ __global__ void scale(const double* u, double* scaled, const double* eigen,
         atomicOr(error, 1);
     for (int ij = threadIdx.x; ij < r * r; ij += blockDim.x) {
         const double e = eigen[b * r + ij / r];
-        if (!(e > (gram ? 1e-15 : 0.0)) || !isfinite(e))
+        if (!(e > (gram ? Basis::rank_cutoff : 0.0)) || !isfinite(e))
             atomicOr(error, 2);
         const int i = b * r * r + ij;
         scaled[i] = u[i] / sqrt(e);
@@ -81,7 +81,7 @@ __global__ void scatter(const NpaBlock* blocks, const int* indices, int n,
         const double e = occ[b * r + k];
         if (!isfinite(e)
             || (j > 0 && (j == g.core || j == g.minimal)
-                && occ[b * r + k + 1] - e <= 1e-12))
+                && occ[b * r + k + 1] - e <= Basis::occupation_tolerance))
             atomicOr(error, 4);
         const double w = j >= g.core && j < g.minimal ? e : 1.;
         const int row = indices[g.start + i * g.d + m],
@@ -97,8 +97,9 @@ __global__ void orthogonality(const double* gram, int n, int* error) {
         const double e = gram[i] - double(i % n == i / n);
         squared += e * e;
     }
-    const double norm = Sum(storage).Sum(squared);
-    if (threadIdx.x == 0 && !(norm < 1e-18))
+    constexpr double tol = Basis::orthogonality_tolerance;
+    const double norm_squared = Sum(storage).Sum(squared);
+    if (threadIdx.x == 0 && !(norm_squared < tol * tol))
         atomicOr(error, 8);
 }
 
@@ -149,15 +150,11 @@ void NpaDevice::build(cpu::scf::BasisSet basis, const std::vector<int>& species,
     layout.species = species;
     layout.spherical = cpu::scf::angular_convention(basis)
                        == cpu::scf::basis_data::AngularConvention::Spherical;
+    Basis::GroupIndex index(species.size());
     cpu::scf::internal::for_each_contracted_shell(
         basis, species.data(), species.size(), [&](int atom, const auto& sh) {
             const int l = sh.l;
-            auto it = std::find_if(
-                layout.groups.rbegin(), layout.groups.rend(),
-                [&](const auto& g) { return g.atom == atom && g.l == l; });
-            auto& g = it == layout.groups.rend()
-                          ? layout.add_group(atom, l, species[atom])
-                          : *it;
+            auto& g = layout.group(index, atom, l);
             const int d = layout.spherical ? 2 * l + 1 : cpu::scf::n_cart_of(l);
             auto& rows = g.radial.emplace_back(d);
             std::iota(rows.begin(), rows.end(), layout.dimension);
@@ -194,7 +191,7 @@ void NpaDevice::build(const Basis& basis) {
             int pos = starts[i];
             for (int j = 0; j < int(g.radial.size()); ++j)
                 for (size_t m = 0; m < g.radial[j].size(); ++m, ++pos)
-                    if ((j < g.core ? 0 : j < g.minimal ? 1 : 2) == space) {
+                    if (g.space(j) == space) {
                         owners[g.atom].push_back(col);
                         indices[n + pos] = col++;
                     }
