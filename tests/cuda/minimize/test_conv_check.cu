@@ -17,7 +17,15 @@ TEST(ConvCheck, MeasureKeepsPreviousEnergyAcrossTraceEviction) {
     device.set_energy(2.25);
     check.measure(ctx, nullptr, step, trace);
     EXPECT_DOUBLE_EQ(metrics.energy_change, 1e30);
-    EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(1.0 / 3));
+    // EdgeDevice uploads one unit along x. Single-word columns truncate
+    // the fractional tick, whereas FP64 retains it in the residual word.
+    constexpr double force =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double
+            ? 1.0
+            : static_cast<long long>(cuda::kForceFixedScale)
+                  / cuda::kForceFixedScale;
+    EXPECT_DOUBLE_EQ(metrics.max_force, force);
+    EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(force * force / 3));
     EXPECT_FALSE(metrics.has_displacement);
     trace.clear();
     device.set_energy(-1.5);

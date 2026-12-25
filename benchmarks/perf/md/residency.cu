@@ -56,6 +56,7 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -450,6 +451,40 @@ ATV_PERF_CASE(s, {"md.residency",
     });
 }
 
+// Count active force phases, including setup and accepted or rejected trials.
+// The launch count alone also includes predicated-off trial slots.
+__global__ void count_force(BigInt* calls, const int* enabled) {
+    if (!enabled || *enabled)
+        ++*calls;
+}
+
+class ForceProbe final : public cuda::Component,
+                         public cuda::minimizer::internal::PredicatedForce {
+    BigInt* device_ = nullptr;
+
+  public:
+    BigInt calls = 0;
+    std::string name() const override { return "force_probe"; }
+    void build(const cuda::BuildContext&) override {
+        ATV_CUDA_CHECK(cuda::device_malloc(&device_, sizeof(BigInt)));
+        ATV_CUDA_CHECK(cudaMemset(device_, 0, sizeof(BigInt)));
+    }
+    void launch(const cuda::LaunchContext& ctx) override {
+        if (!ctx.initializing_forces && !ctx.runtime.opt.batch)
+            throw std::logic_error("L-BFGS benchmark requires device policies");
+        count_force<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+            device_, ctx.runtime.opt.enabled);
+    }
+    void on_retrieve(const cuda::BuildContext&) override {
+        ATV_CUDA_CHECK(cudaMemcpy(&calls, device_, sizeof(BigInt),
+                                  cudaMemcpyDeviceToHost));
+    }
+    void destroy(const cuda::DestroyContext&) override {
+        cudaFree(device_);
+        device_ = nullptr;
+    }
+};
+
 ATV_PERF_CASE(s,
               {"minimize.lbfgs",
                Backend::cuda,
@@ -463,6 +498,7 @@ ATV_PERF_CASE(s,
     constexpr BigInt kShort = 200;
     const bool line_search = s.variant() == "lbfgs-ls";
     require_minimum_image(System::liquid, side);
+    ForceProbe probe;
     std::vector<BigInt> done;
     done.reserve(static_cast<std::size_t>(2 * s.repeats() + 2));
     cpu::Frame last = displaced(side); // the frame of the latest run
@@ -477,6 +513,7 @@ ATV_PERF_CASE(s,
         if (line_search)
             lbfgs.line_search();
         min.set_optimizer(std::move(lbfgs));
+        min.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
         min.build();
         done.push_back(min.run(frame, budget));
     };
@@ -493,6 +530,9 @@ ATV_PERF_CASE(s,
                 + " iterations, the long run " + std::to_string(done[i + 1])
                 + " of " + std::to_string(kShort + steps) + " (lower --steps)");
 
+    s.metric("atoms", last.nlocal(), "count");
+    s.metric("moves", done.back(), "count");
+    s.metric("force_evaluations", probe.calls, "count");
     auto max_force = [](const cpu::Frame& f) {
         double m = 0;
         for (int i = 0; i < f.nlocal(); ++i)

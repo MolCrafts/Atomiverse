@@ -413,6 +413,33 @@ TEST(Minimize, RunStopsInsideSecondBatchWithExactTrace) {
     }
 }
 
+TEST(Minimize, RunPreservesHostOverrideAndStopPrecedence) {
+    struct HostOverride final : cuda::ForceConverged {
+        BigInt polls = 0;
+        Verdict verdict(const cuda::LoopState& state) override {
+            EXPECT_EQ(state.iteration, polls++);
+            return Verdict::Converged;
+        }
+    };
+    for (bool host : {false, true}) {
+        auto frame = make_frame();
+        HostOverride derived;
+        cuda::minimizer::Minimize min;
+        min.set_optimizer(cuda::minimizer::LBFGS{5, 0.01, 10});
+        min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
+        min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
+        min.add_criterion(StopAfter{2});
+        min.add_criterion(cuda::ForceConverged{1e9, 1e9, 1e9, 1e9, 1e9});
+        if (host)
+            min.add_criterion_ref(derived);
+        min.build();
+        EXPECT_EQ(min.run(frame, 8), 2);
+        EXPECT_EQ(derived.polls, host ? 2 : 0);
+        EXPECT_EQ(min.stop_reason(), "stop_after");
+        EXPECT_FALSE(min.converged());
+    }
+}
+
 // Every iteration of `run` moves the state far beyond the tolerances, and a
 // zero budget leaves the fixture: the output tests below compare each record
 // with `state_after(i)`, so this keeps them from passing vacuously.
