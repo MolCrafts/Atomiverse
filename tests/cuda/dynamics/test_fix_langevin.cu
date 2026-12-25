@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <gtest/gtest.h>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -245,6 +246,7 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep) {
     const int phase = slot_of(md::Phase::post_force);
     ATV::cuda::md::FixLangevin thermostat(.5, .5, 1, 1, 42);
     ATV::cuda::ZeroForces zero;
+    std::set<std::array<double, 3>> draws;
     for (int completed = 0; completed <= 12; ++completed) {
         SCOPED_TRACE(completed);
         const auto expected =
@@ -265,5 +267,11 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep) {
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 EXPECT_EQ(host.span(key)[0], expected[axis++][0]);
         }
+        // Both paths share the Philox kernel. At constant unit amplitude,
+        // each completed step must also give a distinct force triple.
+        const std::array<double, 3> draw{host.span(kAtom_fx)[0],
+                                         host.span(kAtom_fy)[0],
+                                         host.span(kAtom_fz)[0]};
+        EXPECT_TRUE(draws.insert(draw).second) << "repeated tagged draw";
     }
 }

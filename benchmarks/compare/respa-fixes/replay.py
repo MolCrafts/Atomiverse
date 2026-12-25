@@ -34,6 +34,10 @@ def compare(record, ref, context, tolerance):
     return float(worst)
 
 
+def noise_scale(steps):
+    return np.sqrt(2 * (1 + steps / 6) / 0.004)
+
+
 def moments(raw, name):
     # Pool seeds, tags and Cartesian components separately at each checkpoint.
     force, velocity = raw.transpose(3, 0, 2, 1, 4).reshape(2, 2, 4, -1)
@@ -43,7 +47,7 @@ def moments(raw, name):
             raise ValueError((name, "repeated force sample"))
     steps = np.array(RAMP)[:, None]
     noise = force + velocity - np.where(steps, 0.002 * force, 0)
-    z = noise / np.sqrt(2 * (1 + steps / 6) / 0.004)
+    z = noise / noise_scale(steps)
     mean = z.mean(axis=-1)
     second = (z * z).mean(axis=-1)
     centered = (z - mean[..., None]) / z.std(axis=-1, keepdims=True)
@@ -127,6 +131,14 @@ def check(path, pins, oracle, cpu=None):
                 schedule[step] = force + (velocity - 0.002 * force if step else velocity)
             if len(np.unique(schedule, axis=0)) != len(schedule):
                 raise ValueError((path.name, i, "repeated kick"))
+            # A reused draw changes magnitude with temperature. Test all
+            # step pairs, including those between the pooled checkpoints.
+            draws = schedule / noise_scale(np.arange(len(schedule))[:, None])
+            corr = np.corrcoef(draws)
+            np.fill_diagonal(corr, 0)
+            if not np.all(abs(corr) <= 5 / np.sqrt(draws.shape[1])):
+                pair = np.unravel_index(abs(corr).argmax(), corr.shape)
+                raise ValueError((path.name, i, "correlated draws", pair, corr[pair]))
         np.testing.assert_array_equal(kicks[0], kicks[1])
         print(json.dumps({"engine": path.name, "matching_kicks": len(kicks[0])}))
         if next(records, None) is not None:

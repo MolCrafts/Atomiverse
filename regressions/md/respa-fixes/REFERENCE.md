@@ -81,6 +81,9 @@ drag, except at setup where there is no kick. The checker requires exact
 equality of these tag-ordered noise vectors across [4] and [2, 3] within
 each backend, distinct vectors at all 13 steps, and exact force and
 velocity agreement with the four overlapping checkpoints above.
+To detect reuse under a changing temperature, divide each kick by
+sqrt(2 T/dt) and require the absolute correlation of every pair of steps
+within each schedule to be at most 5/sqrt(12288).
 
 The FixLangevin component tests isolate counter selection from integration.
 At completed step N, re-preparation and the preceding production launch
