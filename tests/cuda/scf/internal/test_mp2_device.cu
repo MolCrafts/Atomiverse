@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 #include <xtensor/containers/xadapt.hpp>
@@ -208,6 +209,30 @@ TEST(MP2Device, BuildRejectsInvalidFrozenCount) {
     ATV::cuda::scf::internal::MP2Device mp2;
     EXPECT_THROW(mp2.build(input.ws, 3, 1.0, 1.0, 1u << 20, input.frame, false,
                            input.stream),
+                 std::invalid_argument);
+}
+
+TEST(MP2Device, BuildRejectsFrozenUnrestrictedOrbitals) {
+    Input input(4, 2);
+    ATV::cuda::scf::internal::UhfBeta beta;
+    beta.C = input.ws.C;
+    beta.eig = input.ws.eig;
+    beta.n_occ = 1;
+    ATV::cuda::scf::internal::MP2Device mp2;
+    EXPECT_THROW(mp2.build(input.ws, 1, 1.0, 1.0, 1u << 20, input.frame, false,
+                           input.stream, &beta),
+                 std::invalid_argument);
+}
+
+TEST(MP2Device, BuildRejectsNonfiniteSpinScales) {
+    Input input(4, 2);
+    ATV::cuda::scf::internal::MP2Device mp2;
+    EXPECT_THROW(mp2.build(input.ws, 0, std::numeric_limits<double>::infinity(),
+                           1.0, 1u << 20, input.frame, false, input.stream),
+                 std::invalid_argument);
+    EXPECT_THROW(mp2.build(input.ws, 0, 1.0,
+                           std::numeric_limits<double>::quiet_NaN(), 1u << 20,
+                           input.frame, false, input.stream),
                  std::invalid_argument);
 }
 

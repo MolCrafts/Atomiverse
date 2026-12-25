@@ -25,7 +25,8 @@ struct Atom {
 };
 
 bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
-           int beta, int charge, const std::array<double, 5>& pin) {
+           int beta, int charge, const std::array<double, 5>& pin,
+           const std::array<double, 5>& tight) {
     cpu::Frame frame(static_cast<int>(atoms.size()));
     int row = 0;
     for (auto atom : atoms) {
@@ -101,18 +102,22 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     for (int i = 0; i < 5; ++i) {
         const auto matches = [&](const char* backend, double value) {
             const double error = std::abs(value - pin[i]);
-            std::printf("%s %s %s %.17g Ha PySCF 2.15.1 %.17g abs_error=%.6e",
-                        name, backend, labels[i], value, pin[i], error);
-            if (pin[i] != 0)
-                std::printf(" rel_error=%.6e", error / std::abs(pin[i]));
+            const double tight_error = std::abs(value - tight[i]);
+            std::printf("%s %s %s %.17g Ha PySCF 2.15.1 original=%.17g "
+                        "abs_error=%.6e tight=%.17g tight_abs_error=%.6e",
+                        name, backend, labels[i], value, pin[i], error,
+                        tight[i], tight_error);
+            if (tight[i] != 0)
+                std::printf(" tight_rel_error=%.6e",
+                            tight_error / std::abs(tight[i]));
             std::puts("");
-            if (pin[i] == 0)
-                return error <= 1e-12;
+            bool pass =
+                pin[i] == 0 ? error <= 1e-12 : error < (i == 0 ? 1e-8 : 1e-6);
 #if !defined(ATV_HAS_CUDA) || defined(ATV_CUDA_PRECISION_DOUBLE)
-            if (i >= 1 && i <= 3)
-                return error <= 1e-9 * std::abs(pin[i]);
+            pass &= tight_error
+                    <= (tight[i] == 0 ? 1e-12 : 1e-9 * std::abs(tight[i]));
 #endif
-            return error < (i == 0 ? 1e-8 : 1e-6);
+            return pass;
         };
         ok &= matches("CPU", got[i]);
 #ifdef ATV_HAS_CUDA
@@ -137,14 +142,20 @@ int main() {
     bool ok =
         check("O2", {{8, 0, 0}, {8, 0, 1.2075}}, 9, 7, 0,
               {-147.6339467854502, -0.045877590878761185, -0.050515553251017656,
-               -0.09639314412977884, -147.73033992958});
+               -0.09639314412977884, -147.73033992958},
+              {-147.63394678545026, -0.045877590878163024, -0.05051555324335851,
+               -0.09639314412152153, -147.73033992957178});
     ok &= check("OH", {{8, 0, 0}, {1, 0, 0.969660}}, 5, 4, 0,
                 {-74.3626332768421, 0.0, -0.015799144730521106,
-                 -0.015799144730521106, -74.37843242157263});
+                 -0.015799144730521106, -74.37843242157263},
+                {-74.3626332768421, 0.0, -0.01579914474682017,
+                 -0.01579914474682017, -74.37843242158893});
     ok &= check(
         "H2O+", {{8, 0, 0.1173}, {1, 0.7572, -0.4692}, {1, -0.7572, -0.4692}},
         5, 4, 1,
         {-74.65589871362084, -0.0016351229571212123, -0.026030203117600275,
-         -0.027665326074721486, -74.68356403969557});
+         -0.027665326074721486, -74.68356403969557},
+        {-74.65589871362087, -0.0016351229574226352, -0.02603020312376542,
+         -0.027665326081188053, -74.68356403970206});
     return ok ? 0 : 1;
 }

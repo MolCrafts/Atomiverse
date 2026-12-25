@@ -245,6 +245,10 @@ def main() -> int:
         help="Virtual MO index to populate for delta-scf (default: LUMO)",
     )
     p.add_argument("--conv-tol", type=float, default=1e-12)
+    ump2 = p.add_argument_group("UMP2 reference UHF controls")
+    ump2.add_argument("--conv-tol-grad", type=float)
+    ump2.add_argument("--max-cycle", type=int)
+    ump2.add_argument("--diis-space", type=int)
     p.add_argument(
         "--frozen",
         type=int,
@@ -282,6 +286,13 @@ def main() -> int:
         help="PySCF solvent method string (default C-PCM)",
     )
     args = p.parse_args()
+    controls = {
+        key: getattr(args, key)
+        for key in ("conv_tol_grad", "max_cycle", "diis_space")
+        if getattr(args, key) is not None
+    }
+    if controls and args.method != "ump2":
+        p.error("UHF reference controls require ump2")
 
     try:
         import pyscf
@@ -938,6 +949,9 @@ def main() -> int:
         out["xuncontract"] = False
 
     mf.conv_tol = args.conv_tol
+    if m == "ump2":
+        mf.set(**controls)
+        out.update(controls)
     e = mf.kernel()
     out["e_tot_ha"] = float(e)
     out["converged"] = bool(mf.converged)
@@ -1020,6 +1034,9 @@ def main() -> int:
         out["e_corr_mp2_pyscf_ha"] = float(m2.e_corr)
         out["oracle"] = "szabo_psi4numpy_on_pyscf_rhf_ao2mo"
     elif m == "ump2":
+        if not mf.converged:
+            print(json.dumps({**out, "ok": False, "error": "UHF did not converge"}))
+            return 1
         # Explicit UMP2 on the UHF reference (triplet O2, etc.).
         m2 = mp.UMP2(mf).run()
         out["e_hf_ha"] = float(e)

@@ -371,8 +371,9 @@ time and \(O(N^4)\) storage.
 The client seeds O₂ with converged ROHF densities to select the same UHF
 root. It requires UHF convergence and absolute error below 1e-8 Ha on
 `uhf.energy()` before comparing the two channels, correlation and total
-at 1e-6 Ha each. In FP64, SS, OS and correlation each require a relative
-error at most 1e-9 against PySCF instead. A zero pin always uses 1e-12 Ha
+at 1e-6 Ha each against the original records. CPU and FP64 CUDA also require
+all five energies to agree with the tight records below to 1e-9 relative,
+without a floor for nonzero values. A zero pin always uses 1e-12 Ha
 absolute. Channel and total additivity and the Frame total converted
 from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
 is nonempty even though its same-spin pin vanishes by symmetry.
@@ -393,7 +394,29 @@ setting `mf.conv_tol_grad = 1e-11`, `mf.diis_space = 12` and
 `mf.max_cycle = 200` before `mf.kernel()`. At unchanged `conv_tol = 1e-12`
 this gives `e_corr_ha = -0.015799144746820207`. The orbital-gradient norm
 drops from 1.818e-9 to 6.598e-12. The two PySCF correlation energies differ
-by 1.032e-9 relative. The standalone case still checks the original pin.
+by 1.032e-9 relative. The original OH OS and correlation
+errors were 1.061e-9 relative on CPU and 1.037e-9 on CUDA.
+
+### Tight UHF orbital gradients
+
+All three PySCF 2.15.1 runs printed `converged: true` with the same Cartesian
+basis, occupations and geometries as above.
+
+```bash
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+common=(tools/pyscf_oracle/pin_scf.py ump2 --basis sto-3g --cart --conv-tol 1e-12 --conv-tol-grad 1e-11 --max-cycle 200 --diis-space 12)
+python "${common[@]}" --geom o2 --charge 0 --spin 2
+python "${common[@]}" --geom oh --charge 0 --spin 1
+python "${common[@]}" --geom water --charge 1 --spin 1
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.63394678545026 | -74.3626332768421 | -74.65589871362087 |
+| `e_corr_ss_ha` | -0.045877590878163024 | 0.0 | -0.0016351229574226352 |
+| `e_corr_os_ha` | -0.05051555324335851 | -0.01579914474682017 | -0.02603020312376542 |
+| `e_corr_ha` | -0.09639314412152153 | -0.01579914474682017 | -0.027665326081188053 |
+| `e_tot_mp2_ha` | -147.73033992957178 | -74.37843242158893 | -74.68356403970206 |
 
 The device transform keeps the UHF AO integrals and spin orbitals resident.
 For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
