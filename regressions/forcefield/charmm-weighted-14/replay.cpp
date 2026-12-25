@@ -117,9 +117,13 @@ void replay(std::string name, std::string only, bool md, bool mutate) {
         }
     } catch (const std::invalid_argument& e) {
         if (name != "duplicate"
-            || std::string(e.what()).find("total endpoint weight")
+            || std::string(e.what()).find("total endpoint weight exceeds one")
                    == std::string::npos)
             throw;
+        std::printf(
+            R"({"case":"%s","driver":"%s","rejected":"total endpoint weight exceeds one"})"
+            "\n",
+            (name + only).c_str(), md ? "MD" : "Evaluate");
         return;
     }
     if (name == "duplicate")

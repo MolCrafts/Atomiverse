@@ -1,5 +1,6 @@
 /// @brief Four-site zigzag chains at reduced number density 0.8.
 #pragma once
+#include <chrono>
 #include <cmath>
 
 namespace {
@@ -47,8 +48,12 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu"
     sim.set_evaluator(
         backend::DihedralCharmm({.1}, {3}, {.2}, {1}, {{0, 0, .5, 1}}));
     s.instrument(sim);
+    const auto start = std::chrono::steady_clock::now();
     sim.build();
     sim.run(frame, 0);
+    const std::chrono::duration<double> setup =
+        std::chrono::steady_clock::now() - start;
+    s.metric("setup", setup.count(), "s");
     const auto steps = s.steps(100);
     auto advance = [&] { sim.run(frame, steps); };
     s.warmup(advance);

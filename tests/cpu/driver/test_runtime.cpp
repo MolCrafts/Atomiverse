@@ -538,7 +538,16 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership) {
     EXPECT_THROW(check(lj), std::invalid_argument);
     frame.build_special_list();
     EXPECT_NO_THROW(check(lj));
+    coul.set_special_bonds(0, 0, 0);
+    EXPECT_NO_THROW(check(coul));
+    coul.set_coulomb_constant(2);
+    EXPECT_THROW(check(coul), std::invalid_argument);
     EXPECT_THROW(check(full), std::invalid_argument);
+    auto counts = frame.span(kAtom_nspecial);
+    const int end = counts(3, 2);
+    counts(3, 2) = counts(3, 1);
+    EXPECT_THROW(check(lj), std::invalid_argument);
+    counts(3, 2) = end;
     frame.span(kAtom_type)[3] = 1;
     EXPECT_THROW(check(lj), std::invalid_argument);
     frame.span(kAtom_type)[3] = 0;

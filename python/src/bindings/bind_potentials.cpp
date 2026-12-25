@@ -660,7 +660,11 @@ void bind_potentials(nb::module_& m) {
                     std::move(weights), std::move(lj14)};
             },
             nb::arg("K"), nb::arg("n"), nb::arg("delta"), nb::arg("weights"),
-            nb::arg("lj14"));
+            nb::arg("lj14"),
+            "Add one weight in [0, 1] per torsion type and unique LJTypeCoeff "
+            "rows (epsilon in run energy units, sigma in run length units). "
+            "Positive weights require charges and a three-bond path. The "
+            "total weight for each endpoint pair must be at most one.");
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",

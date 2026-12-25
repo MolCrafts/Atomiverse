@@ -117,3 +117,29 @@ TEST(DihedralCharmm, LaunchReportsWeightedEndpointsInPairTermLikeCpu) {
         cuda::DihedralCharmm({0, 0}, {1, 2}, {0, 0}, {0.5, 1}, rows),
         kEnergyPair);
 }
+
+TEST(DihedralCharmm, LaunchForceOnlyUsesBondedImageForCollinearEndpoints) {
+    using namespace atv_test::potentials;
+    auto frame = chains_frame();
+    // Three bonds cross x=14 and span +8, while the nearest image is -6.
+    constexpr double x[] = {13, 3, 5, 7, 9};
+    for (int i = 0; i < 5; ++i) {
+        frame.span(kAtom_x)[i] = x[i];
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+        frame.span(kAtom_charge)[i] = 1;
+    }
+    ChainsDeviceInput input(frame);
+    cuda::DihedralCharmm style({0, 0}, {1, 1}, {0, 0}, {.5, 0}, {{0, 1, 0, 1}});
+    style.build({input.context, input.frame});
+    cuda::LaunchContext ctx{input.context, input.frame, 0, 0};
+    ctx.energy_requested = ctx.stress_requested = false;
+    style.launch(ctx);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cuda::to_cpu(input.frame, frame);
+    style.destroy({input.context, input.frame});
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], -1. / 128,
+                cuda::kForceFixedResolution);
+    EXPECT_NEAR(frame.span(kAtom_fx)[3], 1. / 128, cuda::kForceFixedResolution);
+    EXPECT_EQ(frame.meta.get(kEnergyPair), 0);
+    EXPECT_EQ(frame.meta.get(kStress)[0], 0);
+}
