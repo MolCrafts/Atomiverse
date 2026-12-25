@@ -79,25 +79,25 @@ def pins(sim):
 
     strength, sigma, rc = 4 * 0.025851999786000002, 0.775, 1.9375
     cases = [
-        ("oblique", OBLIQUE[:2], [1, 1], [1, 1, 1], ""),
-        ("near", [(4, 4, 4), (5.9, 4, 4)], [1, 1], [1, 1, 1], ""),
-        ("cut", [(4, 4, 4), (4 + rc, 4, 4)], [1, 1], [1, 1, 1], ""),
-        ("out", [(4, 4, 4), (6, 4, 4)], [1, 1], [1, 1, 1], ""),
-        ("non-target", OBLIQUE[:2], [1, 2], [1, 1, 1], ""),
+        ("oblique", OBLIQUE[:2], [1, 1], [1, 1, 1], 0),
+        ("near", [(4, 4, 4), (5.9, 4, 4)], [1, 1], [1, 1, 1], 0),
+        ("cut", [(4, 4, 4), (4 + rc, 4, 4)], [1, 1], [1, 1, 1], 0),
+        ("out", [(4, 4, 4), (6, 4, 4)], [1, 1], [1, 1, 1], 0),
+        ("non-target", OBLIQUE[:2], [1, 2], [1, 1, 1], 0),
     ]
     # Only the chain endpoints interact. Keep the other two shell weights distinct.
     for n in (2, 3, 4):
         xyz = [OBLIQUE[0], *OBLIQUE[2:n], OBLIQUE[1]]
-        bonds = "\n".join(
-            f"create_bonds single/bond 1 {i} {i + 1}" for i in range(1, n)
-        )
         for name, value in [("excluded", 0), ("fractional", 0.375), ("full", 1)]:
             weights = [0.25, 0.5, 0.75]
             weights[n - 2] = value
             cases.append(
-                (f"1{n}-{name}", xyz, [1] + [2] * (n - 2) + [1], weights, bonds)
+                (f"1{n}-{name}", xyz, [1] + [2] * (n - 2) + [1], weights, n - 1)
             )
-    for name, xyz, types, weights, bonds in cases:
+    for name, xyz, types, weights, bond_count in cases:
+        bonds = "\n".join(
+            f"create_bonds single/bond 1 {i} {i + 1}" for i in range(1, bond_count + 1)
+        )
         interaction = R4.format(
             strength=strength, sigma=sigma, rc=rc, weights=fields(weights), bonds=bonds
         )
@@ -105,7 +105,7 @@ def pins(sim):
             sim,
             f"r4-{name}",
             xyz,
-            [strength, sigma, rc, *weights],
+            [strength, sigma, rc, *weights, bond_count],
             interaction,
             types=types,
         )

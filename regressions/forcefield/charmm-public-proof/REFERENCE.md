@@ -152,7 +152,8 @@ Bonded cases use zero pair energy and one consecutive tuple in tag order.
   where ℓ is the first arm length. Exchange the arms for the second
   force. The center receives the negative sum of both forces.
 - `LEPTON/pair_lepton.cpp`, `PairLepton::eval` and `compute`. Parameters
-  are S, σ, cutoff and three LJ special weights. With A=Sσ⁴, subtracting
+  are S, σ, cutoff, three LJ special weights and the number of consecutive
+  bonds starting at tag 1 (zero for unbonded dimers). With A=Sσ⁴, subtracting
   the value and tangent at the cutoff gives −A/r⁴−4Ar/rc⁵+5A/rc⁴.
   Lepton differentiates this expression directly. Below rc the outward
   radial force is 4A(1/rc⁵−1/r⁵). The LJ shell weight scales both energy

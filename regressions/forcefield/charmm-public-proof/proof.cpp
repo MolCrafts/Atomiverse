@@ -117,10 +117,13 @@ void sample(const std::string& id, std::istream& input, bool timing) {
         eval.set_evaluator(backend::AngleCosine{{k}});
     } else if (style == "r4") {
         double strength, sigma, rc, w12, w13, w14;
-        input >> strength >> sigma >> rc >> w12 >> w13 >> w14;
-        if (n >= 3 || id.find("-12-") != std::string::npos) {
+        int bond_count;
+        input >> strength >> sigma >> rc >> w12 >> w13 >> w14 >> bond_count;
+        if (bond_count < 0 || bond_count >= n)
+            throw std::invalid_argument("Invalid chain bond count");
+        if (bond_count) {
             for (int i = 1; i <= f.nlocal(); i += n)
-                for (int j = i; j < i + n - 1; ++j)
+                for (int j = i; j < i + bond_count; ++j)
                     f.add_bond(j, j + 1, 0);
             f.build_special_list();
         }

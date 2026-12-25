@@ -93,8 +93,9 @@ __global__ void double_vel_k(cuda::mixed_t* vx, const int* n_ptr) {
         vx[idx] *= cuda::mixed_t(2);
 }
 
-__global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault) {
-    cuda::store_force(force, 0, 1.5e6, fault);
+__global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault,
+                              double value) {
+    cuda::store_force(force, 0, value, fault);
 }
 
 class LevelForce : public cuda::Component {
@@ -104,8 +105,9 @@ class LevelForce : public cuda::Component {
     std::optional<md::RespaTerm> respa_term() const override { return term_; }
     void launch(const cuda::LaunchContext& ctx) override {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-        level_force_k<<<1, 1, 0, stream>>>(ctx.frame.atoms.fz,
-                                           ctx.frame.force_fault);
+        level_force_k<<<1, 1, 0, stream>>>(
+            ctx.frame.atoms.fz, ctx.frame.force_fault,
+            term_ == md::RespaTerm::bond ? 1.0e6 : 1.5e6);
     }
 
   private:

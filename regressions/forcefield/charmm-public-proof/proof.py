@@ -32,10 +32,10 @@ def evaluate(case, device):
     atoms.insert("mass", np.ones(n))
     frame["atoms"] = atoms
 
-    def topology(name, width):
+    def topology(name, width, count=1):
         # Consecutive atom rows along the chain. Direct bonded tables use row 0.
         block = molpy.Block()
-        rows = np.arange(n - width + 1, dtype=np.uint64)
+        rows = np.arange(count, dtype=np.uint64)
         for i, key in enumerate(("atomi", "atomj", "atomk", "atoml")[:width]):
             block.insert(key, rows + i)
         if name == "dihedrals":
@@ -78,9 +78,11 @@ def evaluate(case, device):
         topology("angles", 3)
         driver.set_evaluator(Cosine(params))
     elif style == "r4":
-        if n > 2 or "-12-" in case["id"]:
-            topology("bonds", 2)
-        strength, sigma, rc, *weights = params
+        strength, sigma, rc, *weights, bond_count = params
+        if not 0 <= bond_count < n:
+            raise ValueError("Invalid chain bond count")
+        if bond_count:
+            topology("bonds", 2, bond_count)
         rows = [LJTypeCoeff(t, t, 0.0, sigma) for t in sorted(set(case["types"]))]
         pair = LJCut(rows, rc, *weights)
         pair.set_r4_attraction([R4TypeCoeff(1, 1, strength, sigma, rc)])

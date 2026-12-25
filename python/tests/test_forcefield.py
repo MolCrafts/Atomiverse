@@ -186,17 +186,20 @@ def test_opls_preserves_negative_coefficients_and_constant_energy():
     assert difference == pytest.approx(-3.0)
 
 
+def _torsion_forcefield(style, **coefficients):
+    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
+    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
+    ff.def_style("dihedral", style).def_type("a-a-a-a", a, a, a, a, **coefficients)
+    return ff
+
+
 def test_compile_opls_fourth_harmonic_at_45_degrees():
     # The right-angle case above is blind to k4. At 45 degrees its full
     # amplitude survives because cos(4 * phi) = -1.
     xyz = _chain(4)
     xyz[3] = (0.5, 1.5, 1.0)
     frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
-    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
-    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
-    ff.def_style("dihedral", "opls").def_type(
-        "a-a-a-a", a, a, a, a, k1=0.0, k2=0.0, k3=0.0, k4=2.5
-    )
+    ff = _torsion_forcefield("opls", k1=0.0, k2=0.0, k3=0.0, k4=2.5)
     assert _energy(avff.compile(ff, frame, units="real")) == pytest.approx(2.5)
 
 
@@ -218,9 +221,7 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
     frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
     tags = np.array([4, 1, 3, 2], dtype=np.int32)
     frame["atoms"].insert("tag", tags)
-    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
-    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
-    ff.def_style("dihedral", style).def_type("a-a-a-a", a, a, a, a, **coefficients)
+    ff = _torsion_forcefield(style, **coefficients)
     system = avff.compile(ff, frame, units="real")
     cpu = MD(units=system.units, dt=0.001)
     cuda = Evaluate(device="cuda", units=system.units)
@@ -247,11 +248,7 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
 
 def test_compile_rejects_charmm_pair_weight():
     frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
-    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
-    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
-    ff.def_style("dihedral", "charmm").def_type(
-        "a-a-a-a", a, a, a, a, k=1.5, periodicity=3, phase=37.0, w=0.5
-    )
+    ff = _torsion_forcefield("charmm", k=1.5, periodicity=3, phase=37.0, w=0.5)
     with pytest.raises(ForceFieldError, match="nonzero 1-4 weight"):
         avff.compile(ff, frame, units="real")
 
