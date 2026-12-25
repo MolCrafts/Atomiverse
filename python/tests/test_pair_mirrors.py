@@ -15,6 +15,7 @@ from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
 from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD
+from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Fene
@@ -110,14 +111,17 @@ def test_coulomb_constant_and_special_weights(driver, device) -> None:
         [(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
     )
     pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 1.0))
+    sim.set_evaluator(pair)
     if driver is MD:
-        energy = _energy(frame, pair, device=device)
+        # Request the step-zero virial without advancing the cell.
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
+        sim.run(frame, 0)
     else:
-        sim = driver(device=device, units="lj")
-        sim.set_neighbor(NeighborList(CUTOFF, 1.0))
-        sim.set_evaluator(pair)
         sim.run(frame)
-        energy = float(frame.meta["energy"])
+    energy = float(frame.meta["energy"])
     expected = 0.25 * k * q[0] * q[3] / 4.5
     assert energy == pytest.approx(expected, rel=1e-12)
     # W = U n ⊗ n with unit direction (2, 2, -1) / 3.
@@ -140,6 +144,7 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
         sim.set_evaluator(KSpaceEwald(0.32))
         if driver is MD:
             sim.set_integrator(VelocityVerlet(1e-5))
+            sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
         for charge in (1.0, 0.5):
             frame = _frame(
                 [(i, 0, 0) for i in range(4)], [0] * 4,

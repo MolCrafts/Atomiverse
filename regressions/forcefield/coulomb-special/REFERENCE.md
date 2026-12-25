@@ -90,7 +90,10 @@ walk, with one lookup per surviving charged pair and no additional walk.
 ### Python replay
 
 Use both `Evaluate.run(frame)` and `MD.run(frame, 0)` with reduced LJ units,
-`NeighborList(7, 0.5)` and, for MD, `VelocityVerlet(1e-5)`. Supply the three
+`NeighborList(7, 0.5)` and, for MD, `VelocityVerlet(1e-5)`. Call
+`sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))` before the zero-step
+MD run to request the virial. With no integration steps the barostat
+never rescales the box. Supply the three
 weights in shell order to `CoulCut(7, s12, s13, s14)` (add `coulomb=0.5`
 for `custom`) or to `CoulLong(0.32, 7, s12, s13, s14)`. Pair the latter with
 `KSpaceEwald(0.32, exp(-64.5 * (pi / (16 * 0.32))**2))`.
