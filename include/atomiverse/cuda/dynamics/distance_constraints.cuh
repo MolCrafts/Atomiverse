@@ -1,5 +1,5 @@
 /// @file cuda/dynamics/distance_constraints.cuh
-/// @brief SHAKE/RATTLE distance constraints on the GPU, one thread per
+/// @brief SHAKE, RATTLE and LINCS distance constraints on the GPU, one thread per
 ///        constraint cluster; the device twin of `cpu::md::DistanceConstraints`.
 #pragma once
 
@@ -29,7 +29,7 @@ namespace md {
 /// atom: its bonds, then the angles it centres). Constraints that share an
 /// atom form one cluster (an X–H₃ group is three bonds, plus three 1–3
 /// distances when its H–X–H angles are rigid); one thread solves one cluster
-/// by Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
+/// by LINCS expansion or Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
 /// iterations and arrives at the CPU's answer.
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
@@ -73,6 +73,8 @@ class DistanceConstraints : public cuda::Constraint,
     void constrain_angle(int angle_type, double distance_13);
 
     std::string name() const override {
+        if (expansion_order_)
+            return "lincs";
         return velocity_projection_ ? "rattle" : "shake";
     }
     bool graph_capturable() const override { return true; }
@@ -108,6 +110,9 @@ class DistanceConstraints : public cuda::Constraint,
 
     /// @brief Number of clusters solved per stage (after `build()`).
     int n_clusters() const;
+
+  protected:
+    int expansion_order_ = 0; ///< Positive only for LINCS.
 
   private:
     void solve_shake_(const LaunchContext& ctx, bool full_step_velocity);

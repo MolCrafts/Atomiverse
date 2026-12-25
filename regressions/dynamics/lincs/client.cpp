@@ -15,6 +15,15 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/dynamics/fix_lincs.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+#endif
+
 using namespace ATV;
 
 template <class Driver, class Neighbor, class Pair, class Verlet, class Lincs>
@@ -83,6 +92,11 @@ int main() {
     log_init({.console = false});
     report_logger().set_level(spdlog::level::off);
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
+#ifdef __CUDACC__
+    run<cuda::md::MD, cuda::NeighborList, cuda::PairLJCut,
+        cuda::md::VelocityVerlet, cuda::md::FixLincs>();
+#else
     run<cpu::md::MD, cpu::md::NeighborList<>, cpu::PairLJCut,
         cpu::md::VelocityVerlet, cpu::md::FixLincs>();
+#endif
 }

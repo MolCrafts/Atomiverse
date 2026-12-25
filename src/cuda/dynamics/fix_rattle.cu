@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -27,7 +28,24 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
+namespace {
+struct Direction {
+    mixed_t x, y, z;
+    __device__ mixed_t dot(Direction b) const {
+        return x * b.x + y * b.y + z * b.z;
+    }
+};
+struct Lincs {
+    int *row = nullptr, *neighbor = nullptr;
+    mixed_t *factor = nullptr, *coef = nullptr, *s = nullptr;
+    Direction* direction = nullptr;
+    mixed_t *rhs = nullptr, *tmp = nullptr, *solution = nullptr;
+    std::size_t edges = 0;
+};
+} // namespace
+
 struct DistanceConstraints::State {
+    Lincs lincs;
     int n_constraints = 0;
     int n_clusters = 0;
     int n_atoms = 0;
@@ -72,6 +90,124 @@ __device__ __forceinline__ void add_position(pos_t* primary, pos_t* correction,
                                              int i, mixed_t delta) {
     store_position(primary, correction, i,
                    load_position(primary, correction, i) + delta);
+}
+
+// One thread owns a disjoint CSR slice and its endpoints. Fuse projection,
+// sparse series and refinement so each cluster can stop independently.
+template <bool Position, class Table>
+__global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
+                              mixed_t* vz, Table t, int order, mixed_t inv_dt,
+                              mixed_t tol, int max_iter, cuda::Box box,
+                              ForceFault* fault) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c >= t.n_clusters || state_frozen(fault))
+        return;
+    box = box.current();
+    const int first = t.offset[c], end = t.offset[c + 1];
+    const auto& l = t.lincs;
+    auto bond = [&](int k) {
+        const auto [i, j] = t.pair[k];
+        Direction r{load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j),
+                    load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j),
+                    load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j)};
+        box.min_image(r.x, r.y, r.z);
+        return r;
+    };
+    for (int k = first; k < end; ++k) {
+        Direction r;
+        if constexpr (Position)
+            r = {t.ref[3 * k], t.ref[3 * k + 1], t.ref[3 * k + 2]};
+        else
+            r = bond(k);
+        const mixed_t len = sqrt(r.dot(r));
+        if (!(len > 0) || !isfinite(len)) {
+            raise_force_fault(fault, ForceFault::kConstraint, t.pair[k].x);
+            return;
+        }
+        l.direction[k] = {r.x / len, r.y / len, r.z / len};
+        // The snapshot zeroed lambda for accumulated position impulses.
+        // After post_force the velocity solve can reuse it for lengths.
+        if constexpr (!Position)
+            t.lambda[k] = len;
+    }
+    for (int k = first; k < end; ++k)
+        for (int e = l.row[k]; e < l.row[k + 1]; ++e)
+            l.coef[e] =
+                l.factor[e] * l.direction[k].dot(l.direction[l.neighbor[e]]);
+
+    // Sweep -1 projects along the reference directions before refinement.
+    for (int sweep = Position ? -1 : 0;; ++sweep) {
+        mixed_t worst = 0;
+        for (int k = first; k < end; ++k) {
+            const auto b = l.direction[k];
+            const mixed_t d2 = t.d2[k];
+            mixed_t error, residual;
+            if constexpr (Position) {
+                const auto r = bond(k);
+                const mixed_t len2 = r.dot(r);
+                residual = fabs(len2 - d2) / d2;
+                const mixed_t p2 = 2 * d2 - len2;
+                error = sweep < 0 ? b.dot(r) - sqrt(d2)
+                                  : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
+            } else {
+                const auto [i, j] = t.pair[k];
+                error = b.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
+                residual = fabs(error) * t.lambda[k] / d2;
+            }
+            if (!isfinite(residual)) {
+                raise_force_fault(fault, ForceFault::kConstraint, t.pair[k].x);
+                return;
+            }
+            worst = fmax(worst, residual);
+            l.solution[k] = l.rhs[k] = l.s[k] * error;
+        }
+        if (sweep >= 0 && worst <= tol)
+            break;
+        if (sweep >= max_iter) {
+            raise_force_fault(fault, ForceFault::kConstraint, t.pair[first].x);
+            return;
+        }
+
+        // sum A^n rhs, with no products needed for an isolated constraint.
+        mixed_t* current = l.rhs;
+        mixed_t* next = l.tmp;
+        for (int term = 0; term < order && end - first > 1; ++term) {
+            for (int k = first; k < end; ++k) {
+                mixed_t sum = 0;
+                for (int e = l.row[k]; e < l.row[k + 1]; ++e)
+                    sum += l.coef[e] * current[l.neighbor[e]];
+                next[k] = sum;
+                l.solution[k] += sum;
+            }
+            auto* previous = current;
+            current = next;
+            next = previous;
+        }
+        for (int k = first; k < end; ++k) {
+            const auto b = l.direction[k];
+            const mixed_t mu = l.s[k] * l.solution[k];
+            if constexpr (Position)
+                t.lambda[k] += mu;
+            auto apply = [&](int i, mixed_t g) {
+                const mixed_t dx = g * b.x, dy = g * b.y, dz = g * b.z;
+                if constexpr (Position) {
+                    add_position(p.x, p.xc, i, dx);
+                    add_position(p.y, p.yc, i, dy);
+                    add_position(p.z, p.zc, i, dz);
+                }
+                vx[i] += dx * inv_dt;
+                vy[i] += dy * inv_dt;
+                vz[i] += dz * inv_dt;
+            };
+            apply(t.pair[k].x, -mu * t.imi[k]);
+            apply(t.pair[k].y, mu * t.imj[k]);
+        }
+    }
+    if constexpr (Position)
+        for (int k = first; k < end; ++k) {
+            const Direction r{t.ref[3 * k], t.ref[3 * k + 1], t.ref[3 * k + 2]};
+            t.lambda[k] = -t.lambda[k] / sqrt(r.dot(r));
+        }
 }
 
 __global__ void rattle_positions(
@@ -590,6 +726,54 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     state_->lambda = upload(std::vector<mixed_t>(table.size(), mixed_t(0)));
     state_->acceleration =
         upload(std::vector<mixed_t>(3 * f.n_atoms(), mixed_t(0)));
+    if (!expansion_order_)
+        return;
+
+    // Construct each CSR row directly from its two sorted incidence lists.
+    // The map combines both contributions when two rules share both atoms.
+    const int n = state_->n_constraints;
+    std::vector<std::vector<int>> incidence(n_atoms);
+    std::vector<mixed_t> scale(n);
+    for (int k = 0; k < n; ++k) {
+        incidence[pair[k].x].push_back(k);
+        incidence[pair[k].y].push_back(k);
+        scale[k] = 1 / std::sqrt(imi[k] + imj[k]);
+    }
+    std::vector<int> row{0}, neighbor;
+    std::vector<mixed_t> factor;
+    for (int k = 0; k < n; ++k) {
+        std::map<int, mixed_t> coupling;
+        for (int atom : {pair[k].x, pair[k].y}) {
+            const bool left = pair[k].x == atom;
+            const mixed_t inv_mass = left ? imi[k] : imj[k];
+            for (int m : incidence[atom]) {
+                if (k == m)
+                    continue;
+                const mixed_t sign = left == (pair[m].x == atom) ? -1 : 1;
+                coupling[m] += sign * scale[k] * scale[m] * inv_mass;
+            }
+        }
+        for (auto [m, value] : coupling) {
+            neighbor.push_back(m);
+            factor.push_back(value);
+        }
+        if (neighbor.size() > std::numeric_limits<int>::max())
+            throw std::overflow_error("LINCS coupling exceeds CSR index range");
+        row.push_back(static_cast<int>(neighbor.size()));
+    }
+    auto& l = state_->lincs;
+    l.row = upload(row);
+    l.s = upload(scale);
+    l.edges = neighbor.size();
+    if (l.edges) {
+        l.neighbor = upload(neighbor);
+        l.factor = upload(factor);
+        ATV_CUDA_CHECK(device_malloc(&l.coef, l.edges * sizeof(mixed_t)));
+    }
+    ATV_CUDA_CHECK(device_malloc(&l.direction, n * sizeof(Direction)));
+    ATV_CUDA_CHECK(device_malloc(&l.rhs, 3 * table.size() * sizeof(mixed_t)));
+    l.tmp = l.rhs + n;
+    l.solution = l.tmp + n;
 }
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
@@ -613,6 +797,16 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
                           stream>>>(pos, s.pair, s.ref, s.lambda,
                                     s.n_constraints, ctx.runtime.host_box,
                                     f.force_fault);
+    else if (expansion_order_ && ctx.at(ATV::md::Phase::post_integrate))
+        lincs_project<true>
+            <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
+                pos, a.vx, a.vy, a.vz, s, expansion_order_, mixed_t(1.0 / dt_),
+                mixed_t(tol_), max_iter_, ctx.runtime.host_box, f.force_fault);
+    else if (expansion_order_ && ctx.at(ATV::md::Phase::final_integrate))
+        lincs_project<false>
+            <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
+                pos, a.vx, a.vy, a.vz, s, expansion_order_, mixed_t(1),
+                mixed_t(tol_), max_iter_, ctx.runtime.host_box, f.force_fault);
     else if (ctx.at(ATV::md::Phase::post_integrate))
         rattle_positions<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
@@ -711,11 +905,27 @@ void DistanceConstraints::destroy(const DestroyContext&) {
     cudaFree(state_->ref);
     cudaFree(state_->lambda);
     cudaFree(state_->acceleration);
+    const auto& l = state_->lincs;
+    cudaFree(l.row);
+    cudaFree(l.neighbor);
+    cudaFree(l.factor);
+    cudaFree(l.coef);
+    cudaFree(l.s);
+    cudaFree(l.direction);
+    cudaFree(l.rhs);
     *state_ = {};
 }
 
 std::size_t DistanceConstraints::memory_bytes() const {
-    return static_cast<std::size_t>(state_->n_clusters + 1) * sizeof(int)
+    const auto& l = state_->lincs;
+    const std::size_t n = state_->n_constraints;
+    const std::size_t extra =
+        l.row ? (n + 1) * sizeof(int)
+                    + l.edges * (sizeof(int) + 2 * sizeof(mixed_t))
+                    + n * (sizeof(Direction) + 4 * sizeof(mixed_t))
+              : 0;
+    return extra
+           + static_cast<std::size_t>(state_->n_clusters + 1) * sizeof(int)
            + static_cast<std::size_t>(state_->n_constraints)
                  * (sizeof(int2) + 7 * sizeof(mixed_t))
            + static_cast<std::size_t>(3 * state_->n_atoms) * sizeof(mixed_t);
