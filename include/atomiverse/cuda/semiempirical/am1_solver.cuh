@@ -12,7 +12,7 @@ struct NddoWorkspace;
 }
 using AM1Result = ATV::semiempirical::NDDOResult;
 
-/// FP64 neutral, closed-shell CHNO molecules without periodic cells.
+/// FP64 neutral CHNO molecules without periodic cells.
 /// The concrete method owns diagonalize → density → fock → check and its
 /// Criterion. Device matrices and analytic-force scratch persist across solves.
 class AM1 : public cuda::Driver<ATV::nddo::Phase>,

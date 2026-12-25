@@ -40,6 +40,7 @@ def main():
                     except RuntimeError as error:
                         assert "did not converge" in str(error)
                         assert not method.last_result().converged
+                        assert not method.has_density()
                     else:
                         raise AssertionError("One SCF iteration unexpectedly converged")
                     method.max_iter = 1000
@@ -50,6 +51,22 @@ def main():
                 if mult > 1:
                     core = np.array([1 if e == "H" else Z[e] - 2 for e in pin["elements"]])
                     near(core - result.mulliken_charges, pin["populations_e"], 1e-7)
+                    if args.device == "cuda":
+                        cpu_frame = frame_for(pin)
+                        cpu = av.AM1(multiplicity=mult, device="cpu", max_iter=1000,
+                                     density_tol=1e-10, energy_tol=1e-12)
+                        if not attempt:
+                            cpu.run(cpu_frame)
+                        cpu_forces = cpu.forces(cpu_frame)
+                        ref = cpu.last_result()
+                        near(result.total_energy_ev, ref.total_energy_ev, 1e-8)
+                        near(result.mulliken_charges, ref.mulliken_charges, 1e-8)
+                        near(forces, cpu_forces, 1e-7)
+                        np.testing.assert_allclose(result.total_energy_ev, ref.total_energy_ev,
+                                                   rtol=1e-9, atol=0)
+                        nonzero = cpu_forces != 0
+                        np.testing.assert_allclose(forces[nonzero], cpu_forces[nonzero],
+                                                   rtol=1e-9, atol=0)
                 print(json.dumps(dict(case=name, device=args.device, retry=bool(attempt),
                                       oracle=pin["oracle_version"], energy_ev=result.total_energy_ev,
                                       heat=result.heat_of_formation_kcal_mol,

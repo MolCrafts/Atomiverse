@@ -19,7 +19,7 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture {
   protected:
     // Canonical CPU analytic pair derivatives contracted at the same fixed P;
     // no SCF and no displaced-coordinate production reference.
-    std::array<double, 3 * na> reference_forces() const {
+    std::array<double, 3 * na> reference_forces(double alpha) const {
         std::array<double, 3 * na> force{};
         for (int i = 1; i < na; ++i)
             for (int j = 0; j < i; ++j) {
@@ -61,7 +61,9 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture {
                                 for (int e = 0; e <= c; ++e, ++jp) {
                                     const int aa = a + nj, bb = b + nj;
                                     const double exchange =
-                                        0.125
+                                        0.25
+                                        * (alpha * alpha
+                                           + (1 - alpha) * (1 - alpha))
                                         * (element(aa, c) * element(bb, e)
                                            + element(aa, e) * element(bb, c)
                                            + element(bb, c) * element(aa, e)
@@ -80,10 +82,11 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture {
         return force;
     }
 
-    void check_forces() {
-        const auto expected = reference_forces();
+    void check_forces(double alpha = 0.5) {
+        const auto expected = reference_forces(alpha);
         // Reuse fixture diagnostic tile storage for 3N output; the API owns none.
-        gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, tiles, status, stream);
+        gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, tiles, status, stream,
+                         alpha == 0.5 ? nullptr : ds);
         std::array<double, 3 * na> actual{};
         int error = -1;
         ASSERT_EQ(cudaMemcpyAsync(actual.data(), tiles, sizeof(actual),
@@ -104,6 +107,19 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture {
         }
     }
 };
+
+TEST_P(NddoForces, PairForcesContractUnequalSpinExchange) {
+    // Adjacent fixture planes ds and dh are free for the two spin densities.
+    std::vector<double> planes(2 * nn);
+    for (int i = 0; i < nn; ++i) {
+        planes[i] = 0.75 * density[i];
+        planes[nn + i] = 0.25 * density[i];
+    }
+    ASSERT_EQ(cudaMemcpyAsync(ds, planes.data(), planes.size() * sizeof(double),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    check_forces(0.75);
+}
 
 TEST_P(NddoForces, PairForcesMatchCpuAcrossCHNOAxesAndDistances) {
     const auto x0 = x, y0 = y, z0 = z;

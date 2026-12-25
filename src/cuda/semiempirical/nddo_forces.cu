@@ -40,7 +40,7 @@ __global__ void validate_force_inputs(int na, int n, const NDDOAtom* atoms,
 // equal/opposite force contributions. Atom type divergence is warp uniform.
 __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x,
                             const double* y, const double* z, const double* p,
-                            double* force, int* status) {
+                            double* force, int* status, const double* spins) {
     __shared__ PairDerivative ri[22], axes[9], transform[100], overlap[5], core;
     __shared__ int ai_index, aj_index, invalid;
     using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
@@ -124,9 +124,12 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x,
         const int c = aj.first_ao + local_row[jp],
                   d = aj.first_ao + local_col[jp];
         const double multiplicity = (a == b ? 1.0 : 2.0) * (c == d ? 1.0 : 2.0);
-        // CPU's four-term symmetrized contraction with Pspin=P/2.
+        const auto products = [&](const double* q) {
+            return q[c * n + a] * q[d * n + b] + q[d * n + a] * q[c * n + b];
+        };
         const double exchange =
-            0.25 * (p[c * n + a] * p[d * n + b] + p[d * n + a] * p[c * n + b]);
+            spins ? 0.5 * (products(spins) + products(spins + n * n))
+                  : 0.25 * products(p);
         gradient +=
             multiplicity * (p[b * n + a] * p[d * n + c] - exchange) * eri;
     }
@@ -161,7 +164,8 @@ __global__ void validate_force_output(int count, const double* force,
 
 void pair_forces(int na, int n, const NDDOAtom* atoms, const double* x,
                  const double* y, const double* z, const double* density,
-                 double* forces, int* status, cudaStream_t stream) {
+                 double* forces, int* status, cudaStream_t stream,
+                 const double* spins) {
     const long long pairs = static_cast<long long>(na) * (na - 1) / 2;
     if (na < 1 || n < na || n > std::numeric_limits<int>::max() / n
         || pairs > std::numeric_limits<int>::max() || !atoms || !x || !y || !z
@@ -177,7 +181,8 @@ void pair_forces(int na, int n, const NDDOAtom* atoms, const double* x,
     ATV_CUDA_CHECK(cudaGetLastError());
     if (pairs > 0) {
         force_pairs<<<static_cast<int>(pairs), warp::kSubgroupSize, 0,
-                      stream>>>(n, atoms, x, y, z, density, forces, status);
+                      stream>>>(n, atoms, x, y, z, density, forces, status,
+                                spins);
         ATV_CUDA_CHECK(cudaGetLastError());
         validate_force_output<<<grid_size(3 * na), kDefaultBlock, 0, stream>>>(
             3 * na, forces, status);

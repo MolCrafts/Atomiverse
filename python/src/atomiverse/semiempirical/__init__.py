@@ -54,7 +54,7 @@ require_domain(__name__, "am1")
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
         density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
-    """Construct native AM1; CUDA currently accepts neutral closed-shell CHNO."""
+    """Construct native AM1 with spin multiplicity 2S+1."""
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
 

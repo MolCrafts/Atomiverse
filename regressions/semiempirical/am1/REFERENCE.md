@@ -507,3 +507,24 @@ fixed-density pair energies at ±5e-5 Å with PRECISE.
 Replay with `python regressions/semiempirical/am1/python_uhf.py --device cpu`.
 The two commutators are concatenated for a single Pulay Gram matrix, so the
 same coefficients mix both Focks. Only physical Focks enter the energy.
+
+The CUDA replay uses the same command with `--device cuda`. It also runs
+the CPU method on fresh copies of the inputs, with matching cold and
+warm starts, and checks both the absolute and relative limits above.
+
+The two symmetric Focks form one FP64 batched Jacobi problem. The 32-AO
+limit keeps both solves in the small-matrix path. Each occupied panel forms
+Pσ = Cocc,σ Cocc,σᵀ by GEMM, with an explicit zero plane for no occupied
+orbitals. The density residual is the largest elementwise change across P,
+Pα and Pβ. A single block reduces both commutators into the six-vector Gram
+matrix and pivots the bordered system on device, restarting from the newest
+Focks on singularity. Mixing follows the physical energy reduction.
+Diagonalization and matrix products cost O(n³) per iteration for n AOs.
+History costs O(n²) space with fixed depth. Direct pair contractions use
+O(A²) work for A atoms and store no pair integral table.
+
+The first iteration satisfying both thresholds freezes the densities,
+energy and iteration count. Inactive steps supply identity matrices to the
+library operations. A sticky failure or an exhausted budget prevents
+publication and history commit. One warp differentiates each unique pair
+with the spin-resolved exchange weight above.

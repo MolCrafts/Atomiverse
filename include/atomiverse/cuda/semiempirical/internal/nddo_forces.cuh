@@ -5,7 +5,7 @@
 namespace ATV::cuda::semiempirical::internal {
 /// Overwrite interleaved forces[3*n_atoms] in eV/Angstrom from nuclear,
 /// resonance, electron-core and two-center ERI derivatives. Density is symmetric
-/// column-major FP64 total P; restricted exchange uses Pspin=P/2. One-center
+/// column-major FP64 total P; optional spins are consecutive Pα and Pβ planes. One-center
 /// integrals are coordinate independent. No SCF or density response is computed.
 /// Atom descriptors/AO partition/parameters must be validated by the owner.
 /// All arrays are separate caller-owned device storage, valid on stream; there
@@ -16,5 +16,5 @@ namespace ATV::cuda::semiempirical::internal {
 void pair_forces(int n_atoms, int n_orbitals, const NDDOAtom* atoms,
                  const double* x, const double* y, const double* z,
                  const double* density, double* forces, int* status,
-                 cudaStream_t stream);
+                 cudaStream_t stream, const double* spins = nullptr);
 } // namespace ATV::cuda::semiempirical::internal

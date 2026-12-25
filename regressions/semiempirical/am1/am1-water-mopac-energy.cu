@@ -605,7 +605,13 @@ void grade(int m) {
     }
     auto frame = molecule(kModernPins[m ? 5 : 2]);
     rejects([&] { Gpu charged{1}; }, "charged constructor rejected");
-    rejects([&] { Gpu spin{0, 3}; }, "open-shell constructor rejected");
+    if (m)
+        rejects([&] { Gpu spin{0, 3}; }, "RM1 open-shell constructor rejected");
+    else {
+        Gpu incompatible{0, 2};
+        rejects([&] { incompatible.run(frame); },
+                "AM1 doublet rejected for even electron count");
+    }
     {
         Gpu first_failure{0, 1, 1000, 1e-10, 1e-12};
         frame.span(kAtom_atomic_number)[0] = 9;

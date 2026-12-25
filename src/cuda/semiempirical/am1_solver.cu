@@ -18,9 +18,10 @@ AM1::AM1(int q, int mult, int cap, double dtol, double etol)
     : charge(q), multiplicity(mult), max_iter(cap), density_tol(dtol),
       energy_tol(etol), workspace_(std::make_unique<internal::NddoWorkspace>(
                             ATV::semiempirical::SemiEmpiricalMethod::AM1)) {
-    if (q != 0 || mult != 1)
+    if (q != 0 || mult < 1)
         throw std::invalid_argument(
-            "CUDA AM1 supports neutral closed-shell molecules only");
+            "CUDA AM1 requires zero charge and positive multiplicity");
+    workspace_->unpaired = mult - 1;
     start_();
     for (int i = 0; i < 4; ++i)
         this->on(static_cast<ATV::nddo::Phase>(i))
@@ -225,19 +226,30 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
-    for (int i = 0; i < cap; ++i) {
-        this->step_borrowed_(ctx, frame, i);
-        const auto verdict = this->poll_criteria_(i, frame, ctx);
-        if (verdict != Verdict::Continue)
-            break;
+    if (multiplicity > 1) {
+        for (int i = 0; i < cap; ++i)
+            this->step_borrowed_(ctx, frame, i);
+        if (ctx.exec.forces_requested)
+            workspace_->compute_forces(frame, stream);
+        workspace_->publish(frame, stream, accumulate);
+        // One retrieval after all masked steps and conditional publication.
+        this->poll_criteria_(cap - 1, frame, ctx);
+    } else {
+        for (int i = 0; i < cap; ++i) {
+            this->step_borrowed_(ctx, frame, i);
+            if (this->poll_criteria_(i, frame, ctx) != Verdict::Continue)
+                break;
+        }
     }
     if (!this->converged())
         throw std::runtime_error(
-            "CUDA AM1 SCF failed or exhausted its iteration budget");
-    if (ctx.exec.forces_requested)
-        workspace_->compute_forces(frame, stream);
-    workspace_->publish(frame, stream, accumulate);
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            "CUDA AM1 SCF did not converge or encountered invalid data");
+    if (multiplicity == 1) {
+        if (ctx.exec.forces_requested)
+            workspace_->compute_forces(frame, stream);
+        workspace_->publish(frame, stream, accumulate);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
     if (ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
@@ -343,6 +355,9 @@ void AM1::invalidate_inputs(InputChange changes, cuda::Context& ctx,
 void AM1::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA AM1");
+    if (multiplicity > 1)
+        throw std::invalid_argument(
+            "CUDA unrestricted AM1 requires standalone run or forces");
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA AM1 is already attached");
     release_backend_();

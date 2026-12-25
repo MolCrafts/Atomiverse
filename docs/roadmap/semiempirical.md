@@ -16,7 +16,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F restricted to neutral closed-shell CHNO in FP64. Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
+| AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F for neutral CHNO in FP64 (see NDDO UHF below). Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
 | RM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; shipped table is H/C/N/O/P/S, not all published RM1 elements. CUDA E/q/ΔHf/analytic F is neutral closed-shell CHNO FP64 only |
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
@@ -37,7 +37,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Host edits between MD chunks | ✓ | ✓ | Direct AM1/RM1/MNDO/PM3+VelocityVerlet continuation passes coordinate/velocity and count/type edits, plus failed-refresh retry. CPU box refresh and CUDA unsupported-box rejection/restore pass. MPI change/error propagation passes two-rank units. The same-owner Python checks pass on both backends |
 | FD Hessian via `vib::Hessian` | ✓ | ○ | Existing CPU AM1 workflow; new MNDO/PM3 and CUDA Hessian workflows have no separate acceptance |
 | Heat of formation (MOPAC-style) | ✓ | ✓ | All four methods' executed OpenMOPAC pins; CUDA restricted to neutral closed-shell CHNO |
-| NDDO UHF | ◐ | ○ | CPU AM1 public run and analytic forces for CH₃ and NH₂ doublets and CH₂ triplet against OpenMOPAC 23.2.5 energy, heat, populations, charges and all force components (`semiempirical/am1/python_uhf.py`) |
+| NDDO UHF | ◐ | ◐ | CPU and CUDA standalone AM1 run and analytic forces for CH₃ and NH₂ doublets and CH₂ triplet against OpenMOPAC 23.2.5 energy, heat, populations, charges and all force components (`semiempirical/am1/python_uhf.py`). CUDA requires neutral CHNO in FP64 with at most 32 AOs. Mounted UHF remains open |
 | NDDO COSMO / Γ-PBC | ○ | ○ | Molecular AM1 under wrap unwraps an isolated fragment |
 | CPU NDDO SCF acceleration and input guard | ✓ | ○ | Pulay DIIS (six vectors, residual FP−PF), two-center blocks cached once per geometry (OpenMP build, 2 GiB budget), BLAS-3 pseudo-diagonalization once the commutator is below 0.05 eV, BLAS `dsyrk` density, OpenMP Fock and force pair loops; compensated energy sum. Atom pairs closer than 0.6 × the covalent-radius sum are refused before the SCF. 205-atom PBIX-Br trimer and 674-atom chain vs AmberTools SQM: [`benchmarks/compare/am1-sqm`](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/am1-sqm/README.md); CUDA NDDO keeps its own loop and has no contact guard |
 
@@ -250,4 +250,4 @@ and memory claims come from the force captures above.
   workflows and 10 fs NVE/time-step refinement pass the checks above.
   Longer-time stability, broader system/resource scaling and complete host
   allocator coverage remain open; current force measurements are scoped above.
-  Stress, charged/open-shell, non-CHNO and periodic requests reject.
+  Stress, charged, non-CHNO and periodic requests reject. Open-shell support is limited to standalone AM1 as described above.

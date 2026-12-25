@@ -18,6 +18,9 @@ namespace ATV::cuda::semiempirical::internal {
 struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
+    // Independent primitive outputs. Only the check stage commits a solution.
+    double spin_energy[2], trial_delta;
+    int spin_info[2], spin_error[2], iterations, failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
 };
 
@@ -84,9 +87,14 @@ struct NddoWorkspace {
     const ATV::semiempirical::SemiEmpiricalMethod method;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
+    int unpaired = 0, beta_occupied = 0;
+    syevjInfo_t jacobi = nullptr;
+    double* spin_history = nullptr;
+    double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;
     double sum_eisol = 0, sum_atomic_heat = 0;
-    // Seven dense matrices: H, F, C, P, Pnext, Paccepted, Ppending.
+    // UHF doubles F/C/next and keeps total, alpha, beta together in
+    // each current, accepted and pending density allocation.
     double* matrices = nullptr;
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
