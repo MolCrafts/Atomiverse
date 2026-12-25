@@ -39,6 +39,7 @@ class ProjectedGradient final : public Optimizer {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    void setup_output(const LaunchContext& ctx) override;
     struct Edge {
         int i, j;
         double target;

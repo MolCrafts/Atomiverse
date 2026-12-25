@@ -39,7 +39,7 @@ ProjectedGradient::ProjectedGradient(std::map<int, double> targets,
 
 std::vector<DefaultBinding> ProjectedGradient::default_bindings() const {
     return {make_binding(Phase::line_search, 0),
-            make_binding(Phase::force, 100)};
+            make_binding(Phase::convergence_check, 0)};
 }
 
 void ProjectedGradient::build(const BuildContext& ctx) {
@@ -220,15 +220,16 @@ void ProjectedGradient::launch(const LaunchContext& ctx) {
         search(ctx);
         return;
     }
-    if (ctx.runtime.opt.line_search_trial)
-        return;
+    setup_output(ctx);
+}
+
+// Both the zero-step output hook and convergence_check see the physical
+// forces after chunk reduction and reverse ghost communication.
+void ProjectedGradient::setup_output(const LaunchContext& ctx) {
+    auto& f = ctx.frame;
     if (!ctx.stress_requested || !ctx.forces_requested)
         throw std::invalid_argument(
             "Request forces and stress for ProjectedGradient");
-    // The force slot normally flushes after its last binding. Consume the
-    // accumulated physical forces here, including the zero-budget setup pass.
-    if (auto* chunks = ctx.runtime.md.chunk_forces)
-        chunks->flush();
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
                fz = f.span(kAtom_fz);

@@ -78,7 +78,7 @@ TEST_F(ProjectedGradient, BuildRespectsFixedEndpointsAndRejectsInconsistency) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], 1);
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[1], 3);
     f.span(kAtom_fx)[1] = 4;
-    opt.launch({ctx, f, slot_of(minimizer::Phase::force), 0});
+    opt.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_DOUBLE_EQ(f.span(minimizer::kDistanceReaction)(0, 0), 4);
     EXPECT_DOUBLE_EQ(f.span(minimizer::kDistanceReaction)(1, 0), -4);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 4);
@@ -100,7 +100,8 @@ TEST_F(ProjectedGradient, LaunchSolvesSharedEndpointAndLongTreeTangents) {
         opt.build({ctx, chain});
         chain.span(kAtom_fx)[0] = n;
         chain.span(kAtom_fy)[1] = 3;
-        opt.launch({ctx, chain, slot_of(minimizer::Phase::force), 0});
+        opt.launch(
+            {ctx, chain, slot_of(minimizer::Phase::convergence_check), 0});
         for (int i = 0; i < n; ++i) {
             EXPECT_NEAR(chain.span(kAtom_x)[i], 1 + 2 * i + 0.05 * (n - 1),
                         1e-11);
@@ -118,7 +119,7 @@ TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials) {
     opt.build({ctx, f});
     f.span(kAtom_fy)[0] = 2;
     f.span(kAtom_image)(1, 2) = 3;
-    opt.launch({ctx, f, slot_of(minimizer::Phase::force), 0});
+    opt.launch({ctx, f, slot_of(minimizer::Phase::convergence_check), 0});
     bool fail = false;
     ctx.opt.reeval_forces = [&](bool) {
         EXPECT_TRUE(ctx.exec.trial_evaluation);
@@ -147,7 +148,8 @@ TEST_F(ProjectedGradient, LaunchRestoresOriginOnRejectedOrThrowingTrials) {
 
 TEST_F(ProjectedGradient, LaunchRejectsCellChangesAndNonfiniteForces) {
     opt.build({ctx, f});
-    const cpu::LaunchContext pass{ctx, f, slot_of(minimizer::Phase::force), 0};
+    const cpu::LaunchContext pass{
+        ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
     f.span(kAtom_fx)[1] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(opt.launch(pass), std::runtime_error);
     f.box.scale_isotropic(1.01);
