@@ -53,6 +53,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/ot.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
+#include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 #include "atomiverse/cpu/gpw/internal/ts_dispersion.h"
@@ -3936,14 +3937,6 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // RKS and UKS (total density ρ=ρα+ρβ). `d3`, `d3bj`, `d4`, `ts`, `mbd`,
     // `xdm`, `vdw_df`, `vdw_df2`, and `rvv10` are pairwise mutually exclusive.
     double e_d3 = 0.0;
-    const int n_disp_flags =
-        (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
-        + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0)
-        + (cfg.vdw_df ? 1 : 0) + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
-    if (n_disp_flags > 1)
-        throw std::runtime_error(
-            "GPW: d3, d3bj, d4, ts, xdm, mbd, vdw_df, vdw_df2, and rvv10 are "
-            "mutually exclusive — set only one");
     if (cfg.hirshfeld) {
         if (!(cfg.ts || cfg.mbd))
             throw std::runtime_error(
@@ -5459,8 +5452,27 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 // ── GpwDft — the public solver face over run_gpw_scf_impl ────────
 
+static void validate_gpw_dispersion(const GpwDft& cfg) {
+    if (cfg.d2) {
+        pw::internal::validate_dispersion(*cfg.d2, cfg.xc);
+        if (cfg.nonperiodic)
+            throw std::invalid_argument("GPW D2 requires periodic boundaries");
+    }
+    const int n_disp_flags = int(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0)
+                             + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0)
+                             + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0)
+                             + (cfg.mbd ? 1 : 0) + (cfg.vdw_df ? 1 : 0)
+                             + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
+    if (n_disp_flags > 1)
+        throw std::runtime_error("GPW: d2, d3, d3bj, d4, ts, xdm, mbd, vdw_df, "
+                                 "vdw_df2, and rvv10 are "
+                                 "mutually exclusive — set only one");
+}
+
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
+    if (d2)
+        validate_gpw_dispersion(*this);
     if (ngrids < 1)
         throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
     if (ngrids > 1 && !std::isfinite(rel_cutoff))
@@ -5613,13 +5625,16 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
 }
 
 GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
-               std::vector<double> subgrid_cutoffs)
+               std::vector<double> subgrid_cutoffs,
+               std::optional<ATV::pw::D2> dispersion)
     : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
       cutoff_ry(cutoff_ry), xc(xc),
-      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())) {}
+      ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
+      d2(std::move(dispersion)) {}
 
-GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional)
-    : GpwDft(std::move(species), 280.0, functional) {
+GpwDft::GpwDft(std::vector<Kind> species, xc::XCType functional,
+               std::optional<ATV::pw::D2> dispersion)
+    : GpwDft(std::move(species), 280.0, functional, {}, std::move(dispersion)) {
     ngrids = 4;
 }
 
@@ -5638,6 +5653,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
         explicit SolveScope(bool& value) : active(value) { active = true; }
         ~SolveScope() { active = false; }
     } solve_scope(solving_);
+    validate_gpw_dispersion(*this);
     if (!built_)
         throw std::logic_error(
             "GpwDft::run called before build() — validate the "
@@ -5699,6 +5715,26 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, guess_C, guess_P,
                             guess_P_beta, guess_P_k, guess_P_k_beta);
+    if (d2) {
+        // Include displaced FD geometries as well as standalone and nested
+        // solves. Strain probes at fixed density never enter run_atoms_.
+        Frame sites(static_cast<int>(geometry->atoms.size()));
+        constexpr double ang = units::kBohrInAngstrom;
+        sites.box =
+            Box::orthorhombic(cell_[0] * ang, cell_[1] * ang, cell_[2] * ang);
+        for (int i = 0; i < sites.nlocal(); ++i) {
+            const auto& atom = geometry->atoms[i];
+            sites.span(kAtom_atomic_number)[i] = atom.z;
+            sites.span(kAtom_x)[i] = atom.pos[0] * ang;
+            sites.span(kAtom_y)[i] = atom.pos[1] * ang;
+            sites.span(kAtom_z)[i] = atom.pos[2] * ang;
+        }
+        auto term = internal::periodic_d2(sites, *d2);
+        result.e_disp += term.energy_ha;
+        result.e_total += term.energy_ha;
+        workspace.d2_forces = std::move(term.forces_ha_bohr);
+        workspace.d2_virial = term.virial_ha;
+    }
     result_ = std::move(result);
     workspace_ = std::move(workspace);
     geometry_ = std::move(geometry);
@@ -6097,7 +6133,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     // method's configuration (reconverged FD oracles and
     // the analytic-force cold solve all go through here, so a new member is
     // added in exactly one place).
-    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry);
+    GpwDft p(m.kinds, m.cutoff_ry, m.xc, m.subgrid_cutoffs_ry, m.d2);
     p.cell_ = m.cell_;
     p.ngrids = m.ngrids;
     p.rel_cutoff = m.rel_cutoff;

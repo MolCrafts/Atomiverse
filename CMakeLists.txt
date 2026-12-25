@@ -920,6 +920,7 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/internal/ks_grid_build.cpp
             src/cpu/gpw/internal/product_collint.cpp
             src/cpu/gpw/gpw_solver.cpp
+            src/cpu/gpw/internal/periodic_d2.cpp
             src/cpu/gpw/bands_dos.cpp
             src/cpu/gpw/periodic_wannier.cpp
             src/cpu/gpw/berry_polarization.cpp

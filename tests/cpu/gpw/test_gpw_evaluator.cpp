@@ -67,6 +67,14 @@ TEST(GPWEvaluator, BuildAcceptsOrthorhombicCell) {
     EXPECT_NO_THROW(eval.build(bc));
 }
 
+TEST(GPWEvaluator, BuildRejectsUnsupportedD2Mount) {
+    auto frame = make_h2();
+    auto eval = h2_eval();
+    eval.method().d2 = pw::D2{0.75, 16, {}};
+    cpu::Context rt;
+    EXPECT_THROW(eval.build({rt, frame}), std::invalid_argument);
+}
+
 TEST(GPWEvaluator, BuildRejectsShearedCell) {
     auto frame = make_h2();
     Mat3 h = frame.box.cell();

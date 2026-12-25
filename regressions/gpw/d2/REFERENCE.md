@@ -1,0 +1,78 @@
+# Periodic GPW D2
+
+## External reference
+
+CP2K 2026.2 Quickstep ran the twelve `ENERGY_FORCE` decks in
+`tools/cp2k_oracle/inputs/gpw-d2/`. Each record of [pins.jsonl](pins.jsonl)
+includes the version, the printed `ENERGY|` total, ordered `FORCES|` rows,
+`STRESS|` tensor in bar and the `Dispersion energy:` value in Ha when enabled.
+The periodic benchmark adapter checks completion and SCF convergence and
+converts diagonal stresses to Ha/Bohr³. The differences are subtractions of
+these results. No parameters were fitted to the outputs.
+
+From the repository root, with CP2K's data directory in `CP2K_DATA_DIR`:
+
+```sh
+PYTHONPATH=. OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 tools/cp2k_oracle/pin_gpw_d2.py \
+    --cp2k "$(command -v cp2k.psmp)" --inputs tools/cp2k_oracle/inputs/gpw-d2 \
+    --output regressions/gpw/d2/pins.jsonl
+```
+
+Compile [cpu.cpp](cpu.cpp) as a C++20 client linked to `atomiverse` with
+HF, PW and GPW enabled. Run `python3 regressions/gpw/d2/check.py /path/to/client`.
+The client calls the public method's build, run, forces and stress entries,
+checking convergence, energy and virial publication, zero shear and an
+x-only axis mask. Forces are read from the Frame.
+
+## Matched inputs and absolute limits
+
+The cell is 12 × 11 × 10 Bohr, Γ restricted PBEsol, 80 Ry, one grid,
+EPS_DEFAULT and EPS_SCF (Atomiverse tol) 1e-10. H₂ uses DZV-GTH-PADE
+and GTH-PBE-q1 as in the PBE-family pin. The displaced water dimer uses
+DZVP-MOLOPT-SR-GTH and GTH-PBE-q1/q6 from the periodic D3 forces case.
+The decks give all coordinates in Bohr. Both programs use explicit H and O
+(C6, R0) of (2.5, 1.9) and (12, 2.5) in Ha Bohr⁶ and Bohr. Double C6
+for the Ry convention in `pw::D2`. The model's default table uses QE rounding.
+
+| Comparison | Energy (Ha) | Each force (Ha/Bohr) | Each diagonal stress (Ha/Bohr³) |
+|---|---:|---:|---:|
+| Grid totals | 5e-6 | 5e-5 | 5e-5 |
+| Dispersion and isolated shell differences | 1e-9 | 5e-6 | 2e-9 |
+
+Limits were fixed before measuring, following `benchmarks/periodic/cases.py`
+and the [GPW D3 increments](../d3/REFERENCE.md). CP2K 2026.2 aborts on
+analytical stress with CORE_PPL GRID at `qs_integrate_potential_single.F:268`.
+The ten grid decks therefore use numerical stress like the matched baseline.
+The two `analytic_*` decks use CP2K's default local potential treatment.
+Only their on-minus-off difference is compared, since the electronic terms
+cancel and D2 is independent of density.
+
+The on, wrapped and mixed cases include multiple images out to 16 Bohr.
+The half-scale case changes s6 from 0.75 to 0.375. The short case stops
+at 6 Bohr. The before/after radii of 9.9 and 10.1 Bohr isolate the first
+self shell. CP2K prints dispersion energies of −0.00000302272124 and
+−0.00000677272124 Ha respectively. Using R_CUTOFF directly instead of
+doubling it fails the after comparison.
+
+## Algorithm
+
+See CP2K [v2026.2 src](https://github.com/cp2k/cp2k/tree/v2026.2/src),
+`qs_dispersion_pairpot.F::qs_dispersion_pairpot_init` and
+`qs_dispersion_d2.F::calculate_dispersion_d2_pairpot`. The client supplies
+explicit ATOMPARM equivalents and uses D2_EXP_PRE = 20. For displacement
+d of length r, set f = 1/(1 + exp(−20(r/R − 1))), R = R0ᵢ + R0ⱼ and
+A = s6 √(C6ᵢ C6ⱼ) f/r⁶. The energy is −A. With
+g = A [6 − 20 r (1 − f)/R]/r² the forces are ±g d and the virial is
+−g d ⊗ d. Requested diagonal stresses are Wₐₐ/Ω.
+
+The CPU implementation wraps the sites, emits only positive lattice
+translations within reach of the cell and uses CellList over explicit rows.
+The central cell uses i < j. Each other pair and its reversed negative
+translation form one orbit. Self images have zero force and the same
+energy and virial for all sites of a species, so one representative carries
+the species multiplicity. This reproduces CP2K's half-weight sum over both
+signs. The final test is 0.001 < r ≤ 2 R_CUTOFF in Bohr. For N sites,
+S bounding translations and M candidate edges, work is O(NS + M) at
+fixed species count, linear at fixed density, aspect ratio and cutoff.
+The fused correction runs once per solve outside SCF and fixed-density
+strain probes. GPWEvaluator rejects D2 at build.
