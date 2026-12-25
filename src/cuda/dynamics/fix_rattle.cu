@@ -3,6 +3,7 @@
 ///        Gauss–Seidel sweeps of `src/cpu/dynamics/fix_rattle.cpp`, one
 ///        thread per cluster.
 
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 
@@ -198,7 +199,7 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
                      const mixed_t* d2, const mixed_t* imi, const mixed_t* imj,
                      const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
                      const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
-                     const mixed_t* vx, const mixed_t* vy, const mixed_t* vz,
+                     mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift,
                      int clusters, double dt, double dtfsq, mixed_t tolerance,
                      int max_iter, cuda::Box box, ForceFault* fault) {
     const int cluster = blockIdx.x * blockDim.x + threadIdx.x;
@@ -227,32 +228,53 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         mixed_t worst = 0;
         for (int k = begin; k < end; ++k) {
             const int i = pair[k].x, j = pair[k].y;
-            mixed_t x = predicted[3 * i] - predicted[3 * j],
-                    y = predicted[3 * i + 1] - predicted[3 * j + 1],
-                    z = predicted[3 * i + 2] - predicted[3 * j + 2];
-            box.min_image(x, y, z);
-            const mixed_t sigma = x * x + y * y + z * z - d2[k],
-                          error = fabs(sigma) / d2[k];
+            mixed_t* xi = predicted + 3 * i;
+            mixed_t* xj = predicted + 3 * j;
+            mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
+            box.min_image(r[0], r[1], r[2]);
+            const mixed_t error = ATV::md::internal::shake_update(
+                xi, xj, r, ref + 3 * k, d2[k], imi[k], imj[k], tolerance,
+                end == begin + 1, lambda[k]);
             worst = fmax(worst, error);
-            if (error <= tolerance)
-                continue;
-            const mixed_t denom =
-                mixed_t(2) * (imi[k] + imj[k])
-                * (x * ref[3 * k] + y * ref[3 * k + 1] + z * ref[3 * k + 2]);
-            if (fabs(denom) < mixed_t(1e-12))
-                continue;
-            const mixed_t g = -sigma / denom;
-            lambda[k] += g;
-            for (int d = 0; d < 3; ++d) {
-                predicted[3 * i + d] += g * imi[k] * ref[3 * k + d];
-                predicted[3 * j + d] -= g * imj[k] * ref[3 * k + d];
-            }
         }
         if (worst <= tolerance)
             break;
     }
-    if (iteration == max_iter)
+    if (iteration == max_iter) {
         raise_force_fault(fault, ForceFault::kConstraint, pair[begin].x);
+        return;
+    }
+    if (!drift || iteration == 0)
+        return;
+
+    // The converged positions are dead. Reuse their slots for the net
+    // velocity change so small impulses sum before rounding against v.
+    // Each thread owns all endpoints of its cluster.
+    mixed_t* delta = predicted;
+    for (int k = begin; k < end; ++k)
+        for (int d = 0; d < 3; ++d)
+            delta[3 * pair[k].x + d] = delta[3 * pair[k].y + d] = 0;
+    for (int k = begin; k < end; ++k) {
+        const mixed_t scale = lambda[k] / mixed_t(dt);
+        for (int d = 0; d < 3; ++d) {
+            const mixed_t impulse = scale * ref[3 * k + d];
+            delta[3 * pair[k].x + d] += impulse * imi[k];
+            delta[3 * pair[k].y + d] -= impulse * imj[k];
+        }
+    }
+    for (int k = begin; k < end; ++k) {
+        const int atoms[2] = {pair[k].x, pair[k].y};
+        for (int i : atoms) {
+            mixed_t* dv = delta + 3 * i;
+            if (dv[0] == 0 && dv[1] == 0 && dv[2] == 0)
+                continue;
+            vx[i] += dv[0];
+            vy[i] += dv[1];
+            vz[i] += dv[2];
+            // A shared endpoint may recur later in the same cluster.
+            dv[0] = dv[1] = dv[2] = 0;
+        }
+    }
 }
 
 __global__ void add_shake_forces(const int2* pair, const mixed_t* ref,
@@ -572,8 +594,10 @@ void DistanceConstraints::build(const BuildContext& ctx) {
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
     if (!velocity_projection_) {
-        if (ctx.at(ATV::md::Phase::post_force))
-            solve_shake_forces_(ctx, false);
+        if (ctx.at(ATV::md::Phase::initial_integrate))
+            solve_shake_(ctx, true);
+        else if (ctx.at(ATV::md::Phase::post_force))
+            solve_shake_(ctx, false);
         return;
     }
     const State& s = *state_;
@@ -610,8 +634,8 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void DistanceConstraints::solve_shake_forces_(const LaunchContext& ctx,
-                                              bool initial) {
+void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
+                                       bool full_step_velocity) {
     const auto& s = *state_;
     if (!s.n_constraints)
         return;
@@ -620,16 +644,21 @@ void DistanceConstraints::solve_shake_forces_(const LaunchContext& ctx,
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int block = cuda::kDefaultBlock;
     const Positions pos{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr};
-    const double dtfsq = (initial ? 0.5 : 1.0) * dt_ * dt_
+    const double dtfsq = (full_step_velocity ? 0.5 : 1.0) * dt_ * dt_
                          * ctx.runtime.units.velocity_impulse.scale();
     rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0,
                       stream>>>(pos, s.pair, s.ref, s.lambda, s.n_constraints,
                                 ctx.runtime.host_box, f.force_fault);
+    const bool drift = ctx.at(ATV::md::Phase::initial_integrate);
     shake_predict_forces<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
         pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda,
-        s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, s.n_clusters, dt_,
-        dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
+        s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters,
+        dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
+    if (drift) {
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
     add_shake_forces<<<cuda::grid_size(s.n_constraints, block), block, 0,
                        stream>>>(s.pair, s.ref, s.lambda, s.n_constraints,
                                  1.0 / dtfsq, a.fx, a.fy, a.fz, f.force_fault);
@@ -645,7 +674,7 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
     if (!ctx.at(ATV::md::Phase::post_force))
         return;
     if (!velocity_projection_) {
-        solve_shake_forces_(ctx, true);
+        solve_shake_(ctx, true);
         return;
     }
     if (!ctx.stress_requested)

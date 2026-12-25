@@ -31,7 +31,7 @@ namespace md {
 /// SHAKE predicts the next positions from the current coordinates, half-step
 /// velocities and physical forces, solves the coupled distance constraints,
 /// and adds the reaction forces in `post_force` before the final half-kick.
-/// A position projection also handles geometry changes due to box dilation.
+/// Before Verlet, SHAKE repairs any residual drift after a velocity rescale.
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
 /// half-kick. FixShake and FixRattle select these concrete algorithms.
@@ -215,11 +215,11 @@ class DistanceConstraints : public cpu::Constraint,
                                    std::vector<BigInt>& by_type) const override;
 
     std::vector<DefaultBinding> default_bindings() const override {
-        // SHAKE is LAMMPS fix shake: one force stage that holds the next
-        // position, so one forward pass per step. RATTLE and LINCS correct
-        // the drifted positions and then project the velocities.
+        // Recheck the full-step velocity after end-of-step thermostats
+        // and before VelocityVerlet fuses the next half-kick and drift.
         if (!velocity_projection_)
-            return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
+            return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
+                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::post_force, 100),
@@ -324,7 +324,7 @@ class DistanceConstraints : public cpu::Constraint,
     ///        side on entry and is consumed.
     void lincs_expand_(int k0, int k1);
 
-    void solve_shake_forces_(const cpu::LaunchContext& ctx, bool initial);
+    void solve_shake_(const cpu::LaunchContext& ctx, bool full_step_velocity);
     void initial_virial_(const cpu::LaunchContext& ctx);
     std::array<double, 6> constraint_virial_{};
     Algorithm algorithm_;

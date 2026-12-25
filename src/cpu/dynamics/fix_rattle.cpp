@@ -2,6 +2,7 @@
 /// @brief cpu::md::DistanceConstraints — shared table, clusters, halo packer
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
@@ -758,8 +759,8 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx) {
     }
 }
 
-void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
-                                              bool initial) {
+void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
+                                       bool full_step_velocity) {
     auto& f = ctx.frame;
     const ColKey<StorageReal> keys[6] = {kAtom_x,  kAtom_y,  kAtom_z,
                                          kAtom_vx, kAtom_vy, kAtom_vz};
@@ -772,10 +773,10 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
     // Reference bond vectors from the current positions: ghosts hold the
     // x the force pass was just evaluated with.
     snapshot_(ctx);
-    // At startup v is a full-step velocity; during post_force it is the
-    // half-step velocity. Predict the next drift, as LAMMPS fix shake does.
-    const double dtfsq =
-        (initial ? 0.5 : 1.0) * ctx.runtime.units.velocity_impulse(dt_ * dt_);
+    // Only post_force uses a half-step velocity. Startup and the pre-drift
+    // repair predict from a full-step velocity.
+    const double dtfsq = (full_step_velocity ? 0.5 : 1.0)
+                         * ctx.runtime.units.velocity_impulse(dt_ * dt_);
     // Members, so a step reuses the capacity instead of allocating. Only
     // the rows of constrained atoms are written and read.
     auto& predicted = shake_predicted_;
@@ -810,24 +811,12 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
                                predicted[i][1] - predicted[j][1],
                                predicted[i][2] - predicted[j][2]};
                 f.box.min_image(r[0], r[1], r[2]);
-                const double sigma =
-                    r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[k];
-                const double error = std::abs(sigma) / local_d2_[k];
-                worst = std::max(worst, error);
-                if (error <= tol_)
-                    continue;
                 const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-                const double dot =
-                    r[0] * ref[0] + r[1] * ref[1] + r[2] * ref[2];
-                const double denom = 2 * (local_imi_[k] + local_imj_[k]) * dot;
-                if (std::abs(denom) < 1e-12)
-                    continue;
-                const double g = -sigma / denom;
-                lambda[k] += g;
-                for (int d = 0; d < 3; ++d) {
-                    predicted[i][d] += g * local_imi_[k] * ref[d];
-                    predicted[j][d] -= g * local_imj_[k] * ref[d];
-                }
+                const double error = ATV::md::internal::shake_update(
+                    predicted[i].data(), predicted[j].data(), r, ref,
+                    local_d2_[k], local_imi_[k], local_imj_[k], tol_,
+                    end == begin + 1, lambda[k]);
+                worst = std::max(worst, error);
             }
             if (worst <= tol_)
                 break;
@@ -836,19 +825,36 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
             throw std::runtime_error(
                 "SHAKE: next-position force solve did not converge");
     }
+    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+        // The force already includes the reaction. Apply only the remaining
+        // displacement as an impulse, without tallying that reaction again.
+        for (std::size_t k = 0; k < local_i_.size(); ++k) {
+            if (lambda[k] == 0)
+                continue;
+            const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+            const int i = local_i_[k], j = local_j_[k];
+            for (int d = 0; d < 3; ++d) {
+                const double impulse = lambda[k] * r[d] / dt_;
+                if (i < n_own)
+                    col_[3 + d][i] += impulse * local_imi_[k];
+                if (j < n_own)
+                    col_[3 + d][j] -= impulse * local_imj_[k];
+            }
+        }
+        return;
+    }
     constraint_virial_.fill(0);
-    const int own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k) {
         const int i = local_i_[k], j = local_j_[k];
         const double l = lambda[k] / dtfsq;
         const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
         for (int d = 0; d < 3; ++d) {
-            if (i < own)
+            if (i < n_own)
                 force_col_[d][i] += l * r[d];
-            if (j < own)
+            if (j < n_own)
                 force_col_[d][j] -= l * r[d];
         }
-        const double weight = 0.5 * (int(i < own) + int(j < own));
+        const double weight = 0.5 * (int(i < n_own) + int(j < n_own));
         const double w[6] = {r[0] * r[0], r[1] * r[1], r[2] * r[2],
                              r[0] * r[1], r[0] * r[2], r[1] * r[2]};
         for (int d = 0; d < 6; ++d)
@@ -861,7 +867,7 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
         return;
     if (!velocity_projection_) {
         frame_ = &ctx.frame;
-        solve_shake_forces_(ctx, true);
+        solve_shake_(ctx, true);
         if (ctx.stress_requested) {
             auto& stress = ctx.frame.meta.get(kStress);
             for (int d = 0; d < 6; ++d)
@@ -894,6 +900,21 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
 
 void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
     frame_ = &ctx.frame;
+    if (!velocity_projection_ && ctx.at(ATV::md::Phase::initial_integrate)) {
+        solve_shake_(ctx, true);
+        return;
+    }
+    if (ctx.at(ATV::md::Phase::post_force)) {
+        if (!velocity_projection_)
+            solve_shake_(ctx, false);
+        if (ctx.stress_requested) {
+            auto& stress = ctx.frame.meta.get(kStress);
+            for (int a = 0; a < 6; ++a)
+                stress[a] += constraint_virial_[a];
+        }
+        return;
+    }
+
     {
         const ColKey<StorageReal> keys[6] = {kAtom_x,  kAtom_y,  kAtom_z,
                                              kAtom_vx, kAtom_vy, kAtom_vz};
@@ -929,17 +950,6 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
             solve_lincs_positions_(ctx);
         else
             solve_positions_(ctx);
-        return;
-    }
-
-    if (ctx.at(ATV::md::Phase::post_force)) {
-        if (!velocity_projection_)
-            solve_shake_forces_(ctx, false);
-        if (ctx.stress_requested) {
-            auto& stress = ctx.frame.meta.get(kStress);
-            for (int a = 0; a < 6; ++a)
-                stress[a] += constraint_virial_[a];
-        }
         return;
     }
 
