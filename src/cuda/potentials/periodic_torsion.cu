@@ -1,7 +1,7 @@
 /// @file cuda/potentials/periodic_torsion.cu
 /// @brief The table-driven periodic torsion kernel (charmm / fourier / cvff).
 
-#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/core/internal/cvff_force.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -37,8 +37,9 @@ struct TupleView {
 };
 
 // One tuple per thread in FP64 (the CPU loop's arithmetic): geometry, the
-// type's term sum, the dE/dφ → dV/dcos map and the four forces; energy and
+// CVFF projection or proper torsion sum, and four forces. Energy and
 // the six virial components reduce in one CUB collective.
+template <bool Improper>
 __global__ __launch_bounds__(kTorsionBlock, 4) void periodic_torsion_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
@@ -61,17 +62,26 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void periodic_torsion_k(
         if (dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3],
                                 y[i3], z[i3], x[i4], y[i4], z[i4], min_image,
                                 g)) {
-            double e, dE_dphi, d2E_dphi2;
-            torsion_sum(table.offset[t], table.offset[t + 1], table.K, table.n,
-                        table.cos_delta, table.sin_delta, g.cos_phi, g.sin_phi,
-                        e, dE_dphi, d2E_dphi2);
-            const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
-                dE_dphi, g.sin_phi, g.cos_phi, d2E_dphi2);
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x,
-                                               f2y, f2z, f3x, f3y, f3z, f4x,
-                                               f4y, f4z);
-            v = acc_t(e);
+            double tuple_energy;
+            if constexpr (Improper) {
+                const int k = table.offset[t];
+                tuple_energy = ATV::internal::cvff_force(
+                    g, table.K[k], table.n[k], table.cos_delta[k], f1x, f1y,
+                    f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
+            } else {
+                double dE_dphi, d2E_dphi2;
+                torsion_sum(table.offset[t], table.offset[t + 1], table.K,
+                            table.n, table.cos_delta, table.sin_delta,
+                            g.cos_phi, g.sin_phi, tuple_energy, dE_dphi,
+                            d2E_dphi2);
+                const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
+                    dE_dphi, g.sin_phi, g.cos_phi, d2E_dphi2);
+                dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z,
+                                                   f2x, f2y, f2z, f3x, f3y, f3z,
+                                                   f4x, f4y, f4z);
+            }
+            v = acc_t(tuple_energy);
             adds.add(0, fx, i1, f1x, fault);
             adds.add(1, fy, i1, f1y, fault);
             adds.add(2, fz, i1, f1z, fault);
@@ -204,16 +214,23 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
     const TableView table{state_->offset,    state_->K,         state_->n,
                           state_->cos_delta, state_->sin_delta, state_->active};
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    periodic_torsion_k<<<grid_size(count, kTorsionBlock), kTorsionBlock, 0,
-                         stream>>>(
-        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-        f.force_fault,
-        energy_term(f.scalars,
-                    improper ? EnergyKind::Improper : EnergyKind::Dihedral,
-                    ctx.energy_requested),
-        ctx.stress_requested ? &f.scalars->stress[0] : nullptr, tuples, table,
-        ctx.runtime.host_box, count,
-        improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals);
+    auto launch = [&]<bool Improper>() {
+        periodic_torsion_k<Improper>
+            <<<grid_size(count, kTorsionBlock), kTorsionBlock, 0, stream>>>(
+                f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy,
+                f.atoms.fz, f.force_fault,
+                energy_term(f.scalars,
+                            improper ? EnergyKind::Improper
+                                     : EnergyKind::Dihedral,
+                            ctx.energy_requested),
+                ctx.stress_requested ? &f.scalars->stress[0] : nullptr, tuples,
+                table, ctx.runtime.host_box, count,
+                improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals);
+    };
+    if (improper)
+        launch.operator()<true>();
+    else
+        launch.operator()<false>();
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

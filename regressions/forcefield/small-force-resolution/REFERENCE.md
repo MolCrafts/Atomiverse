@@ -61,3 +61,26 @@ original |f S| < 2⁶³ limit applies to conversion and the normalized sum.
 Both limb additions check for wrap. The cost is two integer atomic adds
 per shared component, with a residual read near the range limit, and 48
 bytes of force storage per atom. No extra interaction traversal is needed.
+
+## Nearly planar CVFF 8
+
+Line 4 isolates improper 8 (IDs 13, 15, 14, 18) with K = 10.5 kcal/mol,
+d = −1 and n = 2. At cos φ ≈ −0.999999977833513, small changes in the
+rounding of the projected forces survive cancellation in the yy, xy and
+xz virials. The public CPU and CUDA clients therefore use the bond-dot
+projection of LAMMPS `ImproperCvff::compute` (c7ae612a9497).
+
+For minimum-image legs u = r₁ − r₂, v = r₃ − r₂, w = r₄ − r₃, let
+p = û·v̂, q = −v̂·ŵ and c₀ = û·ŵ. Divide c₀ + pq by the product of the
+two angle sines (each floored at 0.001) and clamp to [−1,1] to obtain c.
+The existing geometry check skips collapsed planes before this calculation.
+Evaluate K[1 + d Tₙ(c)] and its derivative directly as polynomials. For
+line 4 these are 2K(1 − c²) and −4Kc. The negative gradients in u, v and w
+give F₁, G and F₄. The chain rule gives F₂ = −G − F₁ and F₃ = G − F₄.
+
+The upper triangle of u ⊗ F₁ + v ⊗ G + w ⊗ F₄ equals the tally in
+`src/improper.cpp` (`Improper::ev_tally`) since G = F₃ + F₄. The pin
+undoes the scaling in `src/compute_pressure.cpp`
+(`ComputePressure::compute_vector`). Each tuple takes constant work,
+with separate multiply and add rounding on both backends. CUDA assigns
+one thread per tuple and reduces energy and the six virials together.

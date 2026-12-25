@@ -559,6 +559,11 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
+    # Preserve the separate products and sums in the CVFF bond projection.
+    set_property(SOURCE src/cpu/potentials/periodic_torsion.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+    set_property(SOURCE src/cuda/potentials/periodic_torsion.cu APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
     file(GLOB CPU_POTENTIALS_SRCS CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/src/cpu/potentials/*.cpp"
     )

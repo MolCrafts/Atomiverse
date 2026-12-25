@@ -54,3 +54,31 @@ TEST(DihedralCharmm, ProfileCategoryIsBond) {
     EXPECT_EQ(cuda::DihedralCharmm({0.03}, {3}, {0.0}).profile_category(),
               ProfileCategory::bond);
 }
+
+TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
+    using namespace atv_test::potentials;
+    auto frame = chains_frame();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        frame.span(kAtom_z)[i] = 5.0 + (i % 3) / 4096.0;
+    ChainsDeviceInput input(frame);
+    cpu::Context ctx;
+    cpu::ImproperCvff ref({0.5, 0.25}, {-1, -1}, {2, 2});
+    ref.build({ctx, frame});
+    ref.launch({ctx, frame, 0, 0});
+    ref.destroy({ctx, frame});
+    cuda::ImproperCvff style({0.5, 0.25}, {-1, -1}, {2, 2});
+    style.build({input.context, input.frame});
+    style.launch({input.context, input.frame, 0, 0});
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    auto result = chains_frame();
+    cuda::to_cpu(input.frame, result);
+    style.destroy({input.context, input.frame});
+    ASSERT_GT(frame.meta.get(kEnergyImproper), 0);
+    for (int i = 0; i < 6; ++i) {
+        const double expected = frame.meta.get(kStress)[i];
+        EXPECT_NEAR(
+            result.meta.get(kStress)[i], expected,
+            atv_test::tolerance<cuda::pos_t>(1e-9 * std::abs(expected), 1.0))
+            << i;
+    }
+}
