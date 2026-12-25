@@ -5,8 +5,8 @@ C++ bridge and the Python `molpy._core` extension. Atomiverse links `molcxx`
 and accepts `molpy.Frame` objects through their shared FFI handle.
 
 Both builds use the same local checkout selected by `ATV_MOLPY_PATH`
-(default `../molpy`); CI checks it out at `MOLPY_REF` from
-`.github/partners.env`. The CXX bridge exports the
+(default `../molpy`); CI checks it out at `MOLPY_COMMIT` from
+`.github/ci.toml`. The CXX bridge exports the
 `molrs::` namespace of molpy's own `crates/molrs` core; it is not a separate
 repository or Python package dependency.
 

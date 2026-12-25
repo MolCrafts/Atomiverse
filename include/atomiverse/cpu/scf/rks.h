@@ -37,6 +37,14 @@ class RKS : public MeanFieldMethod<RKS> {
         int charge = 0);
     std::string name() const { return "rks"; }
 
+    /// @brief Electron count integrated on the last physical XC grid.
+    /// @return Numerical count [electrons]. Requires a converged result.
+    double grid_electrons() const;
+
+    /// @brief Integrated semilocal XC contribution, excluding exact exchange.
+    /// @return Grid energy [Hartree]. Requires a converged result.
+    double grid_xc_energy() const;
+
   protected:
     /// @brief Closed-shell occupation (n_alpha = n_beta = n_electrons / 2);
     ///        also latches the selected `xc` functional into the method state.

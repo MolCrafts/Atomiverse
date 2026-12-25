@@ -4,6 +4,7 @@
 /// No geometry, overlap integrals, linear solve, or density is evaluated here.
 #include "atomiverse/cuda/scf/internal/uhf_guess_data.h"
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/minao_data.h"
 
 #include <limits>
@@ -15,9 +16,17 @@ UhfMinaoData::UhfMinaoData(const int* atomic_numbers, int natm) {
     if (!atomic_numbers || natm <= 0)
         throw std::invalid_argument("CUDA UHF MINAO: missing atomic numbers");
     for (int a = 0; a < natm; ++a)
-        if (!cpu::scf::minao::has_minao(atomic_numbers[a]))
+        if (atomic_numbers[a] != 0
+            && !cpu::scf::minao::has_minao(atomic_numbers[a])) {
+            ATV_WARN("CUDA UHF: MINAO unavailable for Z={}, using Hcore",
+                     atomic_numbers[a]);
             return;
+        }
     for (int a = 0; a < natm; ++a) {
+        // A ghost retains its target AOs and position but supplies no
+        // occupied auxiliary columns. Keep the original center indices.
+        if (atomic_numbers[a] == 0)
+            continue;
         const auto& element =
             *cpu::scf::minao::element_basis(atomic_numbers[a]);
         int ao_in_element = 0;

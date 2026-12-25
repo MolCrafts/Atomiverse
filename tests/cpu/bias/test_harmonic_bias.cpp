@@ -3,6 +3,7 @@
 ///        driven through a `DistanceCV`.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -12,6 +13,7 @@
 
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -175,4 +177,49 @@ TEST(HarmonicBias, LaunchUsesPrincipalTorsionAndUnwrappedSpringDisplacement) {
         EXPECT_NEAR(f.span(kAtom_fy)[i], -2 * d * grad[3 * i + 1], 1e-12);
         EXPECT_NEAR(f.span(kAtom_fz)[i], -2 * d * grad[3 * i + 2], 1e-12);
     }
+}
+
+TEST(HarmonicBias, BuildRejectsDistributedRmsd) {
+    cpu::Frame f(1);
+    cpu::Context ctx;
+    ctx.mpi_size = 2;
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::RmsdCV>(f), 1, 0);
+    EXPECT_THROW(bias.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(HarmonicBias, LaunchAddsSelectedRmsdVirialIndependentlyOfForce) {
+    cpu::Frame ref(2);
+    ref.span(kAtom_tag)[0] = 7;
+    ref.span(kAtom_tag)[1] = 4;
+    // Coincident reference, current separation (2,-4,4), RMSD 3.
+    cpu::bias::HarmonicBias bias(std::make_unique<cpu::bias::RmsdCV>(ref), 3,
+                                 1);
+    cpu::Frame f(3);
+    f.span(kAtom_tag)[0] = 4;
+    f.span(kAtom_tag)[1] = 9;
+    f.span(kAtom_tag)[2] = 7;
+    f.span(kAtom_x)[0] = 102;
+    f.span(kAtom_y)[0] = 96;
+    f.span(kAtom_z)[0] = 104;
+    f.span(kAtom_x)[2] = f.span(kAtom_y)[2] = f.span(kAtom_z)[2] = 100;
+    cpu::Context ctx;
+    bias.build({ctx, f});
+    // F on tag 4 is (-1,2,-2).
+    constexpr double w[] = {-2, -8, -8, 4, -4, 8};
+    for (bool force : {false, true})
+        for (bool stress : {false, true}) {
+            for (auto col :
+                 {f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)})
+                std::fill_n(col.data(), 3, 5.);
+            f.meta.get(kEnergy) = 2;
+            auto& v = f.meta.get(kStress);
+            std::fill_n(v.begin(), 6, 10.);
+            bias.launch({ctx, f, 0, 0, force, stress});
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 8);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], force ? 4 : 5);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[2], force ? 3 : 5);
+            EXPECT_DOUBLE_EQ(f.span(kAtom_fz)[1], 5);
+            for (int i = 0; i < 6; ++i)
+                EXPECT_DOUBLE_EQ(v[i], 10 + (stress ? w[i] : 0));
+        }
 }

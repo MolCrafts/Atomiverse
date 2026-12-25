@@ -274,6 +274,27 @@ TEST(XcGridEngine, EvaluateXcBatchedMatchesPointwiseQuadrature) {
     }
 }
 
+TEST(XcGridEngine, EvaluateXcBatchedPreservesSignedTail) {
+    auto frame = make_h2();
+    auto pack = internal::IntegralWorkspace{frame, BasisSet::STO3G};
+    const auto P = make_density(pack.n_ao_cart());
+    MolecularGrid grid;
+    grid.points.assign(XCGridBasis::kBlockSize,
+                       {0.2, 0.0, 0.0, 1.0 / XCGridBasis::kBlockSize});
+    grid.points.push_back({0.2, 0.0, 0.0, -0.75});
+    const auto type = cpu::xc::XCType::LSDA;
+    const cpu::xc::BuiltinXc functional(type);
+    XCGridBasis basis;
+    basis.build(grid, pack.shells, pack.n_ao_cart(), false);
+    const auto result = evaluate_xc_batched(basis, grid, P, P, functional,
+                                            electronic::XcSpin::Restricted);
+    const auto ref = pointwise(grid, pack.shells, P, P, type, false);
+    EXPECT_NEAR(result.n_alpha_integrated + result.n_beta_integrated,
+                ref.n_alpha_integrated + ref.n_beta_integrated, 1e-12);
+    EXPECT_NEAR(result.E_xc, ref.E_xc, 1e-12);
+    expect_near_2d(result.Vxc_alpha, ref.Vxc_alpha, 1e-12, "signed Vxc");
+}
+
 TEST(XcGridEngine, EvaluateXcBatchedRestrictedEqualsCollinear) {
     auto frame = make_water();
     auto pack = internal::IntegralWorkspace{frame, BasisSet::Pople631Gs};

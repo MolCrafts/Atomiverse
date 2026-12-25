@@ -5,6 +5,8 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
@@ -22,6 +24,10 @@ HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k,
 }
 
 void HarmonicBias::build(const BuildContext& ctx) {
+    rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
+    if (rmsd_ && ctx.runtime.mpi_size > 1)
+        throw std::invalid_argument(
+            "HarmonicBias: use a single rank and whole coordinates for RMSD");
     cv_->build(ctx.frame);
     if (!internal::BuiltinCV::visit(
             *cv_,
@@ -37,16 +43,17 @@ void HarmonicBias::invalidate_inputs(InputChange, const BuildContext& ctx) {
 void HarmonicBias::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const bool force = ctx.forces_requested;
-    const bool stress = compact_ && ctx.stress_requested;
+    const bool stress = (compact_ || rmsd_) && ctx.stress_requested;
+    const bool need_gradient = force || stress;
     internal::Tuple tuple{};
     if (compact_) {
-        tuple = compact_(*cv_, f, force || stress);
+        tuple = compact_(*cv_, f, need_gradient);
         last_cv_ = tuple.geometry.value;
     } else {
-        if (force && grad_.size() < 3ULL * f.nlocal())
+        if (need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error(
                 "HarmonicBias: rebuild after Frame capacity growth");
-        last_cv_ = cv_->evaluate(f, force ? grad_.data() : nullptr);
+        last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
@@ -54,7 +61,21 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
     const double scale = -k_ * d;
     if (stress) {
         md::Voigt6 virial;
-        tuple.geometry.virial(tuple.count, scale, virial.v);
+        if (rmsd_) {
+            // The fit is stationary and net force vanishes. Use a nearby
+            // origin and only this restraint's contribution to each force.
+            const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
+                       z = f.span(kAtom_z);
+            const int first = rmsd_->rows_.front();
+            for (int i : rmsd_->rows_) {
+                const auto* g = grad_.data() + 3 * i;
+                virial.add_pair(x[i] - x[first], y[i] - y[first],
+                                z[i] - z[first], scale * g[0], scale * g[1],
+                                scale * g[2]);
+            }
+        } else {
+            tuple.geometry.virial(tuple.count, scale, virial.v);
+        }
         virial.flush_to(f.meta.get(kStress));
     }
     if (!force)

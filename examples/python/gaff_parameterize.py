@@ -21,7 +21,7 @@ def main() -> None:
 
     # Antechamber atom types first, then the GAFF2 bonded terms on them.
     typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(molecule)
-    typifier = mp.ff.typifier.GaffTypifier(parameter_set="gaff2")
+    typifier = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
     typed = typifier.typify(typed)
     forcefield = typifier.forcefield()
 

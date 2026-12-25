@@ -1,0 +1,44 @@
+/// @file cuda/scf/internal/fci_device.cuh
+/// @brief Full CI workspace for one RHF handoff.
+#pragma once
+
+#include "atomiverse/cpu/scf/fci.h"
+#include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
+#include <cstdint>
+#include <cublas_v2.h>
+
+namespace ATV::cuda {
+class Context;
+}
+
+namespace ATV::cuda::scf::internal {
+struct FciPacket;
+struct Rotation;
+
+class FCIDevice {
+  public:
+    explicit FCIDevice(SolverContext ctx) : ctx_(ctx) {}
+    ~FCIDevice();
+    FCIDevice(const FCIDevice&) = delete;
+    FCIDevice& operator=(const FCIDevice&) = delete;
+
+    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
+                         bool);
+    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
+                          bool);
+    double retrieve_result_(cuda::Context&);
+    cpu::scf::FCIResult result{};
+
+  private:
+    SolverContext ctx_;
+    SCFWorkspace ci_;
+    EigenSolver solver_;
+    cublasHandle_t blas_ = nullptr;
+    int strings_ = 0, occupied_ = 0, orbitals_ = 0;
+    std::uint64_t* masks_ = nullptr;
+    double *first_ = nullptr, *second_ = nullptr, *h_ = nullptr;
+    double *work_ = nullptr, *vector_ = nullptr, *residual_ = nullptr;
+    Rotation* rotations_ = nullptr;
+    FciPacket *packet_ = nullptr, *host_ = nullptr;
+};
+} // namespace ATV::cuda::scf::internal

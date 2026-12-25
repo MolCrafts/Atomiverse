@@ -20,10 +20,11 @@ namespace {
 using internal::FireState;
 
 __global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity,
-                          FireState* state, int n) {
+                          FireState* state, const int* fixed, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     ::cuda::std::array<acc_t, 3> dots{};
-    if (i < n) {
+    // Reaction forces stay on the frame but contribute zero to the mix.
+    if (i < n && (!fixed || !fixed[i])) {
         const acc_t f[] = {decode_force<acc_t>(a.fx[i]),
                            decode_force<acc_t>(a.fy[i]),
                            decode_force<acc_t>(a.fz[i])};
@@ -78,9 +79,10 @@ __global__ void adapt(FireState* state, int n_min, mixed_t dt_max, mixed_t inc,
 
 __global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step,
                           Box box, mixed_t* velocity, mixed_t* previous,
-                          const FireState* state, mixed_t cap, int n) {
+                          const FireState* state, mixed_t cap, const int* fixed,
+                          int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n || !forces_consumable(fault, a.tag, step))
+    if (i >= n || (fixed && fixed[i]) || !forces_consumable(fault, a.tag, step))
         return;
     mixed_t pos[] = {load_position(a.x, a.x_corr, i),
                      load_position(a.y, a.y_corr, i),
@@ -141,13 +143,13 @@ void FIRE::launch(const LaunchContext& ctx) {
     const auto& frame = ctx.frame;
     const int n = frame.n_atoms();
     const int grid = grid_size(n);
-    fire_dots<<<grid, kDefaultBlock, 0, stream>>>(frame.atoms, velocity_,
-                                                  state_, n);
+    fire_dots<<<grid, kDefaultBlock, 0, stream>>>(
+        frame.atoms, velocity_, state_, ctx.runtime.opt.fixed, n);
     adapt<<<1, 1, 0, stream>>>(state_, n_min, dt_max, f_inc, f_dec, alpha0,
                                f_alpha);
     fire_step<<<grid, kDefaultBlock, 0, stream>>>(
         frame.atoms, frame.force_fault, ctx.step, ctx.runtime.host_box,
-        velocity_, previous_, state_, max_step, n);
+        velocity_, previous_, state_, max_step, ctx.runtime.opt.fixed, n);
     ++step_;
 }
 

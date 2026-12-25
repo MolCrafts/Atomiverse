@@ -17,7 +17,9 @@ The sections cover CPU only and pin energies only: the lowest singlet
 excitation of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
 the lowest attachment root of H₂, all in STO-3G.
 
-Case: `ctest -R '^scf/adc$'` — sources and oracle record in [`regressions/scf/adc/`](../../../regressions/scf/adc/). One section of the case per `##` heading below: `atv_regressions --case scf/adc --section <name>`.
+The [archived ADC cases](../../../regressions/scf/adc/) include PySCF
+inputs, reference values and a standalone IP client, `cvs-ip-adc2.cpp`.
+Link the client against `atomiverse` with HF enabled.
 
 ## Common setup
 
@@ -201,6 +203,13 @@ second-order intermediate \(M_{ij}\); 1h–**2h1p** coupling is first order via
 sign-flipped ISR matrix are the ionization potentials, sorted ascending. Twin:
 PySCF `method='adc(2)'`, `method_type='ip'`. `n_states` must lie in
 \([1,\,n_{\mathrm{occ}}]\). No IP-ADC(2)-x.
+
+For core ionizations, `adc.cvs_ip_adc2(n_core, n_states)` keeps the
+lowest-energy occupied orbitals as one-hole states. Each two-hole state
+must have at least one of these holes. RHF and MP2 still include all electrons.
+The returned roots include satellites. For formaldehyde in STO-3G,
+`adc.cvs_ip_adc2(2, 50)` includes the dominant carbon and oxygen poles
+at entries 0 and 49 of `energy_ev`.
 
 ### System and oracle
 

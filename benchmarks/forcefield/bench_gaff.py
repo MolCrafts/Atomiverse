@@ -231,7 +231,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         start = time.perf_counter()
         parameter_set = row.model["atomtype"]
         labelled = mp.ff.typifier.AtdTypifier(parameter_set=parameter_set).typify(mol)
-        typifier = mp.ff.typifier.GaffTypifier(parameter_set=parameter_set)
+        gaff = {"gaff": mp.ff.typifier.GaffTypifier, "gaff2": mp.ff.typifier.Gaff2Typifier}
+        typifier = gaff[parameter_set](missing=mp.ff.typifier.Parmchk())
         typed = typifier.typify(labelled)
         ff = typifier.forcefield()
         typing_seconds = time.perf_counter() - start

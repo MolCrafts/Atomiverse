@@ -7,12 +7,14 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
@@ -43,13 +45,19 @@ void run_once(cpu::md::QEq& qeq, cpu::Frame& f) {
 
 } // namespace
 
-TEST(QEq, ConstructorRejectsNegativeCutoff) {
+TEST(QEq, ConstructorRejectsInvalidCutoff) {
     EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
+    EXPECT_THROW(cpu::md::QEq(std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
 }
 
-TEST(QEq, SetTypeRejectsZeroHardness) {
+TEST(QEq, SetTypeRejectsInvalidParameters) {
     cpu::md::QEq qeq(10.0);
     EXPECT_THROW(qeq.set_type(1, 4.0, 0.0), std::invalid_argument);
+    EXPECT_THROW(qeq.set_type(1, std::numeric_limits<double>::quiet_NaN(), 1.),
+                 std::invalid_argument);
+    EXPECT_THROW(qeq.set_type(1, 4., std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
 }
 
 TEST(QEq, NameIsQeq) {
@@ -164,5 +172,89 @@ TEST(QEq, LaunchChargesAgreeAcrossUnitStyles) {
         const auto result = units::convert(work, "electronic");
         EXPECT_NEAR(result.span(kAtom_charge)[0], expected, 1.e-13);
         EXPECT_NEAR(result.span(kAtom_charge)[1], -expected, 1.e-13);
+    }
+}
+
+TEST(QEq, LaunchTracksChargedMetalDimerAcrossCutoff) {
+    auto f = diatomic(2.);
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    const double k = ctx.units.coulomb_constant();
+    cpu::md::QEq qeq(2.);
+    qeq.set_type(1, 4 * k, 12 * k).set_type(2, 7 * k, 14 * k);
+    qeq.qtot = 0.25;
+    qeq.build({ctx, f});
+    for (double r : {2., 3., 1.5}) {
+        f.span(kAtom_z)[1] = 20 + r;
+        qeq.launch({ctx, f, 0, 0});
+        const double j = r <= 2 ? k / r : 0;
+        const double a = (3 * k + (14 * k - j) * qeq.qtot) / (26 * k - 2 * j);
+        const double b = qeq.qtot - a;
+        EXPECT_NEAR(f.span(kAtom_charge)[0], a, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_charge)[1], b, 1e-12);
+        EXPECT_NEAR(qeq.qeq_energy(),
+                    k * (4 * a + 7 * b + 6 * a * a + 7 * b * b) + j * a * b,
+                    1e-12);
+    }
+}
+
+TEST(QEq, LaunchRejectsInvalidGeometryAndIndefiniteHardness) {
+    auto f = diatomic(0.);
+    cpu::md::QEq qeq(2.);
+    qeq.set_type(1, 4., 1.).set_type(2, 7., 1.);
+    cpu::Context ctx;
+    qeq.build({ctx, f});
+    for (double z : {20., 20.5, std::numeric_limits<double>::quiet_NaN()}) {
+        f.span(kAtom_z)[1] = z;
+        EXPECT_THROW(qeq.launch({ctx, f, 0, 0}), std::runtime_error);
+    }
+}
+
+TEST(QEq, BuildRejectsNonfiniteTotalCharge) {
+    auto f = diatomic(1.);
+    cpu::Context ctx;
+    cpu::md::QEq qeq(2.);
+    qeq.set_type(1, 4., 12.).set_type(2, 7., 14.);
+    qeq.qtot = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(qeq.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs) {
+    for (bool periodic : {false, true}) {
+        auto f = diatomic(2);
+        if (periodic) {
+            f.grow(3);
+            f.set_nghost(1);
+            f.copy_row(2, 1);
+            f.rebuild_tag_index(0, 2);
+            f.span(kAtom_z)[0] = 39;
+        } else
+            f.box = cpu::Box{};
+        cpu::md::PairList list;
+        list.cutoff = 2;
+        list.inum = 2;
+        list.ilist = {0, 1};
+        list.numneigh = {1, 0};
+        list.firstneigh = {0, 1};
+        list.neighbors = {periodic ? 2 : 1};
+        list.total_pairs = 1;
+        cpu::Context ctx;
+        ctx.md.pair_list = &list;
+        cpu::md::QEq sparse(2), dense(2);
+        for (auto* solver : {&sparse, &dense}) {
+            solver->qtot = .25;
+            solver->set_type(1, 3, 12).set_type(2, 6, 14);
+        }
+        sparse.build({ctx, f});
+        for (double distance : {1.9, 2., 2.1}) {
+            f.span(kAtom_z)[1] = periodic ? distance - 1 : 20 + distance;
+            if (periodic)
+                f.span(kAtom_z)[2] = 39 + distance;
+            run_once(dense, f);
+            sparse.launch({ctx, f, 0, 0});
+            for (int i = 0; i < 2; ++i)
+                EXPECT_NEAR(sparse.charges()[i], dense.charges()[i], 1e-12);
+            EXPECT_NEAR(sparse.qeq_energy(), dense.qeq_energy(), 1e-12);
+        }
     }
 }

@@ -9,7 +9,8 @@
 namespace ATV::cuda::bias {
 namespace internal {
 struct Record;
-}
+struct SelectedTag;
+} // namespace internal
 
 /// @brief Harmonic restraint on aligned RMSD, distance, angle or signed dihedral.
 /// All selected tags must be unique and locally owned. The displacement
@@ -33,13 +34,10 @@ class HarmonicBias final : public Potential {
     ProfileCategory profile_category() const override {
         return ProfileCategory::modify;
     }
-    bool graph_capturable() const override { return !cv_; }
+    bool graph_capturable() const override { return true; }
     void build(const BuildContext&) override;
     void invalidate_inputs(InputChange, const BuildContext&) override;
-    void initialize_forces(const LaunchContext& ctx) override {
-        if (!cv_)
-            launch(ctx);
-    }
+    void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext&) override;
     void on_retrieve(const BuildContext&) override;
     void destroy(const DestroyContext&) override;
@@ -54,7 +52,9 @@ class HarmonicBias final : public Potential {
   private:
     std::unique_ptr<cpu::bias::RmsdCV> cv_;
     double* data_ = nullptr;
+    internal::SelectedTag* sorted_ = nullptr;
     int* rows_ = nullptr;
+    void resolve_rows(const BuildContext&);
     internal::Record* record_ = nullptr;
     TagInt tags_[4]{};
     int count_ = 0;

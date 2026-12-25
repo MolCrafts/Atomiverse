@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -55,6 +56,8 @@ inline constexpr double kSigmaValues[] = {0.0, 0.01, 0.1, 1.0};
 
 inline void expect_channel(double native, double oracle, const char* channel,
                            const char* point_label, double abs_tol = kAbsTol) {
+    EXPECT_TRUE(std::isfinite(native));
+    EXPECT_TRUE(std::isfinite(oracle));
     double diff = std::abs(native - oracle);
     double scale = std::max(std::abs(native), std::abs(oracle));
     double bound = std::max(abs_tol, kRelTol * scale);
@@ -63,6 +66,15 @@ inline void expect_channel(double native, double oracle, const char* channel,
                            << ", oracle=" << oracle
                            << ", diff=" << (native - oracle)
                            << ", bound=" << bound << ")";
+}
+
+inline void compare_ityh(const std::array<double, 3>& actual,
+                         const std::array<double, 3>& expected,
+                         const char* label, double rho) {
+    expect_channel(actual[0], expected[0], "energy_density", label,
+                   rho * kAbsTol);
+    expect_channel(actual[1], expected[1], "vrho", label);
+    expect_channel(actual[2], expected[2], "vsigma", label);
 }
 
 inline void compare_lsda(const ATV::cpu::xc::XCOutput& native,
@@ -81,6 +93,13 @@ inline void compare_gga(const ATV::cpu::xc::XCOutput& native,
     expect_channel(native.vsigma_aa, oracle.vsigma_aa, "vsigma_aa", label);
     expect_channel(native.vsigma_ab, oracle.vsigma_ab, "vsigma_ab", label);
     expect_channel(native.vsigma_bb, oracle.vsigma_bb, "vsigma_bb", label);
+}
+
+inline void compare_pin(const ATV::cpu::xc::XCOutput& native,
+                        const std::array<double, 6>& pin, const char* label,
+                        double rho) {
+    compare_gga(native, {pin[0], pin[1], pin[2], pin[3], pin[4], pin[5]}, label,
+                rho);
 }
 
 } // namespace atv_test::xc

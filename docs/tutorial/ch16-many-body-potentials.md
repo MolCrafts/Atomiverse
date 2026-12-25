@@ -301,7 +301,7 @@ $\to 0$ as $r \to a\sigma$ from below. The potential and **all its derivatives**
 identically at $r = a\sigma$. Unlike Sutton–Chen, there is no truncation error at all —
 the cutoff is exact, and $a\sigma = 3.7712$ Å *is* the model.
 
-Silicon (`cpu/potentials/sw_data/sw_tables.h`):
+Silicon (`potentials/internal/sw_tables.h`):
 
 | $\varepsilon$ (eV) | $\sigma$ (Å) | $A$ | $B$ | $p$ | $q$ | $a$ | $\lambda$ | $\gamma$ | $\cos\theta_0$ |
 |---|---|---|---|---|---|---|---|---|---|

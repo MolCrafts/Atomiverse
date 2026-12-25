@@ -1,0 +1,30 @@
+{
+  "center_A": [5, 5, 5],
+  "cases": [
+    {
+      "name": "anisotropic",
+      "spring_eV_A2": [1, 2, 3],
+      "positions_A": [[6, 5.5, 6], [5.75, 5.25, 5.25], [5.5625, 5.125, 5.0625]]
+    },
+    {
+      "name": "isotropic",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[6, 5.5, 6], [5, 5, 5]]
+    },
+    {
+      "name": "stationary",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[5, 5, 5], [5, 5, 5]]
+    },
+    {
+      "name": "bounded",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[6, 5, 5], [5.75, 5, 5], [5.5, 5, 5]]
+    },
+    {
+      "name": "uphill",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[6, 5, 5], [3, 5, 5], [9, 5, 5]]
+    }
+  ]
+}

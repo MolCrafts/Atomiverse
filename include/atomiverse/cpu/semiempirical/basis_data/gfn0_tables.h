@@ -84,6 +84,7 @@ inline constexpr double kGfn0SrbEnScale = 0.5097000;
 inline constexpr double kGfn0D4s8 = 2.8500000;
 inline constexpr double kGfn0D4a1 = 0.8000000;
 inline constexpr double kGfn0D4a2 = 4.6000000;
+// Archived xTB 6.7.1 gradient and Hessian pin conversion [Å/bohr].
 inline constexpr double kGfn0AutoAA = 0.52917726;
 inline constexpr double kGfn0EvToAu = 1.0 / 27.21138505;
 

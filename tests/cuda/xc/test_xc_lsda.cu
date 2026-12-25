@@ -1,6 +1,6 @@
 /// @file tests/cuda/xc/test_xc_lsda.cu
 /// @brief Unit tests of the device LSDA kernels of cuda/xc/xc_lsda.cuh:
-///        `xc_lsda_grid` and `xc_lsda_spin_grid` against the CPU point
+///        `xc_lsda_pw_grid` and `xc_lsda_spin_grid` against the CPU point
 ///        functional `evaluate_xc(XCType::LSDA)` (Slater exchange + VWN5
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
@@ -16,7 +16,7 @@
 using ATV::cpu::xc::evaluate_xc;
 using ATV::cpu::xc::XCType;
 using ATV::cuda::xc::kXcEnergyPartials;
-using ATV::cuda::xc::xc_lsda_grid;
+using ATV::cuda::xc::internal::xc_lsda_pw_grid;
 
 namespace {
 void* dmalloc(size_t bytes) {
@@ -64,7 +64,7 @@ struct EnergyCase {
             static_cast<double*>(dmalloc(kXcEnergyPartials * sizeof(double)));
         cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
                    cudaMemcpyHostToDevice);
-        xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+        xc_lsda_pw_grid(d_rho, d_vxc, d_exc, nr);
     }
     EnergyCase(const EnergyCase&) = delete;
     EnergyCase& operator=(const EnergyCase&) = delete;
@@ -87,6 +87,27 @@ struct EnergyCase {
 };
 } // namespace
 
+TEST(XcLsda, XcLsdaGridMatchesLibxcAtVacuumBoundary) {
+    // PySCF 2.15.1 / libxc 7.2.2, regressions/scf/rks/water_lsda.json.
+    const double rho[] = {1e-16, 1e-15, 1e-14};
+    const double potential[] = {0, -8.805361364697336e-06,
+                                -4.008572357053007e-05};
+    const double energy[] = {0, -6.612341540046649e-21, -3.009057492787764e-19};
+    auto* data = static_cast<double*>(dmalloc(3 * sizeof(rho)));
+    ASSERT_EQ(cudaMemcpy(data, rho, sizeof(rho), cudaMemcpyHostToDevice),
+              cudaSuccess);
+    ATV::cuda::xc::xc_lsda_grid(data, data + 3, data + 6, 3);
+    double result[6];
+    ASSERT_EQ(
+        cudaMemcpy(result, data + 3, sizeof(result), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    cudaFree(data);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(result[i], potential[i], 1e-12);
+        EXPECT_NEAR(result[i + 3], energy[i] / rho[i], 1e-12);
+    }
+}
+
 TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc) {
     // Density sweep: sub-cutoff, tiny, and a realistic range up to ~10.
     std::vector<double> rho;
@@ -108,7 +129,7 @@ TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc) {
                          cudaMemcpyHostToDevice),
               cudaSuccess);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lsda_pw_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr), exc(nr);
@@ -152,7 +173,7 @@ TEST(XcLsda, XcLsdaGridDiffersFromPw92Correlation) {
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lsda_pw_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> exc(nr);
@@ -328,7 +349,7 @@ TEST(XcLsda, XcLsdaGridReturnsExactZeroBelowCutoff) {
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lsda_pw_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> vxc(nr), exc(nr);

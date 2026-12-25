@@ -266,6 +266,26 @@ TEST(TDHFPack, TdaRootEqualsEigenvalueOfA) {
     }
 }
 
+// Check every occupied-virtual component against the independent A±B
+// contractions. An eigenvalue-only comparison misses basis permutations.
+TEST(TDHFPack, TdaDenseVectorsSatisfyBothSpinKernels) {
+    auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
+    OrbitalHessian h{syn.det, syn.eri};
+    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+        const RealMatrix A = 0.5 * (h.dense_plus(ch) + h.dense_minus(ch));
+        const auto roots = TDHFPack{h, ch}.tda(h.n_ov());
+        for (int s = 0; s < h.n_ov(); ++s) {
+            const RealVector x = xt::view(roots.X, s, xt::all());
+            EXPECT_NEAR(xt::linalg::dot(x, x)(), 1.0, 1e-12);
+            const RealVector ax = xt::linalg::dot(A, x);
+            for (int p = 0; p < h.n_ov(); ++p) {
+                EXPECT_NEAR(ax(p), roots.omega(s) * x(p), 1e-12);
+                EXPECT_EQ(roots.Y(s, p), 0.0);
+            }
+        }
+    }
+}
+
 // Reduced-form RPA vs the full nonsymmetric supermatrix eigenvalues built
 // independently here: H2 (n_ov = 1) and the synthetic n = 6, no = 2 kernel
 // (n_ov = 8, every root vs the full 16 x 16 spectrum).

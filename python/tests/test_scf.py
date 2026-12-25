@@ -275,6 +275,13 @@ class TestUHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_grid_results_require_convergence(self) -> None:
+        method = RKS(basis="STO-3G", xc="LSDA")
+        assert method.grid == "MatchPySCF"
+        for read in (method.grid_electrons, method.grid_xc_energy):
+            with pytest.raises(RuntimeError, match="converged result"):
+                read()
+
     @pytest.fixture(scope="class")
     @staticmethod
     def rks_b3lyp_h2o() -> "RKS":

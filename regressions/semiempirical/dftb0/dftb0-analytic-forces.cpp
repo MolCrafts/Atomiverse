@@ -1,13 +1,15 @@
-/// @file regressions/semiempirical/dftb0-analytic-forces/reg_dftb0-analytic-forces.cpp
-/// @brief DFTB0 closed-form nuclear forces vs offline DFTB+ 24.1 non-SCC.
+/// @file regressions/semiempirical/dftb0/dftb0-analytic-forces.cpp
+/// @brief DFTB0 closed-form nuclear forces vs offline DFTB+ 24.1 and 26.1 non-SCC.
 ///
-/// oracle: dftb+  oracle_version: 24.1
+/// oracle: dftb+  oracle_version: 24.1, 26.1
 /// Public API only. Exit non-zero on failure. <= 60 s.
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -16,11 +18,19 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
-#include "harness/registry.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/semiempirical/dftb0.cuh"
+#endif
 
 namespace atv_reg_semiempirical_dftb0_analytic_forces {
 
 using namespace ATV;
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
 
 namespace {
 
@@ -33,6 +43,7 @@ struct Atom {
 struct Result {
     double energy = 0;
     std::vector<std::array<double, 3>> f;
+    std::vector<double> q;
     double seconds = 0;
 };
 
@@ -58,7 +69,7 @@ Result run(cpu::Frame f, bool forces) {
     const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
-    cpu::semiempirical::DFTB0 dftb0;
+    backend::semiempirical::DFTB0 dftb0;
     const auto t0 = std::chrono::steady_clock::now();
     if (forces)
         dftb0.forces(f);
@@ -68,6 +79,8 @@ Result run(cpu::Frame f, bool forces) {
     Result r;
     r.energy = f.meta.get(kEnergy);
     r.seconds = std::chrono::duration<double>(t1 - t0).count();
+    const auto q = f.span(kAtom_charge);
+    r.q.assign(q.data(), q.data() + n);
     r.f.resize(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
         r.f[static_cast<std::size_t>(i)] = {
@@ -108,6 +121,8 @@ int check_fd(const char* tag, const std::vector<Atom>& atoms, double box,
             const double d = std::fabs(analytic.f[static_cast<std::size_t>(a)]
                                                  [static_cast<std::size_t>(k)]
                                        - fi);
+            if (!std::isfinite(d))
+                return fail("non-finite FD residual");
             if (d > max_d)
                 max_d = d;
         }
@@ -136,19 +151,57 @@ int check_net(const char* tag, const Result& r, double tol) {
     return 0;
 }
 
-int check_pin(const char* tag, const Result& r, double e_pin,
+int check_pin(const char* tag, const Result& r, const std::vector<Atom>& atoms,
+              const std::vector<double>& charges, double e_pin,
               const std::vector<std::array<double, 3>>& f_pin, double e_tol,
-              double f_tol) {
+              double f_tol, double box = 30.0) {
     std::printf("%s E_ATV=%.10f E_pin=%.10f |dE|=%.3e eV  (%.4f s)\n", tag,
                 r.energy, e_pin, std::fabs(r.energy - e_pin), r.seconds);
     if (!std::isfinite(r.energy) || std::fabs(r.energy - e_pin) > e_tol) {
         std::printf("FAIL %s energy\n", tag);
         return 1;
     }
+    auto frame = make_frame(atoms, box);
+    for (int a = 0; a < frame.nlocal(); ++a) {
+        frame.span(kAtom_fx)[a] = 7;
+        frame.span(kAtom_fy)[a] = 8;
+        frame.span(kAtom_fz)[a] = 9;
+    }
+    backend::semiempirical::DFTB0 method;
+    method.run(frame);
+    if (!(std::abs(frame.meta.get(kEnergy) - e_pin) <= e_tol))
+        return fail("energy-only pin");
+    auto staged = make_frame(atoms, box);
+    backend::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(method);
+    eval.build();
+    eval.run(staged);
+    if (!(std::abs(staged.meta.get(kEnergy) - e_pin) <= e_tol))
+        return fail("Evaluate energy pin");
+    if (charges.size() != atoms.size() || f_pin.size() != atoms.size())
+        return fail("incomplete pin");
     for (std::size_t a = 0; a < f_pin.size(); ++a) {
+        if (frame.span(kAtom_fx)[a] != 7 || frame.span(kAtom_fy)[a] != 8
+            || frame.span(kAtom_fz)[a] != 9)
+            return fail("energy-only call modified forces");
+        const double q = frame.span(kAtom_charge)[a];
+        std::printf("%s atom %zu run_E=%.17g run_q=%.17g E=%.17g q=%.17g\n",
+                    tag, a, frame.meta.get(kEnergy), q, r.energy, r.q[a]);
+        if (!(std::abs(q - charges[a]) <= 1e-7)
+            || !(std::abs(r.q[a] - charges[a]) <= 1e-7)
+            || !(std::abs(staged.span(kAtom_charge)[a] - charges[a]) <= 1e-7))
+            return fail("charge pin");
+        const double staged_force[] = {staged.span(kAtom_fx)[a],
+                                       staged.span(kAtom_fy)[a],
+                                       staged.span(kAtom_fz)[a]};
         for (int k = 0; k < 3; ++k) {
             const double got = r.f[a][static_cast<std::size_t>(k)];
             const double expect = f_pin[a][static_cast<std::size_t>(k)];
+            std::printf("%s F[%zu][%d]=%.17g abs_error=%.5g eV/A\n", tag, a, k,
+                        got, std::abs(got - expect));
+            if (!(std::abs(staged_force[k] - expect) <= f_tol))
+                return fail("Evaluate force pin");
             if (!std::isfinite(got) || std::fabs(got - expect) > f_tol) {
                 std::printf("FAIL %s F[%zu][%d]=%.10f expected %.10f\n", tag, a,
                             k, got, expect);
@@ -186,7 +239,7 @@ int run() {
     const std::vector<Atom> h2_074 = {
         {1, 0.0, 0.0, 0.0, 1.008}, {1, 0.74 * kOracleLength, 0.0, 0.0, 1.008}};
     const auto r074 = run(make_frame(h2_074, 30.0), true);
-    if (check_pin("H2/0.74", r074, -0.6749509324 * kHa,
+    if (check_pin("H2/0.74", r074, h2_074, {0, 0}, -0.6749509324 * kHa,
                   {au_to_evA(-0.001976354621, 0.0, 0.0),
                    au_to_evA(0.001976354621, 0.0, 0.0)},
                   kE_tol, kF_tol))
@@ -199,12 +252,17 @@ int run() {
     if (check_net("H2/0.74", r074, kNet_tol))
         return 1;
 
+    auto nominal = h2_074;
+    nominal[1].x = 0.74;
+    if (!(std::abs(energy_at(make_frame(nominal, 30.0)) + 18.36635052) <= 1e-3))
+        return fail("nominal-coordinate H2 pin");
+
     // Stretched H2. Homonuclear, so an SCC run would give the same number;
     // the transcript is SCC=No anyway.
     const std::vector<Atom> h2_090 = {
         {1, 0.0, 0.0, 0.0, 1.008}, {1, 0.90 * kOracleLength, 0.0, 0.0, 1.008}};
     const auto r090 = run(make_frame(h2_090, 30.0), true);
-    if (check_pin("H2/0.90", r090, -0.6630166170 * kHa,
+    if (check_pin("H2/0.90", r090, h2_090, {0, 0}, -0.6630166170 * kHa,
                   {au_to_evA(0.065975227977, 0.0, 0.0),
                    au_to_evA(-0.065975227977, 0.0, 0.0)},
                   kE_tol, kF_tol))
@@ -220,8 +278,9 @@ int run() {
         {8, 0.00, 0.00, 0.00, 15.999},
         {1, 1.05 * kOracleLength, 0.00, 0.00, 1.008},
         {1, -0.26 * kOracleLength, kOracleLength, 0.00, 1.008}};
+    const std::vector<double> water_q = {-0.78403315, 0.39237282, 0.39166033};
     const auto rw = run(make_frame(h2o, 30.0), true);
-    if (check_pin("H2O", rw, -4.0964033746 * kHa,
+    if (check_pin("H2O", rw, h2o, water_q, -4.0964033746 * kHa,
                   {au_to_evA(0.039206443065, 0.036588999897, 0.0),
                    au_to_evA(-0.048418613962, -0.000229747051, 0.0),
                    au_to_evA(0.009212170898, -0.036359252846, 0.0)},
@@ -234,9 +293,8 @@ int run() {
 
     // The same DFTB+ transcript prints these gross charges to eight decimals.
     // Its 5e-9 e rounding floor is below the independent 1e-7 e charge gate.
-    const double water_q[] = {-0.78403315, 0.39237282, 0.39166033};
     auto frame = make_frame(h2o, 30.0);
-    cpu::semiempirical::DFTB0 method;
+    backend::semiempirical::DFTB0 method;
     for (int a = 0; a < 3; ++a) {
         frame.span(kAtom_fx)[a] = 7.0;
         frame.span(kAtom_fy)[a] = 8.0;
@@ -273,8 +331,9 @@ int run() {
             return fail("forces must overwrite previous forces");
 
     // Two independently mounted sources prove accumulation in the parent.
-    cpu::semiempirical::DFTB0 second;
-    cpu::Evaluate combined;
+    backend::semiempirical::DFTB0 second;
+    backend::Evaluate combined;
+    combined.set_units("metal");
     combined.on(evaluate::Phase::evaluate).add_ref(method);
     combined.on(evaluate::Phase::evaluate).add_ref(second);
     combined.build();
@@ -328,8 +387,9 @@ int run() {
     const std::vector<Atom> co = {
         {6, 0.00, 0.00, 0.00, 12.011},
         {8, 1.20 * kOracleLength, 0.15 * kOracleLength, 0.00, 15.999}};
+    const std::vector<double> co_q = {0.17210262, -0.17210262};
     const auto rc = run(make_frame(co, 30.0), true);
-    if (check_pin("CO", rc, -5.0270725023 * kHa,
+    if (check_pin("CO", rc, co, co_q, -5.0270725023 * kHa,
                   {au_to_evA(0.183901804021, 0.022987724205, 0.0),
                    au_to_evA(-0.183901804021, -0.022987724205, 0.0)},
                   kE_tol, kF_tol))
@@ -343,7 +403,6 @@ int run() {
     method.forces(small);
     if (std::fabs(method.last_energy() - rc.energy) > kE_tol)
         return fail("element rebuild with unchanged atom count");
-    const double co_q[] = {0.17210262, -0.17210262};
     for (int a = 0; a < 2; ++a) {
         std::printf("CO q[%d] got=%.10f want=%.8f tol=1e-7 e\n", a,
                     static_cast<double>(small.span(kAtom_charge)[a]), co_q[a]);
@@ -364,6 +423,23 @@ int run() {
             || std::fabs(small.span(kAtom_charge)[a] - co_q[a]) > 1e-7)
             return fail("rotated/translated CO forces and charges");
 
+    const auto reversed = run(make_frame({co[1], co[0]}, 30.0), true);
+    if (!(std::abs(reversed.energy - rc.energy) <= kE_tol))
+        return fail("reversed CO energy");
+    for (int a = 0; a < 2; ++a) {
+        if (!(std::abs(reversed.q[a] - co_q[1 - a]) <= 1e-7))
+            return fail("reversed CO charge");
+        for (int k = 0; k < 3; ++k)
+            if (!(std::abs(reversed.f[a][k] - rc.f[1 - a][k]) <= kF_tol))
+                return fail("reversed CO force");
+    }
+    const std::vector<Atom> nitrogen = {{7, 0, 0, 0, 14.007},
+                                        {7, 1.1, 0, 0, 14.007}};
+    const auto n2 = run(make_frame(nitrogen, 30.0), true);
+    if (check_net("N2", n2, kNet_tol)
+        || check_fd("N2", nitrogen, 30.0, n2, kFd_tol))
+        return 1;
+
     // Min-image pair that crosses the box face. No DFTB+ cluster twin —
     // the gate is F = −∇E of this same min-image energy.
     const std::vector<Atom> wrapped = {{1, 0.20, 0.0, 0.0, 1.008},
@@ -378,11 +454,55 @@ int run() {
     if (check_net("wrapped-H2", rwrap, kNet_tol))
         return 1;
 
+    // Read the archived GEN and detailed.out excerpts from the repository root.
+    std::ifstream gen("tools/tb_oracle/inputs/dftbplus/dftb0-analytic-forces/"
+                      "chno128/geo.gen");
+    std::ifstream pin("regressions/semiempirical/dftb0/chno128.txt");
+    std::string line;
+    if (!std::getline(gen, line) || line != "128 C" || !std::getline(gen, line)
+        || line != "C H N O")
+        return fail("CHNO128 GEN header");
+    constexpr int elements[] = {6, 1, 7, 8};
+    std::vector<Atom> atoms;
+    std::vector<double> charges(128);
+    std::vector<std::array<double, 3>> forces(128);
+    for (int i = 0; i < 3; ++i)
+        std::getline(pin, line);
+    double energy;
+    if (!(pin >> line) || line != "Total" || !(pin >> line >> energy)
+        || line != "energy:")
+        return fail("CHNO128 total energy");
+    for (int i = 0; i < 3; ++i)
+        std::getline(pin, line);
+    int index, type;
+    double x, y, z;
+    for (int i = 0; i < 128; ++i) {
+        if (!(gen >> index >> type >> x >> y >> z) || index != i + 1 || type < 1
+            || type > 4)
+            return fail("CHNO128 coordinates");
+        atoms.push_back({elements[type - 1], x * kOracleLength,
+                         y * kOracleLength, z * kOracleLength, 1});
+        if (!(pin >> index >> charges[i]) || index != i + 1)
+            return fail("CHNO128 charge");
+    }
+    std::getline(pin, line);
+    if (!std::getline(pin, line) || line != "Total Forces")
+        return fail("CHNO128 force header");
+    for (int i = 0; i < 128; ++i) {
+        if (!(pin >> index >> x >> y >> z) || index != i + 1)
+            return fail("CHNO128 force");
+        forces[i] = au_to_evA(x, y, z);
+    }
+    const auto cluster = run(make_frame(atoms, 80), true);
+    if (check_pin("CHNO128", cluster, atoms, charges, energy * kHa, forces,
+                  kE_tol, kF_tol, 80)
+        || check_net("CHNO128", cluster, kNet_tol))
+        return 1;
+
     std::printf("PASS\n");
     return 0;
 }
 
 } // namespace atv_reg_semiempirical_dftb0_analytic_forces
 
-ATV_REGRESSION("semiempirical/dftb0", "dftb0-analytic-forces",
-               atv_reg_semiempirical_dftb0_analytic_forces::run);
+int main() { return atv_reg_semiempirical_dftb0_analytic_forces::run(); }
