@@ -42,6 +42,12 @@ choice applies to every shell. A g shell has nine spherical functions or
 space and can change the energy. Match the convention when comparing
 energies or forces to another program.
 
+For `RHF.forces(frame)` with Cartesian g shells, the orbital residual
+must fall below both the configured tolerance and 1e-11. Small force
+components can remain sensitive to orbital changes after the energy
+has converged. Allow extra iterations with `max_iter` if needed.
+Energy-only calls keep the configured tolerance.
+
 With an HF build, select the same conventions in Python by name.
 
 ```python

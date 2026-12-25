@@ -48,7 +48,8 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock.
+    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``

@@ -1126,6 +1126,15 @@ at most 1.01e-11 Ha and 1.57e-11 Ha/Bohr. The Cartesian ZnH₂ energy was
 −1778.9298186081824 Ha against the archived −1778.929818608181 Ha. The displaced geometry has a resolved x response
 on all three centers.
 
+The `rhf.def2tzvppd.cartesian.forces` benchmark requests a CPU orbital
+tolerance of 1e-10. At that residual the Zn z force was
+0.000144658663569608 Ha/Bohr versus 0.000144658662800001 on CUDA.
+The energy is stationary in the orbitals, but its nuclear derivative can
+still change to first order in the orbital error. For Cartesian g RHF
+forces the CPU therefore also requires the 1e-11 orbital residual used
+in the replay above. The tighter solve gave 0.000144658662834640 Ha/Bohr
+for the same component. The energy and force acceptance limits are unchanged.
+
 For isolated RHF, a Cartesian reflection through p = (min x + max x)/2
 must map every nucleus to one with the same charge at (2p−x, y, z),
 and likewise for the other axes. At a fixed site x = p the reflected

@@ -1298,8 +1298,17 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // corrector (opts.tol_override), else the method's own tol — restoring the
     // old corrector_loop's tolerance behavior without a second criterion.
     const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol;
-    const double eff_grad =
-        (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    double eff_grad = (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    if constexpr (std::is_same_v<D, RHF>) {
+        // Forces are first order in orbital error even when the energy is
+        // stationary. Cartesian g shells retain the trace components, and
+        // small forces can still drift at a 1e-10 DIIS residual (see the
+        // ZnH2 replay in regressions/scf/rhf/REFERENCE.md).
+        if (opts.forces && !ints.spherical()
+            && std::any_of(ints.shells.begin(), ints.shells.end(),
+                           [](const auto& shell) { return shell.l == 4; }))
+            eff_grad = std::min(eff_grad, 1e-11);
+    }
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
