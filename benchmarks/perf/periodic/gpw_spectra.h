@@ -65,5 +65,12 @@ void measure_spectrum(Method& method, ATV::cpu::Frame& frame, int samples,
         const auto& scf = method.last_result();
         emit("ATV_MESH", scf.k_frac, scf.eps_k, scf.eps_k_beta);
     }
+    const auto& mesh = method.last_result();
+    for (std::size_t i = 0; i < mesh.k_weights.size(); ++i) {
+        std::cout << "ATV_QUADRATURE " << mesh.k_weights[i];
+        for (double coordinate : mesh.k_frac.at(i))
+            std::cout << ' ' << coordinate;
+        std::cout << '\n';
+    }
 }
 } // namespace
