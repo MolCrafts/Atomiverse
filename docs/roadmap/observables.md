@@ -26,7 +26,7 @@ CUDA counterparts include Mulliken, RDF, stress and configurational temperature.
 | Electrode Q(t) | `ElectrodeChargeObserver` | LAMMPS |
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
 | C_QQ(τ) / elastance | electrode observers | **No standing regression** — owe external pin |
-| Classical polarization P | `cpu::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
+| Classical polarization P | `cpu::md::ClassicalPolarization` and `cuda::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
 
 ## Recorders
 

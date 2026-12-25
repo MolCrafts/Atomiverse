@@ -1,0 +1,102 @@
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/dynamics/fix_dfield.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
+#include <gtest/gtest.h>
+
+using namespace ATV;
+namespace {
+class FixDfield : public ::testing::Test {
+  protected:
+    static constexpr int n = 517;
+    cpu::Frame host{n};
+    ATV::cuda::Frame device;
+    ATV::cuda::Context runtime;
+    ATV::cuda::md::FixDfield field{.125, -.25, .375};
+    void SetUp() override {
+        host.box = cpu::Box::cubic(32);
+        const ATV::cuda::geom_t cell[] = {32, 0, 0, 0, 32, 0, 0, 0, 32};
+        runtime.host_box.assign_cell(cell);
+        for (int i = 0; i < n; ++i) {
+            host.span(kAtom_mass)[i] = 1;
+            host.span(kAtom_tag)[i] = i + 1;
+            host.span(kAtom_charge)[i] = i % 2 ? -1 : 1;
+            host.span(kAtom_x)[i] = i % 11;
+            host.span(kAtom_y)[i] = i % 13;
+            host.span(kAtom_z)[i] = i % 17;
+            host.span(kAtom_image)(i, 2) = i % 3 - 1;
+            host.span(kAtom_fx)[i] = host.span(kAtom_fy)[i] =
+                host.span(kAtom_fz)[i] = 0;
+        }
+        host.meta.get(kEnergy) = 7;
+        host.meta.get(kStress).fill(2);
+        device = cpu::to_cuda(host);
+        field.polarization_feedback = true;
+        field.build({runtime, device});
+    }
+    void TearDown() override {
+        field.destroy({runtime, device});
+        ATV::cuda::destroy(device);
+    }
+};
+} // namespace
+
+TEST_F(FixDfield, LaunchMatchesCpuFeedbackAcrossPartialBlocks) {
+    cpu::Context ctx;
+    cpu::md::FixDfield ref(field.Dx, field.Dy, field.Dz);
+    ref.polarization_feedback = true;
+    ref.launch({ctx, host, 0, 0});
+    field.launch({runtime, device, 0, 0});
+    field.on_retrieve({runtime, device});
+    cpu::Frame result(n);
+    ATV::cuda::to_cpu(device, result);
+    EXPECT_NEAR(field.last_energy(), ref.last_energy(),
+                1e-9 * std::abs(ref.last_energy()));
+    EXPECT_DOUBLE_EQ(field.last_Pz(), ref.last_Pz());
+    EXPECT_NEAR(field.last_Ez(), ref.last_Ez(), 1e-9 * std::abs(ref.last_Ez()));
+    EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy),
+                1e-9 * std::abs(host.meta.get(kEnergy)));
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(result.span(key)[i], host.span(key)[i],
+                        1e-9 * std::abs(host.span(key)[i]));
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(result.meta.get(kStress)[i], 2);
+}
+
+TEST_F(FixDfield, LaunchHonorsRequestsAndReportsVacuumEnergy) {
+    field.polarization_feedback = false;
+    ATV::cuda::LaunchContext ctx{runtime, device, 0, 0};
+    ctx.energy_requested = ctx.forces_requested = false;
+    field.launch(ctx);
+    field.on_retrieve({runtime, device});
+    ATV::cuda::to_cpu(device, host);
+    EXPECT_EQ(host.meta.get(kEnergy), 7);
+    EXPECT_EQ(host.span(kAtom_fx)[0], 0);
+    EXPECT_EQ(field.last_Ez(), field.Dz);
+    EXPECT_NE(field.last_energy(), 0);
+}
+
+TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback) {
+    runtime.host_box.cell[0] = 0;
+    EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}),
+                 std::runtime_error);
+    field.polarization_feedback = false;
+    field.invalidate_inputs(InputChange::Cell, {runtime, device});
+    runtime.host_box.ortho = false;
+    EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}),
+                 std::runtime_error);
+}
+
+TEST_F(FixDfield, GraphEpochTracksFieldsAndFeedback) {
+    for (double* d : {&field.Dx, &field.Dy, &field.Dz}) {
+        const auto key = field.graph_epoch();
+        *d += 1;
+        EXPECT_NE(field.graph_epoch(), key);
+    }
+    const auto key = field.graph_epoch();
+    field.polarization_feedback = false;
+    EXPECT_NE(field.graph_epoch(), key);
+}

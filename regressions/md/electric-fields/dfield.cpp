@@ -9,14 +9,24 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
+#ifdef DFIELD_CUDA
+#include "atomiverse/cuda/dynamics/fix_dfield.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/observe/classical_polarization.cuh"
+namespace backend = ATV::cuda::md;
+#else
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/classical_polarization.h"
 
+namespace backend = ATV::cpu::md;
+#endif
+
 namespace {
 using namespace ATV;
-namespace backend = ATV::cpu::md;
 
 struct Pin {
     double total, energy, ez, pz;
@@ -52,7 +62,11 @@ bool replay(const std::string& style, const std::string& mode, int steps,
     backend::ClassicalPolarization observer;
     backend::MD sim;
     sim.set_units(style);
+#ifdef DFIELD_CUDA
+    sim.set_neighbor(ATV::cuda::NeighborList{2., .1});
+#else
     sim.set_neighbor(backend::NeighborList<>{2., .1, 1, 0, false});
+#endif
     sim.set_integrator(backend::VelocityVerlet{dt});
     if (mode == "additive")
         sim.on(md::Phase::post_force).add_ref(transverse, 90);

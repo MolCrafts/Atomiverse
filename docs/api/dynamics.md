@@ -11,7 +11,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::FixDfield
 
+::: ATV::cuda::md::FixDfield
+
 ::: ATV::cpu::md::ClassicalPolarization
+
+::: ATV::cuda::md::ClassicalPolarization
 
 ::: ATV::cpu::md::FixAddForce
 

@@ -598,6 +598,7 @@ if(ATV_BUILD_GPU)
         src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
+        src/cuda/observe/classical_polarization.cu
     )
     if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
@@ -624,6 +625,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_settle.cu
             src/cuda/dynamics/fix_efield.cu
+            src/cuda/dynamics/fix_dfield.cu
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
             src/cuda/dynamics/configurational_temperature.cu

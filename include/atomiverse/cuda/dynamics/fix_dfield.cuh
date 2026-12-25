@@ -1,0 +1,54 @@
+#pragma once
+
+#include "atomiverse/core/stage.h"
+#include "atomiverse/core/unit_system.h"
+#include "atomiverse/cuda/component/potential.cuh"
+#include "atomiverse/cuda/observe/internal/polarization.cuh"
+
+namespace ATV::cuda::md {
+/// @brief Displacement field on owned charges in an orthorhombic cell.
+/// Vacuum coupling is -D·μ. With feedback the z term becomes the
+/// Zhang–Sprik electric enthalpy. Neither contributes to the virial.
+class FixDfield : public cuda::Potential {
+  public:
+    /// @brief Set the displacement vector in the run's field units.
+    /// @param Dx x field [V/Å in real and metal].
+    /// @param Dy y field [V/Å in real and metal].
+    /// @param Dz z field [V/Å in real and metal].
+    FixDfield(double Dx, double Dy, double Dz) noexcept
+        : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    double Dx, Dy, Dz; ///< Displacement components in run field units.
+    bool polarization_feedback = false; ///< Enable constant-D feedback along z.
+
+    std::string name() const override { return "fix_dfield"; }
+    bool graph_capturable() const override { return true; }
+    std::uint64_t graph_epoch() const override;
+    std::vector<DefaultBinding> default_bindings() const override {
+        return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
+    }
+    void build(const BuildContext& ctx) override;
+    bool supports_input_changes(InputChange) const override { return true; }
+    void invalidate_inputs(InputChange, const BuildContext& ctx) override {
+        moments_.prepare(ctx, polarization_feedback);
+    }
+    void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
+    void launch(const LaunchContext& ctx) override;
+    void on_retrieve(const BuildContext&) override { moments_.retrieve(); }
+    void destroy(const DestroyContext&) override { moments_.release(); }
+
+    /// @brief Read the last retrieved field contribution.
+    /// @return Energy in run units.
+    double last_energy() const noexcept { return moments_.host.energy; }
+    /// @brief Read the last retrieved z polarization.
+    /// @return Charge per area in run units.
+    double last_Pz() const noexcept { return moments_.host.p[2]; }
+    /// @brief Read the last retrieved Maxwell field.
+    /// @return z field in run units.
+    double last_Ez() const noexcept { return moments_.host.reported_ez; }
+
+  private:
+    internal::Polarization moments_;
+    units::Conversion field_units_;
+    double four_pi_k_ = 0;
+};
+} // namespace ATV::cuda::md

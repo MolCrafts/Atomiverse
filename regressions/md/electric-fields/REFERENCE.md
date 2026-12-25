@@ -455,7 +455,10 @@ The vacuum case uses the uniform external-field coupling. These checks
 use fixed charges at fixed volume and make no MetalWalls binary claim.
 
 Build the standalone C++20 client against the FP64 Atomiverse library.
-From the repository root, feed it the literature records in printed order.
+For the CUDA replay, compile the same file as CUDA C++20 with
+`DFIELD_CUDA` defined. Feed each executable the same literature records
+in printed order and compare corresponding output columns using the
+component tolerances below.
 
 ```sh
 python3 tools/metalwalls_oracle/inputs/literature/constant_d_pins.py | grep '^PRB93' | ./dfield
@@ -480,6 +483,14 @@ U = −d_x μ_x − d_y μ_y + V e_z²/(8πk). Thus −∂U/∂z_i = q_i e_z,
 and the reported field is e_z/qe2f. The extra field adds its own energy
 and force to the totals. The direct configurational virial is zero by
 convention. The six checks exclude kinetic stress.
+
+The device evaluates μ with one FP64 vector reduction per block of
+owned atoms and a final block that sums strided partials. Factoring the
+uniform field out of the sum gives the same energy above with a single
+scalar addition per fix. A separate pass adds q(d_x, d_y, e_z) to each
+owned force when requested. The observer repeats only the reductions
+at its own phase so it samples the current positions and charges.
+Each sample takes O(N) work and one three-double partial per block.
 
 For the positive-minus-negative separation s the two half kicks give
 s(n+1) − 2s(n) + s(n−1) = −ω² Δt² (s(n) − s*) along feedback z,

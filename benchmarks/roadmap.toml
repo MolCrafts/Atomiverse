@@ -554,7 +554,7 @@ label = "Vacuum displacement field"
 scope = "Uniform xyz field with fixed point charges and orthorhombic periodic images in LJ, real and metal units."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
+cuda = "pending_migration"
 reason = "The public MD vacuum replay in md/electric-fields/dfield.cpp has no benchmark row."
 
 [[capabilities]]
@@ -564,7 +564,7 @@ label = "Constant-D polarization feedback"
 scope = "Single-rank fixed charges, z feedback with transverse fields and electric enthalpy at fixed orthorhombic volume."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
+cuda = "pending_migration"
 reason = "The Zhang–Sprik crossing and continuation pins in md/electric-fields await benchmark migration."
 
 [[capabilities]]
@@ -574,5 +574,5 @@ label = "Classical polarization"
 scope = "End-of-step itinerant dipole and polarization on all three axes for an orthorhombic periodic cell."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
+cuda = "pending_migration"
 reason = "The Cox–Sprik public MD replay in md/electric-fields has no benchmark row."

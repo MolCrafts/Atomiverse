@@ -794,6 +794,7 @@ atv_unit_test(cuda/dynamics/test_brownian_step.cpp REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_configurational_temperature.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_deform.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_csvr.cu REQUIRES MD)
+atv_unit_test(cuda/dynamics/test_fix_dfield.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_efield.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_addforce.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_wall_lj1043.cu REQUIRES MD)
@@ -863,6 +864,7 @@ atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
+atv_unit_test(cuda/observe/test_classical_polarization.cu)
 atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────
