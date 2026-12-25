@@ -90,7 +90,7 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n,
         if (!valid)
             result[2] = 1;
         else {
-            const double r = square < 1e-18 ? 0 : sqrt(square);
+            const double r = ATV::bias::internal::rmsd_from_mean_square(square);
             const double delta = r - target;
             result[0] = r;
             result[1] = 0.5 * k * delta * delta;

@@ -126,8 +126,7 @@ double RmsdCV::evaluate(const Frame& frame, double* grad) const {
     }
     if (!std::isfinite(sum))
         throw std::runtime_error("RmsdCV: nonfinite residual");
-    // OpenMM's mean-square cutoff is 1e-20 nm².
-    const double rmsd = sum / n < 1e-18 ? 0 : std::sqrt(sum / n);
+    const double rmsd = ATV::bias::internal::rmsd_from_mean_square(sum / n);
     if (grad) {
         const double factor = rmsd == 0 ? 0 : 1 / (n * rmsd);
         for (int i : rows_)

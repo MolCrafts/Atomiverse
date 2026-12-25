@@ -1,8 +1,19 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "../../../../src/core/bias/internal/rmsd_fit.h"
 
 using ATV::bias::internal::rmsd_fit;
+using ATV::bias::internal::rmsd_from_mean_square;
+
+TEST(RmsdFit, RmsdFromMeanSquareAppliesStrictCutoff) {
+    constexpr double cutoff = 1e-18;
+    const double above = std::nextafter(cutoff, 1.0);
+    EXPECT_EQ(rmsd_from_mean_square(std::nextafter(cutoff, 0.0)), 0.0);
+    EXPECT_EQ(rmsd_from_mean_square(cutoff), std::sqrt(cutoff));
+    EXPECT_EQ(rmsd_from_mean_square(above), std::sqrt(above));
+}
 
 TEST(RmsdFit, RmsdFitMapsReferenceToCurrentAcrossScales) {
     // Rotation by pi about (1,2,2)/3 followed by a quarter turn around z.

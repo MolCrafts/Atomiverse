@@ -11,6 +11,11 @@
 
 namespace ATV::bias::internal {
 
+// OpenMM treats mean squares below 1e-20 nm² as zero RMSD with zero gradient.
+ATV_RMSD_HD inline double rmsd_from_mean_square(double square_angstroms) {
+    return square_angstroms < 1e-18 ? 0 : sqrt(square_angstroms);
+}
+
 // C = sum(current * reference^T). Return the proper rotation reference -> current.
 // A zero covariance leaves every rotation optimal, so choose the identity.
 ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3]) {
