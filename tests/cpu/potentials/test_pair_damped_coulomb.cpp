@@ -11,6 +11,9 @@ TEST(PairCoulDSF, ConstructorRejectsInvalidDampingAndCutoff) {
 TEST(PairCoulDSF, SetSpecialBondsRejectsInvalidWeights) {
     expect_shell_domain<PairCoulDSF>();
 }
+TEST(PairCoulDSF, BuildRejectsUnresolvedShells) {
+    expect_unresolved_shells_rejected<PairCoulDSF>();
+}
 TEST(PairCoulDSF, LaunchCountsOnlyOwnedSelfWithoutNeighbors) {
     expect_isolated_self<PairCoulDSF>();
 }
@@ -30,6 +33,9 @@ TEST(PairCoulWolf, ConstructorRejectsInvalidDampingAndCutoff) {
 }
 TEST(PairCoulWolf, SetSpecialBondsRejectsInvalidWeights) {
     expect_shell_domain<PairCoulWolf>();
+}
+TEST(PairCoulWolf, BuildRejectsUnresolvedShells) {
+    expect_unresolved_shells_rejected<PairCoulWolf>();
 }
 TEST(PairCoulWolf, LaunchCountsOnlyOwnedSelfWithoutNeighbors) {
     expect_isolated_self<PairCoulWolf>();

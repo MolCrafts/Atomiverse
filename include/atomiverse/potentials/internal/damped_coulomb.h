@@ -23,6 +23,19 @@ struct DampedCoulomb {
         self = -0.5 * (energy_shift + b);
     }
 
+    static void validate_weights(double s12, double s13, double s14) {
+        for (double s : {s12, s13, s14})
+            if (!(s >= 0 && s <= 1))
+                throw std::invalid_argument(
+                    "Coulomb shell weights must be in [0,1]");
+    }
+
+    static void validate_constant(double k) {
+        if (!(k > 0) || !std::isfinite(k))
+            throw std::invalid_argument(
+                "Coulomb constant must be finite and positive");
+    }
+
     // ewald_const.h, evaluated in the work precision.
     template <class T>
     ATV_PAIR_HD static T dsf_erfc(T x, T gaussian) {

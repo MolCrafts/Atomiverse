@@ -67,20 +67,30 @@ namespace internal {
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13,
                                                     double s14) & {
-    for (double s : {s12, s13, s14})
-        if (!(s >= 0 && s <= 1))
-            throw std::invalid_argument(
-                "Coulomb shell weights must be in [0,1]");
+    potentials::internal::DampedCoulomb<DSF>::validate_weights(s12, s13, s14);
     excluded_ = {1 - s12, 1 - s13, 1 - s14};
     return *this;
 }
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) & {
-    if (!(k > 0) || !std::isfinite(k))
-        throw std::invalid_argument(
-            "Coulomb constant must be finite and positive");
+    potentials::internal::DampedCoulomb<DSF>::validate_constant(k);
     constant_ = k;
     return *this;
+}
+
+template <bool DSF>
+void DampedPair<DSF>::build(const BuildContext& ctx) {
+    const auto& frame = ctx.frame;
+    if (excluded_ != std::array<double, 3>{} && frame.has_bonded()) {
+        const auto bonds = frame.span(kAtom_num_bond);
+        const auto counts = frame.span(kAtom_nspecial);
+        for (int i = 0; i < owned_count(ctx); ++i)
+            if (bonds[i] && !counts(i, 0))
+                throw std::invalid_argument(
+                    "Coulomb shell weights require Frame::build_special_list() "
+                    "after adding bonds");
+    }
+    loop_.build(ctx);
 }
 
 template <bool DSF>
@@ -94,7 +104,7 @@ void DampedPair<DSF>::compute(const LaunchContext& ctx) {
     const double k =
         constant_ > 0 ? constant_ : ctx.runtime.units.coulomb_constant();
     const auto sums = [&] {
-        if (excluded_ == std::array<double, 3>{})
+        if (!frame.has_bonded() || excluded_ == std::array<double, 3>{})
             return loop_.run(ctx, rows,
                              DampedKernel<DSF, false>{law_, q, k, excluded_});
         return loop_.run(ctx, rows,

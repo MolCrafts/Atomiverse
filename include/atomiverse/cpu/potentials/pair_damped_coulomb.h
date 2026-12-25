@@ -47,7 +47,7 @@ class DampedPair final : public PairPotential {
     /// @param k Positive constant [energy length / charge²].
     /// @return This evaluator.
     DampedPair& set_coulomb_constant(double k) &;
-    void build(const BuildContext& ctx) override { loop_.build(ctx); }
+    void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { loop_.reset(); }
 
   private:

@@ -27,6 +27,23 @@ void expect_shell_domain() {
 }
 
 template <class Pair>
+void expect_unresolved_shells_rejected() {
+    using namespace ATV;
+    for (int capacity : {0, 4}) {
+        cpu::Frame f(3);
+        for (int i = 0; i < 3; ++i)
+            f.span(kAtom_tag)[i] = i;
+        f.rebuild_tag_index(0, 3);
+        f.reserve_topology(1, 0, 0, capacity);
+        f.add_bond(1, 2, 0);
+        cpu::Context ctx;
+        Pair pair(0, 4);
+        pair.set_special_bonds(1, 1, 0);
+        EXPECT_THROW(pair.build({ctx, f}), std::invalid_argument);
+    }
+}
+
+template <class Pair>
 void expect_isolated_self() {
     using namespace ATV;
     cpu::Frame f(2);

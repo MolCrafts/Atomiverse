@@ -7,16 +7,9 @@
 namespace ATV::cuda::internal {
 namespace {
 template <bool DSF>
-struct DampedTerm {
-    using Sites = CoulombPair<false>;
-    using Param = Sites::Param;
-    Sites sites;
+struct DampedTerm : CoulombPair<false> {
     potentials::internal::DampedCoulomb<DSF> law{0, 1};
 
-    __device__ Param param(int row) const { return sites.param(row); }
-    __device__ static Param shfl(Param p, int lane) {
-        return Sites::shfl(p, lane);
-    }
     __device__ potentials::PairContribution<double> pair(force_t r2, Param a,
                                                          Param b) const {
         const double r = sqrt(double(r2));
@@ -25,9 +18,9 @@ struct DampedTerm {
         const double g = exp(-x * x);
         const double screened = DSF ? law.dsf_erfc(x, g) : erfc(x);
         const auto factors = law.factors(double(r2), r, inv, screened, g);
-        const double qq = sites.base.kernel.qqr2e * a.q * b.q;
+        const double qq = base.kernel.qqr2e * a.q * b.q;
         // A zero shell weight still leaves the screening and shift terms.
-        const double bare = (1.0 - sites.scale(a.row, b.row)) * qq * inv;
+        const double bare = (1.0 - scale(a.row, b.row)) * qq * inv;
         return {qq * factors.fpair - bare / r2, qq * factors.energy - bare};
     }
 };
@@ -69,18 +62,13 @@ DampedPair<DSF>& DampedPair<DSF>::operator=(DampedPair&&) noexcept = default;
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13,
                                                     double s14) & {
-    for (double s : {s12, s13, s14})
-        if (!(s >= 0 && s <= 1))
-            throw std::invalid_argument(
-                "Coulomb shell weights must be in [0,1]");
+    potentials::internal::DampedCoulomb<DSF>::validate_weights(s12, s13, s14);
     state_->weights.set(s12, s13, s14);
     return *this;
 }
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) & {
-    if (!(k > 0) || !std::isfinite(k))
-        throw std::invalid_argument(
-            "Coulomb constant must be finite and positive");
+    potentials::internal::DampedCoulomb<DSF>::validate_constant(k);
     state_->constant = k;
     return *this;
 }
