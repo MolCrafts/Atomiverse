@@ -303,8 +303,18 @@ TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
             frame->span(kAtom_image)(0, 1) = 2;
             frame->span(kAtom_y)[kN] = 8.82;
         }
-        cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
-        cuda_run(device, md::kFlowXY, sign * .01, 2, 1);
+        SCOPED_TRACE(sign);
+        const auto want =
+            cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
+        const auto got = cuda_run(device, md::kFlowXY, sign * .01, 2, 1);
+        // Two shear increments and one change of basis by a full x edge.
+        EXPECT_NEAR(device.box.cell()(0, 1), sign * (4.95 + 2 * .09 - 10),
+                    1e-12);
+        EXPECT_EQ(device.span(kAtom_image)(3, 1), -1);
+        ASSERT_EQ(got.eta.size(), 1u);
+        ASSERT_EQ(want.eta.size(), 1u);
+        EXPECT_NEAR(got.eta[0], want.eta[0], kTol);
+        EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0], kTol);
         EXPECT_EQ(device.span(kAtom_image)(0, 1), 3);
         EXPECT_EQ(device.span(kAtom_image)(kN, 1), 1);
         expect_same_state(device, reference, kTol);
