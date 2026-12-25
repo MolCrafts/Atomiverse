@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -266,6 +267,8 @@ QEq& QEq::set_type(int type, double chi, double eta) & {
     if (!std::isfinite(chi) || !(eta > 0) || !std::isfinite(eta))
         throw std::invalid_argument(
             "QEq: require finite chi and positive finite eta");
+    if (state_->types)
+        throw std::logic_error("QEq: register types before building the run");
     auto& params = state_->params;
     auto it = std::find_if(params.begin(), params.end(),
                            [&](Param p) { return p.type == type; });
@@ -278,6 +281,11 @@ QEq& QEq::set_type(int type, double chi, double eta) & {
 QEq QEq::set_type(int type, double chi, double eta) && {
     set_type(type, chi, eta);
     return std::move(*this);
+}
+
+std::uint64_t QEq::graph_epoch() const {
+    return std::bit_cast<std::uint64_t>(cutoff) * 0x9E3779B97F4A7C15ull
+           ^ std::bit_cast<std::uint64_t>(qtot);
 }
 
 void QEq::build(const BuildContext& ctx) {
@@ -332,6 +340,10 @@ void QEq::launch(const LaunchContext& ctx) {
     if (!w.n)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    if (!(cutoff > 0 && cutoff <= ctx.runtime.md.neighbor_cutoff)
+        || !std::isfinite(qtot))
+        throw std::invalid_argument(
+            "QEq: invalid total charge or uncovered cutoff");
     const auto& list = *ctx.runtime.md.pair_list;
     const double k = ctx.runtime.units.coulomb_constant();
     auto reduce = [&](Stage stage) {
@@ -367,9 +379,12 @@ void QEq::on_retrieve(const BuildContext&) {
     if (s.w.n) {
         ATV_CUDA_CHECK(
             cudaMemcpy(&result, s.w.c, sizeof(result), cudaMemcpyDeviceToHost));
-        if (result.failed)
+        if (result.failed) {
+            // The driver can retry after restoring the last good input.
+            ATV_CUDA_CHECK(cudaMemset(s.w.c, 0, sizeof(Control)));
             throw std::runtime_error("QEq: invalid input, nonpositive "
                                      "curvature or failed residual check");
+        }
     }
     energy_ = result.energy;
     charges_.resize(s.w.n);

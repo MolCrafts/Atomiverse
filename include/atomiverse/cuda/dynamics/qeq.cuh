@@ -19,7 +19,7 @@ class QEq : public Component, public NeighborConsumer {
     QEq(QEq&&) noexcept;
     QEq& operator=(QEq&&) noexcept;
 
-    /// @brief Register or replace parameters for a Frame type.
+    /// @brief Register or replace parameters for a Frame type before build.
     /// @param type Force-field type index.
     /// @param chi Electronegativity [energy/charge].
     /// @param eta Positive hardness [energy/charge²].
@@ -56,6 +56,7 @@ class QEq : public Component, public NeighborConsumer {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
     bool graph_capturable() const override { return true; }
+    std::uint64_t graph_epoch() const override;
     void build(const BuildContext&) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext&) override;

@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/dynamics/qeq.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -57,7 +58,28 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff) {
     solver.qtot = reference.qtot = 0.5;
     reference.build({context, frame});
     reference.launch({context, frame, 0, 0});
+    // Exclude every pair in the force masks. QEq still needs every
+    // geometric CSR entry, including tiles with no surviving mask bit.
+    std::vector<int> exclusion(68);
+    for (int i = 0; i < 67; ++i) {
+        for (int j = 0; j < 67; ++j)
+            if (j != i)
+                exclusion.push_back(j);
+        exclusion[i + 1] = static_cast<int>(exclusion.size()) - 68;
+    }
+    int* device = nullptr;
+    const auto bytes = exclusion.size() * sizeof(int);
+    ASSERT_EQ(gpu::device_malloc(&device, bytes), cudaSuccess);
+    std::unique_ptr<int, decltype(&cudaFree)> storage(device, cudaFree);
+    ASSERT_EQ(
+        cudaMemcpy(device, exclusion.data(), bytes, cudaMemcpyHostToDevice),
+        cudaSuccess);
+    auto& md = backend.context().md;
+    md.excl_offsets = device;
+    md.excl_partners = device + 68;
+    md.s_excl = 0;
     solve();
+    ASSERT_TRUE(md.exclusions_baked);
     ASSERT_EQ(solver.n_solved(), reference.n_solved());
     EXPECT_NEAR(solver.net_charge(), 0.5, 1e-12);
     EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-10);
