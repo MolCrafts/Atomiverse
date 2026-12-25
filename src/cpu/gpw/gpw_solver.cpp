@@ -5088,33 +5088,22 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                 Pa, Pb, Ca_prev, Cb_prev, S, orth().X, cfg.n_alpha, cfg.n_beta,
                 nb, use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
                 kDiisErrTol, cfg.diis_depth, do_dftu, build_uks_H, res);
-            if (conv) {
-                store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X,
-                                          S, cfg.n_alpha, cfg.n_beta, nb);
-                if (!net.empty()) {
-                    // Publish all energy channels at the diagonalized density.
-                    res.e_total = std::get<2>(build_uks_H(res.P, res.P_beta));
-                    Pa = res.P;
-                    Pb = res.P_beta;
-                }
-                res.mulliken_spin = internal::mulliken_spin_populations(
-                    Pa, Pb, S, ao_tags, static_cast<int>(atoms.size()));
-                fold_dispersion(res, Pa + Pb);
-                return res;
-            }
-            // Budget exhausted: export full orbital state at the last mixed
-            // densities (partial-SCF / second-gen CP UKS corrector consumers).
-            {
-                const auto rebuilt = build_uks_H(Pa, Pb);
-                const RealMatrix& Ha_final = std::get<0>(rebuilt);
-                const RealMatrix& Hb_final = std::get<1>(rebuilt);
-                res.e_total = std::get<2>(rebuilt);
-                store_converged_state_uks(res, Ha_final, Hb_final, orth().X, S,
-                                          cfg.n_alpha, cfg.n_beta, nb);
-            }
+            // On exhaustion the last mix has no corresponding raw Hamiltonian.
+            if (!conv)
+                std::tie(loop_H_, loop_H_ext_, res.e_total) =
+                    build_uks_H(Pa, Pb);
+            store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X, S,
+                                      cfg.n_alpha, cfg.n_beta, nb);
+            // Publish net occupations and all energy channels at the returned
+            // density, even for partial SCF. Preserve the driver's verdict.
+            if (!net.empty())
+                res.e_total = std::get<2>(build_uks_H(res.P, res.P_beta));
+            const bool use_mixed = conv && net.empty();
+            const auto& alpha = use_mixed ? Pa : res.P;
+            const auto& beta = use_mixed ? Pb : res.P_beta;
             res.mulliken_spin = internal::mulliken_spin_populations(
-                res.P, res.P_beta, S, ao_tags, static_cast<int>(atoms.size()));
-            fold_dispersion(res, res.P + res.P_beta);
+                alpha, beta, S, ao_tags, static_cast<int>(atoms.size()));
+            fold_dispersion(res, alpha + beta);
             return res;
         }
     }

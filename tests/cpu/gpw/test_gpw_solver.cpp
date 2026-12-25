@@ -166,6 +166,33 @@ TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections) {
     EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
 }
 
+TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep) {
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}},
+        100.0,
+        ATV::cpu::xc::XCType::PADE};
+    method.n_alpha = method.n_beta = 1;
+    method.max_iter = 1;
+    method.plus_u.emplace_back(h, 0, 1.0, PlusUProjector::NetMulliken);
+    method.build(frame);
+    const auto& result = method.run(frame);
+    EXPECT_FALSE(result.converged);
+    ASSERT_EQ(result.plus_u_occupations.size(), 2u);
+    for (const auto& q : result.plus_u_occupations) {
+        // Two s contractions per H in DZV.
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b) {
+                const int i = 2 * q.atom + a, j = 2 * q.atom + b;
+                EXPECT_DOUBLE_EQ(q.alpha(a, b),
+                                 result.P(i, j) * result.S(i, j));
+                EXPECT_DOUBLE_EQ(q.beta(a, b),
+                                 result.P_beta(i, j) * result.S(i, j));
+            }
+    }
+}
+
 TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame) {
     auto method = fixed_density_cfg();
     method.plus_u.emplace_back(molrs::Element::H, 0, 1.0,
