@@ -9,6 +9,19 @@ namespace {
 using namespace ATV;
 using ATV::cuda::md::FixFreeze;
 using atv_test::dynamics::StreamDeviceInput;
+
+TEST(FixFreeze, DefaultBindingsMatchCpu) {
+    const auto expected = cpu::md::FixFreeze(1).default_bindings();
+    const auto actual = FixFreeze(1).default_bindings();
+    ASSERT_EQ(expected.size(), 3u);
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        EXPECT_EQ(actual[i].kind, expected[i].kind);
+        EXPECT_EQ(actual[i].phase, expected[i].phase);
+        EXPECT_EQ(actual[i].order, expected[i].order);
+    }
+}
+
 TEST(FixFreeze, BuildRejectsDistributedRows) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);

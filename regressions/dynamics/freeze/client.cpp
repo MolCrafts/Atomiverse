@@ -1,6 +1,4 @@
 /// @brief Frozen walls in reduced LJ units. See in.freeze for the atom IDs.
-#include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -39,14 +37,21 @@ constexpr double initial[][6] = {
 };
 
 int row_of(const cpu::Frame& f, TagInt id) {
-    const auto* tags = f.span(kAtom_tag).data();
-    const auto row = std::find(tags, tags + f.nlocal(), id) - tags;
-    if (row == f.nlocal())
+    const auto& index = f.meta.get(cpu::kTagIndex);
+    const auto it = index.find(id);
+    if (it == index.end() || it->second < 0 || it->second >= f.nlocal())
         throw std::runtime_error("missing atom");
-    return static_cast<int>(row);
+    return it->second;
 }
 
-void check_wall(const cpu::Frame& f) {
+// The driver may release the index when no component needs it.
+void index_owned(cpu::Frame& f) {
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, f.nlocal());
+}
+
+void check_wall(cpu::Frame& f) {
+    index_owned(f);
     for (TagInt id : {1, 4}) {
         const int i = row_of(f, id);
         const auto& ref = initial[id - 1];
@@ -105,8 +110,6 @@ void run() {
              {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
             f.span(key)[i] = initial[i][j++];
     }
-    f.clear_tag_index();
-    f.rebuild_tag_index(0, 5);
     auto configure = [](Driver& sim, int frozen_type = wall) {
         sim.set_units("lj");
         if constexpr (requires(Neighbor& n) { n.set_atom_sort(1); })
@@ -138,14 +141,8 @@ void run() {
     sim.build();
     BigInt previous = 0;
     for (BigInt step : {0, 1, 10, 100}) {
-        const auto start = std::chrono::steady_clock::now();
         if (sim.run(f, step - previous) != step - previous)
             throw std::runtime_error("NVE stopped early");
-        if (step == 100) {
-            std::chrono::duration<double> elapsed =
-                std::chrono::steady_clock::now() - start;
-            std::cerr << "{\"steps\":90,\"t_s\":" << elapsed.count() << "}\n";
-        }
         previous = step;
         check_wall(f);
         write_state(f, step, all.n_dof());
@@ -167,6 +164,8 @@ void run() {
     kicks.set_thermostat(Langevin{1., 1., 1., dt, 19});
     kicks.build();
     kicks.run(noisy, 0);
+    index_owned(sample);
+    index_owned(noisy);
     for (TagInt id : {1, 4}) {
         if (noisy.span(kAtom_fx)[row_of(noisy, id)]
             == sample.span(kAtom_fx)[row_of(sample, id)])
