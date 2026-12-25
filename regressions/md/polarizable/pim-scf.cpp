@@ -11,7 +11,14 @@
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 
 using namespace ATV;
+#ifdef PIM_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pim_induced_dipole.cuh"
+namespace backend = ATV::cuda;
+#else
 namespace backend = ATV::cpu;
+#endif
 
 int main() {
     int cases = 0;
@@ -46,6 +53,9 @@ int main() {
         pim.tt_b = b;
         backend::Evaluate eval;
         eval.set_units("metal");
+#ifdef PIM_CUDA
+        eval.set_neighbor(backend::NeighborList{20, 0.5});
+#endif
         eval.set_evaluator_ref(pim);
         eval.build();
         eval.run(f);

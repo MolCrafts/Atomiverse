@@ -967,3 +967,14 @@ combined 1 1.5 0.39 1.5 1 -2 2 0.05288839991580743 0.07954709055347511 -0.050836
 mixed 1 0 0.39 1.5 1 -2 2 0.07307822712948989 0.0 -0.03845012977062563 0.007225506271898152 -0.014451012543796304 0.014451012543796304 -0.007225506271898152 -0.028902025087592608 -0.028902025087592608 0.014451012543796304 -0.014451012543796304 0.028902025087592608 0.07307822712948989 0.008648320416744772
 inactive 0 0 0.39 0 1 -2 2 0.0 0.0 -0.0 0.0 -0.0 0.0 -0.0 -0.0 -0.0 0.0 -0.0 0.0 0.1111111111111111 0.07407407407407407
 ```
+
+For the single-device replay, compile the same client as CUDA C++20 with
+`PIM_CUDA` defined. It installs a cluster list with 0.5 Å skin.
+Each warp computes one directed cluster row, broadcasting neighbors to
+all owners including padding lanes. The permanent field and each Jacobi
+update use the same damped tensor as the CPU calculation. A block maximum
+followed by a device maximum selects the first converged iterate. The
+last walk evaluates the fixed-moment derivative and counts each directed
+virial with weight ½. For N atoms and M candidate directed pairs the
+work is O((N + M)(2 + converged iterations)), plus constant launch
+overhead per scheduled iteration. Temporary storage beyond the list is O(N).

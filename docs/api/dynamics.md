@@ -44,6 +44,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cuda::PimInducedDipole
 
 ::: ATV::cpu::PairDpd
 

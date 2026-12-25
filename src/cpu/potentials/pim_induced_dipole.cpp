@@ -8,47 +8,11 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/potentials/internal/pim.h"
 
 namespace ATV {
 namespace cpu {
-namespace {
-
-// λ3 and λ5 multiply the permanent and induced fields. The force
-// also needs λ7 and the radial derivatives of the TT factors.
-struct Damp {
-    double l3 = 1, l5 = 1, l7 = 1;
-    double f3 = 1, f5 = 1, df3 = 0, df5 = 0;
-};
-
-inline Damp make_damp(double r, double scale, double tt_b) {
-    Damp d;
-    if (scale > 0) {
-        const double t = scale * r * r * r;
-        const double e = std::exp(-t);
-        d.l3 = 1 - e;
-        d.l5 = d.l3 - t * e;
-        d.l7 = d.l5 - 0.6 * t * t * e;
-    }
-    if (tt_b > 0) {
-        // f_n = 1 - exp(-x) sum_{k=0}^n x^k/k!, f'_n = b exp(-x) x^n/n!
-        const double x = tt_b * r;
-        double term = std::exp(-x);
-        double f = 1 - term;
-        for (int k = 1; k <= 5; ++k) {
-            term *= x / k;
-            f -= term;
-            if (k == 3) {
-                d.f3 = f;
-                d.df3 = tt_b * term;
-            }
-        }
-        d.f5 = f;
-        d.df5 = tt_b * term;
-    }
-    return d;
-}
-
-} // namespace
+using potentials::internal::pim_damping;
 
 PimInducedDipole::PimInducedDipole(double cutoff_,
                                    std::vector<double> alpha_by_type_,
@@ -56,17 +20,8 @@ PimInducedDipole::PimInducedDipole(double cutoff_,
                                    int pol_max_iter_)
     : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_),
       pol_max_iter(pol_max_iter_), alpha_by_type(std::move(alpha_by_type_)) {
-    if (!(cutoff > 0.0))
-        throw std::invalid_argument("PimInducedDipole: cutoff must be > 0");
-    if (!(thole_a >= 0.0))
-        throw std::invalid_argument("PimInducedDipole: thole_a must be >= 0");
-    if (!(pol_tol > 0.0) || pol_max_iter < 1)
-        throw std::invalid_argument("PimInducedDipole: invalid SCC params");
-    for (double a : alpha_by_type) {
-        if (!(a >= 0.0) || !std::isfinite(a))
-            throw std::invalid_argument(
-                "PimInducedDipole: alpha_by_type entries must be >= 0");
-    }
+    potentials::internal::validate_pim(cutoff, alpha_by_type, thole_a, pol_tol,
+                                       pol_max_iter);
 }
 
 double PimInducedDipole::alpha_of(int type) const {
@@ -148,7 +103,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             if (r2 >= rc2 || !(r2 > 0.0))
                 continue;
             const double r = std::sqrt(r2);
-            const Damp d = make_damp(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+            const auto d =
+                pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double fac = d.l3 * d.f3 * charge[j] / (r2 * r);
             e_perm_[static_cast<std::size_t>(3 * i + 0)] += fac * dx;
             e_perm_[static_cast<std::size_t>(3 * i + 1)] += fac * dy;
@@ -192,8 +148,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
                 const double r = std::sqrt(r2);
                 const double r3 = r2 * r;
                 const double r5 = r3 * r2;
-                const Damp d =
-                    make_damp(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+                const auto d =
+                    pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
                 const double f3 = d.l3 * d.f3 / r3;
                 const double f5 = d.l5 * d.f5 / r5;
                 const double* muj = last_mu_.data() + 3 * j;
@@ -294,7 +250,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             // Differentiate A (qj mi·r - qi mj·r - mi·mj) + B (mi·r)(mj·r).
             // The pure Thole identities for A'/r and B'/r require a
             // product rule when the two TT factors differ.
-            const Damp d = make_damp(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
+            const auto d =
+                pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double A = d.l3 * d.f3 / r3;
             const double B = 3 * d.l5 * d.f5 / r5;
             const double dA = -3 * d.l5 * d.f3 / r5 + d.l3 * d.df3 / (r3 * r);
