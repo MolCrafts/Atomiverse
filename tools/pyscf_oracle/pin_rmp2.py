@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Print canonical RMP2 pins with python -m tools.pyscf_oracle.pin_rmp2."""
 import json
 

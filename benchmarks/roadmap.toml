@@ -22,7 +22,7 @@ cpu_rows = ["rmp2.sto3g.energy"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "pending_migration"
-reason = "CPU uses the public Python MP2 binding. The native CUDA energy solver is covered by C++ regressions and awaits a public Python binding."
+reason = "The public CPU MP2 binding matches PySCF. The CudaMP2 benchmark needs device verification of all five energies on both systems."
 
 [[capabilities]]
 id = "post-hf.rmp3.energy"
