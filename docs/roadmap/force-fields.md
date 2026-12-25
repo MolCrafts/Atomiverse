@@ -101,7 +101,8 @@ stack, which reduces the total only.
 | Gaussian-charge Coulomb | ✓ | ○ | |
 | Steele 10-4-3 wall | ✓ | ✓ | `FixWallLJ1043` · CPU and CUDA Evaluate match LAMMPS 20250722 on all six faces, including the cutoff |
 | Periodic FMM as MD KSpace | ○ | ○ | Open-boundary FMM math ✓ (powers CFMM-J); not MD drop-in |
-| Reaction-field / Wolf / LJ-PME | ○ | ○ | |
+| Reaction-field / Wolf | ○ | ○ | |
+| LJ-PME | ✓ | ○ | C++ `PairLJPME`, single rank, fixed mesh and atom set. Evaluate and deforming orthorhombic MD matched LAMMPS 20250722 dispersion PPPM for energy, forces and six virials. Full and split pins with geometric, arithmetic and explicit mixing in `regressions/longrange/lj-pme`. |
 
 ## 3. Polarizable
 

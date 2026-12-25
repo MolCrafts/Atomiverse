@@ -583,6 +583,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/pme.cpp
         src/cpu/longrange/grid_remap.cpp # LAMMPS remap_3d port (MPI)
         src/cpu/longrange/pencil_fft.cpp # LAMMPS fft_3d port (MPI)
+        src/cpu/longrange/lj_pme.cpp
         src/cpu/longrange/pppm.cpp) # true Hockney–Eastwood PPPM (r2c + HE green)
 
 endif()
