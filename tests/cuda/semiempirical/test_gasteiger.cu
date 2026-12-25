@@ -33,22 +33,24 @@ TEST(GasteigerCharges, LaunchMatchesCpuAcrossSharedMemoryLimit) {
         const int n = 3 * carbons + 2;
         SCOPED_TRACE(n);
         cpu::Frame frame(n);
+        auto tags = frame.span(kAtom_tag);
+        for (int i = 0; i < n; ++i)
+            tags[i] = i + 1;
         frame.rebuild_tag_index(0, n);
         auto types = frame.span(kAtom_type);
-        const auto tags = frame.span(kAtom_tag);
         for (int i = 0; i < n; ++i)
             types[i] = GasteigerCharges::type_id(i < carbons  ? "c3"
                                                  : i == n - 1 ? "f"
                                                               : "h");
-        int hydrogen = carbons;
-        for (int i = 0; i < carbons; ++i) {
-            if (i)
-                frame.add_bond(tags[i - 1], tags[i], 0);
-            frame.add_bond(tags[i], tags[hydrogen++], 0);
-            frame.add_bond(tags[i], tags[hydrogen++], 0);
+        int hydrogen = carbons + 1;
+        for (int carbon = 1; carbon <= carbons; ++carbon) {
+            if (carbon > 1)
+                frame.add_bond(carbon - 1, carbon, 0);
+            frame.add_bond(carbon, hydrogen++, 0);
+            frame.add_bond(carbon, hydrogen++, 0);
         }
-        frame.add_bond(tags[0], tags[n - 2], 0);
-        frame.add_bond(tags[carbons - 1], tags[n - 1], 0);
+        frame.add_bond(1, n - 1, 0);
+        frame.add_bond(carbons, n, 0);
 
         cpu::Frame reference(frame);
         cpu::Evaluate host;
