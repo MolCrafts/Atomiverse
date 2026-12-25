@@ -62,6 +62,10 @@ namespace scf {
 struct RhfLoopState;
 class MP2;
 class SelectedCI;
+class ADC;
+namespace internal {
+struct IpRequest;
+}
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
 ///
@@ -206,6 +210,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
   private:
     friend class MP2;
     friend class SelectedCI;
+    friend class ADC;
+    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip);
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
     void cache_host_types(const cpu::Frame& frame);
 
@@ -221,7 +227,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool nuclear_forces, bool host_current = false,
                     MP2* correlation = nullptr, bool accumulate = false,
-                    SelectedCI* selected = nullptr);
+                    SelectedCI* selected = nullptr,
+                    internal::IpRequest* ip = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);

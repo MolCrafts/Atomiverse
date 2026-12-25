@@ -642,6 +642,26 @@ cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
 
 [[capabilities]]
+id = "excited-states.ip-adc2"
+chapter = "excited-states.md"
+label = "Closed-shell IP-ADC(2)"
+scope = "Five lowest ordinary ionizations of water and formaldehyde in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public CPU and CUDA roots match PySCF 2.15.1 in regressions/scf/adc. The scientific campaign has no live ADC adapter."
+
+[[capabilities]]
+id = "excited-states.cvs-ip-adc2"
+chapter = "excited-states.md"
+label = "Closed-shell CVS-IP-ADC(2)"
+scope = "Water and formaldehyde in Cartesian STO-3G, one core orbital or both formaldehyde core orbitals."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public CPU and CUDA checks include the complete 114-root PySCF 2.15.1 spectrum in regressions/scf/adc. The scientific campaign has no live ADC adapter."
+
+[[capabilities]]
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"

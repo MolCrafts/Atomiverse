@@ -27,6 +27,7 @@
 
 #include <array>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -48,6 +49,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
@@ -425,7 +427,8 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate, SelectedCI* selected) {
+                     bool accumulate, SelectedCI* selected,
+                     internal::IpRequest* ip) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -448,7 +451,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
     loop_->populations.reset();
-    const bool post_hf = correlation || selected;
+    const bool post_hf = correlation || selected || ip;
     if (loop_->analyze && (!retrieve || post_hf || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, nuclear_forces, host_current);
@@ -463,6 +466,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (loop_->analyze)
         analysis.build(static_cast<cudaStream_t>(ctx.stream),
                        loop_->slot.cycle->workspace(), nullptr);
+    std::optional<internal::IpAdcDevice> adc;
+    if (ip)
+        adc.emplace(loop_->slot.cycle->workspace(), *ip,
+                    internal::SolverContext{ctx.stream, frame, 0});
     loop_->slot.cycle->begin(ctx.stream);
 
     ctx.loop.status = &this->status_;
@@ -483,6 +490,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!this->converged())
         throw std::runtime_error(
             "cuda::scf::RHF: SCF did not converge within the iteration budget");
+    if (adc)
+        adc->evaluate(loop_->slot.cycle->workspace());
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
 #ifndef ATV_GPU_HIP
@@ -569,11 +578,13 @@ void RHF::run(cpu::Frame& frame) {
     }
 }
 
-void RHF::run(const cpu::Frame& frame) {
+void RHF::run(const cpu::Frame& frame) { run_readonly_(frame, nullptr); }
+
+void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto native = ATV::units::convert(frame, "electronic");
-        run(std::as_const(native));
+        run_readonly_(native, ip);
         return;
     }
     // Scratch so setup cannot touch the caller's columns. No retrieve:
@@ -583,7 +594,8 @@ void RHF::run(const cpu::Frame& frame) {
     try {
         this->setup_pass(scratch);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*nuclear_forces=*/false, /*host_current=*/true);
+                    max_iter, /*nuclear_forces=*/false, /*host_current=*/true,
+                    nullptr, false, nullptr, ip);
         release_backend_();
     } catch (...) {
         energy_available_ = false;

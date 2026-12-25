@@ -13,6 +13,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::SelectedCI
 
+::: ATV::cpu::scf::ADC
+
+::: ATV::cuda::scf::ADC
+
+::: ATV::cpu::scf::IPADC2Result
+
 ::: ATV::cpu::scf::UHF
 
 ::: ATV::cpu::scf::KUHF
