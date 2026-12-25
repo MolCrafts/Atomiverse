@@ -13,6 +13,16 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "excited-states.rhf.cis"
+chapter = "excited-states.md"
+label = "Closed-shell RHF CIS"
+scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G* and CH4/STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Public C++ cases and PySCF pins are archived under regressions/scf/tddft/cis. No benchmark rows yet."
+
+[[capabilities]]
 id = "post-hf.rmp2.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"

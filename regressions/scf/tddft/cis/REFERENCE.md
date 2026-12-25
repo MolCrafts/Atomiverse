@@ -1,0 +1,69 @@
+# Closed-shell CIS on formaldehyde and methane
+
+## External oracle
+
+The four JSON files here record PySCF 2.15.1 stdout. From the repository root,
+run each channel (`singlet`, `triplet`) with each input below. Coordinates in
+`tools/pyscf_oracle/pin_scf.py` are in Å. Both molecules are neutral with
+spin zero, Cartesian basis functions and no level shift.
+
+```sh
+python tools/pyscf_oracle/pin_scf.py tda --geom "$geom" --basis "$basis" --cart --spin 0 --conv-tol 1e-12 --nstates "$n" --td-conv-tol 1e-9 --td-max-cycle 200 --channel "$channel"
+```
+
+| geom | basis | n | roots checked per channel | RHF energy (Ha) |
+| --- | --- | ---: | ---: | ---: |
+| ch2o-tda | 6-31g* | 208 | 5 | −113.865575118441 |
+| ch4 | sto-3g | 20 | 20 | −39.726715311543 |
+
+Five guesses for CH₂O and ten for CH₄ left unconverged roots. Requesting the
+full occupied–virtual space gave all positive roots with every convergence
+flag true at the same residual tolerance. Ten methane roots would split
+singlet roots 9–11 and triplet roots 10–12. The first five formaldehyde roots
+end before a resolved gap in each channel. The separate [PySCF 2.14.0
+record](../REFERENCE.md) retains its original convergence flags.
+
+## Observable and algorithm
+
+PySCF's `tdscf/rhf.py` (`gen_tda_operation`, `TDA.kernel`) applies the
+response to the nonsymmetric density D = 2 Cᵥ Zᵀ Cₒᵀ. In
+`scf/_response_functions.py`, `_gen_rhf_response` uses J[D] − K[D]/2
+for singlets and −K[D]/2 for triplets. Projecting onto occupied–virtual
+products gives the real symmetric matrix
+
+    A(ia,jb) = δij δab (εa − εi) + c (ai|bj) − (ij|ab)
+
+with c = 2 or 0 respectively. For these small spaces the CPU solver builds
+A directly from transformed integrals in O(N²) time and storage for N
+orbital pairs. It avoids forming A+B and A−B. Dense diagonalization costs
+O(N³) and provides complete eigenspaces. Larger spaces retain Davidson.
+
+For unit eigenvector U, PySCF stores X = U/√2, Y = 0. Its
+`transition_dipole` and `oscillator_strength` give μ = √2 Σ Uia ⟨i|r|a⟩
+in atomic units and f = 2ω|μ|²/3 with ω in Ha. Both vanish for triplets.
+
+## Replay and absolute limits
+
+Configure a CPU HF build with
+`-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/tddft/cis/cis.cmake"`
+and build target `verify_cis`. Run from the repository root with NumPy available.
+
+```sh
+set -o pipefail
+"$build/verify_cis" | python regressions/scf/tddft/cis/check.py
+```
+
+The client uses Frame, RHF and TDA. Each output row gives the CIS marker,
+geometry, channel, RHF energy (Ha), excitation (eV), f and three dipole
+components. The comparator checks RHF within 1e-6 Ha, sorted energies within
+1e-4 eV and strengths within 1e-3. Reference adjacent gaps ≤ 1e-6 eV define
+groups. Align the whole moment matrix by orthogonal Procrustes (one sign
+for a singleton) within 1e-5 a.u. per component. For a multiplet also compare
+MᵀM within 1e-5 a.u.² per component and summed f within 1e-3. These are
+invariant under orthogonal rotations of the states. Triplets must be exactly
+dark. For CH₂O also check the three historical singlet pins, f₁ < 1e-3 and
+μ₃z² ≥ 0.99 |μ₃|².
+
+As a negative control change the triplet coefficient in
+`OrbitalHessian::dense_A` to 2 in an isolated build. Both singlet cases
+must still pass and both triplet spectra must fail despite zero moments.
