@@ -99,6 +99,12 @@ O  0.000000  0.000000  1.210000
 H  0.000000  0.943000 -0.587000
 H  0.000000 -0.943000 -0.587000
 """,
+        "ch2o-tda": """
+C  0  0  0
+O  0  0  1.203
+H  0.9345370953  0 -0.5783091021
+H -0.9345370953  0 -0.5783091021
+""",
         "ch4": """
 C  0.000000  0.000000  0.000000
 H  0.629118  0.629118  0.629118
@@ -281,7 +287,18 @@ def main() -> int:
         default="C-PCM",
         help="PySCF solvent method string (default C-PCM)",
     )
+    p.add_argument(
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA/TDHF excitation spin"
+    )
+    p.add_argument("--td-conv-tol", type=float)
+    p.add_argument("--td-max-cycle", type=int)
     args = p.parse_args()
+    if args.method not in ("tda", "tdhf") and any(
+        x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
+    ):
+        p.error("--channel and --td-* require tda or tdhf")
+    if args.method in ("tda", "tdhf") and (args.spin or args.nstates < 1):
+        p.error("RHF TDA/TDHF requires spin zero and a positive root count")
 
     try:
         import pyscf
@@ -1058,7 +1075,52 @@ def main() -> int:
         else:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
+        if m in ("tda", "tdhf"):
+            import numpy as np
+
+            if not mf.converged or not np.isfinite(e):
+                raise RuntimeError("Invalid RHF reference")
+            td.singlet = args.channel != "triplet"
+            if args.td_conv_tol is not None:
+                td.conv_tol = args.td_conv_tol
+            if args.td_max_cycle is not None:
+                td.max_cycle = args.td_max_cycle
+            out.update(
+                channel=args.channel or "singlet",
+                nstates=args.nstates,
+                td_conv_tol=td.conv_tol,
+                td_max_cycle=td.max_cycle,
+            )
         td.kernel()
+        if m in ("tda", "tdhf"):
+            if (
+                len(td.e) != args.nstates
+                or len(td.converged) != args.nstates
+                or not all(td.converged)
+                or not np.isfinite(td.e).all()
+                or np.any(td.e <= 0)
+                or np.any(np.diff(td.e) < 0)
+            ):
+                raise RuntimeError(
+                    f"Invalid {m} roots: {td.e}, converged={td.converged}"
+                )
+            out["transition_dipole_au"] = td.transition_dipole().tolist()
+        if m == "tdhf":
+            # PySCF normalizes to 1/2. Apply its channel-specific H directly
+            # and transform the lower (negative) block to P,Q residuals.
+            vind, _ = tdscf.rhf.gen_tdhf_operation(mf, singlet=td.singlet)
+            xy = np.sqrt(2.0) * np.asarray(td.xy).reshape(td.nstates, -1)
+            x, y = np.split(xy, 2, axis=1)
+            residual = vind(xy) - td.e[:, None] * xy
+            upper, lower = np.split(residual, 2, axis=1)
+            norm = np.linalg.norm(residual, axis=1)
+            out.update(
+                metric=np.sum(x**2 - y**2, axis=1).tolist(),
+                residual_plus_ha=np.linalg.norm(upper - lower, axis=1).tolist(),
+                residual_minus_ha=np.linalg.norm(upper + lower, axis=1).tolist(),
+                residual_ha=norm.tolist(),
+                scaled_residual_ha=(norm / np.linalg.norm(xy, axis=1)).tolist(),
+            )
         out["excitation_ha"] = [float(x) for x in td.e]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in td.e]
         if hasattr(td, "converged"):

@@ -11,7 +11,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
 | CIS / TDA (RHF) | ✓ | ○ | `TDA<RHF>::run` after `RHF::run` |
-| TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` (`pyscf.tdscf.rhf.TDHF`) |
+| TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` matches PySCF 2.15.1 for both spin channels on CH₂O (eight roots, Cartesian 6-31G*) and CH₄ (20 roots, STO-3G). Debug logs include metric and residual norms. |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |
 | TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw |
 | TDA-TDDFT (UKS) | ✓ | ○ | `TDA<UKS>::run` (`pyscf.tdscf.uks.TDA`). Spin-conserving LSDA |

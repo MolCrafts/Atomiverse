@@ -15,8 +15,10 @@
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
@@ -971,7 +973,32 @@ ExcitedStatesResult TDHF<Method>::run(int n_states,
               "(no fallback)");
 
     const internal::TDHFPack tdhf_pack{hessian, ch};
-    return excited_states_result(det, pack, tdhf_pack.rpa(n_states), channel,
+    const auto roots = tdhf_pack.rpa(n_states);
+    if (cat_logger("scf")->should_log(spdlog::level::debug)) {
+        // Reapply both Hessian actions to the returned amplitudes, independently
+        // of the reduced eigenproblem and any cached Davidson products.
+        for (int s = 0; s < n_states; ++s) {
+            const auto x = xt::view(roots.X, s, xt::all());
+            const auto y = xt::view(roots.Y, s, xt::all());
+            const RealVector p = x + y, q = x - y;
+            const RealVector rp =
+                hessian.sigma_plus(p, ch) - roots.omega(s) * q;
+            const RealVector rm =
+                hessian.sigma_minus(q, ch) - roots.omega(s) * p;
+            const double plus = std::sqrt(internal::vdot(rp, rp));
+            const double minus = std::sqrt(internal::vdot(rm, rm));
+            const double norm =
+                std::sqrt(0.5 * (internal::vdot(p, p) + internal::vdot(q, q)));
+            const double residual = std::hypot(plus, minus) / std::sqrt(2.0);
+            ATV_SCF_DEBUG("TDHF residual {} {}/{} metric={:.17g} plus={:.17g} "
+                          "minus={:.17g} full={:.17g} scaled={:.17g} Ha",
+                          channel == ExcitationChannel::triplet ? "triplet"
+                                                                : "singlet",
+                          s + 1, n_states, internal::vdot(p, q), plus, minus,
+                          residual, residual / norm);
+        }
+    }
+    return excited_states_result(det, pack, roots, channel,
                                  /*tda_flag=*/false);
 }
 
