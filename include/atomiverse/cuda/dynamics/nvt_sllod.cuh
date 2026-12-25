@@ -27,7 +27,10 @@ namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief Reversible NVT SLLOD with one ERATE direction and `remap v`.
+/// @brief NVT SLLOD with one ERATE direction and `remap v`.
+/// Supply peculiar velocities on input. After integration the Frame holds
+/// laboratory velocities. Shear follows LAMMPS stable_22Jul2025.
+/// Extension uses the reversible split drift.
 ///
 /// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [fs],
 /// timestep [fs], engineering rate [1/fs], Voigt direction 0..5
