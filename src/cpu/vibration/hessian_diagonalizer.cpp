@@ -32,55 +32,46 @@ namespace {
 /// @brief PySCF `harmonic_analysis` linear-dependence threshold.
 constexpr double kLindepThreshold = 1e-7;
 
-/// @brief 3x3 matrix as a flat row-major array.
-using Mat3x3 = std::array<double, 9>;
+} // namespace
 
-/// @brief Symmetric 3x3 eigendecomposition, ascending eigenvalues.
-///
-/// Mirrors `numpy.linalg.eigh` for the moment-of-inertia tensor.
-/// @param m  Symmetric 3x3 matrix, row-major.
-/// @param w  [out] Eigenvalues, ascending, length 3.
-/// @param v  [out] Eigenvectors as columns: column k is eigenvector k,
-///           stored row-major 3x3.
-void eigh3(const Mat3x3& m, std::array<double, 3>& w, Mat3x3& v) {
-    xt::xtensor<double, 2> M = xt::zeros<double>({3, 3});
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            M(i, j) = m[3 * i + j];
-    auto [eig, vec] = xt::linalg::eigh(M);
-    for (int i = 0; i < 3; ++i) {
-        w[i] = eig(i);
-        for (int j = 0; j < 3; ++j)
-            v[3 * j + i] = vec(j, i);
-    }
-}
-
-/// @brief Principal-axis rotational constants [GHz].
-///
-/// Verbatim port of `pyscf/hessian/thermo.py::rotation_const` with
-/// `unit='GHz'`. `coords` are mass-centered atomic coordinates in Bohr.
-/// @param mass   Per-atom masses [amu], length N.
-/// @param coords Mass-centered coordinates [Bohr], shape [N,3] row-major.
-/// @return The three rotational constants [GHz], ascending.
-std::array<double, 3> rotation_const(const std::vector<double>& mass,
-                                     const std::vector<double>& coords) {
+internal::Rotor::Rotor(const std::vector<double>& mass,
+                       const std::vector<double>& r0) {
     const int n = static_cast<int>(mass.size());
+    const int dim = 3 * n;
+    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
+    // r0 is the equilibrium geometry in Angstrom (link 1).
+    for (int i = 0; i < n; ++i)
+        mass_sum += mass[i];
+    double center[3] = {0.0, 0.0, 0.0};
+    for (int i = 0; i < n; ++i)
+        for (int d = 0; d < 3; ++d)
+            center[d] += mass[i] * r0[3 * i + d];
+    for (int d = 0; d < 3; ++d)
+        center[d] /= mass_sum;
+
+    coords.resize(dim);
+    for (int i = 0; i < n; ++i)
+        for (int d = 0; d < 3; ++d)
+            coords[3 * i + d] =
+                (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+
     // im = einsum('z,zr,zs->rs', mass, r, r)
-    Mat3x3 im{};
+    xt::xtensor<double, 2> im = xt::zeros<double>({3, 3});
     for (int z = 0; z < n; ++z)
         for (int r = 0; r < 3; ++r)
             for (int s = 0; s < 3; ++s)
-                im[3 * r + s] +=
-                    mass[z] * coords[3 * z + r] * coords[3 * z + s];
+                im(r, s) += mass[z] * coords[3 * z + r] * coords[3 * z + s];
     // im = eye(3) * im.trace() - im
-    const double tr = im[0] + im[4] + im[8];
+    const double tr = im(0, 0) + im(1, 1) + im(2, 2);
     for (int r = 0; r < 3; ++r)
         for (int s = 0; s < 3; ++s)
-            im[3 * r + s] = (r == s ? tr : 0.0) - im[3 * r + s];
+            im(r, s) = (r == s ? tr : 0.0) - im(r, s);
 
-    std::array<double, 3> e{};
-    Mat3x3 dummy{};
-    eigh3(im, e, dummy); // eigvalsh -> ascending eigenvalues.
+    auto [moments, vectors] = xt::linalg::eigh(im);
+    // PySCF _get_TR places the smallest moment on the z-axis.
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            axes[3 * r + c] = vectors(r, 2 - c);
 
     // unit_im = ATOMIC_MASS * BOHR_SI^2 ; unit_hz = HBAR / (4*pi*unit_im)
     const double unit_im = nist::ATOMIC_MASS * nist::BOHR_SI * nist::BOHR_SI;
@@ -88,43 +79,34 @@ std::array<double, 3> rotation_const(const std::vector<double>& mass,
     for (int i = 0; i < 3; ++i) {
         // Inertia is positive semidefinite. A linear rotor's zero moment
         // can round slightly negative after rotating the molecule.
-        if (e[i] > 0.0)
-            e[i] = unit_hz / e[i] * 1e-9; // GHz
+        if (moments(i) > 0.0)
+            constants[i] = unit_hz / moments(i) * 1e-9; // GHz
         else
-            e[i] = std::numeric_limits<double>::infinity();
+            constants[i] = std::numeric_limits<double>::infinity();
     }
-    return e;
+
+    // PySCF _get_rotor_type thresholds in GHz.
+    if (constants[0] > 1e8 && constants[1] > 1e8 && constants[2] > 1e8)
+        rank = 3;
+    else if (constants[0] > 1e8 && constants[1] - constants[2] < 1e-3)
+        rank = 5;
+    else
+        rank = 6;
 }
 
-/// @brief Rotor-type classification — verbatim `_get_rotor_type`.
-///
-/// @param rot_const Rotational constants [GHz].
-/// @return 0 = ATOM, 1 = LINEAR, 2 = REGULAR.
-int get_rotor_type(const std::array<double, 3>& rot_const) {
-    const bool all_huge =
-        rot_const[0] > 1e8 && rot_const[1] > 1e8 && rot_const[2] > 1e8;
-    if (all_huge)
-        return 0; // ATOM
-    if (rot_const[0] > 1e8 && (rot_const[1] - rot_const[2] < 1e-3))
-        return 1; // LINEAR
-    return 2;     // REGULAR
-}
-
-/// @brief Build the 6 mass-weighted translation/rotation vectors.
-///
-/// Verbatim port of `pyscf/hessian/thermo.py::_get_TR`.
-/// @param mass   Per-atom masses [amu], length N.
-/// @param coords Mass-centered coordinates [Bohr], shape [N,3] row-major.
-/// @return 6 vectors of length 3N: Tx,Ty,Tz,Rx,Ry,Rz.
-std::array<std::vector<double>, 6> get_TR(const std::vector<double>& mass,
-                                          const std::vector<double>& coords) {
+internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
+                                 const std::vector<double>& r0) {
     const int n = static_cast<int>(mass.size());
     const int dim = 3 * n;
+    const Rotor rotor(mass, r0);
+    rank = rotor.rank;
+    const auto& coords = rotor.coords;
+    const auto& paxes_rev = rotor.axes;
     std::vector<double> massp(n);
     for (int i = 0; i < n; ++i)
         massp[i] = std::sqrt(mass[i]);
 
-    std::array<std::vector<double>, 6> TR;
+    auto& TR = columns;
     for (auto& v : TR)
         v.assign(dim, 0.0);
 
@@ -134,28 +116,6 @@ std::array<std::vector<double>, 6> get_TR(const std::vector<double>& mass,
         TR[1][3 * i + 1] = massp[i];
         TR[2][3 * i + 2] = massp[i];
     }
-
-    // im = einsum('m,mx,my->xy', mass, coords, coords)
-    Mat3x3 im{};
-    for (int m = 0; m < n; ++m)
-        for (int x = 0; x < 3; ++x)
-            for (int y = 0; y < 3; ++y)
-                im[3 * x + y] +=
-                    mass[m] * coords[3 * m + x] * coords[3 * m + y];
-    const double tr = im[0] + im[4] + im[8];
-    for (int x = 0; x < 3; ++x)
-        for (int y = 0; y < 3; ++y)
-            im[3 * x + y] = (x == y ? tr : 0.0) - im[3 * x + y];
-
-    // w, paxes = eigh(im); then reverse so z-axis has smallest inertia.
-    std::array<double, 3> w{};
-    Mat3x3 paxes{}; // columns are eigenvectors.
-    eigh3(im, w, paxes);
-    // Reverse column order: paxes[:, ::-1].
-    Mat3x3 paxes_rev{};
-    for (int r = 0; r < 3; ++r)
-        for (int c = 0; c < 3; ++c)
-            paxes_rev[3 * r + c] = paxes[3 * r + (2 - c)];
 
     // ex,ey,ez = paxes.T  (rows of paxes^T == columns of paxes_rev).
     const double ex[3] = {paxes_rev[0], paxes_rev[3], paxes_rev[6]};
@@ -177,38 +137,6 @@ std::array<std::vector<double>, 6> get_TR(const std::vector<double>& mass,
             TR[5][3 * m + d] = massp[m] * (cx * ey[d] - cy * ex[d]);
         }
     }
-    return TR;
-}
-
-} // namespace
-
-internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
-                                 const std::vector<double>& r0) {
-    const int n = static_cast<int>(mass.size());
-    const int dim = 3 * n;
-    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
-    // r0 is the equilibrium geometry in Angstrom (link 1).
-    double mass_sum = 0.0;
-    for (int i = 0; i < n; ++i)
-        mass_sum += mass[i];
-    double center[3] = {0.0, 0.0, 0.0};
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            center[d] += mass[i] * r0[3 * i + d];
-    for (int d = 0; d < 3; ++d)
-        center[d] /= mass_sum;
-
-    std::vector<double> coords(dim); // mass-centered, Bohr.
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            coords[3 * i + d] =
-                (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
-
-    // ── TR subspace ────────────────────────────────────────────────────
-    columns = get_TR(mass, coords);
-    const auto rot_const = rotation_const(mass, coords);
-    const int rotor = get_rotor_type(rot_const);
-    rank = rotor == 0 ? 3 : (rotor == 1 ? 5 : 6);
 }
 
 void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {

@@ -309,7 +309,7 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
     auto work = units::needs_conversion(frame, "metal")
                     ? units::convert(frame, "metal")
                     : cpu::Frame(frame);
-    validate_components();
+    build();
     Workspace ws;
     pass_->ws = &ws;
     try {

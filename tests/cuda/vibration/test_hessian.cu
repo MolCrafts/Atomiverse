@@ -26,17 +26,19 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     host.build();
     auto expected = host.run(frame);
     ATV::cuda::vib::Hessian device;
-    device.set_evaluator(ATV::cuda::BondHarmonic{{-2}, {0}});
-    device.build();
-    // An equal-sized second run must own fresh tensor storage.
-    ASSERT_EQ(device.run(frame).frequencies.size(), 1u);
+    // FP32 primary coordinates at 1 Å lose up to one ulp per 0.001 Å step.
+    constexpr double rel = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 2e-4;
+    // Run without an explicit build, then change the force plan.
+    device.set_evaluator(ATV::cuda::BondHarmonic{{-1}, {0}});
+    auto first = device.run(frame);
+    ASSERT_EQ(first.frequencies.size(), 1u);
+    EXPECT_NEAR(first.hessian(2, 2), -2.0, 2 * rel);
+    device.set_evaluator(ATV::cuda::BondHarmonic{{-1}, {0}});
     auto actual = device.run(frame);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[1], 1);
     EXPECT_TRUE(actual.is_linear);
     EXPECT_EQ(actual.n_imaginary, 1);
     ASSERT_EQ(actual.frequencies.size(), 1u);
-    // FP32 primary coordinates at 1 Å lose up to one ulp per 0.001 Å step.
-    constexpr double rel = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 2e-4;
     EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0),
                 rel * std::abs(expected.frequencies(0)));
     for (int i = 0; i < 6; ++i)
