@@ -576,8 +576,8 @@ label = "Weighted3 and OutOfPlane3 virtual sites"
 scope = "Ordinary Velocity Verlet with massless independent sites on three physical parents. Periodic placement, parent forces and configurational virial."
 rows = []
 cpu = "implemented"
-cuda = "partial"
-reason = "Public CPU MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. No live scientific benchmark row."
+cuda = "implemented"
+reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. No live scientific benchmark row."
 
 [[capabilities]]
 id = "fd-hessian"

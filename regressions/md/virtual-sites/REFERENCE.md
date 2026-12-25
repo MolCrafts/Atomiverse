@@ -68,6 +68,14 @@ sites and check the negative central energy derivative within 1e-7 eV
 for truncation and cancellation. The compact clusters keep the same
 periodic bond images under strain.
 
+## Public driver comparison
+
+All eight FP64 snapshots passed the bounds above. Across both cells, the
+maximum CUDA differences from OpenMM Reference 8.6.1 were 5.87e-14 eV in
+energy, 2.76e-14 eV/Å in physical force and 1.27e-13 eV in virial (upper
+bounds rounded up). Against CPU the corresponding bounds were 9.06e-14 eV,
+2.94e-14 eV/Å and 1.50e-13 eV. The two LJ initialization checks passed.
+
 ## Printed zero-step records
 
 ```jsonl
