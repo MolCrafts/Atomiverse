@@ -28,9 +28,12 @@ Grid conventions replicated IDENTICALLY in C++ (esp_charges.cpp):
     F 1.47, Ne 1.54, P 1.80, S 1.80, Cl 1.75, Br 1.85.
 """
 
+import argparse
 import math
+from pathlib import Path
 
 import numpy as np
+import pyscf
 from pyscf import gto, scf
 
 BOHR = 1.8897261245650618  # Angstrom -> Bohr (matches core/units.h)
@@ -166,6 +169,11 @@ def lowdin_charges(mol, mf):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Pin PySCF charges and ionization energies")
+    parser.add_argument("--esp-dir", type=Path, help="Write water grids and ESP to this directory")
+    args = parser.parse_args()
+    version = f"PySCF {pyscf.__version__}"
+    print(version)
     # ── H2O RHF/6-31G* (cart) ─────────────────────────────────────────
     coords = np.array([[0.0, 0.0, 0.1173],
                        [0.0, 0.7572, -0.4692],
@@ -175,19 +183,31 @@ def main():
                 basis='6-31g*', cart=True, unit='Angstrom')
     mf = scf.RHF(mol)
     mf.conv_tol = 1e-12
+    mf.max_cycle = 200
     e_h2o = mf.kernel()
+    if not mf.converged or not math.isfinite(e_h2o):
+        raise RuntimeError("Water RHF failed to converge")
+    print(f"{version} H2O RHF converged E_Ha {e_h2o:.17g}")
     print(f"H2O RHF/6-31G* (cart) E = {e_h2o:.12f} Ha")
 
     q_low = lowdin_charges(mol, mf)
     print("Loewdin q [e]:", " ".join(f"{x:.10f}" for x in q_low))
 
     dm = mf.make_rdm1()
-    for name, grid in (("MK", mk_grid(coords, zs)),
-                       ("CHELPG", chelpg_grid(coords, zs))):
+    for name, grid, count in (("MK", mk_grid(coords, zs), 364),
+                              ("CHELPG", chelpg_grid(coords, zs), 8485)):
+        if len(grid) != count:
+            raise ValueError(f"{name} grid has {len(grid)} points, expected {count}")
         v = esp_at(mol, dm, grid)
+        if not np.isfinite(v).all():
+            raise ValueError(f"Nonfinite {name} ESP")
+        if args.esp_dir:
+            path = args.esp_dir / f"h2o_{name.lower()}_pyscf_{pyscf.__version__}.dat"
+            np.savetxt(path, np.column_stack((grid, v)), fmt="%.17g",
+                       header=f"{version} {name} x y z [Angstrom] ESP [Hartree/e]")
         q = fit_esp(grid, v, coords, 0.0)
-        print(f"{name}: n_pts = {len(grid)}")
-        print(f"{name} q [e]:", " ".join(f"{x:.10f}" for x in q),
+        print(f"{version} {name}: n_pts = {len(grid)}")
+        print(f"{version} {name} q [e]:", " ".join(f"{x:.17g}" for x in q),
               f"| sum = {q.sum():.2e}")
 
     # ── N2 RHF/6-31G* (cart): Koopmans + Delta-SCF ────────────────────

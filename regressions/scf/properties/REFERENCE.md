@@ -156,3 +156,39 @@ bash tools/setup_pyscf_env.sh
   unphysically small (~0.04 a.u.). The regression is engine-vs-engine at
   identical theory level, not a comparison to experiment (~9–10 a.u.
   isotropic for water).
+
+## Water ESP replay with PySCF 2.15.1
+
+Run `python tools/pin_charges_oracle.py --esp-dir regressions/scf/properties`
+with PySCF 2.15.1. The water input in `main` uses O, H, H in the order above,
+neutral singlet, Cartesian 6-31G*, RHF tolerance 1e-12 and at most 200 cycles.
+The two files `h2o_mk_pyscf_2.15.1.dat` and `h2o_chelpg_pyscf_2.15.1.dat`
+record ordered x, y, z in Å and the potential in Hartree/e before fitting.
+The original 2.14.0 record above remains separate.
+
+```text
+PySCF 2.15.1 H2O RHF converged E_Ha -76.01050498825704
+PySCF 2.15.1 MK: n_pts = 364
+PySCF 2.15.1 MK q [e]: -0.8070921420826791 0.40400813835520338 0.40308400372747571 | sum = 0.00e+00
+PySCF 2.15.1 CHELPG: n_pts = 8485
+PySCF 2.15.1 CHELPG q [e]: -0.80500612385678549 0.40200885942968734 0.40299726442709821 | sum = 5.55e-17
+```
+
+PySCF's `scf/hf.py` RHF kernel and `make_rdm1` supply the spin-summed
+density P. `gto/mole.py::Mole.intor("int1e_grids")` supplies the positive
+Coulomb matrices I. For distances in Bohr and D[k,A] = 1/r[k,A], the
+external potential is V[k] = (DZ)[k] − tr(P I[k]). The native
+`nuclear_block` already includes the minus sign for a unit probe.
+The printed charges are a derived comparison using the pin script's
+constrained fit. Stationarity of ‖Dq − V‖² with sum(q) = Q gives
+(DᵀD)q + λ1 = DᵀV. Here Q = 0. The independent analytic unit cases use
+V = Dq*, so a feasible q* attains zero residual and is unique for full
+column rank. Identical columns leave only the sum determined. Minimizing
+q₁² + q₂² at sum 0.6 e gives 0.3 e each.
+
+Link `h2o_esp.cpp` as a standalone C++20 client against the HF-enabled
+`atomiverse` target and run it from this directory. It checks exact counts
+and coordinate order to 1e-12 Å, then compares both `fit_potential` (explicit
+Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
+Each charge must be finite and within 1e-3 e, the absolute total within
+1e-10 e and the hydrogen difference at most 2e-3 e.

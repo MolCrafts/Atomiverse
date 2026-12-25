@@ -354,6 +354,14 @@ ChelpgCharges::grid(const Frame& frame) const {
     const Sites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
+    if (sites.pos_ang.empty())
+        throw std::invalid_argument("CHELPG grid requires at least one atom");
+    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0
+        || !std::isfinite(band_ang) || band_ang < 0.0)
+        throw std::invalid_argument(
+            "CHELPG grid requires finite positive spacing and finite "
+            "nonnegative padding");
+
     std::array<double, 3> lo = sites.pos_ang[0];
     std::array<double, 3> hi = sites.pos_ang[0];
     for (int a = 1; a < natm; ++a)
