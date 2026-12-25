@@ -2,9 +2,9 @@
 /// @brief CPU Langevin thermostat -- LAMMPS-equivalent `fix langevin`.
 #pragma once
 
+#include "atomiverse/core/langevin.h"
+
 #include "atomiverse/cpu/component/timestep_protocol.h"
-#include <cmath>
-#include <stdexcept>
 
 #include <cstdint>
 #include <string>
@@ -85,9 +85,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
     void set_timestep(double dt) override {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixLangevin: timestep must be finite and positive");
+        ATV::md::internal::validate_langevin_timestep(dt);
         dt_ = dt;
     }
 

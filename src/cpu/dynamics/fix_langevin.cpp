@@ -1,4 +1,3 @@
-#include "atomiverse/core/dynamics_math.h"
 /// @file cpu/dynamics/fix_langevin.cpp
 /// @brief LAMMPS-equivalent Langevin thermostat (force-additive form).
 
@@ -6,7 +5,6 @@
 #include "atomiverse/cpu/dynamics/internal/gauss_stream.h"
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/respa.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -32,13 +30,7 @@ FixLangevin::FixLangevin(double T_start, double T_stop, double damp, double dt,
 }
 
 void FixLangevin::launch(const cpu::LaunchContext& ctx) {
-    // Explicit on(phase) registration can bypass the thermostat binding.
-    const auto& md = ctx.runtime.md;
-    if (md.respa
-        && (!ctx.at(ATV::md::Phase::post_force)
-            || md.respa_level != md.respa->outermost()))
-        throw std::invalid_argument(
-            "fix_langevin requires outermost post_force under run_style respa");
+    ATV::md::internal::validate_langevin_level(ctx);
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
@@ -59,13 +51,9 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     // extrapolating. With the default span (`nlast_ <= nfirst_`) or
     // `T_stop_ == T_start_`, `T_live_` stays at `T_start_` — the
     // no-ramp default.
-    // Respa::run increments ntimestep before recurse. Keep the random
-    // stream on the original step and avoid advancing past the ramp end.
-    const bool advance = ctx.runtime.md.respa
-                         && !ctx.runtime.exec.initializing_forces
-                         && ctx.step < nlast_;
-    T_live_ = ATV::md::ramp_target(T_start_, T_stop_, ctx.step + advance,
-                                   nfirst_, nlast_);
+    T_live_ = ATV::md::internal::langevin_target(
+        T_start_, T_stop_, ctx.step, nfirst_, nlast_,
+        ctx.runtime.md.respa != nullptr, ctx.runtime.exec.initializing_forces);
 
     // Per-step seed mixed in. Atom identity = global tag, so the same
     // atom on different rank counts gets the same kick (modulo

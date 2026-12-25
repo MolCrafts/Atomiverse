@@ -1,6 +1,7 @@
 // Public rRESPA replay. See regressions/md/respa-fixes/REFERENCE.md.
 #include <chrono>
 #include <cstdio>
+#include <initializer_list>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -60,8 +61,9 @@ void sample(cpu::Frame& f, int step, bool ramp) {
     std::puts("}");
 }
 
-void trajectory(std::vector<int> loops, bool drag, bool field, int seed,
-                int mode, bool timing) {
+void trajectory(const std::vector<int>& loops, bool drag, bool field, int seed,
+                std::initializer_list<int> steps) {
+    const bool timing = steps.size() == 0;
     const bool ramp = seed != 0;
     int cells = timing ? 12 : 1;
     cpu::Frame f(ramp ? 4096 : 4 * cells * cells * cells);
@@ -129,14 +131,6 @@ void trajectory(std::vector<int> loops, bool drag, bool field, int seed,
                               .count());
         return;
     }
-    std::vector<int> steps =
-        ramp ? std::vector<int>{0, 1, 2, 12} : std::vector<int>{0, 1, 3, 7, 12};
-    if (mode == 1)
-        steps = {12};
-    if (mode == 2)
-        steps = {3, 7, 12};
-    if (mode == 3)
-        steps = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     int previous = 0;
     for (int step : steps) {
         if (driver.run(f, step - previous) != step - previous)
@@ -149,19 +143,25 @@ void trajectory(std::vector<int> loops, bool drag, bool field, int seed,
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "time") {
-        trajectory({4}, true, true, 0, 0, true);
+        trajectory({4}, true, true, 0, {});
         return 0;
     }
-    for (auto loops : {std::vector<int>{4}, std::vector<int>{2, 3}}) {
+    const std::vector<int> schedules[] = {{4}, {2, 3}};
+    const auto uninterrupted = {12};
+    const auto chunked = {3, 7, 12};
+    for (const auto& loops : schedules) {
         for (bool drag : {false, true})
             for (bool field : {false, true})
-                for (int mode : {0, 1, 2})
-                    trajectory(loops, drag, field, 0, mode, false);
+                for (auto steps : {std::initializer_list<int>{0, 1, 3, 7, 12},
+                                   uninterrupted, chunked})
+                    trajectory(loops, drag, field, 0, steps);
     }
-    for (auto loops : {std::vector<int>{4}, std::vector<int>{2, 3}})
+    for (const auto& loops : schedules)
         for (int seed = 23456; seed < 23464; ++seed)
-            for (int mode : {0, 1, 2})
-                trajectory(loops, true, false, seed, mode, false);
-    for (auto loops : {std::vector<int>{4}, std::vector<int>{2, 3}})
-        trajectory(loops, true, false, 23456, 3, false);
+            for (auto steps : {std::initializer_list<int>{0, 1, 2, 12},
+                               uninterrupted, chunked})
+                trajectory(loops, true, false, seed, steps);
+    for (const auto& loops : schedules)
+        trajectory(loops, true, false, 23456,
+                   {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12});
 }

@@ -1,8 +1,6 @@
-#include "atomiverse/core/dynamics_math.h"
 /// @file cuda/dynamics/fix_langevin.cu
 /// @brief CUDA Langevin thermostat kernel.
 
-#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -40,9 +38,9 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
     // The live setpoint follows the device step (matches CPU
     // compute_target), so a replayed graph ramps like the eager launch.
     const long long now = current_step(step_ptr, step);
-    const mixed_t T_live = static_cast<mixed_t>(ATV::md::ramp_target(
-        T_start, T_stop, BigInt(now) + (respa && !setup && now < nlast), nfirst,
-        nlast));
+    const mixed_t T_live =
+        static_cast<mixed_t>(ATV::md::internal::langevin_target(
+            T_start, T_stop, now, nfirst, nlast, respa, setup));
     // Match CPU re-preparation at a completed step. Unsigned subtraction
     // gives initial setup its own draw before production counter zero.
     const std::uint64_t counter =
@@ -73,22 +71,13 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
 
 void FixLangevin::before_launch(const LaunchContext& ctx) {
     // Host mirror of the device setpoint for T_target(); no device work.
-    // Respa::run increments ntimestep before recurse. Keep the random
-    // stream on the original step and avoid advancing past the ramp end.
-    const bool advance =
-        ctx.runtime.md.respa && !ctx.initializing_forces && ctx.step < nlast_;
-    T_live_ = ATV::md::ramp_target(T_start_, T_stop_, ctx.step + advance,
-                                   nfirst_, nlast_);
+    T_live_ = ATV::md::internal::langevin_target(
+        T_start_, T_stop_, ctx.step, nfirst_, nlast_,
+        ctx.runtime.md.respa != nullptr, ctx.initializing_forces);
 }
 
 void FixLangevin::launch(const LaunchContext& ctx) {
-    // Explicit on(phase) registration can bypass the thermostat binding.
-    const auto& md = ctx.runtime.md;
-    if (md.respa
-        && (!ctx.at(ATV::md::Phase::post_force)
-            || md.respa_level != md.respa->outermost()))
-        throw std::invalid_argument(
-            "fix_langevin requires outermost post_force under run_style respa");
+    ATV::md::internal::validate_langevin_level(ctx);
 
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;

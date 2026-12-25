@@ -2,12 +2,12 @@
 /// @brief CUDA Langevin thermostat — LAMMPS-equivalent `fix langevin`.
 #pragma once
 
+#include "atomiverse/core/langevin.h"
+
 #include "atomiverse/cuda/component/thermostat.cuh"
 
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
-#include <cmath>
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -52,9 +52,7 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
     void set_timestep(double dt) override {
-        if (!std::isfinite(dt) || dt <= 0.0)
-            throw std::invalid_argument(
-                "FixLangevin: timestep must be finite and positive");
+        ATV::md::internal::validate_langevin_timestep(dt);
         if (dt != dt_) {
             dt_ = dt;
             ++epoch_;
