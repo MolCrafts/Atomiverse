@@ -94,7 +94,9 @@ Run `python regressions/scf/tddft/cis/controls.py` to check rotation
 invariance and rejection of a weak strength perturbation.
 
 Both clients reject −1, 0 and m+1 roots with `std::invalid_argument`, then
-reuse the same solver for one root, all m roots and the comparison prefix. For a negative control, include the direct slab for triplets
+reuse the same solver for one root, all m roots and the comparison prefix.
+
+For a negative control, include the direct slab for triplets
 in both the transform and scatter. Only the triplet spectra should fail.
 
 The CUDA method retains the converged device C, orbital energies, AO ERIs
