@@ -63,6 +63,39 @@ TEST(FixFreeze, InitializeForcesProjectsOnlyWallRows) {
     }
 }
 
+TEST(FixFreeze, LaunchFinalIntegrateProjectsOnlyVelocityLikeCpu) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_type)[i] = i;
+    }
+    StreamDeviceInput input(f);
+    FixFreeze gpu(1);
+    gpu.build({input.context, input.frame});
+    cpu::Context ctx;
+    cpu::md::FixFreeze cpu_wall(1);
+    cpu_wall.build({ctx, f});
+
+    // A late kick can change wall velocities even after force projection.
+    // Only post_integrate may restore positions.
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
+        f.span(key)[0] = 0.75;
+        f.span(key)[1] = 0.25;
+    }
+    ATV::cuda::update_inputs(f, input.frame,
+                             InputChange::Geometry | InputChange::Velocity);
+    const auto phase = slot_of(md::Phase::final_integrate);
+    cpu_wall.launch({ctx, f, phase, 1});
+    gpu.launch({input.context, input.frame, phase, 1});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    auto actual = f;
+    ATV::cuda::to_cpu(input.frame, actual);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        for (int i = 0; i < 2; ++i)
+            EXPECT_EQ(actual.span(key)[i], f.span(key)[i]);
+}
+
 TEST(FixFreeze, LaunchPreservesStateAfterForceFault) {
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
