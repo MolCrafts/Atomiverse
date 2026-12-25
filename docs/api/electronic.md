@@ -7,6 +7,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::scf::SelectedCI
+
+::: ATV::cpu::scf::SelectedCIResult
+
 ::: ATV::cpu::scf::UHF
 
 ::: ATV::cpu::scf::RKS

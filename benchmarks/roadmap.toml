@@ -25,6 +25,16 @@ cuda = "pending_migration"
 reason = "CPU uses the public Python MP2 binding. The native CUDA energy solver is covered by C++ regressions and awaits a public Python binding."
 
 [[capabilities]]
+id = "post-hf.selected-ci.energy"
+chapter = "post-hf.md"
+label = "Variational selected CI"
+scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Native scf.selected-ci-cpu checks H8 against PySCF. The scientific benchmark requires a Python participant."
+
+[[capabilities]]
 id = "post-hf.rmp3.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP3 energy"
