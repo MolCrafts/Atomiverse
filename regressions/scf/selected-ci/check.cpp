@@ -97,8 +97,23 @@ int main() {
         for (auto x : g)
             std::cout << " " << x;
         std::cout << std::endl;
-        if (n == 2 && select == 0
-            && std::abs(FCI<RHF>{hf}.run(frame).e_fci - r.e_tot) > 1e-12)
-            return 2;
+        if (n == 2 && select == 0) {
+            if (std::abs(FCI<RHF>{hf}.run(frame).e_fci - r.e_tot) > 1e-12)
+                return 2;
+#ifndef __CUDACC__
+            hf.d4 = true;
+            const auto corrected = ci.run(frame);
+            if (!(std::abs(hf.energy_disp()) > 1e-12
+                  && std::abs(corrected.e_tot - r.e_tot - hf.energy_disp())
+                         < 1e-12
+                  && std::abs(corrected.e_corr - r.e_corr) < 1e-12
+                  && std::abs(frame.meta.get(kEnergy)
+                              - corrected.e_tot * units::kHartreeInEv)
+                         < 1e-11
+                  && frame.meta.get(kEnergyElectronic)
+                         == frame.meta.get(kEnergy)))
+                return 4;
+#endif
+        }
     }
 }

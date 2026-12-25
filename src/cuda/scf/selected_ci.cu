@@ -1,6 +1,5 @@
 // PySCF 2.15.1 selected_ci.enlarge_space, kernel_float_space and
 // lib/mcscf/select_ci.c SCIselect_strs. See regressions/scf/selected-ci.
-#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -690,7 +689,6 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream) {
     result_.macrocycles = host.cycles;
     result_.matvecs = host.actions;
     result_.workspace_bytes = w.bytes;
-    result_.converged = true;
 }
 #else
 void SelectedCI::solve_(const SCFWorkspace&, cudaStream_t) {
@@ -725,9 +723,7 @@ cpu::scf::SelectedCIResult SelectedCI::run(cpu::Frame& frame) {
         }
         throw;
     }
-    result_.e_corr = result_.e_tot - rhf_.energy();
-    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
-        result_.e_tot * units::kHartreeInEv;
+    result_.publish(frame, rhf_.energy());
     return std::move(result_);
 }
 } // namespace ATV::cuda::scf

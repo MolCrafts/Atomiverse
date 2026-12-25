@@ -395,6 +395,13 @@ MP4Result MP4<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
                       frozen);
 }
 
+void SelectedCIResult::publish(Frame& frame, double reference_energy) {
+    e_corr = e_tot - reference_energy;
+    converged = true;
+    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+        e_tot * units::kHartreeInEv;
+}
+
 SelectedCIResult SelectedCI::run(Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic",
@@ -418,18 +425,15 @@ SelectedCIResult SelectedCI::run(Frame& frame) {
     internal::SelectedSpace space(*this, h, g, det.n_electrons(Spin::alpha));
     space.adapt(frame);
     SelectedCIResult result{};
-    result.e_tot = space.energy + ints.V_nuc;
-    result.e_corr = result.e_tot - rhf_.energy();
+    result.e_tot = space.energy + ints.V_nuc + rhf_.energy_disp();
     result.residual = space.norm;
-    result.converged = true;
     result.macrocycles = space.cycles;
     result.workspace_bytes = space.workspace_bytes();
     result.matvecs = space.matvecs;
     result.alpha_ = space.alphas();
     result.beta_ = space.betas();
     result.coefficients_ = std::move(space.coefficients);
-    frame.meta.get(kEnergy) = result.e_tot * units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) = frame.meta.get(kEnergy);
+    result.publish(frame, rhf_.energy());
     return result;
 }
 

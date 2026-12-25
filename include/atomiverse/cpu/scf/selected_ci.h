@@ -14,7 +14,8 @@ class RHF;
 
 /// @brief One variational ground state in an adaptive spin-string product.
 struct SelectedCIResult {
-    double e_tot;    ///< Total energy including nuclear repulsion [Ha].
+    double
+        e_tot; ///< Total energy including nuclear repulsion and dispersion [Ha].
     double e_corr;   ///< Total minus RHF energy [Ha].
     double residual; ///< Final Euclidean residual norm [Ha].
     int macrocycles; ///< Adaptive solves before the final solve.
@@ -34,6 +35,7 @@ struct SelectedCIResult {
   private:
     friend class SelectedCI;
     friend class ATV::cuda::scf::SelectedCI;
+    void publish(Frame& frame, double reference_energy);
     std::vector<std::uint64_t> alpha_, beta_;
     std::vector<double> coefficients_;
 };
