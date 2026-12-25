@@ -135,7 +135,7 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile) {
         // A connected zigzag spans at least two tiles. Scramble the rows
         // so the packed lane cannot serve as the velocity column index.
         for (int row = 0; row < n; ++row) {
-            const int i = (row * 17) % n;
+            const int i = f == &a ? row : (row * 17) % n;
             f->span(kAtom_tag)[row] = 101 + i;
             f->span(kAtom_type)[row] = (i / 2) % 2;
             f->span(kAtom_mass)[row] = 1;
@@ -154,8 +154,14 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile) {
     device.set_units("metal");
     host.set_neighbor(cpu::md::NeighborList<>{3, 0.3});
     device.set_neighbor(cuda::NeighborList{3, 0.3});
-    host.set_evaluator(cpu::PairDpd{amplitudes, 0.1, 300, 2.5, 0.005});
-    device.set_evaluator(cuda::PairDpd{amplitudes, 0.1, 300, 2.5, 0.005});
+    // A restarted stream must retain the high bits of its step offset.
+    constexpr BigInt origin = (BigInt{1} << 32) + 17;
+    cpu::PairDpd host_pair{amplitudes, 0.1, 300, 2.5, 0.005};
+    cuda::PairDpd device_pair{amplitudes, 0.1, 300, 2.5, 0.005};
+    host_pair.set_step(origin);
+    device_pair.set_step(origin);
+    host.set_evaluator(std::move(host_pair));
+    device.set_evaluator(std::move(device_pair));
     host.build();
     device.build();
     host.run(a);
