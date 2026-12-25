@@ -86,3 +86,21 @@ maximum absolute row sum so x = |δ| ‖H‖∞ ≤ 1/2. The remainder per subdi
 is bounded by exp(x)x¹⁷/17!. Each term costs O(n² n_occ). A dense real ERI
 tensor dominates storage apart from requested snapshots. No density
 renormalization is applied.
+
+## CUDA replay
+
+Compile the same client as CUDA C++20 to check every sample against CPU
+and print the CUDA series. The device uses one trajectory per call.
+It borrows the converged RHF workspace until the final sample. Each
+32-row tile splits the contraction over eight lanes per output,
+using the column-major indices in `src/cuda/scf/rhf_fock.cu` for
+(ij|kl) and (ik|jl). Exchange multiplies both channels of P_kl.
+This is the same O(n⁴) Fock operator by integral permutation symmetry.
+CUB reduces Tr(Pr), Tr(PS) and the maximum defects. The dipole trace
+equals the CPU MO contraction by cyclic permutation.
+
+One graph advances a full step. The first Taylor subdivision uses
+ZGEMM. Further subdivisions use a block per occupied vector to evaluate
+the same recurrence at the device-selected scale. The dense RHF index
+limit n⁴ ≤ INT_MAX ensures each vector fits in a block. Only requested
+densities and six real series travel back with the final device status.

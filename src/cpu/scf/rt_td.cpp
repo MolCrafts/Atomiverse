@@ -74,14 +74,7 @@ RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps,
                std::array<double, 3> kick, bool frozen, BigInt stride)
     : reference_(reference), dt_(timestep), steps_(steps), kick_(kick),
       frozen_(frozen), stride_(stride) {
-    if (!(dt_ > 0) || steps <= 0
-        || steps > std::numeric_limits<BigInt>::max() - 2
-        || !std::isfinite(dt_ * steps) || stride <= 0)
-        throw std::invalid_argument("RTTDHF requires finite positive time, "
-                                    "step count and snapshot stride");
-    for (double field : kick)
-        if (!std::isfinite(field))
-            throw std::invalid_argument("RTTDHF requires a finite impulse");
+    ATV::scf::internal::validate_impulse(dt_, steps_, kick_, stride_);
 }
 
 ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {

@@ -1,8 +1,12 @@
-/// Public CPU client. Arguments: molecule, dt, steps, z kick, frozen (0/1), stride.
+/// Public trajectory client. Arguments: molecule, dt, steps, z kick, frozen (0/1), stride.
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rt_td.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/rt_td.cuh"
+#endif
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -30,7 +34,42 @@ int main(int argc, char** argv) {
     cpu::scf::RTTDHF rt(hf, std::stod(argv[2]), std::stoll(argv[3]),
                         {0, 0, std::stod(argv[4])}, std::stoi(argv[5]),
                         std::stoll(argv[6]));
-    const auto trace = rt.run(frame);
+    auto trace = rt.run(frame);
+#ifdef __CUDACC__
+    cuda::scf::RHF gpu(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    cuda::scf::RTTDHF device(gpu, std::stod(argv[2]), std::stoll(argv[3]),
+                             {0, 0, std::stod(argv[4])}, std::stoi(argv[5]),
+                             std::stoll(argv[6]));
+    auto result = device.run(frame);
+    if (trace.nao != result.nao
+        || trace.samples.size() != result.samples.size())
+        return 3;
+    for (size_t i = 0; i < trace.samples.size(); ++i) {
+        const auto& cpu_sample = trace.samples[i];
+        const auto& gpu_sample = result.samples[i];
+        auto compare = [i](auto expected, auto actual) {
+            if (!(std::abs(expected - actual)
+                  <= std::max(1e-10, 1e-9 * std::abs(expected)))) {
+                std::cerr << "Sample " << i << " expected "
+                          << std::setprecision(17) << expected << " got "
+                          << actual << "\n";
+                throw std::runtime_error("CUDA trajectory mismatch");
+            }
+        };
+        if (cpu_sample.time != gpu_sample.time
+            || cpu_sample.density.size() != gpu_sample.density.size())
+            return 4;
+        for (int a = 0; a < 3; ++a)
+            compare(cpu_sample.dipole[a], gpu_sample.dipole[a]);
+        compare(cpu_sample.electrons, gpu_sample.electrons);
+        if (!(gpu_sample.hermiticity <= 1e-11
+              && gpu_sample.idempotency <= 1e-9))
+            return 5;
+        for (size_t j = 0; j < cpu_sample.density.size(); ++j)
+            compare(cpu_sample.density[j], gpu_sample.density[j]);
+    }
+    trace = std::move(result);
+#endif
     std::cout << std::setprecision(17);
     for (const auto& s : trace.samples) {
         std::cout << "RT " << s.time;

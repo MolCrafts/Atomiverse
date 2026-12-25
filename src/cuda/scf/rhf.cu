@@ -403,7 +403,7 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool accumulate, const AfterSCF& after) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -463,6 +463,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     } else if (retrieve) {
         pull_energy_(ctx, frame);
     }
+    if (after)
+        after(loop_->slot.cycle->workspace(), ctx.stream);
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
@@ -513,12 +515,17 @@ void RHF::run(cpu::Frame& frame) {
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    run_(frame, {});
+}
+
+void RHF::run_(cpu::Frame& frame, const AfterSCF& after) {
     energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force, /*host_current=*/true);
+                    max_iter, compute_force, /*host_current=*/true, nullptr,
+                    false, after);
         this->teardown_pass(frame, compute_force);
     } catch (...) {
         energy_available_ = false;

@@ -39,6 +39,7 @@
 /// @endcode
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -194,6 +195,9 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
   private:
     friend class MP2;
+    friend class RTTDHF;
+    using AfterSCF = std::function<void(const SCFWorkspace&, void*)>;
+    void run_(cpu::Frame& frame, const AfterSCF& after);
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
     void cache_host_types(const cpu::Frame& frame);
 
@@ -208,7 +212,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @return Iterations executed.
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool nuclear_forces, bool host_current = false,
-                    MP2* correlation = nullptr, bool accumulate = false);
+                    MP2* correlation = nullptr, bool accumulate = false,
+                    const AfterSCF& after = {});
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
