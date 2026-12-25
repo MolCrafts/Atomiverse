@@ -1,12 +1,13 @@
 ---
 name: verify-atomiverse
-description: Verify classical pairs, SHAKE, SLLOD, FixAddForce and PPPM through public CPU and CUDA drivers with offline LAMMPS evidence.
+description: Verify classical pairs, torsions, SHAKE, SLLOD, FixAddForce and PPPM through public CPU and CUDA drivers with offline LAMMPS evidence.
 ---
 
 # Verify Atomiverse
 
 Start with [the feature map](features/README.md). For screened LJ or SHAKE,
 follow [the paired replays](features/paired.md) from the product checkout.
+For CHARMM, Fourier, CVFF or harmonic impropers, use [four-atom replays](features/torsions.md).
 For the three CPU dimer spot checks, use Launch through Drive. For the full radial
 CPU and CUDA comparison, start at [Radial matrix](#radial-matrix).
 Run Bash from the product worktree under test. Launch locates the sibling
