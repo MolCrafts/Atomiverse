@@ -222,10 +222,9 @@ struct GFN0::Workspace {
                                        n * sizeof(int), cudaMemcpyDeviceToHost,
                                        stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        const auto basis_set = orbitals(z);
-        std::int64_t electrons = -static_cast<std::int64_t>(charge);
-        for (int number : z)
-            electrons += number - basis::ncore(number);
+        std::vector<const Gfn0Element*> elements;
+        const auto electrons = basis::resolve_elements(z, charge, elements);
+        const auto basis_set = orbitals(elements);
         if (electrons <= 0 || electrons % 2
             || electrons / 2 > static_cast<std::int64_t>(basis_set.size()))
             throw std::invalid_argument("GFN0 requires a positive closed-shell "
@@ -243,11 +242,11 @@ struct GFN0::Workspace {
         species = allocate(n, z.data());
         ao = allocate(m, basis_set.data());
         std::vector<PairAtom> pairs;
-        setup_pairs(pairs, z);
+        setup_pairs(pairs, elements);
         pair = allocate(n, pairs.data());
         std::vector<D4Atom> atoms;
         D4Table data{};
-        setup_d4(atoms, z, data);
+        setup_d4(atoms, elements, data);
         d4 = allocate(n, atoms.data());
         table = allocate(1, &data);
         s.xyz = allocate<double>(3 * n);

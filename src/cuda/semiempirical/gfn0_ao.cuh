@@ -25,13 +25,9 @@ struct Orbital {
     }
 };
 
-std::vector<Orbital> orbitals(const std::vector<int>& Z) {
-    std::vector<const Gfn0Element*> elements;
-    elements.reserve(Z.size());
-    for (const int z : Z)
-        elements.push_back(&basis::element_row(z));
+std::vector<Orbital> orbitals(const std::vector<const Gfn0Element*>& elements) {
     std::vector<basis::AO> aos;
-    basis::build_basis(elements, static_cast<int>(Z.size()), aos);
+    basis::build_basis(elements, static_cast<int>(elements.size()), aos);
     std::vector<Orbital> result(aos.size());
     for (std::size_t i = 0; i < aos.size(); ++i) {
         const auto& a = aos[i];

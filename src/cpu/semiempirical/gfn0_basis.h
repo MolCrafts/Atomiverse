@@ -1,9 +1,11 @@
 /// @file src/cpu/semiempirical/gfn0_basis.h
-/// @brief Shared GFN0 basis setup and scalar Cartesian s/p integrals.
+/// @brief Shared GFN0 basis setup, pair parameters and Cartesian s/p integrals.
 #pragma once
 
 #include "atomiverse/cpu/semiempirical/basis_data/gfn0_tables.h"
 #include <cmath>
+#include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -61,6 +63,39 @@ inline int ncore(int z) {
     if (z <= 10)
         return 2;
     throw std::runtime_error("GFN0: ncore only tabulated for Z<=10");
+}
+
+inline std::int64_t
+resolve_elements(std::span<const int> species, int charge,
+                 std::vector<const Gfn0Element*>& elements) {
+    elements.clear();
+    elements.reserve(species.size());
+    std::int64_t electrons = -static_cast<std::int64_t>(charge);
+    for (int z : species) {
+        elements.push_back(&element_row(z));
+        electrons += z - ncore(z);
+    }
+    return electrons;
+}
+
+ATV_GFN0_HD inline bool srb_element(int z) { return z >= 5 && z <= 9; }
+
+ATV_GFN0_HD inline bool srb_pair(int zi, int zj) {
+    return zi != zj && srb_element(zi) && srb_element(zj);
+}
+
+ATV_GFN0_HD inline double srb_scale(double eni, double enj) {
+    // Both eligible atoms use the second-period row of the SRB fit.
+    constexpr double k1 = 0.01 * (-1.70549806);
+    constexpr double k2 = 0.01 * 2.10878369;
+    const double den = std::fabs(eni - enj);
+    return 1.0 - k1 * den - k2 * den * den;
+}
+
+ATV_GFN0_HD inline double srb_steepness(double pauling_i, double pauling_j) {
+    const double den = pauling_i - pauling_j;
+    return basis_data::kGfn0SrbSteepness
+           * (1.0 + basis_data::kGfn0SrbEnScale * den * den);
 }
 
 ATV_GFN0_HD inline double k_scale(int li, int lj) {

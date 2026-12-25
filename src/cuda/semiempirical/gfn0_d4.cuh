@@ -41,8 +41,8 @@ __host__ __device__ double d4_zeta(double hard, double qref, double qmod,
 
 // Only the H/C/N/O reference states are needed on the device. Integrate
 // their polarizabilities once, before any coordinates enter the calculation.
-void setup_d4(std::vector<D4Atom>& atoms, const std::vector<int>& Z,
-              D4Table& table) {
+void setup_d4(std::vector<D4Atom>& atoms,
+              const std::vector<const Gfn0Element*>& elements, D4Table& table) {
     using namespace d4_data;
     constexpr double freq[kD4NFreq] = {
         0.000001, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0,
@@ -102,10 +102,9 @@ void setup_d4(std::vector<D4Atom>& atoms, const std::vector<int>& Z,
             }
             table.c6[i][j] = table.c6[j][i] = (3.0 / ATV::units::pi) * integral;
         }
-    atoms.resize(Z.size());
-    for (std::size_t i = 0; i < Z.size(); ++i) {
-        const auto t = &ATV::cpu::semiempirical::internal::element_row(Z[i])
-                       - d4_basis::kGfn0Elements;
+    atoms.resize(elements.size());
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        const auto t = elements[i] - d4_basis::kGfn0Elements;
         atoms[i] = species[t];
     }
 }

@@ -14,10 +14,11 @@ struct PairAtom {
 constexpr double kPairSqrtPi = 1.7724538509055160273;
 constexpr double kCnSteepness = 7.5;
 
-void setup_pairs(std::vector<PairAtom>& atoms, const std::vector<int>& Z) {
-    atoms.resize(Z.size());
-    for (std::size_t i = 0; i < Z.size(); ++i) {
-        const auto& e = ATV::cpu::semiempirical::internal::element_row(Z[i]);
+void setup_pairs(std::vector<PairAtom>& atoms,
+                 const std::vector<const Gfn0Element*>& elements) {
+    atoms.resize(elements.size());
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        const auto& e = *elements[i];
         auto& a = atoms[i];
         a.z = e.z;
         a.rcov = e.rcov_d3_ang * ATV::units::kAngstromInBohr * 4.0 / 3.0;
@@ -33,7 +34,7 @@ void setup_pairs(std::vector<PairAtom>& atoms, const std::vector<int>& Z) {
         a.r0 = e.srb_r0;
         a.cnfak = e.srb_cnfak;
         // SRB uses Pauling values distinct from the Hamiltonian EN.
-        a.pauling = ATV::cpu::semiempirical::internal::pauling_en(a.z);
+        a.pauling = basis::pauling_en(a.z);
     }
 }
 
@@ -137,18 +138,12 @@ __global__ void pair_energy(System s, PairAtom* a) {
             if constexpr (Grad)
                 radial -= rep * (1.5 * exponent + 1) / p.r2;
         }
-        // Only unlike second-period atoms contribute to SRB, so both
-        // entries in the CPU srb_row lookup are row 1.
-        if (p.r2 <= 200 && u.z != 1 && v.z != 1 && u.z != v.z) {
+        if (p.r2 <= 200 && basis::srb_pair(u.z, v.z)) {
             const double ri = u.r0 + u.cnfak * s.cn[i] + kGfn0SrbShift;
             const double rj = v.r0 + v.cnfak * s.cn[j] + kGfn0SrbShift;
-            const double den = fabs(u.srb_en - v.srb_en);
-            const double ff =
-                1 - 0.01 * (-1.70549806) * den - 0.01 * 2.10878369 * den * den;
+            const double ff = basis::srb_scale(u.srb_en, v.srb_en);
             const double dr = r - (ri + rj) * ff;
-            const double en = u.pauling - v.pauling;
-            const double pre =
-                kGfn0SrbSteepness * (1 + kGfn0SrbEnScale * en * en);
+            const double pre = basis::srb_steepness(u.pauling, v.pauling);
             const double srb = kGfn0SrbPrefactor * exp(-pre * dr * dr);
             energy += srb;
             if constexpr (Grad) {

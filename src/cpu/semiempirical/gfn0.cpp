@@ -29,8 +29,6 @@ namespace {
 using internal::AO;
 using internal::build_basis;
 using internal::dshell_poly;
-using internal::element_row;
-using internal::ncore;
 using internal::pauling_en;
 using internal::primitive_overlap;
 using internal::primitive_overlap_grad;
@@ -41,10 +39,8 @@ using basis_data::kGfn0D4a2;
 using basis_data::kGfn0D4s8;
 using basis_data::kGfn0EvToAu;
 using basis_data::kGfn0RepEnScale;
-using basis_data::kGfn0SrbEnScale;
 using basis_data::kGfn0SrbPrefactor;
 using basis_data::kGfn0SrbShift;
-using basis_data::kGfn0SrbSteepness;
 
 constexpr double kSqrtPi = 1.7724538509055160273;
 // Match the XYZ coordinates in the xTB 6.8.0 gradient file. The fitted
@@ -345,36 +341,18 @@ double repulsion_energy(const std::vector<const Gfn0Element*>& el,
     return erep;
 }
 
-int srb_row(int z) {
-    if (z >= 1 && z <= 2)
-        return 0;
-    if (z <= 10)
-        return 1;
-    if (z <= 18)
-        return 2;
-    return 3;
-}
-
 double srb_energy(const std::vector<const Gfn0Element*>& el,
                   const std::vector<Grad3>& xyz, int n_at,
                   const std::vector<double>& cn, bool want_grad,
                   const std::vector<Grad3>& dcndr, std::vector<Grad3>& g) {
-    constexpr double p[4][2] = {
-        {29.84522887, -8.87843763},
-        {-1.70549806, 2.10878369},
-        {6.54013762, 0.08009374},
-        {6.39169003, -0.85808076},
-    };
     double esrb = 0;
     for (int i = 0; i < n_at; ++i) {
         const int zi = el[static_cast<std::size_t>(i)]->z;
-        if (zi < 5 || zi > 9)
+        if (!internal::srb_element(zi))
             continue;
         for (int j = i + 1; j < n_at; ++j) {
             const int zj = el[static_cast<std::size_t>(j)]->z;
-            if (zj < 5 || zj > 9)
-                continue;
-            if (zi == zj)
+            if (!internal::srb_pair(zi, zj))
                 continue;
             double rij[3];
             double r2 = 0;
@@ -389,24 +367,18 @@ double srb_energy(const std::vector<const Gfn0Element*>& el,
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(i)];
             const auto& ej = *el[static_cast<std::size_t>(j)];
-            const int ir = srb_row(zi);
-            const int jr = srb_row(zj);
             const double ra = ei.srb_r0
                               + ei.srb_cnfak * cn[static_cast<std::size_t>(i)]
                               + kGfn0SrbShift;
             const double rb = ej.srb_r0
                               + ej.srb_cnfak * cn[static_cast<std::size_t>(j)]
                               + kGfn0SrbShift;
-            const double den_srb = std::fabs(ei.srb_en - ej.srb_en);
-            const double k1 = 0.005 * (p[ir][0] + p[jr][0]);
-            const double k2 = 0.005 * (p[ir][1] + p[jr][1]);
-            const double ff = 1.0 - k1 * den_srb - k2 * den_srb * den_srb;
+            const double ff = internal::srb_scale(ei.srb_en, ej.srb_en);
             const double rab0 = (ra + rb) * ff;
             const double rab = std::sqrt(r2);
             const double dr = rab - rab0;
-            const double den = pauling_en(zi) - pauling_en(zj);
             const double pre =
-                kGfn0SrbSteepness * (1.0 + kGfn0SrbEnScale * den * den);
+                internal::srb_steepness(pauling_en(zi), pauling_en(zj));
             const double expterm = kGfn0SrbPrefactor * std::exp(-pre * dr * dr);
             esrb += expterm;
             if (want_grad) {
@@ -641,12 +613,9 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
                    const StorageReal* y, const StorageReal* z, const int* type,
                    int n_at, int chrg, bool want_grad,
                    std::vector<Grad3>* grad_ha_bohr) {
-    std::vector<const Gfn0Element*> el(static_cast<std::size_t>(n_at));
-    std::int64_t n_elec = -static_cast<std::int64_t>(chrg);
-    for (int a = 0; a < n_at; ++a) {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += type[a] - ncore(type[a]);
-    }
+    std::vector<const Gfn0Element*> el;
+    const auto n_elec = internal::resolve_elements(
+        {type, static_cast<std::size_t>(n_at)}, chrg, el);
     if (n_elec <= 0 || n_elec % 2 != 0)
         throw std::runtime_error(
             "GFN0: nonpositive or odd valence electron count not supported");
