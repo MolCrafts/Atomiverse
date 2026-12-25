@@ -5,6 +5,7 @@ description: Verify classical pairs, torsions, SHAKE, SLLOD, FixAddForce and PPP
 
 # Verify Atomiverse
 
+For Python Evaluate mirrors and LJ cutoff shifts, use [the saved comparisons](features/evaluate.md).
 Start with [the feature map](features/README.md). For screened LJ or SHAKE,
 follow [the paired replays](features/paired.md) from the product checkout.
 For CHARMM, Fourier, CVFF or harmonic impropers, use [four-atom replays](features/torsions.md).

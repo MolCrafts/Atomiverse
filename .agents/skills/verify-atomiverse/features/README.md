@@ -1,5 +1,7 @@
 # Classical force fields and dynamics
 
+See [Python Evaluate mirrors and LJ cutoff shifts](evaluate.md) for both backends.
+
 See [torsions and impropers](torsions.md) for four-atom Evaluate and MD checks.
 
 See [SLLOD, FixAddForce and PPPM](drivers.md) for public driver commands,
