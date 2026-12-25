@@ -117,8 +117,8 @@ TEST(GFN0, BuildRejectsOddElectronCount) {
     evaluator.set_units("metal");
     evaluator.set_evaluator(cuda::semiempirical::GFN0{1});
     evaluator.build();
-    qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
-                                             {"occupation"});
+    qm::expect_throw_has<std::invalid_argument>([&] { evaluator.run(frame); },
+                                                {"occupation"});
 }
 
 TEST(GFN0, BuildRejectsUnsupportedElement) {

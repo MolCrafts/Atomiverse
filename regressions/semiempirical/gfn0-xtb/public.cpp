@@ -63,12 +63,11 @@ bool compare(const std::filesystem::path& dir) {
     bool passed = true;
     const double x = f.span(kAtom_x)[0];
     enum class Mode { method_off, driver_off, forces_on };
-    for (auto mode : {Mode::method_off, Mode::forces_on
-#ifdef __CUDACC__
-                      ,
-                      Mode::driver_off
+    for (auto mode : {Mode::method_off, Mode::forces_on, Mode::driver_off}) {
+#ifndef __CUDACC__
+        if (mode == Mode::driver_off)
+            continue;
 #endif
-         }) {
         const bool forces = mode == Mode::forces_on;
         cpu::Evaluate eval;
         eval.set_units("metal");
