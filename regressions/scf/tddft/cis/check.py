@@ -51,13 +51,20 @@ def check(geom, channel, rows, cpu=None):
         if strength[0] >= 1e-3 or mu[2, 2] ** 2 < 0.99 * (mu[2] @ mu[2]):
             raise ValueError("Incorrect formaldehyde transition assignment")
 
-    moments = np.array(pin["transition_dipole_au"])
-    oracle_moments = moments
-    osc = np.array(pin["oscillator_strength"])
-    if cpu is not None:
+    oracle_moments = np.array(pin["transition_dipole_au"])[:k]
+    if cpu is None:
+        baseline = np.column_stack(
+            (
+                np.full(k, pin["e_tot_ha"]),
+                ref[:k],
+                pin["oscillator_strength"][:k],
+                oracle_moments,
+            )
+        )
+    else:
+        baseline = cpu
         np.testing.assert_allclose(rows[:, :2], cpu[:, :2], rtol=1e-9, atol=0)
-        moments = cpu[:, 3:]
-        osc = cpu[:, 2]
+    osc, moments = baseline[:, 2], baseline[:, 3:]
     boundaries = np.flatnonzero(np.diff(ref[:k]) > 1e-6) + 1
     errors = []
     relative = [(0.0, 0.0, 0.0)]  # No bright groups in a triplet spectrum.
@@ -67,32 +74,29 @@ def check(geom, channel, rows, cpu=None):
         u, _, vt = np.linalg.svd(want @ got.T)
         aligned = u @ vt @ got
         np.testing.assert_allclose(aligned, want, atol=1e-5, rtol=0)
+        gram, target_gram = got.T @ got, want.T @ want
         if len(group) > 1:
-            np.testing.assert_allclose(got.T @ got, want.T @ want, atol=1e-5, rtol=0)
-        np.testing.assert_allclose(
-            strength[group].sum(), osc[group].sum(), atol=1e-3, rtol=0
-        )
+            np.testing.assert_allclose(gram, target_gram, atol=1e-5, rtol=0)
+        f, target_f = strength[group].sum(), osc[group].sum()
+        np.testing.assert_allclose(f, target_f, atol=1e-3, rtol=0)
         if np.linalg.norm(oracle_moments[group]) >= 1e-10:
-            gram = want.T @ want
-            if np.linalg.norm(gram) == 0 or osc[group].sum() == 0:
+            gram_norm = np.linalg.norm(target_gram)
+            if gram_norm == 0 or target_f == 0:
                 raise ValueError("Missing bright reference transition")
             relative.append(
                 (
                     np.linalg.norm(aligned - want) / np.linalg.norm(want),
-                    np.linalg.norm(got.T @ got - gram) / np.linalg.norm(gram),
-                    abs(strength[group].sum() / osc[group].sum() - 1),
+                    np.linalg.norm(gram - target_gram) / gram_norm,
+                    abs(f / target_f - 1),
                 )
             )
-        errors.append(
-            (np.max(abs(aligned - want)), abs(strength[group].sum() - osc[group].sum()))
-        )
-    baseline = (
-        cpu[:, :2]
-        if cpu is not None
-        else np.column_stack((np.full(k, pin["e_tot_ha"]), ref[:k]))
-    )
+        errors.append((np.max(abs(aligned - want)), abs(f - target_f)))
+    energies = baseline[:, :2]
+    absolute = np.r_[
+        np.max(abs(rows[:, :2] - energies), axis=0), np.max(errors, axis=0)
+    ]
     maxima = np.r_[
-        np.max(abs(rows[:, :2] / baseline - 1), axis=0), np.max(relative, axis=0)
+        np.max(abs(rows[:, :2] / energies - 1), axis=0), np.max(relative, axis=0)
     ]
     print(
         geom,
@@ -101,14 +105,7 @@ def check(geom, channel, rows, cpu=None):
         "roots",
         k,
         "max abs errors (Ha, eV, aligned au, group f)",
-        *map(
-            float,
-            [
-                max(abs(hf - baseline[:, 0])),
-                max(abs(energy - baseline[:, 1])),
-                *np.max(errors, axis=0),
-            ],
-        ),
+        *map(float, absolute),
         "max relative (Ha, eV, aligned, Gram, group f)",
         *map(float, maxima),
     )

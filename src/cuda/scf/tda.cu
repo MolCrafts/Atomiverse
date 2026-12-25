@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/tda.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
@@ -68,14 +69,14 @@ __global__ void scatter(double* A, const double* slab, const double* eig, int o,
 }
 
 __global__ void publish(Root* out, const double* omega, const double* mu,
-                        const int* info, int k, bool singlet) {
+                        const int* info, int k) {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= k)
         return;
     Root r{};
     r.info = *info;
     r.energy = omega[t] * units::kHartreeInEv;
-    if (singlet) {
+    if (mu) {
         double norm = 0;
         for (int d = 0; d < 3; ++d) {
             r.mu[d] = mu[t + k * d];
@@ -107,7 +108,8 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
         mf_.basis, mf_.host_Z_.data(), static_cast<int>(mf_.host_Z_.size()));
     if (pack.n_ao != n || pack.n_shells != ws.n_shells)
         throw std::invalid_argument("CUDA TDA requires Cartesian RHF orbitals");
-    pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
+    if (singlet)
+        pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
 
     Scratch s;
     ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
@@ -116,16 +118,20 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     check_library(cusolverDnCreate(&s.solver), "cusolverDnCreate");
     check_library(cusolverDnSetStream(s.solver, s.stream),
                   "cusolverDnSetStream");
-    const size_t count = size_t(m) * m + m + 3ull * n3 + m * v
+    // After the first contraction the next two slabs have x*n² and
+    // x*y*n elements. Direct and exchange swap x and y, with x*y = m.
+    const size_t second_size = size_t(singlet ? std::max(o, v) : o) * n2;
+    const size_t count = size_t(m) * m + m + n3 + second_size + m * n + m * v
                          + (singlet ? 3 * n2 + 3 * m + 3 * k : 0);
-    const size_t ints = 1 + pack.prim_off.size();
+    const size_t ints = 1 + (singlet ? pack.prim_off.size() : 0);
     size_t free, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     if (count * sizeof(double) + ints * sizeof(int) + k * sizeof(Root) > free)
         throw std::length_error("CUDA TDA: insufficient device memory");
     ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
     double *A = s.data, *omega = A + m * m, *first = omega + m,
-           *second = first + n3, *third = second + n3, *slab = third + n3;
+           *second = first + n3, *third = second + second_size,
+           *slab = third + m * n;
     int lwork = 0;
     constexpr auto vectors = CUSOLVER_EIG_MODE_VECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
@@ -190,7 +196,7 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
                       "transition dipoles");
     }
     publish<<<(k + 127) / 128, 128, 0, s.stream>>>(s.device, omega, mu,
-                                                   s.status, k, singlet);
+                                                   s.status, k);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.host, s.device, k * sizeof(Root),
                                    cudaMemcpyDeviceToHost, s.stream));
@@ -198,6 +204,8 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     cpu::scf::ExcitedStatesResult result;
     result.tda = true;
     result.channel = channel;
+    result.energy_ev.reserve(k);
+    result.oscillator_strength.reserve(k);
     result.transition_dipole_au.resize({size_t(k), size_t(3)});
     for (int t = 0; t < k; ++t) {
         const Root& r = s.host[t];
