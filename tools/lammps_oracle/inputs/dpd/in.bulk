@@ -1,0 +1,24 @@
+clear
+units lj
+newton on
+lattice fcc 3
+region box block 0 4 0 4 0 4
+create_box 1 box
+create_atoms 1 box
+mass * 1
+velocity all create 1 {velocity_seed} mom yes rot no
+comm_modify vel yes
+timestep 0.005
+pair_style dpd 1 1 {seed}
+pair_coeff * * 25 4.5
+neighbor 0.3 bin
+fix integrate all nve
+compute pv all pressure NULL virial
+thermo_style custom step temp pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+thermo 10000
+run 10000 post no
+reset_timestep 0
+variable temperature equal temp
+fix sample all ave/time 1 40000 40000 v_temperature
+run 40000 post no

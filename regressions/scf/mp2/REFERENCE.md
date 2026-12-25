@@ -832,3 +832,24 @@ python tools/pyscf_oracle/fair_bench.py --method mp4 --geom h2 --basis sto-3g \
 | within_10x | **true** |
 | perf_exempt | false |
 | Fair-bench date | 2026-07-23 |
+
+## Public canonical RMP2 energy components
+
+Run `python -m tools.pyscf_oracle.pin_rmp2` with PySCF 2.15.1 and eight
+threads. The input is the neutral singlet water and eight-water chain
+specified above (use w=0 for water). Both use Cartesian STO-3G. Repeat
+water with one frozen occupied orbital in STO-3G and Cartesian 6-31G*.
+Use the RHF controls above with `conv_tol_grad=1e-8`, then PySCF
+`mp/mp2.py` (`MP2Base.kernel`, `RMP2.ao2mo`, `kernel`) with
+`with_t2=False`. Freezing excludes orbitals only from correlation.
+
+Compare each printed energy in Hartree with an absolute tolerance of
+1e-6 Ha. For FP64 CUDA against CPU require relative error at most 1e-9
+for each component, with exact equality at zero.
+
+| PySCF | System | Basis | Frozen | RHF | Total | Correlation | Opposite spin | Same spin |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.15.1 | water | STO-3G | 0 | -74.96302313846287 | -74.99856879013433 | -0.03554565167145611 | -0.033515820108336945 | -0.0020298315631191656 |
+| 2.15.1 | water_chain8 | STO-3G | 0 | -599.6949297548852 | -599.9800849170757 | -0.2851551621905644 | -0.2688466879657287 | -0.016308474224835705 |
+| 2.15.1 | water | STO-3G | 1 | -74.96302313846294 | -74.99846907968485 | -0.03544594122190882 | -0.03342671149347248 | -0.0020192297284363364 |
+| 2.15.1 | water | 6-31G* | 1 | -76.01050498825711 | -76.19662452851072 | -0.18611954025360813 | -0.1384888817393655 | -0.04763065851424264 |

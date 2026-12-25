@@ -9,7 +9,7 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| ΔSCF / MOM / IMOM | ✓ | ○ | `UHF::delta_scf` |
+| ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
 | CIS / TDA (RHF) | ✓ | ○ | `TDA<RHF>::run` after `RHF::run` |
 | TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` (`pyscf.tdscf.rhf.TDHF`) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |

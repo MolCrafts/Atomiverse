@@ -45,3 +45,18 @@ TEST(GaussianChargeKernel, DgreensDrMatchesFiniteDifference) {
     const double fd = (g_p - g_m) / (2.0 * h);
     EXPECT_NEAR(cpu::GaussianChargeKernel::dgreens_dr(r, eta, eta), fd, 1e-8);
 }
+
+TEST(GaussianChargeKernel, EtaEffAvoidsOverflowAndUnderflow) {
+    for (double scale : {1e-200, 1e200})
+        EXPECT_NEAR(cpu::GaussianChargeKernel::eta_eff(3 * scale, 4 * scale)
+                        / scale,
+                    2.4, 1e-15);
+}
+
+TEST(GaussianChargeKernel, DgreensDrRetainsDiffuseLimit) {
+    // As x = eta*r tends to zero, G'/(eta^3*r) tends to -4/(3 sqrt(pi)).
+    constexpr double eta = 1e-7;
+    EXPECT_NEAR(cpu::GaussianChargeKernel::dgreens_dr(1, eta, 0)
+                    / (eta * eta * eta),
+                -4 / (3 * std::sqrt(ATV::units::pi)), 1e-13);
+}

@@ -33,7 +33,7 @@ class PairGaussianCoul : public Pair {
     /// @brief Construct with a hard cutoff and per-type Gaussian widths.
     ///
     /// @param cutoff      Pair cutoff [Å]; must be > 0.
-    /// @param eta_by_type Width \(\eta\) [Å⁻¹] indexed by `kAtom_type`.
+    /// @param eta_by_type Finite width \(\eta\) [Å⁻¹] indexed by `kAtom_type`.
     ///                    Entry \(\le 0\) means point charge for that type.
     ///                    Empty vector ⇒ every atom is a point charge. A
     ///                    non-empty table must cover **every** type present in
