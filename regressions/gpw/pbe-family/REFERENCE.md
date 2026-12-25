@@ -98,6 +98,18 @@ buffers. The accepted density remains available for the public result.
 CUDA contracts the forces on device. Diagonal stress uses the CPU
 fixed-density strain calculation after retrieval.
 
+Two alternating FP64 CPU and CUDA runs per row used the public periodic
+benchmark above. Across PBEsol, revPBE and RPBE, maximum absolute CUDA
+errors against CP2K 2026.2 were below 6.30e−10 Ha, 5.53e−9 Ha/Bohr and
+2.34e−9 Ha/Bohr³. The table bounds the largest relative error against
+the corresponding CPU component in either run. The gate was 1e−9.
+
+| H₂ functional | Energy | Six force components | Three diagonal stresses |
+| --- | ---: | ---: | ---: |
+| PBEsol | 9.78e−15 | 1.24e−13 | 3.84e−11 |
+| revPBE | 2.25e−15 | 9.49e−14 | 6.39e−12 |
+| RPBE | 3.55e−15 | 1.32e−13 | 3.31e−11 |
+
 ## pbe-family-cp2k-uks — H₃ Γ UKS, PBE / PBEsol / revPBE / RPBE (captured 2026-10-28)
 
 Three H atoms, integer Nα = 2 / Nβ = 1, at the PW H₃ geometry (in Å) in the
@@ -114,7 +126,7 @@ endpoint; those derivative domains are separate open questions.
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
-The CUDA backend has not been rechecked against this archive.
+The CUDA replay above covers the three H₂ RKS pins only.
 
 ## References
 
