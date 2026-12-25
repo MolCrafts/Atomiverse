@@ -23,7 +23,7 @@ image flag +1 so that the bond crosses the periodic face.
 Bond type 1 joins tags 1 and 2 with zero harmonic stiffness and equilibrium
 length 1.09. Their mutual LJ interaction is excluded. Both interact with
 tag 3 through shifted LJ with ε = 0.0104, σ = 3.4 and cutoff 8.5.
-The deck applies `fix nve` followed by `fix shake 1e-8 500 0 b 1` at a
+The deck applies `fix shake 1e-8 500 0 b 1` followed by `fix nve` at a
 timestep of 0.1. Each case samples setup (`run 0`) and the end of one
 uninterrupted `run 10 pre no` using that same setup.
 
