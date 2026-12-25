@@ -62,8 +62,12 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
         if (done)
             break;
     }
-    for (std::size_t i = threadIdx.x; i < n; i += threads)
-        output[i] = q[i] * charge_scale;
+    for (std::size_t i = threadIdx.x; i < n; i += threads) {
+        const double charge = q[i] * charge_scale;
+        output[i] = charge;
+        if constexpr (std::is_same_v<Output, float>)
+            workspace[i] = charge;
+    }
 }
 } // namespace
 
@@ -86,7 +90,12 @@ void GasteigerCharges::build(const BuildContext& ctx) {
     types_ = graph.types;
     offsets_ = graph.offsets;
     neighbors_ = graph.neighbors;
-    scratch_.resize(n <= local_limit ? 0 : 2 * n);
+    // The force column rounds to FP32 in mixed and single modes. Retain
+    // unrounded charges for retrieval, reusing q after the final sweep.
+    constexpr bool narrow = std::is_same_v<force_t, float>;
+    scratch_.resize(n > local_limit ? 2 * n : (narrow ? n : 0));
+    if constexpr (narrow)
+        ctx.frame.atoms.charge_result = scratch_.data().get();
 }
 
 void GasteigerCharges::launch(const LaunchContext& ctx) {
@@ -99,7 +108,8 @@ void GasteigerCharges::launch(const LaunchContext& ctx) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void GasteigerCharges::destroy(const DestroyContext&) {
+void GasteigerCharges::destroy(const DestroyContext& ctx) {
+    ctx.frame.atoms.charge_result = nullptr;
     decltype(types_){}.swap(types_);
     decltype(offsets_){}.swap(offsets_);
     decltype(neighbors_){}.swap(neighbors_);

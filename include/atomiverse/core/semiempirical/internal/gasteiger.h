@@ -99,6 +99,29 @@ struct GasGraph {
             neighbors[cursor[first[k]]++] = second[k];
             neighbors[cursor[second[k]]++] = first[k];
         }
+
+        // A single RMS stopping criterion is valid only for one molecule.
+        // Reuse the scatter cursor to mark neighbors seen in each row.
+        std::fill(cursor.begin(), cursor.end(), n);
+        std::vector<std::size_t> queue{0};
+        std::vector<bool> visited(n);
+        visited[0] = true;
+        for (std::size_t k = 0; k < queue.size(); ++k) {
+            const auto i = queue[k];
+            for (auto edge = offsets[i]; edge < offsets[i + 1]; ++edge) {
+                const auto j = neighbors[edge];
+                if (cursor[j] == i)
+                    throw std::invalid_argument("Duplicate GAS bond");
+                cursor[j] = i;
+                if (!visited[j]) {
+                    visited[j] = true;
+                    queue.push_back(j);
+                }
+            }
+        }
+        if (queue.size() != n)
+            throw std::invalid_argument(
+                "Gasteiger requires one connected graph");
     }
 };
 } // namespace ATV::semiempirical::internal

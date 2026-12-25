@@ -34,8 +34,12 @@ class GasteigerCharges:
         self._model = GasteigerModel() if device == "cpu" else None
 
     def _expected_charge(self, molecule):
-        if not molecule.n_bonds or molecule.topology().n_components != 1:
+        topology = molecule.topology()
+        if not molecule.n_bonds or topology.n_components != 1:
             raise ValueError("GasteigerCharges requires one connected graph with explicit bonds")
+        # molpy collapses repeated edges when constructing the topology.
+        if topology.n_bonds != molecule.n_bonds:
+            raise ValueError("GasteigerCharges requires distinct bonds")
         return molecule.net_formal_charge() if self._charge is None else self._charge
 
     def _typed_frame(self, molecule):

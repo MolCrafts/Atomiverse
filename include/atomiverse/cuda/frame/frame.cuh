@@ -143,6 +143,9 @@ struct Frame {
         fixed_t* fz = nullptr; ///< z forces [fixed-point eV/Angstrom, device].
         mixed_t* mass = nullptr;   ///< Masses [amu, device].
         force_t* charge = nullptr; ///< Partial charges [e, device].
+        /// Optional FP64 charge result [run units, device], borrowed from the
+        /// assigning component until retrieval when force storage is FP32.
+        const double* charge_result = nullptr;
         /// @brief Force-field type index per atom [device]; same semantic
         /// field as CPU `kAtom_type`. Null when the host Frame carries no
         /// type column (a consumer that needs it throws at setup).

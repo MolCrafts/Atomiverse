@@ -55,6 +55,13 @@ class TestGasteigerCharges:
         with pytest.raises(ValueError, match="connected"):
             atv.GasteigerCharges().assign(mol)
 
+    @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
+    def test_assign_rejects_duplicate_bond(self, device):
+        mol = _tetrahedron(6)
+        mol.add_bond(mol.atoms[0], mol.atoms[2], bond_type=1, bond_number=1)
+        with pytest.raises(ValueError, match="distinct"):
+            atv.GasteigerCharges(device=device).assign(mol)
+
     def test_assign_rejects_dummy_site(self):
         with pytest.raises(ValueError, match="atom type"):
             atv.GasteigerCharges().assign(_tetrahedron(0))
@@ -78,11 +85,17 @@ class TestGasteigerCharges:
                                        atol=0, rtol=1e-9)
             assert list(frame["atoms"]["type"]) == original
 
-    def test_evaluate_preserves_charge_column_on_failure(self):
-        frame = _tetrahedron(7, formal_charge=1).to_frame()
+    @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
+    @pytest.mark.parametrize("site,reason", [(7, "expected 0 e"), (0, "atom type"), (6, "connected")])
+    def test_evaluate_preserves_charge_column_on_failure(self, device, site, reason):
+        mol = _tetrahedron(site, formal_charge=int(site == 7))
+        if site == 6:
+            mol.del_bond(next(iter(mol.bonds)))
+        frame = mol.to_frame()
         before = list(frame["atoms"]["charge"])
-        with pytest.raises(ValueError, match="expected 0 e"):
-            atv.Evaluate().set_evaluator(atv.GasteigerCharges(charge=0)).run(frame)
+        with pytest.raises(ValueError, match=reason):
+            model = atv.GasteigerCharges(charge=0, device=device)
+            atv.Evaluate(device=device).set_evaluator(model).run(frame)
         np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 
     def test_evaluate_converts_charge_to_frame_units(self):

@@ -709,6 +709,7 @@ atv_unit_test(cpu/scf/stages/test_scf_converged.cpp REQUIRES HF)
 # ── cpu/semiempirical ─────────────────────────────────────────────────
 atv_unit_test(cpu/semiempirical/test_am1_bcc_charges.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_am1_solver.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(core/semiempirical/internal/test_gasteiger.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gasteiger.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb0.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2.cpp REQUIRES SEMIEMPIRICAL)
