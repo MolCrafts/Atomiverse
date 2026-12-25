@@ -11,21 +11,29 @@ namespace cpu {
 namespace md {
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
-    if (!(period > 0.0) || !(dt > 0.0)) {
-        throw std::runtime_error("FixOscillatingEfield: period and dt must be "
-                                 "> 0 in run time units");
-    }
+    if (!std::isfinite(period) || period <= 0 || !std::isfinite(dt) || dt <= 0)
+        throw std::invalid_argument(
+            "FixOscillatingEfield: period and dt must be finite and positive");
+    if (!std::isfinite(Ex0) || !std::isfinite(Ey0) || !std::isfinite(Ez0)
+        || !std::isfinite(phase))
+        throw std::invalid_argument(
+            "FixOscillatingEfield: amplitudes and phase must be finite");
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    last_Ex_ = field_x(ctx.step);
-    last_Ey_ = field_y(ctx.step);
-    last_Ez_ = field_z(ctx.step);
-    const double oscillation = std::cos(omega_t(ctx.step));
-    const double force_ex = field_units_(Ex0) * oscillation;
-    const double force_ey = field_units_(Ey0) * oscillation;
-    const double force_ez = field_units_(Ez0) * oscillation;
+    // Verlet increments the driver counter after dispatch. The coordinates
+    // at force and post_force have already advanced, except during setup.
+    const bool advanced = !ctx.runtime.exec.initializing_forces
+                          && (ctx.at(ATV::md::Phase::force)
+                              || ctx.at(ATV::md::Phase::post_force));
+    const double oscillation = std::cos(omega_t(ctx.step + advanced));
+    last_Ex_ = Ex0 * oscillation;
+    last_Ey_ = Ey0 * oscillation;
+    last_Ez_ = Ez0 * oscillation;
+    const double force_ex = field_units_(last_Ex_);
+    const double force_ey = field_units_(last_Ey_);
+    const double force_ez = field_units_(last_Ez_);
 
     // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
     if (!f.box.is_orthorhombic()) {
