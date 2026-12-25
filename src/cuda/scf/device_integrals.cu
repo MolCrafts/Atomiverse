@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -694,6 +695,49 @@ void launch_eri(prec_t* ERI, const prec_t* shell_alpha,
 }
 
 // ── Wave 4: s+p AO-indexed kernels ────────────────────────────────────
+
+__global__ void dipole_sp_kernel(double* out, const double* alpha,
+                                 const double* coeff, const double* centers,
+                                 const int* L, const int* shell,
+                                 const int* cart, int n, int np) {
+    const int pair = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pair >= n * (n + 1) / 2)
+        return;
+    const int mu = int((sqrt(1. + 8. * pair) - 1.) * .5);
+    const int nu = pair - mu * (mu + 1) / 2;
+    const int i = shell[mu], j = shell[nu];
+    const double *A = centers + 3 * i, *B = centers + 3 * j;
+    int a[3], b[3];
+    cart_ang_device(L[i], cart[mu], a);
+    cart_ang_device(L[j], cart[nu], b);
+    double r[3]{};
+    for (int p = i * np; p < (i + 1) * np; ++p) {
+        for (int q = j * np; q < (j + 1) * np; ++q) {
+            const double s =
+                overlap_prim_3d_device(a, b, alpha[p], A, alpha[q], B);
+            for (int k = 0; k < 3; ++k) {
+                // r = (r-A) + A. Raising the polynomial leaves its original
+                // primitive normalization in coeff.
+                ++a[k];
+                r[k] += coeff[p] * coeff[q]
+                        * (A[k] * s
+                           + overlap_prim_3d_device(a, b, alpha[p], A, alpha[q],
+                                                    B));
+                --a[k];
+            }
+        }
+    }
+    for (int k = 0; k < 3; ++k)
+        out[k * n * n + mu + n * nu] = out[k * n * n + nu + n * mu] = r[k];
+}
+
+void launch_dipole_sp(double* out, const SCFWorkspace& ws, void* stream) {
+    const int pairs = ws.n * (ws.n + 1) / 2;
+    dipole_sp_kernel<<<grid_size(pairs, kDefaultBlock), kDefaultBlock, 0,
+                       static_cast<cudaStream_t>(stream)>>>(
+        out, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
+        ws.d_shell_L, ws.d_ao_shell, ws.d_ao_cart, ws.n, ws.n_prim);
+}
 
 __global__ void compute_1e_sp_kernel_full(
     prec_t* S, prec_t* T, prec_t* V, const prec_t* shell_alpha,

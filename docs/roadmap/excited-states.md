@@ -11,7 +11,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | ΔSCF / MOM / IMOM | ✓ | ○ | `UHF::delta_scf` |
 | CIS / TDA (RHF) | ✓ | ○ | `TDA<RHF>::run` after `RHF::run` |
-| Spin-conserving CIS / TDA (UHF) | ✓ | ○ | `TDA<UHF>::run` after `UHF::run`. PySCF 2.15.1, Cartesian STO-3G, triplet O₂ and doublet H₂O⁺, all 30 and 22 roots. Dense limit 512 singles |
+| Spin-conserving CIS / TDA (UHF) | ✓ | ◐ | `TDA<UHF>::run` after `UHF::run`. PySCF 2.15.1, Cartesian STO-3G, triplet O₂ and doublet H₂O⁺, all 30 and 22 roots. Dense limit 512 singles |
 | TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` (`pyscf.tdscf.rhf.TDHF`) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |
 | TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw |

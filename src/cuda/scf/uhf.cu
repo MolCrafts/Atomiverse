@@ -232,6 +232,14 @@ void UHF::cache_host_types(const cpu::Frame& frame) {
         host_Z_[static_cast<std::size_t>(i)] = type[i];
 }
 
+const internal::UhfScfCycle& UHF::reference_(void*& stream) const {
+    if (!energy_available_ || !loop_ || !loop_->slot.cycle)
+        throw std::runtime_error(
+            "TDA<UHF>: converge UHF with run(frame) first");
+    stream = loop_->slot.ctx->stream;
+    return *loop_->slot.cycle;
+}
+
 void UHF::release_engine_() {
     if (!loop_ || !loop_->slot.cycle)
         return;
@@ -242,6 +250,19 @@ void UHF::release_engine_() {
     loop_->slot.cycle.reset();
     loop_->slot.ctx = nullptr;
     loop_->slot.frame = nullptr;
+}
+
+void UHF::release_reference_() {
+    if (loop_->slot.cycle) {
+        release_engine_();
+        this->backend_->shutdown();
+    }
+}
+
+void UHF::shutdown() {
+    this->require_mutable_();
+    release_engine_();
+    cuda::Driver<ATV::scf::Phase>::shutdown();
 }
 
 void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
@@ -362,7 +383,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         bool complete = false;
         ~Guard() {
             context.loop = parent_loop;
-            self->release_engine_();
+            if (!complete || !self->energy_available_)
+                self->release_engine_();
             if (!complete) {
                 self->last_device_sp_ = false;
                 self->last_force_device_ = false;
@@ -408,6 +430,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 }
 
 void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
+    release_reference_();
     this->build_borrowed_(ctx, frame);
 }
 
@@ -427,13 +450,19 @@ void UHF::run(cpu::Frame& frame) {
         return;
     }
     energy_available_ = false;
+    release_reference_();
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
         drive_loop_(this->backend_->context(), this->backend_->frame(),
                     max_iter, /*host_current=*/true);
-        this->teardown_pass(frame, compute_force);
+        // Standalone response borrows the converged orbitals and ERIs.
+        // Defer backend shutdown until replacement or destruction.
+        this->backend_->retrieve(frame, compute_force);
+        this->backend_->destroy_components();
+        this->built_plugins_.clear();
     } catch (...) {
+        release_engine_();
         energy_available_ = false;
         // Failed device candidates must never overwrite the host Frame.
         // Preserve the original failure even if resource teardown also fails.

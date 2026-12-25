@@ -1,4 +1,8 @@
 /// Standalone public UHF-TDA replay. Pass o2 or water. See REFERENCE.md.
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/scf/tdhf.cuh"
+#include <cmath>
+#endif
 #include <iomanip>
 #include <iostream>
 #include <string_view>
@@ -26,6 +30,9 @@ int main(int argc, char** argv) {
         f.span(kAtom_z)[i] = oxygen ? 1.2075 * i : z[i];
     }
     f.box = cpu::Box::cubic(20.);
+#ifdef ATV_HAS_CUDA
+    auto device_frame = f;
+#endif
     UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
            1e-12, 200);
     mf.init_guess = InitGuess::MINAO;
@@ -35,12 +42,69 @@ int main(int argc, char** argv) {
     const auto result = td.run(oxygen ? 30 : 22);
     if (!result.tda || result.alda)
         return 1;
-    std::cout << std::setprecision(17) << mf.energy() << '\n';
+#ifdef ATV_HAS_CUDA
+    using Device = ATV::cuda::scf::UHF;
+    Device gpu(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
+               1e-12, 200, 0., false);
+    gpu.run(device_frame);
+    ATV::cuda::scf::TDA<Device> response(gpu);
+    const int roots = oxygen ? 30 : 22;
+    const auto device = response.run(roots);
+    if (!gpu.last_scf_on_device() || !device.tda || device.alda
+        || !(std::abs(mf.energy() - gpu.energy()) < 1e-6))
+        return 1;
+    // Individual vectors have arbitrary signs and degenerate roots can mix.
+    for (int start = 0, end; start < roots; start = end) {
+        end = start + 1;
+        while (end < roots
+               && result.energy_ev[end] - result.energy_ev[end - 1] < 1e-6)
+            ++end;
+        double df = 0., gram[3][3]{}, trace[2]{};
+        for (int j = start; j < end; ++j) {
+            if (!(std::abs(result.energy_ev[j] - device.energy_ev[j]) < 1e-4))
+                return 1;
+            df += result.oscillator_strength[j] - device.oscillator_strength[j];
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b)
+                    gram[a][b] += result.transition_dipole_au(j, a)
+                                      * result.transition_dipole_au(j, b)
+                                  - device.transition_dipole_au(j, a)
+                                        * device.transition_dipole_au(j, b);
+            for (int spin = 0; spin < 2; ++spin) {
+                const auto& x = td.amplitudes()[spin];
+                const auto& y = response.amplitudes()[spin];
+                if (x.shape() != y.shape())
+                    return 1;
+                for (std::size_t k = j * x.size() / roots;
+                     k < (j + 1) * x.size() / roots; ++k)
+                    trace[spin] +=
+                        x.data()[k] * x.data()[k] - y.data()[k] * y.data()[k];
+            }
+        }
+        double norm = 0.;
+        for (auto& row : gram)
+            for (double value : row)
+                norm += value * value;
+        if (!(std::abs(df) < 1e-3 && std::sqrt(norm) < 1e-4
+              && std::abs(trace[0]) < 1e-4 && std::abs(trace[1]) < 1e-4))
+            return 1;
+    }
+#endif
+    std::cout << std::setprecision(17);
     auto print = [](const auto& values) {
         for (double x : values)
             std::cout << x << ' ';
         std::cout << '\n';
     };
+#ifdef ATV_HAS_CUDA
+    std::cout << gpu.energy() << '\n';
+    print(device.energy_ev);
+    print(device.oscillator_strength);
+    print(device.transition_dipole_au);
+    for (const auto& x : response.amplitudes())
+        print(x);
+#endif
+    std::cout << mf.energy() << '\n';
     using Spin = SlaterDeterminant::Spin;
     for (auto spin : {Spin::alpha, Spin::beta}) {
         print(mf.determinant().occupations(spin));

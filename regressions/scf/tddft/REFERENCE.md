@@ -1316,3 +1316,26 @@ This preserves arbitrary phases and rotations inside a multiplet.
 | Principal angle (rad) | 2.21e-9 | 5.06e-9 |
 | Projector (Frobenius) | 6.44e-8 | 3.91e-8 |
 | Spin trace | 9.06e-8 | 3.81e-8 |
+
+### CUDA replay
+
+Compile the same client as CUDA C++20 with HF and CUDA enabled. It runs
+both public methods on copies of one Frame, checks all ordered energies
+and the grouped strength, dipole Gram matrix and spin traces at the limits
+above, and prints six lines before the CPU record. These contain the UHF
+energy, excitation energies, strengths, dipoles, Xα and Xβ in the same
+units and order. The spin traces are invariant under independent MO
+rotations. The client does not retrieve device orbitals.
+
+The response reads the two converged column-major orbital sets and the
+AO ERIs on the UHF stream. Each contraction views its input as N rows
+and computes TᵀC, rotating the new orbital to the slowest index. Four such
+rotations yield (a,i,b,j) for Coulomb or (a,b,i,j) for exchange, fastest
+index first. Each lower-triangle element has one writer per contribution.
+The two scratch slabs are shared across all five blocks. The dense
+eigensolve uses the lower triangle. Only roots above 0.001 Ha enter the
+transition calculation. For each unique AO pair, raising the first
+Cartesian power gives the integral of r−A with unchanged primitive
+coefficients. Adding A times overlap recovers r. Three batched projections
+per spin form the stacked D×3 matrix for contraction with X. This retains
+the time and storage bounds above.

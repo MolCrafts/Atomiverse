@@ -49,6 +49,13 @@ void launch_eri(double* ERI, const double* shell_alpha,
                 const double* shell_coeff, const double* shell_centers,
                 int n_shells, int n_prim, void* stream);
 
+struct SCFWorkspace;
+/// @brief Cartesian position integrals for normalized s/p shells.
+/// @param out Three column-major AO matrices [Bohr] on device.
+/// @param ws Molecular basis and AO maps.
+/// @param stream SCF stream.
+void launch_dipole_sp(double* out, const SCFWorkspace& ws, void* stream);
+
 /// @brief Fused 1e integrals for s+p shells (l ≤ 1), AO-indexed matrices.
 ///
 /// One thread per unique AO pair (μ ≥ ν). Shell angular momentum and AO
