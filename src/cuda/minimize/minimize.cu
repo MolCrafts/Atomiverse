@@ -1,5 +1,5 @@
 /// @file cuda/minimize/minimize.cu
-/// @brief Bound outstanding optimization work independently of the run budget.
+/// @brief Submit predicated minimizer moves and retrieve the first terminal state.
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
@@ -10,69 +10,10 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
-#include <condition_variable>
-#include <exception>
-#include <mutex>
 
 namespace ATV::cuda::minimizer {
 namespace {
 using internal::State;
-
-// One pinned slot. Only the stream callback consumes its completed prefix.
-// It calls no CUDA APIs and also releases the slot on asynchronous errors.
-class BatchCapture final : public Component {
-    internal::Batch& batch_;
-    std::mutex mutex_;
-    std::condition_variable available_;
-    bool pending_ = false;
-    cudaError_t status_ = cudaSuccess;
-    std::exception_ptr failure_;
-
-    static void publish(cudaStream_t, cudaError_t status, void* data) noexcept {
-        auto& self = *static_cast<BatchCapture*>(data);
-        auto& batch = self.batch_;
-        std::lock_guard lock(self.mutex_);
-        self.status_ = status;
-        if (status == cudaSuccess && batch.trace) {
-            try {
-                auto& trace = *batch.trace;
-                const auto count =
-                    batch.host->completed - static_cast<BigInt>(trace.size());
-                trace.insert(trace.end(), batch.host->records,
-                             batch.host->records + count);
-            } catch (...) {
-                self.failure_ = std::current_exception();
-            }
-        }
-        self.pending_ = false;
-        self.available_.notify_one();
-    }
-
-  public:
-    explicit BatchCapture(internal::Batch& batch) : batch_(batch) {}
-    std::string name() const override { return "minimizer_trace"; }
-
-    void launch(const LaunchContext& ctx) override {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-        pending_ = true;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(batch_.host, batch_.device,
-                                       sizeof(State), cudaMemcpyDeviceToHost,
-                                       stream));
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipStreamAddCallback(stream, publish, this, 0));
-#else
-        ATV_CUDA_CHECK(cudaStreamAddCallback(stream, publish, this, 0));
-#endif
-    }
-
-    void before_launch(const LaunchContext&) override {
-        std::unique_lock lock(mutex_);
-        available_.wait(lock, [this] { return !pending_; });
-        ATV_CUDA_CHECK(status_);
-        if (failure_)
-            std::rethrow_exception(failure_);
-    }
-};
 
 __global__ void decide(State* state, const Verdict* votes, const bool* required,
                        std::size_t count, const ForceFault* fault) {
@@ -93,7 +34,7 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
 
 internal::Batch::~Batch() {
     cudaFree(device);
-    cudaFreeHost(host);
+    cudaFree(records);
     cudaFree(votes);
     cudaFree(requirements);
 }
@@ -107,7 +48,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     // partial teardown on failure. No mask storage for unselected runs.
     std::unique_ptr<int, decltype(&cudaFree)> mask(nullptr, cudaFree);
     internal::Batch batch;
-    BatchCapture capture(batch);
+    State result{};
     try {
         setup_pass(frame);
         auto& opt = this->backend_->context().opt;
@@ -125,41 +66,53 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         auto& context = backend_->context();
         const auto stream = static_cast<cudaStream_t>(context.stream);
         std::vector<Criterion::DevicePolicy> policies;
-        bool bounded = max_iter > 0;
+        bool resident = max_iter > 0;
+        bool retain_trace = false;
         // An unknown component may have host side effects or a kernel
         // without a phase predicate. Preserve its exact launch count.
         for_each_pending([&](const Component& component) {
             const auto& t = typeid(component);
+            const bool traced = t == typeid(CG) || t == typeid(LBFGS)
+                                || t == typeid(SteepestDescent);
+            retain_trace |= traced;
             if (t != typeid(ZeroForces) && t != typeid(ZeroEnergy)
                 && t != typeid(ZeroStress) && t != typeid(BondHarmonic)
                 && t != typeid(PairLJCut) && t != typeid(NeighborList)
-                && t != typeid(CG) && t != typeid(FIRE) && t != typeid(LBFGS)
-                && t != typeid(SteepestDescent)
+                && !traced && t != typeid(FIRE)
                 && !dynamic_cast<const internal::PredicatedForce*>(&component)
                 && !dynamic_cast<const Criterion*>(&component)
                 && !dynamic_cast<const AsyncConsumer*>(&component))
-                bounded = false;
+                resident = false;
         });
         {
             DispatchGuard guard{*this};
             for (auto* criterion : criteria_) {
                 policies.push_back(criterion->device_policy());
-                bounded &= bool(policies.back());
+                resident &= bool(policies.back());
             }
         }
-        if (bounded) {
+        if (resident && retain_trace) {
+            // A wide budget can exceed device memory even when a criterion
+            // stops almost immediately. Decide before submitting any moves.
+            std::size_t available, total;
+            ATV_CUDA_CHECK(cudaMemGetInfo(&available, &total));
+            resident = static_cast<std::size_t>(max_iter)
+                       <= available / sizeof(*batch.records);
+            if (resident)
+                ATV_CUDA_CHECK(device_malloc(
+                    &batch.records, max_iter * sizeof(*batch.records)));
+        }
+        if (resident) {
             const auto count = criteria_.size();
             auto required = std::make_unique<bool[]>(count);
             for (std::size_t i = 0; i < count; ++i)
                 required[i] = criteria_[i]->contributes_to_convergence();
             ATV_CUDA_CHECK(device_malloc(&batch.device, sizeof(State)));
-            ATV_CUDA_CHECK(cudaMallocHost(&batch.host, sizeof(State)));
             ATV_CUDA_CHECK(
                 device_malloc(&batch.votes, count * sizeof(Verdict)));
             ATV_CUDA_CHECK(
                 device_malloc(&batch.requirements, count * sizeof(bool)));
-            *batch.host = State{};
-            ATV_CUDA_CHECK(cudaMemcpy(batch.device, batch.host, sizeof(State),
+            ATV_CUDA_CHECK(cudaMemcpy(batch.device, &result, sizeof(State),
                                       cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(cudaMemcpy(batch.requirements, required.get(),
                                       count * sizeof(bool),
@@ -184,7 +137,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         this->backend_->set_report_step(max_iter - 1);
         BigInt iters = 0;
         bool stopped = false;
-        if (!bounded) {
+        if (!resident) {
             for (BigInt s = 0; s < max_iter; ++s) {
                 this->mutable_outer_status().reset();
                 step_once(s);
@@ -196,47 +149,46 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             }
         } else {
             DispatchGuard guard{*this};
-            while (iters < max_iter) {
-                const BigInt end =
-                    iters + std::min<BigInt>(State::capacity, max_iter - iters);
-                for (BigInt s = iters; s < end; ++s) {
-                    step_once(s);
-                    for (std::size_t i = 0; i < policies.size(); ++i)
-                        policies[i](&batch.device->metrics, s, opt.enabled,
-                                    batch.votes + i, context.stream);
-                    decide<<<1, 1, 0, stream>>>(
-                        batch.device, batch.votes, batch.requirements,
-                        policies.size(), backend_->frame().force_fault);
-                }
-                const LaunchContext boundary{
-                    context, backend_->frame(),
-                    slot_of(ATV::minimizer::Phase::end_of_step), end - 1};
-                capture.launch(boundary);
-                // Admission of the next chunk needs the sole capture slot.
-                capture.before_launch(boundary);
-                const auto& result = *batch.host;
-                if (result.failure)
-                    internal::throw_line_failure(result.failure,
-                                                 backend_->frame());
-                if (result.decision.invalid)
-                    throw std::logic_error(
-                        "Criterion returned Converged without declaring "
-                        "contributes_to_convergence()");
-                iters = result.completed;
-                metrics_ = result.metrics;
-                batch.check->last_energy_ = metrics_.energy;
-                batch.check->max_force_ = metrics_.max_force;
-                if (!result.enabled) {
-                    if (result.fault.kinds)
-                        cuda::throw_if_force_fault(backend_->frame());
-                    const auto verdict = result.decision.result();
-                    status_.converged = verdict == Verdict::Converged;
-                    status_.stop_requested = verdict == Verdict::Stop;
-                    status_.reason =
-                        criteria_.at(result.decision.reason)->name();
-                    stopped = true;
-                    break;
-                }
+            // Only device predicates inspect the votes during submission.
+            for (BigInt s = 0; s < max_iter; ++s) {
+                step_once(s);
+                for (std::size_t i = 0; i < policies.size(); ++i)
+                    policies[i](&batch.device->metrics, s, opt.enabled,
+                                batch.votes + i, context.stream);
+                decide<<<1, 1, 0, stream>>>(batch.device, batch.votes,
+                                            batch.requirements, policies.size(),
+                                            backend_->frame().force_fault);
+            }
+
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            ATV_CUDA_CHECK(cudaMemcpy(&result, batch.device, sizeof(State),
+                                      cudaMemcpyDeviceToHost));
+            if (batch.trace) {
+                batch.trace->resize(result.completed);
+                if (result.completed)
+                    ATV_CUDA_CHECK(
+                        cudaMemcpy(batch.trace->data(), batch.records,
+                                   result.completed * sizeof(*batch.records),
+                                   cudaMemcpyDeviceToHost));
+            }
+            if (result.failure)
+                internal::throw_line_failure(result.failure, backend_->frame());
+            if (result.decision.invalid)
+                throw std::logic_error(
+                    "Criterion returned Converged without declaring "
+                    "contributes_to_convergence()");
+            iters = result.completed;
+            metrics_ = result.metrics;
+            batch.check->last_energy_ = metrics_.energy;
+            batch.check->max_force_ = metrics_.max_force;
+            if (!result.enabled) {
+                if (result.fault.kinds)
+                    cuda::throw_if_force_fault(backend_->frame());
+                const auto verdict = result.decision.result();
+                status_.converged = verdict == Verdict::Converged;
+                status_.stop_requested = verdict == Verdict::Stop;
+                status_.reason = criteria_.at(result.decision.reason)->name();
+                stopped = true;
             }
             opt.enabled = nullptr;
 

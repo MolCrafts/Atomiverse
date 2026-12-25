@@ -16,19 +16,17 @@ void throw_line_failure(int failure, const Frame& frame);
 struct PredicatedForce {};
 
 struct State {
-    static constexpr int capacity = 32;
     int enabled = 1;
     int failure = 0;
     ForceFault fault;
     BigInt completed = 0;
     driver::internal::DeviceVerdict decision;
     ConvergenceMetrics metrics;
-    ATV::minimizer::OptRecord records[capacity];
 };
 
 struct Batch {
     State* device = nullptr;
-    State* host = nullptr;
+    ATV::minimizer::OptRecord* records = nullptr;
     Verdict* votes = nullptr;
     bool* requirements = nullptr;
     ConvCheck* check = nullptr;

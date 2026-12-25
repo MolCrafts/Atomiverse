@@ -93,7 +93,9 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
 __global__ void finish_metrics(const acc_t* sums, const double* energy,
                                int mobile, BigInt step, bool first,
                                ATV::minimizer::OptRecord* record,
-                               internal::State* state, bool displacement) {
+                               internal::State* state,
+                               ATV::minimizer::OptRecord* records,
+                               bool displacement) {
     if (state && !state->enabled)
         return;
     const double dof = 3.0 * (mobile > 0 ? mobile : 1);
@@ -105,7 +107,8 @@ __global__ void finish_metrics(const acc_t* sums, const double* energy,
     record->max_displacement = sums[2];
     record->rms_displacement = sqrt(sums[3] / dof);
     if (state) {
-        state->records[state->completed % internal::State::capacity] = *record;
+        if (records)
+            records[state->completed] = *record;
         state->metrics = {record->energy,
                           record->max_force,
                           record->rms_force,
@@ -168,7 +171,8 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     auto* batch = ctx.runtime.opt.batch;
     finish_metrics<<<1, 1, 0, stream>>>(
         d_metrics_, &frame.scalars->energy, mobile, step, first_, d_record_,
-        batch ? batch->device : nullptr, has_disp);
+        batch ? batch->device : nullptr, batch ? batch->records : nullptr,
+        has_disp);
     first_ = false;
 
     if (batch) {

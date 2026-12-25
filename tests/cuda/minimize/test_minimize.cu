@@ -139,12 +139,15 @@ class StopAfter : public cuda::Criterion {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
     DevicePolicy device_policy() const override {
-        return [limit = n_](const ConvergenceMetrics*, BigInt iteration,
-                            const int* enabled, Verdict* vote, void* stream) {
+        return [this, limit = n_](const ConvergenceMetrics*, BigInt iteration,
+                                  const int* enabled, Verdict* vote,
+                                  void* stream) {
+            ++submissions;
             stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
                 iteration + 1, limit, enabled, vote);
         };
     }
+    mutable BigInt submissions = 0;
     std::string name() const override { return "stop_after"; }
     Verdict verdict(const cuda::LoopState& s) override {
         return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
@@ -386,7 +389,7 @@ TEST(Minimize, RunDoesNotNarrowWideBudget) {
     EXPECT_EQ(force.calls, 2); // Preparation plus one iteration.
 }
 
-TEST(Minimize, RunStopsInsideSecondBatchWithExactTrace) {
+TEST(Minimize, RunFreezesTraceAtFirstStopAcrossBudgets) {
     for (BigInt limit : {31, 32, 33, 35}) {
         SCOPED_TRACE(limit);
         auto frame = make_frame();
@@ -396,11 +399,16 @@ TEST(Minimize, RunStopsInsideSecondBatchWithExactTrace) {
         min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
         min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
         min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
-        min.add_criterion(StopAfter{limit});
+        StopAfter stop{limit};
+        min.add_criterion_ref(stop);
         min.build();
-        for (int run = 0; run < 2; ++run) {
+        for (BigInt budget : {BigInt{96}, BigInt{1} << 40, BigInt{1} << 40}) {
             frame = make_frame();
-            EXPECT_EQ(min.run(frame, BigInt{1} << 40), limit);
+            stop.submissions = 0;
+            EXPECT_EQ(min.run(frame, budget), limit);
+            // A host poll at the old 32-move boundary would truncate submission.
+            if (budget == 96)
+                EXPECT_EQ(stop.submissions, budget);
             EXPECT_EQ(min.stop_reason(), "stop_after");
             EXPECT_FALSE(min.converged());
             ASSERT_EQ(optimizer.trace().size(), static_cast<size_t>(limit));
