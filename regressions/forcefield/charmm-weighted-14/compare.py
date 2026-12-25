@@ -1,8 +1,8 @@
 """Check public CHARMM replay JSON lines against the three LAMMPS archives."""
 
+import argparse
 import json
 import math
-import argparse
 from pathlib import Path
 
 
@@ -47,6 +47,7 @@ required = {(driver, case) for driver in drivers for case in pins}
 cpu = {}
 for path in [args.cpu, *args.cuda]:
     seen = set()
+    failures = []
     rejected = 0
     external = parity = 0.0
     with Path(path).open() as source:
@@ -60,15 +61,23 @@ for path in [args.cpu, *args.cuda]:
                     raise ValueError(f"Expected endpoint rejection for {key}")
                 rejected += 1
                 continue
-            external = max(external, compare(row, pins[row["case"]], 1e-8))
+            try:
+                external = max(external, compare(row, pins[row["case"]], 1e-8))
+            except ValueError as error:
+                failures.append(f"{key} vs LAMMPS: {error}")
             if path == args.cpu:
                 cpu[key] = row
             else:
-                parity = max(parity, compare(row, cpu[key], 1e-9))
+                try:
+                    parity = max(parity, compare(row, cpu[key], 1e-9))
+                except ValueError as error:
+                    failures.append(f"{key} vs CPU: {error}")
     if seen != required or len(seen) != 54 or rejected != 6:
         raise ValueError(
             f"Expected 48 numerical results and 6 rejections. Missing {required - seen}"
         )
+    if failures:
+        raise ValueError("\n".join(failures))
     print(
         json.dumps(
             {
