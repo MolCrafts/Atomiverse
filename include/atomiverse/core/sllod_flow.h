@@ -16,7 +16,9 @@
 ///   * `FixDeform::init` ERATE `h_rate` / `h_ratelo` (`src/fix_deform.cpp`)
 ///   * `FixDeform::update_domain` tilt continuity and the `flip yes` box
 ///     flip decision, `FixDeform::pre_exchange` (`src/fix_deform.cpp`)
-///   * `Domain::image_flip`, `Domain::remap_all` deform_vremap
+///   * Shear uses stable_22Jul2025 (c7ae612a9497437412cb787b78769570f48653dd)
+///     FixNVTSllod::nh_v_temp and FixNH::nve_x.
+///   * `Domain::image_flip`, `Domain::remap_all` (positions only)
 ///     (`src/domain.cpp`)
 ///   * `FixNVTSllod::nve_x` (`src/fix_nvt_sllod.cpp`), psllod = 0
 ///   * `ComputeTempDeform::{remove,apply}_deform_bias`
@@ -196,6 +198,24 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z,
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
+/// FixNVTSllod::nh_v_temp (psllod no). For shear G is strictly upper
+/// triangular. Form Gc from the original peculiar velocity, before scaling.
+/// Edge flow retains its reversible split in the drift.
+template <class T>
+ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale,
+                                          double x, double y, double z, T& vx,
+                                          T& vy, T& vz) {
+    double bx, by, bz;
+    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by,
+                      bz);
+    const double cx = vx - bx, cy = vy - by, cz = vz - bz;
+    const double half = flow.dir >= 3 ? .5 * flow.dt : 0.;
+    const auto* g = flow.grad_u;
+    vx = static_cast<T>(bx + (scale * cx - half * (g[5] * cy + g[4] * cz)));
+    vy = static_cast<T>(by + (scale * cy - half * g[3] * cz));
+    vz = static_cast<T>(bz + scale * cz);
+}
+
 /// Streaming velocity from the current position. `dtv = 0` uses boxlo.
 /// `dtv > 0` integrates the lower corner the way `apply_deform_bias_all` does.
 ATV_MD_HD inline void sllod_apply_bias(double& vx, double& vy, double& vz,
@@ -261,7 +281,28 @@ ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx,
     vy -= dthalf * grad_u[3] * vz;
 }
 
-/// Lambda PBC plus the `deform_vremap` velocity jump. One path for
+/// Drift in laboratory coordinates for shear (FixNH::nve_x).
+ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y,
+                                  double& z, double& vx, double& vy,
+                                  double& vz) {
+    if (flow.dir >= 3) {
+        x += flow.dt * vx;
+        y += flow.dt * vy;
+        z += flow.dt * vz;
+        return;
+    }
+    double bx, by, bz;
+    sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by,
+                      bz);
+    vx -= bx;
+    vy -= by;
+    vz -= bz;
+    sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, flow.dt);
+    sllod_apply_bias(vx, vy, vz, x, y, z, flow.h, flow.grad_u, flow.dt);
+}
+
+/// Pass null h_rate for Domain::remap_all (flip), otherwise apply
+/// lambda PBC plus the `deform_vremap` velocity jump. One path for
 /// orthorhombic and triclinic cells whose lower triangle is zero.
 /// `floor` of a tiny negative wraps a full image, matching LAMMPS.
 /// `shift` (nullable) receives the lattice translation n removed from the
@@ -283,9 +324,11 @@ ATV_MD_HD inline void sllod_pbc(double& x, double& y, double& z, double& vx,
     x = h[0] * lam0 + h[5] * lam1 + h[4] * lam2;
     y = h[1] * lam1 + h[3] * lam2;
     z = h[2] * lam2;
-    vx -= n0 * h_rate[0] + n1 * h_rate[5] + n2 * h_rate[4];
-    vy -= n1 * h_rate[1] + n2 * h_rate[3];
-    vz -= n2 * h_rate[2];
+    if (h_rate) {
+        vx -= n0 * h_rate[0] + n1 * h_rate[5] + n2 * h_rate[4];
+        vy -= n1 * h_rate[1] + n2 * h_rate[3];
+        vz -= n2 * h_rate[2];
+    }
     if (shift != nullptr) {
         shift[0] = static_cast<int>(n0);
         shift[1] = static_cast<int>(n1);

@@ -119,7 +119,7 @@ struct Frame {
     /// coordinate is `x[i] + x_corr[i]` when `kPositionCorrection` holds
     /// (mixed mode) and `x[i]` otherwise; force kernels read the primary
     /// value only, integrators and every host conversion use both. Forces are
-    /// signed 64-bit fixed point (`precision.cuh`): writers encode, readers
+    /// signed fixed point (`precision.cuh`): writers encode, readers
     /// decode, and a failed encode raises `Frame::force_fault`.
     struct Atoms {
         pos_t* x = nullptr; ///< x positions [Angstrom, device].

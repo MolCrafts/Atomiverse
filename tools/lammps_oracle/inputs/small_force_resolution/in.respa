@@ -1,0 +1,22 @@
+units metal
+atom_style full
+boundary p p p
+region box block 0 40 0 40 0 40
+create_box 1 box bond/types 1 angle/types 1 extra/bond/per/atom 1 extra/angle/per/atom 1 extra/special/per/atom 3
+create_atoms 1 single ${x} 4 4
+create_atoms 1 single 4 4 4
+create_atoms 1 single 4 5 4
+mass * 1e30
+group endpoint id 1
+velocity endpoint set ${vx} 0 0 units box
+pair_style zero 8
+pair_coeff * *
+bond_style harmonic
+bond_coeff 1 ${k} ${r0}
+angle_style cosine
+angle_coeff 1 ${k}
+create_bonds single/bond 1 1 2
+create_bonds single/angle 1 1 2 3
+run_style respa 2 2 bond 1 angle 2
+fix integrate all nve
+timestep 0.001

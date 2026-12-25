@@ -105,13 +105,23 @@ TEST(FixWallLJ1043, LaunchRejectsAtomOnWallSurface) {
 TEST(FixWallLJ1043, LaunchRejectsAtomBehindLoWallNamingAxisAndCoord) {
     const double eps = 0.010338, sig = 3.40, rc = 12.0;
     cpu::Context ctx;
-    auto f = one_atom_z(-0.5);
+    cpu::Frame f(3);
+    f.span(kAtom_z)[0] = 4.0;
+    f.span(kAtom_z)[1] = -0.5;
+    f.span(kAtom_z)[2] = 0.0;
+    f.meta.get(kEnergy) = 1.0;
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
+    // Reject an edited axis before indexing the contact diagnostic.
+    wall.axis = 3;
+    EXPECT_THROW(wall.launch({ctx, f, 0, 0}), std::invalid_argument);
+    wall.axis = 2;
     try {
         wall.launch({ctx, f, 0, 0});
         FAIL() << "expected std::runtime_error for an atom behind the wall";
     } catch (const std::runtime_error& e) {
         const std::string msg = e.what();
+        EXPECT_EQ(f.meta.get(kEnergy), 1.0);
+        EXPECT_NE(msg.find("atom 1 "), std::string::npos) << msg;
         EXPECT_NE(msg.find("axis z"), std::string::npos) << msg;
         EXPECT_NE(msg.find("-0.5"), std::string::npos) << msg;
     }
@@ -166,6 +176,17 @@ TEST(FixWallLJ1043, LaunchShiftsEnergyToZeroAtCutoff) {
     wall.launch({ctx, f, 0, 0});
     EXPECT_NEAR(f.meta.get(kEnergy), U_shift(c, r), 1e-12);
     EXPECT_LT(std::fabs(f.meta.get(kEnergy)), 1e-5);
+}
+
+TEST(FixWallLJ1043, LaunchRetainsNormalForceAtExactCutoff) {
+    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    auto f = one_atom_z(rc);
+    cpu::Context ctx;
+    cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
+    wall.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergy), 0.0);
+    EXPECT_NEAR(f.span(kAtom_fz)[0], F_lo(make_coeffs(eps, sig, rc), rc),
+                1e-16);
 }
 
 TEST(FixWallLJ1043, LaunchMirrorsHiWall) {

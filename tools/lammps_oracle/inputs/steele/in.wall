@@ -1,0 +1,14 @@
+clear
+units metal
+atom_style atomic
+boundary f f f
+region box block 0 32 0 32 0 32
+create_box 1 box
+mass 1 39.948
+{atoms}
+pair_style zero 10.0
+pair_coeff * *
+fix surface all wall/lj1043 {face} {plane} {epsilon} {sigma} {cutoff} units box
+fix_modify surface energy yes virial no
+thermo_style custom step pe
+run 0

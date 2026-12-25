@@ -29,6 +29,7 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
@@ -912,7 +913,7 @@ void Backend::flush_segment_(BigInt step_idx) {
 // e8c4c278a8599165a0321ebfcb4e4046ef79ad79. Copyright (2003) Sandia
 // Corporation. GPL-2.0-only. The step's events come from
 // `ATV::md::Respa::step_events`, the op levels from `respa_op_levels`, as on
-// the CPU. Forces are 64-bit fixed point, so the level sum is exact. A level
+// the CPU. Forces are fixed point, so the level sum is exact. A level
 // also stores its energy terms and virial: force kernels accumulate into the
 // Frame's scalars, which `force_clear` resets on every level. Single GPU:
 // rows never move and there are no ghost atoms to refresh.
@@ -949,14 +950,17 @@ __global__ void respa_sum_scalars_k(SystemScalars* scalars, const double* in,
 }
 
 __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in,
-                                   std::size_t rows, int levels) {
+                                   std::size_t rows, int levels,
+                                   ForceFault* fault) {
     const std::size_t i =
         static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= rows)
         return;
     fixed_t total = in[i];
     for (int k = 1; k < levels; ++k)
-        total += in[k * rows + i];
+        if (!force_codec::sum_fixed(total, in[k * rows + i], total))
+            raise_force_fault(fault, ForceFault::kAccumulation,
+                              static_cast<int>(i % (rows / 3)));
     f[i] = total;
 }
 
@@ -1018,7 +1022,7 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
                                  (respa_rows_ + kDefaultBlock - 1)
                                  / kDefaultBlock),
                              kDefaultBlock, 0, stream>>>(
-            f, respa_f_, respa_rows_, respa_levels_);
+            f, respa_f_, respa_rows_, respa_levels_, frame_.force_fault);
         respa_sum_scalars_k<<<1, 32, 0, stream>>>(frame_.scalars, respa_e_,
                                                   respa_levels_);
         break;

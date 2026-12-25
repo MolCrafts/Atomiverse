@@ -1,0 +1,15 @@
+# Obtuse member of the CHARMM public proof matrix.
+units metal
+atom_style full
+boundary p p p
+region box block 0 40 0 40 0 40
+create_box 1 box angle/types 1 extra/angle/per/atom 1 extra/special/per/atom 3
+create_atoms 1 single 4 4 4
+create_atoms 1 single 4.75 4.5 4.25
+create_atoms 1 single 5.9 4.3 5.3
+mass * 1
+pair_style zero 8
+pair_coeff * *
+angle_style cosine
+angle_coeff 1 0.051703999572000003
+create_bonds single/angle 1 1 2 3

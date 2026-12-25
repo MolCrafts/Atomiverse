@@ -3,6 +3,7 @@
 ///        one `launch()` adds a constant F, U = -F·r^u, with a type filter.
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -95,4 +96,41 @@ TEST(FixAddForce, LaunchIsNoOpForAbsentType) {
     EXPECT_NEAR(f.span(kAtom_fz)[0], 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fz)[1], 0.0, 1e-15);
     EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
+}
+
+TEST(FixAddForce, LaunchAccumulatesIntoExistingForceAndEnergy) {
+    auto f = two_atoms();
+    f.span(kAtom_fx)[0] = 1;
+    f.span(kAtom_fy)[0] = 2;
+    f.span(kAtom_fz)[0] = 3;
+    f.meta.get(kEnergy) = 7;
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    pull.launch({ctx, f, 0, 0});
+
+    EXPECT_EQ(f.span(kAtom_fx)[0], 1.5);
+    EXPECT_EQ(f.span(kAtom_fy)[0], 1.75);
+    EXPECT_EQ(f.span(kAtom_fz)[0], 3.125);
+    EXPECT_EQ(pull.last_energy(), -3.125);
+    EXPECT_EQ(f.meta.get(kEnergy), 3.875);
+}
+
+TEST(FixAddForce, LaunchPreservesInteractionVirial) {
+    auto f = two_atoms();
+    f.meta.get(kStress) = {1, 2, 3, -4, -5, -6};
+    const auto before = f.meta.get(kStress);
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    pull.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kStress), before);
+}
+
+TEST(FixAddForce, LaunchRejectsTiltedBox) {
+    auto f = two_atoms();
+    Mat3 cell = Mat3::diagonal(20, 20, 20);
+    cell(0, 1) = 2;
+    f.box = cpu::Box(cell);
+    cpu::Context ctx;
+    cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
+    EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
 }

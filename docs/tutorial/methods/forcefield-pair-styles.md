@@ -372,14 +372,16 @@ For perpendicular distance \(r\) from the wall plane to a fluid-side atom, with
 well depth \(\varepsilon\) and length \(\sigma\):
 
 \[
-U(r)=2\pi\varepsilon\left[
+V(r)=2\pi\varepsilon\left[
   \frac{2}{5}\left(\frac{\sigma}{r}\right)^{10}
   -\left(\frac{\sigma}{r}\right)^{4}
   -\frac{\sqrt{2}\,\sigma^{3}}{3\bigl(r+(0.61/\sqrt{2})\sigma\bigr)^{3}}
-\right]-U(r_c),\qquad 0 < r < r_c.
+\right].
 \]
 
-For \(r\ge r_c\), \(U=0\) and \(F=0\). Force follows LAMMPS `wall_particle`:
+For \(0<r\le r_c\), \(U(r)=V(r)-V(r_c)\). At exactly \(r_c\) the energy
+vanishes and the force retains its interior value, as in LAMMPS
+`wall_particle`. Both vanish for \(r>r_c\). For an interacting atom,
 only the normal component is nonzero. A lo wall (`side = -1`) places fluid at
 coordinates greater than `wall_pos`; \(F_z < 0\) at \(r=4\) Å is attraction
 toward the wall on the equilibrium side of the well.
@@ -447,7 +449,8 @@ Cross-check heights (same \(\varepsilon,\sigma,r_c\); not asserted):
 | 3.0 | −2.892345800523042×10⁻² | +1.508268784423809×10⁻¹ |
 | 4.0 | −3.524796569990036×10⁻² | −2.516225881385955×10⁻² |
 | 5.0 | −1.687854854072667×10⁻² | −1.207703871038502×10⁻² |
-| ≥ \(r_c\) | 0 | 0 |
+| \(r_c=12\) | 0 | −2.4924894798222536×10⁻⁴ |
+| \(r>r_c\) | 0 | 0 |
 
 ### Limitations
 

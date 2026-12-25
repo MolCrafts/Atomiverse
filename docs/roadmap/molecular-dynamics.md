@@ -10,7 +10,7 @@ Tutorial: [MD](../tutorial/ch10-classical-md.md) · [ensembles](../tutorial/ch11
 
 | Mode | Force math / mesh / FFT | Coordinates | Integration, v, m | Energy, virial | Forces |
 | ---- | ----------------------- | ----------- | ----------------- | -------------- | ------ |
-| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit fixed point |
+| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit coarse + 64-bit residual (24 extra fractional bits, [✓ PPPM replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/longrange/pppm/REFERENCE.md#single-rank-ik-pppm)) |
 | `mixed` | FP32 | FP32 + FP32 correction | FP64 | FP64 | 64-bit fixed point |
 | `single` | FP32 | FP32 | FP32 | FP64 | 64-bit fixed point |
 
@@ -106,10 +106,11 @@ cluster hardware.
 | ---------- | :-: | :--: | ----- |
 | Constant E-field | ✓ | ◐ | `FixEfield` (LAMMPS `fix efield`, constant path): \(F = qE\), field in V/Å; \(U = -\sum q\,E\cdot r^u\) through the image flags (orthorhombic and triclinic), no virial (LAMMPS `fix_modify virial` default off). CUDA `cuda::md::FixEfield`: device-only, graph-capturable; unit tests vs analytic and CPU on a charged pair, no external pin. Wire ID 38; Python `FixEfield` via `MD.set_evaluator` on CPU and CUDA |
 | Oscillating E-field | ✓ | ○ | |
-| Constant-force pull | ✓ | ○ | |
+| Constant-force pull | ✓ | ✓ | C++ `md::FixAddForce` in Evaluate and Verlet, orthorhombic cells, signed image flags and no bias virial. [LAMMPS constant-force pins](../../regressions/md/addforce/REFERENCE.md) |
 | Constant-velocity pull (SMD) | ◐ | ○ | No external pin; self-pinned case removed |
 | Uniaxial Deform | ✓ | ✓ | `Deform(Mode::erate` or `Mode::trate, rate, dt, axis)` on both backends: one axis, remap x (the axis row of the cell and the coordinates scale together, so tilted cells keep fractional coordinates), no shear; CUDA unit test vs CPU on a tilted cell; neither backend's `Deform` is exposed to Python |
-| NVT SLLOD (`fix nvt/sllod` + `fix deform erate`, remap v) | ◐ | ◐ | `NvtSllod`, one direction per run (x y z yz xz xy), constant engineering rate, upper-triangular cell, Nosé–Hoover chain of length `tchain` (default 1, the LAMMPS `fix nvt/sllod` default; FixNH order with the carried peculiar temperature), LAMMPS `flip yes` box flip when a tilt passes half its box length (decided at end_of_step, executed at the next pre_exchange with `Domain::image_flip`; on CUDA both on the device). Same scalar laws on both backends (`core/sllod_flow.h`); unit tests: the chain against a transcription of `FixNH::nhc_temp_integrate`, CUDA vs CPU one step and an eight-step `tchain = 3` run (chain variables, unwrapped state), the flip on both backends, and an LJ shear across the flip whose per-step energy and forces equal a freshly built list (CPU) and the CPU run (CUDA). `PressureSeries` writes the six-component −P (lab-frame kinetic, LAMMPS default thermo) for one continuous run. Python: `NvtSllod(..., tchain=1)` + `MD.set_pressure_series` (CUDA). No external pin |
+| NVT SLLOD (`fix nvt/sllod` + `fix deform erate`, remap v) | ◐ | ◐ | `NvtSllod`, one direction per run (x y z yz xz xy), constant engineering rate, upper-triangular cell, Nosé–Hoover chain of length `tchain` (default 1, the LAMMPS `fix nvt/sllod` default; FixNH order with the carried peculiar temperature), LAMMPS `flip yes` box flip when a tilt passes half its box length (decided at end_of_step, executed at the next pre_exchange with `Domain::image_flip`; on CUDA both on the device). Same scalar laws on both backends (`core/sllod_flow.h`); unit tests: the chain against a transcription of `FixNH::nhc_temp_integrate`, CUDA vs CPU one step and an eight-step `tchain = 3` run (chain variables, unwrapped state), the flip on both backends, and an LJ shear across the flip whose per-step energy and forces equal a freshly built list (CPU) and the CPU run (CUDA). `PressureSeries` writes the six-component −P (lab-frame kinetic, LAMMPS default thermo) for one continuous run. Python: `NvtSllod(..., tchain=1)` + `MD.set_pressure_series` (CUDA). |
+| NVT SLLOD xy shear through a box flip | ✓ | ✓ | [LAMMPS 22 Jul 2025 comparison](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/dynamics/sllod/REFERENCE.md) through public C++ MD on CPU and CUDA covers positive and negative xy shear, an exact half-length tilt and a boundary crossing on the flip step. |
 | Lees–Edwards / heat flux | ○ | ○ | |
 
 ## 5. Ab initio MD
