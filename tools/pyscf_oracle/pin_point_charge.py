@@ -15,7 +15,7 @@ def main():
     deck = json.loads(parser.parse_args().input.read_text())
     scale = deck["angstrom_in_bohr"]
     atoms = [(z, np.array(xyz) * scale) for z, *xyz in deck["nuclei_angstrom"]]
-    settings = dict(unit="Bohr", basis="sto-3g", cart=True, charge=0, spin=0)
+    settings = {"unit": "Bohr", "basis": "sto-3g", "cart": True, "charge": 0, "spin": 0}
     mol = gto.M(atom=atoms, verbose=0, **settings)
     # grad_hcore_mm creates spherical auxiliary sites. The s/p AO order and
     # normalization are identical in both conventions for this basis.
@@ -43,24 +43,24 @@ def main():
                 + grad.grad_nuc_mm()
             )
         forces = -np.vstack((qm, mm))
-        record = dict(
-            case=name,
-            pyscf=pyscf.__version__,
-            molecule=settings,
-            mm_derivative_cart=False,
-            angstrom_in_bohr=scale,
-            nuclei_angstrom=deck["nuclei_angstrom"],
-            sites_angstrom_e=sites,
-            conv_tol=mf.conv_tol,
-            conv_tol_grad=mf.conv_tol_grad,
-            max_cycle=mf.max_cycle,
-            converged=mf.converged,
-            energy_ha=mf.e_tot,
-            qm_gradient_ha_bohr=qm.tolist(),
-            mm_gradient_ha_bohr=mm.tolist(),
-            forces_ha_bohr=forces.tolist(),
-            total_force_ha_bohr=forces.sum(axis=0).tolist(),
-        )
+        record = {
+            "case": name,
+            "pyscf": pyscf.__version__,
+            "molecule": settings,
+            "mm_derivative_cart": False,
+            "angstrom_in_bohr": scale,
+            "nuclei_angstrom": deck["nuclei_angstrom"],
+            "sites_angstrom_e": sites,
+            "conv_tol": mf.conv_tol,
+            "conv_tol_grad": mf.conv_tol_grad,
+            "max_cycle": mf.max_cycle,
+            "converged": mf.converged,
+            "energy_ha": mf.e_tot,
+            "qm_gradient_ha_bohr": qm.tolist(),
+            "mm_gradient_ha_bohr": mm.tolist(),
+            "forces_ha_bohr": forces.tolist(),
+            "total_force_ha_bohr": forces.sum(axis=0).tolist(),
+        }
         print(json.dumps(record, allow_nan=False))
 
 
