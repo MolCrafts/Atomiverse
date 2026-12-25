@@ -47,14 +47,14 @@ struct ScreenedException {
     force_t lj_scale, coul_scale;
 };
 
-template <bool Energy, bool Virial, class Repulsion>
+template <bool Energy, bool Virial, class Repulsion, class Coeff>
 __global__ void
 screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
                     const pos_t* y, const pos_t* z, const force_t* q,
-                    const tile::TypedPairCoeff* table, Box box_arg,
-                    force_t alpha, force_t qqrd2e, force_t coul_cut2,
-                    fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault,
-                    acc_t* partial, int partial_stride, int partial_offset) {
+                    const Coeff* table, Box box_arg, force_t alpha,
+                    force_t qqrd2e, force_t coul_cut2, fixed_t* fx, fixed_t* fy,
+                    fixed_t* fz, ForceFault* fault, acc_t* partial,
+                    int partial_stride, int partial_offset) {
     const BoxGeometry<force_t> box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t e = 0, v[6] = {};
@@ -68,20 +68,34 @@ screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
         if (r2 > 0) {
             const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2), ar = alpha / inv;
             force_t fr = 0, en = 0;
-            if (t.lj_scale != 0) {
-                const tile::Contribution lj =
-                    tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
-                fr = lj.fpair;
-                en = lj.energy;
-            }
-            if (r2 < coul_cut2) {
-                const force_t qq = qqrd2e * q[i] * q[j] * inv;
-                const force_t screened = t.coul_scale - erf(ar);
-                fr += qq
-                      * (screened
-                         + force_t(1.1283791670955126) * ar * exp(-ar * ar))
-                      * inv2;
-                en += qq * screened;
+            if constexpr (requires {
+                              Repulsion::screened(r2, alpha, t.lj_scale,
+                                                  table[t.ab]);
+                          }) {
+                // Even scale zero must subtract the bare attraction supplied
+                // by the dispersion mesh. No electrostatic term in this style.
+                if (r2 < coul_cut2) {
+                    const auto lj =
+                        Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]);
+                    fr = lj.fpair;
+                    en = lj.energy;
+                }
+            } else {
+                if (t.lj_scale != 0) {
+                    const tile::Contribution lj =
+                        tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
+                    fr = lj.fpair;
+                    en = lj.energy;
+                }
+                if (r2 < coul_cut2) {
+                    const force_t qq = qqrd2e * q[i] * q[j] * inv;
+                    const force_t screened = t.coul_scale - erf(ar);
+                    fr += qq
+                          * (screened
+                             + force_t(1.1283791670955126) * ar * exp(-ar * ar))
+                          * inv2;
+                    en += qq * screened;
+                }
             }
             const force_t f[3] = {fr * dx, fr * dy, fr * dz};
             adds.add(0, fx, i, -f[0], fault);
@@ -221,10 +235,10 @@ class ScreenedExceptions {
     int blocks() const { return blocks_; }
 
     /// @brief Enqueue the pass into the engine's extra partial slots.
-    template <bool Energy, bool Virial, class Repulsion, class Engine>
+    template <bool Energy, bool Virial, class Repulsion, class Engine,
+              class Coeff>
     void launch(const LaunchContext& ctx, const Engine& engine,
-                const tile::TypedPairCoeff* table, double alpha,
-                force_t coul_cut2) const {
+                const Coeff* table, double alpha, force_t coul_cut2) const {
         if (!count_)
             return;
         auto& f = ctx.frame;

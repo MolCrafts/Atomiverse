@@ -19,6 +19,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairLJPME
 
+::: ATV::cuda::PairLJPME
+
 ::: ATV::longrange::LJMix
 
 ::: ATV::longrange::LJPart

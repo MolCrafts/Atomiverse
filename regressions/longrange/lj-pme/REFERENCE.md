@@ -91,3 +91,23 @@ For M grid points, q channels and N atoms, FFTs cost O(q M log M).
 Spread and gather cost at most O(q N p³). The mode contraction costs
 O(q M) for complementary channels and O(q² M) for dense B. Real work
 follows the neighbor list. FFT storage scales as O(q M).
+
+## CUDA replay
+
+Compile the same client as CUDA C++20 and link to the CUDA-enabled
+library. Compare the same input and output records, including all three
+snapshots of the continuing MD run. Require FP64 relative error at most
+1e-9 against CPU for energy, each force and each virial component, with
+1e-12 absolute tolerance for exact zeros. Apply the LAMMPS limits above
+independently to both clients.
+
+The real pass gathers type indices at neighbor rebuild and reads A and B
+from the resolved pair table. Each masked pair gets one thread, including
+s = 0, and its partial contributes to the same reduction as ordinary tiles.
+For the mesh, a warp spreads one site and later gathers its three fields
+with the stored stencil. Consecutive lanes visit adjacent z indices.
+Batched cuFFT transforms keep channels contiguous. One thread per stored
+frequency computes Cρ, forms all three gradient spectra and contributes to
+the block sums for energy and virial. The final reduction adds the zero
+and self terms once. A device revision check refreshes G, ik and virial
+weights on cell changes. This preserves the costs and normalization above.

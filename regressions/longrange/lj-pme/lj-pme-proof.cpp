@@ -1,11 +1,24 @@
-// Public CPU LJ-PME replay. See REFERENCE.md for the record format.
+// Public LJ-PME replay. See REFERENCE.md for the record format.
 #include "atomiverse/core/log.h"
+#ifdef __CUDACC__
+#include "atomiverse/cuda/dynamics/deform.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/longrange/lj_pme.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+namespace backend = ATV::cuda;
+using List = backend::NeighborList;
+#else
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/longrange/lj_pme.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+namespace backend = ATV::cpu;
+using List = backend::md::NeighborList<>;
+#endif
 #include <iomanip>
 #include <iostream>
 
@@ -66,8 +79,8 @@ int main() {
         using namespace longrange;
         auto configure = [&](auto& driver) {
             driver.set_units("lj");
-            driver.set_neighbor(cpu::md::NeighborList<>{cutoff, .3});
-            driver.set_evaluator(cpu::PairLJPME{
+            driver.set_neighbor(List{cutoff, .3});
+            driver.set_evaluator(backend::PairLJPME{
                 rows,
                 cutoff,
                 alpha,
@@ -80,11 +93,11 @@ int main() {
                 {0, 0, .5}});
         };
         if (mode == "live") {
-            cpu::md::MD sim;
+            backend::md::MD sim;
             configure(sim);
-            sim.set_integrator(cpu::md::VelocityVerlet{.001});
+            sim.set_integrator(backend::md::VelocityVerlet{.001});
             sim.set_thermo(1, {"pe", "press"});
-            using Deform = cpu::md::Deform;
+            using Deform = backend::md::Deform;
             sim.on(md::Phase::initial_integrate)
                 .add(Deform{Deform::Mode::erate, 1., .001}, 200);
             sim.build();
@@ -95,7 +108,7 @@ int main() {
                 snapshot(step);
             }
         } else {
-            cpu::Evaluate eval;
+            backend::Evaluate eval;
             configure(eval);
             eval.build();
             eval.run(f);

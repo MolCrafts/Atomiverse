@@ -846,6 +846,7 @@ atv_unit_test(cuda/gpw/internal/test_spectral_fft.cu REQUIRES GPW PW OWN_EXE LIN
 
 # ── cuda/longrange ────────────────────────────────────────────────────
 atv_unit_test(cuda/longrange/test_ewald.cu)
+atv_unit_test(cuda/longrange/test_lj_pme.cu REQUIRES KSPACE EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/longrange/test_pme.cu REQUIRES KSPACE)
 
 # ── cuda/minimize ─────────────────────────────────────────────────────

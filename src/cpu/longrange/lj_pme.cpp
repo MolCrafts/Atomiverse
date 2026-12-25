@@ -239,40 +239,8 @@ PairLJPME::PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha,
                      longrange::LJPart part, std::array<double, 3> special)
     : table_(rows, cutoff), alpha_(alpha), mesh_(mesh), order_(order),
       mix_(mix), part_(part), special_(special) {
-    if (!(alpha > 0) || !std::isfinite(alpha) || order < 3 || order > 7)
-        throw std::invalid_argument(
-            "PairLJPME: require finite alpha > 0 and order 3..7");
-    int size = 1;
-    for (int n : mesh) {
-        if (n < order || n > std::numeric_limits<int>::max() / size)
-            throw std::invalid_argument(
-                "PairLJPME: mesh must cover the stencil and fit int indexing");
-        size *= n;
-    }
-    for (double w : special)
-        if (!(w >= 0 && w <= 1))
-            throw std::invalid_argument(
-                "PairLJPME: special mixing.weights must be in [0,1]");
-    for (const auto& r : rows) {
-        if (r.cutoff && *r.cutoff != cutoff)
-            throw std::invalid_argument("PairLJPME: use a common cutoff");
-        cross_ |= r.type_i != r.type_j;
-    }
-    table_.build(0, false);
-    if (mix == longrange::LJMix::geometric) {
-        for (int i = 0; i < table_.n_types(); ++i)
-            for (int j = 0; j < i; ++j) {
-                const auto& a = table_(i, i);
-                const auto& b = table_(j, j);
-                if (a.cut_lj && b.cut_lj)
-                    table_.set_coeff({i, j, std::sqrt(a.epsilon * b.epsilon),
-                                      std::sqrt(a.sigma * b.sigma)});
-            }
-        for (const auto& r : rows)
-            if (r.type_i != r.type_j)
-                table_.set_coeff(r);
-        table_.build(0, false);
-    }
+    cross_ = longrange::internal::resolve_lj_table(table_, rows, cutoff, alpha,
+                                                   mesh, order, mix, special);
 }
 
 void PairLJPME::build(const BuildContext& ctx) {

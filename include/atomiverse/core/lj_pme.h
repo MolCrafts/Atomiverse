@@ -7,6 +7,8 @@
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/pppm_ik.h"
 
+#include <array>
+
 namespace ATV::longrange {
 /// @brief Mixing for diagonal LJ rows. Explicit cross rows take precedence.
 enum class LJMix { geometric, arithmetic };
@@ -14,15 +16,61 @@ enum class LJMix { geometric, arithmetic };
 enum class LJPart { full, real, reciprocal };
 
 namespace internal {
+// Validate both backends against the same split and resolve the real and
+// reciprocal coefficients together. Return whether any cross row was supplied.
+inline bool resolve_lj_table(LJTypeTable& table,
+                             const std::vector<LJTypeCoeff>& rows,
+                             double cutoff, double alpha,
+                             std::array<int, 3> mesh, int order, LJMix mix,
+                             std::array<double, 3> special) {
+    bool cross = false;
+    if (!(alpha > 0) || !std::isfinite(alpha) || order < 3 || order > 7)
+        throw std::invalid_argument(
+            "PairLJPME: require finite alpha > 0 and order 3..7");
+    int size = 1;
+    for (int n : mesh) {
+        if (n < order || n > std::numeric_limits<int>::max() / size)
+            throw std::invalid_argument(
+                "PairLJPME: mesh must cover the stencil and fit int indexing");
+        size *= n;
+    }
+    for (double w : special)
+        if (!(w >= 0 && w <= 1))
+            throw std::invalid_argument(
+                "PairLJPME: special weights must be in [0,1]");
+    for (const auto& r : rows) {
+        if (r.cutoff && *r.cutoff != cutoff)
+            throw std::invalid_argument("PairLJPME: use a common cutoff");
+        cross |= r.type_i != r.type_j;
+    }
+    table.build(0, false);
+    if (mix == longrange::LJMix::geometric) {
+        for (int i = 0; i < table.n_types(); ++i)
+            for (int j = 0; j < i; ++j) {
+                const auto& a = table(i, i);
+                const auto& b = table(j, j);
+                if (a.cut_lj && b.cut_lj)
+                    table.set_coeff({i, j, std::sqrt(a.epsilon * b.epsilon),
+                                     std::sqrt(a.sigma * b.sigma)});
+            }
+        for (const auto& r : rows)
+            if (r.type_i != r.type_j)
+                table.set_coeff(r);
+        table.build(0, false);
+    }
+    return cross;
+}
+
 struct LJScreened {
     double fpair, energy;
 };
 
+template <class Coeff>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline LJScreened lj_screened(double r2, double alpha, double scale,
-                                  const LJPairCoeff& c) {
+                                  const Coeff& c) {
     const double inv = 1 / r2, r6 = inv * inv * inv, x = alpha * alpha * r2;
     const double e = ::exp(-x);
     // Subtract the unscaled bare attraction already present in the mesh.
@@ -38,8 +86,11 @@ inline double lj_binomial_weight(const LJPairCoeff& diagonal, int a) {
            / 4;
 }
 
-inline double lj_zero_prefactor(double alpha) {
-    return -units::pi * std::sqrt(units::pi) * alpha * alpha * alpha / 6;
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline double lj_zero_prefactor(double alpha) {
+    return -units::pi * ::sqrt(units::pi) * alpha * alpha * alpha / 6;
 }
 inline double lj_self(double alpha, double sum) {
     const double a3 = alpha * alpha * alpha;
@@ -92,9 +143,12 @@ struct LJChannels {
 // Orthogonal cells make G invariant under each axis reflection. At Nyquist
 // the conjugate keeps that axis: odd derivatives and mixed products with
 // exactly one such axis cancel. Both Nyquist indices survive in a shear.
-inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3],
-                                 const double lengths[3], double alpha,
-                                 int order, const double* gf) {
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3],
+                                     const double lengths[3], double alpha,
+                                     int order, const double* gf) {
     double k[3], s[3], sq = 0, window = 1;
     bool ny[3];
     for (int d = 0; d < 3; ++d) {
@@ -103,16 +157,15 @@ inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3],
         k[d] = 2 * units::pi * h / lengths[d];
         sq += k[d] * k[d];
         ny[d] = 2 * h == -mesh[d];
-        s[d] = std::sin(u);
+        s[d] = ::sin(u);
         s[d] *= s[d];
         window *= pppm_powsinxx(u, 2 * order);
     }
     PppmHalfMode mode;
     if (sq == 0)
         return mode;
-    const double b = std::sqrt(sq) / (2 * alpha), e = std::exp(-b * b);
-    const double nom =
-        2 * b * b * (b * std::sqrt(units::pi) * std::erfc(b) - e);
+    const double b = ::sqrt(sq) / (2 * alpha), e = ::exp(-b * b);
+    const double nom = 2 * b * b * (b * ::sqrt(units::pi) * ::erfc(b) - e);
     const double H = nom + e;
     const double D = pppm_gf_denom_scalar(gf, order, s[0], s[1], s[2]);
     mode.green = 2 * lj_zero_prefactor(alpha) * H * window / D;
