@@ -204,6 +204,7 @@ def main() -> int:
         "method",
         choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
+    p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -533,15 +534,25 @@ def main() -> int:
         return 0 if out.get("converged", True) else 1
 
     if m == "delta-scf":
-        # UHF ΔSCF with IMOM occupation locking (PySCF scf.addons.mom_occ_).
+        # UHF ΔSCF with MOM or IMOM occupation locking (PySCF scf.addons.mom_occ_).
         # Default promotion: α HOMO → LUMO on a closed-shell RHF reference.
-        import numpy as np
         from pyscf.scf import addons
 
         mf0 = scf.RHF(mol)
         mf0.conv_tol = args.conv_tol
-        e0 = float(mf0.kernel())
-        nmo = int(mf0.mo_coeff.shape[1])
+        if mol.spin:
+            raise ValueError("delta-scf pin requires a closed-shell RHF seed")
+        mf0.kernel()
+        if not mf0.converged:
+            raise RuntimeError("RHF warm start did not converge")
+        ground = scf.UHF(mol)
+        ground.conv_tol = args.conv_tol
+        ground.max_cycle = 200
+        half = mf0.make_rdm1() / 2
+        e0 = float(ground.kernel((half, half)))
+        if not ground.converged:
+            raise RuntimeError("ground UHF did not converge")
+        nmo = ground.mo_coeff.shape[-1]
         nocc = int(mol.nelectron // 2)
         from_mo = int(args.from_mo) if args.from_mo is not None else nocc - 1
         to_mo = int(args.to_mo) if args.to_mo is not None else nocc
@@ -556,23 +567,30 @@ def main() -> int:
                 )
             )
             return 2
-        mo0 = np.asarray(mf0.mo_coeff)
-        occ_a = np.zeros(nmo)
-        occ_b = np.zeros(nmo)
-        occ_a[:nocc] = 1.0
-        occ_b[:nocc] = 1.0
-        occ_a[from_mo] = 0.0
-        occ_a[to_mo] = 1.0
-
-        def _rdm1(C, occ):
-            return np.einsum("pi,i,qi->pq", C, occ, C)
-
-        dm = (_rdm1(mo0, occ_a), _rdm1(mo0, occ_b))
+        occ = ground.mo_occ.copy()
+        occ[0, from_mo] = 0
+        occ[0, to_mo] = 1
         mfu = scf.UHF(mol)
         mfu.conv_tol = args.conv_tol
         mfu.max_cycle = 200
-        mfu = addons.mom_occ_(mfu, (mo0, mo0), (occ_a.copy(), occ_b.copy()))
+        dm = mfu.make_rdm1(ground.mo_coeff, occ)
+        selector = addons.mom_occ_(mfu, ground.mo_coeff, occ).get_occ
+        if args.mom_style == "mom":
+            # hf.kernel also calls get_occ for the final convergence check.
+            def live_occ(mo_energy, mo_coeff):
+                nonlocal selector
+                selected = selector(mo_energy, mo_coeff)
+                selector = addons.mom_occ_(mfu, mo_coeff, selected).get_occ
+                mfu.get_occ = live_occ
+                return selected
+
+            mfu.get_occ = live_occ
         e1 = float(mfu.kernel(dm))
+        if not mfu.converged or not e1 > e0:
+            raise RuntimeError("excited UHF failed to converge or collapsed")
+        out.update(mom_style=args.mom_style, ground_converged=ground.converged,
+                   ao_labels=mol.ao_labels(), mo_occ=mfu.mo_occ.tolist(),
+                   mo_energy=mfu.mo_energy.tolist(), density=mfu.make_rdm1().tolist())
         de_ha = e1 - e0
         out["e_ground_ha"] = e0
         out["e_excited_ha"] = e1
@@ -587,7 +605,7 @@ def main() -> int:
             ss, mult = mfu.spin_square()
             out["s2"] = float(ss)
             out["multiplicity"] = float(mult)
-        out["oracle"] = "pyscf_scf_addons_mom_occ_imom"
+        out["oracle"] = f"pyscf_scf_addons_mom_occ_{args.mom_style}"
         print(json.dumps(out, indent=2, sort_keys=True))
         return 0
 

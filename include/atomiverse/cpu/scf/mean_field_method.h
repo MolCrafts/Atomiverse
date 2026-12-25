@@ -426,7 +426,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        each spin channel into the private reference buffers used by
     ///        the density stage. No-op side effect on the determinant.
     /// @param det Seed wavefunction; occupations select the columns.
-    /// @throws std::invalid_argument on empty occupation or dimension
+    /// @throws std::invalid_argument on empty alpha occupation or dimension
     ///         mismatch with a subsequent `run` basis.
     void set_mom_reference(const SlaterDeterminant& det);
 
@@ -834,6 +834,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    friend class UHF; // Scope temporary reference columns to delta_scf.
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when
     /// `mom == Off`. Updated in-place by DensityStage under MomStyle::MOM.
     RealMatrix mom_ref_C_alpha_;
