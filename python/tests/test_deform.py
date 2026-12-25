@@ -113,14 +113,15 @@ def test_set_deform_after_run(device, argon_frame):
         sim.set_deform("erate", 0, 0.01)
 
 
-def test_set_deform_returns_requested_virial_after_compression(device, tmp_path):
+@pytest.mark.parametrize("vx", [0.0, -0.5])
+def test_set_deform_returns_requested_virial_after_compression(device, tmp_path, vx):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(12)
     atoms = molpy.Block()
     for key, separation in zip("xyz", (2.6, 0, 0)):
         atoms.insert(key, np.array([1.0, 1.0 + separation]))
-        atoms.insert("v" + key, np.zeros(2))
+        atoms.insert("v" + key, np.array([0.0, vx if key == "x" else 0.0]))
     atoms.insert("mass", np.ones(2))
     atoms.insert("type_id", np.ones(2, dtype=np.uint32))
     frame["atoms"] = atoms
@@ -133,7 +134,10 @@ def test_set_deform_returns_requested_virial_after_compression(device, tmp_path)
     sim.run(frame, 1)
 
     # Initially outside the cutoff, the pair contributes only after remap.
-    inv6 = (2.6 * 0.9) ** -6
+    # Drift must precede deformation so the displacement scales too.
+    distance = (2.6 + vx * 0.1) * 0.9
+    np.testing.assert_allclose(np.ptp(frame["atoms"]["x"]), distance, rtol=1e-12)
+    inv6 = distance**-6
     xx = 24 * inv6 * (2 * inv6 - 1)
     np.testing.assert_allclose(
         frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12
