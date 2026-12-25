@@ -29,7 +29,7 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     cpu::Frame frame(static_cast<int>(atoms.size()));
     int row = 0;
     for (auto atom : atoms) {
-#ifdef ATV_CUDA_PRECISION_SINGLE
+#if defined(ATV_HAS_CUDA) && defined(ATV_CUDA_PRECISION_SINGLE)
         // Compare at the geometry the single-mode Frame can represent.
         atom.y = static_cast<ATV::cuda::mixed_t>(atom.y);
         atom.z = static_cast<ATV::cuda::mixed_t>(atom.z);
