@@ -13,6 +13,60 @@ backend evidence and saved comparisons.
 See [screened LJ and SHAKE](paired.md) for the CPU and CUDA entry points,
 archived comparisons and build requirements.
 
+## Paired field, solvent and electronic structure runs
+
+Read the CPU and CUDA fields in the product checkout's
+[benchmark catalogue](../../../../benchmarks/roadmap.toml) by ID.
+At `95ae80ae3` the rows marked “no ID” have no dedicated entry.
+`forcefield.gaff.parameterization` covers the wider workflow, so it
+cannot establish the backend state of charge assignment alone.
+
+These directories under `/mdata/lijichen/tack-runs/autodev-capability`
+hold the paired runs. Read `job.json` for `ref.run_id`, then open
+`.molq/jobs/<run_id>/` for the files below. The scripts describe historical
+builds. For fresh runs use the [testbox build and GPU execution split](../SKILL.md#fresh-fp64-comparison)
+with the relevant clients and flags.
+
+| Catalogue ID | Public path and reference | Run directory | CPU / CUDA evidence |
+| --- | --- | --- | --- |
+| No ID | Add `FixOscillatingEfield` at MD `post_force` as in the run's `replay.cpp`. Compare split and continuous steps with LAMMPS 20250722. | `cuda-oscillating-efield-cuda-final516eb77f5` | `efield.jsonl` / `gpu.jsonl` |
+| `multiscale.gb-obc2` | Run `GbObc2` through Evaluate using `regressions/multiscale/gb_obc2/compare.py` with each client built from `evaluate.cpp`. Define `GB_CUDA` for CUDA. Compare with OpenMM Reference. | `gb-obc2-cuda-final89f6c8551` | `host.eval` / `gpu.eval` |
+| `hf.periodic.kuhf` | Compile `regressions/scf/periodic-hf/kuhf.cpp` as CUDA to exercise both `KUHF::run` methods against PySCF. | `hf-kuhf-cuda-final` | `public.log` contains both energies and mask checks |
+| No ID | Call `AM1BCCCharges(method, family, device=d).assign(mol)` with `cpu` and `cuda` for both `bcc` and `abcg2`. Check raw and corrected charges against AmberTools as in `replay.py`. | `cuda-am1-bcc-cuda-final618c6d3` | `results.json` contains the paired phenol and acetate records |
+| `hf.delta_scf` | Compile `regressions/scf/uhf/delta-scf.cpp` as CUDA for both `UHF::delta_scf` paths. Keep the PySCF checker's joint spin rotation for N₂. | `cuda-delta-scf-cuda-final79235ff-b` | `out` records CUDA results after the client checks CPU energy parity |
+| No ID | Use Evaluate with `PairGaussianCoul` in `regressions/md/constant-potential/gaussian-coul-tiles.cpp`. Define `GAUSSIAN_CUDA` for CUDA. Check the analytic diagonal separately. | `cuda-gaussian-coul-cuda-final-1b6b900f` | `cpu_pairs.jsonl` / `gpu_pairs.jsonl` |
+| No ID | Use `PairDpd` in `regressions/forcefield/dpd/dimer.cpp` with `DPD_CUDA` for CUDA. Convert LAMMPS virial pressure to extensive virial with volume divided by nktv2p. | `cuda-dpd-cuda-final-c81a09f1-v1` | `verify_dimer.jsonl` / `gpu_dimer.jsonl` |
+| `post-hf.rmp2.energy` | Compare `scf.MP2(rhf).run(frame)` and `scf.CudaMP2(cuda_rhf).run(frame)` with PySCF. The common `MP2` constructor also accepts `CudaRHF`. | `cuda-mp2-python-cuda-final-47f18a87` | `results.json` and `common.json` identify each backend |
+| `longrange.ewald-2d` | Feed `regressions/longrange/ewald-2d/input.txt` to the `ewald-2d.cpp` Evaluate client with no argument for CPU and `cuda` for CUDA. Use neutral xy-periodic slabs for the Parry pins. | `ewald-2d-cuda-final686a8fbf9` | `cpu.txt` / `cuda.txt` |
+
+### Recheck saved field, Ewald and delta-SCF outputs
+
+Run from the integration root. These comparisons read archived outputs
+and current pins without launching a new simulation.
+
+```bash
+tack autodev slot --cluster testbox --cpus 8 --memory-gib 32 -- bash -s <<'REPLAY'
+set -euo pipefail
+R=/mdata/lijichen/tack-runs/autodev-capability
+F=$R/cuda-oscillating-efield-cuda-final516eb77f5
+D=$R/cuda-delta-scf-cuda-final79235ff-b
+W=$R/ewald-2d-cuda-final686a8fbf9
+f=$F/.molq/jobs/a11a6ab5b59847e7af418112b145ca96
+d=$D/.molq/jobs/8fb48b64e21a40efa205eb6345704ea8
+w=$W/.molq/jobs/6c396358d9cb47c08f5d967685e39efd
+python3 -B "$F/check.py" "$f/efield.jsonl" & cpu=$!
+python3 -B "$F/check.py" "$f/gpu.jsonl" & gpu=$!
+python3 -B "$F/check.py" "$f/gpu.jsonl" "$f/efield.jsonl" & parity=$!
+python3 -B "$W/check.py" regressions/longrange/ewald-2d/pins.jsonl "$w" & slab=$!
+/mdata/lijichen/tack-runs/oracles/electronic/bin/python -B regressions/scf/uhf/delta-scf/compare.py < "$d/out" & delta=$!
+wait "$cpu"
+wait "$gpu"
+wait "$parity"
+wait "$slab"
+wait "$delta"
+REPLAY
+```
+
 ## Group A short-range pairs
 
 [Backend states](../../../../benchmarks/roadmap.toml) belong to the product
