@@ -349,6 +349,20 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     }
 }
 
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
+    cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 11;
+    UHF hcore{BasisSet::Pople631G, 6, 5};
+    UHF fallback{BasisSet::Pople631G, 6, 5};
+    fallback.init_guess = InitGuess::MINAO;
+    for (auto* method : {&hcore, &fallback}) {
+        method->max_iter = 1;
+        method->set_threads(1);
+        method->run(frame);
+    }
+    EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
+}
+
 #ifdef ATV_HAS_EVALUATE
 // After a pass co-bound with a classical source, `kEnergy` carries the sum
 // but `kEnergyElectronic` carries the QM share alone. The classical stub

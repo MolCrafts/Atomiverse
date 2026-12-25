@@ -294,11 +294,11 @@ reason = "Linear-dependence threshold/canonical pruning rows not migrated."
 id = "hf.guess"
 chapter = "hartree-fock.md"
 label = "Hcore / MINAO initial guesses"
-scope = "UHF O2 explicitly covers two branches; full element/occupation guess capability not migrated."
+scope = "Cartesian all-electron MINAO for H through F where orbital data exist. Compare balanced UHF spin seeds, fractional occupations and traces before SCF."
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "UHF O2 explicitly covers two branches; full element/occupation guess capability not migrated."
+reason = "Occupied ANO-RCC data cover H through F. Full-rank STO-3G seed pins and the O2 Hcore control are archived in regressions/scf/uhf. Official initial-density rows remain pending."
 
 [[capabilities]]
 id = "hf.aspc"

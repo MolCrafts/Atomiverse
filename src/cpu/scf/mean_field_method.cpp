@@ -1203,8 +1203,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             guess && guess->has_beta && guess->P_beta.dimension() == 2
             && static_cast<int>(guess->P_beta.shape()[0]) == n
             && static_cast<int>(guess->P_beta.shape()[1]) == n;
-        const bool want_minao = (init_guess == InitGuess::MINAO)
-                                && !valid_guess_alpha && minao_supported(ints);
+        const bool request_minao =
+            init_guess == InitGuess::MINAO && !valid_guess_alpha;
+        const bool want_minao = request_minao && minao_supported(ints);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
@@ -1245,9 +1246,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_alpha = P_minao;
             P_beta = P_alpha;
         } else if (want_minao) {
-            // pyscf.scf.uhf.UHF.init_guess_by_minao: dma = dmb = ½ P_MINAO.
-            // _break_dm_spin_symm acts only when mol.spin == 0, so an open
-            // shell keeps the spin-averaged projection.
+            // PySCF UHF.init_guess_by_minao(breaksym=0) for either spin.
             P_alpha = 0.5 * P_minao;
             P_beta = 0.5 * P_minao;
         } else if (restricted) {
@@ -1258,9 +1257,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             const bool is_ks = (method_ == MeanFieldType::KS);
             // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
             // Different spin occupations already give a polarized Hcore
-            // density, so preserve its Aufbau orbitals.
+            // density. Preserve Aufbau orbitals also for a MINAO request
+            // that reached this branch because the pack was unsupported.
             const bool polarized_hcore =
-                is_hf && n_alpha != n_beta && init_guess == InitGuess::Hcore;
+                is_hf && n_alpha != n_beta
+                && (init_guess == InitGuess::Hcore || request_minao);
             const bool skip_mixing =
                 (is_ks && (n_alpha == n_beta)) || rohf || polarized_hcore;
             if (n_alpha > 0 && n_beta > 0 && !skip_mixing)

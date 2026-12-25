@@ -138,9 +138,9 @@ void expect_projection(DeviceInput& input,
 }
 
 TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements) {
-    // The target STO-3G tables and MINAO tables intersect at H/C/N/O.
+    // The target STO-3G tables and MINAO tables intersect at H through O.
     // MINAO also provides F, but the target basis has no F entry.
-    for (int z : {1, 6, 7, 8}) {
+    for (int z : {1, 2, 3, 4, 5, 6, 7, 8}) {
         const auto frame = geometry({z}, {0.23, -0.71, 0.49});
         const cpu::scf::internal::IntegralWorkspace cpu{
             frame, cpu::scf::BasisSet::STO3G};
@@ -153,7 +153,8 @@ TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements) {
 
 TEST(UhfMinaoGuess,
      SeedReusesSetupForChangedGeometryAndNeutralAtomicOccupations) {
-    for (const std::vector<int> z : {std::vector<int>{8, 1}, {8, 8}}) {
+    for (const std::vector<int> z :
+         {std::vector<int>{8, 1}, {8, 8}, {2, 1}, {3, 1}, {4, 1}, {5, 1}}) {
         auto frame = geometry(z, {0.13, -0.21, 0.37, 1.62, 0.49, -1.13});
         cpu::scf::internal::IntegralWorkspace cpu{
             frame, cpu::scf::BasisSet::STO3G, /*charge=*/1};
@@ -212,8 +213,8 @@ TEST(UhfMinaoGuess, SeedRejectsSingularOverlapWithoutPublishingDensity) {
 }
 
 TEST(UhfMinaoGuess, SeedKeepsCoreHamiltonianStartForUnsupportedElement) {
-    const int z = 2;
-    const auto frame = geometry({z}, {0, 0, 0});
+    const int z = 10; // Missing metadata, with a valid one-AO workspace.
+    const auto frame = geometry({2}, {0, 0, 0});
     const cpu::scf::internal::IntegralWorkspace cpu{frame,
                                                     cpu::scf::BasisSet::STO3G};
     DeviceInput input(cpu);
