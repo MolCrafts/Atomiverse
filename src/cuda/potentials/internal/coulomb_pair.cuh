@@ -14,6 +14,10 @@ namespace ATV::cuda::internal {
 struct CoulombWeights {
     force_t shell[3] = {1, 1, 1};
 
+    bool ordinary() const {
+        return shell[0] == 1 && shell[1] == 1 && shell[2] == 1;
+    }
+
     void set(double a, double b, double c) {
         if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
             throw std::invalid_argument("Coulomb shell weights must be finite");
@@ -33,7 +37,7 @@ struct CoulombPair {
     CoulombPair(const Frame& frame, potentials::CoulKernel kernel,
                 CoulombWeights w)
         : base{kernel, frame.atoms.charge}, weights(w) {
-        if (w.shell[0] == 1 && w.shell[1] == 1 && w.shell[2] == 1)
+        if (w.ordinary())
             return;
         const auto& a = frame.atoms;
         if (frame.n_bonds() && (!a.nspecial || !a.special || !a.maxspecial))
