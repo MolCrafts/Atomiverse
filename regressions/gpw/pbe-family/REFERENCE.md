@@ -110,6 +110,44 @@ the corresponding CPU component in either run. The gate was 1e−9.
 | revPBE | 2.25e−15 | 9.49e−14 | 6.39e−12 |
 | RPBE | 3.55e−15 | 1.32e−13 | 3.31e−11 |
 
+### PBEsol with one and eight occupied orbitals
+
+The 2026-12-25 replay used CP2K 2026.2 (9e9476c), without dispersion.
+The inputs are `tools/cp2k_oracle/inputs/gpw-d2/{off,water_off}.inp`.
+[Printed lines and parsed values](pbesol.jsonl) come from the corresponding
+records of `tools/cp2k_oracle/pin_gpw_d2.py` at 6bc74af04, using
+`benchmarks.periodic.adapters.cp2k_observables`. The total energies were
+−1.158385101258298 Ha for H₂ and −34.370427677428729 Ha for the water dimer.
+
+Compile [pbesol.cpp](pbesol.cpp) as C++ and as CUDA, linking each to
+`atomiverse`. Supply the atom count followed by one row of Z x y z per
+atom in deck order and Bohr. Both clients use the same 12 × 11 × 10 Bohr
+cell, one 80 Ry grid and a 200-iteration limit. H₂ uses DZV-GTH-PADE.
+Water uses DZVP-MOLOPT-SR-GTH with GTH-PBE-q1 and GTH-PBE-q6.
+The client checks convergence, Frame energy and all six virial slots
+after public method calls. Compare the printed energy, signed xyz forces
+and xx, yy, zz pressures in atomic units to the corresponding JSON values.
+Require absolute errors ≤5e−6, 5e−5 and 5e−5 respectively and FP64
+CUDA error ≤1e−9 relative to each CPU component (exact for zero).
+
+For multiple occupied orbitals the two densities are sums of 2 cᵢ cᵢᵀ
+and 2 εᵢ cᵢ cᵢᵀ over all occupied columns. Force setup and strain share
+the same GTH integral routine. It selects the projector image nearest
+the Gaussian product center. Near a half-cell tie, contracting the
+multiply and add in only one build can change the selected image and
+reverse an odd derivative. Sharing this host calculation preserves the
+same rounding for the two force paths. CUDA contracts the coefficients
+on device. Fixed-density diagonal strain runs on the host after retrieval.
+
+Both methods passed both records. The largest absolute errors across
+the two methods and both systems were below 1.58e−8 Ha, 2.64e−5 Ha/Bohr
+and 1.26e−7 Ha/Bohr³. Maximum relative CUDA errors were as follows.
+
+| System | Energy | All force components | Diagonal stress |
+| --- | ---: | ---: | ---: |
+| H₂ | 9.01e−15 | 8.98e−14 | 1.51e−11 |
+| Water dimer | 4.08e−14 | 2.88e−11 | 4.69e−11 |
+
 ## pbe-family-cp2k-uks — H₃ Γ UKS, PBE / PBEsol / revPBE / RPBE (captured 2026-10-28)
 
 Three H atoms, integer Nα = 2 / Nβ = 1, at the PW H₃ geometry (in Å) in the
@@ -126,7 +164,7 @@ endpoint; those derivative domains are separate open questions.
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
-The CUDA replay above covers the three H₂ RKS pins only.
+The CUDA replays above cover restricted H₂ and water only.
 
 ## References
 
