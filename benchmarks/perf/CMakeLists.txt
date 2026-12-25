@@ -73,6 +73,8 @@ atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/lj_pme_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
+atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp
+               REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gear_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp

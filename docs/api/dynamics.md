@@ -13,6 +13,18 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::QEq
 
+::: ATV::cpu::md::VirtualSites
+
+::: ATV::cpu::md::VirtualSites::Place
+
+::: ATV::cpu::md::VirtualSites::Redistribute
+
+::: ATV::cuda::md::VirtualSites
+
+::: ATV::cuda::md::VirtualSites::Place
+
+::: ATV::cuda::md::VirtualSites::Redistribute
+
 ::: ATV::cpu::md::FixFreeze
 
 ::: ATV::cuda::md::FixFreeze

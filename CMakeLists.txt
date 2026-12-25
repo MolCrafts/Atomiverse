@@ -639,6 +639,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_freeze.cu
             src/cuda/dynamics/fix_settle.cu
+            src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
             src/cuda/dynamics/qeq.cu
             src/cuda/dynamics/fix_addforce.cu

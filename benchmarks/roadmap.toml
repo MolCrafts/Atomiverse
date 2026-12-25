@@ -662,6 +662,16 @@ cuda = "pending_migration"
 reason = "Public CPU and CUDA checks include the complete 114-root PySCF 2.15.1 spectrum in regressions/scf/adc. The scientific campaign has no live ADC adapter."
 
 [[capabilities]]
+id = "md.virtual-sites"
+chapter = "molecular-dynamics.md"
+label = "Weighted3 and OutOfPlane3 virtual sites"
+scope = "Ordinary Velocity Verlet with massless independent sites on three physical parents. Periodic placement, parent forces and configurational virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. No live scientific benchmark row."
+
+[[capabilities]]
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"
