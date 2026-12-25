@@ -104,6 +104,8 @@ bool pack_plus_u_tables(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
     slots.clear();
     z_keys.clear();
     for (const auto& pu : cfg.plus_u) {
+        if (pu.projector == PlusUProjector::NetMulliken)
+            continue; // Both centers move together. Keep the ordinary Pulay term.
         if (!(pu.u_minus_j_ev > 0.0) || pu.l < 0)
             continue;
         z_keys.push_back(static_cast<int>(pu.element));

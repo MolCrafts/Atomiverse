@@ -546,3 +546,15 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "dft.gpw.plus-u"
+chapter = "dft.md"
+label = "GPW net Mulliken DFT+U"
+scope = "Gamma UKS periodic H3 PBE, SZV and DZV, 1 eV on hydrogen s shells. Energy, full forces, EU and printed occupations against CP2K 2026.2."
+rows = ["gpw.h3-uks-u-szv.pbe", "gpw.h3-uks-u-dzv.pbe"]
+cpu_rows = ["gpw.h3-uks-u-szv.pbe", "gpw.h3-uks-u-dzv.pbe"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU run and forces. No net stress or multi-k qualification."

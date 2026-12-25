@@ -186,8 +186,23 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     for (std::size_t i = 0; i < forces.size(); ++i)
         forces[i] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i],
                      frame.span(kAtom_fz)[i]};
-    if constexpr (!is_pw)
+    if constexpr (!is_pw) {
+        if (stress_size == 0) {
+            std::cout << std::setprecision(17) << record << ' ' << e << ' '
+                      << force_result.e_dftu;
+            for (const auto& atom : forces)
+                for (double f : atom)
+                    std::cout << ' '
+                              << f / units::kHartreePerBohrInEvPerAngstrom;
+            for (const auto& q : force_result.plus_u_occupations)
+                for (const auto* block : {&q.alpha, &q.beta})
+                    for (double v : *block)
+                        std::cout << ' ' << v;
+            std::cout << '\n';
+            return;
+        }
         sigma = method.stress(frame);
+    }
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
     if constexpr (requires { method.last_result().k_frac; }) {
@@ -342,6 +357,8 @@ int main() {
             std::cin >> seed_shift_bohr;
             std::vector<std::array<double, 3>> points;
             std::vector<double> weights;
+            std::string projector;
+            double u_ev = 0;
             bool gamma_centered = false, inversion = false;
             std::vector<std::array<double, 4>> reference_quadrature;
             while (!std::cin.eof()) {
@@ -350,7 +367,12 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "gamma_centered") {
+                if (option == "plus_u") {
+                    std::cin >> projector >> u_ev;
+                    if (projector != "net" && projector != "gross"
+                        && projector != "none")
+                        throw std::invalid_argument("Unknown H s projector");
+                } else if (option == "gamma_centered") {
                     gamma_centered = true;
                 } else if (option == "general") {
                     int count;
@@ -381,8 +403,21 @@ int main() {
                                                 + option);
                 }
             }
+            const bool szv =
+                element == molrs::Element::H && basis == "SZV-GTH-PADE";
+            cpu::gpw::GaussianBasis orbital(element,
+                                            szv ? "DZV-GTH-PADE" : basis);
+            if (szv) {
+                // The first DZV column is the complete H SZV contraction.
+                auto set = orbital.sets.at(0);
+                for (int i = 0; i < set.nexp(); ++i)
+                    set.coef[i] = set.coef_at(i, 0);
+                set.coef.resize(set.nexp());
+                set.nshell[0] = set.ncoef = 1;
+                orbital = cpu::gpw::GaussianBasis(element, basis, {set});
+            }
             const std::vector<cpu::gpw::Kind> kinds{
-                {element, cpu::gpw::GaussianBasis(element, basis),
+                {element, std::move(orbital),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
             auto run_gpw = [&]<class Method>() {
@@ -416,6 +451,32 @@ int main() {
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
                 method.stress_axes = {true, true, true};
+                if (!projector.empty()) {
+                    if constexpr (requires { method.plus_u; }) {
+                        using enum cpu::gpw::PlusUProjector;
+                        if (projector != "none")
+                            method.plus_u.emplace_back(
+                                molrs::Element::H, 0, u_ev,
+                                projector == "net" ? NetMulliken
+                                                   : GrossMulliken);
+                        method.residual_tol = tol;
+                        method.build(frame);
+                        method.run(frame);
+                        const double initial = method.last_result().e_total;
+                        if (!method.last_result().converged)
+                            throw std::runtime_error(
+                                "Net/gross SCF did not converge");
+                        require_close(frame.meta.get(kEnergy),
+                                      initial * units::kHartreeInEv, 1e-10,
+                                      "Run energy publication");
+                        measure(method, frame, energy, units::kHartreeInEv, 0,
+                                spin, expected_electrons);
+                        require_close(method.last_result().e_total, initial,
+                                      1e-8, "Run and forces disagree");
+                        return;
+                    } else
+                        throw std::invalid_argument("GPW +U unavailable");
+                }
                 auto& first_x = frame.span(kAtom_x)[0];
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;

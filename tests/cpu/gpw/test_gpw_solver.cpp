@@ -150,6 +150,31 @@ TEST(GpwDft, ConstructorWithoutCutoffUsesCp2kMultigridDefaults) {
 
 // ── build ─────────────────────────────────────────────────────────────────
 
+TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections) {
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    const PlusU net{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken};
+    method.plus_u = {net};
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.k_mesh[0] = 2;
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.k_mesh[0] = 1;
+    method.plus_u.push_back(net);
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.plus_u = {net};
+    method.plus_u.front().l = 1;
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+}
+
+TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame) {
+    auto method = fixed_density_cfg();
+    method.plus_u.emplace_back(molrs::Element::H, 0, 1.0,
+                               PlusUProjector::NetMulliken);
+    auto frame = stress_guard_frame();
+    EXPECT_THROW(method.stress(frame), std::invalid_argument);
+    expect_stress_frame_preserved(frame);
+}
+
 TEST(GpwDft, BuildRejectsNonfiniteRelCutoff) {
     using namespace ATV;
     const cpu::gpw::Kind hydrogen{

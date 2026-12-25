@@ -4546,6 +4546,26 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         auto uks_pms = [](UksProfClk::time_point a, UksProfClk::time_point b) {
             return std::chrono::duration<double, std::milli>(b - a).count();
         };
+        std::vector<internal::NetMullikenBlock> net;
+        if (do_dftu
+            && cfg.plus_u.front().projector == PlusUProjector::NetMulliken) {
+            for (int atom = 0; atom < static_cast<int>(atoms.size()); ++atom)
+                for (size_t k = 0; k < plus_u_slots.size(); ++k) {
+                    if (plus_u_z[k] != z_of_atom[atom])
+                        continue;
+                    const auto& slot = plus_u_slots[k];
+                    auto idx =
+                        internal::ao_indices_for_shell(ao_tags, atom, slot.l);
+                    if (idx.empty())
+                        throw std::invalid_argument(
+                            "Missing net Mulliken AO block");
+                    const auto n = idx.size();
+                    net.emplace_back(std::move(idx), slot.U_ha, S);
+                    res.plus_u_occupations.push_back(
+                        {atom, slot.l, xt::empty<double>({n, n}),
+                         xt::empty<double>({n, n})});
+                }
+        }
         int uks_energy_builds = 0;
         auto build_uks_H = [&](const RealMatrix& Pa_in, const RealMatrix& Pb_in)
             -> std::tuple<RealMatrix, RealMatrix, double> {
@@ -4606,7 +4626,13 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                              uks_energy_builds);
 
             double e_dftu = 0.0;
-            if (do_dftu) {
+            if (!net.empty()) {
+                for (size_t k = 0; k < net.size(); ++k) {
+                    auto& q = res.plus_u_occupations[k];
+                    e_dftu += net[k].apply(Ha, Pa_in, q.alpha);
+                    e_dftu += net[k].apply(Hb, Pb_in, q.beta);
+                }
+            } else if (do_dftu) {
                 e_dftu += internal::apply_dft_plus_u(
                     Ha, Pa_in, S, ao_tags, z_of_atom, plus_u_slots, plus_u_z);
                 e_dftu += internal::apply_dft_plus_u(
@@ -5065,6 +5091,12 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             if (conv) {
                 store_converged_state_uks(res, loop_H_, loop_H_ext_, orth().X,
                                           S, cfg.n_alpha, cfg.n_beta, nb);
+                if (!net.empty()) {
+                    // Publish all energy channels at the diagonalized density.
+                    res.e_total = std::get<2>(build_uks_H(res.P, res.P_beta));
+                    Pa = res.P;
+                    Pb = res.P_beta;
+                }
                 res.mulliken_spin = internal::mulliken_spin_populations(
                     Pa, Pb, S, ao_tags, static_cast<int>(atoms.size()));
                 fold_dispersion(res, Pa + Pb);
@@ -5562,6 +5594,32 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     const bool kpath = !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1
                        || k_mesh[2] != 1
                        || smearing != ATV::electronic::Smearing::none;
+    for (const auto& pu : plus_u) {
+        if (pu.projector != PlusUProjector::NetMulliken)
+            continue;
+        if (kpath || !is_uks() || use_ot)
+            throw std::invalid_argument(
+                "Net Mulliken requires Γ UKS without OT or smearing");
+        if (pu.l < 0 || !std::isfinite(pu.u_minus_j_ev) || pu.u_minus_j_ev < 0)
+            throw std::invalid_argument("Net Mulliken requires nonnegative L "
+                                        "and finite nonnegative U-J");
+        if (std::any_of(plus_u.begin(), plus_u.end(), [&](const auto& other) {
+                return other.projector != pu.projector
+                       || (&other != &pu && other.element == pu.element
+                           && other.l == pu.l);
+            }))
+            throw std::invalid_argument(
+                "Use one projector and one U per element and shell");
+        if (std::none_of(reference.begin(), reference.end(),
+                         [&](const auto& atom) {
+                             return atom.z == static_cast<int>(pu.element)
+                                    && std::find(atom.basis_l.begin(),
+                                                 atom.basis_l.end(), pu.l)
+                                           != atom.basis_l.end();
+                         }))
+            throw std::invalid_argument(
+                "Net Mulliken shell absent from Frame basis");
+    }
     if (!kpath && !is_uks()) {
         // The Γ-point closed-shell RKS SCF has no +U fold — reject instead of
         // silently ignoring an active plus_u entry (no-fallback rule).
