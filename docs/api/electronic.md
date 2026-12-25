@@ -9,7 +9,13 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+::: ATV::cpu::scf::KUHF
+
 ::: ATV::cpu::scf::RKS
+
+::: ATV::cpu::scf::RKS::grid_electrons
+
+::: ATV::cpu::scf::RKS::grid_xc_energy
 
 ::: ATV::cpu::scf::D3Zero
 
@@ -53,9 +59,23 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::gpw::PlusU
+
+::: ATV::cpu::gpw::PlusUProjector
+
+::: ATV::cpu::gpw::PlusUOccupation
+
 ::: ATV::cpu::semiempirical::AM1
 
+::: ATV::cpu::semiempirical::AM1BCCCharges
+
+::: ATV::cuda::semiempirical::AM1BCCCharges
+
 ::: ATV::cpu::semiempirical::RM1
+
+::: ATV::cpu::semiempirical::DFTB0
+
+::: ATV::cuda::semiempirical::DFTB0
 
 ::: ATV::cpu::semiempirical::DFTB2
 

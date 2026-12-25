@@ -22,8 +22,10 @@ struct NddoMetrics {
     double spin_energy[2], trial_delta;
     int spin_info[2], spin_error[2], iterations, failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
+    int iterations = 0;
 };
 
+void check_solver(cusolverStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next,
@@ -64,7 +66,8 @@ struct NddoWorkspace {
     // Larger batches can trigger host norm reads inside cuSOLVER.
     static constexpr int kMaxUhfOrbitals = 32;
 
-    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method);
+    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method,
+                           int charge = 0);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
@@ -77,6 +80,7 @@ struct NddoWorkspace {
     void fock(const cuda::Frame& frame, cudaStream_t stream);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
+    void record_energy(double energy);
     void stage() noexcept;
     void commit() noexcept;
     void discard() noexcept { pending = false; }
@@ -88,6 +92,7 @@ struct NddoWorkspace {
     std::array<NddoStep, 4> stages;
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
+    const int charge;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int unpaired = 0, beta_occupied = 0;

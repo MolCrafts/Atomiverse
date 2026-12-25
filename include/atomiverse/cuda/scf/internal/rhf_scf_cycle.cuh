@@ -24,6 +24,7 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 namespace internal {
+void free_workspace_device(SCFWorkspace& workspace);
 
 /// @brief Private CUDA RHF workspace (not a Driver; owned by RHF only).
 ///

@@ -188,8 +188,12 @@ def _kuhf(kmesh: list[int], spin: int) -> int:
     mf.conv_tol = 1e-12
     e = mf.kernel()
     na, nb = (int(x) for x in mf.nelec)
-    print(f"pyscf {__import__('pyscf').__version__} KUHF FFTDF exxdiv={mf.exxdiv}")
-    print(f"kmesh {kmesh} mesh {cell.mesh.tolist()} nk {len(kpts)}")
+    print(f"pyscf {__import__('pyscf').__version__} KUHF {type(mf.with_df).__name__} exxdiv={mf.exxdiv}")
+    print(f"atom {cell.atom} [{cell.unit}] lattice {cell.a.tolist()} basis {cell.basis}")
+    print(f"precision {cell.precision} conv_tol {mf.conv_tol} kpts {kpts.tolist()} [Bohr^-1]")
+    print(f"kmesh {kmesh} mesh {mf.with_df.mesh.tolist()} nk {len(kpts)}")
+    print(f"E_elec = {mf.energy_elec()[0]:.16f} Ha")
+    print(f"mo_occ {[[row.tolist() for row in channel] for channel in mf.mo_occ]}")
     print(f"rcut {float(cell.rcut):.12f} Bohr")
     print(f"cell.spin {spin} nelec {na} {nb}")
     print(f"E_tot = {e:.16f} Ha")
@@ -204,6 +208,7 @@ def main() -> int:
         "method",
         choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
+    p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -276,7 +281,14 @@ def main() -> int:
         default="C-PCM",
         help="PySCF solvent method string (default C-PCM)",
     )
+    p.add_argument(
+        "--rks-grid-diagnostics",
+        action="store_true",
+        help="Pin matched level-3 RKS quadrature and LDA point values",
+    )
     args = p.parse_args()
+    if args.rks_grid_diagnostics and args.method != "rks":
+        p.error("--rks-grid-diagnostics requires rks")
 
     try:
         import pyscf
@@ -533,15 +545,25 @@ def main() -> int:
         return 0 if out.get("converged", True) else 1
 
     if m == "delta-scf":
-        # UHF ΔSCF with IMOM occupation locking (PySCF scf.addons.mom_occ_).
+        # UHF ΔSCF with MOM or IMOM occupation locking (PySCF scf.addons.mom_occ_).
         # Default promotion: α HOMO → LUMO on a closed-shell RHF reference.
-        import numpy as np
         from pyscf.scf import addons
 
         mf0 = scf.RHF(mol)
         mf0.conv_tol = args.conv_tol
-        e0 = float(mf0.kernel())
-        nmo = int(mf0.mo_coeff.shape[1])
+        if mol.spin:
+            raise ValueError("delta-scf pin requires a closed-shell RHF seed")
+        mf0.kernel()
+        if not mf0.converged:
+            raise RuntimeError("RHF warm start did not converge")
+        ground = scf.UHF(mol)
+        ground.conv_tol = args.conv_tol
+        ground.max_cycle = 200
+        half = mf0.make_rdm1() / 2
+        e0 = float(ground.kernel((half, half)))
+        if not ground.converged:
+            raise RuntimeError("ground UHF did not converge")
+        nmo = ground.mo_coeff.shape[-1]
         nocc = int(mol.nelectron // 2)
         from_mo = int(args.from_mo) if args.from_mo is not None else nocc - 1
         to_mo = int(args.to_mo) if args.to_mo is not None else nocc
@@ -556,23 +578,30 @@ def main() -> int:
                 )
             )
             return 2
-        mo0 = np.asarray(mf0.mo_coeff)
-        occ_a = np.zeros(nmo)
-        occ_b = np.zeros(nmo)
-        occ_a[:nocc] = 1.0
-        occ_b[:nocc] = 1.0
-        occ_a[from_mo] = 0.0
-        occ_a[to_mo] = 1.0
-
-        def _rdm1(C, occ):
-            return np.einsum("pi,i,qi->pq", C, occ, C)
-
-        dm = (_rdm1(mo0, occ_a), _rdm1(mo0, occ_b))
+        occ = ground.mo_occ.copy()
+        occ[0, from_mo] = 0
+        occ[0, to_mo] = 1
         mfu = scf.UHF(mol)
         mfu.conv_tol = args.conv_tol
         mfu.max_cycle = 200
-        mfu = addons.mom_occ_(mfu, (mo0, mo0), (occ_a.copy(), occ_b.copy()))
+        dm = mfu.make_rdm1(ground.mo_coeff, occ)
+        selector = addons.mom_occ_(mfu, ground.mo_coeff, occ).get_occ
+        if args.mom_style == "mom":
+            # hf.kernel also calls get_occ for the final convergence check.
+            def live_occ(mo_energy, mo_coeff):
+                nonlocal selector
+                selected = selector(mo_energy, mo_coeff)
+                selector = addons.mom_occ_(mfu, mo_coeff, selected).get_occ
+                mfu.get_occ = live_occ
+                return selected
+
+            mfu.get_occ = live_occ
         e1 = float(mfu.kernel(dm))
+        if not mfu.converged or not e1 > e0:
+            raise RuntimeError("excited UHF failed to converge or collapsed")
+        out.update(mom_style=args.mom_style, ground_converged=ground.converged,
+                   ao_labels=mol.ao_labels(), mo_occ=mfu.mo_occ.tolist(),
+                   mo_energy=mfu.mo_energy.tolist(), density=mfu.make_rdm1().tolist())
         de_ha = e1 - e0
         out["e_ground_ha"] = e0
         out["e_excited_ha"] = e1
@@ -587,7 +616,7 @@ def main() -> int:
             ss, mult = mfu.spin_square()
             out["s2"] = float(ss)
             out["multiplicity"] = float(mult)
-        out["oracle"] = "pyscf_scf_addons_mom_occ_imom"
+        out["oracle"] = f"pyscf_scf_addons_mom_occ_{args.mom_style}"
         print(json.dumps(out, indent=2, sort_keys=True))
         return 0
 
@@ -915,8 +944,60 @@ def main() -> int:
         out["x2c"] = "sfx2c1e"
         out["xuncontract"] = False
 
+    if args.rks_grid_diagnostics:
+        if dft.libxc.xc_type(mf.xc) != "LDA":
+            p.error("--rks-grid-diagnostics requires an LDA functional")
+        mf.grids.level = 3
+        mf.small_rho_cutoff = 0.0
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-8
+        mf.max_cycle = 200
+        mf.damp = 0.0
+        mf.diis_space = 8
+        mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
     e = mf.kernel()
+    if args.rks_grid_diagnostics:
+        if not mf.converged:
+            raise RuntimeError("RKS did not converge")
+        import numpy as np
+
+        def integrate(dm):
+            count, exc, vxc = mf._numint.nr_rks(mol, mf.grids, mf.xc, dm)
+            return dict(
+                density=dm.tolist(),
+                ngrid=float(count),
+                exc_ha=float(exc),
+                vxc_ha=vxc.tolist(),
+            )
+
+        rho = np.array([0.0, 1e-16, 1e-15, 1e-14, 1e-10, 0.01, 0.5, 10.0])
+        eps, potential = dft.libxc.eval_xc(mf.xc, rho, deriv=1)[:2]
+        out.update(
+            libxc=dft.libxc.libxc_version(),
+            grid=dict(
+                level=mf.grids.level,
+                points=mf.grids.weights.size,
+                radial=mf.grids.radi_method.__name__,
+                prune=mf.grids.prune.__name__,
+                partition=mf.grids.becke_scheme.__name__,
+                radii_adjust=mf.grids.radii_adjust.__name__,
+                small_rho_cutoff=mf.small_rho_cutoff,
+            ),
+            init_guess=mf.init_guess,
+            conv_tol_grad=mf.conv_tol_grad,
+            max_cycle=mf.max_cycle,
+            damping=mf.damp,
+            diis_space=mf.diis_space,
+            diis_start_cycle=mf.diis_start_cycle,
+            final=integrate(mf.make_rdm1()),
+            minao=integrate(mf.get_init_guess(key="minao")),
+            points=dict(
+                rho_bohr3=rho.tolist(),
+                energy_density=(rho * eps).tolist(),
+                vrho_ha=potential[0].tolist(),
+            ),
+        )
     out["e_tot_ha"] = float(e)
     out["converged"] = bool(mf.converged)
     if args.pcm and hasattr(mf, "with_solvent"):

@@ -785,8 +785,16 @@ class TestAM1BCCCharges:
     ) -> None:
         """Equivalent atoms share one charge and the total is the net charge."""
         molecule = molpy.Atomistic.from_frame(_make_acetate_frame())
-        model = av.AM1BCCCharges(method=av.AM1(charge=-1), correction=correction)
+        model = av.AM1BCCCharges(
+            method=av.AM1(charge=-1, density_tol=1e-10, device="cpu"),
+            correction=correction,
+        )
         q = model.assign(molecule)
+        raw = model.last_am1_result().mulliken_charges
+        np.testing.assert_allclose(
+            raw, [-0.272, 0.319, -0.596, -0.596, 0.048, 0.049, 0.049],
+            atol=_TOL_BCC, rtol=0.0,
+        )
         np.testing.assert_allclose(q, expected, atol=_TOL_BCC, rtol=0.0)
         assert q[2] == q[3] and q[4] == q[5] == q[6]
         assert q.sum() == pytest.approx(-1.0, abs=1e-6)

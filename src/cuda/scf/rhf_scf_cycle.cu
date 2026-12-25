@@ -30,7 +30,7 @@ __global__ void deshift_virtuals_kernel(prec_t* __restrict__ eig, prec_t lambda,
 }
 
 // Free workspace device arrays (shared destroy epilogue).
-static void free_workspace_device(SCFWorkspace& workspace_) {
+void free_workspace_device(SCFWorkspace& workspace_) {
     cudaFree(workspace_.H0);
     cudaFree(workspace_.H);
     cudaFree(workspace_.P);

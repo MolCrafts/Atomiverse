@@ -331,3 +331,80 @@ PySCF 值上,文献带只作宽松 sanity:15.5–17.5 eV)。ΔSCF 让阳离子�
 - Szabo & Ostlund, *Modern Quantum Chemistry* (Dover 1996), §3.3(N₂ 讨论:
   −ε_HOMO ≈ 17.3 eV vs 实验 15.6 eV)。
 - 实验垂直 IP 15.58 eV:NIST WebBook (N₂)。
+
+## UHF ΔSCF with live and frozen references
+
+External reference from PySCF 2.15.1, neutral singlets, Cartesian STO-3G,
+coordinates in Å from the geometry table in `tools/pyscf_oracle/pin_scf.py`.
+For each row run both styles. The versioned stdout files in `delta-scf/`
+include the spin masks, orbital energies, AO labels, spin densities and
+convergence flags. Energy columns below reproduce the MOM and IMOM outputs,
+which agree for these roots.
+
+| File prefix | Geometry | α from → to | Ground (Ha) | Excited (Ha) | Gap (eV) |
+| --- | --- | --- | ---: | ---: | ---: |
+| n2 | n2 | 6 → 7 | -107.49589330783435 | -107.19282382696427 | 8.246940703326782 |
+| water | water | 4 → 5 | -74.9630231384629 | -74.55005175261617 | 11.237523888816344 |
+| water3 | water | 3 → 5 | -74.9630231384629 | -74.40648529753939 | 15.144166149877881 |
+
+```sh
+python tools/pyscf_oracle/pin_scf.py delta-scf --geom "$geom" --basis sto-3g \
+  --conv-tol 1e-12 --from-mo "$from" --to-mo "$to" --mom-style "$style"
+```
+
+PySCF `scf/uhf.py` supplies ground-state `get_occ`, `make_rdm1`, `get_veff`
+and `energy_elec` after an RHF warm start. For the excited solve,
+`scf/addons.py:mom_occ_` selects each spin independently. IMOM retains
+the promoted occupied columns R. MOM reinstalls the selector with the
+chosen columns after each `get_occ` in `scf/hf.py:kernel`, including the
+final convergence check. The two-rotation DensityStage unit distinguishes
+the policies. Water 3 → 5 finishes with α mask 1111010 and β mask 1111100,
+so publishing Aufbau occupations would fail even at the right energy.
+
+The CPU selector uses symmetry of S to form B = S R once for IMOM or
+once per MOM selection. Squared column norms of Bᵀ C give the same
+projection scores as Rᵀ S C. For n basis functions and k occupied
+orbitals the matrix products cost O(n²k). Gathering the chosen columns
+for the density and spin diagnostic preserves the original MO indices.
+
+Compile `delta-scf.cpp` as a standalone C++20 executable linked to
+`atomiverse` with HF enabled. Pipe stdout to
+`python regressions/scf/uhf/delta-scf/compare.py` with shell pipefail.
+The client checks reuse, failed promotion and both Frame energy fields
+in electronic and real units. Require convergence, finite values, exact
+spin masks and counts, absolute errors ≤ 1e-8 Ha per total, ≤ 1e-4 eV
+for the gap, and ≤ 1e-6 for ⟨S²⟩. For each spin require
+‖P − P_ref‖F / ‖P_ref‖F ≤ 1e-6 in the common AO order. For N₂ the
+degenerate transverse π pair admits a common change of axes around z.
+Align the first nitrogen's α px/py density eigenvectors and apply that
+same transformation to both atoms and both spins.
+
+For the paired check compile the same client as CUDA C++20 with HF enabled.
+It times alternating public CPU and CUDA calls on the same geometry, requires
+relative agreement within 1e-9 on both totals and the gap, and emits CUDA
+results for the same PySCF comparison above. Both calls include setup and
+retrieval. The first device call can include JIT compilation.
+
+The device calculation shares one integral workspace between two bounded
+UHF schedules. For equal spin counts the identical MINAO spin seeds and
+identical Fock updates preserve the closed-shell ground state. Each
+schedule records the first accepted iteration followed by an accepted
+unshifted physical Fock iteration. Subsequent iterations cannot overwrite
+the saved coefficients, orbital energies, occupations or total. The
+promoted ground-state columns seed both the excited density and B = S R.
+A reduction per orbital scores Bᵀ C, then stable descending radix sorting
+keeps lower MO indices first on ties. Gathering both AO and orthonormal
+columns gives the density and the next level-shift projector without
+permuting the published spectrum. MOM updates B from the gathered columns
+and IMOM keeps the original B. Per spin the projections and density cost
+O(n²k), with O(nk) reduction and gather work and O(n) fixed-width sorting.
+
+As in PySCF `scf/diis.py:CDIIS.update`, one coefficient vector extrapolates
+both spin Focks. Two Gram contractions give
+Gᵢⱼ = ⟨eαᵢ,eαⱼ⟩ + ⟨eβᵢ,eβⱼ⟩ in O(n²m²) for m history slots.
+For positive d = max diag(G), the bordered LU minimizes
+cᵀ(G/d + 10⁻¹² I)c subject to Σcᵢ = 1. Scaling avoids rejection of
+small commutators by an absolute LU pivot test. The relative diagonal
+penalty limits amplification of nearly dependent histories. This changes
+only the trial Focks. Acceptance still checks the physical commutators,
+energy change and density change and requires an unshifted canonical step.

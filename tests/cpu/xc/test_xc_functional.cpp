@@ -609,6 +609,28 @@ TEST(XcFunctional, EvaluateXcCamB3lypDerivativesMatchFiniteDifference) {
 // BuiltinXc
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary) {
+    // PySCF 2.15.1 / libxc 7.2.2, regressions/scf/rks/water_lsda.json.
+    using namespace ATV::electronic;
+    std::array<double, 5> half{5e-17, 5e-16, 5e-15, 0.005, 0.25};
+    const double energy[] = {0, -6.612341540046649e-21, -3.009057492787764e-19,
+                             -0.001967628529542297, -0.3260442506571605};
+    const double potential[] = {0, -8.805361364697336e-06,
+                                -4.008572357053007e-05, -0.25602954003680467,
+                                -0.8555796894483217};
+    XcBatch in;
+    in.spin = XcSpin::Restricted;
+    in.rho_alpha = in.rho_beta = half;
+    std::array<double, 5> e{}, va{}, vb{};
+    XcOutput out{e, va, vb};
+    BuiltinXc(XCType::LSDA).evaluate(in, XcOrder::First, out);
+    for (std::size_t i = 0; i < half.size(); ++i) {
+        EXPECT_NEAR(e[i], energy[i], 1e-12);
+        EXPECT_NEAR(va[i], potential[i], 1e-12);
+        EXPECT_EQ(va[i], vb[i]);
+    }
+}
+
 TEST(BuiltinXc, EvaluateBatchMatchesEvaluateXc) {
     using namespace ATV::electronic;
     std::array<double, 4> a{0.3, 0.7, 1.0, 0.0}, b{0.2, 0.1, 0.0, 0.0};

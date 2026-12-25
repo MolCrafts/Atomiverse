@@ -22,11 +22,13 @@ if [[ -f dftb_in.hsd ]]; then
   # inject absolute Prefix — cases often use Prefix = "./"
   sed -i "s|Prefix = \".*\"|Prefix = \"${SK}/\"|g" dftb_in.hsd
 fi
+# Never report output copied from an earlier run. The program banner
+# identifies the executable version and its summary names the solver.
+rm -f detailed.out results.tag
 dftb+
-echo "---- results (workdir was $WORKDIR before trap) ----"
 if [[ -f results.tag ]]; then
-  grep -E 'total_energy|mermin_energy|forces' results.tag | head -20
+  grep -E 'total_energy|mermin_energy|forces' results.tag
 fi
 if [[ -f detailed.out ]]; then
-  grep -E 'Total Energy|Force related' detailed.out | head -10
+  cat detailed.out
 fi

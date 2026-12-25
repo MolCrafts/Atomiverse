@@ -129,12 +129,18 @@ class DensityStage : public cpu::Component {
         return sink;
     }
 
-    /// @brief Build P = factor · Σ_{j∈S} c_j c_jᵀ where S is the n_occ
-    ///        new MOs with largest projection onto `C_ref` under metric S.
-    ///        When style is MOM, overwrite `C_ref` with the selected columns.
-    static RealMatrix mom_density_(const RealMatrix& C, RealMatrix& C_ref,
-                                   const RealMatrix& S, int n_occ, int n_basis,
-                                   double factor, MomStyle style);
+    template <typename>
+    friend class MeanFieldMethod;
+
+    // Keep the mask in eigenvalue order and compact columns for density and S².
+    struct Selection {
+        RealMatrix metric_reference;
+        RealMatrix occupied;
+        RealVector mask;
+    };
+    Selection alpha_, beta_;
+    void select_(const RealMatrix& C, RealMatrix& reference, int n_occ,
+                 Selection& selected);
 
     bool restricted_;
     bool is_hf_;

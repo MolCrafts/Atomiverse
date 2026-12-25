@@ -589,6 +589,7 @@ if(ATV_BUILD_KSPACE)
         src/cpu/longrange/pme.cpp
         src/cpu/longrange/grid_remap.cpp # LAMMPS remap_3d port (MPI)
         src/cpu/longrange/pencil_fft.cpp # LAMMPS fft_3d port (MPI)
+        src/cpu/longrange/lj_pme.cpp
         src/cpu/longrange/pppm.cpp) # true Hockney–Eastwood PPPM (r2c + HE green)
 
 endif()
@@ -676,6 +677,10 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/rm1_solver.cu
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/dftb0.cu)
+        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
@@ -708,6 +713,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_KSPACE)
         list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/pme.cu)
+        if(ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/lj_pme.cu)
+        endif()
     endif()
 endif()
 
@@ -849,8 +857,11 @@ if(ATV_BUILD_HF)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rks.cu
+            src/cuda/scf/lsda_grid.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -858,6 +869,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
             src/cuda/scf/uhf_scf_cycle.cu
@@ -865,6 +877,10 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
         )
+        if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
     # Preserve PySCF's separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY
@@ -875,6 +891,9 @@ endif()
 # Semilocal XC is shared by Gaussian SCF and plane waves; a PW-only
 # product must not depend on enabling the Gaussian method domain.
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
+    if(ATV_BUILD_GPU)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_lsda.cu)
+    endif()
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
         src/cpu/xc/wb97m/kernel.cpp
@@ -1070,7 +1089,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/fft.cu
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
-            src/cuda/xc/xc_lsda.cu
             src/cuda/xc/xc_pbe.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu

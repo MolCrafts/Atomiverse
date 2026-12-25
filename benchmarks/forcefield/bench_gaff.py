@@ -173,14 +173,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     import numpy as np
     import threadpoolctl
 
-    native = importlib.import_module(atv.AM1BCCCharges.__module__)
+    native = atv.require_cpp()
     core = importlib.import_module("molpy._core")
     limits = threadpoolctl.threadpool_limits(limits=threads)
     paths = {str(Path(module.__file__).resolve()): file_hash(module.__file__) for module in (native, core)}
     molpy_root = Path(__file__).resolve().parents[3] / "molpy"
+    binary_path = str(Path(native.__file__).resolve())
     meta = {
-        "engine": "atomiverse+molpy", "binary_path": str(Path(native.__file__).resolve()),
-        "binary_sha256": file_hash(native.__file__), "binaries_sha256": paths,
+        "engine": "atomiverse+molpy", "binary_path": binary_path,
+        "binary_sha256": paths[binary_path], "binaries_sha256": paths,
         "molpy_version": mp.__version__, "requested_threads": threads,
         "threadpools": threadpoolctl.threadpool_info(),
         "canonical_sha256": row.model["canonical_sha256"],

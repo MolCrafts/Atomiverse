@@ -39,56 +39,29 @@ constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
 constexpr double kCx = electronic::internal::kSlaterExchange;
 
-/// At ζ = 0 the CPU evaluates f(0) = 0, f'(0) = 0 and ζ⁴ = 0 **exactly** in
-/// IEEE arithmetic, so `ac·f/f''(0)·(1−ζ⁴)`, `(ecF−ecP)·f·ζ⁴` and ∂ε_c/∂ζ are
-/// all exactly zero: the ferromagnetic and spin-stiffness channels cancel out
-/// of both ε_c and v_c and only the paramagnetic Padé set survives.
-__device__ __forceinline__ void
-vwn5_correlation_zeta0(double rho_a, double rho_b, double& ec, double& vc_a) {
-    // Per-spin density floor matching libxc work_lda clamping (CPU parity).
-    rho_a = fmax(rho_a, kSpinDensMin);
-    rho_b = fmax(rho_b, kSpinDensMin);
-
-    const double rho = rho_a + rho_b;
-    const double rs = pow(3.0 / (4.0 * kPi * rho), 1.0 / 3.0);
-    const double x = sqrt(rs);
-
-    constexpr auto para = electronic::internal::kVwnPara;
-    ec = para.energy(x);
-    // (r_s/3)·∂ε_c/∂r_s = (x/6)·∂ε_c/∂x because x = √r_s.
-    vc_a = ec - x / 6.0 * para.radial(x);
-}
-
-/// One grid point: V_xc and ε_xc from the total density (restricted, ζ = 0).
+// Both grids use the paramagnetic VWN5 channel. Plane waves project
+// vacuum first. Restricted molecular batches follow libxc's separate
+// thresholds for total density (VWN) and half density (Slater).
 __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
                                double* __restrict__ vxc_r,
-                               double* __restrict__ exc_r, int nr) {
+                               double* __restrict__ exc_r, int nr,
+                               double cutoff) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
     const double rho = rho_r[i];
-    if (rho < kRhoMin) {
+    if (rho < cutoff) {
         vxc_r[i] = 0.0;
         exc_r[i] = 0.0;
         return;
     }
-    const double ra = rho * 0.5;
-    const double rb = rho * 0.5;
-
-    // Slater exchange — the per-spin form `slater_exchange` builds. The CPU
-    // passes the UNFLOORED rho/2 here; only correlation floors its inputs.
-    const double Cx_spin = pow(2.0, 1.0 / 3.0) * kCx;
-    const double ex_a = -Cx_spin * pow(ra, 4.0 / 3.0);
-    const double ex_b = -Cx_spin * pow(rb, 4.0 / 3.0);
-    const double ex = (ex_a + ex_b) / rho;
-    const double vx_a = -(4.0 / 3.0) * Cx_spin * pow(ra, 1.0 / 3.0);
-
-    // VWN5 correlation (ζ = 0 branch).
-    double ec, vc_a;
-    vwn5_correlation_zeta0(ra, rb, ec, vc_a);
-
+    constexpr auto para = electronic::internal::kVwnPara;
+    const double root = cbrt(rho);
+    const double x = sqrt(cbrt(3.0 / (4.0 * kPi)) / root);
+    const double ex = rho > 2 * kSpinDensMin ? -kCx * root : 0;
+    const double ec = para.energy(x);
     exc_r[i] = ex + ec;
-    vxc_r[i] = vx_a + vc_a;
+    vxc_r[i] = 4.0 / 3.0 * ex + ec - x / 6 * para.radial(x);
 }
 
 __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
@@ -186,7 +159,15 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
     if (nr <= 0)
         return;
     xc_lsda_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-        d_rho_r, d_vxc_r, d_exc_r, nr);
+        d_rho_r, d_vxc_r, d_exc_r, nr, kSpinDensMin);
+}
+
+void internal::xc_lsda_pw_grid(const double* rho, double* v, double* eps,
+                               int nr, cudaStream_t stream) {
+    if (nr <= 0)
+        return;
+    xc_lsda_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
+        rho, v, eps, nr, kRhoMin);
 }
 
 void xc_lsda_spin_grid(const double* d_rho_a, const double* d_rho_b,
