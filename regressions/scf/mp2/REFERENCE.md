@@ -388,6 +388,13 @@ Frame stores coordinates in FP32 without a correction column. Round the
 input coordinates once to FP32 before both solves so both Hamiltonians
 use the same geometry. Keep the original PySCF pins and tolerances.
 
+For a convergence diagnostic, repeat the OH input with PySCF 2.15.1,
+setting `mf.conv_tol_grad = 1e-11`, `mf.diis_space = 12` and
+`mf.max_cycle = 200` before `mf.kernel()`. At unchanged `conv_tol = 1e-12`
+this gives `e_corr_ha = -0.015799144746820207`. The orbital-gradient norm
+drops from 1.818e-9 to 6.598e-12. The two PySCF correlation energies differ
+by 1.032e-9 relative. The standalone case still checks the original pin.
+
 The device transform keeps the UHF AO integrals and spin orbitals resident.
 For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
 contracts the four AO indices in order with \(C^s_i,C^s_v,C^t_o,C^t_v\).
