@@ -21,6 +21,7 @@
 
 #include "atomiverse/core/evaluation_history.h"
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -49,13 +50,13 @@ namespace {
 /// @brief Fixed-point word of a 1 eV/Angstrom force (`precision.cuh`).
 /// @return Encoded word; AddOne adds it once per launch.
 cuda::fixed_t unit_force_word() {
-    cuda::fixed_t word = 0;
+    cuda::fixed_t word{};
     cuda::encode_force(1.0, word);
     return word;
 }
 
-/// @brief Host image of one AddOne launch [eV/Angstrom]: forces are 64-bit
-/// fixed point, so 1.0 decodes to the representable value it truncates to.
+/// @brief Host image of one AddOne launch [eV/Angstrom] computed
+/// with the same codec as the device.
 /// @return Decoded unit force.
 double unit_force() { return cuda::decode_force<double>(unit_force_word()); }
 
@@ -91,6 +92,25 @@ __global__ void double_vel_k(cuda::mixed_t* vx, const int* n_ptr) {
     if (idx < *n_ptr)
         vx[idx] *= cuda::mixed_t(2);
 }
+
+__global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault) {
+    cuda::store_force(force, 0, 1.5e6, fault);
+}
+
+class LevelForce : public cuda::Component {
+  public:
+    explicit LevelForce(md::RespaTerm term) : term_(term) {}
+    std::string name() const override { return "level_force"; }
+    std::optional<md::RespaTerm> respa_term() const override { return term_; }
+    void launch(const cuda::LaunchContext& ctx) override {
+        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        level_force_k<<<1, 1, 0, stream>>>(ctx.frame.atoms.fz,
+                                           ctx.frame.force_fault);
+    }
+
+  private:
+    md::RespaTerm term_;
+};
 
 class DoubleVel : public cuda::Component {
   public:
@@ -316,6 +336,42 @@ constexpr double kEps = 0.0104, kSigma = 3.4, kCutoff = 8.5;
 } // namespace
 
 // ── step / run ──────────────────────────────────────────────────────────────
+
+TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels) {
+    cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1.;
+    frame.span(kAtom_tag)[0] = 41;
+    frame.box = cpu::Box::cubic(10.);
+    md::Respa schedule({2});
+    LevelForce inner(md::RespaTerm::bond), outer(md::RespaTerm::pair);
+    PlanBuilder<cuda::Component> builder;
+    builder.add({slot_of(md::Phase::force), 0, &inner});
+    builder.add({slot_of(md::Phase::force), 1, &outer});
+    auto plan = builder.build(slot_count<md::Phase>());
+    plan.kind = PhaseKind::MD;
+    Session session;
+    auto& backend = session.backend;
+    backend.materialize(frame);
+    backend.context().md.respa = &schedule;
+    backend.load(plan);
+    backend.build_components();
+    backend.prepare_run(0);
+    backend.sync();
+    cuda::fixed_t retained{}, last_level{};
+    ASSERT_TRUE(cuda::encode_force(1.5e6, last_level));
+    ASSERT_EQ(cudaMemcpy(&retained, backend.frame().atoms.fz, sizeof(retained),
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_EQ(retained, last_level);
+    try {
+        cuda::throw_if_force_fault(backend.frame());
+        FAIL() << "Two representable levels overflow their sum";
+    } catch (const std::runtime_error& e) {
+        const std::string message = e.what();
+        EXPECT_NE(message.find("fixed-point force sum"), std::string::npos);
+        EXPECT_NE(message.find("atom tag 41,"), std::string::npos);
+    }
+}
 
 TEST(Backend, StepLaunchesPlannedKernel) {
     cpu::Frame frame(32);
