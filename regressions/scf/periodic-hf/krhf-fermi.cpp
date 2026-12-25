@@ -9,6 +9,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/krhf.h"
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/scf/krhf.cuh"
+#endif
+
 int main() {
     using namespace ATV;
     cpu::Frame frame(2);
@@ -152,47 +156,80 @@ int main() {
                 method.run(frame);
             else
                 method.run(std::as_const(frame));
-            std::printf("%dx%dx%d width=%.4g write=%d iterations=%d E=%.16g "
-                        "A=%.16g S=%.16g mu=%.16g N=%.16g\n",
-                        nx, ny, nz, pin.sigma, write, method.iterations(),
-                        method.energy(), method.free_energy(), method.entropy(),
-                        method.chemical_potential().value_or(0),
-                        method.electron_count());
-            auto check = [&](const char* name, double got, double want,
-                             double tol) {
-                if (!(std::abs(got - want) <= tol)) {
-                    std::fprintf(
-                        stderr,
-                        "%dx%dx%d width=%g %s got %.16g expected %.16g\n", nx,
-                        ny, nz, pin.sigma, name, got, want);
-                    ok = false;
-                }
-            };
-            check("E", method.energy(), pin.energy, 1e-6);
-            check("A", method.free_energy(), pin.free_energy, 1e-6);
-            check("A identity", method.free_energy(),
-                  method.energy() - pin.sigma * method.entropy(), 1e-14);
-            check("S", method.entropy(), pin.entropy, pin.sigma ? 1e-6 : 0);
-            check("N", method.electron_count(), 2, 1e-12);
-            if (!method.converged()
-                || method.chemical_potential().has_value() != (pin.sigma > 0))
-                return 1;
-            if (pin.sigma > 0)
-                check("mu", method.chemical_potential().value(), pin.mu, 1e-6);
-            const double ev = method.energy() * units::kHartreeInEv;
-            check("Frame", frame.meta.get(kEnergy), write ? ev : 11, 1e-8);
-            check("electronic", frame.meta.get(kEnergyElectronic),
-                  write ? ev : 12, 1e-8);
-            if (method.occupations().size() != static_cast<std::size_t>(nk))
-                return 1;
-            std::size_t i = 0;
-            for (const auto& block : method.occupations()) {
-                if (block.size() != 2)
+#ifdef __CUDACC__
+            cuda::scf::KRHF gpu{method.basis, pin.mesh, 0,
+                                1e-12,        40,       pin.sigma};
+            frame.meta.get(kEnergy) = 11;
+            frame.meta.get(kEnergyElectronic) = 12;
+            if (write)
+                gpu.run(frame);
+            else
+                gpu.run(std::as_const(frame));
+            const auto& reference = method;
+            auto verify = [&](const auto& method) -> int {
+#endif
+                std::printf(
+                    "%dx%dx%d width=%.4g write=%d iterations=%d E=%.16g "
+                    "A=%.16g S=%.16g mu=%.16g N=%.16g\n",
+                    nx, ny, nz, pin.sigma, write, method.iterations(),
+                    method.energy(), method.free_energy(), method.entropy(),
+                    method.chemical_potential().value_or(0),
+                    method.electron_count());
+                auto check = [&](const char* name, double got, double want,
+                                 double tol) {
+                    if (!(std::abs(got - want) <= tol)) {
+                        std::fprintf(
+                            stderr,
+                            "%dx%dx%d width=%g %s got %.16g expected %.16g\n",
+                            nx, ny, nz, pin.sigma, name, got, want);
+                        ok = false;
+                    }
+                };
+                check("E", method.energy(), pin.energy, 1e-6);
+                check("A", method.free_energy(), pin.free_energy, 1e-6);
+                check("A identity", method.free_energy(),
+                      method.energy() - pin.sigma * method.entropy(), 1e-14);
+                check("S", method.entropy(), pin.entropy, pin.sigma ? 1e-6 : 0);
+                check("N", method.electron_count(), 2, 1e-12);
+                if (!method.converged()
+                    || method.chemical_potential().has_value()
+                           != (pin.sigma > 0))
                     return 1;
-                for (double occ : block)
-                    check("weighted", occ / nk, pin.weighted.at(i++),
-                          pin.sigma ? 1e-6 : 0);
-            }
+                if (pin.sigma > 0)
+                    check("mu", method.chemical_potential().value(), pin.mu,
+                          1e-6);
+                const double ev = method.energy() * units::kHartreeInEv;
+                check("Frame", frame.meta.get(kEnergy), write ? ev : 11, 1e-8);
+                check("electronic", frame.meta.get(kEnergyElectronic),
+                      write ? ev : 12, 1e-8);
+                if (method.occupations().size() != static_cast<std::size_t>(nk))
+                    return 1;
+                std::size_t i = 0;
+                for (const auto& block : method.occupations()) {
+                    if (block.size() != 2)
+                        return 1;
+                    for (double occ : block)
+                        check("weighted", occ / nk, pin.weighted.at(i++),
+                              pin.sigma ? 1e-6 : 0);
+                }
+#ifdef __CUDACC__
+                auto parity = [&](const char* name, double got, double cpu) {
+                    check(name, got, cpu, 1e-9 * std::max(1., std::abs(cpu)));
+                };
+                parity("CPU E", method.energy(), reference.energy());
+                parity("CPU A", method.free_energy(), reference.free_energy());
+                parity("CPU S", method.entropy(), reference.entropy());
+                parity("CPU mu", method.chemical_potential().value_or(0),
+                       reference.chemical_potential().value_or(0));
+                for (int k = 0; k < nk; k++)
+                    for (int b = 0; b < 2; b++)
+                        parity("CPU occupation", method.occupations()[k][b],
+                               reference.occupations()[k][b]);
+                return 0;
+            };
+            if (verify(gpu))
+                return 1;
+#endif
         }
     }
     return ok ? 0 : 1;

@@ -869,6 +869,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_fock.cu
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
+            src/cuda/scf/internal/krhf_fermi.cu
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
