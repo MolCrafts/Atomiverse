@@ -105,7 +105,8 @@ def _frame(xyz, types, charges, *, bonds=(), angles=(), dihedrals=(), impropers=
 def _energy(system: avff.Compiled) -> float:
     sim = MD(units=system.units)
     sim.set_integrator(VelocityVerlet(0.5))
-    sim.set_neighbor(NeighborList(system.cutoff, 1.0))
+    if system.cutoff is not None:
+        sim.set_neighbor(NeighborList(system.cutoff, 1.0))
     for term in system.evaluators:
         sim.set_evaluator(term)
     frame = system.frame.copy()
@@ -181,6 +182,31 @@ def test_opls_preserves_negative_coefficients_and_constant_energy():
         avff.compile(zero, frame, units="real")
     )
     assert difference == pytest.approx(-3.0)
+
+
+def test_compile_opls_fourth_harmonic_at_45_degrees():
+    # The right-angle case above is blind to k4. At 45 degrees its full
+    # amplitude survives because cos(4 * phi) = -1.
+    xyz = _chain(4)
+    xyz[3] = (0.5, 1.5, 1.0)
+    frame = _frame(xyz, ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
+    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
+    ff.def_style("dihedral", "opls").def_type(
+        "a-a-a-a", a, a, a, a, k1=0.0, k2=0.0, k3=0.0, k4=2.5
+    )
+    assert _energy(avff.compile(ff, frame, units="real")) == pytest.approx(2.5)
+
+
+def test_compile_rejects_charmm_pair_weight():
+    frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4, dihedrals=[(0, 1, 2, 3)])
+    ff = molpy.ff.forcefield.ForceField("torsion", units="real")
+    a = ff.def_style("atom", "full").def_type("a", mass=12.0)
+    ff.def_style("dihedral", "charmm").def_type(
+        "a-a-a-a", a, a, a, a, k=1.5, periodicity=3, phase=37.0, w=0.5
+    )
+    with pytest.raises(ForceFieldError, match="nonzero 1-4 weight"):
+        avff.compile(ff, frame, units="real")
 
 
 def test_multi_term_dihedral_becomes_one_charmm_row_per_term():

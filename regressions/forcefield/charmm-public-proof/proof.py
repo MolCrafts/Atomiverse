@@ -1,0 +1,113 @@
+"""Evaluate the archived LAMMPS geometries with Python MD at step zero."""
+
+import argparse
+import json
+from itertools import combinations_with_replacement
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse import forcefield
+from atomiverse.md import MD
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.angle import Cosine
+from atomiverse.potentials.bond import Fene
+from atomiverse.potentials.pair import Born, LJCut, LJTypeCoeff, R4TypeCoeff
+
+
+def evaluate(case, device):
+    frame = molpy.Frame()
+    units = case["units"]
+    frame.meta["units_style"] = units
+    frame.box = molpy.Box.cube(float(case["side"]))
+    atoms = molpy.Block()
+    for axis, values in zip(
+        "xyz", np.asarray(case["positions"], dtype=float).T, strict=True
+    ):
+        atoms.insert(axis, values.copy())
+    n = len(case["tags"])
+    atoms.insert("tag", np.asarray(case["tags"], dtype=np.int32))
+    atoms.insert("type_id", np.asarray(case["types"], dtype=np.uint64))
+    atoms.insert("mass", np.ones(n))
+    frame["atoms"] = atoms
+
+    def topology(name, width):
+        # Consecutive atom rows along the chain. Direct bonded tables use row 0.
+        block = molpy.Block()
+        rows = np.arange(n - width + 1, dtype=np.uint64)
+        for i, key in enumerate(("atomi", "atomj", "atomk", "atoml")[:width]):
+            block.insert(key, rows + i)
+        if name == "dihedrals":
+            block.insert("type", np.array(["1-1-1-1"]))
+        else:
+            block.insert("type_id", np.zeros_like(rows))
+        frame[name] = block
+
+    md = MD(device=device, units=units, dt=0.001)
+    style, params = case["style"], case["params"]
+    if style in ("opls", "charmm"):
+        topology("dihedrals", 4)
+        ff = molpy.ff.forcefield.ForceField(style, units=units)
+        atom = ff.def_style("atom", "full").def_type("1", mass=1.0)
+        keys = (
+            ("k1", "k2", "k3", "k4")
+            if style == "opls"
+            else ("k", "periodicity", "phase", "w")
+        )
+        ff.def_style("dihedral", style).def_type(
+            "1-1-1-1", atom, atom, atom, atom, **dict(zip(keys, params, strict=True))
+        )
+        system = forcefield.compile(ff, frame, units=units)
+        frame = system.frame
+        for term in system.evaluators:
+            md.set_evaluator(term)
+    elif style == "fene":
+        topology("bonds", 2)
+        k, r0, epsilon, _sigma = params
+        if epsilon != 0:
+            raise ValueError("The isolated FENE spring requires zero WCA strength")
+        md.set_evaluator(Fene([k], [r0]))
+    elif style == "cosine":
+        topology("angles", 3)
+        md.set_evaluator(Cosine(params))
+    elif style == "r4":
+        if n > 2 or "-12-" in case["id"]:
+            topology("bonds", 2)
+        strength, sigma, rc, *weights = params
+        rows = [LJTypeCoeff(t, t, 0.0, sigma) for t in sorted(set(case["types"]))]
+        pair = LJCut(rows, rc, *weights)
+        pair.set_r4_attraction([R4TypeCoeff(1, 1, strength, sigma, rc)])
+        md.set_neighbor(NeighborList(rc, 1.0))
+        md.set_evaluator(pair)
+    elif style == "born":
+        rc, shift, tail, *coeffs = params
+        pairs = combinations_with_replacement(sorted(set(case["types"])), 2)
+        type_i, type_j = zip(*pairs, strict=True)
+        columns = np.asarray(coeffs).reshape(len(type_i), 5).T.tolist()
+        pair = Born(type_i, type_j, *columns, rc, energy_shift=bool(shift))
+        pair.set_tail_correction(bool(tail))
+        md.set_neighbor(NeighborList(rc, 1.0))
+        md.set_evaluator(pair)
+    else:
+        raise ValueError(f"Unknown style {style}")
+
+    md.run(frame, 0)
+    atoms = frame["atoms"]
+    return {
+        "id": case["id"],
+        "tags": np.asarray(atoms["tag"]).tolist(),
+        "energy": float(frame.meta["energy"]),
+        "forces": np.column_stack(
+            [np.asarray(atoms[k]) for k in ("fx", "fy", "fz")]
+        ).tolist(),
+        "virial": np.asarray(frame.meta["stress"]).tolist(),
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("device", choices=("cpu", "cuda"))
+    args = parser.parse_args()
+    with Path(__file__).with_name("lammps-20250722.jsonl").open() as cases:
+        for line in cases:
+            print(json.dumps(evaluate(json.loads(line), args.device), allow_nan=False))
