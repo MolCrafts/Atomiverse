@@ -1,6 +1,7 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA HF methods.
 #include "basis_names.h"
+#include "bind_restricted_mp.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 
@@ -128,34 +129,9 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("max_iter") = 100);
     bind_method(rhf);
 
-    nb::class_<MP2>(m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.")
-        .def(
-            "__init__",
-            [](MP2* self, CudaHfHandle<RHF>& reference, int frozen) {
-                if (frozen < 0)
-                    throw std::invalid_argument("frozen must be nonnegative");
-                new (self) MP2(reference.method);
-                self->frozen = frozen;
-            },
-            nb::arg("rhf"), nb::arg("frozen") = 0, nb::keep_alive<1, 2>())
-        .def_ro("frozen", &MP2::frozen)
-        .def(
-            "run",
-            [](MP2& self, nb::object frame_obj) {
-                CudaHfHandle<RHF>::require_local();
-                auto frame = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*frame);
-                ATV::cpu::scf::MP2Result result;
-                {
-                    nb::gil_scoped_release release;
-                    result = self.run(work);
-                }
-                ATV::cpu::to_molpy(work, *frame);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh CUDA RHF and MP2. Return energies in Hartree and write "
-            "the correlated total in eV to frame.meta['energy'].");
+    bind_restricted_mp<MP2, CudaHfHandle<RHF>,
+                       CudaHfHandle<RHF>::require_local>(
+        m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
 
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",

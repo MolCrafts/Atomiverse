@@ -123,6 +123,14 @@ def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
     assert result.e_tot == first
     assert method.run(h2_frame()).e_tot == pytest.approx(first, abs=1e-10)
 
+    real = h2_frame()
+    real.meta["units_style"] = "real"
+    repeated = method.run(real)
+    assert repeated.e_tot == pytest.approx(first, abs=1e-10)
+    assert rhf.energy() == pytest.approx(first - result.e_corr, abs=1e-10)
+    assert real.meta["units_style"] == "real"
+    assert real.meta["energy"] == pytest.approx(first * 27.211386245988 * 23.060547830619, abs=1e-8)
+
 
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
     frame = h2_frame()

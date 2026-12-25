@@ -77,10 +77,10 @@ Constructors
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
-    It returns an ``MP2Result`` with total,
-    correlation, opposite-spin and same-spin energies in Hartree and writes
-    the correlated total in eV to ``frame.meta["energy"]``. ``rhf.energy()``
-    gives the RHF reference energy in Hartree. ``frozen`` excludes that many
+    The total, correlation, opposite-spin and same-spin energies in
+    ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
+    ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
+    units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
 ``MP3(rhf, frozen=0)``
