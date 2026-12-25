@@ -46,6 +46,8 @@ int main(int argc, char** argv) {
     UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
            1e-12, 200);
     mf.init_guess = InitGuess::MINAO;
+    // Transition strengths are first order in orbital error. Resolve the
+    // reference to the tolerance documented in REFERENCE.md.
     mf.conv_tol_grad = 1e-12;
     mf.run(f);
     TDA<UHF> td(mf);
@@ -110,8 +112,15 @@ int main(int argc, char** argv) {
             return 1;
         if (!(std::abs(df) < 1e-9 * (size < 0 ? 1. : strength)
               && std::sqrt(norm) < 1e-9 && std::abs(trace[0]) < 1e-9
-              && std::abs(trace[1]) < 1e-9))
+              && std::abs(trace[1]) < 1e-9)) {
+            std::cerr << std::setprecision(17) << argv[1] << " roots [" << start
+                      << ", " << end << ") strength error " << std::abs(df)
+                      << " (limit " << 1e-9 * (size < 0 ? 1. : strength)
+                      << "), dipole Gram error " << std::sqrt(norm)
+                      << ", spin trace errors " << std::abs(trace[0]) << ' '
+                      << std::abs(trace[1]) << '\n';
             return 1;
+        }
         start = end;
     }
     if (start != roots)
