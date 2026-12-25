@@ -14,7 +14,9 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
+from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD
+from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Fene
@@ -59,8 +61,8 @@ def _frame(xyz, types, charges, bonds=()) -> molpy.Frame:
     return frame
 
 
-def _energy(frame, *terms) -> float:
-    sim = MD()
+def _energy(frame, *terms, device="cpu") -> float:
+    sim = MD(device=device)
     sim.set_integrator(VelocityVerlet(0.5))
     sim.set_neighbor(NeighborList(CUTOFF, 1.0))
     for term in terms:
@@ -99,17 +101,76 @@ def test_table_energy_shift_switch(shift: bool) -> None:
     assert energy == pytest.approx(expected, rel=1e-12)
 
 
-def test_coulomb_constant_and_special_weights() -> None:
-    # Chain 0-1-2-3 on x: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
+@pytest.mark.parametrize("pair, args", [(CoulCut, (CUTOFF,)), (CoulLong, (0.32, CUTOFF))])
+@pytest.mark.parametrize("shell", ["s12", "s13", "s14"])
+@pytest.mark.parametrize("weight", [math.nan, math.inf, -math.inf])
+def test_coulomb_constant_and_special_weights_reject_nonfinite_shell(pair, args, shell, weight):
+    with pytest.raises(ValueError, match="Coulomb shell weights must be finite"):
+        pair(*args, **{shell: weight})
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("device", DEVICES)
+def test_coulomb_constant_and_special_weights(driver, device) -> None:
+    # Chain 0-1-2-3 with spacing 1.5: 1-2 and 1-3 pairs dropped, the 1-4 pair (0, 3) at
     # weight 0.25, with an explicit constant k.
     k = 14.39914
     q = [0.3, -0.1, 0.2, -0.4]
     frame = _frame(
-        [(1.5 * i, 0, 0) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
+        [(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
     )
-    energy = _energy(frame, CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k))
-    assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
+    pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 1.0))
+    sim.set_evaluator(pair)
+    if driver is MD:
+        # Request the step-zero virial without advancing the cell.
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+    energy = float(frame.meta["energy"])
+    expected = 0.25 * k * q[0] * q[3] / 4.5
+    assert energy == pytest.approx(expected, rel=1e-12)
+    # W = U n ⊗ n with unit direction (2, 2, -1) / 3.
+    virial = expected * np.array([4, 4, 1, 4, -2, -2]) / 9
+    np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-12, atol=0)
     assert math.isfinite(energy)
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("device", DEVICES)
+def test_coul_long_weights_correct_bare_interaction(driver, device):
+    # A neutral chain keeps the reciprocal energy identical for both runs.
+    # At unit spacing the bare sums by shell are -3, +1 and -1/3.
+    energies = []
+    virials = []
+    for pair in (CoulLong(0.32, CUTOFF), CoulLong(0.32, CUTOFF, s12=0, s13=0.5, s14=0.25)):
+        sim = driver(device=device, units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+        sim.set_evaluator(pair)
+        sim.set_evaluator(KSpaceEwald(0.32))
+        if driver is MD:
+            sim.set_integrator(VelocityVerlet(1e-5))
+            sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
+        for charge in (1.0, 0.5):
+            frame = _frame(
+                [(i, 0, 0) for i in range(4)], [0] * 4,
+                [charge, -charge, charge, -charge], [(0, 1), (1, 2), (2, 3)],
+            )
+            if driver is MD:
+                sim.run(frame, 0)
+            else:
+                sim.run(frame)
+            energies.append(float(frame.meta["energy"]))
+            virials.append(np.asarray(frame.meta["stress"], dtype=np.float64))
+    # Only the bare x-directed correction changes between the two runs.
+    for i, delta in enumerate((2.75, 2.75 / 4)):
+        assert energies[i + 2] - energies[i] == pytest.approx(delta, rel=1e-12)
+        np.testing.assert_allclose(
+            virials[i + 2] - virials[i], [delta, 0, 0, 0, 0, 0], rtol=1e-12, atol=1e-12
+        )
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -160,11 +221,14 @@ def _radial_energy(device, driver, frame, *terms, request_stress=False):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_coul_soft_requires_charge(device, driver):
+@pytest.mark.parametrize("pair", [CoulSoft(3, 1), CoulCut(3), CoulLong(0.32, 3)])
+def test_coulomb_requires_charge(device, driver, pair):
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
-    sim.set_evaluator(CoulSoft(3, 1))
+    sim.set_evaluator(pair)
+    if isinstance(pair, CoulLong):
+        sim.set_evaluator(KSpaceEwald(0.32))
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
     with pytest.raises(RuntimeError, match="charge"):
@@ -220,3 +284,151 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     assert frame.meta["stress"] == pytest.approx(
         [virial + pressure_tail, pressure_tail, pressure_tail, 0, 0, 0], rel=1e-9, abs=1e-12
     )
+
+
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_lambda_validation(style, args):
+    pair = style(*args, p=0.5, lambda_=0.25)
+    for bad in (-0.01, 1.01, math.nan, math.inf, -math.inf, 1):
+        with pytest.raises(ValueError, match="lambda_"):
+            style(*args, p=0.5, lambda_=bad)
+        with pytest.raises(ValueError, match="lambda_"):
+            pair.lambda_ = bad
+        assert pair.lambda_ == 0.25
+
+
+def _soft_driver(driver, device, *terms):
+    sim = driver(device=device, units="lj")
+    sim.set_neighbor(NeighborList(3, 0.3))
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(0.01))
+    for term in terms:
+        sim.set_evaluator(term)
+    return sim
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+def test_soft_first_attachment_rejected_during_run(device, driver):
+    sim = _soft_driver(driver, device, WCA(1, 1))
+    pair = LJSoft(1, 1, 3)
+    steps = (0,) if driver is MD else ()
+
+    class ReentrantFrame:
+        def _ffi_frameref_capsule(self):
+            sim.set_evaluator(pair)
+            pytest.fail("attached a soft pair during a run")
+
+    with pytest.raises(RuntimeError, match="cannot attach a soft pair during a run"):
+        sim.run(ReentrantFrame(), *steps)
+    sim.set_evaluator(pair)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+@pytest.mark.parametrize("power", [1, 2])
+def test_soft_derivatives_follow_each_mounted_coupling(device, driver, power):
+    lj = LJSoft(1, 1, 3, p=power)
+    coul = CoulSoft(3, 1, p=power)
+    sim = _soft_driver(driver, device, lj, coul)
+    frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1])
+    args = (frame, 0) if driver is MD else (frame,)
+    for coupling in (0, 0.25, 0.5, 0.75, 1, 0.25):
+        lj.lambda_ = coupling
+        coul.lambda_ = 1 - coupling
+        sim.run(*args)
+        s = 1 + 0.5 * (1 - coupling) ** power
+        t = 1 + 0.5 * coupling**power
+        v = 4 * (s**-2 - s**-1) - _lj(3, 1, 1)
+        w = 1 / 3 - t ** (-1 / 6)
+        dl = 2 * power * (1 - coupling) ** (power - 1) * (2 / s**3 - 1 / s**2)
+        dc = -power * coupling ** (power - 1) * t ** (-7 / 6) / 12
+        assert lj.dU_dlambda() == pytest.approx(v + coupling * dl, rel=1e-9)
+        assert coul.dU_dlambda() == pytest.approx(w + (1 - coupling) * dc, rel=1e-9)
+        assert float(frame.meta["energy"]) == pytest.approx(
+            coupling * v + (1 - coupling) * w, rel=1e-9
+        )
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+def test_soft_derivative_lifetime(device, driver):
+    pair = CoulSoft(3, 1)
+    sim = _soft_driver(driver, device, pair)
+    steps = (0,) if driver is MD else ()
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    with pytest.raises(RuntimeError, match="attached"):
+        sim.set_evaluator(pair)
+    with pytest.raises(RuntimeError, match="attached"):
+        _soft_driver(driver, device, pair)
+    xyz = [(0, 0, 0), (1, 0, 0)]
+    frame = _frame(xyz, [0, 0], [0, -1])
+    sim.run(frame, *steps)
+    with pytest.raises(ValueError):
+        pair.lambda_ = math.nan
+    assert pair.dU_dlambda() == 0
+    pair.lambda_ = 0
+    pair.lambda_ = 1
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim.run(frame, *steps)
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(_frame(xyz, [0, 0], None), *steps)
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim.run(frame, *steps)
+    assert pair.dU_dlambda() == 0
+    del sim
+    with pytest.raises(RuntimeError):
+        pair.dU_dlambda()
+    sim = _soft_driver(driver, device, pair, LJSoft(1, 1, 3))
+    sim.run(frame, *steps)
+    assert float(frame.meta["energy"]) == pytest.approx(-_lj(3, 1, 1), rel=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_soft_lambda_refreshes_first_verlet_kick(device):
+    def step(change):
+        pair = LJSoft(1, 1, 3)
+        sim = _soft_driver(MD, device, pair)
+        sim.build()
+        frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], None)
+        if change:
+            pair.lambda_ = 0
+            sim.run(frame, 0)
+            pair.lambda_ = 1
+        sim.run(frame, 0)
+        assert frame["atoms"]["fx"][0] == pytest.approx(-24, rel=1e-9)
+        sim.run(frame, 1)
+        return np.column_stack([frame["atoms"][key] for key in ("x", "vx")])
+
+    np.testing.assert_allclose(step(True), step(False), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_verlet_replays_changed_couplings(device, style, args):
+    xyz = [(0, 0, 0), (0.875, 0.625, 0.375)]
+    frame = _frame(xyz, [0, 0], [1, -1])
+    reference = _frame(xyz, [0, 0], [1, -1])
+    pair = style(*args, p=2)
+    sim = _soft_driver(MD, device, pair)
+    # A fresh CPU driver starts each segment without a cached half-kick.
+    # Revisit earlier couplings so CUDA also replays their captured graphs.
+    for coupling in (0.25, 1, 0, 0.75, 0.25, 1):
+        expected = style(*args, p=2, lambda_=coupling)
+        cpu = _soft_driver(MD, "cpu", expected)
+        cpu.run(reference, 4)
+        pair.lambda_ = coupling
+        sim.run(frame, 4)
+        for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
+            np.testing.assert_allclose(
+                frame["atoms"][key], reference["atoms"][key], rtol=1e-9, atol=0
+            )
+        assert frame.meta["energy"] == pytest.approx(
+            reference.meta["energy"], rel=1e-9, abs=0
+        )
+        assert pair.dU_dlambda() == pytest.approx(
+            expected.dU_dlambda(), rel=1e-9, abs=0
+        )

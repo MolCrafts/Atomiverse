@@ -137,11 +137,14 @@ Yukawa = _cpp.PairYukawa
 WCA = _cpp.PairWCA
 
 #: One-leg Beutler LJ. Supply epsilon [energy], sigma and cutoff [length],
-#: then dimensionless alpha=0.5, p=1 and lambda_=1. Local MD and Evaluate.
+#: then dimensionless alpha=0.5, p=1 and lambda_=1. Change lambda_ between
+#: local MD or Evaluate runs. dU_dlambda() returns the last successful run's
+#: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
+#: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
 #: Groot-Warren dissipative particle dynamics (DPD) —

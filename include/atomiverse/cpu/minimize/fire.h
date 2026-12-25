@@ -18,6 +18,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,6 +67,7 @@ class FIRE : public cpu::Optimizer {
     }
 
   private:
+    std::optional<int> mobile_;
     // Runtime FIRE state (reset in build / on migration).
     double dt_ = 0.1;    ///< Current pseudo-timestep [fs].
     double alpha_ = 0.1; ///< Current mixing α (dimensionless).

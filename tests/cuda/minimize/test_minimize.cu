@@ -31,16 +31,22 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/cg.h"
+#include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/optimizer.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
@@ -516,3 +522,60 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter) {
     }
 }
 #endif
+
+TEST(Minimize, RunProjectsFixedCGStepLikeCpu) {
+    for (bool all_fixed : {false, true}) {
+        cpu::Frame host(2);
+        host.box = cpu::Box::cubic(16);
+        host.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core,
+                                             0, kColNone, kDynamicFieldId});
+        for (int i = 0; i < 2; ++i) {
+            host.span(kAtom_tag)[i] = i + 1;
+            host.span(kAtom_mass)[i] = 12;
+            host.span(kAtom_type)[i] = 0;
+            host.span(kAtom_x)[i] = i == 0 ? 17 : 3;
+            host.span(kAtom_image)(i, 0) = 7;
+            host.span(minimizer::kAtomFixed)[i] = i == 0 || all_fixed;
+        }
+        host.clear_tag_index();
+        host.rebuild_tag_index(0, 2);
+        host.add_bond(1, 2, 0);
+        host.build_special_list();
+        auto device = host;
+        cpu::minimizer::CG cg(0.125);
+        cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        cpu::minimizer::Minimize cpu_min;
+        cpu_min.set_optimizer_ref(cg);
+        cpu_min.set_evaluator(cpu::BondHarmonic{{0.5}, {1}});
+        cpu_min.build();
+        cpu_min.run(host, 1);
+
+        cuda::minimizer::CG gpu_cg(0.125);
+        cuda::minimizer::Minimize gpu_min;
+        gpu_min.set_optimizer_ref(gpu_cg);
+        gpu_min.set_evaluator(cuda::BondHarmonic{{0.5}, {1}});
+        gpu_min.build();
+        gpu_min.run(device, 1);
+
+        ASSERT_EQ(cg.trace().size(), 1u);
+        ASSERT_EQ(gpu_cg.trace().size(), 1u);
+        const auto& ref = cg.trace().front();
+        const auto& got = gpu_cg.trace().front();
+        constexpr double tol = atv_test::tolerance<cuda::pos_t>(1e-11, 4);
+        EXPECT_NEAR(got.max_force, ref.max_force, tol);
+        EXPECT_NEAR(got.rms_force, ref.rms_force, tol);
+        EXPECT_NEAR(got.rms_displacement, ref.rms_displacement, tol);
+        EXPECT_NEAR(got.max_displacement, ref.max_displacement, tol);
+        EXPECT_NEAR(device.meta.get(kEnergy), host.meta.get(kEnergy), tol);
+        EXPECT_GT(device.span(kAtom_fx)[0], 0);
+        for (int i = 0; i < 2; ++i) {
+            if (i == 0 || all_fixed)
+                EXPECT_EQ(device.span(kAtom_x)[i], host.span(kAtom_x)[i]);
+            else
+                EXPECT_NEAR(device.span(kAtom_x)[i], host.span(kAtom_x)[i],
+                            tol);
+            EXPECT_EQ(device.span(kAtom_image)(i, 0), 7);
+            EXPECT_NEAR(device.span(kAtom_fx)[i], host.span(kAtom_fx)[i], tol);
+        }
+    }
+}
