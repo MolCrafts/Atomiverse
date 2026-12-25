@@ -15,6 +15,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::TDA
 
+::: ATV::cpu::scf::KUHF
+
 ::: ATV::cpu::scf::RKS
 
 ::: ATV::cpu::scf::D3Zero
@@ -59,7 +61,17 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::gpw::PlusU
+
+::: ATV::cpu::gpw::PlusUProjector
+
+::: ATV::cpu::gpw::PlusUOccupation
+
 ::: ATV::cpu::semiempirical::AM1
+
+::: ATV::cpu::semiempirical::AM1BCCCharges
+
+::: ATV::cuda::semiempirical::AM1BCCCharges
 
 ::: ATV::cpu::semiempirical::RM1
 

@@ -51,15 +51,19 @@ std::vector<DefaultBinding> DensityStage::default_bindings() const {
 void DensityStage::build(const cpu::BuildContext& ctx) {
     (void)ctx;
     density_.prepare(n_basis_);
+    alpha_ = {};
+    beta_ = {};
 }
 
-RealMatrix DensityStage::mom_density_(const RealMatrix& C, RealMatrix& C_ref,
-                                      const RealMatrix& S, int n_occ,
-                                      int n_basis, double factor,
-                                      MomStyle style) {
-    if (n_occ <= 0)
-        return xt::zeros<double>({n_basis, n_basis});
+void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
+                           Selection& selected) {
+    const int n_basis = n_basis_;
     const int n_mo = static_cast<int>(C.shape()[1]);
+    selected.mask = xt::zeros<double>({n_mo});
+    if (n_occ == 0) {
+        selected.occupied.resize({n_basis, 0});
+        return;
+    }
     if (n_occ > n_mo)
         throw std::invalid_argument("DensityStage MOM: n_occ="
                                     + std::to_string(n_occ)
@@ -71,14 +75,17 @@ RealMatrix DensityStage::mom_density_(const RealMatrix& C, RealMatrix& C_ref,
                                     + std::to_string(C_ref.shape()[1])
                                     + " but expected " + std::to_string(n_basis)
                                     + "x" + std::to_string(n_occ));
-    if (static_cast<int>(S.shape()[0]) != n_basis
-        || static_cast<int>(S.shape()[1]) != n_basis)
+    if (static_cast<int>(S_.shape()[0]) != n_basis
+        || static_cast<int>(S_.shape()[1]) != n_basis)
         throw std::invalid_argument(
             "DensityStage MOM: overlap S dimension mismatch");
 
     // s_ij = (C_ref^T S C)_{ij}; score_j = Σ_i s_ij²  (PySCF mom_occ_).
-    const RealMatrix SC = xt::linalg::dot(S, C);
-    const RealMatrix proj = xt::linalg::dot(xt::transpose(C_ref), SC);
+    // S is symmetric. Cache S R for the frozen reference throughout a solve.
+    if (mom_style_ == MomStyle::MOM || selected.metric_reference.size() == 0)
+        selected.metric_reference = xt::linalg::dot(S_, C_ref);
+    const RealMatrix proj =
+        xt::linalg::dot(xt::transpose(selected.metric_reference), C);
     std::vector<double> score(static_cast<std::size_t>(n_mo), 0.0);
     for (int j = 0; j < n_mo; ++j) {
         double s = 0.0;
@@ -93,16 +100,14 @@ RealMatrix DensityStage::mom_density_(const RealMatrix& C, RealMatrix& C_ref,
                > score[static_cast<std::size_t>(b)];
     });
 
-    RealMatrix C_occ = xt::zeros<double>({n_basis, n_occ});
-    for (int k = 0; k < n_occ; ++k)
-        xt::view(C_occ, xt::all(), k) =
-            xt::view(C, xt::all(), order[static_cast<std::size_t>(k)]);
-
-    // MOM updates the reference; IMOM keeps the seed fixed.
-    if (style == MomStyle::MOM)
-        C_ref = C_occ;
-
-    return linalg::build_density_matrix(C_occ, n_occ, n_basis, factor);
+    selected.occupied.resize({n_basis, n_occ});
+    for (int k = 0; k < n_occ; ++k) {
+        const int j = order[k];
+        selected.mask(j) = 1;
+        xt::view(selected.occupied, xt::all(), k) = xt::view(C, xt::all(), j);
+    }
+    if (mom_style_ == MomStyle::MOM)
+        C_ref = selected.occupied;
 }
 
 void DensityStage::launch(const cpu::LaunchContext& ctx) {
@@ -152,15 +157,15 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
     // 4. Build new density (Aufbau or MOM/IMOM projection scores).
     RealMatrix P_alpha_new, P_beta_new;
     if (use_mom) {
+        select_(C_alpha_, mom_ref_C_alpha_, n_alpha_, alpha_);
+        P_alpha_new = linalg::build_density_matrix(alpha_.occupied, n_alpha_, n,
+                                                   restricted ? 2.0 : 1.0);
         if (restricted) {
-            P_alpha_new = mom_density_(C_alpha_, mom_ref_C_alpha_, S_, n_alpha_,
-                                       n, double(2), mom);
             P_beta_new = P_alpha_new;
         } else {
-            P_alpha_new = mom_density_(C_alpha_, mom_ref_C_alpha_, S_, n_alpha_,
-                                       n, double(1), mom);
-            P_beta_new = mom_density_(C_beta_, mom_ref_C_beta_, S_, n_beta_, n,
-                                      double(1), mom);
+            select_(C_beta_, mom_ref_C_beta_, n_beta_, beta_);
+            P_beta_new =
+                linalg::build_density_matrix(beta_.occupied, n_beta_, n, 1.0);
         }
     } else if (restricted) {
         P_alpha_new = density_.step(C_alpha_, n_alpha_, n, double(2));

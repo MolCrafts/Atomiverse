@@ -73,6 +73,7 @@
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_dpd.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
@@ -168,7 +169,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
                           cuda::ImproperCvff, cuda::ImproperHarmonic>(cls,
                                                                       install);
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
-                              cuda::PairMorse>(cls, install);
+                              cuda::PairMorse, cuda::PairDpd>(cls, install);
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(
         cls, [](Handle& self, auto& pair, bool coulomb) {
             self.require_configurable();

@@ -25,15 +25,15 @@
 #include "atomiverse/semiempirical/nddo_parameters.h"
 
 namespace ATV::cuda::semiempirical::internal {
+void check_solver(cusolverStatus_t status) {
+    if (status != CUSOLVER_STATUS_SUCCESS)
+        throw std::runtime_error("NDDO cuSOLVER failure: "
+                                 + std::to_string(status));
+}
 namespace {
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("NDDO cuBLAS failure: "
-                                 + std::to_string(status));
-}
-void check_solver(cusolverStatus_t status) {
-    if (status != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error("NDDO cuSOLVER failure: "
                                  + std::to_string(status));
 }
 int matrix_size(int n) {
@@ -63,19 +63,20 @@ __global__ void inspect_identity(int count, const int* types,
         atomicExch(&metrics->pair_error, 3);
 }
 __global__ void initial_density(int count, int n, const NDDOAtom* atoms,
-                                double* p) {
+                                double* p, int charge) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= count)
         return;
     const auto& a = atoms[i];
-    // CPU initial_diagonal_density_guess, neutral closed shell (charge term 0).
-    const double value = a.core_charge / a.n_orbitals;
+    // CPU initial_diagonal_density_guess, including the uniform charge shift.
+    const double value = a.core_charge / a.n_orbitals - charge / (n + 1.e-10);
     for (int k = 0; k < a.n_orbitals; ++k) {
         const int mu = a.first_ao + k;
         p[static_cast<std::size_t>(mu) * n + mu] = value;
     }
 }
 __global__ void prepare_metrics(NddoMetrics* m) {
+    m->iterations = 0;
     m->energy = 0;
     m->previous_energy = HUGE_VAL;
     m->energy_delta = HUGE_VAL;
@@ -143,12 +144,13 @@ void density_residual(int n, const double* current, const double* next,
         cub::DeviceReduce::Max(scratch, bytes, input, result, nn, stream));
 }
 
-NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity)
+NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity,
+                             int q)
     : stages{{{*this, ATV::nddo::Phase::diagonalize},
               {*this, ATV::nddo::Phase::density},
               {*this, ATV::nddo::Phase::fock},
               {*this, ATV::nddo::Phase::check}}},
-      criterion(*this), method(identity) {
+      criterion(*this), method(identity), charge(q) {
     switch (method) {
     case ATV::semiempirical::SemiEmpiricalMethod::AM1:
     case ATV::semiempirical::SemiEmpiricalMethod::RM1:
@@ -247,7 +249,8 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             if (!std::isfinite(b) || b != 0)
                 throw std::invalid_argument(
                     "CUDA NDDO supports isolated molecules without a cell");
-        int nao = 0, electrons = 0;
+        int nao = 0;
+        long long electrons = -static_cast<long long>(charge);
         double eisol = 0, heat = 0;
         std::vector<NDDOAtom> descriptors;
         descriptors.reserve(count);
@@ -281,8 +284,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             heat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method, z);
         }
         if (electrons % 2 != 0 || electrons <= 0 || electrons > 2 * nao)
-            throw std::invalid_argument(
-                "CUDA NDDO requires a neutral closed shell");
+            throw std::invalid_argument("CUDA NDDO requires a closed shell");
         release();
         try {
             n = nao;
@@ -367,7 +369,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
     else {
         ATV_CUDA_CHECK(cudaMemsetAsync(p, 0, bytes, stream));
         initial_density<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(
-            n_atoms, n, atoms, p);
+            n_atoms, n, atoms, p, charge);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     prepare_metrics<<<1, 1, 0, stream>>>(metrics);
@@ -409,6 +411,13 @@ void NddoWorkspace::check(cudaStream_t stream) {
                       stream);
     energy_metrics<<<1, 1, 0, stream>>>(metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
+}
+void NddoWorkspace::record_energy(double energy) {
+    result.total_energy_ev = energy;
+    result.electronic_energy_hartree = energy * units::kEvInHartree;
+    result.heat_of_formation_kcal_mol =
+        (energy - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol
+        + sum_atomic_heat;
 }
 void NddoWorkspace::stage() noexcept {
     std::swap(p, pending_p);
@@ -520,11 +529,7 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
     if (m.pair_error || m.eigen_info || !std::isfinite(m.energy)
         || !std::isfinite(m.density_delta) || std::isnan(m.energy_delta))
         return Verdict::Stop;
-    work_.result.total_energy_ev = m.energy;
-    work_.result.electronic_energy_hartree = m.energy * units::kEvInHartree;
-    work_.result.heat_of_formation_kcal_mol =
-        (m.energy - work_.sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol
-        + work_.sum_atomic_heat;
+    work_.record_energy(m.energy);
     return m.density_delta <= density_tol && m.energy_delta <= energy_tol
                ? Verdict::Converged
                : Verdict::Continue;

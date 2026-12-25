@@ -1,7 +1,52 @@
 # md/electric-fields
 
-One case; every section below is run by `atv_regressions --case md/electric-fields` and keeps its own oracle record.
+## Uniform fields through public MD
 
+The standalone [replay](efield.cpp) calls `MD::run(Frame&, steps)`. Link it
+against Atomiverse as C++20, or compile it as CUDA C++20 with `EFIELD_CUDA`
+defined for the device driver. The default invocation prints tag-ordered JSON
+records. The optional `bench` argument times 200 steps after 20 warmup steps
+on 32,768 alternating unit charges.
+
+### External reference
+
+LAMMPS stable 22 Jul 2025 (20250722), one rank. Run
+`python tools/lammps_oracle/pin_efield.py` from the repository root with
+that LAMMPS Python module. The script fills the field, box, units and
+integrator in [in.efield](../../../tools/lammps_oracle/inputs/efield/in.efield).
+The [26 printed records](lammps.jsonl) include the version, fix scalar,
+potential energy, forces, positions, signed images and all six virials.
+For example, `ac/1` prints `"field": -6.235319914671564` eV and
+`"pe": -6.235319914671564` eV. With zero pair energy, compare the retrieved
+Frame energy independently to both quantities.
+
+In LAMMPS `src/verlet.cpp`, setup evaluates the current step and
+`Verlet::run` increments it before integration. Atomiverse increments after
+dispatch, so force and post-force after drift use the next index. For
+\(E(n)=A\cos(2\pi n\,dt/T+\phi)\), the equal-style variables in
+`FixEfield::update_efield_variables` give the same scalar multiplier on
+all axes. Evaluate it once per launch or once per block using the device
+step during graph replay. This keeps the charge loop linear in atom count
+and requires no per-atom potential array. The constant specialization
+omits the cosine. Following `src/fix_efield.cpp`, `FixEfield::post_force`
+adds \(F_i=q_i\,\mathrm{qe2f}\,E\) and
+\(U=-\sum_i F_i\cdot(r_i+H m_i)\) with signed image vectors \(m_i\).
+The variable path explicitly supplies the potential using unwrapped
+`xu yu zu` from `compute property/atom`. Field virial is disabled.
+For real units, scale the input amplitudes by 23.060549 divided by the
+native electric field conversion to match `Update::set_units` exactly.
+Unit tests separately check the native factor without normalization.
+
+Compare the 33 observations by case, step and observation type, including
+repeat zero-step calls, the continuous step 17 and split runs. The clock
+change holds coordinates fixed, removes and remounts the field at step 1
+and evaluates again with doubled dt. Remount after changing a schedule
+between runs to invalidate cached initial forces. The tilted cell is static.
+Compare the sampled constant limit (period equal to dt and zero phase)
+also to the literal field trajectory. Require complete finite arrays,
+exact images, absolute error at most \(10^{-12}\) at zero, and componentwise
+relative error at most \(10^{-8}\) against LAMMPS and \(10^{-9}\) for
+FP64 device versus host. The historical cases below retain their own gates.
 
 ## Reference — external uniform E-field on MD charges
 

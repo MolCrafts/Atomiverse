@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import gc
+import json
+from pathlib import Path
 
 import atomiverse as atv
 import molpy as mp
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -71,10 +74,13 @@ def test_methane_charges_follow_graph_order_without_modifying_chemistry(correcti
     assert abs(float(charges.sum())) < 1e-10
 
 
-def test_charged_graph_keeps_formal_and_existing_partial_charges():
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+def test_charged_graph_keeps_formal_and_existing_partial_charges(correction):
     mol = _tetrahedron(7, formal_charge=1)
     before = _snapshot(mol)
-    model = atv.AM1BCCCharges(method=atv.AM1(charge=1), correction="bcc")
+    model = atv.AM1BCCCharges(
+        method=atv.AM1(charge=1, device="cpu"), correction=correction
+    )
 
     charges = model.assign(mol)
 
@@ -163,3 +169,95 @@ def test_charge_model_converts_declared_geometry_and_charge_units():
             atom[axis] *= 1.e-10
     si = atv.AM1BCCCharges().assign(molecule, units="si")
     np.testing.assert_allclose(si / 1.602176634e-19, native, rtol=1.e-10, atol=1.e-12)
+
+
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+def test_borrowed_am1_result_tracks_successful_assignments(correction):
+    model = atv.AM1BCCCharges(atv.AM1(device="cpu"), correction)
+    model.assign(_tetrahedron(6))
+    result = model.last_am1_result()
+    before = np.array(result.mulliken_charges)
+    molecule = _tetrahedron(6)
+    molecule.atoms[0]["x"] += 0.1
+    model.assign(molecule)
+    assert result is model.last_am1_result()
+    assert result.converged
+    assert not np.allclose(result.mulliken_charges, before)
+    saved = np.array(result.mulliken_charges)
+    with pytest.raises(RuntimeError, match="electron count"):
+        model.assign(_tetrahedron(7))
+    del model
+    gc.collect()
+    np.testing.assert_array_equal(result.mulliken_charges, saved)
+
+
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize(
+    ("species", "charge", "message"),
+    [
+        (99, 0, "parameters unavailable"),
+        (2, 0, "missing BCC correction"),
+        (6, 1, "electron count"),
+        (6, 8, "electron count"),
+    ],
+)
+def test_invalid_electronic_input_preserves_graph(correction, species, charge, message):
+    molecule = _tetrahedron(species)
+    before = _snapshot(molecule)
+    model = atv.AM1BCCCharges(atv.AM1(charge=charge), correction)
+    with pytest.raises(RuntimeError, match=message):
+        model.assign(molecule)
+    assert _snapshot(molecule) == before
+
+
+needs_cuda_bcc = pytest.mark.skipif(
+    not hasattr(_cpp, "_CudaAM1BCCCharges"), reason="requires the CUDA semiempirical binding"
+)
+
+
+@needs_cuda_bcc
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize(("species", "charge"), [(6, 0), (7, 1)])
+def test_cuda_assignment_matches_cpu_without_graph_mutation(species, charge, correction):
+    mol = _tetrahedron(species, charge)
+    before = _snapshot(mol)
+    method = atv.AM1(charge=charge, density_tol=1e-10)
+    cpu = atv.AM1BCCCharges(method, correction)
+    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
+    raw = gpu.last_am1_result()
+    assert raw.converged and "CUDA" in raw.reference
+    np.testing.assert_allclose(
+        raw.mulliken_charges, cpu.last_am1_result().mulliken_charges, atol=0, rtol=1e-9
+    )
+    assert _snapshot(mol) == before
+
+
+@needs_cuda_bcc
+@pytest.mark.parametrize("correction", ["bcc", "abcg2"])
+@pytest.mark.parametrize("name", ["acetate", "pyridine"])
+def test_cuda_assignment_resolves_small_catalogue_charges(tmp_path, name, correction):
+    import molpy.io
+
+    catalogue = Path(__file__).resolve().parents[2] / "benchmarks/systems/gaff.json"
+    case = json.loads(catalogue.read_text(encoding="utf-8"))["systems"][name]
+    path = tmp_path / f"{name}.mol2"
+    path.write_text(case["input_mol2"], encoding="utf-8")
+    frame = molpy.io.read_mol2(path)
+    mp.Element.fill_atomic_numbers(frame)
+    mol = mp.Atomistic.from_frame(frame)
+    method = atv.AM1(charge=case["charge"], density_tol=1e-10, energy_tol=1e-10)
+    cpu = atv.AM1BCCCharges(method, correction, device="cpu")
+    gpu = atv.AM1BCCCharges(method, correction, device="cuda")
+    np.testing.assert_allclose(gpu.assign(mol), cpu.assign(mol), atol=0, rtol=1e-9)
+
+
+@needs_cuda_bcc
+def test_cuda_budget_exhaustion_does_not_publish_charges():
+    mol = _tetrahedron(6)
+    before = _snapshot(mol)
+    model = atv.AM1BCCCharges(atv.AM1(max_iter=1, device="cuda"))
+    with pytest.raises(RuntimeError, match="did not converge"):
+        model.assign(mol)
+    assert not model.last_am1_result().converged
+    assert _snapshot(mol) == before

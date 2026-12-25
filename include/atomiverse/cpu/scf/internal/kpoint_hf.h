@@ -77,12 +77,7 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
 void fft3(std::vector<std::complex<double>>& data, int nx, int ny, int nz,
           bool inverse);
 
-/// @brief Converged KRHF total energy [Hartree] for an orthorhombic Frame.
-///
-/// Writes nothing. Throws if the cell is not orthorhombic, the basis has
-/// l > 0, the electron count across the mesh is odd, or the SCF does not
-/// reach `tol` in `max_iter`.
-/// @brief Density-independent KRHF quantities (geometry, basis, Hcore, AO).
+/// @brief Density-independent k-point HF quantities (geometry, basis, Hcore, AO).
 ///        The SCF step consumes these; it does not rebuild them.
 struct KrhfStatic {
     int mesh[3]{};
@@ -108,6 +103,18 @@ struct KrhfStatic {
 /// @brief Build the density-independent KRHF workspace (no SCF).
 KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
                          const int k_mesh[3], int charge);
+
+/// @brief Pack the same static arrays for mesh-wide unrestricted populations.
+/// @param frame Orthorhombic geometry [Å].
+/// @param basis Gaussian basis (s functions).
+/// @param k_mesh Monkhorst–Pack divisions.
+/// @param n_alpha Alpha electron count across the mesh.
+/// @param n_beta Beta electron count across the mesh.
+/// @param charge Cell charge [e].
+/// @return Density-independent arrays. Restricted nocc is unused.
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
+                         const int k_mesh[3], int n_alpha, int n_beta,
+                         int charge);
 
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
@@ -195,6 +202,13 @@ void kuhf_cycle_density(KuhfCycle& cycle);
 
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double kuhf_cycle_energy(const KuhfCycle& cycle);
+
+/// @brief Electronic trace [Ha] of the last Fock build.
+double kuhf_cycle_electronic_energy(const KuhfCycle& cycle);
+
+/// @brief Occupations [spin][k][retained orbital] of the last Fock build.
+using KuhfOccupations = std::array<std::vector<std::vector<double>>, 2>;
+const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& cycle);
 
 /// @brief |ΔE| [Hartree] against the previous fock energy, or +∞ on the
 ///        first call. Records the current energy as the next baseline.
