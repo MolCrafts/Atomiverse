@@ -827,6 +827,7 @@ atv_unit_test(cuda/gpw/internal/test_ao_diis_eigen.cu
     OWN_EXE
     LINK CUDA::cufft CUDA::cublas CUDA::cusolver)
 atv_unit_test(cuda/gpw/internal/test_gpw_forces.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
+atv_unit_test(cuda/gpw/internal/test_periodic_d2.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_kpoint_basis.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_kpoint_collocate.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_kpoint_diis_eigen.cu

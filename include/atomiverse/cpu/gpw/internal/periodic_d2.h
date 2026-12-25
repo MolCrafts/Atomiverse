@@ -2,9 +2,22 @@
 /// @brief Geometry-only Quickstep D2 correction.
 #pragma once
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 
 namespace ATV::cpu::gpw::internal {
+
+/// @brief Explicit image rows for the positive GPW translation half.
+struct D2Images {
+    struct Image {
+        int atom;
+        int shift;
+    };
+    D2Images(const Frame& frame, double cutoff);
+    pw::internal::DispersionGeometry geometry;
+    std::vector<Image> rows;
+    md::PairList list;
+};
 
 /// @brief Sum explicit periodic images, ignoring r <= 0.001 Bohr as in CP2K.
 /// @param frame Orthorhombic periodic geometry [Å].

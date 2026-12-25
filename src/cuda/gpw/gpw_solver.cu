@@ -45,6 +45,7 @@
 /// Standalone calls own a Backend; nested calls use their parent Backend.
 
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/internal/periodic_d2.cuh"
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -872,9 +873,10 @@ struct GpwLoopState {
 };
 
 GpwDft::GpwDft(std::vector<cpu::gpw::Kind> species, double cutoff,
-               cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs)
+               cpu::xc::XCType functional, std::vector<double> subgrid_cutoffs,
+               std::optional<ATV::pw::D2> dispersion)
     : kinds(std::move(species)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
-      cutoff_ry(cutoff), xc(functional),
+      cutoff_ry(cutoff), xc(functional), d2(std::move(dispersion)),
       ngrids(1 + static_cast<int>(subgrid_cutoffs_ry.size())),
       loop_(std::make_unique<GpwLoopState>()) {
     this->on(ATV::gpw::Phase::ks_build).add_ref(loop_->ks_stage);
@@ -897,7 +899,8 @@ GpwDft::GpwDft(GpwDft&& other)
     : cuda::Driver<ATV::gpw::Phase>(std::move(other)),
       kinds(std::move(other.kinds)),
       subgrid_cutoffs_ry(other.subgrid_cutoffs_ry), cutoff_ry(other.cutoff_ry),
-      xc(other.xc), ngrids(other.ngrids), rel_cutoff(other.rel_cutoff),
+      xc(other.xc), d2(std::move(other.d2)), ngrids(other.ngrids),
+      rel_cutoff(other.rel_cutoff),
       progression_factor(other.progression_factor),
       commensurate(other.commensurate), n_occ(other.n_occ),
       n_alpha(other.n_alpha), n_beta(other.n_beta), max_iter(other.max_iter),
@@ -1542,6 +1545,8 @@ std::vector<GpwDft::GpwAtom> GpwDft::prepare_(const cpu::Frame& frame) {
     auto atoms = atoms_from_frame(*this, frame);
     fill_closed_shell_occ(*this, atoms);
     validate_slice_();
+    if (d2)
+        cpu::pw::internal::validate_dispersion(*d2, xc);
     return atoms;
 }
 GpwDft::GpwGeometry
@@ -1603,6 +1608,10 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
     try {
         this->setup_pass(scratch);
         auto& ctx = this->backend_->context();
+        std::optional<internal::PeriodicD2> dispersion;
+        if (d2)
+            dispersion.emplace(geometry, *d2,
+                               static_cast<cudaStream_t>(ctx.stream));
         const bool resident =
             force && !is_uks() && ngrids == 1 && !uses_kpath();
         solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx,
@@ -1611,6 +1620,15 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
             throw std::runtime_error(
                 "cuda::gpw::GpwDft: derivative requires a converged SCF — "
                 "raise max_iter or adjust solver settings");
+        if (dispersion) {
+            auto term = dispersion->retrieve();
+            result_.e_disp += term.energy_ha;
+            result_.e_total += term.energy_ha;
+            workspace.d2_virial = term.virial_ha;
+            workspace.d2_forces = std::move(term.forces_ha_bohr);
+            if (resident)
+                workspace.add_d2_forces(*force);
+        }
         if (force && !resident)
             *force = forces_from_state_(assembly, result_, workspace,
                                         static_cast<cudaStream_t>(ctx.stream));
@@ -1702,6 +1720,8 @@ void GpwDft::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!loop_)
         throw std::logic_error(
             "cuda::gpw::GpwDft: moved-from method has no loop");
+    if (d2)
+        throw std::invalid_argument("GPW D2 requires standalone GpwDft");
     this->build_borrowed_(ctx, frame);
 }
 void GpwDft::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -1716,6 +1736,8 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
         || this->borrowed_frame_ != &frame)
         throw std::logic_error(
             "cuda::gpw::GpwDft: nested entry requires a matching parent");
+    if (d2)
+        throw std::invalid_argument("GPW D2 requires standalone GpwDft");
     if (!frame.scalars
         || (ctx.exec.forces_requested
             && (!frame.atoms.fx || !frame.atoms.fy || !frame.atoms.fz)))

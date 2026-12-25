@@ -76,3 +76,23 @@ S bounding translations and M candidate edges, work is O(NS + M) at
 fixed species count, linear at fixed density, aspect ratio and cutoff.
 The fused correction runs once per solve outside SCF and fixed-density
 strain probes. GPWEvaluator rejects D2 at build.
+
+## CUDA replay
+
+Compile the same [client](cpu.cpp) as CUDA C++20 with the CUDA language
+enabled and link to `atomiverse`. The CUDA translation selects
+`ATV::cuda::gpw::GpwDft`. Run `check.py` with this executable and the same
+pins and limits. The internal FP64 comparison uses a wrapped, asymmetric
+H/O/H cell with a 38 Bohr cutoff and a relative limit of 1e-9 for energy,
+each Cartesian force and each of the six virial entries.
+
+Standalone setup emits each accepted CPU image and its reverse from one
+cutoff decision. It packs the directed displacements, owner indices
+and species-pair indices in center order. One block per center reduces
+−A/2 and −g d ⊗ d/2 for every edge. The reverse edge supplies the other
+half. Only the center receives g d, with zero force for a self image. A
+second reduction sums the scalar and tensor partials. The work after
+image search is O(N + M) with O(N + M) storage at fixed species count.
+All copies and kernels use the solver stream. Retrieval after the SCF
+solve adds the correction before Frame unit conversion. Mounted execution
+rejects D2 because this image search requires the host geometry.

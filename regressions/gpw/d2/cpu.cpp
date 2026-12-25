@@ -2,6 +2,10 @@
 /// @brief Public GPW D2 client. Input and output are in atomic units.
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#endif
+
 #include <cmath>
 #include <iomanip>
 #include <iostream>
@@ -85,6 +89,11 @@ int main() {
     std::optional<pw::D2> d2;
     if (cutoff > 0)
         d2 = pw::D2{scale, cutoff, {{1, {5, 1.9}}, {8, {24, 2.5}}}};
-    GpwDft method{kinds, 80, cpu::xc::XCType::PBEsol, {}, d2};
+#ifdef __CUDACC__
+    using Method = ATV::cuda::gpw::GpwDft;
+#else
+    using Method = GpwDft;
+#endif
+    Method method{kinds, 80, cpu::xc::XCType::PBEsol, {}, d2};
     check_public_method(frame, method);
 }

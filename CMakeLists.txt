@@ -948,6 +948,7 @@ if(ATV_BUILD_GPW)
                 src/cuda/gpw/internal/multigrid_transfer.cu
                 src/cuda/gpw/internal/ks_chain.cu
                 src/cuda/gpw/internal/gpw_forces.cu
+                src/cuda/gpw/internal/periodic_d2.cu
                 src/cuda/gpw/internal/ao_diis_eigen.cu
                 src/cuda/gpw/internal/product_weight_pack.cu
                 src/cuda/gpw/internal/kpoint_collocate.cu

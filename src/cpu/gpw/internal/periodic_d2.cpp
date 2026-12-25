@@ -10,32 +10,17 @@
 
 namespace ATV::cpu::gpw::internal {
 
-pw::internal::DispersionTerm periodic_d2(const Frame& frame,
-                                         const ATV::pw::D2& model) {
+D2Images::D2Images(const Frame& frame, double cutoff)
+    : geometry(frame, cutoff, 0) {
     const int n = frame.nlocal();
-    const pw::internal::D2Species tables(frame, model);
-    pw::internal::DispersionTerm term;
-    term.forces_ha_bohr.resize(n);
-    if (!model.scale || model.cutoff_bohr <= 0.001)
-        return term;
-
-    const pw::internal::DispersionGeometry geometry(frame, model.cutoff_bohr,
-                                                    0);
     const auto& positions = geometry.positions;
     const auto& shifts = geometry.shifts;
-    const double cutoff2 = model.cutoff_bohr * model.cutoff_bohr;
+    const double cutoff2 = cutoff * cutoff;
     const Vec3 lengths =
         frame.box.to_cartesian({1, 1, 1}) * units::kAngstromInBohr;
 
-    // Only positive translations: the negative partner is the same
-    // interaction with endpoints reversed. Keep just the halo that can
-    // reach the primary cell. Rows retain the exact translation for the
-    // double-precision distance test even with reduced Frame storage.
-    struct Image {
-        int atom;
-        int shift;
-    };
-    std::vector<Image> rows;
+    // Central rows precede ghosts. Negative translations are obtained
+    // by reversing the endpoints of a positive translation.
     for (int s = int(shifts.size() / 2); s < int(shifts.size()); ++s) {
         for (int j = 0; j < n; ++j) {
             const auto p = positions[j] + shifts[s];
@@ -67,15 +52,31 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame,
     // CellList uses a strict cutoff. Pad the search for storage rounding
     // and bound the bin count in dilute cells with very short cutoffs.
     const double extent =
-        std::max({lengths[0], lengths[1], lengths[2], model.cutoff_bohr});
+        std::max({lengths[0], lengths[1], lengths[2], cutoff});
     const double reach = std::max(
-        model.cutoff_bohr
-            + 16 * std::numeric_limits<StorageReal>::epsilon() * extent,
+        cutoff + 16 * std::numeric_limits<StorageReal>::epsilon() * extent,
         extent / std::cbrt(8.0 * n));
     md::CellList cells(reach, 0);
     cells.init(images, reach);
     cells.build(images);
-    const auto list = cells.build_full(images);
+    list = cells.build_full(images);
+}
+
+pw::internal::DispersionTerm periodic_d2(const Frame& frame,
+                                         const ATV::pw::D2& model) {
+    const int n = frame.nlocal();
+    const pw::internal::D2Species tables(frame, model);
+    pw::internal::DispersionTerm term;
+    term.forces_ha_bohr.resize(n);
+    if (!model.scale || model.cutoff_bohr <= 0.001)
+        return term;
+
+    const D2Images images(frame, model.cutoff_bohr);
+    const auto& positions = images.geometry.positions;
+    const auto& shifts = images.geometry.shifts;
+    const auto& rows = images.rows;
+    const auto& list = images.list;
+    const double cutoff2 = model.cutoff_bohr * model.cutoff_bohr;
     constexpr int row[] = {0, 1, 2, 0, 0, 1}, col[] = {0, 1, 2, 1, 2, 2};
     // Every atom of one species has the same self shell. Evaluate it
     // at one representative and multiply the energy and virial only.
