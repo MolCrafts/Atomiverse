@@ -80,6 +80,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
 
+    const ATV::internal::HarmonicImproperView table{K_.data(), chi0_.data()};
     md::ForcePass forces(ctx);
 
     // Each chunk keeps its own energy and virial and stores them once;
@@ -108,11 +109,8 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             if (!ok)
                 continue;
 
-            const double K = K_[static_cast<std::size_t>(type)];
-            const double chi0 = chi0_[static_cast<std::size_t>(type)];
             double energy, dE_dchi, d2E_dchi2;
-            ATV::internal::improper_harmonic(K, chi0, g, energy, dE_dchi,
-                                             d2E_dchi2);
+            table.evaluate(type, g, energy, dE_dchi, d2E_dchi2);
             energy_total += energy;
             const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
                 dE_dchi, g.sin_phi, g.cos_phi, d2E_dchi2);

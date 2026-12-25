@@ -27,7 +27,6 @@ namespace {
 void measure(cpu::Frame& frame, const char* name, int z, auto... styles) {
     backend::Evaluate eval;
     eval.set_units(z ? "metal" : "real");
-    eval.enable_profiling(ProfileLevel::off);
     (eval.set_evaluator(std::move(styles)), ...);
     eval.build();
     eval.run(frame);

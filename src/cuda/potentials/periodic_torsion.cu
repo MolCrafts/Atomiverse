@@ -1,7 +1,6 @@
 /// @file cuda/potentials/periodic_torsion.cu
 /// @brief Shared CUDA traversal for periodic torsions and harmonic impropers.
 
-#include "atomiverse/core/dihedral_geom.h"
 #include "atomiverse/core/internal/improper_harmonic.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -12,6 +11,8 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+
+#include "internal/topology_types.cuh"
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -32,24 +33,13 @@ struct TableView {
     const int* n;
     const double* cos_delta;
     const double* sin_delta;
-    const int* active;
+    const char* active;
 
     __device__ bool enabled(int t) const { return active[t]; }
     __device__ void evaluate(int t, const dihedral_geom::Geometry& g, double& e,
                              double& first, double& second) const {
         torsion_sum(offset[t], offset[t + 1], K, n, cos_delta, sin_delta,
                     g.cos_phi, g.sin_phi, e, first, second);
-    }
-};
-
-struct HarmonicView {
-    const double* K;
-    const double* chi0;
-
-    __device__ bool enabled(int t) const { return K[t] != 0.0; }
-    __device__ void evaluate(int t, const dihedral_geom::Geometry& g, double& e,
-                             double& first, double& second) const {
-        ATV::internal::improper_harmonic(K[t], chi0[t], g, e, first, second);
     }
 };
 
@@ -154,25 +144,6 @@ T* upload(const std::vector<T>& host) {
     return device;
 }
 
-void validate_types(const BuildContext& ctx, bool improper, std::size_t n_types,
-                    const char* style) {
-    auto& f = ctx.frame;
-    const int count = improper ? f.n_impropers() : f.n_dihedrals();
-    // Build-time check (one D2H, allowed): every tuple type has a row.
-    if (count > 0) {
-        std::vector<int> types(static_cast<std::size_t>(count));
-        ATV_CUDA_CHECK(cudaMemcpy(
-            types.data(), improper ? f.impropers.type : f.dihedrals.type,
-            count * sizeof(int), cudaMemcpyDeviceToHost));
-        for (int t : types)
-            if (t < 0 || static_cast<std::size_t>(t) >= n_types)
-                throw std::runtime_error(
-                    std::string(style) + ": topology type " + std::to_string(t)
-                    + " has no coefficients (" + std::to_string(n_types)
-                    + " types given)");
-    }
-}
-
 template <class Law>
 void launch_torsion(const LaunchContext& ctx, bool improper, Law table) {
     auto& f = ctx.frame;
@@ -208,7 +179,7 @@ struct PeriodicTorsionSet::State {
     int* n = nullptr;
     double* cos_delta = nullptr;
     double* sin_delta = nullptr;
-    int* active = nullptr;
+    char* active = nullptr;
     void release() {
         cudaFree(offset);
         cudaFree(K);
@@ -216,7 +187,8 @@ struct PeriodicTorsionSet::State {
         cudaFree(cos_delta);
         cudaFree(sin_delta);
         cudaFree(active);
-        offset = n = active = nullptr;
+        offset = n = nullptr;
+        active = nullptr;
         K = cos_delta = sin_delta = nullptr;
     }
     ~State() { release(); }
@@ -234,16 +206,18 @@ PeriodicTorsionSet&
 PeriodicTorsionSet::operator=(PeriodicTorsionSet&&) noexcept = default;
 
 void PeriodicTorsionSet::build(const BuildContext& ctx) {
-    validate_types(ctx, topology_ == Topology::Improper, table_.active.size(),
-                   style_);
+    const auto& f = ctx.frame;
+    const bool improper = topology_ == Topology::Improper;
+    internal::require_topology_types(
+        style_, improper ? f.impropers.type : f.dihedrals.type,
+        improper ? f.n_impropers() : f.n_dihedrals(), table_.n_types());
     state_->release();
     state_->offset = upload(table_.offset);
     state_->K = upload(table_.K);
     state_->n = upload(table_.n);
     state_->cos_delta = upload(table_.cos_delta);
     state_->sin_delta = upload(table_.sin_delta);
-    std::vector<int> active(table_.active.begin(), table_.active.end());
-    state_->active = upload(active);
+    state_->active = upload(table_.active);
 }
 
 void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
@@ -296,7 +270,9 @@ ImproperHarmonic&
 ImproperHarmonic::operator=(ImproperHarmonic&&) noexcept = default;
 
 void ImproperHarmonic::build(const BuildContext& ctx) {
-    validate_types(ctx, true, state_->K.size(), "ImproperHarmonic");
+    internal::require_topology_types(
+        "ImproperHarmonic", ctx.frame.impropers.type, ctx.frame.n_impropers(),
+        static_cast<int>(state_->K.size()));
     state_->release();
     state_->device_K = upload(state_->K);
     state_->device_chi0 = upload(state_->chi0);
@@ -306,7 +282,8 @@ void ImproperHarmonic::launch(const LaunchContext& ctx) {
     if (!state_->device_chi0)
         throw std::logic_error("ImproperHarmonic: launch before build");
     launch_torsion(ctx, true,
-                   HarmonicView{state_->device_K, state_->device_chi0});
+                   ATV::internal::HarmonicImproperView{state_->device_K,
+                                                       state_->device_chi0});
 }
 
 void ImproperHarmonic::destroy(const DestroyContext&) { state_->release(); }

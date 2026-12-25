@@ -26,15 +26,21 @@ inline void validate_improper_harmonic(const std::vector<double>& K,
     }
 }
 
-// Use the principal signed angle. The displacement itself is not wrapped.
-ATV_GEOM_HD inline void improper_harmonic(double K, double chi0,
-                                          const dihedral_geom::Geometry& g,
-                                          double& energy, double& first,
-                                          double& second) {
-    const double dchi = atan2(g.sin_phi, g.cos_phi) - chi0;
-    energy = K * dchi * dchi;
-    first = 2.0 * K * dchi;
-    second = 2.0 * K;
-}
+struct HarmonicImproperView {
+    const double* K;
+    const double* chi0;
+
+    ATV_GEOM_HD bool enabled(int t) const { return K[t] != 0.0; }
+
+    // Use the principal signed angle. The displacement itself is not wrapped.
+    ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g,
+                              double& energy, double& first,
+                              double& second) const {
+        const double dchi = atan2(g.sin_phi, g.cos_phi) - chi0[t];
+        energy = K[t] * dchi * dchi;
+        first = 2.0 * K[t] * dchi;
+        second = 2.0 * K[t];
+    }
+};
 
 } // namespace ATV::internal
