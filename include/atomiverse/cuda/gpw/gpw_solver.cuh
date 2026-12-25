@@ -11,7 +11,7 @@
 ///   * host — Γ STVnl and shared AO product / Bloch tables once per geometry;
 ///     multi-k payload diag / cold-start; Gamma single-grid sparse AO force
 ///     coefficients once per geometry; UKS/MG/multi-k forces and fixed-P stress
-///   * device mid-SCF — SG: product pack→PBC collocate→KS→integrate→scatter;
+///   * device mid-SCF — Γ RKS single grid: compact collocation→KS→projection;
 ///     MG: monom multi-level pack→`KsMultiGridChainDevice`→scatter (host collint
 ///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`); UKS: dual pack + `run_uks`;
 ///     multi-k: device STVnl S/T, Bloch AO contractions on a single grid or
@@ -20,8 +20,8 @@
 ///     `AoDiisEigenDevice` DIIS/eigen/density, final `eigen_from_device`
 ///     payload (no host re-diag). The method owns typed GPW stages; standalone
 /// execution owns a Backend, nested execution borrows the parent stream.
-/// Gamma RKS single-grid force contractions consume accepted device P,
-/// physical final-H W and resident KS grids; scientific payload retrieval
+/// Gamma RKS single-grid force contractions consume canonical device P and W
+/// and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
 ///
 /// Unsupported members throw with a how-to (no silent CPU-SCF fallback).

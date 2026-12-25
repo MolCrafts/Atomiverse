@@ -1602,10 +1602,10 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
     try {
         this->setup_pass(scratch);
         auto& ctx = this->backend_->context();
-        const bool resident =
-            force && !is_uks() && ngrids == 1 && !uses_kpath();
+        const bool resident = !is_uks() && ngrids == 1 && !uses_kpath();
         solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx,
-               this->backend_->frame(), max_iter, resident ? force : nullptr);
+               this->backend_->frame(), max_iter, resident ? force : nullptr,
+               nullptr, resident ? stress : nullptr);
         if ((force || stress) && !result_.converged)
             throw std::runtime_error(
                 "cuda::gpw::GpwDft: derivative requires a converged SCF — "
@@ -1614,7 +1614,8 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
             *force = forces_from_state_(assembly, result_, workspace,
                                         static_cast<cudaStream_t>(ctx.stream));
         if (stress) {
-            *stress = stress_from_state_(assembly, result_, workspace);
+            if (!resident)
+                *stress = stress_from_state_(assembly, result_, workspace);
             for (auto& entry : *stress)
                 entry *= units::kHartreePerBohr3InEvPerAngstrom3;
         }
@@ -1728,11 +1729,10 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     const auto assembly = assemble_geometry_(prepare_(geometry));
     GpwWorkspace workspace;
     built_ = true;
-    const bool resident =
-        ctx.exec.forces_requested && !is_uks() && ngrids == 1 && !uses_kpath();
+    const bool resident = !is_uks() && ngrids == 1 && !uses_kpath();
     std::array<double, 6> sigma{};
     solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget,
-           nullptr, resident ? &frame : nullptr,
+           nullptr, resident && ctx.exec.forces_requested ? &frame : nullptr,
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
     if ((ctx.exec.forces_requested || ctx.exec.stress_requested)
         && !result_.converged)
@@ -2413,16 +2413,24 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         check_cuda(cudaMemcpyAsync(result_.H_ks.data(), d_H_work, mat_bytes,
                                    cudaMemcpyDeviceToHost, stream),
                    "final H_ks payload");
+        result_.S = S;
+        if (resident_stress && result_.converged) {
+            // CPU store_converged_state uses P(C) for fixed-density strain.
+            // The ordinary payload eigen writes P(C) to d_P, whereas a force
+            // solve keeps it separate. Finish strain before publishing forces.
+            const double* canonical =
+                live_force ? ao_scf.d_force_P() : ao_scf.d_P();
+            result_.P = xt::zeros<double>({nb, nb});
+            check_cuda(cudaMemcpyAsync(result_.P.data(), canonical, mat_bytes,
+                                       cudaMemcpyDeviceToHost, stream),
+                       "canonical density for strain");
+        }
         check_cuda(cudaStreamSynchronize(stream),
                    "final accepted-state payload fence");
-        result_.P = P;
-        result_.S = S;
+        if (resident_stress && result_.converged)
+            *resident_stress = stress_from_state_(geometry, result_, workspace);
+        result_.P = std::move(P);
         if (live_force) {
-            // Match the original transaction: a fallible requested stress
-            // assembly must succeed before parent force columns are touched.
-            if (resident_stress)
-                *resident_stress =
-                    stress_from_state_(geometry, result_, workspace);
             if (resident_target) {
                 const int na = static_cast<int>(atoms.size());
                 publish_force<<<(na + 255) / 256, 256, 0, stream>>>(

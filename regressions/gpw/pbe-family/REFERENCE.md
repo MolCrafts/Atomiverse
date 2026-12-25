@@ -78,6 +78,26 @@ reconverges each strain in `force_env_methods.F::force_env_calc_num_pressure`.
 The CPU solve uses depth-six DIIS, a 100-iteration limit, energy tolerance
 and EPS_DEFAULT of 1e−10, and the default residual tolerance of 1e−5.
 
+### CUDA single-grid Γ RKS projection
+
+At each active point g the CPU compact basis retains a screened vector
+χ(g). The CUDA density and potential projections use that same list of
+nonzero entries. Independent Gaussian product cutoffs change the tails
+of the density and therefore the converged force.
+
+One thread per active point computes ρ(g) = χ(g)ᵀ P χ(g). After the FFT
+and XC operations, a thread adds w V_eff(g) χ(g) χ(g)ᵀ to one triangle
+of the AO potential with FP64 atomics. A second kernel mirrors it. This
+is the adjoint of the density projection under grid quadrature with
+weight w. For k_g entries at g and n basis functions, the two projections
+cost O(Σ_g k_g² + n²) plus clearing the grid. They share the sparse
+basis and density buffer with the local pseudopotential force.
+
+The raw KS eigenvectors produce canonical P and W in separate device
+buffers. The accepted density remains available for the public result.
+CUDA contracts the forces on device. Diagonal stress uses the CPU
+fixed-density strain calculation after retrieval.
+
 ## pbe-family-cp2k-uks — H₃ Γ UKS, PBE / PBEsol / revPBE / RPBE (captured 2026-10-28)
 
 Three H atoms, integer Nα = 2 / Nβ = 1, at the PW H₃ geometry (in Å) in the
