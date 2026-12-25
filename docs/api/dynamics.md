@@ -13,6 +13,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixFreeze
 
+::: ATV::cpu::md::FixMove
+
+::: ATV::cuda::md::FixMove
+
 ::: ATV::cpu::md::FixAddForce
 
 ::: ATV::cuda::md::FixAddForce
@@ -22,6 +26,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::PairLJCut
 
 ::: ATV::cuda::PairLJCut
+
+::: ATV::cuda::PairLJCutCoulLong
 
 ::: ATV::cpu::md::FixWallLJ1043
 
@@ -33,7 +39,21 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::LBFGS
 
+`ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
+line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
+constructor argument to use the ratio of successive squared gradient norms.
+Both formulas restart along the force if the direction fails to descend.
+
+::: ATV::minimizer::CGFormula
+
 ::: ATV::cpu::minimizer::CG
+
+`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
+uses a fixed step and restarts along the force on a non-descent direction.
+Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
+`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+
+::: ATV::cuda::minimizer::CG
 
 ::: ATV::cuda::minimizer::FIRE
 
@@ -126,5 +146,9 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::PairMorse
 
 ::: ATV::cuda::PairLJSoft
+
+::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft

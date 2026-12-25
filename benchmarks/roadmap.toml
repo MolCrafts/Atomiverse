@@ -1,6 +1,16 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "forcefield.coulomb.special"
+chapter = "force-fields.md"
+label = "Standalone cut and screened Coulomb special pairs"
+scope = "Independent 1–2, 1–3 and 1–4 Coulomb weights in Evaluate and MD, with an optional cut constant or a matched Ewald split."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Standalone cut and screened Coulomb have archived LAMMPS cases in regressions/forcefield/coulomb-special. No live benchmark row exists."
+
+[[capabilities]]
 id = "forcefield.gaff.parameterization"
 chapter = "force-fields.md"
 label = "GAFF/GAFF2 with AM1-BCC/ABCG2 parameterization"
@@ -570,3 +580,23 @@ cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Public CPU run and forces. No net stress or multi-k qualification."
+
+[[capabilities]]
+id = "fd-hessian"
+chapter = "molecular-dynamics.md"
+label = "Cartesian finite-difference Hessian"
+scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
+
+[[capabilities]]
+id = "normal-modes"
+chapter = "molecular-dynamics.md"
+label = "Projected molecular normal modes"
+scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."

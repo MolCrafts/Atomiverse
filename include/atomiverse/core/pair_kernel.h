@@ -387,7 +387,8 @@ struct CoulKernel {
     ATV_PAIR_HD double cutoff() const { return cutoff_sq; }
 
     template <class T>
-    ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj) const {
+    ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj,
+                                        T excluded = T(0)) const {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         // One reciprocal square root instead of a square root and two
         // divisions; a combined tile term shares it with its LJ part.
@@ -402,7 +403,7 @@ struct CoulKernel {
 #endif
         const T grij = T(alpha) * r;
         const T expm2 = av_exp(-grij * grij);
-        const T erfcv = av_erfc_exp(grij, expm2);
+        const T erfcv = av_erfc_exp(grij, expm2) - excluded;
         const T prefactor = qq;
         const T forcecoul = prefactor * (erfcv + T(kEwaldF) * grij * expm2);
         return {forcecoul * inv_r2, prefactor * erfcv};

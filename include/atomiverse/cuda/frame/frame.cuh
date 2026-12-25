@@ -81,8 +81,8 @@ struct ImproperList {
 /// reserve that a rebuild outgrew raises `kCapacity` with the entry count it
 /// needed. A constraint solver that cannot satisfy its constraints (an
 /// unconverged iteration, a degenerate or out-of-plane molecule) raises
-/// `kConstraint`. The first integrator that refuses the forces stamps `step` and
-/// that row's global `tag`; every state writer stops at the first fault, so
+/// `kConstraint`. The first integrator refusal or the end of setup or stepping
+/// stamps `step` and that row's global `tag`. State writers stop at the fault, so
 /// the device state stays at the faulting step until `cuda::to_cpu` throws.
 struct ForceFault {
     static constexpr unsigned kConversion = 1u;   ///< Encode out of range.
