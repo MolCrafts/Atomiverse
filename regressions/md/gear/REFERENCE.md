@@ -35,7 +35,12 @@ divided by nktv2p gives the sum of separation ⊗ pair force. The field
 adds qE and −qE·r_unwrapped with no virial.
 
 The initial coordinates and corrected Frame coordinates at steps 1–6
-and 40 are replay inputs. An observer records predicted positions and velocities by tag at
+and 40 are replay inputs. The negative-Laplacian case also pins the
+step 9 predictor. The Born and field forces nearly cancel along y for
+tag 1 (LAMMPS ID 2), leaving a total of 5.8142938140742784e−5.
+This tests FP64 force resolution before Gear corrects the velocity.
+
+An observer records predicted positions and velocities by tag at
 `post_force`, before correction. On CUDA it gathers the eight or fewer
 rows on device and reads them only at retrieval. The five-sample
 extrapolation below checks those observations. Only LAMMPS supplies the

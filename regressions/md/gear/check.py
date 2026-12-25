@@ -14,6 +14,7 @@ GAUSS = {
 } | {"eight"}
 CASES = CONFIG | GAUSS | {"field", "born"}
 CHECKPOINTS = (0, 1, 2, 3, 4, 5, 6, 40)
+CANCELLATION = ("negative", 9, "predicted")
 H = 0.001
 # Integrals of the Lagrange basis polynomials, newest sample first.
 AB = np.array([1901, -2774, 2616, -1274, 251]) / 720
@@ -96,9 +97,9 @@ def trajectory(name, rows, pins, check):
             check("predicted position", observed[:, :3], rp)
             check("predicted velocity", observed[:, 3:], vp)
             rp, vp = np.split(observed, 2, axis=1)
+        if step and (step in CHECKPOINTS or key == CANCELLATION):
+            yield key, rp
         if step in CHECKPOINTS:
-            if step:
-                yield key, rp
             yield (name, step, "corrected"), r
         pin = pins.get(key)
         if pin:
@@ -185,6 +186,7 @@ def verify(path, twin=None):
     expected.update((c, i, "corrected") for c in CASES for i in CHECKPOINTS)
     expected.update((c, 40, "single") for c in CASES)
     pinned = {k for k in expected if k[1] in CHECKPOINTS and k[2] != "single"}
+    pinned.add(CANCELLATION)
     if rows.keys() != expected or snapshots.keys() != pinned or pins.keys() != pinned:
         raise ValueError("unexpected case, step or phase coverage")
     cpu = records(twin) if twin else {}
