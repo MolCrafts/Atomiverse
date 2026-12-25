@@ -588,3 +588,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "sampling.rmsd.virial"
+chapter = "sampling.md"
+label = "Aligned RMSD restraint virial"
+scope = "Single-rank harmonic RMSD with fixed reference tags and whole Cartesian coordinates in Evaluate and sorted MD, including continuation."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference force moments and affine energy derivatives in regressions/sampling/rmsd. No live benchmark row exists."

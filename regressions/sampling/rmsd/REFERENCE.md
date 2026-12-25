@@ -6,7 +6,9 @@
 `openmm.jsonl` contains the complete printed records, one per input in deck
 order. Lines 1–3 cover deformation, a subset with a nonzero center and a
 reflection. Lines 4–7 cover rigid motion, a stretched line, coincident atoms
-and one atom. Each row of the input is a tag followed by Cartesian xyz in Å.
+and one atom. Lines 8–9 cover an asymmetric subset and a translated,
+permuted copy. Lines 10–11 use the moving geometries described below.
+Each row of the input is a tag followed by Cartesian xyz in Å.
 Spring constants are in eV/Å², centers and RMSD in Å, energies in eV and
 forces in eV/Å, ordered by ascending tag. The pin uses 96.48533212331002
 kJ/mol per eV and 10 Å per nm.
@@ -39,7 +41,7 @@ for c in json.load(open('tools/openmm_oracle/inputs/rmsd.json')):
 PY
 ```
 
-Match case and tags exactly. Compare RMSD, energy and each force component
+Match case and tags exactly. Compare RMSD, energy, each force and each virial component
 to OpenMM at 1e-8 relative error (FP64 backend parity target 1e-9).
 For a zero reference use 1e-12 absolute in the indicated units. No
 denominator floor applies to nonzero values.
@@ -85,6 +87,47 @@ The reference and row cache take linear space. Each fit takes linear time
 in selected atoms plus constant solver work. A row change requires a scan
 of owned tags. A gradient request also clears all owned gradient rows.
 
+## Virial and MD replay
+
+Hold the reference fixed and displace each current coordinate by
+$\delta x_{ib}=\epsilon(x_{ia}-c_a)$ for a common selected origin $c$.
+Stationarity of the fit gives the virtual work
+
+$$
+W_{ab}=-\partial U/\partial\epsilon
+      =\sum_i (x_{ia}-c_a) F_{ib}.
+$$
+
+Net force vanishes, so the choice of origin does not affect the result.
+Zero torque makes the tensor symmetric. Accumulate the restraint forces
+alone in reference order, with one linear pass over the selection and
+constant additional storage. The six values in `virial` are xx, yy, zz,
+xy, xz, yz in eV, without volume scaling or shear doubling.
+
+The primary pins use the forces printed by OpenMM. For records 8–11,
+`strain_eV` also checks the negative energy derivative on the same
+Reference Context, refitting on every displacement. For steps $h=0.0002$
+and $0.0001$, use
+$[-U(-2h)+8U(-h)-8U(h)+U(2h)]/(12h)$.
+The separate absolute budget of 1e-8 eV covers fourth-order truncation
+and cancellation of the overlap energies amplified by $1/h$. Both estimates
+must agree with the force moment and each other within this budget.
+This check does not change the primary comparison tolerance. Rigid fits
+with nonzero restraint centers need not have smooth derivatives.
+
+Build `rmsd_md.cpp` with MD, PATH and EVALUATE enabled. Pipe only the
+`asymmetric` record from the stream above to it. Read lines starting with
+`{` and compare by tag. The five unit-mass atoms start at rest in a 50 Å
+cube. Velocity Verlet uses a 0.001 ps step, pressure output requests the
+virial and the neighbor list sorts on every rebuild. The client checks
+that spatial sorting changed row order and that replacing a selected tag
+between runs fails before integration. Compare the zero-step result with
+record 8. Records 10–11 pin the instantaneous observables at the positions
+captured after one and four steps. The trajectory supplies coordinates
+only, with all reference observables computed separately by OpenMM.
+Compare the final positions, velocities, forces, RMSD, energy and virial
+after 0 + 1 + 3 steps with a fresh uninterrupted four-step run.
+
 ## Device evaluation
 
 Each `cuda::Evaluate::run` materializes the current Frame and builds the
@@ -98,7 +141,7 @@ adds forces to its own unique rows using the Frame's fixed-point codec.
 The work and storage are linear in the selection size after setup. Only
 retrieval reads the distance, energy and latched fit error on the host.
 
-Across the seven records in FP64, the largest relative differences in
+Across the original seven records in FP64, the largest relative differences in
 distance, energy or a force component were below 1e-13 against OpenMM
 8.6.1 on each backend and below 2e-14 between backends. All zero targets
 matched exactly. Reversing the sign of the CUDA force factor should fail
