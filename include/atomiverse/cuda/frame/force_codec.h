@@ -56,20 +56,34 @@ ATV_FORCE_HD bool encode_force(T value, Word& encoded) {
     return true;
 }
 
+namespace force_codec {
+/// @brief Combine coarse and residual words before conversion to force units.
+ATV_FORCE_HD double ticks(ForceWords encoded) {
+    const auto carry = encoded.residual / kResidualScale;
+    const auto fraction = encoded.residual % kResidualScale;
+    // A faulted column can be visited before the host observes the fault.
+    const auto whole = static_cast<long long>(
+        static_cast<unsigned long long>(encoded.coarse) + carry);
+    return double(whole) + double(fraction) / kResidualScale;
+}
+} // namespace force_codec
+
 /// @brief Decode a fixed-point force after integer cancellation.
+/// @tparam DivideByScale Divide ticks by the original FP64 scale before
+/// rounding to T. This preserves a two-word unit force exactly and avoids
+/// rounding single-word ticks to float before conversion. The default
+/// multiplies by the rounded reciprocal.
 /// @param encoded Accumulated force words.
 /// @return Force in run units.
-template <typename T, typename Word>
+template <typename T, bool DivideByScale = false, typename Word>
 ATV_FORCE_HD T decode_force(Word encoded) {
     if constexpr (std::is_same_v<Word, ForceWords>) {
-        const auto carry = encoded.residual / kResidualScale;
-        const auto fraction = encoded.residual % kResidualScale;
-        // A faulted column can be visited before the host observes the fault.
-        const auto whole = static_cast<long long>(
-            static_cast<unsigned long long>(encoded.coarse) + carry);
-        return T((double(whole) + double(fraction) / kResidualScale)
-                 * kForceFixedResolution);
+        if constexpr (DivideByScale)
+            return T(force_codec::ticks(encoded) / kForceFixedScale);
+        return T(force_codec::ticks(encoded) * kForceFixedResolution);
     } else {
+        if constexpr (DivideByScale)
+            return T(double(encoded) / kForceFixedScale);
         return T(encoded) * T(kForceFixedResolution);
     }
 }

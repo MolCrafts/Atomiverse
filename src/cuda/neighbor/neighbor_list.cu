@@ -272,6 +272,8 @@ void NeighborList::build(const BuildContext& ctx) {
 
     // Publish OpenMM cluster CSR (force source of truth). Contents filled on
     // first rebuild in launch(); addresses stable for the run.
+    pairs_.cutoff = cutoff_;
+    pairs_.skin = skin_;
     pairs_.cl_row_ptr = s.buf.row_ptr.data();
     pairs_.cl_col_idx = s.buf.col_idx.data();
     pairs_.cl_orig_index = s.buf.original_index.data();
