@@ -84,6 +84,13 @@ TEST(ImproperHarmonic, ConstructorRejectsBadParams) {
                  std::invalid_argument);
 }
 
+TEST(ImproperHarmonic, LaunchRejectsMissingType) {
+    auto frame = make_right_angle_improper();
+    frame.span(kAtom_improper_type)(1, 0) = 1;
+    cpu::ImproperHarmonic pot({0.4}, {0.0});
+    EXPECT_THROW(eval_energy(frame, pot), std::runtime_error);
+}
+
 TEST(ImproperHarmonic, LaunchForcesSumToZero) {
     auto frame = make_right_angle_improper();
     frame.span(ATV::kAtom_x)[3] = 1.15;

@@ -47,6 +47,12 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
         for (int i2 = 0; i2 < nlocal; ++i2) {
             const int ni = num_improper[i2];
             for (int m = 0; m < ni; ++m) {
+                const int type = improper_type(i2, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+                    throw std::runtime_error(
+                        "ImproperHarmonic: topology type "
+                        + std::to_string(type) + " has no coefficients ("
+                        + std::to_string(K_.size()) + " types given)");
                 const int i1 = rv.resolve(improper_atom(i2, 3 * m + 0));
                 const int i3 = rv.resolve(improper_atom(i2, 3 * m + 1));
                 const int i4 = rv.resolve(improper_atom(i2, 3 * m + 2));
@@ -58,7 +64,7 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(i2);
                 cache_.flat.push_back(i3);
                 cache_.flat.push_back(i4);
-                cache_.flat.push_back(improper_type(i2, m));
+                cache_.flat.push_back(type);
             }
         }
         cache_.mark_built(ctx);
@@ -89,8 +95,6 @@ void ImproperHarmonic::compute(const LaunchContext& ctx) {
             const int i3 = tup[5 * t + 2];
             const int i4 = tup[5 * t + 3];
             const int type = tup[5 * t + 4];
-            if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
-                continue;
 
             dihedral_geom::Geometry g;
             const bool ok = dihedral_geom::fill(
