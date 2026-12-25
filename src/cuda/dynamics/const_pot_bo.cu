@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 #include <cfloat>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
@@ -150,26 +151,45 @@ __global__ void project(System s, bool matrix) {
     }
 }
 using Moments = ::cuda::std::array<double, 5>;
+// Each warp owns one electrode. Adjacent warps reuse a coalesced tile
+// of ion positions and charges. Padded warps still load their tile rows.
+constexpr int sites_per_tile = 4;
+constexpr int lanes = warp::kSubgroupSize;
+constexpr int tile_size = sites_per_tile * lanes;
 __global__ void electrolyte(System s, Frame::Atoms a, Box box) {
-    int i = blockIdx.x;
-    auto p = s.pos[i];
-    auto geometry = box.current().as<double>();
+    const int w = threadIdx.x / lanes, lane = threadIdx.x % lanes;
+    const int i = blockIdx.x * sites_per_tile + w;
+    const auto p = i < s.m ? s.pos[i] : double3{};
+    const auto geometry = box.current().as<double>();
+    __shared__ double3 coordinates[tile_size];
+    __shared__ double charges[tile_size];
     double3 grad{};
     double phi = 0, total = 0;
-    for (int j = threadIdx.x; j < s.n; j += B) {
-        if (s.mask[j] || a.charge[j] == 0)
-            continue;
-        double q = a.charge[j];
-        if (!i && s.global)
-            total -= q;
-        phi += interaction(s, geometry, p, position(a, j), s.sites[i].eta,
-                           s.k * q, s.forces ? &grad : nullptr);
+    for (int base = 0; base < s.n; base += tile_size) {
+        const int j = base + threadIdx.x;
+        const double q = j < s.n && !s.mask[j] ? a.charge[j] : 0;
+        charges[threadIdx.x] = q;
+        if (q != 0)
+            coordinates[threadIdx.x] = position(a, j);
+        __syncthreads();
+        if (i < s.m)
+            for (int k = lane; k < tile_size; k += lanes) {
+                const double ion = charges[k];
+                if (ion == 0)
+                    continue;
+                if (!i && s.global)
+                    total -= ion;
+                phi +=
+                    interaction(s, geometry, p, coordinates[k], s.sites[i].eta,
+                                s.k * ion, s.forces ? &grad : nullptr);
+            }
+        __syncthreads();
     }
-    using Sum = cub::BlockReduce<Moments, B>;
-    __shared__ Sum::TempStorage tmp;
-    auto v = Sum(tmp).Reduce(Moments{phi, grad.x, grad.y, grad.z, total},
-                             SumComponents<double, 5>{});
-    if (!threadIdx.x) {
+    using Sum = cub::WarpReduce<Moments, lanes>;
+    __shared__ Sum::TempStorage tmp[sites_per_tile];
+    auto v = Sum(tmp[w]).Reduce(Moments{phi, grad.x, grad.y, grad.z, total},
+                                SumComponents<double, 5>{});
+    if (!lane && i < s.m) {
         if (!i)
             *s.target = v[4];
         s.gradient[i] = {v[1], v[2], v[3]};
@@ -185,7 +205,11 @@ __global__ void correct(System s) {
     for (int e = 0; e < s.c; ++e)
         q += s.response[size_t(e) * s.m + i] * s.lambda[e];
     s.q[i] = q;
-    if (!isfinite(force_t(q)))
+    const auto g = s.gradient[i];
+    if (!isfinite(force_t(q))
+        || (s.forces
+            && (!isfinite(q * g.x) || !isfinite(q * g.y)
+                || !isfinite(q * g.z))))
         s.fail(4, i);
 }
 __global__ void diagnose(System s) {
@@ -204,7 +228,9 @@ __global__ void diagnose(System s) {
             s.fail(4, i);
         else
             atomic_max_nonneg(s.residual, fabs(error));
-        atomicAdd(s.totals + site.group, s.q[i]);
+        double old = atomicAdd(s.totals + site.group, s.q[i]);
+        if (!isfinite(old + s.q[i]))
+            s.fail(4, i);
     }
 }
 __global__ void publish(System s, Frame::Atoms a, ForceFault* fault) {
@@ -478,6 +504,12 @@ void ConstPotBO::build(const BuildContext& ctx) {
     st.verify();
 }
 
+void ConstPotBO::invalidate_inputs(InputChange changes,
+                                   const BuildContext& ctx) {
+    if (has_input_change(changes, InputChange::Geometry | InputChange::Cell))
+        build(ctx);
+}
+
 void ConstPotBO::launch(const LaunchContext& ctx) {
     auto& st = *state_;
     auto& s = st.s;
@@ -487,8 +519,8 @@ void ConstPotBO::launch(const LaunchContext& ctx) {
     resolve<<<grid_size(s.n), B, 0, stream>>>(s, ctx.frame.atoms);
     if (rebuild_matrix_every_step)
         st.rebuild(ctx.runtime.host_box);
-    electrolyte<<<s.m, B, 0, stream>>>(s, ctx.frame.atoms,
-                                       ctx.runtime.host_box);
+    electrolyte<<<grid_size(s.m, sites_per_tile), tile_size, 0, stream>>>(
+        s, ctx.frame.atoms, ctx.runtime.host_box);
     st.solve(s.m, 1, s.factor, s.q);
     if (s.c) {
         project<<<s.c, B, 0, stream>>>(s, false);

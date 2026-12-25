@@ -70,4 +70,40 @@ TEST(ConstPotBO, BuildRejectsCoincidentSites) {
     bo.add_electrode(1, .5);
     EXPECT_THROW(bo.build({input.context, input.frame}), std::runtime_error);
 }
+
+TEST(ConstPotBO, OnRetrieveReportsFirstBadStepAndSuppressesPublication) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_type)[i] = 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = 7;
+        f.span(kAtom_x)[i] = i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    StreamDeviceInput input(f);
+    ConstPotBO bo(1);
+    bo.add_electrode_charge(1, 1);
+    bo.rebuild_matrix_every_step = true;
+    bo.build({input.context, input.frame});
+    auto& a = input.frame.atoms;
+    ATV_CUDA_CHECK(cudaMemsetAsync(a.x + 1, 0, sizeof(*a.x), input.stream));
+    bo.launch({input.context, input.frame, 0, 7});
+    ATV::cuda::pos_t restored = 1;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(a.x + 1, &restored, sizeof(restored),
+                                   cudaMemcpyHostToDevice, input.stream));
+    bo.launch({input.context, input.frame, 0, 8});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    try {
+        bo.on_retrieve({input.context, input.frame});
+        FAIL() << "lost singular factorization";
+    } catch (const std::runtime_error& err) {
+        EXPECT_NE(std::string(err.what()).find("step 7"), std::string::npos);
+    }
+    ATV::cuda::force_t q[2];
+    ATV_CUDA_CHECK(cudaMemcpy(q, a.charge, sizeof(q), cudaMemcpyDeviceToHost));
+    EXPECT_EQ(q[0], 7);
+    EXPECT_EQ(q[1], 7);
+}
 } // namespace

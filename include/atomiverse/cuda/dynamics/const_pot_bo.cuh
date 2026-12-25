@@ -42,6 +42,8 @@ class ConstPotBO : public Component {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
     void build(const BuildContext&) override;
+    void invalidate_inputs(InputChange changes,
+                           const BuildContext& ctx) override;
     void launch(const LaunchContext&) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void on_retrieve(const BuildContext&) override;

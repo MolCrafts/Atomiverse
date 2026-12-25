@@ -616,7 +616,7 @@ label = "Const-pot BO (Cholesky)"
 scope = "Cached elastance and constraint factors in the constrained Gaussian BO minimum."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
 
 [[capabilities]]
@@ -626,7 +626,7 @@ label = "Per-electrode Ψ + η"
 scope = "Unequal widths and an off-axis ion in the constrained Gaussian BO minimum."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
 
 [[capabilities]]
@@ -636,7 +636,7 @@ label = "Constant charge (conq)"
 scope = "Prescribed totals, mixed control and solved potentials in the constrained Gaussian BO minimum."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
 
 [[capabilities]]
@@ -646,7 +646,7 @@ label = "Electroneutrality (electrode / global)"
 scope = "Zero and nonzero targets, superseded by conq in the constrained Gaussian BO minimum."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."
 
 [[capabilities]]
@@ -656,5 +656,5 @@ label = "Electrode atom forces / charging work"
 scope = "Point-ion force and applied-potential work, checked separately from Gaussian pair forces in the constrained Gaussian BO minimum."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

@@ -2160,3 +2160,21 @@ cmake --build "$tmp/build" --target verify_bo
 "$tmp/build/verify_bo" > "$tmp/result"
 python "$case_dir/check_const_pot_bo.py" "$tmp/result"
 ```
+
+For the single-GPU replay, add
+`target_compile_definitions(verify_bo PRIVATE BO_CUDA)` to that project
+include and configure with `-DATV_BUILD_CUDA=ON` in double precision. Use
+the same checker and pins. The pressure output requests the full virial
+at initialization and on the reported step. The matched timing cases are
+`md.const-pot-bo-cpu` and `md.const-pot-bo-cuda`.
+
+The device solver assembles the lower triangle in FP64 and uses Cholesky
+and two triangular solves for each batch of right-hand sides. Each warp
+sums one electrode's point-ion potential and optional field, sharing
+tiles of ions with adjacent warps. An indicator reduction forms each
+entry of the Schur matrix and the constrained right-hand side. The final
+charge correction, raw residual and group totals precede publication.
+The arithmetic and storage orders are those given above. When the
+electrodes move, rebuilding both factors costs O(m³) per step. The
+Gaussian pair evaluator reads each charge from the current Frame row,
+including on steps that reuse neighbor tiles.
