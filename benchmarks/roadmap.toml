@@ -238,7 +238,7 @@ scope = "H2/STO-3G KRHF with integer and Fermi occupations on 1x1x2, 2x1x1 and 2
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "CPU Fermi filling checked against PySCF 2.15.1. CUDA smearing, residency and benchmark qualification remain open."
+reason = "Standalone Fermi filling has a paired PySCF 2.15.1 client. Nested CUDA smearing and benchmark qualification remain open."
 
 [[capabilities]]
 id = "hf.periodic.kuhf"

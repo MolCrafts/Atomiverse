@@ -212,3 +212,17 @@ uses 2f because FFTDF already averages over K. The per-cell entropy is
 −2 Σ [f log f + (1−f) log(1−f)] / K, with zero endpoint contributions.
 The energy trace and entropy use the same incoming density, so A = E − σS
 is the Helmholtz energy of that iteration.
+
+Compile the same client as CUDA C++20 to check both public methods on the
+same cells. The device uses the CPU assembly and a cuSOLVER core guess.
+During replay, the cyclic Hermitian Jacobi rotations shared with KUHF
+diagonalize X†FX without a cuSOLVER stream wait. Each sweep costs O(m³)
+for m retained columns. A compact index maps each retained eigenvalue to
+its padded k-major address. CUB reductions bracket and count the spectrum.
+For long spectra, parallel block counts feed a device bracket update for
+64 passes. A single block completes the solve to the same stopping rule
+for any spectrum length. Before rebuilding D the graph saves the incoming
+occupations and totals. It freezes the first evaluation with |ΔA| below
+the energy threshold and max |Δoccupation| below 1e-10, or the first
+failure. Later replays only modify scratch. Nested finite-temperature
+runs are rejected before any geometry transfer.

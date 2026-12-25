@@ -1,4 +1,4 @@
-/// Public CPU KRHF check against PySCF 2.15.1 (krhf-fermi.jsonl).
+/// Public KRHF check against PySCF 2.15.1 (krhf-fermi.jsonl).
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -147,27 +147,19 @@ int main() {
     for (const auto& pin : pins) {
         const auto [nx, ny, nz] = pin.mesh;
         const int nk = nx * ny * nz;
-        cpu::scf::KRHF method{
+        cpu::scf::KRHF reference{
             cpu::scf::BasisSet::STO3G, pin.mesh, 0, 1e-12, 40, pin.sigma};
-        for (bool write : {false, true}) {
-            frame.meta.get(kEnergy) = 11;
-            frame.meta.get(kEnergyElectronic) = 12;
-            if (write)
-                method.run(frame);
-            else
-                method.run(std::as_const(frame));
 #ifdef __CUDACC__
-            cuda::scf::KRHF gpu{method.basis, pin.mesh, 0,
-                                1e-12,        40,       pin.sigma};
-            frame.meta.get(kEnergy) = 11;
-            frame.meta.get(kEnergyElectronic) = 12;
-            if (write)
-                gpu.run(frame);
-            else
-                gpu.run(std::as_const(frame));
-            const auto& reference = method;
-            auto verify = [&](const auto& method) -> int {
+        cuda::scf::KRHF gpu{reference.basis, pin.mesh, 0, 1e-12, 40, pin.sigma};
 #endif
+        for (bool write : {false, true}) {
+            auto verify = [&](auto& method) -> int {
+                frame.meta.get(kEnergy) = 11;
+                frame.meta.get(kEnergyElectronic) = 12;
+                if (write)
+                    method.run(frame);
+                else
+                    method.run(std::as_const(frame));
                 std::printf(
                     "%dx%dx%d width=%.4g write=%d iterations=%d E=%.16g "
                     "A=%.16g S=%.16g mu=%.16g N=%.16g\n",
@@ -214,7 +206,7 @@ int main() {
                 }
 #ifdef __CUDACC__
                 auto parity = [&](const char* name, double got, double cpu) {
-                    check(name, got, cpu, 1e-9 * std::max(1., std::abs(cpu)));
+                    check(name, got, cpu, 1e-9 * std::abs(cpu));
                 };
                 parity("CPU E", method.energy(), reference.energy());
                 parity("CPU A", method.free_energy(), reference.free_energy());
@@ -225,8 +217,12 @@ int main() {
                     for (int b = 0; b < 2; b++)
                         parity("CPU occupation", method.occupations()[k][b],
                                reference.occupations()[k][b]);
+#endif
                 return 0;
             };
+            if (verify(reference))
+                return 1;
+#ifdef __CUDACC__
             if (verify(gpu))
                 return 1;
 #endif

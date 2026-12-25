@@ -4,7 +4,7 @@
 /// Same preset shape as `cpu::scf::KRHF`: `cuda::Driver<scf::Phase>`
 /// (`fock → mix → diagonalize → density → check`) plus the `cuda::HF` tag.
 /// Setup packs geometry, the s-basis, the FFT mesh and the core Hamiltonian.
-/// The SCF step (Coulomb, exchange, Fock, `zheevd`, occupation, density)
+/// The SCF step (Coulomb, exchange, Fock, diagonalization, occupation, density)
 /// runs on device. l > 0 throws `krhf_ao_lgt0`. Forces throw
 /// `krhf_nuclear_forces`.
 #pragma once

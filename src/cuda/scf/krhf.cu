@@ -6,10 +6,11 @@
 /// Setup (mesh, AO, Hcore, canonical X, Coulomb kernels) is
 /// `cpu::scf::internal::krhf_assemble` — geometry and basis, not the
 /// density. The iteration builds J (`fft_jk.get_j_kpts`), K
-/// (`get_k_kpts`), the Fock, `zheevd`, occupation and the density on
+/// (`get_k_kpts`), the Fock, eigensystem, occupation and the density on
 /// device. Orbital coefficients stay on device.
 
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
+#include "atomiverse/cuda/scf/internal/kpoint_jacobi.cuh"
 #include "atomiverse/cuda/scf/internal/krhf_fermi.cuh"
 #include "atomiverse/cuda/scf/krhf.cuh"
 
@@ -383,6 +384,29 @@ __global__ void k_row_to_col(const Z* row, cuDoubleComplex* col, int n) {
     col[c * n + r] = make_cuDoubleComplex(row[r * n + c].r, row[r * n + c].i);
 }
 
+// cuSOLVER Zheevd synchronizes internally. Use the KUHF device solver
+// for captured iterations, leaving the core guess on cuSOLVER.
+__global__ void k_eigen(const Z* row, thrust::complex<double>* work,
+                        cuDoubleComplex* vectors, double* eps, int m,
+                        int* info) {
+    auto h = work;
+    auto v = h + m * m;
+    *info = 0;
+    for (int i = 0; i < m; i++)
+        for (int j = 0; j < m; j++) {
+            auto z = row[i * m + j];
+            h[j * m + i] = thrust::complex<double>(z.r, z.i);
+        }
+    internal::kpoint_jacobi(h, v, m, m, info);
+    for (int i = 0; i < m; i++) {
+        eps[i] = h[i * m + i].real();
+        for (int j = 0; j < m; j++) {
+            auto z = v[i * m + j];
+            vectors[i * m + j] = make_cuDoubleComplex(z.real(), z.imag());
+        }
+    }
+}
+
 __global__ void k_apply_x(const Z* X, const cuDoubleComplex* Cp, Z* C, int nao,
                           int nmo, int k) {
     // C_ao[:, j] = X * Cp[:, j], Cp column-major.
@@ -471,6 +495,7 @@ struct Engine {
     cuDoubleComplex* d_work = nullptr;
     int* d_idx = nullptr;
     int* d_infos = nullptr;
+    thrust::complex<double>* d_jacobi = nullptr;
 
     internal::KrhfBands bands{};
     int* valid = nullptr;
@@ -529,6 +554,7 @@ struct Engine {
         freep(d_work);
         freep(d_idx);
         freep(d_infos);
+        freep(d_jacobi);
         stream = nullptr;
     }
 
@@ -689,6 +715,10 @@ struct Engine {
                        "clear status");
             check_cuda(cudaMemsetAsync(d_occ, 0, norb * sizeof(double), stream),
                        "clear occupations");
+            if (sigma > 0)
+                check_cuda(device_malloc(&d_jacobi,
+                                         2ULL * nao * nao * sizeof(*d_jacobi)),
+                           "Jacobi workspace");
             check_sol(cusolverDnCreate(&sol), "create");
             check_sol(cusolverDnSetStream(sol, stream), "set stream");
             check_sol(cusolverDnZheevd_bufferSize(sol, CUSOLVER_EIG_MODE_VECTOR,
@@ -720,17 +750,23 @@ struct Engine {
         for (int k = 0; k < nk; ++k) {
             const int m = nmo[static_cast<std::size_t>(k)];
             k_xform<<<1, 64, 0, stream>>>(d_X, fock, d_Hp, nao, m, k);
-            k_row_to_col<<<(m * m + 127) / 128, 128, 0, stream>>>(d_Hp, d_col,
-                                                                  m);
-            check_sol(cusolverDnZheevd(sol, CUSOLVER_EIG_MODE_VECTOR,
-                                       CUBLAS_FILL_MODE_LOWER, m, d_col, m,
-                                       d_eig, d_work, lwork, d_infos + k),
-                      "zheevd");
-            check_cuda(cudaMemcpyAsync(
-                           d_eps + static_cast<std::size_t>(k) * nao, d_eig,
-                           sizeof(double) * static_cast<std::size_t>(m),
-                           cudaMemcpyDeviceToDevice, stream),
-                       "D2D eig");
+            if (bands.sigma > 0 && fock == d_F) {
+                k_eigen<<<1, 1, 0, stream>>>(
+                    d_Hp, d_jacobi, d_col,
+                    d_eps + static_cast<std::size_t>(k) * nao, m, d_infos + k);
+            } else {
+                k_row_to_col<<<(m * m + 127) / 128, 128, 0, stream>>>(d_Hp,
+                                                                      d_col, m);
+                check_sol(cusolverDnZheevd(sol, CUSOLVER_EIG_MODE_VECTOR,
+                                           CUBLAS_FILL_MODE_LOWER, m, d_col, m,
+                                           d_eig, d_work, lwork, d_infos + k),
+                          "zheevd");
+                check_cuda(cudaMemcpyAsync(
+                               d_eps + static_cast<std::size_t>(k) * nao, d_eig,
+                               sizeof(double) * static_cast<std::size_t>(m),
+                               cudaMemcpyDeviceToDevice, stream),
+                           "D2D eig");
+            }
             k_apply_x<<<m, 32, 0, stream>>>(d_X, d_col, d_C, nao, m, k);
         }
         if (bands.sigma > 0)
