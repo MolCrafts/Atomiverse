@@ -98,6 +98,8 @@ During stepping, `recurse` restores, clears, recomputes and saves each
 level. The device sum assigns one thread per Cartesian component, reading
 each level once and checking each integer addition before storing the
 total. This takes O(atoms × levels) work and constant local storage.
+On overflow the failing component retains the last level’s encoded force.
+Other components can finish their sums independently.
 
 The inner harmonic bond (`MOLECULE/bond_harmonic.cpp`,
 `BondHarmonic::compute`) contributes 2K(r − r₀) along the positive x
