@@ -4,10 +4,16 @@
 #include <string>
 #include <vector>
 
+#ifdef STEELE_CUDA
+#include "atomiverse/cuda/dynamics/fix_wall_lj1043.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+namespace backend = ATV::cuda;
+#else
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 
 namespace backend = ATV::cpu;
+#endif
 using namespace ATV;
 
 int main() {

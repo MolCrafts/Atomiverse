@@ -795,6 +795,7 @@ atv_unit_test(cuda/dynamics/test_configurational_temperature.cu REQUIRES MD NEIG
 atv_unit_test(cuda/dynamics/test_deform.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_csvr.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_efield.cu REQUIRES MD)
+atv_unit_test(cuda/dynamics/test_fix_wall_lj1043.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_langevin.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_rattle.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_settle.cu REQUIRES MD NEIGHBOR POTENTIALS)

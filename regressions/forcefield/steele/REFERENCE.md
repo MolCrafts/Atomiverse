@@ -42,3 +42,13 @@ zeros for zero references, including tangential forces. The wall adds no
 virial to Frame, so the deck uses `fix_modify surface energy yes virial no`
 and all six stress components must vanish. For a second FP64 backend use
 1e-9 relative to CPU component by component with the same zero rule.
+
+Define `STEELE_CUDA` when compiling the same client to use CUDA Evaluate.
+Both paths evaluate the same shifted potential and signed normal force in
+`core/steele.h`. For side s = ±1 the separation is d = s (plane − coordinate)
+and the force is s V′(d). The first CUDA pass takes the minimum owned index
+with d ≤ 0. The second sees the completed minimum through stream ordering.
+On contact it saves the original coordinate once and skips all wall writes
+until retrieval reports the error. Otherwise each thread adds its own normal
+force and each block sums its energies, with zero from inactive lanes.
+This costs two linear passes and constant persistent storage per wall.

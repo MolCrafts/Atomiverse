@@ -83,19 +83,6 @@ class FixWallLJ1043 : public cpu::Bias {
     double last_energy() const noexcept { return last_u_; }
 
   private:
-    void precompute_();
-
-    // Precomputed coeffs (LAMMPS naming) — set in ctor / when params change
-    // is not live-recomputed after mutate; call precompute_ from launch so
-    // public member edits are honoured.
-    double coeff1_ = 0; ///< 2π·(2/5)·ε·σ¹⁰
-    double coeff2_ = 0; ///< 2π·ε·σ⁴
-    double coeff3_ = 0; ///< 2π·√2/3 ·ε·σ³
-    double coeff4_ = 0; ///< (0.61/√2)·σ
-    double coeff5_ = 0; ///< 10·coeff1
-    double coeff6_ = 0; ///< 4·coeff2
-    double coeff7_ = 0; ///< 3·coeff3
-    double offset_ = 0; ///< U(rc) unshifted
     double last_u_ = 0.0;
 };
 
