@@ -1,10 +1,12 @@
 /// @file src/cpu/bias/harmonic_bias.cpp
 #include "atomiverse/cpu/bias/harmonic_bias.h"
 
+#include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/role.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "compact.h"
 
 namespace ATV {
 namespace cpu {
@@ -21,29 +23,53 @@ HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k,
 
 void HarmonicBias::build(const BuildContext& ctx) {
     cv_->build(ctx.frame);
-    grad_.assign(static_cast<std::size_t>(3 * ctx.frame.capacity()), 0.0);
+    if (!internal::BuiltinCV::visit(
+            *cv_,
+            [this](const auto&, Compact evaluate) { compact_ = evaluate; }))
+        grad_.resize(3ULL * ctx.frame.capacity());
+}
+
+void HarmonicBias::invalidate_inputs(InputChange, const BuildContext& ctx) {
+    if (!compact_)
+        grad_.resize(3ULL * ctx.frame.capacity());
 }
 
 void HarmonicBias::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    if (static_cast<int>(grad_.size()) < 3 * f.nlocal())
-        grad_.assign(static_cast<std::size_t>(3 * f.capacity()), 0.0);
-
-    const bool want_force = ctx.forces_requested;
-
-    last_cv_ = cv_->evaluate(f, want_force ? grad_.data() : nullptr);
+    const bool force = ctx.forces_requested;
+    const bool stress = compact_ && ctx.stress_requested;
+    internal::Tuple tuple{};
+    if (compact_) {
+        tuple = compact_(*cv_, f, force || stress);
+        last_cv_ = tuple.geometry.value;
+    } else {
+        if (force && grad_.size() < 3ULL * f.nlocal())
+            throw std::runtime_error(
+                "HarmonicBias: rebuild after Frame capacity growth");
+        last_cv_ = cv_->evaluate(f, force ? grad_.data() : nullptr);
+    }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
     f.meta.get(kEnergy) += last_u_;
-
-    if (want_force) {
-        const double fac = -k_ * d;
-        const int n = f.nlocal();
-        for (int i = 0; i < n; ++i) {
-            f.span(kAtom_fx)[i] += fac * grad_[3 * i + 0];
-            f.span(kAtom_fy)[i] += fac * grad_[3 * i + 1];
-            f.span(kAtom_fz)[i] += fac * grad_[3 * i + 2];
-        }
+    const double scale = -k_ * d;
+    if (stress) {
+        md::Voigt6 virial;
+        tuple.geometry.virial(tuple.count, scale, virial.v);
+        virial.flush_to(f.meta.get(kStress));
+    }
+    if (!force)
+        return;
+    auto* fx = f.span(kAtom_fx).data();
+    auto* fy = f.span(kAtom_fy).data();
+    auto* fz = f.span(kAtom_fz).data();
+    const int n = compact_ ? tuple.count : f.nlocal();
+    for (int i = 0; i < n; ++i) {
+        const auto* g =
+            compact_ ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;
+        const int row = compact_ ? tuple.rows[i] : i;
+        fx[row] += scale * g[0];
+        fy[row] += scale * g[1];
+        fz[row] += scale * g[2];
     }
 }
 
