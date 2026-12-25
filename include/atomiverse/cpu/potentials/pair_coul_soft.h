@@ -14,6 +14,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <span>
 #include <string>
 
@@ -35,6 +36,12 @@ class PairCoulSoft : public Pair {
   public:
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard cut Coulomb.
     double lambda = 1.0;
+
+    /// @brief Invalidate the initial force when the coupling changes.
+    /// @return The bit representation of the dimensionless coupling.
+    std::uint64_t force_revision() const override {
+        return std::bit_cast<std::uint64_t>(lambda);
+    }
 
     /// @param cutoff  Interaction cutoff on raw r [Å].
     /// @param sigma_c Soft-core length parameter [Å] (> 0).

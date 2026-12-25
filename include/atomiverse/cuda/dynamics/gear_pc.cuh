@@ -23,10 +23,9 @@
 /// Every step launch only enqueues kernels: the multiplier, the projection
 /// scale and \(\xi\) are device scalars (iron law 10). The Nordsieck start
 /// runs at the backend's initial force evaluation, so a run on unchanged
-/// inputs continues the history and \(\xi\) of the run before it (the
-/// backend's continued-run rule; the CPU twin restarts at every run) and an
-/// input edit restarts them. The diagnostics are read back when the run
-/// returns.
+/// inputs continues the history and \(\xi\) of the previous run on both
+/// backends. An input edit restarts them. Diagnostics are read back when
+/// the run returns.
 #pragma once
 
 #include <cstdint>
@@ -95,7 +94,7 @@ class GearPC : public cuda::Integrator,
     /// @brief Start the Nordsieck history from the frame's state and the
     ///        initial forces (first run, or after an input edit).
     /// @throws std::runtime_error when the constrained kinetic energy is
-    ///         zero or the Laplacian of the potential is not positive.
+    ///         zero for a Gaussian thermostat.
     void initialize_forces(const LaunchContext& ctx) override;
     /// @brief Read the diagnostics back; reports a thermostat fault.
     void on_retrieve(const BuildContext& ctx) override;

@@ -15,6 +15,7 @@
 ///       GROMACS free-energy interactions (one-leg soft-core).
 #pragma once
 
+#include <bit>
 #include <string>
 
 #include "atomiverse/core/pair_kernel.h"
@@ -33,6 +34,12 @@ class PairLJSoft : public Pair {
   public:
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard LJ limit.
     double lambda = 1.0;
+
+    /// @brief Invalidate the initial force when the coupling changes.
+    /// @return The bit representation of the dimensionless coupling.
+    std::uint64_t force_revision() const override {
+        return std::bit_cast<std::uint64_t>(lambda);
+    }
 
     /// @param epsilon Well depth [eV].
     /// @param sigma   Length scale [Å].

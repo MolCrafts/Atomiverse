@@ -53,9 +53,10 @@ inline constexpr double kAccuracy = 1e-6; ///< Ewald k-space accuracy
 /// Which parts of the model a run mounts.
 struct Terms {
     bool born = true;
-    bool coulomb = true; ///< CoulLong + KSpaceEwald
-    bool tail = false;   ///< Born `pair_modify tail`
-    double field = 0.0;  ///< E along x [V/Å]; 0: no FixEfield
+    bool coulomb = true;   ///< CoulLong + KSpaceEwald
+    bool tail = false;     ///< Born `pair_modify tail`
+    double field = 0.0;    ///< E along x [V/Å]; 0: no FixEfield
+    bool weighted = false; ///< Bond the first four tags and scale their shells.
 };
 
 inline std::vector<cuda::BornTypeCoeff> cuda_tosi_fumi() {
@@ -74,7 +75,10 @@ inline void mount(cpu::md::MD& sim, const Terms& t) {
                               .set_energy_shift(false)
                               .set_tail_correction(t.tail));
     if (t.coulomb) {
-        sim.set_evaluator(cpu::CoulLong{kAlpha, kCut});
+        cpu::CoulLong pair{kAlpha, kCut};
+        if (t.weighted)
+            pair.set_special_bonds(0, 0.5, 0.75);
+        sim.set_evaluator(std::move(pair));
         sim.set_evaluator(cpu::KSpaceEwald{kAlpha, kAccuracy});
     }
     // The force phase, where the Python `set_evaluator` puts it.
@@ -92,7 +96,10 @@ inline void mount(cuda::md::MD& sim, const Terms& t) {
                               .set_energy_shift(false)
                               .set_tail_correction(t.tail));
     if (t.coulomb) {
-        sim.set_evaluator(cuda::CoulLong{kAlpha, kCut});
+        cuda::CoulLong pair{kAlpha, kCut};
+        if (t.weighted)
+            pair.set_special_bonds(0, 0.5, 0.75);
+        sim.set_evaluator(std::move(pair));
         sim.set_evaluator(cuda::KSpaceEwald{kAlpha, kAccuracy});
     }
     if (t.field != 0.0)
@@ -161,8 +168,18 @@ struct Evaluation {
     double force_sq = 0, laplacian = 0, temperature = 0;
 };
 
+inline cpu::Frame sample_frame(const Terms& terms) {
+    auto frame = nacl_fixture::nacl(1500.0, 3);
+    if (terms.weighted) {
+        for (int i = 1; i <= 3; ++i)
+            frame.add_bond(i, i + 1, 0);
+        frame.build_special_list();
+    }
+    return frame;
+}
+
 inline Evaluation evaluate_cpu(const Terms& terms) {
-    Evaluation out{nacl_fixture::nacl(1500.0, 3)};
+    Evaluation out{sample_frame(terms)};
     // Borrowed: declared first so that it outlives the driver.
     cpu::ConfigurationalTemperature observer;
     cpu::md::MD sim;
@@ -197,7 +214,7 @@ inline std::vector<double> download(const double* device, int n) {
 }
 
 inline Evaluation evaluate_cuda(const Terms& terms) {
-    Evaluation out{nacl_fixture::nacl(1500.0, 3)};
+    Evaluation out{sample_frame(terms)};
     // Borrowed: declared first so that it outlives the driver.
     cuda::ConfigurationalTemperature observer;
     cuda::md::MD sim;
