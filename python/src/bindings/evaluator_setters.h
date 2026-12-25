@@ -48,6 +48,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
@@ -72,6 +73,7 @@
 // rows, identically here and on the launcher replay path.
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "torsion_setters.h"
 
 namespace nb = nanobind;
 
@@ -184,7 +186,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         evaluator_setter_name<Direct>("set_evaluator_coul_long"),
         [](Handle& self, const ATV::cpu::task::CoulLongParams& p) {
             self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::CoulLong{p.alpha, p.cutoff});
+                                 ATV::cpu::task::internal::make_coul_long(p));
         },
         nb::arg("comp"),
         "Append the real-space half of an Ewald/PME split. Half a Hamiltonian "
@@ -192,6 +194,15 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "(KSpacePME) at the SAME alpha [1/A]. Needs a NeighborList whose "
         "cutoff is >= the Coulomb cutoff, and a per-atom 'charge' column [e] "
         "on the frame handed to run().");
+
+    cls.def(
+        evaluator_setter_name<Direct>("set_evaluator_dihedral_fourier"),
+        [](Handle& self, const ATV::python::DihedralFourierParams& p) {
+            self.set_unmirrored_evaluator(ATV::cpu::DihedralFourier{p.terms},
+                                          "DihedralFourier", false);
+        },
+        nb::arg("comp"),
+        "Append a local multi-term Fourier dihedral indexed by type_id.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_improper_cvff"),

@@ -158,7 +158,7 @@ struct PairLJCutCoulLongParams {
     /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
     bool tail = false;
     double switch_inner =
-        0; ///< Start of the CPU force switch [Å], zero disables it.
+        0; ///< Start of the LJ force switch [Å], zero disables it.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a,
                        const PairLJCutCoulLongParams& b) {
@@ -504,9 +504,6 @@ inline bool operator==(const PairCoulCutParams& a, const PairCoulCutParams& b) {
 /// half fails loudly there instead of running half an electrostatic model.
 ///
 /// Charges are Frame data: the per-atom `charge` column [e] of the Frame.
-///
-/// Not mirrored: `set_special_bonds` (real-space 1-2 / 1-3 / 1-4 weights);
-/// the C++ defaults apply on the launcher path.
 struct CoulLongParams {
     /// Ewald splitting parameter α [1/Å]. Larger α screens the real-space
     /// term harder, moving work out of the neighbor-list sum into the
@@ -517,10 +514,11 @@ struct CoulLongParams {
     /// Real-space cutoff [length]. The neighbor list must be built with a cutoff
     /// ≥ this value.
     double cutoff;
+    /// Dimensionless Coulomb weights by shortest bond distance.
+    double s12 = 1.0, s13 = 1.0, s14 = 1.0;
+
+    bool operator==(const CoulLongParams&) const = default;
 };
-inline bool operator==(const CoulLongParams& a, const CoulLongParams& b) {
-    return a.alpha == b.alpha && a.cutoff == b.cutoff;
-}
 
 /// @brief Wire mirror of `cpu::KSpacePME(alpha, grid_spacing, order)` — the
 ///        reciprocal-space half of the same Ewald/PME split.

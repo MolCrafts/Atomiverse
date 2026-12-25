@@ -158,7 +158,15 @@ bool device_input(std::string_view block, const cpu::ColumnRef& column) {
 
 __global__ void set_step_k(long long* step, long long value) { *step = value; }
 
-__global__ void advance_step_k(long long* step) { ++*step; }
+// Setup and the final rRESPA sum can fault without another integrator
+// launch. Preserve any earlier refusal and stamp a late fault before the
+// device counter advances, including on graph replay.
+__global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
+                              long long* step, long long setup_step) {
+    forces_consumable(fault, tag, step, setup_step);
+    if (step)
+        ++*step;
+}
 
 __global__ void publish_cell(const geom_t* cell, Box seed, Box* cache) {
     const Box previous = *cache;
@@ -425,6 +433,9 @@ void Backend::prepare_run(BigInt step_idx) {
         run_builtin_(Builtin::respa_sum, -1, stream);
         setup_phase(P::end_of_step, -1);
     }
+    finish_step_k<<<1, 1, 0, static_cast<cudaStream_t>(context_.stream)>>>(
+        frame_.force_fault, frame_.atoms.tag, nullptr, step_idx);
+    ATV_CUDA_CHECK(cudaGetLastError());
     forces_ready_ = true;
 }
 
@@ -645,8 +656,7 @@ void Backend::sync_device_step_(BigInt step_idx) {
 void Backend::advance_device_step_(cudaStream_t stream) {
     if (!device_step_)
         return;
-    advance_step_k<<<1, 1, 0, stream>>>(device_step_);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    run_builtin_(Builtin::advance_step, -1, stream);
     ++device_step_next_;
 }
 
@@ -1007,7 +1017,8 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
     case Builtin::none:
         return;
     case Builtin::advance_step:
-        advance_step_k<<<1, 1, 0, stream>>>(device_step_);
+        finish_step_k<<<1, 1, 0, stream>>>(frame_.force_fault, frame_.atoms.tag,
+                                           device_step_, 0);
         break;
     case Builtin::respa_load:
         ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,
@@ -1288,6 +1299,9 @@ void Backend::shutdown() {
 template class Driver<md::Phase, cuda::device_tag>;
 template class Driver<minimizer::Phase, cuda::device_tag>;
 template class Driver<evaluate::Phase, cuda::device_tag>;
+#ifdef ATV_HAS_VIB
+template class Driver<vib::Phase, cuda::device_tag>;
+#endif
 template class Driver<scf::Phase, cuda::device_tag>;
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;

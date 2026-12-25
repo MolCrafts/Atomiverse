@@ -57,7 +57,23 @@ inline double max_abs_local(const double* __restrict a, int n) {
 template <class T>
 inline void force_norms_local(const T* __restrict fx, const T* __restrict fy,
                               const T* __restrict fz, int n, double& sum_f2,
-                              double& max_f2) {
+                              double& max_f2, const int* fixed) {
+    if (fixed) {
+        double sum = 0, peak = 0;
+#pragma omp parallel for simd schedule(static) reduction(+ : sum)              \
+    reduction(max : peak) if (parallel : n >= kParallelMinElements)
+        for (int i = 0; i < n; ++i) {
+            if (fixed[i])
+                continue;
+            const double x = fx[i], y = fy[i], z = fz[i];
+            const double f2 = x * x + y * y + z * z;
+            sum += f2;
+            peak = std::fmax(peak, f2);
+        }
+        sum_f2 = sum;
+        max_f2 = peak;
+        return;
+    }
     double s = 0, m = 0;
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : s) if (parallel : n >= kParallelMinElements)
@@ -81,7 +97,26 @@ template <class T>
 inline void
 displacement_norms_local(const T* __restrict x, const T* __restrict y,
                          const T* __restrict z, const double* __restrict prev,
-                         int n, double& sum_d2, double& max_d) {
+                         int n, double& sum_d2, double& max_d,
+                         const int* fixed) {
+    if (fixed) {
+        double sum = 0, peak = 0;
+#pragma omp parallel for simd schedule(static) reduction(+ : sum)              \
+    reduction(max : peak) if (parallel : n >= kParallelMinElements)
+        for (int i = 0; i < n; ++i) {
+            if (fixed[i])
+                continue;
+            const double dx = x[i] - prev[3 * i], dy = y[i] - prev[3 * i + 1],
+                         dz = z[i] - prev[3 * i + 2];
+            sum += dx * dx + dy * dy + dz * dz;
+            peak = std::fmax(
+                peak,
+                std::fmax(std::abs(dx), std::fmax(std::abs(dy), std::abs(dz))));
+        }
+        sum_d2 = sum;
+        max_d = peak;
+        return;
+    }
     double s = 0, m = 0;
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : s) if (parallel : n >= kParallelMinElements)
