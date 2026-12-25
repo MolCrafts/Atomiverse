@@ -92,7 +92,6 @@ def cases():
 
 
 def replay(device):
-    records = {}
     for name, f, terms, cutoff in cases():
         driver = Evaluate(device=device, units=f.meta["units_style"])
         if cutoff:
@@ -106,7 +105,21 @@ def replay(device):
             json.dumps({device: name, "values": record.tolist()}, allow_nan=False),
             flush=True,
         )
+        yield name, record
+
+
+def checked(rows, expected):
+    records = {}
+    for name, values in rows:
+        if name in records:
+            raise ValueError(f"Duplicate case {name}")
+        record = np.asarray(values, dtype=float)
+        if record.shape != (len(expected[name]),) or not np.isfinite(record).all():
+            raise ValueError(f"Invalid array for {name}")
         records[name] = record
+    missing = expected.keys() - records.keys()
+    if missing:
+        raise ValueError(f"Missing cases {sorted(missing)}")
     records["shells"] = records["scaled"] - records["ordinary"]
     return records
 
@@ -115,16 +128,25 @@ if __name__ == "__main__":
     pins = json.loads(Path(__file__).with_name("pins.json").read_text())
     assert pins.pop("version") == 20250722
     np.testing.assert_allclose(pins["ewald8"], pins["ewald12"], rtol=1e-12, atol=0)
-    pins["shells"] = np.subtract(pins["scaled"], pins["ordinary"])
-    pins["pme"] = pins["ewald12"]
+    del pins["ewald8"]
+    pins["pme"] = pins.pop("ewald12")
     pins["spacing"] = pins["pppm"]
-    cpu = replay("cpu")
-    for device in sys.argv[1:] or ["cpu"]:
-        results = cpu if device == "cpu" else replay(device)
+    expected = dict(pins, mutation=pins["bond"], coarse=pins["pme"])
+    pins["shells"] = np.subtract(pins["scaled"], pins["ordinary"])
+    with Path(sys.argv[1]).open() as stream:
+        native = checked(
+            ((row["native"], row["values"]) for row in map(json.loads, stream)),
+            expected,
+        )
+    cpu = checked(replay("cpu"), expected)
+    comparisons = [(native, ()), (cpu, (native,))]
+    for device in sys.argv[2:]:
+        comparisons.append((checked(replay(device), expected), (native, cpu)))
+    for results, references in comparisons:
         for key, values in results.items():
-            if device != "cpu":
+            for reference in references:
                 np.testing.assert_allclose(
-                    values, cpu[key], rtol=1e-9, atol=0, err_msg=key
+                    values, reference[key], rtol=1e-9, atol=0, err_msg=key
                 )
             if key == "mutation":
                 assert not np.allclose(values, pins["bond"], rtol=1e-8, atol=0)

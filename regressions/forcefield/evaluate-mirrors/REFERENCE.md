@@ -16,15 +16,25 @@ The pin script reads `pe`, gathers `f`, and multiplies each component of
 `compute pressure NULL virial` by volume divided by `nktv2p`. All records
 use LJ units except `field-metal` (eV, Å, elementary charge, V/Å).
 
-With a matching molpy installation and an FP64 extension including MD and
-KSPACE, replay the public interface from the same directory.
+Build [native.cpp](native.cpp) as a C++20 executable named `mirrors`
+linked to `atomiverse` in an FP64 build with MD, potentials, neighbor
+lists and KSPACE enabled. It constructs the concrete CPU components
+directly, builds the driver and calls `ATV::cpu::Evaluate::run(Frame&)`.
+It reads forces by tag independently of the molpy conversion and Python
+parameter mirrors. From the repository root with matching molpy and
+extension versions, run the CPU comparison or add CUDA as shown below.
 
 ```sh
-python regressions/forcefield/evaluate-mirrors/evaluate.py cpu
-python regressions/forcefield/evaluate-mirrors/evaluate.py cpu cuda
+case_dir=regressions/forcefield/evaluate-mirrors
+ATV_LOG_LEVEL=off ./mirrors > native.jsonl
+ATV_LOG_LEVEL=off python "$case_dir/evaluate.py" native.jsonl
+ATV_LOG_LEVEL=off python "$case_dir/evaluate.py" native.jsonl cuda
 ```
 
-Compare each scalar at 1e-8 relative to LAMMPS and 1e-9 between backends.
+Each path must supply all 14 unique finite records. The replay also
+compares the difference between the two screened records. Compare each
+scalar at 1e-8 relative to LAMMPS and 1e-9 between each pair of native
+CPU, Python CPU and Python CUDA results, with zero absolute tolerance.
 The zero field virials must be exactly zero. The negative control changes
 the first bond stiffness from 3.2 to 3.3 and must disagree with the bond pin.
 The coarse PME record tests convergence and is excluded from the final
