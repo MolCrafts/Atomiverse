@@ -1,12 +1,16 @@
 // Isolated PBE-D4 public consumer. Read one archived XYZ from stdin.
+// Pass cuda for device evaluation. The default uses the CPU.
 // Print s9, energy [Ha] and atom-major forces [Ha/Bohr] for each setting.
 #include "atomiverse/cpu/scf/dftd4.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/scf/dftd4.cuh"
+#endif
 #include <iomanip>
 #include <iostream>
 #include <map>
 #include <string>
 
-int main() {
+int main(int argc, char** argv) {
     using namespace ATV;
     const std::map<std::string, int> elements{{"H", 1}, {"C", 6},   {"N", 7},
                                               {"O", 8}, {"Cl", 17}, {"Br", 35}};
@@ -26,13 +30,26 @@ int main() {
         frame.span(kAtom_z)[i] = z;
     }
     frame.box = cpu::Box::cubic(20);
-    cpu::scf::D4 d4{.charge = std::stod(comment.substr(7))};
-    for (int s9 : {0, 1}) {
-        d4.s9 = s9;
-        std::cout << std::setprecision(17) << s9 << ' ' << d4.energy(frame);
-        for (const auto& force : d4.forces(frame))
-            for (double component : force)
-                std::cout << ' ' << component;
-        std::cout << '\n';
+    auto replay = [&](auto& d4) {
+        d4.charge = std::stod(comment.substr(7));
+        for (int s9 : {0, 1}) {
+            d4.s9 = s9;
+            std::cout << std::setprecision(17) << s9 << ' ' << d4.energy(frame);
+            for (const auto& force : d4.forces(frame))
+                for (double component : force)
+                    std::cout << ' ' << component;
+            std::cout << '\n';
+        }
+    };
+    if (argc == 1) {
+        cpu::scf::D4 d4;
+        replay(d4);
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    } else if (argc == 2 && std::string(argv[1]) == "cuda") {
+        ATV::cuda::scf::D4 d4;
+        replay(d4);
+#endif
+    } else {
+        return 1;
     }
 }

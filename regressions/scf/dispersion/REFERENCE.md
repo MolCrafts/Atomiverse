@@ -258,6 +258,42 @@ Mᵀ λ = (∂E/∂q, 0) gives the response λᵀ(db − dM y) by differentiatio
 This uses one additional dense solve and avoids a 3N × N charge Jacobian.
 ATM weights use zero charges and retain the coordination derivative.
 
+### Molecular device replay
+
+Build the same client with CUDA and HF enabled. Run it without arguments
+for the CPU and with `cuda` for `ATV::cuda::scf::D4`. Supply the same XYZ
+to both invocations and check both outputs against the six pins and their
+ATM differences above. Compare FP64 energies and each force component
+with the CPU at 10⁻⁹ relative tolerance. For exact zeros, use 10⁻¹²
+absolute in the corresponding units. For example, the water geometry
+is invariant under reflection through the xz plane and exchange of the
+two H atoms, so the O force along y vanishes exactly.
+
+The device evaluates both directions of each pair. Row \(i\) contracts
+the reference matrix against the weights of \(j\), then takes dot products
+with the weights of \(i\) and their charge and coordination derivatives.
+The energy receives half of each directed contribution. Each row owns the
+full derivative with respect to its atom. The constrained EEQ matrix uses
+one pivoted LU factorization for both the charge and transpose adjoint
+solves. The final row reduction adds the derivatives of both coordination
+numbers and the EEQ matrix.
+
+A block scan compacts forward neighbours within 40 Bohr in index order.
+For \(i<j<k\), the third edge must also satisfy the cutoff. Each triangle
+adds its energy and squared-distance derivatives to its three edges.
+With \(x,y,z\) the squared lengths, \(p=xyz\),
+\(P=(x+y-z)(x-y+z)(-x+y+z)\), and \(f\) the ATM damping factor, the
+energy is \(E=s_9\sqrt{|C_{6,ij}C_{6,jk}C_{6,ik}|}\,f
+(p^{-3/2}+3Pp^{-5/2}/8)\). Differentiation uses
+\(x\partial_x f=(16/6)f(1-f)\). Summing one third of each edge energy
+counts every triangle once. Dividing the edge energy by twice its neutral
+\(C_6\) gives the sensitivity for the coordination chain.
+
+For \(N\) atoms, bounded reference counts and forward degrees \(d_i\),
+pair work is \(O(N^2)\), triangle work is \(O(\sum_i d_i^2)\), and dense
+factorization costs \(O(N^3)\). Workspace stays \(O(N^2)\) because the
+device stores edge sums and visits each triangle without storing it.
+
 ### Perf (fair wall twin)
 
 Protocol: `tools/pyscf_oracle/fair_bench.py --method d4 --geom water

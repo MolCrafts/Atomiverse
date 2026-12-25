@@ -837,6 +837,7 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu

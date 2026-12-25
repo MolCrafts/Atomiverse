@@ -15,6 +15,7 @@
 /// geometry-independent, so the ATM leg needs no EEQ adjoint.
 
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "internal/d4_basis.h"
 
 #include <algorithm>
 #include <array>
@@ -1056,6 +1057,35 @@ double disp3_atm(const std::vector<int>& Z,
 }
 
 } // namespace
+
+internal::D4Basis::D4Basis(const std::vector<int>& numbers, double ga,
+                           double gc) {
+    for (int z : numbers)
+        require_z(z);
+    ReferenceStates refs(numbers, ga, gc);
+    coefficients = std::move(refs.coefficients);
+    states.resize(refs.stride);
+    std::array<int, kD4MaxElem + 1> index;
+    index.fill(-1);
+    for (int z : numbers) {
+        if (index[z] < 0) {
+            index[z] = static_cast<int>(elements.size());
+            const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
+            elements.push_back({kD4Rcov[z], kD4En[z], kD4EeqRad[z],
+                                kD4EeqEta[z], kD4EeqChi[z], kD4EeqKcn[z],
+                                kD4R4r2[z], zeff, gamma, refs.offset[z],
+                                nref_of(z)});
+            for (int r = 1; r <= nref_of(z); ++r) {
+                const auto key = d4_idx2(r, z);
+                const double q = kD4Clsq[key] + zeff;
+                states[refs.offset[z] + r - 1] = {kD4RefCovCn[key], q,
+                                                  zeta(ga, gamma, q, zeff),
+                                                  refs.multiplicity[z][r]};
+            }
+        }
+        species.push_back(index[z]);
+    }
+}
 
 double dftd4_energy(const std::vector<int>& Z,
                     const std::vector<std::array<double, 3>>& pos_bohr,
