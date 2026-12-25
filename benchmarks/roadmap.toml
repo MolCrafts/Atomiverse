@@ -588,3 +588,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "optimization.steepest-descent"
+chapter = "optimization.md"
+label = "Mass-weighted steepest descent"
+scope = "Fixed-cell public C++ Minimize with fixed steps and optional single-rank fixed atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. No live benchmark row."

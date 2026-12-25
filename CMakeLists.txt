@@ -497,6 +497,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
         src/cpu/minimize/fire.cpp
+        src/cpu/minimize/sd.cpp
         src/cpu/minimize/cell_relax.cpp
         src/cpu/minimize/anisotropic_cell_relax.cpp
         src/cpu/minimize/triclinic_cell_relax.cpp

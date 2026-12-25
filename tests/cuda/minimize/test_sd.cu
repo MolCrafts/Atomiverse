@@ -16,3 +16,15 @@ TEST(SteepestDescent, LaunchWrapsAtomAndCountsImageCrossing) {
             0.2 / units::UnitSystem::lj().velocity_impulse.scale()),
         0.2);
 }
+
+TEST(SteepestDescent, LaunchPreservesExactUnitForceStep) {
+    using namespace atv_test::minimize;
+    auto host = edge_atom(0);
+    EdgeDevice dev(host);
+    ATV::cuda::minimizer::SteepestDescent sd(3);
+    sd.build({dev.context, dev.frame});
+    sd.launch(dev.at(ATV::minimizer::Phase::search_direction));
+    dev.retrieve(host);
+    sd.destroy({dev.context, dev.frame});
+    EXPECT_EQ(host.span(kAtom_x)[0], 3);
+}
