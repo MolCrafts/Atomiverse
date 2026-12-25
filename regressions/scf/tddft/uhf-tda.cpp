@@ -24,20 +24,23 @@ int main(int argc, char** argv) {
     cpu::Frame f(oxygen ? 2 : 3);
     constexpr double y[] = {0., 0.7572, -0.7572};
     constexpr double z[] = {0.1173, -0.4692, -0.4692};
+    // Match upload_position's coordinate precision on the CPU twin.
+    // Only single mode rounds these inputs. SCF still runs in FP64.
+#ifdef ATV_HAS_CUDA
+    using Coordinate = ATV::cuda::mixed_t;
+#else
+    using Coordinate = double;
+#endif
     for (int i = 0; i < (oxygen ? 2 : 3); ++i) {
         f.span(kAtom_atomic_number)[i] = oxygen || i == 0 ? 8 : 1;
         f.span(kAtom_mass)[i] = oxygen || i == 0 ? 15.999 : 1.008;
         f.span(kAtom_x)[i] = 0.;
-        f.span(kAtom_y)[i] = oxygen ? 0. : y[i];
-        f.span(kAtom_z)[i] = oxygen ? 1.2075 * i : z[i];
+        f.span(kAtom_y)[i] = static_cast<Coordinate>(oxygen ? 0. : y[i]);
+        f.span(kAtom_z)[i] =
+            static_cast<Coordinate>(oxygen ? 1.2075 * i : z[i]);
     }
     f.box = cpu::Box::cubic(20.);
 #ifdef ATV_HAS_CUDA
-    // Match upload_position's coordinate precision on the CPU twin.
-    // Only single mode rounds these inputs. SCF still runs in FP64.
-    for (auto axis : {kAtom_x, kAtom_y, kAtom_z})
-        for (auto& value : f.span(axis))
-            value = static_cast<ATV::cuda::mixed_t>(value);
     auto device_frame = f;
 #endif
     UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
