@@ -58,6 +58,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixWallLJ1043
 
+::: ATV::cuda::md::FixWallLJ
+
+::: ATV::cuda::md::FixWallLJ93
+
+::: ATV::cuda::md::FixWallLJ126
+
 ::: ATV::cpu::minimizer::Minimize
 
 ::: ATV::minimizer::kAtomFixed

@@ -3,6 +3,7 @@
 #pragma once
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace ATV::md::internal {
 
@@ -38,6 +39,14 @@ struct WallLJ {
         pa = P * a;
         qb = (P - 6) * b;
         offset = evaluate(cutoff).energy;
+    }
+
+    [[noreturn]] void throw_contact(int bad, double coordinate) const {
+        throw std::runtime_error("Particle on or inside fix wall surface: atom "
+                                 + std::to_string(bad) + " on axis "
+                                 + "xyz"[axis] + ", plane "
+                                 + std::to_string(plane) + ", coordinate "
+                                 + std::to_string(coordinate));
     }
 
     struct Point {

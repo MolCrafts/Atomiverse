@@ -1,7 +1,6 @@
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 
 #include <algorithm>
-#include <string>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -26,11 +25,7 @@ double apply_wall(const LaunchContext& ctx,
         if (!(wall.side * (wall.plane - x[i]) > 0))
             bad = std::min(bad, i);
     if (bad < n)
-        throw std::runtime_error("Particle on or inside fix wall surface: atom "
-                                 + std::to_string(bad) + " on axis "
-                                 + "xyz"[wall.axis] + ", plane "
-                                 + std::to_string(wall.plane) + ", coordinate "
-                                 + std::to_string(x[bad]));
+        wall.throw_contact(bad, x[bad]);
 
     auto* force =
         ctx.forces_requested ? frame.span(forces[wall.axis]).data() : nullptr;

@@ -1,8 +1,17 @@
 // Public fixed-wall replay. See REFERENCE.md for the input and output order.
+#ifdef WALL_LJ_CUDA
+#include "atomiverse/cuda/dynamics/fix_wall_lj.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+namespace backend = ATV::cuda;
+#else
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+namespace backend = ATV::cpu;
+#endif
 #include <deque>
 #include <iomanip>
 #include <iostream>
@@ -24,6 +33,7 @@ void replay(bool dynamics, int count) {
     int n;
     std::cin >> n;
     cpu::Frame f(n);
+    f.box = cpu::Box::cubic(32);
     // Match acceleration units to LAMMPS metal (src/update.cpp).
     double mass = 39.948;
     if (dynamics) {
@@ -40,16 +50,16 @@ void replay(bool dynamics, int count) {
             >> f.span(kAtom_z)[i];
     }
     if (dynamics) {
-        cpu::md::MD md;
+        backend::md::MD md;
         md.set_units("metal");
         md.enable_profiling(ProfileLevel::off);
-        md.set_integrator(cpu::md::VelocityVerlet{0.001});
+        md.set_integrator(backend::md::VelocityVerlet{0.001});
         for (auto& wall : walls)
             md.on(ATV::md::Phase::post_force).add_ref(wall, 100);
         md.build();
         md.run(f, 1);
     } else {
-        cpu::Evaluate eval;
+        backend::Evaluate eval;
         eval.set_units("metal");
         eval.enable_profiling(ProfileLevel::off);
         for (auto& wall : walls)
@@ -85,9 +95,9 @@ int main() {
     while (std::cin >> style >> name >> count) {
         try {
             if (style == "lj93")
-                replay<cpu::md::FixWallLJ93>(name == "md", count);
+                replay<backend::md::FixWallLJ93>(name == "md", count);
             else if (style == "lj126")
-                replay<cpu::md::FixWallLJ126>(name == "md", count);
+                replay<backend::md::FixWallLJ126>(name == "md", count);
             else
                 return 2;
         } catch (const std::runtime_error& e) {

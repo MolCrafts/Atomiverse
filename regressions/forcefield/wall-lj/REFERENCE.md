@@ -61,3 +61,12 @@ Require finite values, relative error ≤ 1e-8 per nonzero component and
 exact zeros elsewhere. The on-plane and behind-plane records require
 the recorded error. Including the cutoff in the contact loop must fail
 the xlo/cut comparison for each style.
+
+For the CUDA replay compile the same client as CUDA C++20 with
+`WALL_LJ_CUDA` defined. Compare each FP64 output with the CPU replay
+at 1e-9 relative error, retaining exact zeros. A first kernel selects
+the lowest offending local row by atomic minimum. A second kernel on
+the same stream records the first failed step's coordinate or assigns
+one atom per thread and reduces the reaction, energy and axial virial
+per block. Tail lanes contribute zeros. Both passes are linear in local
+atom count, with one persistent record per face.

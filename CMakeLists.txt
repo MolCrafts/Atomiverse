@@ -638,6 +638,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_move.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
+            src/cuda/dynamics/fix_wall_lj.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
