@@ -220,7 +220,8 @@ void crossings(int pairs) {
     mc.on(sampling::Phase::end_of_step).add_ref(trace);
     configure(mc);
 #ifdef NVT_CUDA
-    cpu::Frame g(f);
+    // Copy both inputs before CPU scoring appends periodic ghosts.
+    cpu::Frame g(f), distant(far);
     ATV::cuda::mc::MC gpu(temperature, 99);
     gpu.set_mover_ref(trace.proposals);
     configure(gpu);
@@ -263,7 +264,6 @@ void crossings(int pairs) {
     }
     require(mc.run(far, 0) == 0, "zero budget");
 #ifdef NVT_CUDA
-    cpu::Frame distant(far);
     gpu.run(distant, 0);
     resolved(mc, far, outside, &distant);
     std::printf("CUDA matched %lld attempts, %lld commits, %d dimers\n",
