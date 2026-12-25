@@ -1,0 +1,67 @@
+# Molecular natural populations
+
+External reference, PySCF 2.15.1, FP64. From the repository root run
+
+```sh
+python tools/pyscf_oracle/pin_npa.py --input tools/pyscf_oracle/inputs/npa.json --conv-tol 1e-12 --conv-tol-grad 1e-8 --restore --jsonl
+```
+
+Require converged MINAO starts (Hcore for spherical def2-SVP) on the same occupation branch, energy change
+below 1e-12 Ha and orbital gradient (Atomiverse DIIS error) below 1e-8.
+Compare every alpha, beta, total, charge and spin component within 1e-6 e
+as in the parent population case. Require electron, charge and spin sums
+and permutation invariance within 1e-10 e. Future FP64 CUDA comparisons
+require 1e-9 relative to CPU (1e-12 e absolute for analytic zeros).
+CUDA SCF also checks density change and uses sqrt(energy tolerance) for
+its orbital threshold.
+
+## Public calculation
+
+For a standalone comparison configure with HF enabled and
+`-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/properties/npa/client.cmake"`.
+Build the `verify_npa` target and run it from the repository root.
+Its rows give case, zero-based atom, energy in Ha, alpha, beta, total,
+charge and spin in electrons. Match by case and atom to the output below.
+The last geometry cycles the asymmetric water rows to (2, 0, 1).
+The input uses Angstrom coordinates from `tools/pyscf_oracle/pin_scf.py`
+for the water and OH presets. The two asymmetric decks specify them inline.
+STO-3G and 6-31G* use Cartesian functions. The doublets have five alpha
+and four beta electrons.
+
+## Algorithm
+
+Follow PySCF 2.15.1 `lo/nao.py` (`_prenao_sub`, `_core_val_ryd_list`,
+`_nao_sub`) and `lo/orth.py` (`weight_orth`, `lowdin`). For each spin form
+X = S F diag(√f) with occupied MO columns F. The radial eigenproblem
+uses only same-atom, same-angular-momentum entries of Σ X Xᵀ = SDS and S.
+Average over 2l+1 components, using the contraction with T Tᵀ for the
+Cartesian transform T. Solve P̄V = S̄Vε and replicate the descending
+radial eigenvectors across components. Core and minimal counts come
+from the all-electron shell tables in PySCF `data/elements.py`.
+
+For each space in core, valence, Rydberg order, project its columns B
+away from the earlier orthonormal columns Q. Compute
+A = BW − Q(QᵀS(BW)), then C = A(AᵀSA)^(−1/2). W contains the radial
+occupations for valence and is identity otherwise. Reject eigenvalues
+at or below 1e-15 and occupations tied within 1e-12 across a partition.
+Accumulate squared rows of CᵀX by atom for each spin. PySCF's spherical
+restoration rotates only within each atom, preserving both squared norms.
+The total and spin are the sum and difference, and charge is Z minus
+the total. The dense orthogonalization costs O(n³) time and O(n²) space
+for n AOs. Occupied contractions cost O(n² nocc) per spin.
+
+The pin calls `lo.nao.nao(restore=True)` and passes the NAO projectors to
+`lo.pipek.atomic_pops`. It checks the results against `scf.uhf.make_rdm1`,
+`mulliken_pop` and `mulliken_spin_pop` in the orthonormal NAO basis.
+
+## External output
+
+```jsonl
+{"pyscf": "2.15.1", "case": "water", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -74.96302313846287, "atoms": ["O", "H", "H"], "alpha": [4.199750987767878, 0.4001245061160628, 0.4001245061160619], "beta": [4.199750987767878, 0.4001245061160628, 0.4001245061160619], "population": [8.399501975535756, 0.8002490122321256, 0.8002490122321237], "charge": [-0.39950197553575606, 0.19975098776787426, 0.19975098776787636], "spin": [0.0, 0.0, 0.0], "residual": [5.329070518200751e-15, -5.440092820663267e-15, 0.0], "orth": 2.3915528379121264e-15}
+{"pyscf": "2.15.1", "case": "polarized", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -76.0105049882573, "atoms": ["O", "H", "H"], "alpha": [4.480371355478864, 0.2598143222605682, 0.2598143222605682], "beta": [4.480371355478864, 0.2598143222605682, 0.2598143222605682], "population": [8.960742710957728, 0.5196286445211364, 0.5196286445211364], "charge": [-0.960742710957728, 0.48037135547886356, 0.48037135547886345], "spin": [0.0, 0.0, 0.0], "residual": [0.0, -9.992007221626409e-16, 0.0], "orth": 1.040804797351425e-14}
+{"pyscf": "2.15.1", "case": "spherical", "method": "RHF", "guess": "1e", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -75.96098398708003, "atoms": ["O", "H", "H"], "alpha": [4.457764898342031, 0.2711175508289866, 0.27111755082898503], "beta": [4.457764898342031, 0.2711175508289866, 0.27111755082898503], "population": [8.915529796684062, 0.5422351016579732, 0.5422351016579701], "charge": [-0.9155297966840621, 0.4577648983420268, 0.45776489834203005], "spin": [0.0, 0.0, 0.0], "residual": [5.329070518200751e-15, -5.218048215738236e-15, 0.0], "orth": 2.1928446965319365e-14}
+{"pyscf": "2.15.1", "case": "oh", "method": "UHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -74.3626332768421, "atoms": ["O", "H"], "alpha": [4.603991879480024, 0.39600812051997214], "beta": [3.5491377645993056, 0.45086223540069137], "population": [8.153129644079328, 0.8468703559206635], "charge": [-0.1531296440793284, 0.1531296440793365], "spin": [1.0548541148807187, -0.05485411488071923], "residual": [-8.881784197001252e-15, 8.104628079763643e-15, -5.551115123125783e-16], "orth": 1.9988674167121147e-15}
+{"pyscf": "2.15.1", "case": "cation", "method": "UHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -74.65589871362084, "atoms": ["O", "H", "H"], "alpha": [4.475259159536036, 0.2623704202319813, 0.2623704202319805], "beta": [3.3865506181017246, 0.30672469094913624, 0.30672469094913646], "population": [7.861809777637761, 0.5690951111811176, 0.5690951111811169], "charge": [0.13819022236223866, 0.43090488881888245, 0.4309048888188831], "spin": [1.0887085414343112, -0.04435427071715492, -0.044354270717156086], "residual": [-3.552713678800501e-15, 4.218847493575595e-15, 2.220446049250313e-16], "orth": 4.246524479080427e-15}
+{"pyscf": "2.15.1", "case": "asymmetric", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -76.0078188581466, "atoms": ["O", "H", "H"], "alpha": [4.487690463952999, 0.25706630577355505, 0.2552432302734504], "beta": [4.487690463952999, 0.25706630577355505, 0.2552432302734504], "population": [8.975380927905999, 0.5141326115471101, 0.5104864605469008], "charge": [-0.9753809279060004, 0.4858673884528898, 0.48951353945309917], "spin": [0.0, 0.0, 0.0], "residual": [8.881784197001252e-15, -1.1435297153639112e-14, 0.0], "orth": 2.4160118725288917e-14}
+{"pyscf": "2.15.1", "case": "permuted", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -76.00781885814669, "atoms": ["H", "O", "H"], "alpha": [0.25524323027387774, 4.48769046395225, 0.257066305773871], "beta": [0.25524323027387774, 4.48769046395225, 0.257066305773871], "population": [0.5104864605477555, 8.9753809279045, 0.514132611547742], "charge": [0.4895135394522445, -0.9753809279045029, 0.48586738845225796], "spin": [0.0, 0.0, 0.0], "residual": [-3.552713678800501e-15, -4.440892098500626e-16, 0.0], "orth": 1.8962706345835104e-14}
+```

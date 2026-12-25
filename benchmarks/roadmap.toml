@@ -23,6 +23,16 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "multiscale.npa"
+chapter = "multiscale.md"
+label = "Natural population analysis"
+scope = "All-electron RHF water in STO-3G, Cartesian 6-31G* and spherical def2-SVP, and UHF OH and water cation doublets in STO-3G."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public C++ NPA populations, charges and spin agree with PySCF 2.15.1 within 1e-6 e per atom. Archived cases in regressions/scf/properties/npa."
+
+[[capabilities]]
 id = "post-hf.rmp2.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"

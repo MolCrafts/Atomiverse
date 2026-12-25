@@ -9,6 +9,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+::: ATV::cpu::scf::NPA
+
+::: ATV::cpu::scf::kNpaPopulation
+
+::: ATV::cpu::scf::kNpaCharge
+
+::: ATV::cpu::scf::kNpaSpin
+
 ::: ATV::cpu::scf::KUHF
 
 ::: ATV::cpu::scf::RKS

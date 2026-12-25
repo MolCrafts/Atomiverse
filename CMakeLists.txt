@@ -807,6 +807,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/gradient.cpp
 
         src/cpu/scf/mp2.cpp
+        src/cpu/scf/npa.cpp
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
