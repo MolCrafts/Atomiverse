@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(ExternalFemExample LANGUAGES CXX)
+find_package(Atomiverse CONFIG REQUIRED)
+foreach(program main checks)
+  add_executable(fem-${program} ${program}.cpp)
+  target_compile_features(fem-${program} PRIVATE cxx_std_20)
+  target_link_libraries(fem-${program} PRIVATE Atomiverse::atomiverse)
+endforeach()
