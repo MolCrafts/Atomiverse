@@ -533,14 +533,13 @@ void bind_potentials(nb::module_& m) {
         "The thermostat half is a matched dissipative/random pair with "
         "sigma^2 = 2 gamma k_B T.\n\n"
         "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, NoseHoover / Langevin / CSVR, and give it the same dt "
-        "the integrator uses (the random force scales as 1/sqrt(dt)). It does "
-        "NOT replace the integrator: VelocityVerlet still advances the "
-        "positions.\n\n"
+        "not beside, NoseHoover / Langevin / CSVR. MD uses the integrator "
+        "timestep for the 1/sqrt(dt) noise scale. Single points use the "
+        "constructor dt.\n\n"
         "Single-amplitude only: the C++ class also has a multi-component "
         "constructor taking a square a_matrix[type_i][type_j], and that one is "
         "NOT bound here (it has no wire mirror either — it is a dense matrix "
-        "indexed by atomic number, not a list of keyed rows like PairBorn's "
+        "indexed by force-field type, unlike the keyed rows in PairBorn's "
         "table). One `a` applies to every pair.\n\n"
         "Two consequences worth knowing before reading a number off a run:\n"
         "  * the reported stress carries the CONSERVATIVE virial only. The "
@@ -548,11 +547,9 @@ void bind_potentials(nb::module_& m) {
         "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
         "them would put timestep-dependent noise into every pressure without "
         "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.")
+        "  * the random draw is keyed by seed, step and sorted global atom "
+        "tags. Reordering rows preserves the draw. Setting gamma = 0 disables "
+        "both thermostat terms.")
         .def(
             "__init__",
             [](cpu::task::PairDpdParams* p, double a, double gamma,

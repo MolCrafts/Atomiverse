@@ -409,9 +409,9 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "freedom that were coarsened away come back as a pairwise "
         "dissipative/random thermostat with sigma^2 = 2 gamma k_B T.\n\n"
         "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, a NoseHoover / Langevin / CSVR thermostat, and pass it "
-        "the same dt the integrator uses (the random force scales as "
-        "1/sqrt(dt)). It does NOT replace the integrator.\n\n"
+        "not beside, a NoseHoover / Langevin / CSVR thermostat. MD uses the "
+        "integrator timestep for the 1/sqrt(dt) noise scale. Single points "
+        "use the constructor dt.\n\n"
         "Single-amplitude only: the C++ class's multi-component "
         "a_matrix[type_i][type_j] constructor is not bound, so one `a` "
         "[eV/A] applies to every pair.\n\n"
@@ -421,11 +421,9 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
         "them would put timestep-dependent noise into every pressure without "
         "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.");
+        "  * the random draw is keyed by seed, step and sorted global atom "
+        "tags. Reordering rows preserves the draw. Setting gamma = 0 disables "
+        "both thermostat terms.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_bond_fene"),

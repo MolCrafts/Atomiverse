@@ -152,13 +152,12 @@ CoulSoft = _cpp.PairCoulSoft
 #: coarsened-away motion returns as a pairwise dissipative/random thermostat
 #: with ``σ² = 2·gamma·k_B·T``. It is therefore a THERMOSTAT as well as a
 #: potential: install it instead of, not beside, a thermostat (it does *not*
-#: replace the integrator), and pass the integrator's own ``dt`` — the random
-#: force scales as ``1/√dt``. The reported stress carries the conservative
+#: replace the integrator), and supply ``dt`` for single points. MD uses
+#: the integrator timestep for the ``1/√dt`` noise scale. Stress carries the conservative
 #: virial only, and the random force is redrawn every step from a stream keyed
-#: on atom indices, so a run repeats for a given seed, step budget and atom
-#: ordering; ``gamma=0`` switches both thermostat terms off and is the only
-#: reproducible *single point*. Only the single-``a`` constructor is bound;
-#: the C++ multi-component ``a_matrix`` one is not.
+#: on seed, step and sorted global atom tags. Row order does not affect the
+#: draw. Setting ``gamma=0`` disables both thermostat terms.
+#: Python accepts one amplitude. C++ also accepts an ``a_matrix``.
 Dpd = _cpp.PairDpd
 
 __all__ = [

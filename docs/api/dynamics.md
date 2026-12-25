@@ -13,6 +13,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairLJCut
 
+::: ATV::cpu::PairDpd
+
 ::: ATV::cpu::minimizer::Minimize
 
 ::: ATV::cpu::minimizer::LBFGS

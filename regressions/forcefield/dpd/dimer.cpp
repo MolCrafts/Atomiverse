@@ -1,0 +1,91 @@
+// Public LJ-unit dimer client for tools/lammps_oracle/inputs/dpd/in.dimer.
+#include <cstdio>
+#include <string_view>
+
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_dpd.h"
+
+using namespace ATV;
+
+namespace {
+void sample(const char* key, double x, double end, double gamma,
+            bool typed = false, bool moving = true, int draws = 1) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    // Reverse the periodic dimer's rows, retaining the deck's tags.
+    for (int i = 0; i < 2; ++i) {
+        const int j = typed ? 1 - i : i;
+        f.span(kAtom_tag)[i] = j + 1;
+        f.span(kAtom_type)[i] = typed ? j : 0;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_x)[i] = j ? end : x;
+        f.span(kAtom_y)[i] = 4 + (x == 0 ? 0 : 0.5 * j);
+        f.span(kAtom_z)[i] = 4 + (x == 0 ? 0 : 0.25 * j);
+        f.span(kAtom_vx)[i] = moving && !j ? 0.25 : 0;
+        f.span(kAtom_vy)[i] = moving && !j ? -0.125 : 0;
+        f.span(kAtom_vz)[i] = moving && !j ? 0.5 : 0;
+    }
+    const auto install = [&](auto& driver, double dt) {
+        driver.set_units("lj");
+        driver.enable_profiling(ProfileLevel::off);
+        driver.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+        if (typed)
+            driver.set_evaluator(
+                cpu::PairDpd{{{25, 17}, {17, 25}}, gamma, 1, 2.5, dt, 37291});
+        else
+            driver.set_evaluator(cpu::PairDpd{25, gamma, 1, 2.5, dt, 37291});
+    };
+    cpu::Evaluate eval;
+    install(eval, 0.005);
+    eval.build();
+    for (int step = 0; step < draws; ++step) {
+        eval.run(f, step);
+        std::printf("{\"%s\":[%.17g", key, f.meta.get(kEnergy));
+        for (int tag : {1, 2}) {
+            const int i = f.span(kAtom_tag)[0] == tag ? 0 : 1;
+            std::printf(",%.17g,%.17g,%.17g", f.span(kAtom_fx)[i],
+                        f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]);
+        }
+        for (int k = 0; k < 6; ++k)
+            std::printf(",%.17g", f.meta.get(kStress)[k]);
+        std::puts("]}");
+    }
+    if (gamma == 0 || draws > 1 || x == 0 || !moving)
+        return;
+    for (double dt : {0.005, 0.02}) {
+        auto trajectory = f;
+        cpu::md::MD md;
+        install(md, dt);
+        md.set_integrator(cpu::md::VelocityVerlet{0.005});
+        md.build();
+        md.run(trajectory, 8);
+        std::printf("{\"%s-md-%g\":[%.17g", key, dt,
+                    trajectory.meta.get(kEnergy));
+        for (int i = 0; i < 2; ++i)
+            std::printf(
+                ",%.17g,%.17g,%.17g,%.17g,%.17g,%.17g",
+                trajectory.span(kAtom_x)[i], trajectory.span(kAtom_y)[i],
+                trajectory.span(kAtom_z)[i], trajectory.span(kAtom_vx)[i],
+                trajectory.span(kAtom_vy)[i], trajectory.span(kAtom_vz)[i]);
+        std::puts("]}");
+    }
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "draws") {
+        sample("thermal", 4, 4.75, 4.5, false, true, 65536);
+        return 0;
+    }
+    sample("scalar", 4, 4.75, 0);
+    sample("image", 11.75, 0.5, 0, true);
+    sample("drag", 11.75, 0.5, 4.5, true);
+    sample("stationary", 11.75, 0.5, 4.5, true, false);
+    sample("overlap", 0, 5e-11, 4.5);
+    sample("epsilon", 0, 1e-10, 0);
+    sample("cutoff", 0, 2.5, 0);
+    sample("thermal", 4, 4.75, 4.5);
+}
