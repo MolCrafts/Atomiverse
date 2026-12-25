@@ -237,8 +237,8 @@ label = "k-point UHF"
 scope = "H2/STO-3G in a 4 Bohr cube, two-point triplet meshes along a and c and a closed-shell control along a."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Archived public CPU C++ total energies against PySCF 2.15.1. Benchmark migration and CUDA implementation remain open."
+cuda = "pending_migration"
+reason = "Standalone CPU and CUDA C++ Frame runs checked against PySCF 2.15.1. Benchmark migration remains open."
 
 [[capabilities]]
 id = "hf.diis"

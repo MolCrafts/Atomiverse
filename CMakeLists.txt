@@ -851,6 +851,10 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
         )
+        if(ATV_BUILD_CUDA)
+            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
+        endif()
     endif()
     # Preserve PySCF's separate operations at saturated Becke switches.
     set_property(SOURCE src/cpu/scf/grid.cpp APPEND PROPERTY

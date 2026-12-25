@@ -100,7 +100,7 @@ The same call prints `enuc = -0.6281049380287604` Ha
 ### Not this case
 
 Analytic nuclear forces (`krhf_nuclear_forces`, `kuhf_nuclear_forces`).
-Shells with l > 0 (`krhf_ao_lgt0`). Device KUHF.
+Shells with l > 0 (`krhf_ao_lgt0`).
 
 ### KUHF spin populations and electronic energy
 
@@ -127,8 +127,7 @@ python tools/pyscf_oracle/pin_scf.py kuhf --kmesh 2,1,1 --spin 0
 Each digit is one orbital occupation in band order. Require convergence,
 exact masks and ≤1e−6 Ha absolute error per energy. The standalone client
 checks the public total, both Frame totals against its conversion to eV
-(≤1e−8 eV) and unchanged values on const input. The electronic trace and
-masks belong to the internal Fock step.
+(≤1e−8 eV) and unchanged values on const input. The CPU internal Fock step records the electronic trace and masks.
 
 Following PySCF `pbc/scf/kuhf.py` (`get_occ`, `get_veff`, `energy_elec`)
 and `pbc/df/fft_jk.py` (`get_j_kpts`, `get_k_kpts`), form
@@ -140,3 +139,36 @@ Coulomb kernel are independent of spin. Contract each transformed block
 with both spin densities before discarding it. This takes nk² × nao²
 forward/inverse transform pairs per Fock build, with O(nao² × ng)
 pair workspace for ng grid points.
+
+### Device replay
+
+Compile `kuhf.cpp` as a CUDA C++20 translation unit linked to `atomiverse`
+with HF and CUDA enabled. This runs each public Frame overload on CPU
+and CUDA in alternation. Require agreement within 1e−9 relative for the
+FP64 total, matching accepted iteration, the PySCF tolerances above for
+both device energies and exact spin masks. A one-step solve must exhaust
+its budget because the initial energy change is infinite.
+
+The static assembly supplies X, H, Bloch AOs and Coulomb tables. For
+q = k₂ − k₁ the device transforms conj(A₁ᵢ) A₂ⱼ exp(−iq·r) in one
+batched 3D FFT over all AO pairs. Scale by the shifted table divided by
+the grid size to normalize cuFFT's inverse. Restore exp(iq·r) while
+contracting with Dσ(k₂) conj(A₂), then project onto A₁ with weight
+volume/(ng nk). J uses the unshifted table and spin-summed density.
+The FFT work scales as O(nk² nao² ng log ng).
+
+For each small X†FσX, cyclic complex Jacobi rotations use the phase
+of the off-diagonal entry and the real two-by-two Jacobi angle. Apply
+the same rotations to the identity to obtain the eigenvectors. Stop
+after at most 32 sweeps and flag a nonfinite result or any remaining
+off-diagonal magnitude above 1e−12 times the larger of one Hartree
+and the maximum original diagonal magnitude. The rotations cost
+O(nk nao³) per sweep. Padding has zero columns in X and is excluded
+from the stable per-spin radix sort. Masking unoccupied columns of XC′
+before the Hermitian product gives C f C† with unit occupations.
+
+A graph captured in setup replays the fixed iteration budget. The
+energy-change criterion freezes the first accepted energy and the
+occupations saved at Fock input. Subsequent launches can reuse scratch
+but cannot change the verdict, masks or solver error. The Driver reduces
+the verdict after retrieval.
