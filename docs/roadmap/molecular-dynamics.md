@@ -10,7 +10,7 @@ Tutorial: [MD](../tutorial/ch10-classical-md.md) · [ensembles](../tutorial/ch11
 
 | Mode | Force math / mesh / FFT | Coordinates | Integration, v, m | Energy, virial | Forces |
 | ---- | ----------------------- | ----------- | ----------------- | -------------- | ------ |
-| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit coarse + 64-bit residual (24 extra fractional bits, verified on RTX 5090 with the cosine and GAFF cases in `regressions/forcefield/small-force-resolution` and the [✓ PPPM replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/longrange/pppm/REFERENCE.md#single-rank-ik-pppm)) |
+| `double` (default) | FP64 | FP64 | FP64 | FP64 | 64-bit coarse + 64-bit residual (38 extra fractional bits, [cosine and GAFF replay](../../regressions/forcefield/small-force-resolution/REFERENCE.md), [✓ PPPM replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/longrange/pppm/REFERENCE.md#single-rank-ik-pppm)) |
 | `mixed` | FP32 | FP32 + FP32 correction | FP64 | FP64 | 64-bit fixed point |
 | `single` | FP32 | FP32 | FP32 | FP64 | 64-bit fixed point |
 
