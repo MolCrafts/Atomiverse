@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 #include <random>
 #include <stdexcept>
@@ -105,7 +106,9 @@ TEST(Metropolis, AfterStagesCommitsDownhillDisplace) {
     p.on_start(h.state());
     h.frame.meta.get(ATV::kEnergy) = -1.5; // dE < 0
     h.stamp(Verb::Displace);
+    const auto before = h.rng;
     EXPECT_EQ(p.after_stages(h.state()), Outcome::Commit);
+    EXPECT_EQ(h.rng, before);
     EXPECT_EQ(p.current_energy(), -1.5);
 }
 
@@ -119,7 +122,42 @@ TEST(Metropolis, AfterStagesDisposesOfEmptyProposal) {
     h.frame.meta.get(ATV::kEnergy) = -1.0;
     p.on_start(h.state());
     h.stamp(Verb::None);
-    EXPECT_NO_THROW((void)p.after_stages(h.state()));
+    const auto before = h.rng;
+    EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
+    EXPECT_EQ(h.rng, before);
+    EXPECT_EQ(p.attempts(), 1);
+    EXPECT_EQ(p.accepts(), 0);
+}
+
+TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials) {
+    PolicyHarness h;
+    cpu::Metropolis policy{1.0, h.rng};
+    h.frame.meta.set(kEnergy, -3.0);
+    policy.on_start(h.state());
+    h.stamp(Verb::Displace);
+
+    // In LJ units each +1 trial has probability exp(-1). Replay just the
+    // uniforms to check one draw per attempt and promotion only on commit.
+    auto replay = h.rng;
+    double current = -3.0;
+    int accepted = 0;
+    for (int i = 0; i < 16; ++i) {
+        h.frame.meta.set(kEnergy, current + 1);
+        const bool commit =
+            std::uniform_real_distribution<double>{}(replay) < std::exp(-1.0);
+        EXPECT_EQ(policy.after_stages(h.state(i)),
+                  commit ? Outcome::Commit : Outcome::Rollback);
+        if (commit) {
+            ++current;
+            ++accepted;
+        }
+        EXPECT_EQ(policy.current_energy(), current);
+        EXPECT_EQ(policy.attempts(), i + 1);
+        EXPECT_EQ(policy.accepts(), accepted);
+        EXPECT_EQ(h.rng, replay);
+    }
+    EXPECT_GT(accepted, 0);
+    EXPECT_LT(accepted, 16);
 }
 
 TEST(Metropolis, AfterStagesRequiresAndAppliesProposalRatio) {

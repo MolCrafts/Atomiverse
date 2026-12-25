@@ -12,6 +12,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | NVT Metropolis | ✓ | ○ | Single rank; O(N) trial energy |
+| Translation rollback | ✓ | ○ | Periodic images and resolved pair energy, see `regressions/mc/metropolis/nvt_transaction/` |
 | NPT-MC | ✓ | ○ | |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
 | Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
