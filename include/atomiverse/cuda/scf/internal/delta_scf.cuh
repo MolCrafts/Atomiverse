@@ -42,8 +42,8 @@ class DeltaScf {
   private:
     struct Spin {
         int k;
-        thrust::device_vector<double> reference, weighted, occupied, mask,
-            coefficients, energies, occupations;
+        thrust::device_vector<double> weighted, occupied, mask, coefficients,
+            energies, occupations;
         Spin(int n, int count);
     };
     int n_, state_ = 0;
@@ -51,7 +51,7 @@ class DeltaScf {
     cudaStream_t stream_;
     Spin spins_[2];
     thrust::device_vector<DeltaStatus> status_;
-    thrust::device_vector<double> projection_, scores_, sorted_, prime_;
+    thrust::device_vector<double> projection_, scores_, sorted_;
     thrust::device_vector<int> indices_, order_;
     thrust::device_vector<char> scratch_;
 };

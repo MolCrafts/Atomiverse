@@ -80,7 +80,11 @@ namespace scf {
 
 namespace internal {
 class Pcm; // continuum solvent private workspace (pcm.h)
-}
+
+// Pack occupied MOs in determinant order for MOM references and spin analysis.
+RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
+                                   SlaterDeterminant::Spin spin);
+} // namespace internal
 
 // Post-HF, solvent, and response are friends so they can read the converged
 // reference. They are not methods of this class (PySCF: MP2(mf),

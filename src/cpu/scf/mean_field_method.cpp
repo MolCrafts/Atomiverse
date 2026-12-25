@@ -1907,7 +1907,7 @@ GradientResult MeanFieldMethod<D>::forces(Frame& frame,
 
 // ── MOM/IMOM reference install ────────────────────────────────────────────────
 
-namespace {
+namespace internal {
 
 RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
                                    SlaterDeterminant::Spin spin) {
@@ -1934,7 +1934,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
     return C_occ;
 }
 
-} // namespace
+} // namespace internal
 
 template <typename D>
 void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
@@ -1944,11 +1944,11 @@ void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
                                     "generalized (GHF) determinants "
                                     "are not supported for MOM/IMOM in this "
                                     "link — use RHF/UHF/RKS/UKS");
-    mom_ref_C_alpha_ = gather_occupied_columns(det, Spin::alpha);
+    mom_ref_C_alpha_ = internal::gather_occupied_columns(det, Spin::alpha);
     if (det.restricted())
         mom_ref_C_beta_ = mom_ref_C_alpha_;
     else
-        mom_ref_C_beta_ = gather_occupied_columns(det, Spin::beta);
+        mom_ref_C_beta_ = internal::gather_occupied_columns(det, Spin::beta);
 }
 
 // ── QmEngine / EmbeddingEngine (esmm-qmmm-02) ─────────────────────────

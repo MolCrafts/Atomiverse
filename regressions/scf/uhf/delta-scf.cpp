@@ -63,10 +63,6 @@ int main() {
                 || device.iterations() != result.iterations
                 || device.energy() != result.e_excited)
                 return 5;
-            std::cerr << "parity " << from << ' ' << std::setprecision(17)
-                      << result.e_ground - cpu_result.e_ground << ' '
-                      << result.e_excited - cpu_result.e_excited << ' '
-                      << result.delta_e_ev - cpu_result.delta_e_ev << std::endl;
             if (!(std::abs(result.e_ground - cpu_result.e_ground)
                       <= 1e-9 * std::abs(cpu_result.e_ground)
                   && std::abs(result.e_excited - cpu_result.e_excited)
@@ -84,9 +80,9 @@ int main() {
             std::cout << "delta " << from << ' '
                       << (style == MomStyle::MOM ? "mom" : "imom") << ' '
                       << result.e_ground << ' ' << result.e_excited << ' '
-                      << result.delta_e_ev << ' ' << frame.meta.get(kEnergy)
-                      << ' ' << frame.meta.get(kEnergyElectronic) << ' '
-                      << det.spin_contamination() << ' ' << result.iterations;
+                      << result.delta_e_ev << ' ' << frame_energy << ' '
+                      << electronic << ' ' << det.spin_contamination() << ' '
+                      << result.iterations;
             for (auto spin : {Spin::alpha, Spin::beta}) {
                 for (double f : det.occupations(spin))
                     std::cout << ' ' << f;
