@@ -251,6 +251,15 @@ TEST(NvtSllod, LaunchMatchesCpuAfterOneMdStep) {
 TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
     Mat3 cell = Mat3::diagonal(10., 9., 8.);
     cell(0, 1) = 4.95;
+    // With no thermostat, two full steps subtract 2 * rate * vy.
+    // The crossing coincides with the flip, so there is no velocity jump.
+    auto atom = sheared_input(cell, 1);
+    atom.span(kAtom_y)[0] = 8.82;
+    cuda_run(atom, md::kFlowXY, .01, 2, 1);
+    EXPECT_EQ(atom.span(kAtom_image)(0, 1), 1);
+    EXPECT_NEAR(atom.span(kAtom_vx)[0], .01 + .01 * 8.82 - 2 * .01 * .12, kTol);
+    EXPECT_NEAR(atom.span(kAtom_vy)[0], .12, kTol);
+
     // Exercise last-block publication with a partial block. Its last row
     // repeats row zero and crosses y on the flip step too.
     constexpr int last = 1026; // Multiple of kN beyond 1024 threads.

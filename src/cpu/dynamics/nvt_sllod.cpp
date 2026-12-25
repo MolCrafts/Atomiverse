@@ -159,17 +159,18 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const {
 // `t_current = temperature->compute_scalar()`; initial_integrate reuses the
 // value the previous half-step left scaled (FixNH::setup measures once).
 void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure) {
-    if (n_dof_ <= 0 || !(eta_mass_[0] > 0.0))
-        return;
-    if (measure || !ke_valid_)
-        ke_current_ = peculiar_ke_(ctx);
-    ke_valid_ = true;
+    // Shear still accelerates a single atom without a thermostat.
+    double scale = 1.0;
+    if (n_dof_ > 0 && eta_mass_[0] > 0.0) {
+        if (measure || !ke_valid_)
+            ke_current_ = peculiar_ke_(ctx);
+        ke_valid_ = true;
 
-    const double kT = ctx.runtime.units.boltzmann_constant() * T_;
-    const double target = static_cast<double>(n_dof_) * kT;
-    const double scale =
-        ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(), eta_mass_.data(),
-                                tchain_, ke_current_, target, kT, dt_);
+        const double kT = ctx.runtime.units.boltzmann_constant() * T_;
+        scale = ATV::md::sllod_nhc_half(eta_.data(), eta_dot_.data(),
+                                        eta_mass_.data(), tchain_, ke_current_,
+                                        n_dof_ * kT, kT, dt_);
+    }
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);

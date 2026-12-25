@@ -222,20 +222,23 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState) {
 }
 
 TEST(NvtSllod, LaunchDriftsWithHalfStepLabVelocityAndRemapsCrossing) {
-    auto f = small_input(Mat3::diagonal(10., 9., 8.));
-    cpu::Context ctx;
-    ctx.md.n_dof_global = md::degrees_of_freedom(kN);
-    cpu::md::NvtSllod bath(1., 10., 1., .25, md::kFlowXY);
-    bath.build({ctx, f});
-    launch(bath, ctx, f, md::Phase::initial_integrate, 0);
-    // Zero forces. Read the scale from the transverse component.
-    const double scale = f.span(kAtom_vy)[0] / .12;
-    const double vx = .25 * 8.95 + scale * .01 - .5 * .25 * .12;
-    EXPECT_NEAR(f.span(kAtom_vx)[0], vx, 1e-12);
-    EXPECT_NEAR(f.span(kAtom_x)[0], .5 + vx, 1e-12);
-    launch(bath, ctx, f, md::Phase::pre_exchange, 0);
-    EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
-    EXPECT_NEAR(f.span(kAtom_vx)[0], vx - .25 * 9., 1e-12);
+    for (int count : {1, kN}) {
+        auto f = small_input(Mat3::diagonal(10., 9., 8.));
+        f.set_nlocal(count);
+        cpu::Context ctx;
+        ctx.md.n_dof_global = md::degrees_of_freedom(count);
+        cpu::md::NvtSllod bath(1., 10., 1., .25, md::kFlowXY);
+        bath.build({ctx, f});
+        launch(bath, ctx, f, md::Phase::initial_integrate, 0);
+        // One atom has no thermostat. Otherwise infer its scale from vy.
+        const double scale = count == 1 ? 1. : f.span(kAtom_vy)[0] / .12;
+        const double vx = .25 * 8.95 + scale * .01 - .5 * .25 * .12;
+        EXPECT_NEAR(f.span(kAtom_vx)[0], vx, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_x)[0], .5 + vx, 1e-12);
+        launch(bath, ctx, f, md::Phase::pre_exchange, 0);
+        EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
+        EXPECT_NEAR(f.span(kAtom_vx)[0], vx - .25 * 9., 1e-12);
+    }
 }
 
 TEST(NvtSllod, LaunchFlipRemapsPositionWithoutVelocityJump) {

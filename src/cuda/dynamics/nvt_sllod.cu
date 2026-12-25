@@ -232,14 +232,14 @@ nve_x(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
       const mixed_t* __restrict__ mass, ImageInt* __restrict__ image,
       ForceFault* fault, const std::int64_t* __restrict__ tag,
       const long long* step_ptr, long long step, const Device* __restrict__ d,
-      double dt, double ftm2v, int n) {
+      double ftm2v, int n) {
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     const SllodFlow& flow = d->flow;
-    const double kick = 0.5 * dt * ftm2v / static_cast<double>(mass[i]);
+    const double kick = 0.5 * flow.dt * ftm2v / static_cast<double>(mass[i]);
     double ux = static_cast<double>(vx[i]) + kick * decode_force<double>(fx[i]);
     double uy = static_cast<double>(vy[i]) + kick * decode_force<double>(fy[i]);
     double uz = static_cast<double>(vz[i]) + kick * decode_force<double>(fz[i]);
@@ -547,7 +547,7 @@ void NvtSllod::launch(const LaunchContext& ctx) {
         nve_x<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx,
             a.fy, a.fz, a.mass, a.image, frame.force_fault, a.tag, step_ptr,
-            ctx.step, d, dt_, ctx.runtime.units.velocity_impulse.scale(), n);
+            ctx.step, d, ctx.runtime.units.velocity_impulse.scale(), n);
     } else if (ctx.at(ATV::md::Phase::pre_exchange)) {
         if (!can_flip_)
             return;
