@@ -61,7 +61,13 @@ cell repeats and mesh counts remain fixed. Replay each output cell and
 tag-ordered atoms on **both** backends in eval mode, replacing requested
 alpha and mesh with the original MD selection. Pass the same replacements
 to `pin_pppm.pin` for a fresh run 0. Compare live and fresh values at
-identical coordinates. The timing modes `fixed` and `changing` measure
+identical coordinates. Compare the nine cell entries, charges and positions
+in tag order across backends. The first particle starts on a periodic face.
+After deformation its two positions can differ by the first lattice vector.
+Align periodic images with the current cell before comparing coordinates.
+Use the original snapshots for the fresh evaluations.
+
+The timing modes `fixed` and `changing` measure
 build plus run(0) separately, warm up three steps and time 20 more.
 
 Require finite complete records and compare each energy and force component
@@ -69,6 +75,27 @@ to LAMMPS within 1e-8 relative, and energy, force components and virial
 components between FP64 backends within 1e-9 relative. For zero references
 use 1e-12 absolute. The LAMMPS influence prefactor is 12.5663706 and
 Atomiverse uses full precision 4π.
+
+### Replay findings
+
+Both public drivers matched the LAMMPS energy and force pins across all
+70 inputs, using the effective mesh at the two stencil limits. The live
+mesh stayed at 18 × 20 × 24 with α = 0.7519347934093744. The x length
+advanced from 12 to 12.012 to 12.024, and xy from 2.1 to 2.1021 to
+2.1042. The last run(0) preserved the cell. All four snapshots agreed
+with fresh evaluations in energy, forces and all six virial components.
+
+The strict backend comparison found three exceptions, each in atom 2's
+x force in both Evaluate and run(0). The relative differences were
+1.269e-9 for `p4-1-1-odd`, 1.006e-9 for `p5-1-1-even` and 1.297e-9
+for `p6-1-1-auto`. Each CUDA value equals the CPU value truncated
+toward zero to the shared force increment 1/(2³² × 964.8533212331002).
+Retain the original force tolerance when replaying these cases.
+
+For a negative control, remove the odd-order half-grid shift in
+`pppm_stencil_shift` in a disposable build. The order-5 tie at 7.5
+then maps to 7 instead of 8 and the `p5-1-0-odd` energy differs from
+LAMMPS by 3.53e-4 relative. Restore the shift and rebuild before replay.
 
 ### Method
 
