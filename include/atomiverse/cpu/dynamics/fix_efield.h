@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/curvature_protocol.h"
@@ -82,6 +83,12 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
     void build(const BuildContext& ctx) override {
         field_units_ = ctx.runtime.units.electric_field;
     }
+    /// @brief Invalidate the initial Verlet force after a parameter edit.
+    /// @return Revision of the current constant bias arguments.
+    std::uint64_t force_revision() const override {
+        return revision_.observe(Ex, Ey, Ez);
+    }
+
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 
     const ExternalDrive* as_external_drive() const override { return this; }
@@ -94,6 +101,7 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive {
     double last_energy() const noexcept { return last_u_; }
 
   private:
+    mutable ATV::internal::ForceArgumentRevision revision_;
     units::Conversion field_units_;
     double last_u_ = 0.0;
 };
