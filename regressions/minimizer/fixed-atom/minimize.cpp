@@ -24,6 +24,25 @@ namespace backend = ATV::cpu;
 
 using namespace ATV;
 
+constexpr ColKey<StorageReal> pos[] = {kAtom_x, kAtom_y, kAtom_z};
+constexpr ColKey<StorageReal> vel[] = {kAtom_vx, kAtom_vy, kAtom_vz};
+constexpr ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
+
+// A negative mask omits the column, otherwise bit i fixes row i.
+void initialize_atoms(cpu::Frame& f, int mask) {
+    if (mask >= 0)
+        f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                          kColNone, kDynamicFieldId});
+    for (int i = 0; i < f.nlocal(); ++i) {
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_mass)[i] = 12;
+        if (mask >= 0)
+            f.span(minimizer::kAtomFixed)[i] = (mask >> i) & 1;
+        for (int d = 0; d < 3; ++d)
+            f.span(vel[d])[i] = (3 * i + d + 1) * 0.125;
+    }
+}
+
 template <class Optimizer>
 bool check(Optimizer&& optimizer, bool coupled, bool periodic = false) {
     const int n = coupled ? 4 : 3;
@@ -35,21 +54,13 @@ bool check(Optimizer&& optimizer, bool coupled, bool periodic = false) {
         {1, 2, 3}, {2.5, 2.5, 2.25}, {3.5, 3.25, 1.75}, {5, 4, 1}};
     const double single[] = {4.0625, 3.46875, 1.546875};
     const double delta[] = {4, 2, -2};
-    const ColKey<StorageReal> pos[] = {kAtom_x, kAtom_y, kAtom_z};
-    const ColKey<StorageReal> vel[] = {kAtom_vx, kAtom_vy, kAtom_vz};
-    const ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    initialize_atoms(f, 1 | (1 << (n - 1)));
     for (int i = 0; i < n; ++i) {
         const int row = i == n - 1 ? 3 : i;
         f.span(kAtom_tag)[i] = tags[row];
-        f.span(kAtom_mass)[i] = 12;
-        f.span(kAtom_type)[i] = 0;
-        f.span(minimizer::kAtomFixed)[i] = i == 0 || i == n - 1;
         for (int d = 0; d < 3; ++d) {
             f.span(pos[d])[i] =
                 (!coupled && i == 1 ? single[d] : xyz[row][d]) + shift;
-            f.span(vel[d])[i] = (3 * i + d + 1) * 0.125;
             f.span(kAtom_image)(i, d) = i + d;
         }
     }
@@ -122,33 +133,21 @@ bool check(Optimizer&& optimizer, bool coupled, bool periodic = false) {
     return ok;
 }
 
-// Signed spring separations come from pin_fire.py. A negative mask omits
-// the column, otherwise bit i fixes row i.
+// Signed spring separations come from pin_fire.py.
 template <class Optimizer>
 bool checkpoint(Optimizer&& optimizer, int mask, int budget,
                 std::initializer_list<double> separations, double initial = 2) {
     const int n = 2 * separations.size();
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(32);
-    const ColKey<StorageReal> pos[] = {kAtom_x, kAtom_y, kAtom_z};
-    const ColKey<StorageReal> vel[] = {kAtom_vx, kAtom_vy, kAtom_vz};
-    const ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
-    if (mask >= 0)
-        f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                          kColNone, kDynamicFieldId});
+    initialize_atoms(f, mask);
     for (int i = 0; i < n; ++i) {
         f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_type)[i] = 0;
-        f.span(kAtom_mass)[i] = 12;
-        if (mask >= 0)
-            f.span(minimizer::kAtomFixed)[i] = (mask >> i) & 1;
         f.span(kAtom_x)[i] = 8 + initial * (i % 2);
         f.span(kAtom_y)[i] = 8 + 4 * (i / 2);
         f.span(kAtom_z)[i] = 8;
-        for (int d = 0; d < 3; ++d) {
-            f.span(vel[d])[i] = (3 * i + d + 1) * 0.125;
+        for (int d = 0; d < 3; ++d)
             f.span(kAtom_image)(i, d) = i + d + 1;
-        }
     }
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
