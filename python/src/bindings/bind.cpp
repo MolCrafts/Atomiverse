@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/longrange/pme.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
+#include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
@@ -41,6 +42,7 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
+#include "frame_guards.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
 #endif
@@ -201,82 +203,99 @@ NB_MODULE(_atomiverse, m) {
               ATV::cpu::to_molpy(work, *frame);
           });
 
-    nb::class_<ATV::cpu::Evaluate> evaluate(m, "_Evaluate");
+    struct EvaluateHandle {
+#ifdef ATV_HAS_POTENTIALS
+        ATV::python::SoftTerms soft_terms;
+        bool requires_charge = false;
+#endif
+        ATV::cpu::Evaluate driver;
+    };
+    nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate,
-        [](ATV::cpu::Evaluate& d) -> ATV::cpu::Evaluate& { return d; },
-        [](const ATV::cpu::Evaluate&, const char*) {});
+        [](EvaluateHandle& d) -> ATV::cpu::Evaluate& { return d.driver; },
+        [](const EvaluateHandle&, const char*) {});
     evaluate
         .def(nb::init<>())
 #ifdef ATV_HAS_SEMIEMPIRICAL
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::AM1& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::AM1& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::RM1& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::RM1& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self,
-               ATV::cpu::semiempirical::MNDO& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::MNDO& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::semiempirical::PM3& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::PM3& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self,
-               ATV::cpu::semiempirical::DFTB2& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB2& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::DriverNode& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](ATV::cpu::Evaluate& self, ATV::cpu::Component& method) {
-                self.set_evaluator_ref(method);
+            [](EvaluateHandle& self, ATV::cpu::Component& method) {
+                self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
-        .def("build", [](ATV::cpu::Evaluate& self) { self.build(); })
+        .def("build", [](EvaluateHandle& self) { self.driver.build(); })
         .def(
             "run",
-            [](ATV::cpu::Evaluate& self, nb::object obj) {
+            [](EvaluateHandle& self, nb::object obj) {
+#ifdef ATV_HAS_POTENTIALS
+                ATV::python::SoftRun soft_run(self.soft_terms);
+#endif
                 if (ATV::cpu::task::LauncherGate{}.active())
                     throw std::runtime_error(
                         "Evaluate has no MPI task payload; run locally");
                 auto frame = borrow_molpy_frame(obj);
-                auto work =
-                    ATV::cpu::from_molpy_for_run(*frame, self.units().name());
+#ifdef ATV_HAS_POTENTIALS
+                if (self.requires_charge
+                    && !has_molpy_column(*frame, "atoms", "charge"))
+                    throw std::runtime_error(
+                        "CoulSoft requires a charge column in frame['atoms']");
+#endif
+                auto work = ATV::cpu::from_molpy_for_run(
+                    *frame, self.driver.units().name());
                 {
                     nb::gil_scoped_release release;
-                    self.run(work);
+                    self.driver.run(work);
                 }
                 ATV::cpu::to_molpy(work, *frame);
+#ifdef ATV_HAS_POTENTIALS
+                soft_run.success = true;
+#endif
             },
             nb::arg("frame"));
 
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
-    auto install = [](ATV::cpu::Evaluate& self, auto potential) {
-        self.set_evaluator(std::move(potential));
+    auto install = [](EvaluateHandle& self, auto pair) {
+        self.driver.set_evaluator(std::move(pair));
     };
     ATV::python::bind_torsions<
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
@@ -285,77 +304,105 @@ NB_MODULE(_atomiverse, m) {
                                    ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
         evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
-        evaluate, install);
+        evaluate, [](EvaluateHandle& self, auto& pair, bool coulomb) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge |= coulomb;
+        });
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::BondFeneParams& p) {
-            self.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
+        [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_lj_cut(p));
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::PairBornParams& p) {
-            self.set_evaluator(ATV::cpu::task::internal::make_pair_born(p));
+        [](EvaluateHandle& self, const ATV::cpu::task::PairCoulCutParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_coul_cut(p));
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
+        [](EvaluateHandle& self, const ATV::cpu::task::CoulLongParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_coul_long(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::BondFeneParams& p) {
+            self.driver.set_evaluator(ATV::cpu::BondFene{p.K, p.R0});
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::cpu::task::PairBornParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::task::internal::make_pair_born(p));
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self,
            const ATV::cpu::task::PairLJCutCoulLongParams& p) {
-            self.set_evaluator(
+            self.driver.set_evaluator(
                 ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
-           const ATV::cpu::task::BondHarmonicParams& p) {
-            self.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+        [](EvaluateHandle& self, const ATV::cpu::task::BondHarmonicParams& p) {
+            self.driver.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
-           const ATV::cpu::task::AngleHarmonicParams& p) {
-            self.set_evaluator(ATV::cpu::AngleHarmonic{p.K, p.theta0});
+        [](EvaluateHandle& self, const ATV::cpu::task::AngleHarmonicParams& p) {
+            self.driver.set_evaluator(ATV::cpu::AngleHarmonic{p.K, p.theta0});
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
-           const ATV::cpu::task::AngleCosineParams& p) {
-            self.set_evaluator(ATV::cpu::AngleCosine{p.K});
+        [](EvaluateHandle& self, const ATV::cpu::task::AngleCosineParams& p) {
+            self.driver.set_evaluator(ATV::cpu::AngleCosine{p.K});
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
+        [](EvaluateHandle& self,
            const ATV::cpu::task::DihedralMultiHarmonicParams& p) {
-            self.set_evaluator(ATV::cpu::DihedralMultiHarmonic{p.Cn});
+            self.driver.set_evaluator(ATV::cpu::DihedralMultiHarmonic{p.Cn});
         },
         nb::arg("evaluator"));
 #ifdef ATV_HAS_KSPACE
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::KSpacePmeParams& p) {
-            self.set_evaluator(
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpacePmeParams& p) {
+            self.driver.set_evaluator(
                 ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
         },
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self,
-           const ATV::cpu::task::KSpacePppmParams& p) {
-            self.set_evaluator(p.component<ATV::cpu::KSpacePPPM>());
+        [](EvaluateHandle& self, const ATV::cpu::task::KSpacePppmParams& p) {
+            self.driver.set_evaluator(p.component<ATV::cpu::KSpacePPPM>());
         },
         nb::arg("evaluator"));
 #endif
 #ifdef ATV_HAS_NEIGHBOR
     evaluate.def(
         "set_neighbor",
-        [](ATV::cpu::Evaluate& self,
-           const ATV::cpu::task::NeighborListParams& p) {
-            self.set_neighbor(ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+        [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
+            self.driver.set_neighbor(
+                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
         },
         nb::arg("comp"));
 #endif
@@ -364,8 +411,9 @@ NB_MODULE(_atomiverse, m) {
     bind_md(m);
     evaluate.def(
         "set_evaluator",
-        [](ATV::cpu::Evaluate& self, const ATV::cpu::task::FixEfieldParams& p) {
-            self.set_evaluator(ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+        [](EvaluateHandle& self, const ATV::cpu::task::FixEfieldParams& p) {
+            self.driver.set_evaluator(
+                ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
         },
         nb::arg("evaluator"));
 #endif

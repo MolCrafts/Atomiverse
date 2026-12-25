@@ -56,7 +56,9 @@ int main() {
             if (message.find("CUDA force fault: a fixed-point force sum "
                              "exceeded its range")
                     != 0
-                || message.find("atom tag 1,") == std::string::npos)
+                || message.find("atom tag 1,") == std::string::npos
+                || message.find(name == "cross" ? "step 2." : "step 0.")
+                       == std::string::npos)
                 throw;
             std::cerr << name << " " << message << '\n';
             std::cout << "{\"id\":\"" << name << "\",\"overflow_tag\":1}\n";

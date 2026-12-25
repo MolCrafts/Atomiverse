@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -55,10 +56,11 @@ void run(const Case& c, BigInt steps, bool shifted, bool check) {
     f.clear_tag_index();
     f.rebuild_tag_index(0, 3);
     Integrator bath{1., .1, c.dt, c.rate, md::kFlowXY, c.length};
+    std::optional<cpu::md::NeighborList<>> neighbors;
     Driver sim;
     sim.set_units("lj");
     if constexpr (std::is_same_v<Driver, cpu::md::MD>) {
-        sim.set_neighbor(Neighbor{2.5, .3, 1, 0, check});
+        sim.set_neighbor_ref(neighbors.emplace(2.5, .3, 1, 0, check));
         sim.set_evaluator(Pair{1., 1., 2.5}.set_energy_shift(shifted));
     } else {
         sim.set_neighbor(Neighbor{2.5, .3});
@@ -72,8 +74,10 @@ void run(const Case& c, BigInt steps, bool shifted, bool check) {
     const auto chain = bath.thermostat_chain();
     const auto& h = f.box.cell();
     std::cout << "{\"case\":\"" << c.name << "\",\"step\":" << steps
-              << ",\"shift\":" << shifted << ",\"check\":" << check
-              << ",\"box\":[" << h(0, 0) << ',' << h(1, 1) << ',' << h(2, 2)
+              << ",\"shift\":" << shifted << ",\"check\":" << check;
+    if (neighbors)
+        std::cout << ",\"rebuilds\":" << neighbors->n_rebuilds();
+    std::cout << ",\"box\":[" << h(0, 0) << ',' << h(1, 1) << ',' << h(2, 2)
               << ',' << h(0, 1) << ',' << h(0, 2) << ',' << h(1, 2)
               << "],\"pe\":" << f.meta.get(kEnergy) << ",\"virial\":[";
     const auto& virial = f.meta.get(kStress);
@@ -110,6 +114,7 @@ int main(int argc, char** argv) {
     for (const Case& c :
          {Case{"forward", 4.955, .002, 1, 1, 8.55, 8.998},
           Case{"reverse", -4.955, .002, -1, 3, -1.36, 8.998},
+          Case{"adjacent", 4.955, .002, 1, 1, 8.55, 8.997},
           Case{"tie", 5 - 18. / 512, 1. / 512, 1, 3, 8.55, 8.998},
           Case{"coincident", 4.955, .002, 1, 1, 8.55, 8.996}}) {
         for (int step = 0; step <= 7; ++step) {
@@ -117,9 +122,8 @@ int main(int argc, char** argv) {
                 for (bool shift : {false, true})
                     run<cpu::md::MD, cpu::md::NeighborList<>, cpu::PairLJCut,
                         cpu::md::NvtSllod>(c, step, shift, false);
-                if (std::string_view(c.name) == "coincident")
-                    run<cpu::md::MD, cpu::md::NeighborList<>, cpu::PairLJCut,
-                        cpu::md::NvtSllod>(c, step, true, true);
+                run<cpu::md::MD, cpu::md::NeighborList<>, cpu::PairLJCut,
+                    cpu::md::NvtSllod>(c, step, true, true);
             }
 #ifdef __CUDACC__
             else if (backend == "cuda")

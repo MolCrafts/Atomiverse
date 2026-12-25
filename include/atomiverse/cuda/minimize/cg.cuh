@@ -1,5 +1,5 @@
 /// @file cuda/minimize/cg.cuh
-/// @brief cuda::minimizer::CG — Polak-Ribière+ conjugate-gradient
+/// @brief cuda::minimizer::CG — Polak-Ribière+ or Fletcher–Reeves conjugate-gradient
 ///        Optimizer component.
 ///
 /// CUDA mirror of `cpu::minimizer::CG`: a hot-swappable alternative to
@@ -9,12 +9,15 @@
 /// `convergence_check` (PUBLISHES its metrics into `ctx.runtime.loop.metrics`;
 /// a `cuda::Criterion` judges them — the component decides nothing).
 ///
-/// Algorithm (Polak-Ribière+):
+/// Default algorithm (Polak-Ribière+):
 ///   d_0 = -g_0
 ///   For k ≥ 1:
 ///     β = max(0, (g_k · (g_k − g_{k−1})) / (g_{k−1} · g_{k−1}))
 ///     d_k = -g_k + β · d_{k−1}
 ///   x_{k+1} = x_k + α · d_k
+///
+/// Fletcher–Reeves uses β = ‖g_k‖² / ‖g_{k−1}‖² and restarts with
+/// β = 0 for zero denominator or a non-descent direction.
 ///
 /// Execution-model classification: the `search_direction` phase is
 /// **GPU-pure compute** — β is produced and consumed entirely on the
@@ -51,6 +54,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/cg_formula.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
@@ -60,19 +64,21 @@ namespace ATV {
 namespace cuda {
 namespace minimizer {
 
-/// @brief Polak-Ribière+ conjugate-gradient Optimizer.
+/// @brief Polak-Ribière+ or Fletcher–Reeves conjugate-gradient Optimizer.
 ///
 /// Optimizer state (previous positions / gradient / direction) lives in
 /// planar 3N `mixed_t` device buffers allocated in `build()` and released
 /// in `destroy()` — no allocation in `launch()`. Buffers are zeroed at
-/// build, which reproduces the CPU step-0 behaviour exactly: forces are
-/// zero at step 0, `g_prev · g_prev = 0` forces β = 0, and the first
-/// moving step is plain steepest descent.
+/// build so the first step follows the force.
 class CG : public cuda::Optimizer {
   public:
     /// @brief Construct CG optimizer.
     /// @param alpha0    Step size [Angstrom^2/eV] (default 0.01).
-    explicit CG(double alpha0 = 0.01) : alpha0_(alpha0) {}
+    /// @param formula Direction recurrence (default Polak–Ribière+).
+    explicit CG(double alpha0 = 0.01,
+                ATV::minimizer::CGFormula formula =
+                    ATV::minimizer::CGFormula::PolakRibierePlus)
+        : alpha0_(alpha0), formula_(formula) {}
 
     /// @brief Component name.
     /// @return "cg".
@@ -109,6 +115,8 @@ class CG : public cuda::Optimizer {
   private:
     double alpha0_; ///< Step size [Angstrom^2/eV].
 
+    ATV::minimizer::CGFormula formula_;
+
     int n_ = 0;       ///< Atom count.
     BigInt step_ = 0; ///< Optimizer step counter.
 
@@ -119,7 +127,7 @@ class CG : public cuda::Optimizer {
     mixed_t* d_xprev_ = nullptr; ///< Pre-step positions (3N).
     mixed_t* d_gprev_ = nullptr; ///< Previous gradient (3N).
     mixed_t* d_dprev_ = nullptr; ///< Previous search direction (3N).
-    acc_t* d_pr_ = nullptr;      ///< Device {num, den, beta} reductions.
+    acc_t* d_pr_ = nullptr; ///< Device {num, den, beta, g·d_prev (FR only)}.
 
     ConvCheck conv_;
     std::vector<ATV::minimizer::OptRecord> trace_;
