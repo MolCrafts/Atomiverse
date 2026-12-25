@@ -228,24 +228,14 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         mixed_t worst = 0;
         for (int k = begin; k < end; ++k) {
             const int i = pair[k].x, j = pair[k].y;
-            mixed_t x = predicted[3 * i] - predicted[3 * j],
-                    y = predicted[3 * i + 1] - predicted[3 * j + 1],
-                    z = predicted[3 * i + 2] - predicted[3 * j + 2];
-            box.min_image(x, y, z);
-            const mixed_t sigma = x * x + y * y + z * z - d2[k],
-                          error = fabs(sigma) / d2[k];
+            mixed_t* xi = predicted + 3 * i;
+            mixed_t* xj = predicted + 3 * j;
+            mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
+            box.min_image(r[0], r[1], r[2]);
+            const mixed_t error = ATV::md::internal::shake_update(
+                xi, xj, r, ref + 3 * k, d2[k], imi[k], imj[k], tolerance,
+                end == begin + 1, lambda[k]);
             worst = fmax(worst, error);
-            if (error <= tolerance)
-                continue;
-            const mixed_t dot =
-                x * ref[3 * k] + y * ref[3 * k + 1] + z * ref[3 * k + 2];
-            const mixed_t g = ATV::md::internal::shake_increment(
-                sigma, dot, imi[k] + imj[k], ref + 3 * k, end == begin + 1);
-            lambda[k] += g;
-            for (int d = 0; d < 3; ++d) {
-                predicted[3 * i + d] += g * imi[k] * ref[3 * k + d];
-                predicted[3 * j + d] -= g * imj[k] * ref[3 * k + d];
-            }
         }
         if (worst <= tolerance)
             break;

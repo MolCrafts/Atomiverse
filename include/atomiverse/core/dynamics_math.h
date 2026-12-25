@@ -20,24 +20,41 @@ ATV_MD_HD inline BigInt degrees_of_freedom(BigInt atoms,
 }
 
 namespace internal {
-// SHAKE displacement multiplier along the reference bond. Coupled bonds
-// take one Gauss-Seidel update. For an isolated bond solve the quadratic
-// exactly, rationalizing the smaller root to avoid subtractive cancellation.
-// A singular or infeasible update leaves the residual for the cluster's
-// normal nonconvergence check.
+// One SHAKE bond update. Return the pre-update relative residual so
+// singular or infeasible bonds still reach the cluster convergence check.
 template <typename T>
-ATV_MD_HD inline T shake_increment(T sigma, T dot, T inv_mass, const T* ref,
-                                   bool isolated) {
+ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2,
+                                T imi, T imj, T tolerance, bool isolated,
+                                T& lambda) {
+    const T sigma = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - d2;
+    const T error = std::abs(sigma) / d2;
+    if (error <= tolerance)
+        return error;
+
+    const T dot = r[0] * ref[0] + r[1] * ref[1] + r[2] * ref[2];
+    const T inv_mass = imi + imj;
     const T b = T(2) * inv_mass * dot;
     if (std::abs(b) < T(1e-12))
-        return 0;
-    if (!isolated)
-        return -sigma / b;
-    const T rr = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
-    const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
-    if (disc < 0)
-        return 0;
-    return -T(2) * sigma / (b + std::copysign(std::sqrt(disc), b));
+        return error;
+
+    // Coupled bonds take a Gauss-Seidel step. For an isolated bond
+    // rationalize the smaller quadratic root to avoid cancellation.
+    T g;
+    if (isolated) {
+        const T rr = ref[0] * ref[0] + ref[1] * ref[1] + ref[2] * ref[2];
+        const T disc = b * b - T(4) * inv_mass * inv_mass * rr * sigma;
+        if (disc < 0)
+            return error;
+        g = -T(2) * sigma / (b + std::copysign(std::sqrt(disc), b));
+    } else {
+        g = -sigma / b;
+    }
+    lambda += g;
+    for (int d = 0; d < 3; ++d) {
+        xi[d] += g * imi * ref[d];
+        xj[d] -= g * imj * ref[d];
+    }
+    return error;
 }
 } // namespace internal
 
