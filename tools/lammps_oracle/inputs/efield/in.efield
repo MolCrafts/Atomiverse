@@ -1,0 +1,26 @@
+clear
+units {units}
+boundary p p p
+atom_style charge
+atom_modify map array
+region box {box} units box
+create_box 1 box
+create_atoms 1 single 15.99 4 5 units box
+create_atoms 1 single 0.01 12 15 units box
+create_atoms 1 single 8 9 10 units box
+mass 1 40
+set atom 1 charge 1 image 2 -2 1 vx 20 vy 1 vz -2
+set atom 2 charge -0.5 image -1 1 -2 vx -20 vy 2 vz 1
+set atom 3 charge 0 image 0 0 0 vx 0 vy 0 vz 0
+pair_style zero 3
+pair_coeff * *
+neighbor 0.01 bin
+neigh_modify every 1 delay 0 check no
+timestep 0.001
+{integrator}
+{field}
+fix_modify field energy yes
+compute pv all pressure NULL virial
+thermo_style custom step pe f_field vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no format float %.17g
+run 0 post no

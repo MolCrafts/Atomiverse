@@ -21,6 +21,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixAddForce
 
+::: ATV::cpu::md::FixEfield
+
+::: ATV::cuda::md::FixEfield
+
+::: ATV::cpu::md::FixOscillatingEfield
+
+::: ATV::cuda::md::FixOscillatingEfield
+
 ::: ATV::cpu::md::NeighborList
 
 ::: ATV::cpu::PairLJCut
