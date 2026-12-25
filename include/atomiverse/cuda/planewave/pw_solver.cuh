@@ -11,7 +11,7 @@
 /// silently degrades to a different Hamiltonian. Supported today:
 /// restricted (nspin = 1) with fixed closed-shell occupations **or**
 /// metallic smearing (Fermi–Dirac / Gaussian / Methfessel–Paxton) and
-/// `XCType::LSDA` or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
+/// `XCType::LSDA` or PZ81 (resident Gamma Fermi-Dirac only) or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
 /// collinear UKS (`spin_polarized`, integer multiplicity) with the same XC set,
 /// fixed occupation **or** metallic smear with shared μ. Methfessel–Paxton
 /// corrections admit signed quasi-occupations outside the probability range.
@@ -87,7 +87,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     const double ecut_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
-    /// @brief Exchange–correlation functional. Device paths accept LSDA and
+    /// @brief Exchange–correlation functional. Device paths accept LSDA,
+    ///        PZ81 (resident Gamma Fermi-Dirac only) and
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
@@ -166,7 +167,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
     /// @return Owned `PWResult` (valid until the next `run()`).
-    /// @throws std::invalid_argument for an `xc` outside LSDA and the pure
+    /// @throws std::invalid_argument for an `xc` outside LSDA, PZ81 and the pure
     ///         PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE), multiplicity without
     ///         spin, `degauss ≤ 0` with smear, non-positive
     ///         `tol`/`mix_beta`, `pulay_depth < 1`, `max_iter < 1`,

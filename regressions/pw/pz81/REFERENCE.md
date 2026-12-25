@@ -68,3 +68,11 @@ The five `dft.pw.pz81` rows drive public PW forces and stress at tolerance
 separates by more than twice the energy limit. The restricted frozen
 virial unit independently checks the tensor against affine derivatives,
 since an XC swap can fit inside the external stress tolerance.
+
+The CUDA Γ Fermi–Dirac rows use the same local law in the SCF and frozen
+virial. Each grid thread reads one total density or two signed spin
+densities and stores the potentials and energy divided by the projected
+total density (zero in vacuum). The two-stage quadrature multiplies by
+that same total. The potential contraction uses the signed densities.
+Both operations take linear work and reuse the local FFT and reduction
+buffers. The fixed H₂ row requires resident fixed occupations on CUDA.

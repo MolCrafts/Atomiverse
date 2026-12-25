@@ -405,11 +405,13 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     for row_id, row in rows.items():
         if row.capability == "dft.pw.pz81":
             assert row.model["fft_grid"] == [72, 72, 72]
-            assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
-            continue
+            if not row.model["fermi_dirac"]:
+                assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
+                continue
+            assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "qe.cpu"]
         cuda = next(p for p in row.participants if p.id == "atv.cuda")
         assert cuda.cpu_reference == "atv.cpu"
-        if row_id != kb.id:
+        if row_id != kb.id and row.capability != "dft.pw.pz81":
             assert row.model["fft_grid"] == [0, 0, 0]
 
 @pytest.mark.parametrize("suffix", ["", " 0"])

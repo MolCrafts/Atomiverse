@@ -16,9 +16,9 @@ struct FrozenLsdaWorkspaceView {
 // omega is the deformed volume, density_scale=Omega_reference/omega. No arrays
 // cross the host boundary in this evaluation. Uses the real production LSDA
 // grid law and xc_energy, not a rewritten VWN model or the PBE sigma=0 limit.
-void evaluate_lsda_frozen_virial(FFTPlan3D& quadrature, const int* h,
-                                 const int* k, const int* l, int ng,
-                                 const cufftDoubleComplex* rho_orb,
+void evaluate_lsda_frozen_virial(cpu::xc::XCType type, FFTPlan3D& quadrature,
+                                 const int* h, const int* k, const int* l,
+                                 int ng, const cufftDoubleComplex* rho_orb,
                                  double density_scale, double omega,
                                  FrozenLsdaWorkspaceView, cudaStream_t);
 

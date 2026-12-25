@@ -74,7 +74,7 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
     // is admitted at Gamma only; restricted FD also on general meshes.
     return ((!spin && filling == electronic::Smearing::none) || fermi_dirac
             || nonempty_fixed_spin)
-           && (type == cpu::xc::XCType::LSDA
+           && (type == cpu::xc::XCType::LSDA || type == cpu::xc::XCType::PZ81
                || cpu::xc::has_pbe_correlation(type))
            && p.mesh.kg.kpoints.size() == p.mesh.gv_k.size()
            && ((p.mesh.gv_k.size() == 1
@@ -265,9 +265,10 @@ void PW::validate_members() const {
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
-    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc))
+    if (xc != cpu::xc::XCType::LSDA && xc != cpu::xc::XCType::PZ81
+        && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
-            "cuda::pw::PW::run: device XC supports LSDA, PBE, PBEsol, "
+            "cuda::pw::PW::run: device XC supports LSDA, PZ81, PBE, PBEsol, "
             "revPBE, RPBE and PW86PBE");
     if (spin_polarized && multiplicity < 1)
         throw std::invalid_argument(
@@ -567,6 +568,9 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         && this->criteria_.size() == 1
         && this->criteria_[0] == &loop_->criterion
         && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    if (xc == cpu::xc::XCType::PZ81 && !resident)
+        throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
+                                    "Gamma Fermi-Dirac SCF plan");
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
         result_.iterations = final.iterations;

@@ -770,6 +770,7 @@ struct FrozenFunctionalWorkspace::Impl {
                               && std::isfinite(width_ha) && width_ha > 0));
             require(
                 (functional == cpu::xc::XCType::LSDA
+                 || functional == cpu::xc::XCType::PZ81
                  || cpu::xc::has_pbe_correlation(functional))
                     && stream && bands > 0
                     && (weights.size() == 1
@@ -1017,7 +1018,7 @@ struct FrozenFunctionalWorkspace::Impl {
                     functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z,
                     ng0, fields.density[0], 1, volume_bohr, gga, stream);
             else
-                evaluate_lsda_frozen_virial(*quad, dh, dk, dl, ng0,
+                evaluate_lsda_frozen_virial(functional, *quad, dh, dk, dl, ng0,
                                             fields.density[0], 1, volume_bohr,
                                             xc, stream);
             if (core)
