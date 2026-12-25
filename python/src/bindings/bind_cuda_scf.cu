@@ -2,9 +2,9 @@
 /// @brief Synchronous Python boundaries for the public CUDA HF methods.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
-#include "result_array.h"
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
@@ -129,23 +129,10 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
-    rhf.def(
-        "polarizability",
-        [](CudaHfHandle<RHF>& self, nb::object obj) {
-            self.require_local();
-            auto frame = borrow_molpy_frame(obj);
-            auto work = ATV::cpu::from_molpy(*frame);
-            xt::xtensor<double, 2> alpha;
-            {
-                nb::gil_scoped_release release;
-                alpha = self.method.polarizability(work);
-            }
-            ATV::cpu::to_molpy(work, *frame);
-            return to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
-        },
-        nb::arg("frame"),
-        "Static RHF dipole response in atomic units. Writes the RHF energy and "
-        "preserves forces.");
+    bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(
+        rhf, [](RHF& method, ATV::cpu::Frame& work) {
+            return method.polarizability(work);
+        });
 
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(

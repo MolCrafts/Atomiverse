@@ -54,6 +54,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -367,20 +368,10 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
-    rhf.def(
-        "polarizability",
-        [](MethodHandle<RHF>& self, nb::object frame) {
-            self.run(frame);
-            xt::xtensor<double, 2> alpha;
-            {
-                nb::gil_scoped_release release;
-                alpha = ATV::cpu::scf::Polarizability<RHF>{self.method}.run();
-            }
-            return to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
-        },
-        nb::arg("frame"),
-        "Run RHF once, write the energy [eV] and return the clamped-nuclei "
-        "static dipole polarizability (3, 3) [a.u.]. Forces are unchanged.");
+    bind_rhf_polarizability(rhf, [](RHF& method, ATV::cpu::Frame& work) {
+        method.run(work);
+        return ATV::cpu::scf::Polarizability<RHF>{method}.run();
+    });
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)

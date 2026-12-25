@@ -38,8 +38,11 @@ def test_polarizability_rejects_failed_reference_and_empty_virtual_space():
         RHF("STO-3G", max_iter=1).polarizability(_h2o_libretexts_frame())
     method = RHF("STO-3G")
     method.polarizability(_h2o_libretexts_frame())
+    helium = _make_frame([2], [4], [(0, 0, 0)])
+    helium.meta["energy"] = 42.0
     with pytest.raises(ValueError):
-        method.polarizability(_make_frame([2], [4], [(0, 0, 0)]))
+        method.polarizability(helium)
+    assert helium.meta["energy"] == 42.0
     with pytest.raises((ValueError, RuntimeError)):
         method.polarizability(_make_frame([0], [1], [(0, 0, 0)]))
 
