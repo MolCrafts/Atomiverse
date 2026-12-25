@@ -20,7 +20,12 @@ the two tensors are packed with contracted axes last in matching order.
 The matrix product LRᵀ therefore sums precisely those indices. A permutation
 adds each product to the residual in (i,j,a,b) order. The two ladder products
 cost O(o⁴v² + o²v⁴) and the rings O(o³v³) for o occupied and v virtual
-orbitals. Storage is O(n⁴), including full MO integrals and reusable packing
+orbitals. Storage is O(n⁴) for MO integrals, amplitudes and intermediates.
+The second AO rotation buffer borrows the iteration arena until the final
+transform completes. Three packing and product buffers each hold at most
+4n³ doubles. A tile with r rows and c columns satisfies rk, ck, rc ≤ 4n³
+for contraction length k. It evaluates the full reduction for each output
+exactly once, including boundary tiles. The trial vector supplies reduction
 space. The eight-vector DIIS solve uses partial pivoting on the bordered
 error Gram matrix. Singular solves and nonfinite extrapolants remove one
 oldest vector per retry. A conditional graph tests the unmixed increment

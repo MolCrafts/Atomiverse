@@ -15,6 +15,7 @@
 
 #if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
 #include "atomiverse/cuda/scf/internal/cc_diis.cuh"
+#include "atomiverse/cuda/scf/internal/cc_workspace.cuh"
 #include <cub/device/device_reduce.cuh>
 #include <cublas_v2.h>
 #endif
@@ -71,23 +72,31 @@ struct Layout {
         return result;
     }
 };
-__global__ void pack(Layout view, const double* src, double* dst) {
+__global__ void pack(Layout view, const double* src, double* dst, int offset,
+                     int count) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < count)
+        dst[p] = src[view.index(offset + p)];
+}
+__global__ void scatter(Layout view, const double* src, double* dst, int offset,
+                        int pitch, int cols, int count, bool add) {
+    int p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p < count) {
+        int q = view.index(offset + (p / cols) * pitch + p % cols);
+        dst[q] = (add ? dst[q] : 0.) + src[p];
+    }
+}
+
+__global__ void permute_tensor(Layout view, const double* src, double* dst,
+                               double scale, bool add) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p < view.size)
-        dst[p] = src[view.index(p)];
-}
-__global__ void scatter(Layout view, const double* src, double* dst,
-                        double scale, bool add) {
-    int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p < view.size) {
-        int q = view.index(p);
-        dst[q] = (add ? dst[q] : 0.) + scale * src[p];
-    }
+        dst[p] = (add ? dst[p] : 0.) + scale * src[view.index(p)];
 }
 
 using Axes = std::string_view;
 struct Contractions {
-    int o, v;
+    int o, v, capacity;
     double *mo, *left, *right, *product;
     cublasHandle_t blas;
     cudaStream_t stream;
@@ -134,21 +143,34 @@ struct Contractions {
         auto lhs = layout(x, Axes(l, nl), a == mo);
         auto rhs = layout(y, Axes(r, nr), b == mo);
         auto dst = layout(z, Axes(result, nz));
-        pack<<<blocks(lhs.size), threads, 0, stream>>>(lhs, a, left);
-        pack<<<blocks(rhs.size), threads, 0, stream>>>(rhs, b, right);
-        int m = lhs.size / k, n = rhs.size / k;
+        // Tile only free axes. Each output sees the entire K reduction
+        // and is scattered once, even on partial boundary tiles.
+        const int m = lhs.size / k, n = rhs.size / k;
+        const int width = std::min(n, capacity / k);
+        const int height = capacity / std::max(k, width);
         constexpr double zero = 0;
-        check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, m, k, &alpha,
-                          right, k, left, k, &zero, product, n));
-        scatter<<<blocks(dst.size), threads, 0, stream>>>(dst, product, out, 1,
-                                                          add);
+        for (int i = 0; i < m; i += height) {
+            const int rows = std::min(height, m - i);
+            pack<<<blocks(rows * k), threads, 0, stream>>>(lhs, a, left, i * k,
+                                                           rows * k);
+            for (int j = 0; j < n; j += width) {
+                const int cols = std::min(width, n - j);
+                if (!i || width < n)
+                    pack<<<blocks(cols * k), threads, 0, stream>>>(
+                        rhs, b, right, j * k, cols * k);
+                check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, cols, rows, k,
+                                  &alpha, right, k, left, k, &zero, product,
+                                  cols));
+                scatter<<<blocks(rows * cols), threads, 0, stream>>>(
+                    dst, product, out, i * n + j, n, cols, rows * cols, add);
+            }
+        }
     }
     void permute(double* out, Axes z, double alpha, const double* in, Axes x,
                  bool add = false) const {
         auto src = layout(x, z, in == mo);
-        pack<<<blocks(src.size), threads, 0, stream>>>(src, in, left);
-        scatter<<<blocks(src.size), threads, 0, stream>>>(layout(z, z), left,
-                                                          out, alpha, add);
+        permute_tensor<<<blocks(src.size), threads, 0, stream>>>(src, in, out,
+                                                                 alpha, add);
     }
 };
 
@@ -173,13 +195,13 @@ __global__ void initialize(int o, int v, const double* eps,
 }
 
 __global__ void increment(int size, const double* denom, double* trial,
-                          double* t, double* magnitudes, double* history,
-                          double* errors, Packet* state) {
+                          double* t, double* history, double* errors,
+                          Packet* state) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= size)
         return;
     double next = trial[p] / denom[p], delta = next - t[p];
-    magnitudes[p] = isfinite(delta) ? fabs(delta) : INFINITY;
+    trial[p] = isfinite(delta) ? fabs(delta) : INFINITY;
     if (history) {
         auto slot = static_cast<size_t>(state->count % 8) * size + p;
         history[slot] = next;
@@ -327,10 +349,8 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
             "CCSD: fourth-power tensor exceeds int indexing");
     const int n3 = n * n * n, n4 = n3 * n, s = o * v, d = s * s, len = s + d;
     const size_t oo = o * o, vv = v * v;
-    constexpr size_t blas_bytes = 32u << 20;
-    const size_t words = 4ull * n4 + 3ull * len + 6ull * d
-                         + std::max<size_t>(d, oo * s) + oo + vv + s + oo * oo
-                         + vv * vv + (method.diis ? 16ull * len + 64 : 0);
+    const internal::CcWorkspace plan(n, o, method.diis);
+    const int capacity = plan.capacity;
     size_t max_bytes = 0, sum_bytes = 0;
     double* empty = nullptr;
     ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty,
@@ -340,24 +360,32 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
     size_t scratch_bytes = std::max(max_bytes, sum_bytes);
     size_t free_bytes, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
-    if (words * sizeof(double) + blas_bytes + scratch_bytes
-        > free_bytes - free_bytes / 5)
+    if (plan.bytes + scratch_bytes > free_bytes - free_bytes / 5)
         throw std::length_error(
             "CCSD: insufficient device memory for amplitudes and integrals");
     ATV_CUDA_CHECK(device_malloc(&store.scratch, scratch_bytes));
-    ATV_CUDA_CHECK(
-        device_malloc(&store.arena, words * sizeof(double) + blas_bytes));
+    ATV_CUDA_CHECK(device_malloc(&store.arena, plan.bytes));
     check(cublasCreate(&store.blas));
     auto blas = store.blas;
     check(cublasSetStream(blas, stream));
-    check(cublasSetWorkspace(blas, store.arena, blas_bytes));
-    auto cursor = store.arena + blas_bytes / sizeof(double);
+    check(cublasSetWorkspace(blas, store.arena, plan.blas_bytes));
+    auto cursor = store.arena + plan.blas_bytes / sizeof(double);
     auto take = [&](size_t count) {
         auto start = cursor;
         cursor += count;
         return start;
     };
-    Contractions c{o, v, take(n4), take(n4), take(n4), take(n4), blas, stream};
+    double* mo = take(n4);
+    double* rotation = cursor;
+    Contractions c{o,
+                   v,
+                   capacity,
+                   mo,
+                   take(capacity),
+                   take(capacity),
+                   take(capacity),
+                   blas,
+                   stream};
     Amplitudes a{take(len),
                  take(len),
                  take(d),
@@ -378,19 +406,20 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
         history = take(8ull * len);
         errors = take(8ull * len);
         gram = take(64);
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(errors, 0, 8ull * len * sizeof(double), stream));
     }
     // Each A^T C moves the transformed fast index to the slow end. Four
     // rotations restore the original ordering (ERI reversal is symmetric).
     constexpr double one = 1, zero = 0;
     const double* input = ws.ERI;
     for (int j = 0; j < 4; ++j) {
-        double* output = j % 2 ? c.mo : c.left;
+        double* output = j % 2 ? c.mo : rotation;
         check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n3, n, n, &one, input,
                           n, ws.C, n, &zero, output, n3));
         input = output;
     }
+    if (errors)
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(errors, 0, 8ull * len * sizeof(double), stream));
     c.permute(a.driving, "ijab", 1, c.mo, "iajb");
     c.permute(a.g, "ijab", 2, a.driving, "ijab");
     c.permute(a.g, "ijab", -1, a.driving, "ijba", true);
@@ -415,17 +444,18 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
         stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
     try {
         a.update(c);
-        increment<<<blocks(len), threads, 0, stream>>>(
-            len, denom, a.trial, a.t, c.left, history, errors, state);
-        ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, c.left,
+        increment<<<blocks(len), threads, 0, stream>>>(len, denom, a.trial, a.t,
+                                                       history, errors, state);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial,
                                               &state->residual, len, stream));
         if (method.diis) {
             check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, 8, 8, len, &one,
                               errors, len, errors, len, &zero, gram, 8));
             mix<<<1, threads, 0, stream>>>(state, len, gram, history, a.t);
         }
-        energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g, c.left);
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, c.left,
+        energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g,
+                                                        a.trial);
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial,
                                               &state->energy, d, stream));
         criterion<<<1, 1, 0, stream>>>(state, scalars, method.tol,
                                        method.max_iter, handle);
