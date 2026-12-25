@@ -852,6 +852,8 @@ if(ATV_BUILD_HF)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rks.cu
+            src/cuda/scf/lsda_grid.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             src/cuda/scf/rhf_scf_cycle.cu
@@ -883,6 +885,9 @@ endif()
 # Semilocal XC is shared by Gaussian SCF and plane waves; a PW-only
 # product must not depend on enabling the Gaussian method domain.
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
+    if(ATV_BUILD_GPU)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_lsda.cu)
+    endif()
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
         src/cpu/xc/wb97m/kernel.cpp
@@ -1078,7 +1083,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/fft.cu
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
-            src/cuda/xc/xc_lsda.cu
             src/cuda/xc/xc_pbe.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu

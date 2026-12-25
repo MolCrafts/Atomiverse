@@ -207,6 +207,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class ATV::cpu::electronic::XlBomdMethod;
     template <typename Method>
     friend class MP2;
+    friend class RKS;
     template <typename Method>
     friend class MP3;
     template <typename Method>

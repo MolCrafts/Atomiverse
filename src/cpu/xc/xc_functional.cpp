@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace ATV {
 namespace cpu {
@@ -1064,6 +1065,31 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
                 out.vtau_alpha[i] = p.vtau[0];
                 out.vtau_beta[i] = p.vtau[1];
             }
+        }
+        return;
+    }
+    if (type_ == XCType::LSDA && in.spin == XcSpin::Restricted) {
+        // At zero polarization only the paramagnetic VWN channel survives.
+        // libxc applies the VWN threshold to total rho and the Slater
+        // threshold to each half-density. The scalar spin kernel uses a
+        // different vacuum convention and floors both correlation inputs.
+        constexpr auto para = electronic::internal::kVwnPara;
+        for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
+            const double rho = in.rho_alpha[i] + in.rho_beta[i];
+            double energy = 0, potential = 0;
+            if (rho >= kSpinDensMin) {
+                const double root = std::cbrt(rho);
+                const double x =
+                    std::sqrt(std::cbrt(3.0 / (4.0 * std::numbers::pi)) / root);
+                const double ex = rho > 2 * kSpinDensMin ? -kCx * root : 0;
+                const double ec = para.energy(x);
+                energy = rho * (ex + ec);
+                if (order == XcOrder::First)
+                    potential = 4.0 / 3.0 * ex + ec - x / 6 * para.radial(x);
+            }
+            out.energy_density[i] = energy;
+            if (order == XcOrder::First)
+                out.vrho_alpha[i] = out.vrho_beta[i] = potential;
         }
         return;
     }

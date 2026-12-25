@@ -14,9 +14,9 @@ namespace xc {
 ///
 /// The device energy channel is epsilon per electron; the CPU point kernel
 /// reports f = rho * epsilon per volume. Potentials use the same convention.
-/// Per grid point this implements the same functional as `cpu::xc::evaluate_xc(XCType::LSDA, ρ/2,
-/// ρ/2)` — Slater exchange + VWN5 correlation — including the `ρ < 1e-12`
-/// cutoff that zeroes both outputs. Spin-unpolarized (ζ = 0): the VWN5 spin
+/// Restricted Slater exchange + VWN5 correlation follow the molecular
+/// BuiltinXc batch thresholds. VWN uses total density >= 1e-15 and Slater
+/// uses half density > 1e-15 [electrons/Bohr³]. At ζ = 0 the VWN5 spin
 /// interpolation f(ζ) and its derivative both vanish identically at ζ = 0
 /// (f(0) = f'(0) = 0, ζ⁴ = 0), so the ferromagnetic and spin-stiffness Padé
 /// channels drop out exactly and only the paramagnetic set is needed —
@@ -33,6 +33,12 @@ namespace xc {
 /// @param stream   CUDA stream (default stream if null).
 void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
                   int nr, cudaStream_t stream = nullptr);
+
+namespace internal {
+// Same units as xc_lsda_grid, with XCBuilder's 1e-12 vacuum cutoff.
+void xc_lsda_pw_grid(const double* rho, double* v, double* eps, int nr,
+                     cudaStream_t stream = nullptr);
+} // namespace internal
 
 /// @brief Collinear LSDA XC on spin densities ρ_α(r), ρ_β(r).
 ///

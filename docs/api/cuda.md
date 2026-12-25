@@ -1,11 +1,23 @@
 # SCF on the CUDA backend
 
-The device RHF, UHF and MP2 methods and the CUDA evaluation entry points.
+The device RHF, RKS, UHF and MP2 methods and the CUDA evaluation entry points.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
 ::: ATV::cuda::scf::RHF
+
+::: ATV::cuda::scf::RKS
+
+::: ATV::cuda::scf::RKS::run
+
+::: ATV::cuda::scf::RKS::energy
+
+::: ATV::cuda::scf::RKS::grid_electrons
+
+::: ATV::cuda::scf::RKS::grid_xc_energy
+
+::: ATV::cuda::scf::RKS::iterations
 
 ::: ATV::cuda::scf::UHF
 
