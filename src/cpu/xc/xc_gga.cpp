@@ -25,10 +25,10 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/ityh_attenuation.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 
 namespace ATV {
@@ -125,35 +125,17 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
 namespace {
 
 // Short-range attenuation from Iikura/Tawada, as in libxc 7.0.0
-// maple/{gga_exc/gga_x_ityh,attenuation}.mpl. Evaluate the large-a series
-// through a^-18 to resolve the derivative at the switch. The coefficient
-// of a^(-2n) is 2(-1)^(n+1) / (4^n (n+2)! (2n+1)). Avoid subtracting O(a^4)
-// terms. g = A + a*A'/2 is evaluated separately: its leading a^-2 term
-// cancels exactly, so reconstructing it from A and a*A' loses precision.
+// maple/{gga_exc/gga_x_ityh,attenuation}.mpl.
 void short_range_attenuation(double a, double& attenuation,
                              double& a_derivative, double& g) {
     if (a == 0.0) {
         attenuation = g = 1.0;
         a_derivative = 0.0;
-    } else if (a >= 1.35) {
-        constexpr std::array<double, 9> c = {1.0 / 36.0,
-                                             -1.0 / 960.0,
-                                             1.0 / 26880.0,
-                                             -1.0 / 829440.0,
-                                             1.0 / 28385280.0,
-                                             -1.0 / 1073479680.0,
-                                             1.0 / 44590694400.0,
-                                             -1.0 / 2021444812800.0,
-                                             1.0 / 99407521382400.0};
-        const double q = 1.0 / (a * a);
-        double p = c.back(), dp = 0.0;
-        for (int i = static_cast<int>(c.size()) - 2; i >= 0; --i) {
-            dp = p + q * dp;
-            p = c[static_cast<std::size_t>(i)] + q * p;
-        }
-        attenuation = q * p;
-        a_derivative = -2.0 * q * (p + q * dp);
-        g = -q * q * dp;
+    } else if (a >= electronic::internal::kItyhSeriesStart) {
+        const auto series = electronic::internal::ityh_series(a);
+        attenuation = series.value;
+        a_derivative = series.scaled_derivative;
+        g = series.g;
     } else {
         const long double x = a;
         const long double x2 = x * x;

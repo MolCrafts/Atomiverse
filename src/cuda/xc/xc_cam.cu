@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_cam.cuh"
+#include "atomiverse/electronic/ityh_attenuation.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 #include <cfloat>
 #include <climits>
@@ -32,23 +33,13 @@ __device__ Exchange exchange(double r, double sigma, RshExchangeParams cam) {
         beta * (2 + 6 * beta * x * (h - x / sqrt(1 + x * x))) / (d * d);
     const double e = -r43 * f;
     const double a = cam.mu * sqrt(-e / (18 * units::pi)) / r;
-    const double u = a * a;
     double attenuation, g;
-    if (a >= 1.35) {
-        constexpr double coeff[] = {
-            1. / 36,          -1. / 960,           1. / 26880,
-            -1. / 829440,     1. / 28385280,       -1. / 1073479680,
-            1. / 44590694400, -1. / 2021444812800, 1. / 99407521382400};
-        const double q = 1 / u;
-        double p = coeff[8], dp = 0;
-#pragma unroll
-        for (int j = 7; j >= 0; --j) {
-            dp = p + q * dp;
-            p = coeff[j] + q * p;
-        }
-        attenuation = q * p;
-        g = -q * q * dp;
+    if (a >= electronic::internal::kItyhSeriesStart) {
+        const auto series = electronic::internal::ityh_series(a);
+        attenuation = series.value;
+        g = series.g;
     } else {
+        const double u = a * a;
         const double m = expm1(-0.25 / u);
         const double erf_part = a * sqrt(units::pi) * erf(0.5 / a);
         attenuation =
