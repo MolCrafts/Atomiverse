@@ -571,21 +571,22 @@ void DFTB0::launch(const LaunchContext& ctx) {
                                       d.rotations.data().get(), status + 2);
     }
     solve(c, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
-    auto product = [&](cublasOperation_t left, cublasOperation_t right, int k,
-                       const double* alpha, double* x, double* y, double* z) {
-        DFTB_CHECK(cublasDgemm(d.blas, left, right, n, n, k, alpha, x, n, y, n,
-                               &zero, z, n));
+    auto product = [&](cublasOperation_t left, cublasOperation_t right,
+                       int cols, int k, const double* alpha, double* x,
+                       double* y, double* z) {
+        DFTB_CHECK(cublasDgemm(d.blas, left, right, n, cols, k, alpha, x, n, y,
+                               n, &zero, z, n));
     };
-    product(CUBLAS_OP_N, CUBLAS_OP_N, n, &one, d.h, c, d.p);
-    product(CUBLAS_OP_N, CUBLAS_OP_N, n, &one, d.s, c, d.w);
-    product(CUBLAS_OP_T, CUBLAS_OP_N, n, &one, c, d.w, d.l);
+    product(CUBLAS_OP_N, CUBLAS_OP_N, n, n, &one, d.h, c, d.p);
+    product(CUBLAS_OP_N, CUBLAS_OP_N, n, n, &one, d.s, c, d.w);
+    product(CUBLAS_OP_T, CUBLAS_OP_N, n, n, &one, c, d.w, d.l);
     check_solution<<<(n * n + 127) / 128, 128, 0, stream>>>(
         n, d.occ, d.eps, d.p, d.w, d.l, d.terms + m * m, status);
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(d.scratch.data().get(), d.bytes,
                                           d.terms, d.energy, m * m + d.occ,
                                           stream));
     if (!ctx.forces_requested) {
-        product(CUBLAS_OP_N, CUBLAS_OP_T, d.occ, &two, c, c, d.p);
+        product(CUBLAS_OP_N, CUBLAS_OP_T, n, d.occ, &two, c, c, d.p);
     } else {
         // Reuse the metric and the unused eigenvector buffer after validation.
         Dftb0Density density{n, d.occ, c, d.eps};
@@ -595,10 +596,8 @@ void DFTB0::launch(const LaunchContext& ctx) {
                                              r);
         correction<<<blocks, 128, 0, stream>>>(density, d.l, d.scaled, r, d.p,
                                                d.w);
-        for (int i = 0; i < 2; ++i)
-            DFTB_CHECK(cublasDgemm(d.blas, CUBLAS_OP_N, CUBLAS_OP_N, n, d.occ,
-                                   n, &one, c, n, i ? d.w : d.p, n, &zero,
-                                   i ? d.scaled : d.l, n));
+        product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.p, d.l);
+        product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.w, d.scaled);
         contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l,
                                                           d.scaled, d.p, d.w);
         pairs<true><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m,

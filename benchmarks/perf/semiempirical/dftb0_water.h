@@ -7,7 +7,6 @@ namespace atv_perf {
 template <class DFTB0>
 void dftb0_water(Session& s) {
     auto frame = nddo_water::water_cluster(s.size(16));
-    frame.box = ATV::cpu::Box::cubic(40);
     const bool cold = s.variant().ends_with("-cold");
     const bool forces = s.variant().starts_with("forces");
     DFTB0 method;
