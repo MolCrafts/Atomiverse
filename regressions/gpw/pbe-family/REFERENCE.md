@@ -64,7 +64,7 @@ endpoint; those derivative domains are separate open questions.
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
-The CUDA backend has not been rechecked against this archive.
+The CUDA control replay below uses the periodic JSON Lines records.
 
 ## References
 
@@ -135,6 +135,13 @@ Build the periodic participant with GPW and CUDA. Set both
 the gates above. Check FP64 CUDA against CPU separately at relative
 error 1e−9 per component, including the diagonal virial. Zero reference
 components require exact zeros.
+
+The 27 periodic rows with a CUDA participant passed the CP2K 2026.2
+gates and the CPU energy comparison. At the separate 1e−9 CPU parity
+gate, 25 rows missed at least one force component and 22 missed at
+least one diagonal stress component. All 236 component failures also
+occurred before device control at `47963dd4e`. Error magnitudes moved
+in both directions. These results establish SCF energy parity only.
 
 The device stores Hamiltonians with stride n² per k-point and residuals
 with stride max(mₖ)², where mₖ is the retained overlap rank. Only the
