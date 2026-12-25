@@ -1,6 +1,6 @@
 /// @file element.h
 /// @brief How a field varies inside an element: shape functions on a reference
-///        tetrahedron, quadrature points and faces.
+///        element, quadrature points and faces.
 #pragma once
 
 #include <span>
@@ -14,7 +14,7 @@ namespace fem_example {
 
 struct QuadraturePoint {
     Vec at;
-    double weight; ///< the weights add up to the reference volume, 1/6
+    double weight; ///< the weights add up to the reference volume
 };
 
 /// @brief A node of a flat face and its share of a uniform flux.
@@ -22,29 +22,25 @@ struct FaceNode {
     int node;
     double share;
 };
+using Face = std::span<const FaceNode>;
 
-/// @brief A tetrahedral element. It knows nothing of weak forms or solvers.
-///
-/// The reference corners are (0,0,0), (1,0,0), (0,1,0) and (0,0,1).
+/// @brief Shape functions on a reference element. It knows nothing of weak
+///        forms or linear solvers.
 class Element {
   public:
-    static constexpr int kFaces = 4;
-
     virtual ~Element() = default;
 
     /// Degree of the shape functions.
     virtual int order() const = 0;
-    /// Node positions; the four corners come first.
-    virtual std::span<const Vec> reference_nodes() const = 0;
+    /// Reference positions; the corners come first.
+    virtual std::span<const Vec> nodes() const = 0;
     /// Points that integrate a product of two shape-function gradients exactly
     /// on an element with straight edges.
-    virtual std::span<const QuadraturePoint> quadrature() const = 0;
+    virtual std::span<const QuadraturePoint> points() const = 0;
+    /// Boundary faces and the nodes on them.
+    virtual std::span<const Face> faces() const = 0;
     /// @brief Write the gradient of every shape function at a reference point.
     virtual void gradients(const Vec& at, std::span<Vec> out) const = 0;
-    /// @param face 0 ≤ face < kFaces.
-    virtual std::span<const FaceNode> face(int face) const = 0;
-
-    int nodes() const { return static_cast<int>(reference_nodes().size()); }
 };
 
 /// Gradients of the barycentric coordinates L0 … L3.
@@ -55,16 +51,12 @@ inline constexpr std::array<Vec, 4> kCornerGradient{
 class LinearTetrahedron final : public Element {
   public:
     int order() const override { return 1; }
-    std::span<const Vec> reference_nodes() const override { return kNodes; }
-    std::span<const QuadraturePoint> quadrature() const override {
-        return kPoints;
-    }
+    std::span<const Vec> nodes() const override { return kNodes; }
+    std::span<const QuadraturePoint> points() const override { return kPoints; }
+    std::span<const Face> faces() const override { return kFaces; }
     void gradients(const Vec&, std::span<Vec> out) const override {
         for (int a = 0; a < 4; ++a)
             out[a] = kCornerGradient[a];
-    }
-    std::span<const FaceNode> face(int face) const override {
-        return kFace[face];
     }
 
   private:
@@ -73,11 +65,13 @@ class LinearTetrahedron final : public Element {
     static constexpr std::array<QuadraturePoint, 1> kPoints{
         {{{0.25, 0.25, 0.25}, 1.0 / 6}}};
     static constexpr double kThird = 1.0 / 3;
-    static constexpr FaceNode kFace[kFaces][3] = {
-        {{1, kThird}, {2, kThird}, {3, kThird}},
-        {{0, kThird}, {2, kThird}, {3, kThird}},
-        {{0, kThird}, {1, kThird}, {3, kThird}},
-        {{0, kThird}, {1, kThird}, {2, kThird}}};
+    static constexpr std::array<FaceNode, 3> kFaceNodes[4] = {
+        {{{1, kThird}, {2, kThird}, {3, kThird}}},
+        {{{0, kThird}, {2, kThird}, {3, kThird}}},
+        {{{0, kThird}, {1, kThird}, {3, kThird}}},
+        {{{0, kThird}, {1, kThird}, {2, kThird}}}};
+    static constexpr std::array<Face, 4> kFaces{kFaceNodes[0], kFaceNodes[1],
+                                                kFaceNodes[2], kFaceNodes[3]};
 };
 
 /// @brief Ten nodes: the corners, then the middles of the edges 01, 12, 02,
@@ -85,10 +79,9 @@ class LinearTetrahedron final : public Element {
 class QuadraticTetrahedron final : public Element {
   public:
     int order() const override { return 2; }
-    std::span<const Vec> reference_nodes() const override { return kNodes; }
-    std::span<const QuadraturePoint> quadrature() const override {
-        return kPoints;
-    }
+    std::span<const Vec> nodes() const override { return kNodes; }
+    std::span<const QuadraturePoint> points() const override { return kPoints; }
+    std::span<const Face> faces() const override { return kFaces; }
     /// N = L (2 L − 1) at a corner and 4 Li Lj on an edge.
     void gradients(const Vec& at, std::span<Vec> out) const override {
         const std::array<double, 4> l{1 - at[0] - at[1] - at[2], at[0], at[1],
@@ -103,9 +96,6 @@ class QuadraticTetrahedron final : public Element {
                                    + l[j] * kCornerGradient[i][d]);
             }
         }
-    }
-    std::span<const FaceNode> face(int face) const override {
-        return kFace[face];
     }
 
   private:
@@ -130,11 +120,13 @@ class QuadraticTetrahedron final : public Element {
          {{kA, kA, kB}, 1.0 / 24}}};
     /// A uniform flux loads the edge middles only.
     static constexpr double kThird = 1.0 / 3;
-    static constexpr FaceNode kFace[kFaces][6] = {
-        {{1, 0}, {2, 0}, {3, 0}, {5, kThird}, {8, kThird}, {9, kThird}},
-        {{0, 0}, {2, 0}, {3, 0}, {6, kThird}, {7, kThird}, {9, kThird}},
-        {{0, 0}, {1, 0}, {3, 0}, {4, kThird}, {7, kThird}, {8, kThird}},
-        {{0, 0}, {1, 0}, {2, 0}, {4, kThird}, {5, kThird}, {6, kThird}}};
+    static constexpr std::array<FaceNode, 6> kFaceNodes[4] = {
+        {{{1, 0}, {2, 0}, {3, 0}, {5, kThird}, {8, kThird}, {9, kThird}}},
+        {{{0, 0}, {2, 0}, {3, 0}, {6, kThird}, {7, kThird}, {9, kThird}}},
+        {{{0, 0}, {1, 0}, {3, 0}, {4, kThird}, {7, kThird}, {8, kThird}}},
+        {{{0, 0}, {1, 0}, {2, 0}, {4, kThird}, {5, kThird}, {6, kThird}}}};
+    static constexpr std::array<Face, 4> kFaces{kFaceNodes[0], kFaceNodes[1],
+                                                kFaceNodes[2], kFaceNodes[3]};
 };
 
 /// @brief Call `visit(gradients, volume)` at each quadrature point of a mesh
@@ -144,31 +136,31 @@ class QuadraticTetrahedron final : public Element {
 template <typename Visit>
 void integrate(const ATV::cpu::Frame& frame, const Element& element, int row,
                Visit&& visit) {
-    const auto nodes = frame.span(kElementNodes);
+    const auto element_nodes = frame.span(kElementNodes);
     const std::string where = "element " + std::to_string(row);
     const int count = frame.block("nodes").rows();
-    std::vector<Vec> corner(element.nodes()), local(element.nodes()),
-        gradient(element.nodes());
-    for (int a = 0; a < element.nodes(); ++a) {
-        const int n = nodes(row, a);
+    const int size = static_cast<int>(element.nodes().size());
+    std::vector<Vec> position(size), local(size), gradient(size);
+    for (int a = 0; a < size; ++a) {
+        const int n = element_nodes(row, a);
         if (n < 0 || n >= count)
             throw std::invalid_argument(
                 where + " names node " + std::to_string(n)
                 + ", but the mesh has " + std::to_string(count) + " nodes");
         for (int d = 0; d < 3; ++d)
-            corner[a][d] = frame.span(kPosition[d])[n];
+            position[a][d] = frame.span(kNodePosition[d])[n];
     }
     const auto cross = [](const Vec& a, const Vec& b) {
         return Vec{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
                    a[0] * b[1] - a[1] * b[0]};
     };
-    for (const QuadraturePoint& point : element.quadrature()) {
+    for (const QuadraturePoint& point : element.points()) {
         element.gradients(point.at, local);
         std::array<Vec, 3> tangent{}; // tangent[r] = dx / dξ_r
-        for (int a = 0; a < element.nodes(); ++a)
+        for (int a = 0; a < size; ++a)
             for (int r = 0; r < 3; ++r)
                 for (int d = 0; d < 3; ++d)
-                    tangent[r][d] += local[a][r] * corner[a][d];
+                    tangent[r][d] += local[a][r] * position[a][d];
         const std::array<Vec, 3> dual{cross(tangent[1], tangent[2]),
                                       cross(tangent[2], tangent[0]),
                                       cross(tangent[0], tangent[1])};
@@ -180,7 +172,7 @@ void integrate(const ATV::cpu::Frame& frame, const Element& element, int row,
                 where
                 + " is flat or inverted; order its nodes so that its "
                   "volume is positive");
-        for (int a = 0; a < element.nodes(); ++a)
+        for (int a = 0; a < size; ++a)
             for (int d = 0; d < 3; ++d)
                 gradient[a][d] =
                     (local[a][0] * dual[0][d] + local[a][1] * dual[1][d]

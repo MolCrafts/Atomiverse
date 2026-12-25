@@ -1,4 +1,4 @@
-# Finite elements
+# An external CPU finite-element solver
 
 Two elements, two weak forms and two linear solvers, each replaceable on its
 own. This separate C++20 project solves the static problem `K u = f` on a mesh
@@ -7,45 +7,47 @@ stored in a `Frame`.
 ```cpp
 StaticProblem problem;
 problem.set_element(std::make_shared<QuadraticTetrahedron>());
-problem.set_weak_form(std::make_shared<LinearElasticity>(70e9, 0.33));
-problem.set_solver(std::make_shared<BandCholesky>());
+problem.set_weak_form(std::make_shared<Elasticity>(70e9, 0.33));
+problem.set_linear_solver(std::make_shared<BandCholesky>());
 problem.run(frame);
 ```
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/install
 cmake --build build
-./build/fem-main    # a cantilever, linear against quadratic elements
-./build/fem-checks  # exact solutions and refused inputs
+./build/fem-extension cantilever  # linear against quadratic elements
+./build/fem-extension checks      # exact solutions and refused inputs
 ```
 
 ## Parts
 
-| File | Owns | Knows nothing of |
-|---|---|---|
-| `mesh.h` | mesh columns | everything else |
-| `element.h` | shape functions, quadrature, faces | weak forms, solvers |
-| `weak_form.h` | unknowns at a node, integrand at a point | element shapes, assembly, solvers |
-| `linear_solver.h` | sparse matrix, `K u = f` | meshes, elements, weak forms |
-| `static_problem.h` | numbering, assembly, held values, residual check | which parts it was given |
+Each interface has its own file and its own setter, and each has two
+implementations.
 
-- **New element:** derive from `Element`. It gives the reference nodes, the
-  quadrature points and the shape-function gradients. See
-  `QuadraticTetrahedron`.
-- **New weak form:** derive from `WeakForm`. `unknowns()` names the node columns,
-  `add()` adds the integrand at one point. See `HeatConduction`.
-- **New solver:** derive from `LinearSolver` and implement `solve(K, f)`. See
-  `BandCholesky`.
+| Interface | Setter | Owns | Implementations |
+|---|---|---|---|
+| `Element` | `set_element` | shape functions, quadrature points, faces | `LinearTetrahedron`, `QuadraticTetrahedron` |
+| `WeakForm` | `set_weak_form` | unknowns at a node, integrand at a point | `Elasticity`, `Conduction` |
+| `LinearSolver` | `set_linear_solver` | `K u = f` for a sparse matrix | `ConjugateGradient`, `BandCholesky` |
+
+None of the three knows the other two. `StaticProblem` joins them: it numbers
+the unknowns, assembles the matrix, keeps held values and checks the residual.
+To add a part, derive from its interface; nothing else changes.
 
 ## The mesh is a Frame
 
 | Block | Column | Content |
 |---|---|---|
 | `nodes` | `x y z` | position [m] |
-| | `ux uy uz`, `temperature` | input where held, solution elsewhere |
-| | `fx fy fz`, `heat` | applied force [N], heat flow [W] |
-| | `heldx heldy heldz`, `heldt` | 1 where the value is held |
-| `elements` | `nodes` | node rows, 4 or 10 per tetrahedron |
+| | `X` | the unknown: input where held, solution elsewhere |
+| | `X_load` | applied load |
+| | `X_held` | 1 where the unknown is held |
+| `elements` | `nodes` | node rows, in the order of `Element::nodes` |
+
+| Weak form | `X` | Load |
+|---|---|---|
+| `Elasticity` | `ux`, `uy`, `uz` [m] | force [N] |
+| `Conduction` | `temperature` [K] | heat flow [W] |
 
 ## The cantilever
 

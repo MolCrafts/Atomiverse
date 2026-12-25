@@ -1,89 +1,91 @@
-/// @file checks.cpp
-/// @brief Exact solutions and refused inputs, for every element and solver.
+/// @file checks.h
+/// @brief Exact solutions and refused inputs, for every element, weak
+///        form and linear solver.
+
+#pragma once
 
 #include <cmath>
 #include <cstdio>
 #include <functional>
 #include <utility>
 
-#include "bar_mesh.h"
+#include "bar.h"
 #include "static_problem.h"
 
-using namespace fem_example;
+namespace fem_example::checks {
 
-namespace {
+inline int failures = 0;
 
-int failures = 0;
-
-void report(bool passed, const std::string& what) {
+inline void report(bool passed, const std::string& what) {
     std::printf("%s  %s\n", passed ? "PASS" : "FAIL", what.c_str());
     failures += !passed;
 }
 
-using Solver = std::shared_ptr<const LinearSolver>;
-using Shape = std::shared_ptr<const Element>;
+using ElementPtr = std::shared_ptr<const Element>;
+using LinearSolverPtr = std::shared_ptr<const LinearSolver>;
 constexpr Bar kBar{.length = 1, .width = 0.1, .along = 8, .across = 2};
 constexpr double kYoungs = 70e9, kPoisson = 0.33, kTraction = 70e6;
-constexpr const auto& kU = LinearElasticity::kUnknowns;
-constexpr const auto& kT = HeatConduction::kUnknowns[0];
+constexpr const auto& kDisplacement = Elasticity::kUnknowns;
+constexpr const auto& kTemperature = Conduction::kUnknowns;
 
-StaticProblem elasticity(const Shape& element, const Solver& solver) {
+inline StaticProblem elasticity(const ElementPtr& element,
+                                const LinearSolverPtr& linear_solver) {
     StaticProblem problem;
     problem.set_element(element);
-    problem.set_weak_form(
-        std::make_shared<LinearElasticity>(kYoungs, kPoisson));
-    problem.set_solver(solver);
+    problem.set_weak_form(std::make_shared<Elasticity>(kYoungs, kPoisson));
+    problem.set_linear_solver(linear_solver);
     return problem;
 }
 
 /// Pulled bar whose root plane is held at `root` [m].
-ATV::cpu::Frame pulled_bar(const Element& element, double root) {
-    ATV::cpu::Frame frame = kBar.mesh(element, kU);
+inline ATV::cpu::Frame pulled_bar(const Element& element, double root) {
+    ATV::cpu::Frame frame = kBar.mesh(element, kDisplacement);
     for (int axis = 0; axis < 3; ++axis)
-        kBar.hold(frame, kU[axis], axis, axis == 0 ? root : 0);
-    kBar.load_end(frame, element, kU[0], kTraction);
+        kBar.hold(frame, kDisplacement[axis], axis, axis == 0 ? root : 0);
+    kBar.load(frame, element, kDisplacement[0], kTraction);
     return frame;
 }
 
 /// Largest distance of an unknown from a field that is linear in position.
-double error(const ATV::cpu::Frame& frame, const Unknown& unknown, int axis,
-             double at_zero, double slope) {
+inline double error(const ATV::cpu::Frame& frame, const Unknown& unknown,
+                    int axis, double at_zero, double slope) {
     double largest = 0;
     for (int n = 0; n < frame.block("nodes").rows(); ++n)
-        largest = std::max(largest,
-                           std::abs(frame.span(unknown.value)[n] - at_zero
-                                    - slope * frame.span(kPosition[axis])[n]));
+        largest = std::max(
+            largest, std::abs(frame.span(unknown.value)[n] - at_zero
+                              - slope * frame.span(kNodePosition[axis])[n]));
     return largest;
 }
 
-void exact_solutions(const std::string& name, const Shape& element,
-                     const Solver& solver) {
+inline void exact_solutions(const std::string& name, const ElementPtr& element,
+                            const LinearSolverPtr& linear_solver) {
     const double strain = kTraction / kYoungs;
     for (const double root : {0.0, 5e-4}) {
         ATV::cpu::Frame frame = pulled_bar(*element, root);
-        const double residual = elasticity(element, solver).run(frame);
-        const double worst =
-            std::max({error(frame, kU[0], 0, root, strain),
-                      error(frame, kU[1], 1, 0, -kPoisson * strain),
-                      error(frame, kU[2], 2, 0, -kPoisson * strain)});
+        const double residual = elasticity(element, linear_solver).run(frame);
+        const double worst = std::max(
+            {error(frame, kDisplacement[0], 0, root, strain),
+             error(frame, kDisplacement[1], 1, 0, -kPoisson * strain),
+             error(frame, kDisplacement[2], 2, 0, -kPoisson * strain)});
         report(worst < 1e-9 * strain && residual < 1e-10,
                name + ": pulled bar, root held at " + std::to_string(1e3 * root)
                    + " mm");
     }
-    ATV::cpu::Frame frame = kBar.mesh(*element, HeatConduction::kUnknowns);
-    kBar.hold(frame, kT, 0, 300);
-    kBar.load_end(frame, *element, kT, 23700);
+    ATV::cpu::Frame frame = kBar.mesh(*element, kTemperature);
+    kBar.hold(frame, kTemperature[0], 0, 300);
+    kBar.load(frame, *element, kTemperature[0], 23700);
     StaticProblem problem;
     problem.set_element(element);
-    problem.set_weak_form(std::make_shared<HeatConduction>(237));
-    problem.set_solver(solver);
+    problem.set_weak_form(std::make_shared<Conduction>(237));
+    problem.set_linear_solver(linear_solver);
     problem.run(frame);
-    report(error(frame, kT, 0, 300, 100) < 1e-7, name + ": heated bar");
+    report(error(frame, kTemperature[0], 0, 300, 100) < 1e-7,
+           name + ": heated bar");
 }
 
 /// Move the inner corners off the regular grid, where even linear elements
 /// happen to be exact at the nodes for a quadratic field. Edges stay straight.
-void distort(ATV::cpu::Frame& frame, const Element& element) {
+inline void distort(ATV::cpu::Frame& frame, const Element& element) {
     const auto moved = [](Vec p) {
         const double bubble = 64 * p[0] * (kBar.length - p[0]) * p[1]
                               * (kBar.width - p[1]) * p[2] * (kBar.width - p[2])
@@ -97,13 +99,13 @@ void distort(ATV::cpu::Frame& frame, const Element& element) {
         std::array<Vec, 4> corner;
         for (int c = 0; c < 4; ++c) {
             for (int d = 0; d < 3; ++d)
-                corner[c][d] = regular.span(kPosition[d])[nodes(e, c)];
+                corner[c][d] = regular.span(kNodePosition[d])[nodes(e, c)];
             corner[c] = moved(corner[c]);
         }
-        for (int a = 0; a < element.nodes(); ++a) {
-            const Vec& at = element.reference_nodes()[a];
+        for (int a = 0; a < nodes.cols(); ++a) {
+            const Vec& at = element.nodes()[a];
             for (int d = 0; d < 3; ++d)
-                frame.span(kPosition[d])[nodes(e, a)] =
+                frame.span(kNodePosition[d])[nodes(e, a)] =
                     (1 - at[0] - at[1] - at[2]) * corner[0][d]
                     + at[0] * corner[1][d] + at[1] * corner[2][d]
                     + at[2] * corner[3][d];
@@ -114,18 +116,20 @@ void distort(ATV::cpu::Frame& frame, const Element& element) {
 /// Pure bending to radius R = 100 m, a displacement quadratic in position. The
 /// surface is held at the exact field and the inside is solved for.
 /// @return Largest error of an inner node, relative to the largest deflection.
-double bending_error(const Shape& element, const Solver& solver) {
+inline double bending_error(const ElementPtr& element,
+                            const LinearSolverPtr& linear_solver) {
     const auto exact = [](const Vec& p) {
         const auto [x, y, z] = p;
         return Vec{x * z / 100, -kPoisson * y * z / 100,
                    -(x * x + kPoisson * (z * z - y * y)) / 200};
     };
-    ATV::cpu::Frame frame = kBar.mesh(*element, kU);
+    ATV::cpu::Frame frame = kBar.mesh(*element, kDisplacement);
     distort(frame, *element);
     const int nodes = frame.block("nodes").rows();
     const auto position = [&](int n) {
-        return Vec{frame.span(kPosition[0])[n], frame.span(kPosition[1])[n],
-                   frame.span(kPosition[2])[n]};
+        return Vec{frame.span(kNodePosition[0])[n],
+                   frame.span(kNodePosition[1])[n],
+                   frame.span(kNodePosition[2])[n]};
     };
     for (int n = 0; n < nodes; ++n) {
         const Vec p = position(n), u = exact(p);
@@ -133,40 +137,41 @@ double bending_error(const Shape& element, const Solver& solver) {
                              || p[1] == kBar.width || p[2] == 0
                              || p[2] == kBar.width;
         for (int d = 0; surface && d < 3; ++d) {
-            frame.span(kU[d].held)[n] = 1;
-            frame.span(kU[d].value)[n] = u[d];
+            frame.span(kDisplacement[d].held)[n] = 1;
+            frame.span(kDisplacement[d].value)[n] = u[d];
         }
     }
-    elasticity(element, solver).run(frame);
+    elasticity(element, linear_solver).run(frame);
     double largest = 0;
     for (int n = 0; n < nodes; ++n)
         for (int d = 0; d < 3; ++d)
-            largest = std::max(largest, std::abs(frame.span(kU[d].value)[n]
-                                                 - exact(position(n))[d]));
+            largest =
+                std::max(largest, std::abs(frame.span(kDisplacement[d].value)[n]
+                                           - exact(position(n))[d]));
     return largest * 200;
 }
 
-void refuses(const std::string& what, const std::string& reason,
-             const Solver& solver,
-             const std::function<void(ATV::cpu::Frame&)>& spoil) {
+inline void refuses(const std::string& what, const std::string& reason,
+                    const LinearSolverPtr& linear_solver,
+                    const std::function<void(ATV::cpu::Frame&)>& spoil) {
     ATV::cpu::Frame frame = pulled_bar(LinearTetrahedron{}, 0);
     spoil(frame);
     std::string message = "no error";
     try {
-        elasticity(std::make_shared<LinearTetrahedron>(), solver).run(frame);
+        elasticity(std::make_shared<LinearTetrahedron>(), linear_solver)
+            .run(frame);
     } catch (const std::exception& e) {
         message = e.what();
     }
     report(message.find(reason) != std::string::npos, what + ": " + message);
 }
 
-} // namespace
-
-int main() {
-    const Solver cg = std::make_shared<ConjugateGradient>(1e-13, 2000);
-    const Solver cholesky = std::make_shared<BandCholesky>();
-    const Shape linear = std::make_shared<LinearTetrahedron>();
-    const Shape quadratic = std::make_shared<QuadraticTetrahedron>();
+/// @return Process exit code.
+inline int run() {
+    const LinearSolverPtr cg = std::make_shared<ConjugateGradient>(1e-13, 2000);
+    const LinearSolverPtr cholesky = std::make_shared<BandCholesky>();
+    const ElementPtr linear = std::make_shared<LinearTetrahedron>();
+    const ElementPtr quadratic = std::make_shared<QuadraticTetrahedron>();
     for (const auto& [name, element] :
          {std::pair{"linear", linear}, std::pair{"quadratic", quadratic}}) {
         exact_solutions(std::string(name) + ", conjugate gradient", element,
@@ -189,15 +194,15 @@ int main() {
             [](auto& frame) { frame.span(kElementNodes)(3, 2) = 9999; });
     refuses("mesh of other elements", "10 nodes per element", cg,
             [](auto& frame) {
-                frame = kBar.mesh(QuadraticTetrahedron{}, kU);
+                frame = kBar.mesh(QuadraticTetrahedron{}, kDisplacement);
                 for (int axis = 0; axis < 3; ++axis)
-                    kBar.hold(frame, kU[axis], axis, 0);
+                    kBar.hold(frame, kDisplacement[axis], axis, 0);
             });
     refuses("loose node", "node 81 belongs to no element", cg,
             [](auto& frame) { frame.block("nodes").set_rows(82); });
     refuses("nothing held along x", "no node holds 'ux'", cg, [](auto& frame) {
         for (int n = 0; n < frame.block("nodes").rows(); ++n)
-            frame.span(kU[0].held)[n] = 0;
+            frame.span(kDisplacement[0].held)[n] = 0;
     });
     // A solver that returns numbers without solving the system.
     struct Broken final : LinearSolver {
@@ -209,3 +214,5 @@ int main() {
             [](auto&) {});
     return failures == 0 ? 0 : 1;
 }
+
+} // namespace fem_example::checks

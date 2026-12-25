@@ -20,11 +20,10 @@ namespace fem_example {
 /// @brief A linear static problem on the mesh of a Frame.
 class StaticProblem {
   public:
-    /// @param max_residual Largest ‖f − K u‖ / ‖f‖ accepted from a solver. A
+    /// @param tol Largest ‖f − K u‖ / ‖f‖ accepted from a solver. A
     ///                     direct solver can return numbers for a body that
     ///                     is free to rotate; their residual gives them away.
-    explicit StaticProblem(double max_residual = 1e-6)
-        : max_residual_(max_residual) {}
+    explicit StaticProblem(double tol = 1e-6) : tol_(tol) {}
 
     void set_element(std::shared_ptr<const Element> element) {
         if (!element)
@@ -36,10 +35,10 @@ class StaticProblem {
             throw std::invalid_argument("StaticProblem needs a weak form");
         weak_form_ = std::move(weak_form);
     }
-    void set_solver(std::shared_ptr<const LinearSolver> solver) {
-        if (!solver)
-            throw std::invalid_argument("StaticProblem needs a solver");
-        solver_ = std::move(solver);
+    void set_linear_solver(std::shared_ptr<const LinearSolver> linear_solver) {
+        if (!linear_solver)
+            throw std::invalid_argument("StaticProblem needs a linear solver");
+        linear_solver_ = std::move(linear_solver);
     }
 
     /// @brief Solve for every unknown that is not held and write it to the
@@ -47,15 +46,16 @@ class StaticProblem {
     /// @return ‖f − K u‖ / ‖f‖ of the reduced system, computed here and not
     ///         by the solver.
     double run(ATV::cpu::Frame& frame) const {
-        if (!element_ || !weak_form_ || !solver_)
-            throw std::logic_error("StaticProblem: call set_element, "
-                                   "set_weak_form and set_solver before run");
+        if (!element_ || !weak_form_ || !linear_solver_)
+            throw std::logic_error(
+                "StaticProblem: call set_element, "
+                "set_weak_form and set_linear_solver before run");
         const auto unknowns = weak_form_->unknowns();
         const std::vector<int> equation = number_equations(frame, unknowns);
         const auto [k, f] = assemble(frame, unknowns, equation);
-        const Vector u = solver_->solve(k, f);
+        const Vector u = linear_solver_->solve(k, f);
         const double residual = relative_residual(k, u, f);
-        if (!(residual <= max_residual_))
+        if (!(residual <= tol_))
             throw std::runtime_error("the solver left a relative residual of "
                                      + std::to_string(residual)
                                      + "; check that enough unknowns are held");
@@ -116,13 +116,14 @@ class StaticProblem {
                     f(row) = frame.span(unknowns[i].load)[n];
             }
 
-        const auto element_node = frame.span(kElementNodes);
-        if (element_node.cols() != element_->nodes())
+        const auto element_nodes = frame.span(kElementNodes);
+        const int element_size = static_cast<int>(element_->nodes().size());
+        if (element_nodes.cols() != element_size)
             throw std::invalid_argument(
-                "the mesh has " + std::to_string(element_node.cols())
+                "the mesh has " + std::to_string(element_nodes.cols())
                 + " nodes per element, but the element has "
-                + std::to_string(element_->nodes()));
-        const int size = element_->nodes() * width;
+                + std::to_string(element_size));
+        const int size = element_size * width;
         std::vector<double> matrix(size * size);
         std::vector<bool> used(nodes, false);
         for (int e = 0; e < frame.block("elements").rows(); ++e) {
@@ -132,10 +133,10 @@ class StaticProblem {
                           weak_form_->add(gradient, volume, matrix);
                       });
             const auto global = [&](int local) {
-                return element_node(e, local / width) * width + local % width;
+                return element_nodes(e, local / width) * width + local % width;
             };
             for (int r = 0; r < size; ++r) {
-                used[element_node(e, r / width)] = true;
+                used[element_nodes(e, r / width)] = true;
                 const int row = equation[global(r)];
                 if (row < 0)
                     continue;
@@ -166,10 +167,10 @@ class StaticProblem {
         return norm > 0 ? std::sqrt(residual / norm) : std::sqrt(residual);
     }
 
-    double max_residual_;
+    double tol_;
     std::shared_ptr<const Element> element_;
     std::shared_ptr<const WeakForm> weak_form_;
-    std::shared_ptr<const LinearSolver> solver_;
+    std::shared_ptr<const LinearSolver> linear_solver_;
 };
 
 } // namespace fem_example

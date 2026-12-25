@@ -10,7 +10,8 @@
 
 namespace fem_example {
 
-/// @brief One scalar unknown per node and the `nodes` columns that carry it.
+/// @brief One scalar unknown per node and the `nodes` columns that carry it:
+///        `X`, `X_load` and `X_held`.
 struct Unknown {
     ATV::ColKey<Real> value; ///< input where held, solution elsewhere
     ATV::ColKey<Real> load;  ///< applied force or heat flow
@@ -18,7 +19,7 @@ struct Unknown {
 };
 
 /// @brief A linear elliptic problem at one point of an element. It knows
-///        nothing of element shapes, assembly or solvers.
+///        nothing of elements or linear solvers.
 class WeakForm {
   public:
     virtual ~WeakForm() = default;
@@ -40,21 +41,26 @@ inline double dot(const Vec& a, const Vec& b) {
 }
 
 /// @brief Small-strain isotropic elasticity; the unknowns are displacements.
-class LinearElasticity final : public WeakForm {
+class Elasticity final : public WeakForm {
   public:
     static constexpr std::array<Unknown, 3> kUnknowns{
-        {{node_column("ux"), node_column("fx"), node_flag("heldx")},
-         {node_column("uy"), node_column("fy"), node_flag("heldy")},
-         {node_column("uz"), node_column("fz"), node_flag("heldz")}}};
+        {{node_column<Real>("ux"), node_column<Real>("ux_load"),
+          node_column<int>("ux_held")},
+         {node_column<Real>("uy"), node_column<Real>("uy_load"),
+          node_column<int>("uy_held")},
+         {node_column<Real>("uz"), node_column<Real>("uz_load"),
+          node_column<int>("uz_held")}}};
 
-    /// @param youngs  Young's modulus [Pa].
-    /// @param poisson Poisson's ratio.
-    LinearElasticity(double youngs, double poisson)
-        : lambda_(youngs * poisson / ((1 + poisson) * (1 - 2 * poisson))),
-          mu_(youngs / (2 * (1 + poisson))) {
-        if (!(youngs > 0) || !(poisson > -1 && poisson < 0.5))
+    /// @param youngs_modulus Young's modulus [Pa].
+    /// @param poisson_ratio  Poisson's ratio.
+    Elasticity(double youngs_modulus, double poisson_ratio)
+        : lambda_(youngs_modulus * poisson_ratio
+                  / ((1 + poisson_ratio) * (1 - 2 * poisson_ratio))),
+          mu_(youngs_modulus / (2 * (1 + poisson_ratio))) {
+        if (!(youngs_modulus > 0)
+            || !(poisson_ratio > -1 && poisson_ratio < 0.5))
             throw std::invalid_argument(
-                "LinearElasticity needs E > 0 and -1 < nu < 0.5");
+                "Elasticity needs E > 0 and -1 < nu < 0.5");
     }
 
     std::span<const Unknown> unknowns() const override { return kUnknowns; }
@@ -81,18 +87,19 @@ class LinearElasticity final : public WeakForm {
     double lambda_, mu_;
 };
 
-/// @brief Steady heat conduction; the unknown is the temperature [K].
-class HeatConduction final : public WeakForm {
+/// @brief Steady heat conduction; the unknown is the temperature.
+class Conduction final : public WeakForm {
   public:
     static constexpr std::array<Unknown, 1> kUnknowns{
-        {{node_column("temperature"), node_column("heat"),
-          node_flag("heldt")}}};
+        {{node_column<Real>("temperature"),
+          node_column<Real>("temperature_load"),
+          node_column<int>("temperature_held")}}};
 
     /// @param conductivity Thermal conductivity [W/(m K)].
-    explicit HeatConduction(double conductivity) : k_(conductivity) {
+    explicit Conduction(double conductivity) : conductivity_(conductivity) {
         if (!(conductivity > 0))
             throw std::invalid_argument(
-                "HeatConduction needs a positive conductivity");
+                "Conduction needs a positive conductivity");
     }
 
     std::span<const Unknown> unknowns() const override { return kUnknowns; }
@@ -103,11 +110,11 @@ class HeatConduction final : public WeakForm {
         for (std::size_t a = 0; a < gradient.size(); ++a)
             for (std::size_t b = 0; b < gradient.size(); ++b)
                 matrix[a * gradient.size() + b] +=
-                    volume * k_ * dot(gradient[a], gradient[b]);
+                    volume * conductivity_ * dot(gradient[a], gradient[b]);
     }
 
   private:
-    double k_;
+    double conductivity_;
 };
 
 } // namespace fem_example
