@@ -94,7 +94,9 @@ __global__ void finish(Work w, int blocks, Stage stage, double total) {
             }
             break;
         case Stage::check:
-            if (c.active[d] || a > 1e-24 * c.initial[d])
+            if (c.active[d] && !c.failed)
+                c.failed = 2;
+            else if (!c.failed && a > 1e-24 * c.initial[d])
                 c.failed = 1;
             break;
         default:
@@ -382,6 +384,8 @@ void QEq::on_retrieve(const BuildContext&) {
         if (result.failed) {
             // The driver can retry after restoring the last good input.
             ATV_CUDA_CHECK(cudaMemset(s.w.c, 0, sizeof(Control)));
+            if (result.failed == 2)
+                throw std::runtime_error("QEq: iteration limit exceeded");
             throw std::runtime_error("QEq: invalid input, nonpositive "
                                      "curvature or failed residual check");
         }

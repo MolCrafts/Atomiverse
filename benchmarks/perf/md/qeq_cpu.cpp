@@ -18,7 +18,7 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
                   {"fixed"}}) {
     const int side = s.size(1);
     if (side < 1 || side > 8)
-        throw UsageError("QEq needs 1 to 8 cells per side for the dense solve");
+        throw UsageError("QEq needs 1 to 8 cells per side");
     const BigInt steps = s.steps(side == 1 ? 1000 : 10);
     cpu::Frame f(4 * side * side * side);
     f.box = cpu::Box::cubic(40. * side);
@@ -59,3 +59,9 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     s.metric("objective", qeq.qeq_energy(), "eV");
 }
 } // namespace
+
+#include "atomiverse/cpu/potentials/pair_coul_soft.h"
+namespace backend = ATV::cpu;
+using QEqList = ATV::cpu::md::NeighborList<>;
+constexpr auto qeq_backend = atv_perf::Backend::cpu;
+#include "qeq_bulk.h"

@@ -112,7 +112,7 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | PIM induced dipoles (SCF) | ✓ | ○ | Thole; MetalWalls |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
-| QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. Single-GPU PCG uses the full geometric list. The replay restores the λ = 1 Coulomb energy shift. |
+| QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. The replay restores the λ = 1 Coulomb energy shift. |
 | Drude / AMOEBA | ○ | ○ | |
 
 ## 4. Many-body / reactive

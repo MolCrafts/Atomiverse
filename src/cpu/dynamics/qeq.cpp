@@ -9,6 +9,8 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -109,14 +111,38 @@ void QEq::build(const BuildContext& ctx) {
     s_.resize(n);
     t_.resize(n);
     q_.reserve(n);
-    factor_.resize(n * n);
+    const auto* list = ctx.runtime.md.pair_list;
+    bool sparse = ctx.runtime.mpi_size == 1 && list && list->cutoff >= cutoff;
+    for (int d = 0; d < 3; ++d) {
+        const double height = ctx.frame.box.face_height(d);
+        if (height > 0 && height <= 2 * cutoff)
+            sparse = false;
+    }
+    factor_.resize(sparse ? 0 : n * n);
+    residual_.resize(sparse ? n : 0);
+    direction_.resize(residual_.size());
+    product_.resize(residual_.size());
+    // A bounded cache, never a limit on coordination. Stream larger lists.
+    if (sparse)
+        edges_.reserve(64 * n);
     collect_params_(ctx.frame);
 }
 
 void QEq::launch(const LaunchContext& ctx) {
     collect_params_(ctx.frame);
-    build_matrix_(ctx.frame);
-    solve_and_write_(ctx.frame);
+    if (!residual_.empty()) {
+        sparse_solve_(ctx);
+    } else {
+        build_matrix_(ctx.frame);
+        const int n = ctx.frame.nlocal();
+        cholesky_factor(n, factor_);
+        for (int i = 0; i < n; ++i)
+            s_[i] = -chi_i_[i];
+        std::fill(t_.begin(), t_.end(), -1.);
+        cholesky_substitute(n, factor_, s_);
+        cholesky_substitute(n, factor_, t_);
+    }
+    write_(ctx.frame);
     ChargePacker::forward(ctx);
 }
 
@@ -184,24 +210,121 @@ void QEq::build_matrix_(const cpu::Frame& frame) {
     }
 }
 
-void QEq::solve_and_write_(cpu::Frame& frame) {
+void QEq::sparse_solve_(const LaunchContext& ctx) {
+    const auto& f = ctx.frame;
+    const int n = f.nlocal();
+    const auto* list = ctx.runtime.md.pair_list;
+    if (!list || list->cutoff < cutoff || list->inum != n)
+        throw std::runtime_error("QEq: rebuild with a covering half list");
+    for (int d = 0; d < 3; ++d) {
+        const double h = f.box.face_height(d);
+        if (h > 0 && h <= 2 * cutoff)
+            throw std::runtime_error(
+                "QEq: rebuild after losing unique periodic images");
+    }
+    const ResolveView owners(ctx);
+    const auto tag = f.span(kAtom_tag);
+    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    auto walk = [&](auto visit) {
+        list->for_each_pair([&](int i, int row) {
+            const double dx = x[i] - x[row], dy = y[i] - y[row],
+                         dz = z[i] - z[row];
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (!(r2 > 0) || !std::isfinite(r2))
+                throw std::runtime_error("QEq: invalid pair distance");
+            if (r2 > cutoff * cutoff)
+                return;
+            const int j = row < n ? row : owners.resolve(tag[row]);
+            if (j < 0 || j >= n || j == i)
+                throw std::runtime_error("QEq: invalid image owner");
+            visit(Edge{i, j, coulomb_ / std::sqrt(r2)});
+        });
+    };
+    edges_.clear();
+    const bool cache =
+        static_cast<size_t>(list->total_pairs) <= edges_.capacity();
+    if (cache)
+        walk([&](Edge edge) { edges_.push_back(edge); });
+    Pair rho{};
+    for (int i = 0; i < n; ++i) {
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i])
+            || !std::isfinite(z[i]))
+            throw std::runtime_error("QEq: nonfinite position");
+        s_[i] = t_[i] = 0;
+        residual_[i] = {-chi_i_[i], -1};
+        for (int d = 0; d < 2; ++d) {
+            direction_[i][d] = residual_[i][d] / eta_i_[i];
+            rho[d] += direction_[i][d] * residual_[i][d];
+        }
+    }
+    auto multiply = [&] {
+        for (int i = 0; i < n; ++i)
+            for (int d = 0; d < 2; ++d)
+                product_[i][d] = eta_i_[i] * direction_[i][d];
+        auto add = [&](Edge edge) {
+            const auto [i, j, w] = edge;
+            for (int d = 0; d < 2; ++d) {
+                product_[i][d] += w * direction_[j][d];
+                product_[j][d] += w * direction_[i][d];
+            }
+        };
+        if (cache)
+            for (auto edge : edges_)
+                add(edge);
+        else
+            walk(add);
+    };
+    const Pair initial = rho;
+    auto active = [&](int d) { return rho[d] > 1e-26 * initial[d]; };
+    for (int iter = 0; iter < 500 && (active(0) || active(1)); ++iter) {
+        multiply();
+        for (int d = 0; d < 2; ++d) {
+            if (!active(d))
+                continue;
+            double curvature = 0;
+            for (int i = 0; i < n; ++i)
+                curvature += direction_[i][d] * product_[i][d];
+            if (!(curvature > 0) || !std::isfinite(curvature))
+                throw std::runtime_error(
+                    "QEq: nonpositive or invalid curvature");
+            const double alpha = rho[d] / curvature;
+            auto& solution = d == 0 ? s_ : t_;
+            double next = 0;
+            for (int i = 0; i < n; ++i) {
+                solution[i] += alpha * direction_[i][d];
+                double& r = residual_[i][d];
+                r -= alpha * product_[i][d];
+                next += r * r / eta_i_[i];
+            }
+            const double beta = next / rho[d];
+            for (int i = 0; i < n; ++i)
+                direction_[i][d] =
+                    residual_[i][d] / eta_i_[i] + beta * direction_[i][d];
+            rho[d] = next;
+        }
+    }
+    for (int i = 0; i < n; ++i)
+        direction_[i] = {s_[i], t_[i]};
+    multiply();
+    Pair error{};
+    for (int i = 0; i < n; ++i) {
+        const Pair r = {product_[i][0] + chi_i_[i], product_[i][1] + 1};
+        for (int d = 0; d < 2; ++d)
+            error[d] += r[d] * r[d] / eta_i_[i];
+    }
+    for (int d = 0; d < 2; ++d)
+        if (active(d) || !std::isfinite(error[d])
+            || error[d] > 1e-24 * initial[d])
+            throw std::runtime_error("QEq: failed residual check");
+}
+
+void QEq::write_(cpu::Frame& frame) {
     const int n = frame.nlocal();
+    q_.resize(n);
     if (n == 0) {
-        q_.clear();
-        energy_ = 0.0;
+        energy_ = 0;
         return;
     }
-
-    // Factor once (H overwritten with L), substitute the two RHS:
-    //   H s = -chi,  H t = -1  →  q = s − ((Σs − qtot)/Σt)·t.
-    cholesky_factor(n, factor_);
-    q_.resize(static_cast<std::size_t>(n)); // capacity reserved at build
-    for (int i = 0; i < n; ++i)
-        s_[i] = -chi_i_[i];
-    std::fill(t_.begin(), t_.end(), -1.0);
-    cholesky_substitute(n, factor_, s_);
-    cholesky_substitute(n, factor_, t_);
-
     double s_sum = 0.0;
     double t_sum = 0.0;
     for (int i = 0; i < n; ++i) {

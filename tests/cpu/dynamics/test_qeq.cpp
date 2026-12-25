@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
@@ -216,4 +217,44 @@ TEST(QEq, BuildRejectsNonfiniteTotalCharge) {
     qeq.set_type(1, 4., 12.).set_type(2, 7., 14.);
     qeq.qtot = std::numeric_limits<double>::infinity();
     EXPECT_THROW(qeq.build({ctx, f}), std::invalid_argument);
+}
+
+TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs) {
+    for (bool periodic : {false, true}) {
+        auto f = diatomic(2);
+        if (periodic) {
+            f.grow(3);
+            f.set_nghost(1);
+            f.copy_row(2, 1);
+            f.rebuild_tag_index(0, 2);
+            f.span(kAtom_z)[0] = 39;
+        } else
+            f.box = cpu::Box{};
+        cpu::md::PairList list;
+        list.cutoff = 2;
+        list.inum = 2;
+        list.ilist = {0, 1};
+        list.numneigh = {1, 0};
+        list.firstneigh = {0, 1};
+        list.neighbors = {periodic ? 2 : 1};
+        list.total_pairs = 1;
+        cpu::Context ctx;
+        ctx.md.pair_list = &list;
+        cpu::md::QEq sparse(2), dense(2);
+        for (auto* solver : {&sparse, &dense}) {
+            solver->qtot = .25;
+            solver->set_type(1, 3, 12).set_type(2, 6, 14);
+        }
+        sparse.build({ctx, f});
+        for (double distance : {1.9, 2., 2.1}) {
+            f.span(kAtom_z)[1] = periodic ? distance - 1 : 20 + distance;
+            if (periodic)
+                f.span(kAtom_z)[2] = 39 + distance;
+            run_once(dense, f);
+            sparse.launch({ctx, f, 0, 0});
+            for (int i = 0; i < 2; ++i)
+                EXPECT_NEAR(sparse.charges()[i], dense.charges()[i], 1e-12);
+            EXPECT_NEAR(sparse.qeq_energy(), dense.qeq_energy(), 1e-12);
+        }
+    }
 }

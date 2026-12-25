@@ -10,6 +10,7 @@
 /// Driver category, never inside `KSpace*`. Writes `kAtom_charge`.
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -31,8 +32,8 @@ namespace md {
 /// diagonal \(\eta_i\), RHS \(-\chi_i\), and the two-vector constraint
 /// \(q = s - ((\Sigma s - q_{\mathrm{tot}})/\Sigma t)\,t\) where
 /// \(H s = -\chi\) and \(H t = -\mathbf 1\). Distances use the frame box
-/// minimum image. Dense Cholesky solve, rebuilt every launch (charges follow
-/// the moving geometry).
+/// minimum image. Paired Jacobi-PCG on a covering geometric half list,
+/// dense Cholesky otherwise. Both refresh distances on every launch.
 ///
 /// Parameters are constructor arguments and public members — no Config bag:
 /// @code
@@ -49,6 +50,15 @@ class QEq : public cpu::Component {
         return ProfileCategory::modify;
     }
     bool requires_full_frame() const override { return true; }
+    bool requires_tag_index() const override { return true; }
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr GhostField fields[]{
+            GhostField::read_stable(kAtom_tag, "QEq"),
+            GhostField::read_each_step(kAtom_x, "QEq"),
+            GhostField::read_each_step(kAtom_y, "QEq"),
+            GhostField::read_each_step(kAtom_z, "QEq")};
+        return fields;
+    }
     /// @param cutoff Coulomb coupling cutoff \(r_c\) [length] (> 0).
     explicit QEq(double cutoff);
 
@@ -115,7 +125,15 @@ class QEq : public cpu::Component {
 
     void collect_params_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
-    void solve_and_write_(cpu::Frame& frame);
+    using Pair = std::array<double, 2>;
+    struct Edge {
+        int i, j;
+        double weight;
+    };
+    std::vector<Edge> edges_;
+    std::vector<Pair> residual_, direction_, product_;
+    void sparse_solve_(const LaunchContext& ctx);
+    void write_(cpu::Frame& frame);
 };
 
 } // namespace md

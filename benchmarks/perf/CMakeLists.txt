@@ -75,7 +75,7 @@ atv_perf_cases(SOURCES md/gear_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu
+atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/gear_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)

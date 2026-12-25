@@ -115,4 +115,80 @@ TEST_F(QEq, OnRetrieveReportsNonpositiveCurvature) {
     solver.set_type(1, 1, 0.01).set_type(2, -1, 0.01);
     EXPECT_THROW(solve(), std::runtime_error);
 }
+
+TEST_F(QEq, LaunchRefreshesDistancesWithoutRebuild) {
+    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    solve();
+    // Move one site by less than half the skin, breaking one distance-2 edge.
+    const gpu::pos_t moved = 0.125;
+    frame.span(kAtom_x)[0] = moved;
+    ASSERT_EQ(cudaMemcpy(backend.frame().atoms.x, &moved, sizeof(moved),
+                         cudaMemcpyHostToDevice),
+              cudaSuccess);
+    gpu::LaunchContext ctx{backend.context(), backend.frame(), 0, 1};
+    list.launch(ctx);
+    solver.launch(ctx);
+    backend.sync();
+    solver.on_retrieve({backend.context(), backend.frame()});
+    EXPECT_EQ(list.rebuild_count(), 1);
+    cpu::md::QEq reference(2);
+    cpu::Context host;
+    reference.set_type(1, 3, 10).set_type(2, 5, 14);
+    reference.build({host, frame});
+    reference.launch({host, frame, 0, 1});
+    for (int i = 0; i < 67; ++i)
+        EXPECT_NEAR(solver.charges()[i], reference.charges()[i], 1e-12);
+}
+
+TEST_F(QEq, OnRetrieveRejectsIterationLimitWithoutPublishingAndRecovers) {
+    // Eigenvalues 2+2cos(k pi/(n+1)) are positive. H annihilates the
+    // alternating RHS except at the ends. H times any 500-step Krylov
+    // iterate therefore leaves at least n-1000 unit residuals in the middle.
+    constexpr int n = 1024;
+    cpu::Frame f(n);
+    f.box = cpu::Box::orthorhombic(n + 4, 10, 10);
+    for (int i = 0; i < n; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = 1 + i % 2;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_x)[i] = i + 1;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 1;
+        f.span(kAtom_charge)[i] = 0.25;
+    }
+    gpu::Backend device;
+    device.init();
+    device.materialize(f);
+    gpu::NeighborList neighbors{1.1, 0.25};
+    gpu::md::QEq qeq(1.1);
+    qeq.set_type(1, 1, 2).set_type(2, -1, 2);
+    gpu::BuildContext build{device.context(), device.frame()};
+    gpu::LaunchContext ctx{device.context(), device.frame(), 0, 0};
+    neighbors.build(build);
+    qeq.build(build);
+    neighbors.launch(ctx);
+    qeq.launch(ctx);
+    device.sync();
+    try {
+        qeq.on_retrieve(build);
+        ADD_FAILURE() << "expected iteration limit";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("iteration limit"),
+                  std::string::npos);
+    }
+    std::vector<gpu::force_t> published(n);
+    EXPECT_EQ(cudaMemcpy(published.data(), device.frame().atoms.charge,
+                         n * sizeof(gpu::force_t), cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    for (auto q : published)
+        EXPECT_EQ(q, 0.25);
+    qeq.cutoff = 0.9;
+    qeq.launch(ctx);
+    device.sync();
+    qeq.on_retrieve(build);
+    for (int i = 0; i < n; ++i)
+        EXPECT_DOUBLE_EQ(qeq.charges()[i], i % 2 ? 0.5 : -0.5);
+    qeq.destroy({device.context(), device.frame()});
+    neighbors.destroy({device.context(), device.frame()});
+    device.shutdown();
+}
 } // namespace

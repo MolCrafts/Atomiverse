@@ -645,9 +645,15 @@ In LAMMPS stable_22Jul2025, `FixQEqPoint::compute_H` in
 `FixQEq::sparse_matvec` in `src/QEQ/fix_qeq.cpp` adds both endpoints,
 giving 1/r within the inclusive cutoff. For the replay multiply χ and η
 by the run constant K = 14.399645478487876 to scale the entire matrix
-and RHS consistently. Compare charges directly. In place of two iterative
-solves (`FixQEq::CG`), one dense Cholesky factorization costs O(N³) time
-and O(N²) storage. Two substitutions yield Hs = −χ and Ht = −1.
+and RHS consistently. Compare charges directly. The CPU solver uses paired Jacobi-PCG
+(`FixQEq::CG`) for Hs = −χ and Ht = −1 on a covering half list with unique
+periodic images. Shifted ghost coordinates supply distances, and tags map
+the second endpoint to its owner. Each half edge contributes K/r to both
+rows, independent of force exclusions. Each launch refreshes the weights.
+A bounded O(N) cache streams overflow lists directly from the CSR, so
+each iteration costs O(N + M) for M list entries. The residual limits
+below apply to both solvers. Without a usable half list at build, dense
+Cholesky costs O(N³) time and O(N²) storage.
 As in `FixQEq::calculate_Q`, setting u = (Σs − Q)/Σt gives q = s − ut
 with Σq = Q. Since Hq = −χ + u1, the objective is (χᵀq + uQ)/2.
 Divide this diagnostic by K for comparison to the neutral LAMMPS
