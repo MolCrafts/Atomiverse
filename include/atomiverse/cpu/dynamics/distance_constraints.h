@@ -12,6 +12,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -345,11 +346,20 @@ class DistanceConstraints : public cpu::Constraint,
     ///        side on entry and is consumed.
     void lincs_expand_(int k0, int k1);
 
-    void solve_shake_(const cpu::LaunchContext& ctx, bool full_step_velocity,
-                      const Mat3* cell = nullptr,
-                      const double* strain = nullptr,
-                      const double* drift = nullptr,
-                      const Mat3* remap = nullptr);
+    using Velocity = ATV::md::internal::ShakeVelocity;
+    struct DiagonalDrift {
+        const Mat3* cell; // null for a fixed box
+        const double (&strain)[3];
+        const double (&step)[3];
+    };
+    struct TriclinicDrift {
+        const Mat3& cell;
+        const Mat3& remap;
+        double dt;
+    };
+    using Prediction = std::variant<Velocity, DiagonalDrift, TriclinicDrift>;
+    void solve_shake_(const cpu::LaunchContext& ctx,
+                      const Prediction& prediction);
     void initial_virial_(const cpu::LaunchContext& ctx);
     std::array<double, 6> constraint_virial_{};
     Algorithm algorithm_;

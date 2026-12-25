@@ -4,6 +4,9 @@
 
 namespace ATV::md::internal {
 
+// Ordinary force predictions use the velocity at startup or after a half kick.
+enum class ShakeVelocity { Full, Half };
+
 // Keep build order and allow repeated build or destroy on the same solver.
 template <class Solver>
 struct ShakeChain {
@@ -12,6 +15,11 @@ struct ShakeChain {
         while (*link && *link != solver)
             link = &(*link)->next_shake_;
         return link;
+    }
+
+    static void apply(Solver* head, const auto& ctx, const auto& drift) {
+        for (auto* solver = head; solver; solver = solver->next_shake_)
+            solver->solve_shake_(ctx, drift);
     }
 
     static void unlink(Solver*& head, Solver* solver) {

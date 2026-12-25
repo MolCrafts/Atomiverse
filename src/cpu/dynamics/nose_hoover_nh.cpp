@@ -547,15 +547,15 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
             for (int i = 0; i < 3; ++i)
                 cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
         }
-        for (auto* shake = ctx.runtime.md.shake; shake;
-             shake = shake->next_shake_)
-            shake->solve_shake_(ctx, true, barostat_ ? &cell : nullptr, strain,
-                                drift);
+        DistanceConstraints::ShakeChain::apply(
+            ctx.runtime.md.shake, ctx,
+            DistanceConstraints::DiagonalDrift{barostat_ ? &cell : nullptr,
+                                               strain, drift});
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = nh_drift(sp_x[i], sp_vx[i], strain[0], drift[0]);
-            sp_y[i] = nh_drift(sp_y[i], sp_vy[i], strain[1], drift[1]);
-            sp_z[i] = nh_drift(sp_z[i], sp_vz[i], strain[2], drift[2]);
+            sp_x[i] = nh_drift<double>(sp_x[i], sp_vx[i], strain[0], drift[0]);
+            sp_y[i] = nh_drift<double>(sp_y[i], sp_vy[i], strain[1], drift[1]);
+            sp_z[i] = nh_drift<double>(sp_z[i], sp_vz[i], strain[2], drift[2]);
         }
         if (!barostat_)
             return; // Fixed cell, including its revision.
@@ -578,10 +578,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i)
                 cell(i, j) *= half[j];
-        const double drift[] = {dt, dt, dt};
-        for (auto* shake = ctx.runtime.md.shake; shake;
-             shake = shake->next_shake_)
-            shake->solve_shake_(ctx, true, &cell, nullptr, drift, &remap);
+        DistanceConstraints::ShakeChain::apply(
+            ctx.runtime.md.shake, ctx,
+            DistanceConstraints::TriclinicDrift{cell, remap, dt});
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < total; ++i) {
             Vec3 r = remap * Vec3{sp_x[i], sp_y[i], sp_z[i]};

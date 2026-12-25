@@ -200,12 +200,11 @@ __global__ void shake_predict_forces(
     mixed_t* predicted, const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
     mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift, int clusters, double dt,
     double dtfsq, mixed_t tolerance, int max_iter, cuda::Box box,
-    ForceFault* fault, const Box* next_box, const double* strain,
-    const double* nh_step) {
+    ForceFault* fault, const internal::NhDrift* nh) {
     const int cluster = blockIdx.x * blockDim.x + threadIdx.x;
     if (cluster >= clusters || state_frozen(fault))
         return;
-    box = next_box ? *next_box : box.current();
+    box = nh ? nh->next_box : box.current();
     const int begin = offset[cluster], end = offset[cluster + 1];
     mixed_t increment[3]{};
     for (int k = begin; k < end; ++k) {
@@ -213,7 +212,7 @@ __global__ void shake_predict_forces(
         const mixed_t im[2] = {imi[k], imj[k]};
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
-            if (next_box) {
+            if (nh) {
                 // Only iterative corrections, the drift is relative below.
                 predicted[3 * i] = predicted[3 * i + 1] = predicted[3 * i + 2] =
                     0;
@@ -244,13 +243,13 @@ __global__ void shake_predict_forces(
             mixed_t* xi = predicted + 3 * i;
             mixed_t* xj = predicted + 3 * j;
             mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
-            if (next_box) {
+            if (nh) {
                 const mixed_t dv[] = {vx[i] - vx[j], vy[i] - vy[j],
                                       vz[i] - vz[j]};
                 for (int d = 0; d < 3; ++d) {
                     r[d] += ATV::md::internal::nh_drift(
-                        ref[3 * k + d], dv[d], mixed_t(strain[d]),
-                        mixed_t(nh_step[d]), &increment[d]);
+                        ref[3 * k + d], dv[d], mixed_t(nh->strain[d]),
+                        mixed_t(nh->step[d]), &increment[d]);
                 }
             }
             box.min_image(r[0], r[1], r[2]);
@@ -281,7 +280,7 @@ __global__ void shake_predict_forces(
     for (int k = begin; k < end; ++k) {
         for (int d = 0; d < 3; ++d) {
             const mixed_t impulse =
-                lambda[k] * ref[3 * k + d] / mixed_t(nh_step ? nh_step[d] : dt);
+                lambda[k] * ref[3 * k + d] / mixed_t(nh ? nh->step[d] : dt);
             delta[3 * pair[k].x + d] += impulse * imi[k];
             delta[3 * pair[k].y + d] -= impulse * imj[k];
         }
@@ -623,9 +622,9 @@ void DistanceConstraints::build(const BuildContext& ctx) {
 void DistanceConstraints::launch(const LaunchContext& ctx) {
     if (!velocity_projection_) {
         if (ctx.at(ATV::md::Phase::initial_integrate))
-            solve_shake_(ctx, true);
+            solve_shake_(ctx, Velocity::Full);
         else if (ctx.at(ATV::md::Phase::post_force))
-            solve_shake_(ctx, false);
+            solve_shake_(ctx, Velocity::Half);
         return;
     }
     const State& s = *state_;
@@ -663,10 +662,8 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
 }
 
 void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
-                                       bool full_step_velocity,
-                                       const Box* next_box,
-                                       const double* strain,
-                                       const double* nh_step) {
+                                       const Prediction& prediction) {
+    const auto* velocity = std::get_if<Velocity>(&prediction);
     const auto& s = *state_;
     if (!s.n_constraints)
         return;
@@ -675,7 +672,8 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int block = cuda::kDefaultBlock;
     const Positions pos{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr};
-    const double dtfsq = (full_step_velocity ? 0.5 : 1.0) * dt_ * dt_
+    const double dtfsq = (velocity && *velocity == Velocity::Half ? 1.0 : 0.5)
+                         * dt_ * dt_
                          * ctx.runtime.units.velocity_impulse.scale();
     rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0,
                       stream>>>(pos, s.pair, s.ref, s.lambda, s.n_constraints,
@@ -686,7 +684,7 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
         pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda,
         s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters,
         dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault,
-        next_box, strain, nh_step);
+        velocity ? nullptr : std::get<const internal::NhDrift*>(prediction));
     if (drift) {
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
@@ -706,7 +704,7 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
     if (!ctx.at(ATV::md::Phase::post_force))
         return;
     if (!velocity_projection_) {
-        solve_shake_(ctx, true);
+        solve_shake_(ctx, Velocity::Full);
         return;
     }
     if (!ctx.stress_requested)

@@ -36,8 +36,8 @@ struct NptParameters {
 struct NptHistory {
     double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
     double kt, mass, kinetic, reference_volume;
-    double eps[3], scale[3], strain[3], drift[3];
-    Box next_box;
+    double eps[3], scale[3];
+    internal::NhDrift drift;
     bool anisotropic;
 };
 
@@ -161,13 +161,13 @@ __device__ void next_cell(NptHistory& h, const geom_t* cell, Box seed,
         next[k] = cell[k];
     for (int a = 0; a < 3; ++a) {
         const double half = exp(0.5 * dt * h.eps[a]);
-        h.drift[a] = dt * half;
-        h.strain[a] = expm1(dt * h.eps[a]);
-        next[4 * a] = std::fma(cell[4 * a], h.strain[a], cell[4 * a]);
+        h.drift.step[a] = dt * half;
+        h.drift.strain[a] = expm1(dt * h.eps[a]);
+        next[4 * a] = std::fma(cell[4 * a], h.drift.strain[a], cell[4 * a]);
     }
     seed.resident = nullptr;
     seed.assign_cell(next);
-    h.next_box = seed;
+    h.drift.next_box = seed;
 }
 
 __device__ void publish_energy(NptHistory& h, const NptParameters& p,
@@ -365,28 +365,30 @@ __global__ void seed_kinetic(NptHistory* history, NptParameters p,
 __global__ void propagate_positions(pos_t* x, pos_t* y, pos_t* z, pos_t* xc,
                                     pos_t* yc, pos_t* zc, const mixed_t* vx,
                                     const mixed_t* vy, const mixed_t* vz,
-                                    ImageInt* image, const NptHistory* history,
+                                    ImageInt* image,
+                                    const internal::NhDrift* drift,
                                     geom_t* cell, int n,
                                     const ForceFault* fault) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (state_frozen(fault))
         return;
-    const auto& h = *history;
     if (i == 0)
         for (int a = 0; a < 3; ++a)
-            cell[4 * a] = h.next_box.cell[4 * a];
+            cell[4 * a] = drift->next_box.cell[4 * a];
     if (i >= n)
         return;
     using ATV::md::internal::nh_drift;
-    mixed_t value[3] = {nh_drift(load_position(x, xc, i), vx[i],
-                                 mixed_t(h.strain[0]), mixed_t(h.drift[0])),
-                        nh_drift(load_position(y, yc, i), vy[i],
-                                 mixed_t(h.strain[1]), mixed_t(h.drift[1])),
-                        nh_drift(load_position(z, zc, i), vz[i],
-                                 mixed_t(h.strain[2]), mixed_t(h.drift[2]))};
+    mixed_t value[3] = {
+        nh_drift(load_position(x, xc, i), vx[i], mixed_t(drift->strain[0]),
+                 mixed_t(drift->step[0])),
+        nh_drift(load_position(y, yc, i), vy[i], mixed_t(drift->strain[1]),
+                 mixed_t(drift->step[1])),
+        nh_drift(load_position(z, zc, i), vz[i], mixed_t(drift->strain[2]),
+                 mixed_t(drift->step[2]))};
     for (int a = 0; a < 3; ++a) {
-        const mixed_t shift = floor(value[a] * mixed_t(h.next_box.inv_l[a]));
-        value[a] -= mixed_t(h.next_box.cell[4 * a]) * shift;
+        const mixed_t shift =
+            floor(value[a] * mixed_t(drift->next_box.inv_l[a]));
+        value[a] -= mixed_t(drift->next_box.cell[4 * a]) * shift;
         // LAMMPS Domain::pbc: the wrapped lattice translation joins the
         // image flags, keeping x + L·image continuous.
         if (image != nullptr)
@@ -620,13 +622,11 @@ void NoseHooverNH::launch(const LaunchContext& ctx) {
             drift_cell<<<1, 1, 0, stream>>>(history, p, f.box,
                                             ctx.runtime.host_box,
                                             level_dt); // P6 cell
-            for (auto* shake = ctx.runtime.md.shake; shake;
-                 shake = shake->next_shake_)
-                shake->solve_shake_(ctx, true, &history->next_box,
-                                    history->strain, history->drift);
+            DistanceConstraints::ShakeChain::apply(ctx.runtime.md.shake, ctx,
+                                                   &history->drift);
             propagate_positions<<<blocks, kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz,
-                a.image, history, f.box, n,
+                a.image, &history->drift, f.box, n,
                 f.force_fault); // P6
         }
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
