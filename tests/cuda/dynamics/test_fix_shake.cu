@@ -67,3 +67,48 @@ TEST(FixShake, LaunchRepairsVelocityChangeBeforeDrift) {
         EXPECT_NEAR(host.span(kAtom_vx)[i], 0.25,
                     10 * Shake::default_tolerance());
 }
+
+TEST(FixShake, LaunchMatchesCpuForSharedAtomBeforeDrift) {
+    using namespace ATV;
+    using Shake = ATV::cuda::md::FixShake;
+    constexpr double dt = 0.125, tol = Shake::default_tolerance();
+    // Two collinear bonds across a periodic face. Both reactions change
+    // the centre atom's velocity. No external force or net momentum loss.
+    cpu::Frame host(3);
+    host.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 3; ++i) {
+        host.span(kAtom_x)[i] = (i + 9) % 10;
+        host.span(kAtom_mass)[i] = i == 1 ? 2 : 1;
+    }
+    host.span(kAtom_vx)[1] = 1;
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, 3);
+    host.add_bond(1, 0, 0);
+    host.add_bond(1, 2, 0);
+
+    atv_test::dynamics::StreamDeviceInput input(host);
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    input.context.units = ctx.units;
+    const ATV::cuda::geom_t cell[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
+    input.context.host_box.assign_cell(cell);
+    const auto phase = slot_of(md::Phase::initial_integrate);
+    cpu::md::FixShake reference(dt, tol);
+    reference.constrain_bond(0, 1);
+    reference.build({ctx, host});
+    reference.launch({ctx, host, phase, 1});
+
+    Shake shake(dt, tol);
+    shake.constrain_bond(0, 1);
+    shake.build({input.context, input.frame});
+    shake.launch({input.context, input.frame, phase, 1});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    shake.destroy({input.context, input.frame});
+    cpu::Frame actual(3);
+    ATV::cuda::to_cpu(input.frame, actual);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(actual.span(kAtom_vx)[i], host.span(kAtom_vx)[i], 10 * tol);
+        EXPECT_NEAR(actual.span(kAtom_vx)[i], 0.5, 10 * tol);
+        EXPECT_EQ(actual.span(kAtom_fx)[i], 0);
+    }
+}

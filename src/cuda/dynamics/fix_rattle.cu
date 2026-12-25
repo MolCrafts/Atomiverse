@@ -254,19 +254,35 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         raise_force_fault(fault, ForceFault::kConstraint, pair[begin].x);
         return;
     }
-    if (drift) {
-        // Clusters are disjoint. One thread can update every velocity in
-        // its cluster without atomics, including atoms shared by bonds.
-        mixed_t* v[3] = {vx, vy, vz};
-        for (int k = begin; k < end; ++k) {
-            if (lambda[k] == 0)
+    if (!drift || iteration == 0)
+        return;
+
+    // The converged positions are dead. Reuse their slots for the net
+    // velocity change so small impulses sum before rounding against v.
+    // Each thread owns all endpoints of its cluster.
+    mixed_t* delta = predicted;
+    for (int k = begin; k < end; ++k)
+        for (int d = 0; d < 3; ++d)
+            delta[3 * pair[k].x + d] = delta[3 * pair[k].y + d] = 0;
+    for (int k = begin; k < end; ++k) {
+        const mixed_t scale = lambda[k] / mixed_t(dt);
+        for (int d = 0; d < 3; ++d) {
+            const mixed_t impulse = scale * ref[3 * k + d];
+            delta[3 * pair[k].x + d] += impulse * imi[k];
+            delta[3 * pair[k].y + d] -= impulse * imj[k];
+        }
+    }
+    for (int k = begin; k < end; ++k) {
+        const int atoms[2] = {pair[k].x, pair[k].y};
+        for (int i : atoms) {
+            mixed_t* dv = delta + 3 * i;
+            if (dv[0] == 0 && dv[1] == 0 && dv[2] == 0)
                 continue;
-            for (int d = 0; d < 3; ++d) {
-                const mixed_t impulse =
-                    lambda[k] * ref[3 * k + d] / mixed_t(dt);
-                v[d][pair[k].x] += impulse * imi[k];
-                v[d][pair[k].y] -= impulse * imj[k];
-            }
+            vx[i] += dv[0];
+            vy[i] += dv[1];
+            vz[i] += dv[2];
+            // A shared endpoint may recur later in the same cluster.
+            dv[0] = dv[1] = dv[2] = 0;
         }
     }
 }
