@@ -367,8 +367,8 @@ class DistanceConstraints : public cpu::Constraint,
     std::vector<double> lincs_bx_, lincs_by_, lincs_bz_; ///< unit directions
     std::vector<double> lincs_rhs_, lincs_tmp_, lincs_sol_;
     std::vector<double> lincs_lambda_; ///< accumulated S_k sol_k per stage
-    /// SHAKE force-stage scratch: predicted next positions per row and the
-    /// accumulated multiplier per local constraint.
+    /// SHAKE displacements during local solves, absolute positions for exchange.
+    std::vector<int> shake_rows_; ///< Constrained owners, once per atom.
     std::vector<std::array<double, 3>> shake_predicted_;
     std::vector<double> shake_lambda_;
     std::vector<char> cluster_seen_; ///< scratch, one flag per global cluster

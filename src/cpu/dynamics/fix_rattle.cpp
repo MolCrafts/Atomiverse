@@ -385,11 +385,14 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     // A cluster living only in ghost rows is solved by its owners; its ghost
     // copies here are refreshed by the next halo pass.
     std::vector<int> clusters;
+    shake_rows_.clear();
     const int n_own = cpu::owned_count(ctx);
     for (int i = 0; i < n_own; ++i) {
         const auto it = cluster_of_tag_.find(tag[i]);
         if (it == cluster_of_tag_.end())
             continue;
+        if (algorithm_ == Algorithm::Shake)
+            shake_rows_.push_back(i);
         char& seen = cluster_seen_[static_cast<std::size_t>(it->second)];
         if (!seen) {
             seen = 1;
@@ -832,6 +835,12 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
             throw std::runtime_error(
                 "SHAKE: next-position force solve did not converge");
     }
+    // PREDICTED packing exposes solved coordinates even without a halo.
+    // A shared endpoint must receive its origin exactly once.
+    if (!comm)
+        for (int i : shake_rows_)
+            for (int d = 0; d < 3; ++d)
+                predicted[i][d] += col_[d][i];
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // The force already includes the reaction. Apply only the remaining
         // displacement as an impulse, without tallying that reaction again.
