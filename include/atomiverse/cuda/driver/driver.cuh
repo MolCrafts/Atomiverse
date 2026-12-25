@@ -88,6 +88,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -557,35 +558,24 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         launching_ = true;
         this->mutation_lock_ = &launching_;
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
-        bool stop = status_.stop_requested;
-        bool satisfied = has_convergence_criterion();
-        bool invalid = false;
-        std::string reason;
-        for (auto& h : criteria_) {
-            const Verdict hv = h->verdict(st);
-            if (hv == Verdict::Stop) {
-                if (!stop)
-                    status_.reason = h->name();
-                stop = true;
-            }
-            if (h->contributes_to_convergence()) {
-                satisfied &= hv == Verdict::Converged;
-                if (hv == Verdict::Converged && reason.empty())
-                    reason = h->name();
-            } else if (hv == Verdict::Converged) {
-                invalid = true;
-            }
+        driver::internal::DeviceVerdict decision;
+        decision.stopped = status_.stop_requested;
+        for (std::size_t i = 0; i < criteria_.size(); ++i) {
+            auto* h = criteria_[i];
+            const Verdict vote = h->verdict(st);
+            decision.add(i, vote, h->contributes_to_convergence());
         }
-        if (invalid)
+        if (decision.invalid)
             throw std::logic_error(
                 "Criterion returned Converged without declaring "
                 "contributes_to_convergence()");
-        status_.converged = !stop && satisfied;
-        status_.stop_requested = stop;
-        if (status_.converged)
-            status_.reason = std::move(reason);
-        return stop ? Verdict::Stop
-                    : (satisfied ? Verdict::Converged : Verdict::Continue);
+        const Verdict result = decision.result();
+        status_.converged = result == Verdict::Converged;
+        status_.stop_requested = result == Verdict::Stop;
+        if (result != Verdict::Continue
+            && decision.reason != driver::internal::DeviceVerdict::none)
+            status_.reason = criteria_[decision.reason]->name();
+        return result;
     }
 
     /// @brief Mutable handle to this loop's iteration status (for the per-iteration

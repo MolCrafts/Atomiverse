@@ -1,9 +1,10 @@
 /// @file cuda/minimize/conv_check.cu
-/// @brief Fused convergence-metric reduction + host five-criteria verdict.
+/// @brief Device reduction and publication of optimizer metrics.
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include <cmath>
 
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -83,25 +84,46 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
     }
 }
 
+// The launch boundary orders every block's contribution before the single
+// writer. Keep the previous energy in the record itself. The first sample
+// is independent of the optimizer step and of host trace retention.
+__global__ void finish_metrics(const acc_t* sums, const double* energy,
+                               int mobile, BigInt step, bool first,
+                               ATV::minimizer::OptRecord* record) {
+    const double dof = 3.0 * (mobile > 0 ? mobile : 1);
+    record->step = step;
+    record->energy_change = first ? 1e30 : fabs(*energy - record->energy);
+    record->energy = *energy;
+    record->max_force = sums[0];
+    record->rms_force = sqrt(sums[1] / dof);
+    record->max_displacement = sums[2];
+    record->rms_displacement = sqrt(sums[3] / dof);
+}
+
 } // anonymous namespace
 
 void ConvCheck::build(int n_atoms) {
     n_ = n_atoms;
-    ATV::cuda::device_malloc(&d_metrics_, 4 * sizeof(acc_t));
-    cudaMallocHost(&h_metrics_, 4 * sizeof(acc_t));
-    cudaMallocHost(&h_energy_, sizeof(double));
-    energy_prev_ = 0;
+    try {
+        ATV_CUDA_CHECK(device_malloc(&d_metrics_, 4 * sizeof(acc_t)));
+        ATV_CUDA_CHECK(device_malloc(&d_record_, sizeof(*d_record_)));
+        ATV_CUDA_CHECK(cudaMallocHost(&h_record_, sizeof(*h_record_)));
+    } catch (...) {
+        destroy();
+        throw;
+    }
+    first_ = true;
     last_energy_ = 0;
     max_force_ = 0;
 }
 
 void ConvCheck::destroy() {
     cudaFree(d_metrics_);
-    cudaFreeHost(h_metrics_);
-    cudaFreeHost(h_energy_);
+    cudaFree(d_record_);
+    cudaFreeHost(h_record_);
     d_metrics_ = nullptr;
-    h_metrics_ = nullptr;
-    h_energy_ = nullptr;
+    d_record_ = nullptr;
+    h_record_ = nullptr;
 }
 
 void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
@@ -126,58 +148,30 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
         a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr,
         has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_,
         ctx.runtime.opt.fixed, n);
-    cudaMemcpyAsync(h_metrics_, d_metrics_, 4 * sizeof(acc_t),
-                    cudaMemcpyDeviceToHost, stream);
-    cudaMemcpyAsync(h_energy_, &frame.scalars->energy, sizeof(double),
-                    cudaMemcpyDeviceToHost, stream);
-    if (EventRing* ring = ctx.runtime.profile)
-        ring->count(Metric::bytes_d2h, 4 * sizeof(acc_t) + sizeof(double));
-    // The one host sync of the minimizer iteration: the metrics must land on the host,
-    // where the driver polls its handlers after step_once().
-    cudaStreamSynchronize(stream);
-
-    max_force_ = static_cast<double>(h_metrics_[0]);
-    // An empty mobile subspace contributes zero to every reduction.
     const int mobile = ctx.runtime.opt.fixed ? ctx.runtime.opt.mobile : n;
-    const double dof = 3.0 * (mobile > 0 ? mobile : 1);
-    const double rms_force =
-        std::sqrt(static_cast<double>(h_metrics_[1]) / dof);
-    const double max_disp = has_disp ? static_cast<double>(h_metrics_[2]) : 0.0;
-    const double rms_disp =
-        has_disp ? std::sqrt(static_cast<double>(h_metrics_[3]) / dof) : 0.0;
-    const double energy = *h_energy_;
-    // A step counter does not establish a previous energy sample. The first
-    // measurement publishes a sentinel, even after an initial-force-driven move.
-    const double energy_change =
-        !trace.empty() ? std::abs(energy - energy_prev_) : 1e30;
+    finish_metrics<<<1, 1, 0, stream>>>(d_metrics_, &frame.scalars->energy,
+                                        mobile, step, first_, d_record_);
+    first_ = false;
 
-    ATV::minimizer::OptRecord rec{};
-    rec.step = step;
-    rec.energy = energy;
-    rec.max_force = max_force_;
-    rec.rms_force = rms_force;
-    rec.max_displacement = max_disp;
-    rec.rms_displacement = rms_disp;
-    rec.energy_change = energy_change;
+    // Host Criterion::verdict still consumes this sample before the next move.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(h_record_, d_record_, sizeof(*d_record_),
+                                   cudaMemcpyDeviceToHost, stream));
+    if (EventRing* ring = ctx.runtime.profile)
+        ring->count(Metric::bytes_d2h, sizeof(*d_record_));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    const auto& rec = *h_record_;
     trace.push_back(rec);
-
-    // PUBLISH, do not decide. `cuda::ForceConverged` (cuda/driver/criterion.cuh)
-    // owns the tolerances and returns the Verdict; this class owns the reduction.
-    // Until this line, ConvCheck wrote `outer_status.converged = true` itself, so the
-    // criteria could not be changed without touching the optimizer — and a nested
-    // loop's convergence could stop the loop above it.
     if (ConvergenceMetrics* m = ctx.runtime.loop.metrics) {
-        m->energy = energy;
-        m->max_force = max_force_;
-        m->rms_force = rms_force;
-        m->max_displacement = max_disp;
-        m->rms_displacement = rms_disp;
-        m->energy_change = energy_change;
+        m->energy = rec.energy;
+        m->max_force = rec.max_force;
+        m->rms_force = rec.rms_force;
+        m->max_displacement = rec.max_displacement;
+        m->rms_displacement = rec.rms_displacement;
+        m->energy_change = rec.energy_change;
         m->has_displacement = has_disp;
     }
-
-    energy_prev_ = energy;
-    last_energy_ = energy;
+    last_energy_ = rec.energy;
+    max_force_ = rec.max_force;
 }
 
 } // namespace minimizer
