@@ -776,6 +776,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/post_hf.cpp
         src/cpu/scf/nuclear_hessian.cpp
         src/cpu/scf/response.cpp
+        src/cpu/scf/tkatchenko_scheffler.cpp
+        src/cpu/scf/internal/ts_grid.cpp
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp

@@ -226,6 +226,38 @@ RealMatrix CphfPack::density_response(int x) const {
     return 2.0 * (Pvo + xt::transpose(Pvo)) - 2.0 * Poo;
 }
 
+RealMatrix
+CphfPack::contract_density_response(const RealMatrix& potential) const {
+    if (potential.shape() != pack_.S.shape())
+        throw std::invalid_argument("CPHF potential must have AO dimensions");
+    // Transpose the two contractions in density_response. Only the
+    // virtual-occupied block depends on U, with A U = -B and A symmetric.
+    const RealMatrix vc = xt::linalg::dot(potential, Co_);
+    const RealMatrix oo = xt::linalg::dot(xt::transpose(Co_), vc);
+    const RealMatrix vo =
+        2.0
+        * xt::linalg::dot(xt::transpose(Cv_),
+                          vc + xt::linalg::dot(xt::transpose(potential), Co_));
+    const RealVector g = xt::reshape_view(vo, {oh_.n_ov()});
+    const RealVector z =
+        oh_.n_ov() <= dense_threshold
+            ? RealVector(xt::linalg::solve(oh_.dense_plus(Channel::singlet), g))
+            : linalg::solve_pcg(
+                  [&](const RealVector& v) { return apply_lhs(v); },
+                  oh_.diagonal_plus(Channel::singlet), g, cg_tol, cg_max_iter);
+    RealMatrix grad = xt::zeros<double>({natm_, 3});
+    for (int x = 0; x < 3 * natm_; ++x) {
+        double value = 0;
+        for (int p = 0; p < oh_.n_ov(); ++p)
+            value -= z(p) * B_(x, p);
+        for (int i = 0; i < no_; ++i)
+            for (int j = 0; j < no_; ++j)
+                value -= 2 * oo(i, j) * S_oo_(x, i, j);
+        grad(x / 3, x % 3) = value;
+    }
+    return grad;
+}
+
 RealMatrix CphfPack::fock_response_(int x, const RealMatrix& Px) const {
     RealMatrix F = xt::view(dF_ao_, x / 3, x % 3, xt::all(), xt::all());
     return F + g_contraction(eri_, Px);

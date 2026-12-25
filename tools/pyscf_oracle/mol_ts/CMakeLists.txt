@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(MolecularTS LANGUAGES Fortran)
+find_package(LAPACK REQUIRED)
+find_package(Mbd CONFIG REQUIRED)
+add_executable(pin_ts pin_ts.f90)
+target_link_libraries(pin_ts PRIVATE Mbd::mbd)

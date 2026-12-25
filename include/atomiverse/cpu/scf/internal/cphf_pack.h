@@ -117,6 +117,12 @@ class CphfPack {
     /// @pre `solve()` has run.
     RealMatrix density_response(int x) const;
 
+    /// @brief Contract an AO potential with all nuclear density derivatives
+    ///        using one adjoint solve, independent of solve().
+    /// @param potential AO energy derivative with respect to P [Hartree].
+    /// @return Gradient contribution [atoms, 3] in Hartree/Bohr.
+    RealMatrix contract_density_response(const RealMatrix& potential) const;
+
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²],
     ///        shape [3N, 3N], symmetrized. Computes the skeleton
     ///        second-derivative pieces (one-electron `IntegralSecondDerivPack`,

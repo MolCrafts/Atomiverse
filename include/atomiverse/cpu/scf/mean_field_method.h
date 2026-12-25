@@ -227,6 +227,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class WithSolvent;
     template <typename Method>
     friend class Hessian;
+    friend class TkatchenkoScheffler;
     template <typename Method>
     friend class Polarizability;
     template <typename Method>

@@ -491,6 +491,16 @@ cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
 
 [[capabilities]]
+id = "dft.ts.forces"
+chapter = "dft.md"
+label = "Molecular Tkatchenko–Scheffler dispersion"
+scope = "Isolated H, C, O with RHF/STO-3G densities, neutral Hirshfeld volumes and analytic relaxed forces."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public C++ replay in regressions/scf/dispersion/molecular-ts against archived PySCF, HORTON and libMBD pins. Native timing via scf.ts-cpu."
+
+[[capabilities]]
 id = "dft.pw.periodic"
 chapter = "dft.md"
 label = "PW periodic energy, full forces and six-component stress"
