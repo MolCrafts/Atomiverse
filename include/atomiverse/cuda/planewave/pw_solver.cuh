@@ -79,7 +79,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
   public:
     bool uses_electronic_frame() const override { return true; }
     // ── Identity (constructor arguments, fixed after construction) ────
-    /// @brief Shared immutable builtin NC providers, keyed by atomic number.
+    /// @brief Shared immutable NC providers, keyed by atomic number.
     const std::vector<
         std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
         potentials;
@@ -133,8 +133,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        Fixed-occupation runs ignore this (solve \(n_e/2\) bands).
     int extra_bands = 4;
 
-    /// @brief Plane-wave DFT using builtin GTH and/or scalar NC-UPF providers.
-    /// @param potentials One builtin provider per atomic number in the frame.
+    /// @brief Plane-wave DFT using scalar norm-conserving providers.
+    /// @param potentials One non-null provider per atomic number in the frame.
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.

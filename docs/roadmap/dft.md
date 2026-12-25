@@ -947,7 +947,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Plane-wave DFT | ✓ | ✓ | [pw/rks][pw-rks]; CPU GTH and scalar NC-UPF share one operator path, including mixed-element cells; the independent NC project below has a matched Si₂ energy/full-force pin. CUDA ⊂ CPU |
-| External scalar NC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): immutable radial data/local callback on existing PW; published Si GTH-PBE-q4, Mermin energy, six force components and six standalone stress components against QE 7.6, plus Frame virial publication. The independent project covers single-species Si₂. Real scalar l≤3; no USPP/PAW/NLCC/spin-orbit |
+| External scalar NC provider | ✓ | ◐ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): immutable radial data/local callback on existing PW; published Si GTH-PBE-q4, Mermin energy, six force components and six standalone stress components against QE 7.6, plus Frame virial publication. The installed CUDA comparison targets restricted Γ Si₂ with Fermi–Dirac smearing. Real scalar l≤3; no USPP/PAW/NLCC/spin-orbit |
 | GPW DFT | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA first product slices |
 | Γ-point RKS | ✓ | ◐ | [gpw/rks][gpw-rks]; CUDA CPU-twin slice |
 | k-point RKS | ✓ | ✓ | [pw/rks][pw-rks] on both; [gpw/rks][gpw-rks] CPU; CUDA GPW remains ◐ |

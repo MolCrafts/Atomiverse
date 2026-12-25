@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include "operators.h"
 #include "pins.h"
 #include <array>
@@ -24,7 +27,7 @@ using namespace ATV;
 using cpu::pw::PW;
 
 namespace {
-void controls(PW& method) {
+void controls(auto& method) {
     method.tol = 1e-9;
     method.max_iter = 200;
     method.mix_beta = .2;
@@ -32,7 +35,7 @@ void controls(PW& method) {
     method.degauss = .02; // Ry; match the independently executed QE input.
     method.extra_bands = 2;
 }
-void energy(const PW& method, const cpu::Frame& frame) {
+void energy(const auto& method, const cpu::Frame& frame) {
     if (!method.last_result().converged)
         throw std::runtime_error("SCF did not converge");
     nc_example::near(method.last_result().energy_ha, nc_example::energy_ha,
@@ -42,7 +45,7 @@ void energy(const PW& method, const cpu::Frame& frame) {
                          * cpu::pw::qe_units::rydberg_to_ev,
                      1e-11, "Frame energy publication [eV]");
 }
-void force(const PW& method, const cpu::Frame& frame) {
+void force(const auto& method, const cpu::Frame& frame) {
     energy(method, frame);
     const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
                fz = frame.span(kAtom_fz);
@@ -58,6 +61,22 @@ void force(const PW& method, const cpu::Frame& frame) {
                 "components\n",
                 method.last_result().energy_ha,
                 method.last_result().iterations);
+}
+void check_stress(auto& method, cpu::Frame& frame) {
+    const auto stress = method.stress(frame);
+    energy(method, frame);
+    const auto& virial = frame.meta.get(kStress);
+    for (std::size_t i = 0; i < stress.size(); ++i) {
+        nc_example::near(stress[i],
+                         nc_example::stress_ha_bohr3[i]
+                             * units::kHartreePerBohr3InEvPerAngstrom3,
+                         nc_example::stress_tol_ev_angstrom3,
+                         "QE stress [eV/Å³]");
+        nc_example::near(virial[i], stress[i] * frame.box.volume(), 1e-11,
+                         "Frame virial [eV]");
+        std::printf("stress[%zu]=%.12g eV/Å³, virial=%.12g eV\n", i, stress[i],
+                    virial[i]);
+    }
 }
 // Internal consistency supplement at a moved geometry; absolute science
 // qualification remains the independent QE pin at the reference geometry.
@@ -110,9 +129,10 @@ int main(int argc, char** argv) {
         if (mode == "operators")
             return 0;
         if (mode != "si2" && mode != "lifecycle" && mode != "md"
-            && mode != "minimize")
+            && mode != "minimize" && mode != "cuda")
             throw std::invalid_argument(
-                "usage: nc-extension [operators|si2|lifecycle|md|minimize]");
+                "usage: nc-extension "
+                "[operators|si2|lifecycle|md|minimize|cuda]");
         cpu::Frame reference(2);
         reference.box = cpu::Box::cubic(6);
         const double xyz[2][3] = {{2, 2, 2}, {3.8, 3.2, 3}};
@@ -129,7 +149,41 @@ int main(int argc, char** argv) {
             throw std::runtime_error(
                 "PW replaced the external physics instance");
         auto frame = reference;
-        if (mode == "si2") {
+        if (mode == "cuda") {
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+            cuda::pw::PW device({provider}, 12, 1, cpu::xc::XCType::PBE);
+            controls(device);
+            auto gpu = reference;
+            auto measure = [](auto& solver, cpu::Frame& input,
+                              const char* backend) {
+                const auto begin = std::chrono::steady_clock::now();
+                solver.forces(input);
+                force(solver, input);
+                check_stress(solver, input);
+                const auto elapsed = std::chrono::steady_clock::now() - begin;
+                std::printf("Si2 %s forces+stress %.9g s\n", backend,
+                            std::chrono::duration<double>(elapsed).count());
+            };
+            measure(method, frame, "CPU");
+            measure(device, gpu, "CUDA");
+            auto compare = [](double actual, double expected,
+                              const char* name) {
+                nc_example::near(actual, expected, 1e-9 * std::abs(expected),
+                                 name);
+            };
+            compare(gpu.meta.get(kEnergy), frame.meta.get(kEnergy),
+                    "energy [eV]");
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                for (int i = 0; i < 2; ++i)
+                    compare(gpu.span(key)[i], frame.span(key)[i],
+                            "force [eV/Å]");
+            for (int i = 0; i < 6; ++i)
+                compare(gpu.meta.get(kStress)[i], frame.meta.get(kStress)[i],
+                        "virial [eV]");
+#else
+            throw std::invalid_argument("cuda requires a CUDA installation");
+#endif
+        } else if (mode == "si2") {
             mark_forces(frame);
             method.run(frame);
             energy(method, frame);
@@ -144,20 +198,7 @@ int main(int argc, char** argv) {
                              "QE const-Frame energy [Ha]");
             method.forces(frame);
             force(method, frame);
-            const auto stress = method.stress(frame);
-            energy(method, frame);
-            const auto& virial = frame.meta.get(kStress);
-            for (std::size_t i = 0; i < stress.size(); ++i) {
-                nc_example::near(stress[i],
-                                 nc_example::stress_ha_bohr3[i]
-                                     * units::kHartreePerBohr3InEvPerAngstrom3,
-                                 nc_example::stress_tol_ev_angstrom3,
-                                 "QE stress [eV/Å³]");
-                nc_example::near(virial[i], stress[i] * frame.box.volume(),
-                                 1e-11, "Frame virial [eV]");
-                std::printf("stress[%zu]=%.12g eV/Å³, virial=%.12g eV\n", i,
-                            stress[i], virial[i]);
-            }
+            check_stress(method, frame);
             // The same method (and provider pointer), nested in the existing
             // one-pass workflow. Repeated evaluation must not double forces.
             {

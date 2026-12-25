@@ -222,13 +222,10 @@ PW::PW(std::vector<
     if (!std::holds_alternative<std::monostate>(dispersion))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
     if (potentials.empty()
-        || std::any_of(potentials.begin(), potentials.end(), [](const auto& p) {
-               return !dynamic_cast<const cpu::pw::GthPseudopotential*>(p.get())
-                      && !dynamic_cast<const cpu::pw::UpfPseudopotential*>(
-                          p.get());
-           }))
+        || std::any_of(potentials.begin(), potentials.end(),
+                       [](const auto& p) { return !p; }))
         throw std::invalid_argument(
-            "cuda::pw::PW: builtin GTH/UPF NC providers are required");
+            "cuda::pw::PW: non-null norm-conserving potentials are required");
     this->on(ATV::pw::Phase::veff).add_ref(loop_->veff_stage);
     this->on(ATV::pw::Phase::diagonalize).add_ref(loop_->diag_stage);
     this->on(ATV::pw::Phase::density).add_ref(loop_->density_stage);

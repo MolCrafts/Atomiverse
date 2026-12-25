@@ -1,4 +1,4 @@
-# An independent CPU norm-conserving potential
+# An independent norm-conserving potential
 
 This separate C++20 project derives `ATV::electronic::NormConservingPotential`.
 `PublishedSi` directly supplies the published Si GTH-PBE-q4 parameters of
@@ -20,6 +20,16 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./build/nc-extension lifecycle
 OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 ./build/nc-extension md
 OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 ./build/nc-extension minimize
 ```
+
+With a CUDA installation, configure with `-DCMAKE_CUDA_ARCHITECTURES`
+set to your GPU architecture. Run
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./build/nc-extension cuda`
+in FP64. This mode shares the immutable Si provider between two independent
+PW methods. It checks both against the QE pins below and compares the Frame
+energy, six force components and six virial entries at 1e-9 relative to CPU.
+The CUDA method samples the callback during host setup. The existing device
+band solver applies the rotated projectors with two complex matrix products
+and diagonal scaling. The derivative contractions retain the original full D.
 
 Only `find_package(Atomiverse CONFIG REQUIRED COMPONENTS PW EVALUATE)` and
 `Atomiverse::atomiverse` are used. There is no source-tree include path.

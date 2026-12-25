@@ -13,6 +13,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
+#include "cpu/planewave/internal/pw_test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -106,6 +108,22 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     // code computes the same functional on both backends. PBE has a device
     // path, so the default is runnable — no throw to assert here.
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
+}
+
+TEST(PW, ConstructorRetainsExternalProviderLikeCpu) {
+    const auto provider =
+        std::make_shared<const atv_test::planewave::SampledNc>();
+    const cpu::pw::PW host({provider}, 12.0, 1);
+    const cuda::pw::PW device({provider}, 12.0, 1);
+    EXPECT_EQ(device.potentials, host.potentials);
+}
+
+TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
+    EXPECT_THROW(cuda::pw::PW({}, 12.0, 1), std::invalid_argument);
+    const auto provider =
+        std::make_shared<const atv_test::planewave::SampledNc>();
+    EXPECT_THROW(cuda::pw::PW({provider, nullptr}, 12.0, 1),
+                 std::invalid_argument);
 }
 
 TEST(PW, ConstructorRejectsD3WithoutPbe) {
