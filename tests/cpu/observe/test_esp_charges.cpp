@@ -20,6 +20,10 @@ TEST(MKCharges, FitPotentialRecoversPointChargesOnGrid) {
     check_neutral(MKCharges{}, 364);
 }
 
+TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
+    check_inconsistent_samples(MKCharges{});
+}
+
 TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
     check_ion(MKCharges{});
 }
@@ -43,6 +47,10 @@ TEST(MKCharges, GridRejectsElementWithoutBondiRadius) {
 
 TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) {
     check_neutral(ChelpgCharges{}, 8485);
+}
+
+TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
+    check_inconsistent_samples(ChelpgCharges{});
 }
 
 TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {

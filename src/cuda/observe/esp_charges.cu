@@ -1,3 +1,6 @@
+#ifdef ATV_ESP_REPLAY
+#include "esp_samples.h"
+#endif
 #include "../scf/internal/esp_fit.cuh"
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -145,7 +148,11 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
     alloc(eigen_, n);
     alloc(projection_, n);
     ATV_CUDA_CHECK(device_malloc(&info_, sizeof(int)));
-    ATV_CUDA_CHECK(cudaMallocHost(&host_, (n + 3) * sizeof(double)));
+    size_t host_count = n + 3;
+#ifdef ATV_ESP_REPLAY
+    host_count += points_;
+#endif
+    ATV_CUDA_CHECK(cudaMallocHost(&host_, host_count * sizeof(double)));
     checked(cusolverDnDsyevd_bufferSize(solver_, CUSOLVER_EIG_MODE_VECTOR,
                                         CUBLAS_FILL_MODE_LOWER, n, matrix_, n,
                                         eigen_, &lwork_));
@@ -245,7 +252,15 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy) {
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, rhs_, (n + 3) * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));
+#ifdef ATV_ESP_REPLAY
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_ + n + 3, potential_,
+                                   points_ * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream_));
+#endif
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
+#ifdef ATV_ESP_REPLAY
+    ATV::internal::esp_samples.assign(host_ + n + 3, host_ + n + 3 + points_);
+#endif
     if (host_[n + 1] != 0 || host_[n + 2] != 0 || !std::isfinite(host_[n]))
         throw std::runtime_error("ESP eigensolve failed or nonfinite solution");
     for (int i = 0; i < atoms_; ++i)

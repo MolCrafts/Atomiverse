@@ -1,9 +1,14 @@
 // Standalone public API replay. Run beside the PySCF 2.15.1 data files.
+#include "esp_samples.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/units.h"
@@ -19,12 +24,39 @@
 using namespace ATV;
 
 namespace {
+using Values = std::vector<double>;
+struct Fit {
+    Values q, v, residual;
+};
+
+bool compare(const char* label, const Values& values, const Values& reference) {
+    if (values.size() != reference.size() || values.empty())
+        return false;
+    double worst = 0, zero = 0;
+    size_t index = 0;
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (!std::isfinite(values[i]) || !std::isfinite(reference[i]))
+            return false;
+        const double delta = std::abs(values[i] - reference[i]);
+        if (reference[i] == 0)
+            zero = std::max(zero, delta);
+        else if (delta / std::abs(reference[i]) > worst) {
+            worst = delta / std::abs(reference[i]);
+            index = i;
+        }
+    }
+    std::printf(" %s_rel=%.9g@%zu zero_abs=%.9g", label, worst, index, zero);
+    return worst <= 1e-9 && zero <= 1e-12;
+}
+
 template <class Model>
 bool replay(const Model& model, const char* name, std::size_t count,
             const std::array<double, 3>& expected, const cpu::Frame& frame,
-            const cpu::scf::MeanFieldOutputs& outputs) {
+            const cpu::scf::MeanFieldOutputs& outputs, bool tight) {
     const auto grid = model.grid(frame);
-    std::ifstream input(std::string("h2o_") + name + "_pyscf_2.15.1.dat");
+    const auto base =
+        std::string("h2o_") + name + (tight ? "_tight" : "") + "_pyscf_2.15.1";
+    std::ifstream input(base + ".dat"), errors(base + ".residual");
     std::string header;
     if (grid.size() != count || !std::getline(input, header))
         return false;
@@ -41,16 +73,76 @@ bool replay(const Model& model, const char* name, std::size_t count,
     if (!(input >> std::ws).eof())
         return false;
 
-    auto check = [&](const char* path, const std::vector<double>& q) {
-        if (q.size() != expected.size())
+    Fit pin{Values(3), potential, Values(count)};
+    if (!std::getline(errors, header))
+        return false;
+    const auto offset = header.find("q [e] ");
+    if (offset == std::string::npos)
+        return false;
+    std::istringstream charges(header.substr(offset + 6));
+    for (auto& q : pin.q)
+        if (!(charges >> q))
             return false;
-        std::printf("%s %zu %s [e] %.17g %.17g %.17g\n", name, count, path,
-                    q[0], q[1], q[2]);
-        for (std::size_t a = 0; a < q.size(); ++a)
-            if (!std::isfinite(q[a]) || std::abs(q[a] - expected[a]) > 1e-3)
-                return false;
-        return std::abs(q[0] + q[1] + q[2]) <= 1e-10
-               && std::abs(q[1] - q[2]) <= 2e-3;
+    for (auto& r : pin.residual)
+        if (!(errors >> r))
+            return false;
+    if (!(errors >> std::ws).eof())
+        return false;
+
+    bool valid = true;
+    Values twice_nuclear(count);
+    auto check = [&](const char* path, Values q, const Fit* host = nullptr) {
+        Fit fit{std::move(q), std::move(ATV::internal::esp_samples),
+                Values(count)};
+        if (fit.q.size() != 3 || fit.v.size() != count)
+            throw std::runtime_error("missing fit or diagnostic samples");
+        Values independent(count);
+        std::array<double, 3> gradient{};
+        double squares = 0, peak = 0;
+        for (size_t k = 0; k < count; ++k) {
+            double predicted = 0;
+            std::array<double, 3> row{};
+            for (int a = 0; a < 3; ++a) {
+                row[a] = 1
+                         / (units::kAngstromInBohr
+                            * std::hypot(grid[k][0] - frame.span(kAtom_x)[a],
+                                         grid[k][1] - frame.span(kAtom_y)[a],
+                                         grid[k][2] - frame.span(kAtom_z)[a]));
+                predicted += row[a] * fit.q[a];
+            }
+            twice_nuclear[k] = 2 * (8 * row[0] + row[1] + row[2]);
+            independent[k] = predicted - pin.v[k];
+            const double r = fit.residual[k] = predicted - fit.v[k];
+            squares += r * r;
+            peak = std::max(peak, std::abs(r));
+            for (int a = 0; a < 3; ++a)
+                gradient[a] += row[a] * r;
+        }
+        const auto& x = fit.q;
+        const double total = x[0] + x[1] + x[2];
+        const double lambda = -(gradient[0] + gradient[1] + gradient[2]) / 3;
+        double defect = 0;
+        for (double g : gradient)
+            defect = std::max(defect, std::abs(g + lambda));
+        std::printf("%s %s q=%.17g %.17g %.17g sum=%.9g rms=%.9g max=%.9g "
+                    "stationarity=%.9g",
+                    base.c_str(), path, x[0], x[1], x[2], total,
+                    std::sqrt(squares / count), peak, defect);
+        valid &= std::abs(total) <= 1e-10 && std::abs(x[1] - x[2]) <= 2e-3
+                 && defect <= 1e-10;
+        for (size_t a = 0; a < 3; ++a)
+            valid &= std::abs(x[a] - expected[a]) <= 1e-3;
+        valid &= compare("q", x, pin.q);
+        valid &= compare("V", fit.v, pin.v);
+        valid &= compare("r", fit.residual, pin.residual);
+        valid &= compare("pinned_r", independent, pin.residual);
+        if (host) {
+            valid &= compare("cpu_q", x, host->q);
+            valid &= compare("cpu_V", fit.v, host->v);
+            valid &= compare("cpu_r", fit.residual, host->residual);
+        }
+        std::puts("");
+        return fit;
     };
     // RHF annotates the Frame with electronic units (eV/e).
     const auto e = units::PhysicalUnits::from_style("electronic");
@@ -58,9 +150,20 @@ bool replay(const Model& model, const char* name, std::size_t count,
                                      units::kHartreeInEv * e.energy().scale, 0};
     const auto supplied = model.fit_potential(potential, grid, frame, 0.0,
                                               hartree / e.charge(), e.length());
-    const bool external = check("fit_potential", supplied);
-    const auto reference = model.fit(outputs, frame);
-    bool valid = check("fit", reference) && external;
+    const auto cpu_supplied = check("fit_potential", supplied);
+    const auto reference = check("fit", model.fit(outputs, frame));
+
+    // Check the controls independently of molecular convergence. Change
+    // V = nuclear - electronic to nuclear + electronic, then just one sample.
+    auto wrong = reference.v;
+    for (size_t k = 0; k < count; ++k)
+        wrong[k] = twice_nuclear[k] - wrong[k];
+    std::printf("%s controls", base.c_str());
+    valid &= !compare("reversed_sign", wrong, pin.v);
+    wrong = cpu_supplied.v;
+    wrong[count / 2] += 1e-6;
+    valid &= !compare("single_probe", wrong, pin.v);
+    std::puts("");
 #ifdef ATV_HAS_CUDA
     using Device =
         std::conditional_t<std::is_same_v<Model, cpu::MKCharges>,
@@ -68,20 +171,12 @@ bool replay(const Model& model, const char* name, std::size_t count,
     const Device device;
     if (device.grid(frame) != grid)
         return false;
-    auto compare = [&](const char* path, const auto& q, const auto& cpu_q) {
-        if (!check(path, q) || q.size() != cpu_q.size())
-            return false;
-        for (std::size_t i = 0; i < q.size(); ++i)
-            if (!(std::abs(q[i] - cpu_q[i]) <= 1e-9 * std::abs(cpu_q[i])))
-                return false;
-        return true;
-    };
     ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, 0, 1e-12, 200};
-    valid &= compare("cuda_fit_potential",
-                     device.fit_potential(potential, grid, frame, 0.,
-                                          hartree / e.charge(), e.length()),
-                     supplied);
-    valid &= compare("cuda_fit", device.fit(rhf, frame), reference);
+    check("cuda_fit_potential",
+          device.fit_potential(potential, grid, frame, 0., hartree / e.charge(),
+                               e.length()),
+          &cpu_supplied);
+    check("cuda_fit", device.fit(rhf, frame), &reference);
     valid &= rhf.converged() && std::isfinite(rhf.energy());
 #endif
     return valid;
@@ -104,13 +199,17 @@ int main() {
     if (!rhf.converged() || !std::isfinite(rhf.energy()))
         return 1;
     const auto outputs = rhf.result_handle();
-    const bool mk =
-        replay(cpu::MKCharges{}, "mk", 364,
-               {-0.8070921420826791, 0.40400813835520338, 0.40308400372747571},
-               frame, outputs);
-    const bool chelpg =
-        replay(cpu::ChelpgCharges{}, "chelpg", 8485,
-               {-0.80500612385678549, 0.40200885942968734, 0.40299726442709821},
-               frame, outputs);
-    return mk && chelpg ? 0 : 1;
+    bool valid = true;
+    for (bool tight : {false, true}) {
+        const bool mk = replay(
+            cpu::MKCharges{}, "mk", 364,
+            {-0.8070921420826791, 0.40400813835520338, 0.40308400372747571},
+            frame, outputs, tight);
+        const bool chelpg = replay(
+            cpu::ChelpgCharges{}, "chelpg", 8485,
+            {-0.80500612385678549, 0.40200885942968734, 0.40299726442709821},
+            frame, outputs, tight);
+        valid &= mk && chelpg;
+    }
+    return valid ? 0 : 1;
 }

@@ -7,6 +7,10 @@ using ATV::cuda::MKCharges;
 TEST(MKCharges, FitPotentialMatchesCpu) {
     compare_potential(MKCharges{}, ATV::cpu::MKCharges{});
 }
+TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
+    check_inconsistent_samples(MKCharges{});
+}
+
 TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
     check_ion(MKCharges{});
 }
@@ -22,6 +26,10 @@ TEST(MKCharges, FitPotentialRejectsMismatchedSamples) {
 TEST(ChelpgCharges, FitPotentialMatchesCpu) {
     compare_potential(ChelpgCharges{}, ATV::cpu::ChelpgCharges{});
 }
+TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
+    check_inconsistent_samples(ChelpgCharges{});
+}
+
 TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) {
     check_ion(ChelpgCharges{});
 }

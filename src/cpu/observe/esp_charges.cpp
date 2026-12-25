@@ -1,3 +1,6 @@
+#ifdef ATV_ESP_REPLAY
+#include "esp_samples.h"
+#endif
 #include "atomiverse/cpu/units/frame.h"
 /// @file cpu/observe/esp_charges.cpp
 /// @brief MK / CHELPG ESP-fitted charges implementation. @see esp_charges.h
@@ -177,6 +180,9 @@ constrained_fit(const std::vector<double>& V,
     const int natm = static_cast<int>(sites.z.size());
     const std::size_t npts = grid_ang.size();
 
+#ifdef ATV_ESP_REPLAY
+    ATV::internal::esp_samples = V;
+#endif
     // Design matrix column A: 1/|r_k − R_A| [1/Bohr].
     RealMatrix rinv = xt::zeros<double>({static_cast<int>(npts), natm});
     for (std::size_t k = 0; k < npts; ++k)
@@ -190,17 +196,18 @@ constrained_fit(const std::vector<double>& V,
     const int n = natm + 1;
     RealMatrix K = xt::zeros<double>({n, n});
     RealVector rhs = xt::zeros<double>({n});
+    // Small residuals are sensitive to rounding in long probe sums.
     for (int a = 0; a < natm; ++a) {
-        for (int b = 0; b < natm; ++b) {
-            double s = 0.0;
+        for (int b = 0; b <= a; ++b) {
+            long double sum = 0;
             for (std::size_t k = 0; k < npts; ++k)
-                s += rinv(k, a) * rinv(k, b);
-            K(a, b) = s;
+                sum += rinv(k, a) * rinv(k, b);
+            K(a, b) = K(b, a) = static_cast<double>(sum);
         }
-        double s = 0.0;
+        long double sum = 0;
         for (std::size_t k = 0; k < npts; ++k)
-            s += rinv(k, a) * V[k];
-        rhs(a) = s;
+            sum += rinv(k, a) * V[k];
+        rhs(a) = static_cast<double>(sum);
         K(a, natm) = 1.0;
         K(natm, a) = 1.0;
     }

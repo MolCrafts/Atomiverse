@@ -80,6 +80,21 @@ void check_neutral(const Model& model, std::size_t count) {
     EXPECT_NEAR(q[1], q[2], 1e-8);               // symmetric H equal
 }
 
+// Equal and opposite errors on identical rows are orthogonal to D.
+template <class Model>
+void check_inconsistent_samples(const Model& model) {
+    const auto frame = h2o_frame();
+    auto grid = model.grid(frame);
+    grid.push_back(grid.front());
+    auto v = point_charge_potential(frame, kTrueQ, grid);
+    v.front() += 0.01;
+    v.back() -= 0.01;
+    const auto q = model.fit_potential(v, grid, frame, 0.);
+    ASSERT_EQ(q.size(), kTrueQ.size());
+    for (size_t i = 0; i < q.size(); ++i)
+        EXPECT_NEAR(q[i], kTrueQ[i], 1e-9 * std::abs(kTrueQ[i]));
+}
+
 /// Nonzero total-charge constraint holds exactly through the KKT row.
 template <class Model>
 void check_ion(const Model& model) {
