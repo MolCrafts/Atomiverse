@@ -140,17 +140,27 @@ def _shared_libraries(root: Path, *, recursive: bool = False) -> list[Path]:
                    for file in discover(pattern) if file.is_file()})
 
 
-def _correlation_observables(hf, total, correlation, **components):
+def _correlation_totals(hf, total, correlation):
     values = {
         "hf_energy_hartree": float(hf),
         "energy_hartree": float(total),
         "correlation_energy_hartree": float(correlation),
-        **{name: float(value) for name, value in components.items()},
     }
     if (not all(math.isfinite(value) for value in values.values())
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
-                   - values["correlation_energy_hartree"]) > 1e-10
-            or components and abs(values["correlation_energy_hartree"]
+                   - values["correlation_energy_hartree"]) > 1e-10):
+        raise ScientificFailure("Post-HF energies are nonfinite or inconsistent")
+    return values
+
+
+def _correlation_observables(hf, total, correlation, **components):
+    values = _correlation_totals(hf, total, correlation)
+    if components.keys() not in ({"opposite_spin_energy_hartree", "same_spin_energy_hartree"},
+                                 {"second_order_energy_hartree", "third_order_energy_hartree"}):
+        raise ScientificFailure("Expected a complete MP2 spin or MP3 order decomposition")
+    values.update({name: float(value) for name, value in components.items()})
+    if (not all(math.isfinite(values[name]) for name in components)
+            or abs(values["correlation_energy_hartree"]
                    - sum(values[name] for name in components)) > 1e-10):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
@@ -243,7 +253,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
-                observables = _correlation_observables(hf_energy, result.e_tot, result.e_corr)
+                observables = _correlation_totals(hf_energy, result.e_tot, result.e_corr)
                 observables.update(residual_l2=correlation.residual_l2, residual_max=correlation.residual_max)
             elif correlation_method == "MP2":
                 observables = _correlation_observables(
@@ -400,7 +410,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 norm = float(np.linalg.norm(delta))
                 if not correlation.converged or not norm < 1e-10:
                     raise NotConverged("PySCF UCCSD failed the returned-amplitude check")
-                observables = _correlation_observables(energy, correlation.e_tot, corr)
+                observables = _correlation_totals(energy, correlation.e_tot, corr)
                 observables.update(residual_l2=norm, residual_max=float(np.max(np.abs(delta))))
             elif mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
