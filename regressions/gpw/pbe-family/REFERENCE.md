@@ -104,6 +104,25 @@ stress and trace limits. With `--cuda` and `ATV_BENCH_PERIODIC_CUDA`
 set, it additionally requires 1e−9 relative FP64 agreement with the CPU
 for every signed component and each selected orbital.
 
+### Empty β at default screening
+
+Use the first two H sites of `h3_fixture.h`, set the local count to two,
+and call `configure(method, 0)` for occupations (2, 0). Keep the 80 Ry
+grid, 1e−10 Gaussian screening and 1e−5 Ha residual threshold. Compare
+the energy and all four levels of each spin from `run(frame)` between
+backends at 1e−9 relative. The external check is the energy within
+5e−6 Ha. With the same data directory as above, run
+
+```bash
+cp2k.psmp -i tools/cp2k_oracle/inputs/gpw-uks-screening/gpw-h2-uks-pbe.inp
+```
+
+CP2K 2026.2 printed
+
+```
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -0.857086624153416
+```
+
 ### Compact Γ spin integration
 
 The reference contraction is `collocate_density_spin` and

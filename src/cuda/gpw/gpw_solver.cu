@@ -2099,8 +2099,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         // payload. Device eigen of d_Ha/d_Hb replaces host store_converged_state_uks
         // → dual diagonalize_fock (cuda-gpw-uks-payload-device).
         {
-            ao_a.download_P(Pa.data());
-            ao_b.download_P(Pb.data());
             const double e_final = build_uks_energy_device(
                 ao_a.d_P(), ao_b.d_P(), /*store_grids=*/true);
             result_.e_total = e_final;
@@ -2113,6 +2111,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             ao_a.eigen_from_device(d_Ha, result_.eps.data(), result_.C.data());
             ao_b.eigen_from_device(d_Hb, result_.eps_beta.data(),
                                    result_.C_beta.data());
+            // Match store_converged_state_uks: publish occupied projectors
+            // of the final raw Hamiltonians alongside their eigenvectors.
+            ao_a.download_P(Pa.data());
+            ao_b.download_P(Pb.data());
             // H_ks: boundary D2H of assembled device H (no host H0+V rebuild).
             result_.H_ks = xt::zeros<double>({nb, nb});
             result_.H_ks_beta = xt::zeros<double>({nb, nb});
