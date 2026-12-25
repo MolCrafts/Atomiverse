@@ -75,10 +75,15 @@ md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate,
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)
-        for (auto phase : kStep)
-            if (!reuse || phase != md::Phase::pre_exchange
-                || ctx.md.reneighbor_requested)
-                sllod.launch({ctx, f, slot_of(phase), s});
+        for (auto phase : kStep) {
+            if (phase == md::Phase::pre_exchange) {
+                const bool requested = ctx.md.reneighbor_requested;
+                ctx.md.reneighbor_requested = false;
+                if (reuse && !requested)
+                    continue;
+            }
+            sllod.launch({ctx, f, slot_of(phase), s});
+        }
     return sllod.thermostat_chain();
 }
 
