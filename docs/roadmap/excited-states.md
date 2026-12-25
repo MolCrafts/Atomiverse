@@ -28,8 +28,8 @@ Response and many-body methods on HF/KS references. Legend:
 | ---------- | :-: | :--: | ----- |
 | ADC(2) | ✓ | ○ | `ADC<RHF>::adc2` after `RHF::run` |
 | ADC(2)-x | ✓ | ○ | `ADC<RHF>::adc2x` |
-| IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match [PySCF](../../regressions/scf/adc/REFERENCE.md). Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. |
-| CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. [PySCF pins](../../regressions/scf/adc/REFERENCE.md) cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. |
+| IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match PySCF 2.15.1. Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. |
+| CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in `regressions/scf/adc/REFERENCE.md` cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. |
 | EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 
