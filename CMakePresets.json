@@ -145,7 +145,7 @@
       },
       "execution": {
         "timeout": 10,
-        "jobs": 0
+        "jobs": 4
       },
       "filter": {
         "exclude": {
