@@ -24,7 +24,8 @@ OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 ./build/nc-extension minimize
 With a CUDA installation, configure with `-DCMAKE_CUDA_ARCHITECTURES`
 set to your GPU architecture. Run
 `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./build/nc-extension cuda`
-in FP64. This mode shares the immutable Si provider between two independent
+in FP64. This comparison tightens the density residual tolerance to 1e-12
+on both backends to resolve the derivatives. It shares the immutable Si provider between two independent
 PW methods. It checks both against the QE pins below and compares the Frame
 energy, six force components and six virial entries at 1e-9 relative to CPU.
 The CUDA method samples the callback during host setup. The existing device

@@ -153,6 +153,8 @@ int main(int argc, char** argv) {
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
             cuda::pw::PW device({provider}, 12, 1, cpu::xc::XCType::PBE);
             controls(device);
+            // Density convergence must resolve relative errors in derivatives.
+            method.tol = device.tol = 1e-12;
             auto gpu = reference;
             auto measure = [](auto& solver, cpu::Frame& input,
                               const char* backend) {
