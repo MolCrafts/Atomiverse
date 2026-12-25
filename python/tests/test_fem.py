@@ -99,6 +99,14 @@ class TestStaticProblem:
         assert _problem(element(), linear_solver).run(frame) < 1e-10
         _assert_hooke(frame)
 
+    def test_run_reads_column_major_element_nodes(self) -> None:
+        frame = _pulled_cube(QuadraticTetrahedron())
+        elements = molpy.Block()
+        elements["nodes"] = np.asfortranarray(np.array(frame["elements"]["nodes"]))
+        frame["elements"] = elements
+        _problem(QuadraticTetrahedron()).run(frame)
+        _assert_hooke(frame)
+
     def test_run_keeps_loads_and_mesh(self) -> None:
         frame = _pulled_cube(LinearTetrahedron())
         before = {
