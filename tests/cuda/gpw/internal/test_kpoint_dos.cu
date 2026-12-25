@@ -52,12 +52,14 @@ TEST(KpointDos, BandEdgesPreservesFirstTiedSpinAndPoint) {
 TEST(KpointDos, GaussianDosMatchesWeightedCappedSpectraInCapturedGraph) {
     constexpr int bins = 400;
     constexpr double sigma = 0.025;
-    const std::vector<double> levels{-0.4, 0.01,  4, -0.2,  0.12, 5,
-                                     -0.5, -0.02, 6, -0.18, 0.21, 7};
+    const std::vector<double> levels{-0.4, NAN, 4, -0.2,  0.12, 5,
+                                     -0.5, NAN, 6, -0.18, 0.21, 7};
     const std::vector<double> inputs{0.25, 0.75, 0.003};
     thrust::device_vector<double> eigen(levels.begin(), levels.end());
     thrust::device_vector<double> params(inputs.begin(), inputs.end());
-    thrust::device_vector<double> output(4 * bins + 1);
+    thrust::device_vector<double> output(4 * bins + 3);
+    thrust::device_vector<int> ranks(2, 2);
+    ranks[0] = 1;
     auto* p = thrust::raw_pointer_cast(params.data());
     auto* d = thrust::raw_pointer_cast(output.data());
     cudaStream_t stream;
@@ -70,8 +72,8 @@ TEST(KpointDos, GaussianDosMatchesWeightedCappedSpectraInCapturedGraph) {
             cudaSuccess);
         ATV::cuda::gpw::internal::gaussian_dos(
             stream, thrust::raw_pointer_cast(eigen.data()), p, spins, 2, 3, 2,
-            sigma, bins, lo, hi, p + 2, d, d + bins, d + 3 * bins,
-            d + 4 * bins);
+            thrust::raw_pointer_cast(ranks.data()), sigma, bins, lo, hi, p + 2,
+            d, d + bins, d + 3 * bins, d + 4 * bins);
         cudaGraph_t graph;
         ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
         cudaGraphExec_t exec;
@@ -94,9 +96,12 @@ TEST(KpointDos, GaussianDosMatchesWeightedCappedSpectraInCapturedGraph) {
             const auto* row = levels.data() + 6 * s;
             std::vector<double> dos;
             ATV::cpu::gpw::gaussian_dos(
-                {row[0], row[1], row[3], row[4]}, {0.25, 0.25, 0.75, 0.75},
+                {row[0], row[3], row[4]}, {0.25, 0.75, 0.75},
                 spins == 1 ? lo : -0.6, spins == 1 ? hi : 0.31, bins, sigma,
                 grid, dos, 2.0 / spins);
+            if (spins == 2)
+                check(4 * bins + 1 + s, ATV::cpu::gpw::integrate_dos_to(
+                                            grid, dos, inputs.back()));
             for (int i = 0; i < bins; ++i) {
                 if (spins == 2)
                     check((s + 1) * bins + i, dos[i]);

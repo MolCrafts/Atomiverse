@@ -34,6 +34,9 @@ void measure_spectrum(Method& method, ATV::cpu::Frame& frame, int samples,
             throw std::runtime_error("Band SCF did not converge");
         std::cout << "ATV_BANDS " << r.energy_ha << ' ' << r.e_fermi_ha << ' '
                   << r.gap_ha << ' ' << r.vbm_k << ' ' << r.cbm_k << '\n';
+        std::cout << "ATV_EDGES " << r.e_vbm_ha << ' ' << r.e_cbm_ha << ' '
+                  << r.vbm_k << ' ' << r.cbm_k << ' ' << r.vbm_band << ' '
+                  << r.cbm_band << '\n';
         emit("ATV_PATH", r.kfrac, r.eigenvalues_ha, r.eigenvalues_beta_ha);
     } else {
         Dos dos;
@@ -58,6 +61,7 @@ void measure_spectrum(Method& method, ATV::cpu::Frame& frame, int samples,
                           << r.dos_beta.at(i);
             std::cout << '\n';
         }
+        std::cout << "ATV_EDGES " << r.e_vbm_ha << ' ' << r.e_cbm_ha << '\n';
         const auto& scf = method.last_result();
         emit("ATV_MESH", scf.k_frac, scf.eps_k, scf.eps_k_beta);
     }

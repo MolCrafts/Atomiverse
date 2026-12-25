@@ -595,13 +595,33 @@ The internal DOS operation takes sorted mesh levels and a device cutoff.
 A block scans the first and last retained level in each spin and k row
 to set the common grid when no window is specified. Each (spin, bin)
 block reduces the Gaussian sum above over the retained levels using CUB.
-The final block adds the spin channels and reduces trapezoids. If the
+The final blocks integrate the summed curve and each spin channel separately. If the
 cutoff lies a fraction `t` across an interval of width `h`, the contribution
 is `t h [2 D_i + t (D_{i+1} - D_i)] / 2`, the integral of the linear
 interpolant. Work scales as spins × bins × k points × retained bands.
 Only the output curves, grid and count need global storage beyond the inputs.
 The kernel comparison checks broadening and integration given levels.
 It does not validate the SCF, occupations or path eigensystem.
+
+### Frozen path and parity checks
+
+CP2K 2026.2 uses `do_calculate_band_structure` and `calculate_kp_orbitals`
+in `qs_band_structure.F` to reuse the converged potential. As in
+`do_general_diag_kp` in `qs_scf_diagonalization.F`, each point solves
+the generalized Hermitian problem. For a supplied frozen grid potential,
+the device workspace integrates Bloch AOs and adds the fixed Hamiltonian,
+`H = H0 + w χ† diag(V) χ`. The prepared canonical transform satisfies
+`X† S X = I`, so the retained eigenvalues equal those of `X† H X`.
+Adjacent points with equal rank share an eigenvalue-only batch on supported
+toolkits. Each row keeps its original path position. For N AOs, G grid
+points and rank M the cost per point is O(G N² + N² M + M³).
+The basis, H0 and X persist across spins. No path density is formed.
+
+For FP64 comparisons, pass the CPU JSON lines to `--cpu-records`.
+The checker compares every level, edge energy, count and grid sample
+with absolute tolerance 1e-12 and relative tolerance 1e-9. Spin labels
+and path edge indices must match exactly. The internal solve checks a
+supplied potential independently of multi-k SCF convergence.
 
 ### External records and limits
 

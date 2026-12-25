@@ -1,8 +1,10 @@
 """Synthetic checks for the GPW spectral pin and comparison formats."""
 
+from copy import deepcopy
+
 import pytest
 
-from benchmarks.periodic.gpw_spectra import check
+from benchmarks.periodic.gpw_spectra import check, parity
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
 
@@ -43,3 +45,39 @@ def test_check_rejects_a_uniform_level_shift_even_with_correct_gap():
         "ATV_PATH": [[1, 0, 0, 0, *(e / HARTREE_IN_EV + 0.002 for e in levels)]],
     }
     assert check("si-path", records, pin)["failures"] == ["levels"]
+
+
+@pytest.mark.parametrize(
+    "key,column",
+    [
+        ("ATV_EDGES", 3),
+        ("ATV_MESH", 0),
+        ("ATV_MESH", 4),
+        ("ATV_BIN", 1),
+        ("ATV_BIN", 3),
+        ("ATV_DOS", 4),
+    ],
+)
+def test_parity_rejects_one_wrong_spectral_field(key, column):
+    path = key == "ATV_EDGES"
+    case = "si-path" if path else "uks-mesh"
+    cpu = (
+        {
+            "ATV_EDGES": [[-1, 1, 0, 1, 7, 8]],
+            "ATV_PATH": [[1, 0, 0, 0, -1, 1]],
+            "ATV_BANDS": [[-10, 0, 2, 0, 1]],
+        }
+        if path
+        else {
+            "ATV_EDGES": [[-1, 1]],
+            "ATV_MESH": [[1, 0, 0, 0, -1, 1]],
+            "ATV_BIN": [[0, 4, 2, 2]],
+            "ATV_DOS": [[-10, 0, 2, 16, 8, 8]],
+        }
+    )
+    actual = deepcopy(cpu)
+    assert not parity(case, actual, cpu)
+    actual[key][0][column] += (
+        1e-11 if key in {"ATV_EDGES", "ATV_MESH"} and column < 4 else 0.01
+    )
+    assert parity(case, actual, cpu) == [key]

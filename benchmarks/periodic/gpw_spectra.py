@@ -82,6 +82,30 @@ def run(binary, case, pin):
     return {"case": case, "seconds": seconds, "records": records}
 
 
+def parity(case, records, cpu):
+    """Compare every spectral value and require exact spin and edge identities."""
+    path = "path" in case
+    rows = "ATV_PATH" if path else "ATV_MESH"
+    summary = "ATV_BANDS" if path else "ATV_DOS"
+    labels = {rows, summary, "ATV_EDGES"}
+    if not path:
+        labels.add("ATV_BIN")
+    failures = []
+    for key in sorted(labels):
+        actual, reference = records.get(key), cpu.get(key)
+        if not compare_values(actual, reference, 1e-12, 1e-9)["pass"]:
+            failures.append(key)
+            continue
+        a, b = np.asarray(actual), np.asarray(reference)
+        if key == rows and not np.array_equal(a[:, 0], b[:, 0]):
+            failures.append(key)
+        if path and key in (summary, "ATV_EDGES"):
+            start = 3 if key == summary else 2
+            if not np.array_equal(a[:, start:], b[:, start:]):
+                failures.append(key)
+    return failures
+
+
 def check(case, records, pin):
     """Evaluate external and historical gates separately, with no energy alignment."""
     path = "path" in case
@@ -177,7 +201,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("cases", nargs="*", help=", ".join(cases))
+    parser.add_argument(
+        "--cpu-records", type=Path, help="CPU JSON lines for FP64 parity"
+    )
     args = parser.parse_args()
+    cpu = {}
+    if args.cpu_records:
+        for line in args.cpu_records.read_text().splitlines():
+            entry = json.loads(line)
+            cpu[entry["case"]] = entry["records"]
     if unknown := set(args.cases) - cases.keys():
         parser.error(f"Unknown spectral cases: {sorted(unknown)}")
     failed = False
@@ -189,6 +221,8 @@ if __name__ == "__main__":
             result = job.result()
             pin = cases[case]
             report = check(case, result["records"], pin)
+            if args.cpu_records:
+                report["failures"].extend(parity(case, result["records"], cpu[case]))
             if case == "si-moderate":
                 wrong = check(case, result["records"], cases["si-weighted"])
                 report["wrong_weight_failures"] = wrong["failures"]

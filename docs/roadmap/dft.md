@@ -1000,7 +1000,7 @@ of solver, functional, spin, grid, dispersion and k-mesh.
 | Smearing / multigrid / OT | ✓ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks], [gpw/orbital-transformation][gpw-ot]; only the recorded combinations |
 | Analytic forces + fixed-P strain-FD stress | ◐ | Public stress is an orthorhombic diagonal strain difference with zero shear; it is not a closed-form tensor. [gpw/rks][gpw-rks], [gpw/uks][gpw-uks] retain their quantity-specific historical pins; broader k/spin/metallic depth remains open |
 | Dispersion / vdW | ◐ | §3: energy pins for several methods; XDM oracle and public force/stress coverage remain open |
-| Bands / DOS | ◐ | [Public Si RKS/UKS and Na spectra][gpw-bands] against CP2K 2026.2. Na path levels pass at 600 Ry with `EPS_DEFAULT 1e-12`. The 150 Ry Na energy and levels and the 3:1 Γ-weighted Si integral miss their bounds. |
+| Bands / DOS | ◐ | [Public Si RKS/UKS and Na spectra][gpw-bands] against CP2K 2026.2. Na path levels miss at ordinary screening and pass at 600 Ry with `EPS_DEFAULT 1e-12`. The 150 Ry Na energy and levels and the 3:1 Γ-weighted Si integral miss their bounds. |
 | Berry / MLWF | ✓ | [gpw/berry-phase][gpw-berry], [gpw/wannier][gpw-wannier]; recorded spin/metallic sections |
 | BOMD / CPMD / SGCP / XL-BOMD | ✓ | [dynamics/bomd][bomd], [dynamics/car-parrinello][cpmd], [dynamics/second-gen-cpmd][sgcp], [dynamics/xl-bomd][xlbomd]; see [MD § AIMD](molecular-dynamics.md#5-ab-initio-md) |
 | Periodic correlated | ◐ | RI-MP2 / SCS-MP2 at Γ pinned; RPA, GW, UMP2, multi-k not (§4 table) |
@@ -1074,7 +1074,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open |
 | PW bands / DOS | ✓ | ○ | [pw/bands-dos][pw-bands] |
-| GPW bands / DOS | ◐ | ○ | [Si and Na spectral checks][gpw-bands]. CUDA needs device-resident multi-k convergence and metallic occupations. |
+| GPW bands / DOS | ◐ | ○ | [Si and Na spectral checks][gpw-bands]. CUDA has internal frozen-path and DOS kernels. Public spectra need device-resident multi-k convergence and metallic occupations. |
 
 ## 7. Validation gaps
 

@@ -19,14 +19,15 @@ void band_edges(cudaStream_t stream, const double* levels, int nk, int stride,
 
 /// Enqueue Gaussian broadening and the integral through *cutoff (Ha).
 /// All pointers refer to caller-owned device storage. Sorted levels (Ha)
-/// have shape [spins][nk][stride], of which the first bands are retained.
+/// have shape [spins][nk][stride], capped at bands and optional positive ranks[nk].
 /// weights has nk entries. An unordered window selects joint ±4 sigma padding.
 /// energy and total have bins entries, channels has [2][bins] for UKS
-/// (unused for RKS), and count receives one electron count per cell.
+/// (unused for RKS), and count receives the total followed by alpha and beta for UKS.
 void gaussian_dos(cudaStream_t stream, const double* levels,
                   const double* weights, int spins, int nk, int stride,
-                  int bands, double sigma, int bins, double emin, double emax,
-                  const double* cutoff, double* energy, double* channels,
-                  double* total, double* count);
+                  int bands, const int* ranks, double sigma, int bins,
+                  double emin, double emax, const double* cutoff,
+                  double* energy, double* channels, double* total,
+                  double* count);
 
 } // namespace ATV::cuda::gpw::internal
