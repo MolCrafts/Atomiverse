@@ -59,7 +59,12 @@ ATV_LOG_LEVEL=off ./proof < cases
 ```
 
 Use `--time` for a 4×4×4 replication with unchanged density and topology.
-The client reports the median of nine wall times after one warmup.
+For paired timing, feed both executables the same six lines from `cases`:
+`charmm-oblique`, `opls-oblique-mixed`, `fene-oblique`, `cosine-acute`,
+`r4-14-fractional` and `born-typed-40-tail`. The client builds once per
+case, warms up with one evaluation and reports the median wall time of
+nine more calls to `Evaluate::run` in milliseconds.
+
 [proof.py](proof.py) reads the adjacent archive directly. Run
 `python proof.py cpu` and `python proof.py cuda` with the matching extension.
 Python uses zero-step CPU MD and CUDA `Evaluate` to request the full virial.
@@ -89,9 +94,11 @@ Bonded cases use zero pair energy and one consecutive tuple in tag order.
 - `MOLECULE/dihedral_charmm.cpp`, `DihedralCharmm::compute` and `coeff`.
   Parameters are K, multiplicity, phase in degrees and zero pair weight.
   Reflecting the geometry reverses the signed angle in K[1+cos(nφ−δ)].
-  The C++ client converts the phase to radians.
+  The C++ client converts the phase to radians. The force on atom i is
+  Kn sin(nφ−δ) ∇ᵢφ, so reversing the phase changes the force pattern.
 - `MOLECULE/dihedral_opls.cpp`, `DihedralOPLS::coeff` and `compute`.
-  Each of K1 through K4 is halved. Expanding cos(nφ) in cos φ gives
+  Each harmonic contributes Kₙ[1+(−1)ⁿ⁺¹cos(nφ)]/2 for n = 1,…,4.
+  Expanding cos(nφ) in cos φ gives
   ascending coefficients [(K1+2K2+K3)/2, (K1−3K3)/2, −K2+4K4, 2K3, −4K4].
   The four basis vectors and signed mixture test the translated polynomial
   including its constant. Python exercises molpy's conversion independently.
@@ -99,18 +106,25 @@ Bonded cases use zero pair energy and one consecutive tuple in tag order.
   inside the WCA range. With q = 1−r²/R0² above 0.1, the spring contributes
   −KR0² log(q)/2 and the force on atom i is −K(rᵢ−rⱼ)/q.
   `MOLECULE/angle_cosine.cpp`, `AngleCosine::compute`, uses K(1+cos θ)
-  on acute and obtuse arms. Parameters follow the CG electrolyte input.
+  on acute and obtuse arms. For unit vectors u and v pointing from the
+  center to the ends, the force on the first end is −K[v−(u·v)u]/ℓ,
+  where ℓ is the first arm length. Exchange the arms for the second
+  force. The center receives the negative sum of both forces.
 - `LEPTON/pair_lepton.cpp`, `PairLepton::eval` and `compute`. Parameters
   are S, σ, cutoff and three LJ special weights. With A=Sσ⁴, subtracting
   the value and tangent at the cutoff gives −A/r⁴−4Ar/rc⁵+5A/rc⁴.
-  Lepton differentiates this expression directly. Only type 1 pairs
+  Lepton differentiates this expression directly. Below rc the outward
+  radial force is 4A(1/rc⁵−1/r⁵). The LJ shell weight scales both energy
+  and force. Both vanish at and beyond rc. Only type 1 pairs
   interact. The 12, 13 and 14 inputs have consecutive zero-energy bonds
   with type 2 spectators between endpoints. The other dimers are unbonded.
 - `pair_born.cpp`, `PairBorn::init_one` and `compute`. Parameters are cutoff,
   shift and tail flags, then A, ρ, σ, C, D for 11 and, when present, 12
   and 22. The dimer follows `metalwalls_oracle/inputs/lammps/in.born_dimer`.
   For U(r) = A exp[(σ−r)/ρ] − C/r⁶ + D/r⁸, shifting subtracts U(rc)
-  per interacting pair and leaves the virial unchanged. For each ordered
+  per interacting pair and leaves the virial unchanged. With d = rᵢ−rⱼ
+  and r = |d|, the force on i is
+  d[Ar exp((σ−r)/ρ)/ρ − 6C/r⁶ + 8D/r⁸]/r². For each ordered
   type pair i,j, integrate from rc to infinity with b = 2πNᵢNⱼ/V. The tail
   adds b∫r²U(r)dr to energy and −(b/3)∫r³U′(r)dr to each diagonal virial.
   Check that multiplying each increment by volume gives the same result
