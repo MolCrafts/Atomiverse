@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
+#include "internal/pw_test_helpers.h"
 
 using ATV::cpu::pw::GthPseudopotential;
 using ATV::cpu::pw::PW;
@@ -86,5 +87,21 @@ TEST(PW, ConstructorRejectsInvalidD2) {
     EXPECT_TRUE(std::holds_alternative<ATV::pw::D2>(method.dispersion));
     EXPECT_THROW(PW(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::PBE,
                     ATV::pw::D2{-1, 10, {}}),
+                 std::invalid_argument);
+}
+
+TEST(PW, ConstructorRetainsExternalProvider) {
+    const auto provider =
+        std::make_shared<const atv_test::planewave::SampledNc>();
+    const PW method({provider}, kEcutRy, kKMesh);
+    ASSERT_EQ(method.potentials.size(), 1u);
+    EXPECT_EQ(method.potentials.front().get(), provider.get());
+}
+
+TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
+    EXPECT_THROW(PW({}, kEcutRy, kKMesh), std::invalid_argument);
+    const auto provider =
+        std::make_shared<const atv_test::planewave::SampledNc>();
+    EXPECT_THROW(PW({provider, nullptr}, kEcutRy, kKMesh),
                  std::invalid_argument);
 }

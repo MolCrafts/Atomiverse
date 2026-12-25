@@ -54,15 +54,19 @@ this example. Their admission failures belong to the existing reader tests.
 `operators` checks the actual supplied radial tables against elementary
 Gaussian integrals: unit projector norms, s-overlap sqrt(3/5), and the
 nonlocal action on `(p1+.4*p2)Y00+.2*p1Y10` using the full D. Local origin,
-tail and analytic radial derivatives are checked separately. The short
+tail and analytic radial derivatives are checked separately. For each angular
+block PW diagonalizes D = UΛUᵀ and rotates
+the projector columns B to BU. The resulting (BU)Λ(BU)† equals BDB†,
+including both off-diagonal s-channel terms. The short
 Simpson sum is a radial inner-product check, not a copied PW operator.
 `si2` checks actual external E/all six nonzero force components for standalone
 and nested Evaluate using the same method instance, energy-only force
 preservation, const-Frame preservation, and repeated nested evaluation without
 double accumulation. `lifecycle` checks shared-provider isolation, changed
 geometry/cell, species mismatch before publication, accepted-result
-preservation and successful same-object retry. No stress qualification is
-claimed by this example. The optional `md` command uses the exact same PW/provider identity. It
+preservation and successful same-object retry. The host drivers use
+metal units (Å, eV, ps).
+The optional `md` command uses the exact same PW/provider identity. It
 poisons old force columns, checks the first Verlet displacement against the
 pinned initial force, continues the trajectory, changes host geometry/cell,
 and compares final E/full forces with a fresh method using the same provider.
@@ -85,8 +89,19 @@ nonlocal Fourier operators are used; there is no Atomiverse-generated UPF or
 reimplemented external solver. The QE input, the parameter block and the
 capture script are in
 [`tools/qe_oracle/inputs/nc-extension-si2/`](../../../tools/qe_oracle/inputs/nc-extension-si2/README.md).
-`pins.h` contains only numbers printed by that execution. Native output is
-never used as an oracle.
+The [QE 7.6 Si₂ deck](../../../regressions/pw/pbe-family/qe-inputs/si2-rks-pbe/input.in)
+reproduces the printed energy and forces and adds the stress tensor.
+From the repository root, run
+`python3 tools/qe_oracle/pin_pbe_family.py pins si2-rks-pbe --inputs regressions/pw/pbe-family/qe-inputs` to extract
+all three observables from the archived output.
+
+The standalone `si2` check calls `stress(frame)` after `forces(frame)`.
+It compares compression-positive stress in xx, yy, zz, xy, xz, yz order
+with the QE 7.6 pins in `pins.h`. The parser halves Ry/Bohr³ to obtain
+Ha/Bohr³. The example converts to eV/Å³ with the core unit constant and
+allows **2e-3 eV/Å³ per component**. It separately checks that each
+`kStress` entry equals the returned stress times the cell volume within
+**1e-11 eV**.
 
 The periodic cubic 6 Å cell contains Si(2,2,2) and Si(3.8,3.2,3.0) Å. Both
 engines use PBE, the same Si GTH-PBE-q4, Γ, ecutwfc 12 Ry/ecutrho 48 Ry,

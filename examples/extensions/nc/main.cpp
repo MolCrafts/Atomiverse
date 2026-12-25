@@ -144,10 +144,25 @@ int main(int argc, char** argv) {
                              "QE const-Frame energy [Ha]");
             method.forces(frame);
             force(method, frame);
+            const auto stress = method.stress(frame);
+            energy(method, frame);
+            const auto& virial = frame.meta.get(kStress);
+            for (std::size_t i = 0; i < stress.size(); ++i) {
+                nc_example::near(stress[i],
+                                 nc_example::stress_ha_bohr3[i]
+                                     * units::kHartreePerBohr3InEvPerAngstrom3,
+                                 nc_example::stress_tol_ev_angstrom3,
+                                 "QE stress [eV/Å³]");
+                nc_example::near(virial[i], stress[i] * frame.box.volume(),
+                                 1e-11, "Frame virial [eV]");
+                std::printf("stress[%zu]=%.12g eV/Å³, virial=%.12g eV\n", i,
+                            stress[i], virial[i]);
+            }
             // The same method (and provider pointer), nested in the existing
             // one-pass workflow. Repeated evaluation must not double forces.
             {
                 cpu::Evaluate evaluator;
+                evaluator.set_units("metal");
                 evaluator.on(evaluate::Phase::evaluate).add_ref(method);
                 evaluator.build();
                 evaluator.run(frame);
@@ -158,8 +173,8 @@ int main(int argc, char** argv) {
         } else if (mode == "md") {
 #ifdef ATV_HAS_MD
             method.forces(frame);
-            force(method, frame);      // Absolute QE pin before any motion.
-            constexpr double dt = .02; // fs; two real Verlet steps.
+            force(method, frame);         // Absolute QE pin before any motion.
+            constexpr double dt = .00002; // ps; two real Verlet steps.
             for (int i = 0; i < 2; ++i) {
                 frame.span(kAtom_vx)[i] = 0;
                 frame.span(kAtom_vy)[i] = 0;
@@ -175,6 +190,7 @@ int main(int argc, char** argv) {
             mark_forces(frame);
             {
                 cpu::md::MD dynamics;
+                dynamics.set_units("metal");
                 dynamics.set_integrator(cpu::md::VelocityVerlet{dt});
                 dynamics.on(md::Phase::force).add_ref(method);
                 dynamics.build();
@@ -188,7 +204,7 @@ int main(int argc, char** argv) {
                         const double want =
                             xyz[i][d]
                             + .5 * dt * dt
-                                  * units::UnitSystem::lj()
+                                  * units::from_style("metal")
                                         .velocity_impulse.scale()
                                   * initial_force[i][d]
                                   / frame.span(kAtom_mass)[i];
@@ -223,6 +239,7 @@ int main(int argc, char** argv) {
                 search.line_search(cpu::minimizer::LineSearchMode::Armijo, 1e-4,
                                    .9, .35);
                 cpu::minimizer::Minimize optimizer;
+                optimizer.set_units("metal");
                 optimizer.set_optimizer_ref(search);
                 optimizer.on(minimizer::Phase::force).add_ref(method);
                 optimizer.build(); // Existing ForceConverged criterion.
