@@ -17,7 +17,7 @@ label = "Damped shifted force Coulomb"
 scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
 rows = []
 cpu = "implemented"
-cuda = "pending_migration"
+cuda = "implemented"
 reason = "Archived LAMMPS coul/dsf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
 
 [[capabilities]]
@@ -27,7 +27,7 @@ label = "Wolf Coulomb"
 scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
 rows = []
 cpu = "implemented"
-cuda = "pending_migration"
+cuda = "implemented"
 reason = "Archived LAMMPS coul/wolf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
 
 [[capabilities]]

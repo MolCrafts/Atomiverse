@@ -105,8 +105,8 @@ stack, which reduces the total only.
 | Gaussian-charge Coulomb | ✓ | ✓ | `PairGaussianCoul` with per-type widths, hard cutoff and optional self energy. CUDA uses single-device cluster tiles (E2 fixed-charge pins) |
 | Steele 10-4-3 wall | ✓ | ✓ | `FixWallLJ1043` · CPU and CUDA Evaluate match LAMMPS 20250722 on all six faces, including the cutoff |
 | Periodic FMM as MD KSpace | ○ | ○ | Open-boundary FMM math ✓ (powers CFMM-J); not MD drop-in |
-| Damped shifted force Coulomb | ✓ | ◐ | C++ `PairCoulDSF` with polynomial screening, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) |
-| Wolf Coulomb | ✓ | ◐ | C++ `PairCoulWolf` with independent energy and force shifts, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) |
+| Damped shifted force Coulomb | ✓ | ✓ | C++ `PairCoulDSF` with polynomial screening, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) |
+| Wolf Coulomb | ✓ | ✓ | C++ `PairCoulWolf` with independent energy and force shifts, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) |
 | Reaction-field / LJ-PME | ○ | ○ | |
 
 ## 3. Polarizable
