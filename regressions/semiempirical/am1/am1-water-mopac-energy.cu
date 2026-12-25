@@ -613,7 +613,14 @@ void grade(int m) {
                                           "more than 32 unpaired electrons");
         Gpu incompatible{0, 2};
         rejects([&] { incompatible.run(frame); },
-                "AM1 doublet rejected for even electron count");
+                "AM1 doublet rejected for even electron count",
+                "CUDA NDDO multiplicity is inconsistent with electron parity");
+        // A neutral triplet is valid for CH2, but H has only one electron.
+        Gpu triplet{0, 3};
+        cpu::Frame hydrogen(1);
+        hydrogen.span(kAtom_atomic_number)[0] = 1;
+        rejects([&] { triplet.run(hydrogen); }, "AM1 triplet H rejected",
+                "CUDA NDDO multiplicity requires more electrons");
     }
     {
         Gpu first_failure{0, 1, 1000, 1e-10, 1e-12};
