@@ -118,18 +118,34 @@ if __name__ == "__main__":
         raise ValueError("Expected 47 distinct LAMMPS cases")
     for case in records:
         if args.device == "compare":
-            reference = evaluate(case, "cpu")
+            cpu = evaluate(case, "cpu")
             result = evaluate(case, "cuda")
-            for row in (reference, result):
-                np.testing.assert_array_equal(row["tags"], case["tags"])
-            for key in ("energy", "forces", "virial"):
+            n = len(case["positions"])
+            tags = list(range(1, n + 1))
+            if not case["tags"] == cpu["tags"] == result["tags"] == tags:
+                raise ValueError(f"{case['id']} invalid atom tags")
+
+            shapes = {"energy": (), "forces": (n, 3), "virial": (6,)}
+            inactive = not any(np.any(case[key]) for key in shapes)
+            for key, shape in shapes.items():
+                label = f"{case['id']} {key}"
+                expected = np.asarray(case[key])
+                for source, row in (("LAMMPS", case), ("cpu", cpu), ("cuda", result)):
+                    values = np.asarray(row[key])
+                    if values.shape != shape or not np.isfinite(values).all():
+                        raise ValueError(f"{label} invalid {source} data")
+                # At a right angle these harmonics have zero derivative.
+                if key != "energy" and case["id"] in ("opls-right-k2", "opls-right-k4"):
+                    np.testing.assert_allclose(expected, 0, atol=1e-12, err_msg=label)
+                    expected = np.zeros_like(expected)
+                limit = np.where(
+                    expected == 0, 0 if inactive else 1e-12, 1e-8 * abs(expected)
+                )
+                for device, row in (("cpu", cpu), ("cuda", result)):
+                    if np.any(abs(row[key] - expected) > limit):
+                        raise ValueError(f"{label} {device} disagrees with LAMMPS")
                 np.testing.assert_allclose(
-                    result[key],
-                    reference[key],
-                    rtol=1e-9,
-                    atol=0,
-                    equal_nan=False,
-                    err_msg=f"{case['id']} {key}",
+                    result[key], cpu[key], rtol=1e-9, atol=0, err_msg=label
                 )
         else:
             result = evaluate(case, args.device)

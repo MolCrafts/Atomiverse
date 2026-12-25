@@ -207,12 +207,19 @@ def test_compile_opls_fourth_harmonic_at_45_degrees():
 @pytest.mark.parametrize(
     "style, coefficients",
     [
-        ("charmm", dict(k=1.5, periodicity=3, phase=37.0, w=0.0)),
+        ("charmm", {"k": 1.5, "periodicity": 3, "phase": 37.0, "w": 0.0}),
         (
             "periodic",
-            dict(k1=1.5, periodicity1=3, phase1=37.0, k2=0.5, periodicity2=2, phase2=81.0),
+            {
+                "k1": 1.5,
+                "periodicity1": 3,
+                "phase1": 37.0,
+                "k2": 0.5,
+                "periodicity2": 2,
+                "phase2": 81.0,
+            },
         ),
-        ("opls", dict(k1=1.0, k2=-2.0, k3=-3.0, k4=4.0)),
+        ("opls", {"k1": 1.0, "k2": -2.0, "k3": -3.0, "k4": 4.0}),
     ],
 )
 @pytest.mark.parametrize("reflect", [False, True], ids=["oblique", "reflected"])
@@ -230,26 +237,22 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
     if style == "periodic":
         # Both CHARMM terms accumulate on the same four atoms.
         assert system.frame["dihedrals"].n_rows == 2
-    cpu = Evaluate(device="cpu", units=system.units)
-    cuda = Evaluate(device="cuda", units=system.units)
-    for term in system.evaluators:
-        cpu.set_evaluator(term)
-        cuda.set_evaluator(term)
-    reference = system.frame.copy()
-    actual = system.frame.copy()
-    cpu.run(reference)
-    cuda.run(actual)
+    reference, actual = system.frame.copy(), system.frame.copy()
+    forces = []
+    for device, result in (("cpu", reference), ("cuda", actual)):
+        driver = Evaluate(device=device, units=system.units)
+        for term in system.evaluators:
+            driver.set_evaluator(term)
+        driver.run(result)
+        atoms = result["atoms"]
+        order = np.argsort(atoms["tag"])
+        np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
+        forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
 
     for key in ("energy", "stress"):
         np.testing.assert_allclose(
             actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False
         )
-    forces = []
-    for result in (reference, actual):
-        atoms = result["atoms"]
-        order = np.argsort(atoms["tag"])
-        np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
-        forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
     np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, equal_nan=False)
 
 
