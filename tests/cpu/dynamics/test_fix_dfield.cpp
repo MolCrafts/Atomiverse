@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
@@ -157,4 +158,42 @@ TEST(FixDfield, LaunchFeedbackRejectsZeroVolume) {
     d.polarization_feedback = true;
     cpu::Context ctx;
     EXPECT_THROW(d.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(FixDfield, InitializeForcesAddsRealUnitFeedbackAndPreservesVirial) {
+    auto f = charge_pair();
+    f.span(kAtom_image)(1, 2) = 1;
+    f.span(kAtom_fx)[0] = 2;
+    f.span(kAtom_fz)[1] = 3;
+    f.meta.get(kEnergy) = 4;
+    for (int k = 0; k < 6; ++k)
+        f.meta.get(kStress)[k] = k + 1;
+
+    cpu::Context ctx;
+    ctx.units = units::from_style(units::Style::real);
+    cpu::md::FixDfield field(.25, 0, .5);
+    field.polarization_feedback = true;
+    field.initialize_forces({ctx, f, 0, 0});
+
+    const double scale = ctx.units.electric_field(1);
+    const double coupling = 4 * units::pi * ctx.units.coulomb_constant();
+    const double ez = .5 * scale + coupling * .008;
+    const double energy = 500 * ez * ez / coupling;
+    EXPECT_NEAR(field.last_Pz(), -.008, 1e-16);
+    EXPECT_NEAR(field.last_Ez(), ez / scale, 1e-14);
+    EXPECT_NEAR(field.last_energy(), energy, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), 4 + energy, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 2 + .25 * scale, 1e-13);
+    EXPECT_NEAR(f.span(kAtom_fz)[1], 3 - ez, 1e-13);
+    for (int k = 0; k < 6; ++k)
+        EXPECT_EQ(f.meta.get(kStress)[k], k + 1);
+}
+
+TEST(FixDfield, LaunchRejectsTiltedCell) {
+    auto f = charge_pair();
+    auto cell = Mat3::diagonal(10, 10, 10);
+    cell(0, 1) = 1;
+    f.box.set_cell(cell);
+    cpu::md::FixDfield field(0, 0, .5);
+    EXPECT_THROW(launch_once(field, f), std::runtime_error);
 }
