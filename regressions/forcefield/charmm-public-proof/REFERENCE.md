@@ -22,6 +22,8 @@ increasing atom ID (eV/Å), and the extensive configurational virial
 
 Require 47 distinct records in each client output. Compare each backend
 directly with LAMMPS, then compare CUDA with CPU within each language.
+Also compare C++ with Python on each backend at the same 1e-9 relative
+tolerance. Match by case ID and atom tag before comparing components.
 
 | Style | Records | Independent variations |
 | --- | ---: | --- |
@@ -85,6 +87,20 @@ Fx = −1.326203116111882e−5 eV/Å. At that magnitude even the nearest
 multiple of the fixed-point force increment (2.4131195750697917e−13 eV/Å)
 differs by more than 1e−9 relative. An absolute tolerance for this
 component would hide the loss of precision.
+
+In the FP64 replay, C++ and Python agreed on each backend for all 47
+records. Both CPU clients matched LAMMPS throughout. Both CUDA clients
+matched CPU and LAMMPS for every energy and virial component and all
+forces except this one. They returned −1.3262031006587075e−5 eV/Å,
+a relative error of 1.17e−8 against each reference. Count this as a
+failed force comparison even though the absolute error is below 1e−12.
+
+The negative controls distinguish errors in the energy from errors in
+its derivatives. Removing the OPLS constant or Born shift changes only
+energy. Halving the Born pressure tail changes only diagonal virials.
+The other controls reverse the CHARMM phase or cosine sign, perturb
+each OPLS amplitude, add WCA energy to FENE, remove the r⁻⁴ tangent or
+omit the shell weight from its energy.
 
 ## CUDA evaluation
 
