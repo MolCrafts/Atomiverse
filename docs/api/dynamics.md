@@ -170,6 +170,8 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::PairCoulCut
 
+::: ATV::cuda::PairLJCutTip4pCut
+
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft

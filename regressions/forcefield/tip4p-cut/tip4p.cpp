@@ -6,14 +6,22 @@
 #include <utility>
 
 #include "atomiverse/core/units.h"
+#ifdef TIP4P_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut_tip4p_cut.cuh"
+namespace backend = ATV::cuda;
+using List = ATV::cuda::NeighborList;
+#else
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 
-using namespace ATV;
 namespace backend = ATV::cpu;
-using List = cpu::md::NeighborList<>;
+using List = ATV::cpu::md::NeighborList<>;
+#endif
+using namespace ATV;
 
 int main() {
     // data.water in tag order, with the same shuffled storage order below.

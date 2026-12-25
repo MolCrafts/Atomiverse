@@ -49,3 +49,16 @@ redistributed atomic virials gives the charge-site separation times
 the site force. Add the physical O–O separation times the LJ force
 once per pair. Updating sites and traversing a half list costs linear
 work in the number of atoms plus listed pairs.
+
+## Single-GPU replay
+
+Compile the same client as CUDA C++20 with `TIP4P_CUDA` defined.
+The packed neighbor tiles are shared by two passes. The LJ pass writes
+directly to the Frame. The electrostatic pass first checks the physical
+distance against the Coulomb cutoff plus 2d, then uses the minimum-image
+physical displacement plus (M−O) of j minus (M−O) of i for the strict
+site cutoff, force and virial. Non-oxygen offsets are zero. A thread per
+Frame row adds its share of the fixed-point charge forces using the
+oxygen row resolved from tags at setup. The two passes cost linear work
+in the packed tile count for bounded bond shells, plus linear work and
+scratch space in atom count for site placement and redistribution.
