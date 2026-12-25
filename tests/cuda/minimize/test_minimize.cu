@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -572,8 +573,18 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu) {
                 const auto& got = gpu_opt.trace().front();
                 EXPECT_NEAR(got.max_force, ref.max_force, tol);
                 EXPECT_NEAR(got.rms_force, ref.rms_force, tol);
-                EXPECT_NEAR(got.rms_displacement, ref.rms_displacement, tol);
-                EXPECT_NEAR(got.max_displacement, ref.max_displacement, tol);
+                // SD updates in place and publishes no displacement sample.
+                using Method = std::remove_cvref_t<decltype(gpu_opt)>;
+                if constexpr (std::is_same_v<
+                                  Method, cuda::minimizer::SteepestDescent>) {
+                    EXPECT_EQ(got.rms_displacement, 0);
+                    EXPECT_EQ(got.max_displacement, 0);
+                } else {
+                    EXPECT_NEAR(got.rms_displacement, ref.rms_displacement,
+                                tol);
+                    EXPECT_NEAR(got.max_displacement, ref.max_displacement,
+                                tol);
+                }
             }
             EXPECT_NEAR(device.meta.get(kEnergy), reference.meta.get(kEnergy),
                         tol);
