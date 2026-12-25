@@ -9,6 +9,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::QEq
+
+::: ATV::cuda::md::QEq
+
 ::: ATV::cpu::md::FixFreeze
 
 ::: ATV::cuda::md::FixFreeze

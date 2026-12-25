@@ -66,6 +66,8 @@ struct DynamicsServices {
     /// `cpu::DynamicsServices::pair_list`.
     /// @see cuda::PairList
     const PairList* pair_list = nullptr;
+    double neighbor_cutoff = 0;   ///< Guaranteed geometric coverage [length].
+    bool dynamic_charges = false; ///< Gather charges after pre_force writes.
 
     /// @brief Sorted exclusion CSR in original/local atom indices.
     /// Pair evaluators publish their fully excluded ordinary interactions
