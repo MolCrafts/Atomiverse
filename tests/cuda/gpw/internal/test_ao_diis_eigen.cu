@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/linalg/pulay.h"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
 
 #include <algorithm>
@@ -62,6 +63,52 @@ double max_abs_diff(const double* a, const double* b, int n) {
 }
 
 } // namespace
+
+#ifndef ATV_GPU_HIP
+__global__ void enable_residual(cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle, 1);
+}
+
+TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode) {
+    constexpr int n = 864;
+    std::vector<double> identity(n * n);
+    for (int i = 0; i < n; ++i)
+        identity[i * (n + 1)] = 1;
+    cudaStream_t stream, side;
+    ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamCreate(&side), cudaSuccess);
+    AoDiisEigenDevice dev;
+    dev.build(side, n, n, 0, n / 2, 2.0, 0.0);
+    dev.upload_SX(identity.data(), identity.data());
+    dev.upload_P(identity.data());
+    ASSERT_EQ(cudaStreamSynchronize(side), cudaSuccess);
+    const double* residual = nullptr;
+    ASSERT_EQ(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    ATV::cuda::graph_capture::splice_if(
+        stream, side,
+        [&](cudaGraphConditionalHandle handle) {
+            enable_residual<<<1, 1, 0, stream>>>(handle);
+        },
+        [&](cudaStream_t) { residual = dev.residual_device(dev.d_P()); });
+    cudaGraph_t graph;
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    double value = -1;
+    ASSERT_EQ(
+        cudaMemcpy(&value, residual, sizeof(value), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    EXPECT_EQ(value, 0);
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+    dev.destroy();
+    cudaStreamDestroy(side);
+    cudaStreamDestroy(stream);
+}
+#endif
 
 TEST(AoDiisEigenDevice, ErrorToHostMatchesHostDiisError) {
     RealMatrix S, H, P;

@@ -133,6 +133,7 @@ class KpointDiisEigenDevice {
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;
+    void* d_blas_work_ = nullptr;
     void* cusolver_ = nullptr;
 
     int nk_ = 0;

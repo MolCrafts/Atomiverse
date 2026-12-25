@@ -221,6 +221,15 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
     check_cublas(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST),
                  "cublasSetPointerMode");
     cublas_ = blas;
+#ifndef ATV_GPU_HIP
+    // Large GEMMs can otherwise capture pool allocations, which are
+    // forbidden inside a CUDA conditional node. Bind after setting the stream.
+    constexpr size_t bytes = 4 * 1024 * 1024;
+    check_cuda(ATV::cuda::device_malloc(&d_blas_work_, bytes),
+               "allocate cuBLAS workspace");
+    check_cublas(cublasSetWorkspace(blas, d_blas_work_, bytes),
+                 "bind cuBLAS workspace");
+#endif
 
     cusolverDnHandle_t sol;
     check_cusolver(cusolverDnCreate(&sol), "cusolverDnCreate");
@@ -247,6 +256,8 @@ void KpointDiisEigenDevice::destroy() {
     if (cublas_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_));
         cublas_ = nullptr;
+        cudaFree(d_blas_work_);
+        d_blas_work_ = nullptr;
     }
 #ifndef ATV_GPU_HIP
     if (solver_params_) {
