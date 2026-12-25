@@ -17,6 +17,7 @@ TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
           -1.3262031161120555e-5, 1.3262031161120555e-5}) {
         ForceWords word{};
         ASSERT_TRUE(encode_force(x, word));
+        EXPECT_LT(std::abs(word.residual), kResidualScale);
         EXPECT_EQ(word.coarse, static_cast<long long>(x * kForceFixedScale));
         EXPECT_NEAR(decode_force<double>(word), x,
                     kForceFixedResolution / kResidualScale
@@ -67,6 +68,21 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder) {
         EXPECT_EQ(total, expected);
         EXPECT_NEAR(decode_force<double>(total), exact, 1e-18);
     } while (std::next_permutation(values.begin(), values.end()));
+}
+
+TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces) {
+    ForceWords positive{}, negative{}, total{};
+    ASSERT_TRUE(encode_force(1200001., positive));
+    ASSERT_TRUE(encode_force(-1200000., negative));
+    // Integral parts of the exact products with the binary64 scale.
+    EXPECT_EQ(positive.coarse, 4972820296173237672LL);
+    EXPECT_EQ(negative.coarse, -4972816152159777539LL);
+    // Without carrying, each pair leaves 677 whole ticks in the residual.
+    for (int i = 0; i < 50000; ++i) {
+        ASSERT_TRUE(force_codec::sum_fixed(total, positive, total));
+        ASSERT_TRUE(force_codec::sum_fixed(total, negative, total));
+    }
+    EXPECT_DOUBLE_EQ(decode_force<double>(total), 50000.);
 }
 
 TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {

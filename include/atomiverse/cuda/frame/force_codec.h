@@ -31,9 +31,18 @@ inline constexpr double kFixedLimit = 9223372036854775808.0;
 
 /// @brief Residual ticks per coarse tick in FP64.
 /// Half a tick is below 5e-25, resolving 1e-15 diffuse forces to 1e-9.
-/// Even at the coarse limit the product rounds by at most 512 coarse
-/// ticks, so a single encoded remainder has magnitude at most 2^47.
+/// Carry whole ticks before accumulation so each residual is sub-tick.
 inline constexpr long long kResidualScale = 1LL << 38;
+
+namespace force_codec {
+/// @brief Add modulo 2^64 without signed overflow, reporting signed wrap.
+ATV_FORCE_HD bool sum_word(long long a, long long b, long long& result) {
+    using U = unsigned long long;
+    const U sum = U(a) + U(b);
+    result = static_cast<long long>(sum);
+    return (((U(a) ^ sum) & (U(b) ^ sum)) >> 63) == 0;
+}
+} // namespace force_codec
 
 /// @brief Encode a force in run units, rejecting nonfinite and out-of-range values.
 /// @param value Force contribution.
@@ -52,7 +61,13 @@ ATV_FORCE_HD bool encode_force(T value, Word& encoded) {
     if constexpr (std::is_same_v<Word, ForceWords>) {
         const double remainder =
             ::fma(double(value), kForceFixedScale, -double(coarse));
-        encoded = {coarse, ::llrint(remainder * kResidualScale)};
+        // Near the limit the product can round by 512 coarse ticks.
+        // Split after rounding so even a carry from the last bit is included.
+        const auto ticks = ::llrint(remainder * kResidualScale);
+        encoded.residual = ticks % kResidualScale;
+        return force_codec::sum_word(coarse, ticks / kResidualScale,
+                                     encoded.coarse)
+               && encoded.coarse != LLONG_MIN;
     } else {
         encoded = coarse;
     }
@@ -78,14 +93,6 @@ ATV_FORCE_HD T decode_force(Word encoded) {
 }
 
 namespace force_codec {
-/// @brief Add modulo 2^64 without signed overflow, reporting signed wrap.
-ATV_FORCE_HD bool sum_word(long long a, long long b, long long& result) {
-    using U = unsigned long long;
-    const U sum = U(a) + U(b);
-    result = static_cast<long long>(sum);
-    return (((U(a) ^ sum) & (U(b) ^ sum)) >> 63) == 0;
-}
-
 /// @brief Check the exclusive physical limit after carrying whole residual ticks.
 ATV_FORCE_HD bool in_force_range(ForceWords sum) {
     long long whole;
