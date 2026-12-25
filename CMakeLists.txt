@@ -861,6 +861,9 @@ endif()
 # Semilocal XC is shared by Gaussian SCF and plane waves; a PW-only
 # product must not depend on enabling the Gaussian method domain.
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
+    if(ATV_BUILD_GPU)
+        target_sources(atomiverse PRIVATE src/cuda/xc/xc_cam.cu)
+    endif()
     target_sources(atomiverse PRIVATE
         src/cpu/xc/xc_functional.cpp
         src/cpu/xc/wb97m/kernel.cpp

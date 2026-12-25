@@ -943,6 +943,7 @@ atv_unit_test(cuda/semiempirical/internal/test_nddo_workspace.cu REQUIRES SEMIEM
 atv_unit_test(cuda/units/test_electronic_frame.cu)
 
 # ── cuda/xc ───────────────────────────────────────────────────────────
+atv_unit_test(cuda/xc/test_xc_cam.cu REQUIRES "HF|PW")
 atv_unit_test(cuda/xc/test_xc_lsda.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/xc/test_xc_pade.cu REQUIRES GPW PW)
 atv_unit_test(cuda/xc/test_xc_pbe.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)

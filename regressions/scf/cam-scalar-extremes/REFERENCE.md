@@ -75,3 +75,30 @@ its σ derivative is G fσ. At a ≥ 1.35 evaluate the attenuation polynomial
 through a⁻¹⁸ and its derivative together. Computing G directly removes
 the cancelling a⁻² terms. The extra term resolves the derivative near
 the series boundary without changing the analytic limit.
+
+## Device evaluation
+
+Pass the same five input columns as device spans to
+`ATV::cuda::xc::xc_cam_grid` with six caller-owned output spans. The gate
+above applies to every output against both the scalar CPU path and the
+108 LibXC records. One thread evaluates one point in constant space,
+so work is linear in the number of points. No reduction is required.
+
+Device FP64 has no extended precision from `long double`. Below the
+series switch, with u = a² and m = expm1(−1/(4u)), combine the CPU
+expressions for A and its derivative before evaluating
+
+    G = 1 − 4a√π erf(1/(2a)) + (8/3)u [3 + (12u − 3)m].
+
+Use a A′ = 2(G − A). The unit sweep brackets a = 1.35 at zero gradient.
+
+For LYP, let n be the sum of floored densities, x = 2ρα/n, y = 2ρβ/n.
+In the CPU Miehlich expression, the product of each spin's inverse
+density power and its fraction power reduces to (2/n)^(8/3). If the
+fraction is clamped to X, retain the multiplier (X/x)^(8/3).
+Collect the resulting coefficients of σ before differentiation. With
+ε the weighted per-electron correlation and S the derivative along
+(dx,dy) = (1,−1), the two potentials are ε + ∂ε/∂ln n + y S and
+ε + ∂ε/∂ln n − x S. This avoids differentiating large reciprocal
+powers separately in the dilute channel. Only the energy uses the
+physical density in place of n as its final multiplier.

@@ -16,3 +16,5 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::Evaluate
 
 ::: ATV::cuda::single_point
+
+::: ATV::cuda::xc::xc_cam_grid
