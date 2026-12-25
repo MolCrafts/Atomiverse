@@ -1098,19 +1098,27 @@ External reference from PySCF 2.15.1 with libcint 6.2.1. Regenerate the
 python tools/pyscf_oracle/pin_rhf_high_l.py tools/pyscf_oracle/inputs/rhf_high_l.json
 ```
 
-The first ten lines give converged singlet energies (Ha) and gradients
+The first fourteen lines give converged singlet energies (Ha) and gradients
 (Ha/Bohr in input atom order). ZnH⁺ uses the first two centers of the
 Bohr deck, ZnH₂ all three. Both use all-electron spherical def2-TZVPPD
 with the Zn g exponent 3.617. The controls use the water and H₂ coordinates
-in pin_scf.py (Å). The cart field selects the angular convention.
+in pin_scf.py (Å). Records 11–13 use 6-31G* water reflected in z,
+rotated by π about (1,2,3), and displaced at one H to break both
+axis reflections. Record 14 repeats the asymmetric ZnH₂ calculation
+with cart=True (119 AOs versus 101 spherical). This pin awaits a public
+Cartesian g basis selection. The client exercises records 1–13.
 PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
-1e-12 and 1e-10. grad/rhf.py grad_elec and grad_nuc supply the gradient.
+1e-12 and 1e-10 with up to 200 cycles. grad/rhf.py grad_elec and grad_nuc supply the gradient.
 
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
 are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
 Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
+At a CPU orbital residual tolerance of 1e-11 the 39 energies and 111
+gradient components differed from PySCF by at most 1.37e-11 Ha and
+1.57e-11 Ha/Bohr. The displaced geometry has a resolved x response
+on all three centers.
 
 For isolated RHF, a Cartesian reflection through p = (min x + max x)/2
 must map every nucleus to one with the same charge at (2p−x, y, z),
@@ -1125,9 +1133,10 @@ before publishing the forces. The FP64 comparison uses
 |F_cuda − F_cpu| ≤ 1e-9 |F_cpu|, including when F_cpu is exactly zero.
 
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
-libcint contraction coefficients, and the first and last AO tuples of
+libcint contraction coefficients, and the first, middle and last AO tuples of
 Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs
-are zero-based, six per center (s,p,d,f,g, single-primitive g). The
+are zero-based. The middle tuple uses floor(n/2) on each AO axis.
+There are six shells per center (s,p,d,f,g, single-primitive g). The
 Cartesian checks use the printed radial coefficients or gto_norm for the
 single primitive. The molecular path normalizes Cartesian components
 before applying the correspondingly scaled transform. Coefficients are

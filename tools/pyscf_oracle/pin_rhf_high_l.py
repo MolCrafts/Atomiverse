@@ -18,14 +18,16 @@ def emit(**record):
 deck = json.loads(Path(sys.argv[1]).read_text())
 
 
-def pin(mol):
+def pin(mol, **metadata):
     mf = scf.RHF(mol)
+    mf.max_cycle = 200
     mf.conv_tol = 1e-12
     mf.conv_tol_grad = 1e-10
     mf.kernel()
     if not mf.converged:
         raise RuntimeError("unconverged RHF")
     emit(
+        **metadata,
         charge=mol.charge,
         basis=mol.basis,
         cart=mol.cart,
@@ -51,6 +53,24 @@ for basis, cart in deck["water"]:
     pin(_mol("water", basis, 0, 0, cart))
 pin(_mol("h2", "cc-pvdz", 0, 0, False))
 
+for case, positions in deck["water_angstrom"].items():
+    pin(
+        gto.M(
+            atom=list(zip("OHH", positions)),
+            basis="6-31g*",
+            unit="Angstrom",
+            cart=True,
+            verbose=0,
+        ),
+        case=case,
+    )
+pin(
+    gto.M(
+        atom=deck["atoms"], basis=deck["basis"], unit=deck["unit"], cart=True, verbose=0
+    ),
+    case="cartesian_znh2",
+)
+
 for ell in range(5):
     emit(l=ell, transform=gto.cart2sph(ell, normalized="sp").tolist())
 
@@ -72,6 +92,7 @@ for suffix in ("cart", "sph"):
                     operator=name,
                     shells=pair,
                     nucleus=atom,
+                    middle=v[..., v.shape[-2] // 2, v.shape[-1] // 2].tolist(),
                     first=v[..., 0, 0].tolist(),
                     last=v[..., -1, -1].tolist(),
                 )
@@ -91,6 +112,7 @@ for suffix in ("cart", "sph"):
                         emit(
                             operator=name,
                             shells=[a, b, c, d],
+                            middle=v[(..., *(n // 2 for n in v.shape[-4:]))].tolist(),
                             first=v[..., 0, 0, 0, 0].tolist(),
                             last=v[..., -1, -1, -1, -1].tolist(),
                         )

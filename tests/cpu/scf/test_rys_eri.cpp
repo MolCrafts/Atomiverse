@@ -881,6 +881,28 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet) {
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(buf[axis * n], want[axis], 1e-11);
     }
+    // Replace the fourth g by f. Differentiate each center at the interior
+    // Cartesian tuple (7,7,7,5), reversing the electron derivative sign.
+    double f_coeff[] = {1.16588294304281, 0.08058746554551613};
+    g[3].l = 3;
+    g[3].n_cart = 10;
+    g[3].coeff = f_coeff;
+    constexpr double ip1[4][3] = {
+        {8.792107340608166e-06, -2.484862114271339e-05, 8.879185928776151e-05},
+        {-1.934489377638754e-05, 2.8791625470679423e-05,
+         -9.580270696736798e-05},
+        {0.00011268770546602453, -7.597612278257273e-06,
+         -5.8139868324402016e-06},
+        {-0.00010213491903024528, 3.6546079502912323e-06,
+         1.2824834512046681e-05}};
+    constexpr int size = 15 * 15 * 15 * 10;
+    constexpr int offset = ((7 * 15 + 7) * 15 + 7) * 10 + 5;
+    for (int center = 0; center < 4; ++center) {
+        std::fill(buf.begin(), buf.end(), 0.);
+        native::rys_eri_block_deriv(g[0], g[1], g[2], g[3], center, buf.data());
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_NEAR(buf[axis * size + offset], -ip1[center][axis], 1e-12);
+    }
 }
 
 // ... while the heaviest supported 3-center case (ff|g·1) runs.

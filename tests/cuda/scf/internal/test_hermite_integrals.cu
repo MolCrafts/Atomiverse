@@ -2,6 +2,7 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "atomiverse/cuda/device/compat/cublas_v2.h"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include <gtest/gtest.h>
 #include <thrust/device_vector.h>
@@ -23,6 +24,23 @@ class HermiteIntegrals : public ::testing::Test {
     thrust::device_vector<int> z;
     ATV::cuda::scf::SCFWorkspace ws;
     ATV::cuda::scf::internal::HermiteIntegrals engine;
+    void contracted_pair() {
+        // PySCF rhf_high_l.jsonl, contracted shells 4 and 10.
+        const double input[] = {0,
+                                0,
+                                0,
+                                .2,
+                                -.6,
+                                .8,
+                                .9,
+                                .4,
+                                .7470751769771943,
+                                .03442592325631634};
+        geometry.assign(input, input + 10);
+        ws.d_atom_pos = thrust::raw_pointer_cast(geometry.data());
+        ws.d_shell_alpha = ws.d_atom_pos + 6;
+        ws.d_shell_coeff = ws.d_atom_pos + 8;
+    }
     void SetUp() override {
         const double input[] = {0,           0,           0,     b.center[0],
                                 b.center[1], b.center[2], alpha, alpha,
@@ -81,5 +99,46 @@ TEST_F(HermiteIntegrals, ForcesMatchesCpuFourthCenterDerivative) {
         EXPECT_NEAR(got[5 * nn + 2 * d + 1], force, 1e-9 * std::abs(force));
         EXPECT_NEAR(got[5 * nn + 2 * d], -force, 1e-9 * std::abs(force));
     }
+}
+
+TEST_F(HermiteIntegrals, BuildTransformsContractedGPair) {
+    contracted_pair();
+    ws.n = 18;
+    cublasHandle_t handle;
+    ASSERT_EQ(cublasCreate(&handle), CUBLAS_STATUS_SUCCESS);
+    ATV::cuda::scf::internal::HermiteIntegrals spherical;
+    spherical.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, true, handle, ws.S + nn,
+                    ws.S + 2 * nn, nullptr);
+    thrust::host_vector<double> got = matrices;
+    thrust::host_vector<double> integrals = eri;
+    EXPECT_EQ(cublasDestroy(handle), CUBLAS_STATUS_SUCCESS);
+    constexpr int i = 4, j = 13;
+    EXPECT_NEAR(got[i + 18 * j], -.003987080113879632, 1e-12);
+    EXPECT_NEAR(got[nn + i + 18 * j], -.5304462617300343, 1e-12);
+    EXPECT_NEAR(integrals[i + 18 * (i + 18 * (j + 18 * j))], .4638698409400606,
+                1e-12);
+}
+
+TEST_F(HermiteIntegrals, ForcesDifferentiatesContractedGKinetic) {
+    contracted_pair();
+    ATV::cuda::scf::internal::HermiteIntegrals cart;
+    cart.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, false, nullptr, ws.S + nn,
+               ws.S + 2 * nn, nullptr);
+    // Antisymmetrize in P to cancel the quadratic Coulomb/exchange term.
+    // Two equal off-diagonal entries give twice ipkin on the first atom.
+    constexpr double ipkin[] = {-.6991875367524412, .7755692113420829,
+                                -1.034092281789444};
+    double odd[3] = {};
+    for (int sign : {-1, 1}) {
+        matrices[3 * nn + nc] = sign;
+        matrices[3 * nn + nc * n] = sign;
+        cart.forces(ws, nullptr);
+        thrust::host_vector<double> got = matrices;
+        for (int d = 0; d < 3; ++d)
+            odd[d] += sign * got[5 * nn + 2 * d];
+    }
+    for (int d = 0; d < 3; ++d)
+        EXPECT_NEAR(odd[d] / (4 * units::kHartreePerBohrInEvPerAngstrom),
+                    ipkin[d], 1e-12);
 }
 } // namespace

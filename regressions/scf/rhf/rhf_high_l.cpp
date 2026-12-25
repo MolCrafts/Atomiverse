@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <exception>
+#include <string_view>
 #include <utility>
 
 int main() {
@@ -26,6 +27,8 @@ int main() {
         int charge;
         double energy;
         double gradient[3][3];
+        const char* control = nullptr;
+        double positions[3][3] = {};
     };
     constexpr Pin pins[] = {
         {BasisSet::Def2TZVPPD,
@@ -100,15 +103,48 @@ int main() {
          {{9.867099271203221e-17, -2.04303093483738e-18, 0.006174140850469967},
           {-9.867099271203201e-17, 2.0430309348373784e-18,
            -0.006174140850469967}}},
+        {BasisSet::Pople631Gs,
+         0,
+         -76.01050498825707,
+         {{2.7647179333174132e-17, -7.013771616444509e-16,
+           -0.01554510137501719},
+          {8.009858475388988e-16, 0.00795741548755613, 0.007772550687507707},
+          {-8.286330268720854e-16, -0.007957415487556574,
+           0.007772550687509261}},
+         "reflected",
+         {{0, 0, -0.1173}, {0, 0.7572, 0.4692}, {0, -0.7572, 0.4692}}},
+        {BasisSet::Pople631Gs,
+         0,
+         -76.0105049882572,
+         {{0.006662186303572959, 0.013324372607141477, 0.004441457535715898},
+          {-0.0010575458696281057, -0.010072507226808192, 0.004599913078613849},
+          {-0.00560464043394493, -0.003251865380336727, -0.009041370614326638}},
+         "rotated",
+         {{0.050271428571429, 0.100542857142857, 0.033514285714286},
+          {0.015257142857143, -0.726685714285714, 0.514971428571429},
+          {-0.417428571428571, -0.077657142857143, -0.783085714285714}}},
+        {BasisSet::Pople631Gs,
+         0,
+         -76.01018556395957,
+         {{-0.000415246486374532, 0.012578414263591922, 0.013302345332085075},
+          {-0.000642732763752818, -0.009314386306077171,
+           -0.0017049868402871926},
+          {0.0010579792501261669, -0.003264027957517346,
+           -0.011597358491791665}},
+         "displaced",
+         {{0, 0, 0.1173}, {0.135, 0.71, -0.49}, {0, -0.7572, -0.4692}}},
     };
     bool ok = true;
     auto evaluate = [&](const Pin& pin) {
-        const auto& [basis, charge, energy, grad] = pin;
+        const auto& [basis, charge, energy, grad, control, positions] = pin;
         const bool zn = basis == BasisSet::Def2TZVPPD;
         const bool h2 = basis == BasisSet::CcPVDZ;
         const int n = h2 ? 2 : 3 - charge;
-        const auto* pos = zn ? zinc : (h2 ? hydrogen : water);
-        std::printf("%s\n", cpu::scf::basis_set_name(basis));
+        const auto* pos = control ? positions
+                          : zn    ? zinc
+                                  : (h2 ? hydrogen : water);
+        std::printf("%s %s\n", cpu::scf::basis_set_name(basis),
+                    control ? control : "original");
         cpu::Frame frame(n);
         frame.box = cpu::Box::cubic(20.);
         for (int a = 0; a < n; ++a) {
@@ -126,7 +162,7 @@ int main() {
         rhf.conv_tol_grad = 1e-11;
 #endif
         auto check = [&](const char* entry) {
-            std::printf("charge %d %s %.16g Ha converged %d\n", charge, entry,
+            std::printf("charge %d %s %.17g Ha converged %d\n", charge, entry,
                         rhf.energy(), int(rhf.converged()));
             ok &= rhf.converged() && std::abs(rhf.energy() - energy) <= 1e-8;
         };
@@ -155,9 +191,12 @@ int main() {
             for (int a = 0; a < n; ++a) {
                 double g = -convert(result.forces(a, d), Force::eVPerAngstrom,
                                     Force::HartreePerBohr);
-                std::printf("gradient[%d,%d] %.16g Ha/Bohr\n", a, d, g);
+                std::printf("gradient[%d,%d] %.17g Ha/Bohr\n", a, d, g);
                 ok &= result.forces(a, d) == frame.span(key)[a]
                       && std::abs(g - grad[a][d]) <= 1e-6;
+                if (control && std::string_view(control) == "displaced"
+                    && d == 0)
+                    ok &= g * grad[a][d] > 0;
                 sum += g;
             }
             ok &= std::abs(sum) <= 1e-8;
