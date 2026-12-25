@@ -12,7 +12,8 @@ namespace radial {
 using namespace ATV;
 
 template <class HostPair, class DevicePair>
-void compare(HostPair host, DevicePair device) {
+void compare(HostPair host, DevicePair device,
+             void (*prepare)(cpu::Frame&) = nullptr) {
     cpu::Evaluate cpu_eval;
     cuda::Evaluate gpu_eval;
     cpu_eval.set_units("metal");
@@ -40,6 +41,8 @@ void compare(HostPair host, DevicePair device) {
                 f->span(kAtom_y)[i] = 4 + i * 0.5;
                 f->span(kAtom_z)[i] = 4 + i * 0.25;
             }
+            if (prepare)
+                prepare(*f);
         }
         cpu_eval.run(a);
         gpu_eval.run(b);

@@ -11,6 +11,19 @@ TEST(PairDpd, LaunchMatchesCpuWithNoiseAndConservativeVirial) {
     radial::compare(std::move(host), std::move(device));
 }
 
+TEST(PairDpd, LaunchMatchesCpuForMovingTypedImagePair) {
+    using namespace ATV;
+    const std::vector<std::vector<double>> amplitudes{{25, 17}, {17, 31}};
+    radial::compare(cpu::PairDpd{amplitudes, 4.5, 300, 2.5, 0.005, 37291},
+                    cuda::PairDpd{amplitudes, 4.5, 300, 2.5, 0.005, 37291},
+                    [](cpu::Frame& f) {
+                        f.span(kAtom_type)[0] = 1;
+                        f.span(kAtom_vx)[0] = 0.25;
+                        f.span(kAtom_vy)[1] = 0.125;
+                        f.span(kAtom_vz)[0] = 0.5;
+                    });
+}
+
 TEST(PairDpd, ConstructorRejectsAsymmetricMatrix) {
     EXPECT_THROW((ATV::cuda::PairDpd{{{1, 2}, {3, 1}}, 1, 1, 2, 0.01}),
                  std::invalid_argument);
