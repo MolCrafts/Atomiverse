@@ -140,6 +140,7 @@ cluster hardware.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
+| [Harmonic-bond FD Hessian and projected normal modes](../../regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds) | ✓ | ✓ | Metal units, 0.001 Å displacements. OpenMM Reference forces and analytic curvature and mode subspaces. |
 | FD Hessian (`cpu::vib::Hessian`, `cuda::vib::Hessian`) | ✓ | ◐ | CUDA supports harmonic bonds in metal units. Both drivers evaluate 6N central displacements and the reference geometry on a private Frame. OpenMM energy, force and virial checks plus closed-form curvature. |
 | Normal modes | ✓ | ◐ | Mass-weighted modes with rigid motions projected out. CUDA uses FP64 QR and a reduced symmetric eigensolve for harmonic bonds. H–O stretch, unstable mode, isolated atom and tetrahedral eigenspaces checked. |
 | RRHO thermochemistry | ✓ | ○ | |
