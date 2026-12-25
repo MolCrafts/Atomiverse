@@ -8,7 +8,7 @@ For CUDA use the `yukawa` record in the [radial matrix](../SKILL.md#radial-matri
 
 ```bash
 style=yukawa
-ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json"
+tack autodev slot --slots 4 -- env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json"
 "$S/check.py" "$style" "$E/lammps.jsonl" "$E/$style.json" | tee "$E/$style-errors.json"
 ```
 
