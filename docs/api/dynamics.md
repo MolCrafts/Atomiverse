@@ -52,6 +52,18 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cuda::minimizer::CellRelax
+
+::: ATV::cuda::minimizer::IsotropicCellRelax
+
+::: ATV::cuda::minimizer::AnisotropicCellRelax
+
+::: ATV::cuda::minimizer::JointIsotropicRelax
+
+::: ATV::cuda::PressureConverged
+
+::: ATV::cuda::StressConverged
+
 ::: ATV::minimizer::kAtomFixed
 
 ::: ATV::cpu::minimizer::LBFGS

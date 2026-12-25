@@ -28,14 +28,17 @@ TEST(JointIsotropicRelax, LaunchMatchesCpuCombinedStep) {
     cuda::minimizer::Minimize gpu_run;
     cpu::minimizer::JointIsotropicRelax ref(0, 0.125);
     cuda::minimizer::JointIsotropicRelax cell(0, 0.125);
-    ref.alpha0 = cell.alpha0 = 192;
+    ref.alpha0 = cell.alpha0 = 384;
     ref.max_scale = cell.max_scale = 0.125;
     cpu_run.set_units("lj");
     gpu_run.set_units("lj");
     cpu_run.set_optimizer_ref(ref);
     gpu_run.set_optimizer_ref(cell);
-    cpu_run.set_evaluator(cpu::BondHarmonic{{2}, {3}});
-    gpu_run.set_evaluator(cuda::BondHarmonic{{2}, {3}});
+    // The cap gives r = (2 + 2 * 0.125) * 1.125 exactly. An omitted
+    // scale on the atomic step leaves a nonzero force in every precision.
+    constexpr double rest = 2.53125;
+    cpu_run.set_evaluator(cpu::BondHarmonic{{2}, {rest}});
+    gpu_run.set_evaluator(cuda::BondHarmonic{{2}, {rest}});
     cpu_run.build();
     gpu_run.build();
     ASSERT_EQ(cpu_run.run(host, 1), 1);
@@ -43,6 +46,7 @@ TEST(JointIsotropicRelax, LaunchMatchesCpuCombinedStep) {
     EXPECT_EQ(device.box.length(0), 18);
     EXPECT_EQ(device.box.length(0), host.box.length(0));
     EXPECT_EQ(cell.pressure(), ref.pressure());
+    EXPECT_EQ(cell.max_force(), 0);
     EXPECT_EQ(cell.max_force(), ref.max_force());
     EXPECT_EQ(device.meta.get(kEnergy), host.meta.get(kEnergy));
     for (int d = 0; d < 6; ++d)

@@ -13,6 +13,28 @@ position and force triples in tag order, then xx, yy, zz, xy, xz, yz.
 At budget zero the initial force evaluation populates the Frame. The
 optimizer's two pressure accessors remain at their reset values until a step.
 
+### CUDA replay
+
+Compile the same source as CUDA C++20 with `CELL_CUDA` defined. Keep
+diagnostics separate from the data rows and pass both runs through
+`check.py`. Compare matching CPU and CUDA rows component by component
+with the same tolerance, including the first stopping iteration and verdict
+as exact integers.
+
+The device computes the pressure from the current extensive virial.
+Each trial uses the CPU displacement formula below. A CUB block reduction
+measures the maximum component and sum of squares while checking the
+candidate coordinates. A second reduction validates the entire trial
+before any thread writes a coordinate. Recomputing the displacement then
+committing the cell separately prevents a partially transformed system.
+The same reduction with atomic force norms supplies the joint step length
+and the force criteria. This costs O(N) work and O(ceil(N/256)) partials.
+All mounted requirements must pass together. Subsequent scheduled force
+evaluations use the frozen geometry, and retrieval reports the first stop.
+Use deterministic evaluators and the pressure, stress and force criteria
+for this replay. Output scheduled by iteration can include repeated
+terminal frames through the requested budget.
+
 ### External force and energy pins
 
 From the repository root run

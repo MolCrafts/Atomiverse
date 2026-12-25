@@ -10,6 +10,7 @@ namespace ATV::cuda {
 /// @brief Require the configurational pressure to reach a target in a cell run.
 class PressureConverged final : public Criterion {
   public:
+    /// @brief Set the target and convergence tolerance.
     /// @param target Target in run pressure units.
     /// @param tolerance Absolute tolerance in run pressure units (default 1e-5 eV/Å³).
     explicit PressureConverged(double target = 0,
@@ -35,6 +36,7 @@ class PressureConverged final : public Criterion {
 /// @brief Require selected diagonal pressures to reach a common target.
 class StressConverged final : public Criterion {
   public:
+    /// @brief Set the target and convergence tolerance.
     /// @param target Target in run pressure units.
     /// @param tolerance Absolute tolerance in run pressure units (default 1e-4 eV/Å³).
     /// @param x Check xx.
@@ -70,7 +72,7 @@ struct CellRule {
     enum Kind { pressure, stress, force } kind;
     double target, tolerance;
     bool axes[3]{};
-    double max_disp{}, rms_disp{}, energy{};
+    double max_force{}, rms_force{}, max_disp{}, rms_disp{}, energy{};
 };
 struct CellState;
 struct CellRun {
@@ -85,11 +87,12 @@ template <CellMode>
 struct CellOptions {};
 template <>
 struct CellOptions<CellMode::aniso> {
-    bool relax_x = true, relax_y = true, relax_z = true;
+    bool relax_x = true, relax_y = true, relax_z = true; ///< Active edges.
 };
 template <>
 struct CellOptions<CellMode::joint> {
-    double atom_step = 0.01;
+    double atom_step =
+        0.01; ///< Maximum atomic step before scaling [run length].
 };
 } // namespace internal
 /// @brief Affine cell relaxation driven by the configurational virial.
@@ -138,10 +141,13 @@ class CellRelax final : public Optimizer, public internal::CellOptions<mode> {
     void launch(const LaunchContext&) override;
     void on_retrieve(const BuildContext&) override;
     void destroy(const DestroyContext&) override;
+    /// @brief Read the pressure after retrieval.
     /// @return Final mean pressure in run pressure units.
     double pressure() const { return run_.pressure; }
+    /// @brief Read the error relative to P_target.
     /// @return Largest active pressure error in run pressure units.
     double pressure_residual() const { return run_.residual; }
+    /// @brief Read the maximum atomic force.
     /// @return Largest final force norm in run force units.
     double max_force() const { return run_.metrics.max_force; }
 

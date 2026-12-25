@@ -576,8 +576,8 @@ label = "Isotropic cell relaxation"
 scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
 
 [[capabilities]]
 id = "cell-aniso"
@@ -586,8 +586,8 @@ label = "Anisotropic cell relaxation"
 scope = "Independent orthorhombic edge updates, masked stress convergence and nonzero targets in metal and reduced units."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
 
 [[capabilities]]
 id = "cell-joint"
@@ -596,8 +596,8 @@ label = "Joint atomic and isotropic cell relaxation"
 scope = "Force-normalized displacement followed by affine scaling, including zero force and atom-only steps."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public CPU Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
 
 [[capabilities]]
 id = "fd-hessian"

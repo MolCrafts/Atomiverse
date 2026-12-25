@@ -131,7 +131,11 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
         bad |= !isfinite(pressure) || !isfinite(delta) || !isfinite(ds);
         state->scale[d] = 1 + fmin(p.limit, fmax(-p.limit, ds));
     }
-    bad |= !isfinite(mean);
+    const double reported =
+        p.anisotropic
+            ? (state->diagonal[0] + state->diagonal[1] + state->diagonal[2]) / 3
+            : mean;
+    bad |= !isfinite(reported) || !isfinite(mean);
     if (trial) {
         for (int j = 0; j < 9; ++j) {
             box.cell[j] *= state->scale[j / 3];
@@ -141,11 +145,7 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
         double v = box.volume();
         bad |= !(v > 0) || !isfinite(v) || !isfinite(1 / v);
     } else if (!bad) {
-        state->pressure =
-            p.anisotropic
-                ? (state->diagonal[0] + state->diagonal[1] + state->diagonal[2])
-                      / 3
-                : mean;
+        state->pressure = reported;
         state->residual = residual;
         auto& m = state->metrics;
         m.energy_change =
@@ -173,7 +173,7 @@ __global__ void judge(CellState* state, const CellRule* rules, int count,
     for (int i = 0; i < count; ++i) {
         const auto& r = rules[i];
         if (r.kind == CellRule::force) {
-            if (!(m.max_force < r.target && m.rms_force < r.tolerance
+            if (!(m.max_force < r.max_force && m.rms_force < r.rms_force
                   && m.max_displacement < r.max_disp
                   && m.rms_displacement < r.rms_disp
                   && m.energy_change < r.energy))

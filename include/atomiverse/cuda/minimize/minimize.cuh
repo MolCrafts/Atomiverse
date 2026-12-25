@@ -98,7 +98,9 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
     /// @param frame Host-resident system state; transferred H2D, minimized
     ///        on the device, retrieved D2H, updated in place.
     /// @param max_iter Iteration budget [dimensionless iteration count].
-    /// @return Number of iterations actually executed (≤ `max_iter`).
+    /// @return Completed iterations through the first stop or budget. Cell
+    /// relaxation freezes the terminal geometry on device and schedules
+    /// force and output phases through the budget. Use deterministic forces.
     BigInt run(cpu::Frame& frame, BigInt max_iter) {
         if (max_iter < 0)
             throw std::invalid_argument(
@@ -249,8 +251,14 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
             if (auto* joint = dynamic_cast<JointIsotropicRelax*>(&c))
                 cell = &joint->run_;
         });
-        if (!cell)
+        if (!cell) {
+            for (auto* criterion : criteria_)
+                if (dynamic_cast<PressureConverged*>(criterion)
+                    || dynamic_cast<StressConverged*>(criterion))
+                    throw std::invalid_argument(
+                        "Cell criteria require a cell optimizer");
             return nullptr;
+        }
         cpu::minimizer::internal::require_unconstrained_cell(frame);
         if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()))
             throw std::invalid_argument(
@@ -272,9 +280,11 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase> {
                      {s->axes_[0], s->axes_[1], s->axes_[2]}});
             else if (auto* f = dynamic_cast<ForceConverged*>(criterion))
                 cell->rules.push_back({Rule::force,
+                                       0,
+                                       0,
+                                       {},
                                        f->ftol_,
                                        f->rms_ftol_,
-                                       {},
                                        f->max_dtol_,
                                        f->rms_dtol_,
                                        f->etol_});
