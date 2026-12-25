@@ -19,8 +19,10 @@ struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
+    int iterations = 0;
 };
 
+void check_solver(cusolverStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next,
@@ -58,7 +60,8 @@ class NddoConverged final : public cuda::Criterion {
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
 struct NddoWorkspace {
-    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method);
+    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method,
+                           int charge = 0);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
@@ -71,6 +74,7 @@ struct NddoWorkspace {
     void fock(const cuda::Frame& frame, cudaStream_t stream);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
+    void record_energy(double energy);
     void stage() noexcept;
     void commit() noexcept;
     void discard() noexcept { pending = false; }
@@ -82,6 +86,7 @@ struct NddoWorkspace {
     std::array<NddoStep, 4> stages;
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
+    const int charge;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int n_atoms = 0, n = 0, occupied = 0;

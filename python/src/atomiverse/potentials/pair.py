@@ -147,21 +147,7 @@ LJSoft = _cpp.PairLJSoft
 #: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
-#: Groot-Warren dissipative particle dynamics (DPD) —
-#: ``cpu::PairDpd(a [energy/length], gamma [energy·time/length²], temperature [temperature], cutoff [length],
-#: dt [time], seed)``. Coarse-grained: a particle is a blob of fluid, not an
-#: atom, so the conservative force is soft — ``F^C = a·w(r)·r̂`` with
-#: ``w = 1 − r/r_c``, reported energy ``U^C = ½·a·r_c·w²`` [energy] — and the
-#: coarsened-away motion returns as a pairwise dissipative/random thermostat
-#: with ``σ² = 2·gamma·k_B·T``. It is therefore a THERMOSTAT as well as a
-#: potential: install it instead of, not beside, a thermostat (it does *not*
-#: replace the integrator), and pass the integrator's own ``dt`` — the random
-#: force scales as ``1/√dt``. The reported stress carries the conservative
-#: virial only, and the random force is redrawn every step from a stream keyed
-#: on atom indices, so a run repeats for a given seed, step budget and atom
-#: ordering; ``gamma=0`` switches both thermostat terms off and is the only
-#: reproducible *single point*. Only the single-``a`` constructor is bound;
-#: the C++ multi-component ``a_matrix`` one is not.
+#: Single-amplitude pair evaluator. See ``PairDpd`` for units and thermostat semantics.
 Dpd = _cpp.PairDpd
 
 __all__ = [
