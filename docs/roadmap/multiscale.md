@@ -23,7 +23,8 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | ---------- | :-: | :--: | ----- |
 | C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build |
 | C-PCM free-energy forces | ✓ | ○ | |
-| SMD / GB / PB / nonequilibrium PCM | ○ | ○ | |
+| OBC-II generalized Born with ACE | ◐ | ◐ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). |
+| SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM
 

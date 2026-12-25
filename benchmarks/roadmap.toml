@@ -588,3 +588,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "multiscale.gb-obc2"
+chapter = "multiscale.md"
+label = "Classical OBC-II and ACE implicit solvent"
+scope = "Single-rank C++ Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
