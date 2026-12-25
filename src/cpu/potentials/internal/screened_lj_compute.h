@@ -204,7 +204,9 @@ void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table,
     const bool do_virial = stress && ctx.stress_requested;
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
-    const md::PairTotals sums = loop_.run(walk, kernel, "screened LJ pair");
+    // Special tiers are indexed by entry in this exact CSR list.
+    const md::PairTotals sums =
+        loop_.run(walk, md::PairRows::of(pairs), kernel);
 
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;
