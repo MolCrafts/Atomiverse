@@ -3,10 +3,10 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/internal/virtual_sites.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
@@ -159,24 +159,26 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol,
         / det;
 }
 
+void VirtualSites::Place::count_constraints_by_type(
+    const Context&, const Frame& frame, std::vector<BigInt>& by_type) const {
+    cpu::md::internal::tally_site_constraints(table_->sites_, frame, by_type);
+}
+
 void VirtualSites::Place::build(const BuildContext& ctx) {
-    // Setup constructs the first neighbor list before pre_force.
-    table_->place(ctx.frame);
+    table_->resolve_(ctx.frame);
     const auto mass = ctx.frame.span(kAtom_mass);
-    for (const auto& s : table_->sites_) {
-        if (mass[s.is] != 0
-            || !(mass[s.i0] > 0 && mass[s.i1] > 0 && mass[s.i2] > 0))
-            throw std::invalid_argument("VirtualSites: set site masses to zero "
-                                        "and parent masses positive");
-    }
+    for (const auto& s : table_->sites_)
+        internal::validate_site_masses(mass[s.is], mass[s.i0], mass[s.i1],
+                                       mass[s.i2]);
+    // Setup constructs the first neighbor list before pre_force.
+    table_->place_resolved_(ctx.frame, false);
 }
 
 void VirtualSites::resolve_(Frame& f) {
+    if (sites_.empty())
+        return;
     if (!validated_) {
-        std::unordered_set<TagInt> targets;
-        for (const auto& s : sites_)
-            if (!targets.insert(s.site).second)
-                throw std::invalid_argument("VirtualSites: duplicate site tag");
+        const auto targets = internal::site_tags(sites_);
         for (const auto& s : sites_)
             if (targets.contains(s.p0) || targets.contains(s.p1)
                 || targets.contains(s.p2))
@@ -207,12 +209,14 @@ void VirtualSites::resolve_(Frame& f) {
     }
 }
 
-void VirtualSites::place(Frame& f) { place_(f, false); }
+void VirtualSites::place(Frame& f) {
+    resolve_(f);
+    place_resolved_(f, false);
+}
 
-void VirtualSites::place_(Frame& f, bool preserve_image) {
+void VirtualSites::place_resolved_(Frame& f, bool preserve_image) {
     if (sites_.empty())
         return;
-    resolve_(f);
 
     StorageReal* __restrict x = f.span(kAtom_x);
     StorageReal* __restrict y = f.span(kAtom_y);

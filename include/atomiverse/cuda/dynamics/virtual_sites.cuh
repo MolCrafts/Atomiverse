@@ -4,6 +4,7 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/component/constraint_protocol.cuh"
 
 #include <memory>
 #include <vector>
@@ -36,11 +37,22 @@ class VirtualSites {
     int size() const { return static_cast<int>(sites_.size()); }
 
     /// @brief Reconstruct positions before neighbor and force evaluation.
-    class Place final : public Component {
+    class Place final : public Component, public ConstraintProvider {
       public:
         /// @brief Bind the site definitions.
         /// @param table Borrowed table.
         explicit Place(VirtualSites& table) : table_(&table) {}
+        // Only placement removes degrees of freedom, once per site.
+        const ConstraintProvider* as_constraint() const override {
+            return this;
+        }
+        BigInt n_constraints(const cpu::Frame&) const override {
+            return BigInt{3} * table_->size();
+        }
+        void
+        count_constraints_by_type(const cpu::Frame& frame,
+                                  std::vector<BigInt>& by_type) const override;
+
         std::string name() const override { return "virtual_sites_place"; }
         bool graph_capturable() const override { return true; }
         std::vector<DefaultBinding> default_bindings() const override {

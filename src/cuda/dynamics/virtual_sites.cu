@@ -2,6 +2,7 @@
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
 
 #include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/cpu/dynamics/internal/virtual_sites.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -11,7 +12,6 @@
 #include <cmath>
 #include <stdexcept>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace ATV::cuda::md {
 namespace {
@@ -162,17 +162,12 @@ VirtualSites::resolve(const BuildContext& ctx) {
     };
     std::vector<Site> records;
     records.reserve(sites_.size());
-    std::unordered_set<int> targets;
+    cpu::md::internal::site_tags(sites_);
     for (const auto& def : sites_) {
         Site s{row(def.site), row(def.p0), row(def.p1), row(def.p2),
                def.a,         def.b,       def.c};
-        if (!targets.insert(s.site).second)
-            throw std::invalid_argument("VirtualSites: duplicate site tag");
-        // Disjoint mass classes also exclude every site-as-parent dependency.
-        if (mass[s.site] != 0
-            || !(mass[s.p0] > 0 && mass[s.p1] > 0 && mass[s.p2] > 0))
-            throw std::invalid_argument("VirtualSites: set site masses to zero "
-                                        "and parent masses positive");
+        cpu::md::internal::validate_site_masses(mass[s.site], mass[s.p0],
+                                                mass[s.p1], mass[s.p2]);
         records.push_back(s);
     }
     state->count = size();
@@ -182,6 +177,11 @@ VirtualSites::resolve(const BuildContext& ctx) {
         cudaMemcpy(state->rows, records.data(), bytes, cudaMemcpyHostToDevice));
     resolved_ = state;
     return state;
+}
+
+void VirtualSites::Place::count_constraints_by_type(
+    const cpu::Frame& frame, std::vector<BigInt>& by_type) const {
+    cpu::md::internal::tally_site_constraints(table_->sites_, frame, by_type);
 }
 
 void VirtualSites::Place::build(const BuildContext& ctx) {

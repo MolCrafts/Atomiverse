@@ -240,6 +240,12 @@ TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
     cpu::md::VirtualSites sites;
     sites.add_weighted3(4, 1, 2, 3, .8);
     cpu::md::VirtualSites::Place place(sites);
+    const auto* provider = place.as_constraint();
+    ASSERT_NE(provider, nullptr);
+    EXPECT_EQ(provider->n_constraints(context, f), 3);
+    std::vector<BigInt> counts;
+    provider->count_constraints_by_type(context, f, counts);
+    EXPECT_EQ(counts, (std::vector<BigInt>{0, 0, 3}));
     f.span(kAtom_x)[0] = 19.9;
     f.span(kAtom_x)[1] = .9;
     f.span(kAtom_x)[2] = 19.9;
@@ -248,7 +254,11 @@ TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
     EXPECT_NEAR(f.span(kAtom_x)[3], 20.3, 1e-12);
     EXPECT_EQ(f.span(kAtom_image)(3, 0), 2);
     f.span(kAtom_mass)[0] = 0;
+    f.span(kAtom_x)[3] = 7;
+    f.span(kAtom_image)(3, 0) = -1;
     EXPECT_THROW(place.build({context, f}), std::invalid_argument);
+    EXPECT_EQ(f.span(kAtom_x)[3], 7);
+    EXPECT_EQ(f.span(kAtom_image)(3, 0), -1);
 }
 
 TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors) {

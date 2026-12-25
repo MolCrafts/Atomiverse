@@ -18,6 +18,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/constraint_protocol.h"
 
 namespace ATV {
 namespace cpu {
@@ -98,10 +99,21 @@ class VirtualSites {
     int size() const { return static_cast<int>(sites_.size()); }
 
     /// @brief Component: place sites (MD: post_integrate + pre_force).
-    class Place final : public Component {
+    class Place final : public Component, public ConstraintProvider {
       public:
         /// @param table Owning site table (must outlive this component).
         explicit Place(VirtualSites& table) : table_(&table) {}
+
+        // Only placement removes degrees of freedom, once per site.
+        const ConstraintProvider* as_constraint() const override {
+            return this;
+        }
+        int n_constraints(const Context&, const Frame&) const override {
+            return 3 * table_->size();
+        }
+        void
+        count_constraints_by_type(const Context&, const Frame& frame,
+                                  std::vector<BigInt>& by_type) const override;
 
         std::string name() const override { return "virtual_sites_place"; }
 
@@ -126,7 +138,8 @@ class VirtualSites {
             launch(ctx);
         }
         void launch(const LaunchContext& ctx) override {
-            table_->place_(ctx.frame, true);
+            table_->resolve_(ctx.frame);
+            table_->place_resolved_(ctx.frame, true);
         }
 
       private:
@@ -183,7 +196,7 @@ class VirtualSites {
         int is = -1, i0 = -1, i1 = -1, i2 = -1;
     };
 
-    void place_(Frame& f, bool preserve_image);
+    void place_resolved_(Frame& f, bool preserve_image);
     void redistribute_(Frame& f, bool stress_requested);
     void resolve_(Frame& f);
 
