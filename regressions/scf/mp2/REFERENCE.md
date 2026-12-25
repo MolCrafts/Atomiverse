@@ -381,7 +381,10 @@ guesses to `MP2<UHF>{uhf}.run(frame, guess)` and
 `cuda::scf::MP2{cuda_uhf}.run(frame, guess)`. Both use an SCF tolerance of
 1e-12 and a 200-iteration cap. Both must match the PySCF pins above. The
 five energies must also agree between backends to 1e-9 relative in FP64.
-For the symmetry zero in OH, use 1e-12 Ha absolute.
+For the symmetry zero in OH, use 1e-12 Ha absolute. In single mode the
+Frame stores coordinates in FP32 without a correction column. Round the
+input coordinates once to FP32 before both solves so both Hamiltonians
+use the same geometry. Keep the original PySCF pins and tolerances.
 
 The device transform keeps the UHF AO integrals and spin orbitals resident.
 For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
