@@ -24,6 +24,9 @@ struct Center {
     double scale, alpha, volume;
     size_t offset, count;
 };
+struct Cubic {
+    double a, b, c, d;
+};
 struct Shell {
     double alpha[3], coeff[3], max_c;
     int center, cart;
@@ -42,7 +45,7 @@ __global__ void grid_points(Grid g, int first, int count, int n,
                             const Center* centers,
                             const Input::RadialNode* nodes,
                             const leb::Point* directions, const double* sep,
-                            const double4* spline) {
+                            const Cubic* spline) {
     __shared__ double tile[width][lanes];
     const int t = threadIdx.x, p = blockIdx.x * lanes + t;
     const int index = first + (p < count ? p : 0);
@@ -68,7 +71,7 @@ __global__ void grid_points(Grid g, int first, int count, int n,
         const auto c = spline[a.offset + j];
         const double u = q - double(j) / a.count;
         const double density =
-            r == 0 ? 0 : fabs(c.x + u * (c.y + u * (c.z + u * c.w))) / (r * r);
+            r == 0 ? 0 : fabs(c.a + u * (c.b + u * (c.c + u * c.d))) / (r * r);
         g.neutral[i * batch + p] = density;
         total += density;
     }
@@ -320,7 +323,7 @@ double XDM::run(const cpu::Frame& frame,
     if (nao > 65535)
         throw std::length_error("XDM AO count exceeds CUDA grid height");
     std::vector<Center> centers;
-    std::vector<double4> spline;
+    std::vector<Cubic> spline;
     std::vector<size_t> offsets;
     for (const auto& ref : references_) {
         offsets.push_back(spline.size());
@@ -376,7 +379,7 @@ double XDM::run(const cpu::Frame& frame,
     auto forces = reinterpret_cast<double3*>(atoms + n);
     auto a = w.upload<Center>(centers);
     auto s = w.upload<Shell>(shells);
-    auto cubics = w.upload<double4>(spline);
+    auto cubics = w.upload<Cubic>(spline);
     auto nodes = w.upload<Input::RadialNode>(in.nodes);
     auto dirs = w.upload<leb::Point>(leb::grid_194);
     auto sep = w.upload<double>(in.sep);
