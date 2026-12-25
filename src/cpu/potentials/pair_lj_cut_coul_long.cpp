@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 
 #include "internal/screened_lj_compute.h"
-#include <cmath>
+#include <algorithm>
 #include <limits>
 namespace ATV::cpu {
 PairLJCutCoulLong::PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs,
@@ -109,10 +109,7 @@ PairLJCutCoulLong PairLJCutCoulLong::set_tail_correction(bool on) && {
 }
 
 PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) & {
-    if (!std::isfinite(inner) || inner < 0)
-        throw std::invalid_argument(
-            "PairLJCutCoulLong: force-switch radius must be finite and >= 0");
-    switch_inner_ = inner;
+    switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
     return *this;
 }
 PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) && {
@@ -141,12 +138,7 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
                                     "force switch");
     // The switch polynomial zeroes the energy at the cutoff itself.
     table_.build(max_type + 1, energy_shift_ && !switched);
-    switch_pairs_.clear();
-    if (switched) {
-        switch_pairs_.reserve(table_.pairs().size());
-        for (const LJPairCoeff& row : table_.pairs())
-            switch_pairs_.emplace_back(row, switch_inner_);
-    }
+    internal::LJForceSwitch::build(table_, switch_inner_, switch_pairs_);
     walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }
 void PairLJCutCoulLong::compute(const LaunchContext& ctx) {

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
 #include "atomiverse/core/lj_type_table.h"
 
@@ -16,6 +17,25 @@ struct LJForceSwitch {
     double energy_offset = 0;
     double quadratic_force = 0; ///< A [eV/Å³].
     double cubic_force = 0;     ///< B [eV/Å⁴].
+
+    static double checked_inner(double inner) {
+        if (!std::isfinite(inner) || inner < 0)
+            throw std::invalid_argument("PairLJCutCoulLong: force-switch "
+                                        "radius must be finite and >= 0");
+        return inner;
+    }
+
+    // Resolve in double before narrowing to the backend's storage precision.
+    template <class Row>
+    static void build(const LJTypeTable& table, double inner,
+                      std::vector<Row>& rows) {
+        rows.clear();
+        if (inner == 0)
+            return;
+        rows.reserve(table.pairs().size());
+        for (const auto& pair : table.pairs())
+            rows.emplace_back(LJForceSwitch(pair, inner));
+    }
 
     // GROMACS 2025.2, Non-bonded interactions, eqs. 163–164.
     // Resolve once per active row, after mixing and explicit overrides.

@@ -59,6 +59,10 @@ namespace {
 // Preserve the unshifted table for the sparse listed-pair pass.
 struct SwitchRow {
     force_t a, b, offset;
+
+    explicit SwitchRow(const ATV::internal::LJForceSwitch& sw)
+        : a(force_t(sw.quadratic_force)), b(force_t(sw.cubic_force)),
+          offset(force_t(sw.energy_offset)) {}
 };
 
 struct SwitchedLJ : tile::TypedLJ {
@@ -191,10 +195,7 @@ PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows) && {
 }
 
 PairLJCutCoulLong& PairLJCutCoulLong::set_force_switch(double inner) & {
-    if (!std::isfinite(inner) || inner < 0)
-        throw std::invalid_argument(
-            "PairLJCutCoulLong: force-switch radius must be finite and >= 0");
-    switch_inner_ = inner;
+    switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
     return *this;
 }
 PairLJCutCoulLong PairLJCutCoulLong::set_force_switch(double inner) && {
@@ -233,13 +234,7 @@ void PairLJCutCoulLong::build(const BuildContext& ctx) {
                                 /*masked=*/typed_ && cut_coul_ < cutoff_};
     if (switched) {
         std::vector<SwitchRow> rows;
-        rows.reserve(table_.pairs().size());
-        for (const auto& row : table_.pairs()) {
-            const ATV::internal::LJForceSwitch sw(row, switch_inner_);
-            rows.push_back({force_t(sw.quadratic_force),
-                            force_t(sw.cubic_force),
-                            force_t(sw.energy_offset)});
-        }
+        ATV::internal::LJForceSwitch::build(table_, switch_inner_, rows);
         internal::upload_rows(s.switches, rows);
         s.tiles.emplace<State::Tiles<SwitchedTerm>>().build(
             ctx, table_, types, lj_, coul_, who,
