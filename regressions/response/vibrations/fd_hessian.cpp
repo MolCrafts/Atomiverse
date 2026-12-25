@@ -2,6 +2,7 @@
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -17,7 +18,14 @@
 #else
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/zero.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/coul_long.h"
+#endif
 #include "atomiverse/cpu/vibration/hessian.h"
 
 #endif
@@ -43,7 +51,7 @@ __global__ void sample(ATV::cuda::Frame::Atoms a, const SystemScalars* scalars,
 class Samples : public ATV::cuda::Observer {
   public:
     explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
-    std::string name() const override { return "bond_samples"; }
+    std::string name() const override { return "force_samples"; }
     bool graph_capturable() const override { return true; }
     void build(const ATV::cuda::BuildContext&) override {
         ATV_CUDA_CHECK(
@@ -70,15 +78,17 @@ class Samples : public ATV::cuda::Observer {
 class Samples : public cpu::Observer {
   public:
     explicit Samples(int n) : values((6 * n + 1) * (3 * n + 7)) {}
-    std::string name() const override { return "bond_samples"; }
+    std::string name() const override { return "force_samples"; }
     void launch(const cpu::LaunchContext& ctx) override {
         auto& f = ctx.frame;
         auto offset = ctx.step * (3 * f.nlocal() + 7);
         values[offset++] = f.meta.get(kEnergy);
+        const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
+                   fz = f.span(kAtom_fz);
         for (int i = 0; i < f.nlocal(); ++i) {
-            values[offset++] = f.span(kAtom_fx)[i];
-            values[offset++] = f.span(kAtom_fy)[i];
-            values[offset++] = f.span(kAtom_fz)[i];
+            values[offset++] = fx[i];
+            values[offset++] = fy[i];
+            values[offset++] = fz[i];
         }
         for (double value : f.meta.get(kStress))
             values[offset++] = value;
@@ -88,14 +98,22 @@ class Samples : public cpu::Observer {
 #endif
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool general = argc == 2 && std::string_view(argv[1]) == "general";
+    if (argc != 1 && !general)
+        throw std::invalid_argument("usage: fd_hessian [general]");
     log_init({.level = spdlog::level::warn});
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
     int n, b;
     double k, rest;
     std::cin >> n >> b >> k >> rest;
+    double side = 50, cutoff = 0, skin = 0, epsilon = 0, sigma = 0, alpha = 0,
+           angle_k = 0, theta = 0;
+    if (general)
+        std::cin >> side >> cutoff >> skin >> epsilon >> sigma >> alpha
+            >> angle_k >> theta;
     cpu::Frame frame(n);
-    frame.box = cpu::Box::cubic(50);
+    frame.box = cpu::Box::cubic(side);
     frame.meta.get(kEnergy) = 42;
     for (int i = 0; i < n; ++i) {
         int z;
@@ -104,6 +122,8 @@ int main() {
         frame.span(kAtom_atomic_number)[i] = z;
         frame.span(kAtom_mass)[i] = 10; // projection must use Z
         frame.span(kAtom_tag)[i] = n - i;
+        if (general)
+            std::cin >> frame.span(kAtom_tag)[i] >> frame.span(kAtom_charge)[i];
         frame.span(kAtom_fx)[i] = 7;
         frame.span(kAtom_vz)[i] = i + 1;
     }
@@ -113,35 +133,71 @@ int main() {
     for (int edge = 0; edge < b; ++edge) {
         int i, j;
         std::cin >> i >> j;
-        frame.add_bond(n - i, n - j, 0);
+        frame.add_bond(frame.span(kAtom_tag)[i], frame.span(kAtom_tag)[j], 0);
+    }
+    if (angle_k) {
+        int i, j, l;
+        std::cin >> i >> j >> l;
+        auto tags = frame.span(kAtom_tag);
+        frame.add_angle(tags[i], tags[j], tags[l], 0);
     }
     frame.build_special_list();
     const auto original = frame;
     Samples samples(n);
 #ifdef __CUDACC__
+    if (general)
+        throw std::invalid_argument("general CUDA force deck unsupported");
     ATV::cuda::vib::Hessian driver;
     driver.on(vib::Phase::force)
         .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
         .add_ref(samples, 1);
 #else
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
-    driver.on(vib::Phase::force)
-        .add(cpu::ZeroStress{}, -998)
-        .add(cpu::BondHarmonic{{k / 2}, {rest}})
-        .add_ref(samples, 1);
+    auto forces = driver.on(vib::Phase::force);
+    forces.add(cpu::ZeroStress{}, -998);
+    if (b || !general)
+        forces.add(cpu::BondHarmonic{{k / 2}, {rest}});
+    if (angle_k)
+        forces.add(cpu::AngleHarmonic{{angle_k / 2}, {theta}});
+    if (cutoff)
+        driver.set_neighbor(
+            cpu::md::NeighborList<>{cutoff, skin}.set_atom_sort(1));
+    if (epsilon)
+        forces.add(cpu::PairLJCut{epsilon, sigma, cutoff}
+                       .set_energy_shift(false)
+                       .set_special_bonds(0, 1, 1));
+    if (alpha) {
+#ifdef ATV_HAS_KSPACE
+        forces.add(cpu::CoulLong{alpha, cutoff})
+            .add(cpu::KSpaceEwald{alpha, 1e-16});
+#else
+        throw std::invalid_argument("Ewald requires KSPACE");
+#endif
+    }
+    forces.add_ref(samples, 1);
 #endif
     driver.build();
     auto result = driver.run(frame);
     for (int i = 0; i < n; ++i) {
-        if (frame.span(kAtom_tag)[i] != n - i || frame.span(kAtom_fx)[i] != 7
-            || frame.span(kAtom_vz)[i] != i + 1 || frame.meta.get(kEnergy) != 42
-            || frame.box.length(0) != 50
+        if (frame.span(kAtom_tag)[i] != original.span(kAtom_tag)[i]
+            || frame.span(kAtom_fx)[i] != 7 || frame.span(kAtom_vz)[i] != i + 1
+            || frame.meta.get(kEnergy) != 42 || frame.box.length(0) != side
+            || frame.span(kAtom_mass)[i] != original.span(kAtom_mass)[i]
+            || frame.span(kAtom_charge)[i] != original.span(kAtom_charge)[i]
+            || frame.span(kAtom_atomic_number)[i]
+                   != original.span(kAtom_atomic_number)[i]
+            || frame.span(kAtom_num_angle)[i]
+                   != original.span(kAtom_num_angle)[i]
             || frame.span(kAtom_x)[i] != original.span(kAtom_x)[i]
             || frame.span(kAtom_y)[i] != original.span(kAtom_y)[i]
             || frame.span(kAtom_z)[i] != original.span(kAtom_z)[i]
             || frame.span(kAtom_num_bond)[i]
                    != original.span(kAtom_num_bond)[i])
             throw std::runtime_error("input frame changed");
+        for (int j = 0; j < 2 * original.span(kAtom_num_angle)[i]; ++j)
+            if (frame.span(kAtom_angle_atom)(i, j)
+                != original.span(kAtom_angle_atom)(i, j))
+                throw std::runtime_error("angle changed");
         for (int j = 0; j < original.span(kAtom_num_bond)[i]; ++j)
             if (frame.span(kAtom_bond_atom)(i, j)
                 != original.span(kAtom_bond_atom)(i, j))

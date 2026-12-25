@@ -30,26 +30,159 @@ def spectrum(xyz, mass, k):
             yield scale * k / mass[0], basis / np.linalg.norm(basis, axis=0)
 
 
-def check(case, pins, client):
+def richardson(d):
+    coarse = (4 * d[1] - d[0]) / 3
+    fine = (4 * d[2] - d[1]) / 3
+    np.testing.assert_allclose(coarse, fine, rtol=0, atol=1e-8)
+    return fine, abs(fine - coarse)
+
+
+def reference(case, records, xyz, mass, pin):
+    """All bounds depend only on the deck and independent samples."""
+    dim = xyz.size
+    differences = []
+    for step in 0.001 / np.array(case["refinement"]):
+        columns = []
+        for j in range(dim):
+            minus, plus = (
+                np.ravel(records[j, s]["force_ev_angstrom"]) for s in (-step, step)
+            )
+            columns.append((minus - plus) / (2 * step))
+        differences.append(np.column_stack(columns))
+    fine, change = richardson(differences)
+    exact = (fine + fine.T) / 2
+    bound = 4 * abs(differences[0] - differences[1]) / 3 + 2 * change + 1e-9
+    bound = (bound + bound.T) / 2
+    if "charge" not in case:
+        analytic = np.zeros_like(exact)
+        remainder = np.full_like(exact, 1e-9)
+        step = 0.001
+        if "angle" in case:
+            i, j, k = case["angle"]
+            a, b = xyz[i] - xyz[j], xyz[k] - xyz[j]
+            ra, rb = np.linalg.norm(a), np.linalg.norm(b)
+            u, v = a / ra, b / rb
+            c = u @ v
+            g = np.zeros_like(xyz)
+            g[i] = (c * u - v) / ra
+            g[k] = (c * v - u) / rb
+            g[j] = -g[i] - g[k]
+            analytic += case["angle_k"] * np.outer(g, g) / (1 - c * c)
+            # Cauchy bound for this equilibrium angle (see REFERENCE.md).
+            if min(ra, rb) < 2 - 1e-12 or abs(c) > 0.48 + 1e-12:
+                raise ValueError("angle outside the certified derivative bound")
+            remainder += 5 * case["angle_k"] * step**2 / 0.2**3
+        for i in range(len(mass)):
+            for j in range(i + 1, len(mass)):
+                d = xyz[j] - xyz[i]
+                r = np.linalg.norm(d)
+                if [i, j] in case["edges"]:
+                    longitudinal = case["k"]
+                    transverse = longitudinal * (1 - case["rest"] / r)
+                    error = (
+                        6 * abs(longitudinal) * case["rest"] * step**2 / (r - step) ** 3
+                    )
+                elif "epsilon" in case and r < case["cutoff"]:
+                    x = (case["sigma"] / r) ** 6
+                    scale = 24 * case["epsilon"] * x / r**2
+                    longitudinal = scale * (26 * x - 7)
+                    transverse = scale * (1 - 2 * x)
+                    radius = r - step
+                    fourth = sum(
+                        p
+                        * (p + 2)
+                        * ((p + 4) * (p + 6) + 6 * (p + 4) + 3)
+                        * (case["sigma"] / radius) ** p
+                        for p in (6, 12)
+                    )
+                    error = 4 * case["epsilon"] * fourth * step**2 / (6 * radius**4)
+                else:
+                    continue
+                block = (
+                    transverse * np.eye(3)
+                    + (longitudinal - transverse) * np.outer(d, d) / r**2
+                )
+                for p in (i, j):
+                    for q in (i, j):
+                        index = np.s_[3 * p : 3 * p + 3, 3 * q : 3 * q + 3]
+                        analytic[index] += block if p == q else -block
+                        remainder[index] += error
+        np.testing.assert_allclose(exact, analytic, atol=1e-8, rtol=0)
+        exact = analytic
+        bound = np.minimum(bound, remainder)
+    weights = np.repeat(np.sqrt(mass), 3)
+    eps = np.max((bound / np.outer(weights, weights)).sum(axis=1))
+    freq = np.array(pin["frequency_cm"])
+    values = freq * abs(freq) / CM**2
+    np.testing.assert_equal(np.isfinite(freq).all(), True)
+    basis = np.array(pin["norm_mode"]).reshape(len(freq), dim).T * weights[:, None]
+    np.testing.assert_equal(len(freq), dim - (5 if len(mass) == 2 else 6))
+    groups = []
+    for indices in np.split(
+        np.arange(len(freq)), np.flatnonzero(np.diff(values) > 4 * eps) + 1
+    ):
+        groups.append((values[indices], basis[:, indices]))
+    return exact, bound, groups
+
+
+def check(case, pins, client, reverse=False):
+    general = "refinement" in case
     xyz = np.array(case["xyz"], dtype=float)
     mass = np.array(case["mass"])
     dim = xyz.size
     k, rest = case["k"], case["rest"]
     data = [len(mass), len(case["edges"]), k, rest]
-    for z, position in zip(case["Z"], xyz):
-        data.extend([z, *position])
+    args = [client]
+    rows = np.arange(len(mass))
+    if reverse:
+        rows = rows[::-1]
+    if general:
+        args.append("general")
+        cutoff = case.get("cutoff", 0)
+        alpha = (
+            np.sqrt(-np.log(2 * case["ewald_tol"])) / cutoff if "charge" in case else 0
+        )
+        data.extend(
+            [
+                case["side"],
+                cutoff,
+                0.0005 if reverse else 0.5,
+                case.get("epsilon", 0),
+                case.get("sigma", 0),
+                alpha,
+                case.get("angle_k", 0),
+                case.get("theta", 0),
+            ]
+        )
+    charges = case.get("charge", np.zeros(len(rows)))
+    for i in rows:
+        data.extend([case["Z"][i], *xyz[i]])
+        if general:
+            data.extend([7 + 3 * (len(rows) - i), charges[i]])
     for edge in case["edges"]:
-        data.extend(edge)
-    output = subprocess.check_output(
-        [client], input=" ".join(map(str, data)), text=True
-    )
+        data.extend(rows[edge])
+    if "angle" in case:
+        data.extend(rows[case["angle"]])
+    output = subprocess.check_output(args, input=" ".join(map(str, data)), text=True)
     header, samples, matrix, frequencies, vectors = output.splitlines()
     linear, imaginary, count = map(int, header.split())
     h = np.array(matrix.split(), float).reshape(dim, dim)
     modes = np.array(vectors.split(), float).reshape(dim, count)
     freq = np.array(frequencies.split(), float)
     np.testing.assert_equal(linear, int(len(mass) == 2))
-    np.testing.assert_equal(imaginary, int(k < 0))
+    samples = np.array(samples.split(), float).reshape(2 * dim + 1, dim + 7)
+    for values in (samples, h, modes, freq):
+        np.testing.assert_equal(np.isfinite(values).all(), True)
+    if reverse:
+        # Undo the input permutation on both displacement steps and force rows.
+        order = np.arange(dim).reshape(-1, 3)[rows].ravel()
+        steps = np.arange(2 * dim).reshape(dim, 2)[order].ravel()
+        samples = samples[np.r_[steps, -1]][:, np.r_[0, order + 1, dim + 1 : dim + 7]]
+        h = h[np.ix_(order, order)]
+        modes = modes[order]
+    np.testing.assert_equal(
+        imaginary, np.count_nonzero(freq < 0) if general else int(k < 0)
+    )
     np.testing.assert_equal(h, h.T)
     np.testing.assert_equal(np.all(np.diff(freq) >= 0), True)
 
@@ -64,28 +197,55 @@ def check(case, pins, client):
         positions = xyz.copy()
         if step < 2 * dim:
             positions.flat[key[0]] += key[1]
-        virial = positions.T @ record["force_ev_angstrom"]
-        expected.extend(virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
+        if "strain" in case:
+            energy = np.array(record["strain_ev"]).reshape(6, 3, 2)
+            slopes = (energy[:, :, 1] - energy[:, :, 0]) / (
+                2 * np.array(case["strain"])
+            )
+            slopes[3:] = (slopes[3:] - slopes[[0, 0, 1]] - slopes[[1, 2, 2]]) / 2
+            virial, _ = richardson(slopes.T)
+            expected.extend(virial)
+        else:
+            virial = positions.T @ record["force_ev_angstrom"]
+            expected.extend(virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
+    expected = np.array(expected).reshape(samples.shape)
+    np.testing.assert_equal(np.isfinite(expected).all(), True)
     np.testing.assert_allclose(
-        np.array(samples.split(), float), expected, rtol=1e-9, atol=1e-12
+        samples[:, : dim + 1], expected[:, : dim + 1], rtol=1e-9, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        samples[:, dim + 1 :],
+        expected[:, dim + 1 :],
+        rtol=1e-9,
+        atol=1e-8 if "strain" in case else 1e-12,
     )
 
-    exact = np.zeros_like(h)
-    bound = np.full_like(h, 1e-10)
-    for i, j in case["edges"]:
-        d = xyz[j] - xyz[i]
-        r = np.linalg.norm(d)
-        a = k * ((1 - rest / r) * np.eye(3) + rest * np.outer(d, d) / r**3)
-        for p in (i, j):
-            for q in (i, j):
-                block = np.s_[3 * p : 3 * p + 3, 3 * q : 3 * q + 3]
-                exact[block] += a if p == q else -a
-                bound[block] += 6 * abs(k) * rest * 1e-6 / (r - 0.001) ** 3
-    np.testing.assert_array_less(abs(h - exact), bound)
+    # Also check the actual stencil independently of its truncation error.
+    forces = samples[:-1, 1 : dim + 1]
+    stencil = (forces[1::2] - forces[::2]) / 0.002
+    np.testing.assert_allclose(h, (stencil + stencil.T) / 2, rtol=1e-12, atol=1e-12)
+    if general:
+        (pin,) = [p for p in pins if "pyscf" in p]
+        exact, bound, groups = reference(case, records, xyz, mass, pin)
+        np.testing.assert_array_less(abs(h - exact), bound)
+    else:
+        groups = list(spectrum(xyz, mass, k))
+        exact = np.zeros_like(h)
+        bound = np.full_like(h, 1e-10)
+        for i, j in case["edges"]:
+            d = xyz[j] - xyz[i]
+            r = np.linalg.norm(d)
+            a = k * ((1 - rest / r) * np.eye(3) + rest * np.outer(d, d) / r**3)
+            for p in (i, j):
+                for q in (i, j):
+                    block = np.s_[3 * p : 3 * p + 3, 3 * q : 3 * q + 3]
+                    exact[block] += a if p == q else -a
+                    bound[block] += 6 * abs(k) * rest * 1e-6 / (r - 0.001) ** 3
+        np.testing.assert_array_less(abs(h - exact), bound)
     weights = np.repeat(np.sqrt(mass), 3)
     mw = np.outer(weights, weights)
     eps = np.max((bound / mw).sum(axis=1))
-    groups = list(spectrum(xyz, mass, k))
+    np.testing.assert_array_less(abs(h / mw - exact / mw), bound / mw)
     np.testing.assert_equal(count, sum(v.shape[1] for _, v in groups))
     np.testing.assert_equal(freq.size, count)
     np.testing.assert_allclose(modes.T @ modes, np.eye(count), atol=1e-12, rtol=0)
@@ -98,26 +258,38 @@ def check(case, pins, client):
     first = 0
     for value, basis in groups:
         last = first + basis.shape[1]
-        interval = value + np.array([-eps, eps])
+        interval = np.array([value - eps, value + eps])
         low, high = np.sign(interval) * np.sqrt(abs(interval)) * CM
         np.testing.assert_array_less(low, freq[first:last])
         np.testing.assert_array_less(freq[first:last], high)
-        gap = min(
-            abs(value - other)
-            for other in [0, *(v for v, _ in groups)]
-            if other != value
-        )
+        if general:
+            gap = min(
+                (
+                    np.min(abs(value[:, None] - other))
+                    for other, _ in groups
+                    if other is not value
+                ),
+                default=np.inf,
+            )
+        else:
+            gap = min(
+                abs(value - other)
+                for other in [0, *(v for v, _ in groups)]
+                if other != value
+            )
         cluster = modes[:, first:last]
         error = np.linalg.norm(cluster @ cluster.T - basis @ basis.T, ord=2)
-        np.testing.assert_array_less(error, 2 * eps / (gap - eps))
+        np.testing.assert_array_less(
+            error, 1e-12 if np.isinf(gap) else 2 * eps / (gap - eps)
+        )
         first = last
     for pin in pins:
-        if "pyscf" in pin:
+        if not general and "pyscf" in pin:
             mode = np.ravel(pin["norm_mode"]) * weights
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
-    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+    return samples, h, freq, modes, groups, float(abs(h - exact).max())
 
 
 def report(case, h, freq, modes, exact_error):
@@ -135,23 +307,55 @@ def report(case, h, freq, modes, exact_error):
 
 
 if __name__ == "__main__":
-    records = [
-        json.loads(line)
-        for line in (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines()
-    ]
-    for fixture in json.loads((HERE / "fd_hessian.json").read_text()):
-        pins = [r for r in records if r["id"] == fixture["id"]]
-        samples, h, freq, modes, groups, error = check(fixture, pins, sys.argv[1])
-        if len(sys.argv) > 2:
-            other, matrix, values, vectors, _, _ = check(fixture, pins, sys.argv[2])
-            weights = np.repeat(np.sqrt(fixture["mass"]), 3)
-            mw = np.outer(weights, weights)
-            for a, b in [(other, samples), (matrix, h), (matrix / mw, h / mw), (values, freq)]:
-                np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-12)
-            start = 0
-            for _, basis in groups:
-                end = start + basis.shape[1]
-                a, b = vectors[:, start:end], modes[:, start:end]
-                np.testing.assert_array_less(np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9)
-                start = end
-        report(fixture, h, freq, modes, error)
+    for name, deck in [
+        ("fd_hessian", HERE / "fd_hessian.json"),
+        (
+            "fd_hessian_general",
+            HERE.parents[2] / "tools/openmm_oracle/inputs/fd_hessian_general.json",
+        ),
+    ]:
+        suffixes = [""] if name == "fd_hessian" else ["", "_half", "_quarter"]
+        records = [
+            json.loads(line)
+            for suffix in suffixes
+            for line in (HERE / f"{name}_openmm{suffix}.jsonl").read_text().splitlines()
+        ]
+        for fixture in json.loads(deck.read_text()):
+            pins = [r for r in records if r["id"] == fixture["id"]]
+            forward = None
+            for reverse in [False, True] if "refinement" in fixture else [False]:
+                samples, h, freq, modes, groups, error = check(
+                    fixture, pins, sys.argv[1], reverse
+                )
+                if reverse:
+                    np.testing.assert_allclose(h, forward, rtol=1e-9, atol=1e-12)
+                else:
+                    forward = h
+                for client in sys.argv[2:]:
+                    other, matrix, values, vectors, _, _ = check(
+                        fixture, pins, client, reverse
+                    )
+                    weights = np.repeat(np.sqrt(fixture["mass"]), 3)
+                    mw = np.outer(weights, weights)
+                    for a, b in [
+                        (other, samples),
+                        (matrix, h),
+                        (matrix / mw, h / mw),
+                        (values, freq),
+                    ]:
+                        np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-12)
+                    start = 0
+                    for _, basis in groups:
+                        end = start + basis.shape[1]
+                        a, b = vectors[:, start:end], modes[:, start:end]
+                        np.testing.assert_array_less(
+                            np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9
+                        )
+                        start = end
+                report(
+                    fixture | {"id": fixture["id"] + ("-reversed" if reverse else "")},
+                    h,
+                    freq,
+                    modes,
+                    error,
+                )

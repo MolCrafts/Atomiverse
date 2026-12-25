@@ -573,7 +573,7 @@ reason = "CPU and CUDA public-method acceptance use the original periodic tolera
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"
-scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
+scope = "Metal units, 0.001 Å displacements. Harmonic bonds on both backends. CPU also covers harmonic angles, unshifted LJ, mixed exclusions and periodic Ewald."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -583,11 +583,11 @@ reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples a
 id = "normal-modes"
 chapter = "molecular-dynamics.md"
 label = "Projected molecular normal modes"
-scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
+scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom. CPU also covers bent molecules, LJ clusters and fixed-cell molecular projection."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Additional CPU cases use PySCF on refined OpenMM curvature. Live benchmark rows pending."
 
 [[capabilities]]
 id = "multiscale.gb-obc2"

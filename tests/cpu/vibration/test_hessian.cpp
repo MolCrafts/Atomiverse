@@ -29,6 +29,10 @@
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
@@ -307,3 +311,20 @@ TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {
     ASSERT_EQ(result.frequencies.size(), 1u);
     EXPECT_GT(result.frequencies(0), 0);
 }
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(Hessian, BuildDisablesNeighborSortingForCartesianColumns) {
+    using namespace ATV;
+    cpu::md::NeighborList<> neighbors{6.0, 0.0005};
+    neighbors.set_atom_sort(1);
+    cpu::vib::Hessian driver;
+    driver.set_neighbor_ref(neighbors);
+    driver.set_evaluator(cpu::PairLJCut{0.02, 2.0, 6.0});
+    driver.build();
+
+    cpu::Context ctx;
+    neighbors.activate(ctx);
+    ASSERT_NE(ctx.md.atom_sort, nullptr);
+    EXPECT_FALSE(ctx.md.atom_sort->enabled);
+}
+#endif
