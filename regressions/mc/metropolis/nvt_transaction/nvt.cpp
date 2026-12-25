@@ -12,6 +12,13 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#ifdef NVT_CUDA
+#include "atomiverse/cuda/montecarlo/mc.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include <vector>
+#endif
+
 namespace {
 using namespace ATV;
 using cpu::mc::MC;
@@ -68,7 +75,8 @@ void configure(auto& driver) {
 }
 
 // Only the first dimer changes. Other copies are outside its interaction range.
-void resolved(const MC& mc, const cpu::Frame& f, const Pin& first) {
+void resolved(const MC& mc, const cpu::Frame& f, const Pin& first,
+              const cpu::Frame* device = nullptr) {
     const int extra = f.nlocal() / 2 - 1;
     const double energy = first[0] + extra * A[0];
     check(mc.current_energy(), energy);
@@ -79,6 +87,28 @@ void resolved(const MC& mc, const cpu::Frame& f, const Pin& first) {
     configure(eval);
     eval.run(copy);
     check(copy.meta.get(kEnergy), energy);
+    if (device) {
+        auto same = [](double got, double ref) {
+            require(std::abs(got - ref)
+                        <= (ref == 0 ? 1e-12 : 1e-9 * std::abs(ref)),
+                    "backend mismatch");
+        };
+        same(device->meta.get(kEnergy), mc.current_energy());
+        same(device->meta.get(kEnergyPair), f.meta.get(kEnergyPair));
+        for (int i = 0; i < f.nlocal(); ++i) {
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                require(device->span(key)[i] == f.span(key)[i],
+                        "backend position");
+            for (int k = 0; k < 3; ++k)
+                require(device->span(kAtom_image)(i, k)
+                            == f.span(kAtom_image)(i, k),
+                        "backend image");
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                same(device->span(key)[i], copy.span(key)[i]);
+        }
+        for (int k = 0; k < 6; ++k)
+            same(device->meta.get(kStress)[k], copy.meta.get(kStress)[k]);
+    }
     for (int i = 0; i < copy.nlocal(); ++i) {
         const int atom = copy.span(kAtom_tag)[i] - 1;
         const auto& pin = atom < 2 ? first : A;
@@ -110,20 +140,43 @@ struct Toggle final : cpu::Mover {
     }
 };
 
+#ifdef NVT_CUDA
+using Trial = ATV::cuda::mc::internal::Trial;
+struct Replay final : ATV::cuda::mc::TranslateMove {
+    Replay() : TranslateMove(0.5) {}
+    std::vector<Trial> steps;
+    std::span<const Trial> trials() const override { return steps; }
+};
+
+void configure(ATV::cuda::mc::MC& driver) {
+    driver.set_units("lj");
+    driver.set_neighbor(ATV::cuda::NeighborList{3, 0.3});
+    driver.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
+    driver.build();
+}
+#endif
+
 struct Decisions final : cpu::Component {
     static constexpr int samples = 100000;
     std::mt19937_64 replay{99};
     bool at_b = false;
     bool empty = false;
+#ifdef NVT_CUDA
+    Replay proposals;
+#endif
     int uphill = 0, hits = 0, attempts = 0, accepts = 0;
     std::string name() const override { return "decisions"; }
     void launch(const cpu::LaunchContext& ctx) override {
         ++attempts;
+        const double u = empty || at_b
+                             ? 0
+                             : std::uniform_real_distribution<double>{}(replay);
+#ifdef NVT_CUDA
+        proposals.steps.push_back(
+            {empty ? -1 : 1, {at_b ? 0.5 : -0.5, 0, 0}, u});
+#endif
         if (!empty) {
-            const bool commit =
-                at_b
-                || std::uniform_real_distribution<double>{}(replay)
-                       < probability;
+            const bool commit = at_b || u < probability;
             if (!at_b && ++uphill <= samples)
                 hits += commit;
             if (commit) {
@@ -166,12 +219,26 @@ void crossings(int pairs) {
     mc.on(sampling::Phase::propose).add_ref(mover);
     mc.on(sampling::Phase::end_of_step).add_ref(trace);
     configure(mc);
+#ifdef NVT_CUDA
+    cpu::Frame g(f);
+    ATV::cuda::mc::MC gpu(temperature, 99);
+    gpu.set_mover_ref(trace.proposals);
+    configure(gpu);
+#endif
     auto advance = [&](int count) {
         require(mc.run(f, count) == count, "incomplete run");
         require(mc.attempts() == trace.attempts && mc.accepts() == trace.accepts
                     && draws == trace.replay,
                 "decision counts or stream");
-        resolved(mc, f, trace.at_b ? B : A);
+        const cpu::Frame* device = nullptr;
+#ifdef NVT_CUDA
+        require(gpu.run(g, count) == count && gpu.attempts() == mc.attempts()
+                    && gpu.accepts() == mc.accepts(),
+                "CUDA decisions");
+        trace.proposals.steps.clear();
+        device = &g;
+#endif
+        resolved(mc, f, trace.at_b ? B : A, device);
     };
     advance(0);
     for (int i = 0; i < 32; ++i) {
@@ -195,7 +262,15 @@ void crossings(int pairs) {
                     Decisions::samples, probability);
     }
     require(mc.run(far, 0) == 0, "zero budget");
+#ifdef NVT_CUDA
+    cpu::Frame distant(far);
+    gpu.run(distant, 0);
+    resolved(mc, far, outside, &distant);
+    std::printf("CUDA matched %lld attempts, %lld commits, %d dimers\n",
+                gpu.attempts(), gpu.accepts(), pairs);
+#else
     resolved(mc, far, outside);
+#endif
 }
 
 struct RecordingMove final : cpu::Mover {
@@ -237,6 +312,31 @@ void translations() {
                         == g.span(kAtom_image)(i, axis),
                     "split image");
     }
+#ifdef NVT_CUDA
+    cpu::Frame x(2), y(2);
+    initialize(x);
+    initialize(y);
+    ATV::cuda::mc::MC first(temperature, 17), second(temperature, 17);
+    for (auto* chain : {&first, &second}) {
+        chain->set_mover(ATV::cuda::mc::TranslateMove{0.35});
+        configure(*chain);
+    }
+    first.run(x, 64);
+    second.run(y, 23);
+    second.run(y, 41);
+    require(first.accepts() == second.accepts()
+                && first.attempts() == second.attempts()
+                && first.current_energy() == second.current_energy(),
+            "CUDA split trajectory");
+    for (int i = 0; i < 2; ++i) {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            require(x.span(key)[i] == y.span(key)[i], "CUDA split position");
+        for (int k = 0; k < 3; ++k)
+            require(x.span(kAtom_image)(i, k) == y.span(kAtom_image)(i, k),
+                    "CUDA split image");
+    }
+    std::printf("CUDA translations %lld/64\n", first.accepts());
+#endif
     std::printf("translations %lld/64\n", whole.accepts());
 }
 } // namespace

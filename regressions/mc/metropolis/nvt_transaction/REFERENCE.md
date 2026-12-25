@@ -64,3 +64,27 @@ The CPU driver restores the row and metadata and rescores on rejection.
 Separately, compare 64 ordinary `TranslateMove` trials with 23 + 41
 using seed 17 and half-width 0.35. Require identical recorded proposals,
 accepted counts, final positions, images and energy.
+
+## Device replay
+
+Build the same client with `NVT_CUDA` defined and CUDA enabled in double
+precision. The CPU observer records the signed displacement and the uniform
+from the independent replay of the CPU policy stream. An empty trial has
+row −1. Downhill and empty trials consume no random numbers. The device
+mover uploads this sequence at setup. At each run boundary compare counts,
+coordinates and images exactly, and energies, all forces and the six virial
+entries to the CPU results at the backend tolerance above.
+
+The device policy uses the CPU Metropolis rule for symmetric displacements.
+A single thread selects a row by discarding the incomplete residue cycle of
+a Philox word and reducing modulo N. Two words supply 53 bits for each
+uniform in [0,1). Native streams differ across backends. The split-run
+check compares each backend with itself.
+
+Each trial scores the full cluster list. The skin gate uses the actual last
+rebuild even when that rebuild scored a rejected move. A device bit selects
+the copy direction between the live and accepted force words and scalar
+results. This takes O(N) work and storage beyond the neighbor and pair
+kernels. Only the displaced row needs a geometry patch. Rejection restores
+both coordinate words and the image without touching the force fault.
+Synchronous end-of-step readers trigger another skin check before dispatch.

@@ -15,4 +15,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::Evaluate
 
+::: ATV::cuda::mc::MC
+
+::: ATV::cuda::mc::TranslateMove
+
 ::: ATV::cuda::single_point
