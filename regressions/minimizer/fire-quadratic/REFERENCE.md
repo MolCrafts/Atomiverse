@@ -77,7 +77,7 @@ h. Each atom applies the coefficients to (v,F), adds hF, saves that
 velocity and clips only the drift h v. Periodic wrapping updates image
 counts. The CUDA replay also runs the early stop with a host-only sampler.
 
-### Bounded submission
+### Device decisions and bounded trace transfers
 
 The policy sampler counts completed moves on device, verifies consecutive
 indices and retains the last metrics. Its host-only counterpart takes the
@@ -86,14 +86,28 @@ move reduces the four force and displacement statistics, normalizes by
 the mobile degrees of freedom and differences consecutive energies before
 the registered policies vote. Success requires at least one requirement,
 every requirement satisfied and no stop. The first stop overrides a success.
-A terminal vote disables subsequent moves in the batch of up to 32, including
-force initialization, neighbor updates and trial evaluation. Invalid capture
-tickets retire without recording. Only the completed prefix enters the trace.
-A stream callback publishes the completed prefix from a single pinned slot.
-The producer waits for that slot before admitting more work. The callback
-extends retained traces off the launch path and propagates delivery errors.
-The driver checks the count between batches, so the device storage for votes
-and records is O(number of criteria + batch size) even for a wide budget.
+A terminal vote disables all subsequent moves, including force initialization,
+neighbor updates and trial evaluation. Invalid capture tickets retire without
+recording. With device policies and predicate-aware components, the driver
+submits every budgeted move and reads the verdict only at final retrieval.
+A host-only criterion or a component without predicate support selects
+synchronous polling. Trace length never selects that path.
+
+CG, steepest descent and L-BFGS append one record per active move to a
+32-record device block. Every 32 submissions and at a partial tail, the
+stream copies the block asynchronously to pinned memory, runs a callback
+that appends the written prefix to the host trace, then resets the device
+count. Stream ordering protects reuse of both blocks. The callback receives
+no votes. FIRE needs neither block. Control and staging storage is
+O(number of criteria + 1), and retained host records cost O(completed moves).
+Launch work remains proportional to the requested budget even on early stop.
+
+Compile `control.cu` as a standalone CUDA C++20 client linked to `atomiverse`.
+Run it without arguments to check stops at 31, 32, 33 and 35 across repeated
+96- and 99-move submissions, stop precedence, host overrides and retirement
+of inactive capture tickets. The optional `--wide` replay also submits 2^40
+moves per run and is impractical for routine verification. The isolated
+`Batch` unit exercises indices across 2^40 directly.
 
 L-BFGS uses the same gate around trials. From the saved origin x and slope
 g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and recomputes

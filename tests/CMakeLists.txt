@@ -888,6 +888,7 @@ atv_unit_test(cuda/longrange/test_lj_pme.cu REQUIRES KSPACE EVALUATE NEIGHBOR PO
 atv_unit_test(cuda/longrange/test_pme.cu REQUIRES KSPACE)
 
 # ── cuda/minimize ─────────────────────────────────────────────────────
+atv_unit_test(cuda/minimize/internal/test_batch.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_cg.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_conv_check.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_fire.cu REQUIRES MINIMIZER)

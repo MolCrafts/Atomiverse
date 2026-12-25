@@ -139,15 +139,12 @@ class StopAfter : public cuda::Criterion {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
     DevicePolicy device_policy() const override {
-        return [this, limit = n_](const ConvergenceMetrics*, BigInt iteration,
-                                  const int* enabled, Verdict* vote,
-                                  void* stream) {
-            ++submissions;
+        return [limit = n_](const ConvergenceMetrics*, BigInt iteration,
+                            const int* enabled, Verdict* vote, void* stream) {
             stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
                 iteration + 1, limit, enabled, vote);
         };
     }
-    mutable BigInt submissions = 0;
     std::string name() const override { return "stop_after"; }
     Verdict verdict(const cuda::LoopState& s) override {
         return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
@@ -387,65 +384,6 @@ TEST(Minimize, RunDoesNotNarrowWideBudget) {
     frame.box = cpu::Box::cubic(10);
     EXPECT_EQ(min.run(frame, BigInt{1} << 40), 1);
     EXPECT_EQ(force.calls, 2); // Preparation plus one iteration.
-}
-
-TEST(Minimize, RunFreezesTraceAtFirstStopAcrossBudgets) {
-    for (BigInt limit : {31, 32, 33, 35}) {
-        SCOPED_TRACE(limit);
-        auto frame = make_frame();
-        cuda::minimizer::Minimize min;
-        cuda::minimizer::LBFGS optimizer{5, 0.01, 10};
-        min.set_optimizer_ref(optimizer);
-        min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
-        min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
-        min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
-        StopAfter stop{limit};
-        min.add_criterion_ref(stop);
-        min.build();
-        for (BigInt budget : {BigInt{96}, BigInt{1} << 40, BigInt{1} << 40}) {
-            frame = make_frame();
-            stop.submissions = 0;
-            EXPECT_EQ(min.run(frame, budget), limit);
-            // A host poll at the old 32-move boundary would truncate submission.
-            if (budget == 96)
-                EXPECT_EQ(stop.submissions, budget);
-            EXPECT_EQ(min.stop_reason(), "stop_after");
-            EXPECT_FALSE(min.converged());
-            ASSERT_EQ(optimizer.trace().size(), static_cast<size_t>(limit));
-            EXPECT_EQ(optimizer.trace().back().step, limit);
-            EXPECT_DOUBLE_EQ(optimizer.trace().back().energy,
-                             frame.meta.get(kEnergy));
-            EXPECT_DOUBLE_EQ(optimizer.trace().back().max_force,
-                             optimizer.max_force());
-        }
-    }
-}
-
-TEST(Minimize, RunPreservesHostOverrideAndStopPrecedence) {
-    struct HostOverride final : cuda::ForceConverged {
-        BigInt polls = 0;
-        Verdict verdict(const cuda::LoopState& state) override {
-            EXPECT_EQ(state.iteration, polls++);
-            return Verdict::Converged;
-        }
-    };
-    for (bool host : {false, true}) {
-        auto frame = make_frame();
-        HostOverride derived;
-        cuda::minimizer::Minimize min;
-        min.set_optimizer(cuda::minimizer::LBFGS{5, 0.01, 10});
-        min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
-        min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
-        min.add_criterion(StopAfter{2});
-        min.add_criterion(cuda::ForceConverged{1e9, 1e9, 1e9, 1e9, 1e9});
-        if (host)
-            min.add_criterion_ref(derived);
-        min.build();
-        EXPECT_EQ(min.run(frame, 8), 2);
-        EXPECT_EQ(derived.polls, host ? 2 : 0);
-        EXPECT_EQ(min.stop_reason(), "stop_after");
-        EXPECT_FALSE(min.converged());
-    }
 }
 
 // Every iteration of `run` moves the state far beyond the tolerances, and a

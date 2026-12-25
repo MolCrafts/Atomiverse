@@ -34,9 +34,45 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
 
 internal::Batch::~Batch() {
     cudaFree(device);
-    cudaFree(records);
+    cudaFree(block);
+    cudaFreeHost(pinned);
     cudaFree(votes);
     cudaFree(requirements);
+}
+
+void internal::Batch::prepare_trace(cudaStream_t stream) {
+    ATV_CUDA_CHECK(device_malloc(&block, sizeof(TraceBlock)));
+    ATV_CUDA_CHECK(cudaMallocHost(&pinned, sizeof(TraceBlock)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(block, 0, sizeof(TraceBlock), stream));
+}
+
+void internal::Batch::submit_trace(BigInt submitted, BigInt budget,
+                                   cudaStream_t stream) {
+    if (!block || (submitted % TraceBlock::capacity && submitted != budget))
+        return;
+    // Same-stream ordering protects both slots. Only the callback touches
+    // the output vector until retrieval. It never receives a verdict.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(pinned, block, sizeof(TraceBlock),
+                                   cudaMemcpyDeviceToHost, stream));
+    auto deliver = [](void* data) noexcept {
+        auto& batch = *static_cast<Batch*>(data);
+        if (batch.delivery_error)
+            return;
+        try {
+            auto* first = batch.pinned->records;
+            batch.trace->insert(batch.trace->end(), first,
+                                first + batch.pinned->size);
+        } catch (...) {
+            batch.delivery_error = std::current_exception();
+        }
+    };
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
+#else
+    ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
+#endif
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(&block->size, 0, sizeof(block->size), stream));
 }
 
 BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
@@ -91,17 +127,8 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 resident &= bool(policies.back());
             }
         }
-        if (resident && retain_trace) {
-            // A wide budget can exceed device memory even when a criterion
-            // stops almost immediately. Decide before submitting any moves.
-            std::size_t available, total;
-            ATV_CUDA_CHECK(cudaMemGetInfo(&available, &total));
-            resident = static_cast<std::size_t>(max_iter)
-                       <= available / sizeof(*batch.records);
-            if (resident)
-                ATV_CUDA_CHECK(device_malloc(
-                    &batch.records, max_iter * sizeof(*batch.records)));
-        }
+        if (resident && retain_trace)
+            batch.prepare_trace(stream);
         if (resident) {
             const auto count = criteria_.size();
             auto required = std::make_unique<bool[]>(count);
@@ -158,19 +185,14 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 decide<<<1, 1, 0, stream>>>(batch.device, batch.votes,
                                             batch.requirements, policies.size(),
                                             backend_->frame().force_fault);
+                batch.submit_trace(s + 1, max_iter, stream);
             }
 
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
             ATV_CUDA_CHECK(cudaMemcpy(&result, batch.device, sizeof(State),
                                       cudaMemcpyDeviceToHost));
-            if (batch.trace) {
-                batch.trace->resize(result.completed);
-                if (result.completed)
-                    ATV_CUDA_CHECK(
-                        cudaMemcpy(batch.trace->data(), batch.records,
-                                   result.completed * sizeof(*batch.records),
-                                   cudaMemcpyDeviceToHost));
-            }
+            if (batch.delivery_error)
+                std::rethrow_exception(batch.delivery_error);
             if (result.failure)
                 internal::throw_line_failure(result.failure, backend_->frame());
             if (result.decision.invalid)

@@ -5,6 +5,7 @@
 #include "atomiverse/core/optimization_record.h"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include <exception>
 #include <vector>
 
 namespace ATV::cuda::minimizer {
@@ -24,9 +25,19 @@ struct State {
     ConvergenceMetrics metrics;
 };
 
+struct TraceBlock {
+    static constexpr BigInt capacity = 32;
+    int size;
+    ATV::minimizer::OptRecord records[capacity];
+};
+
 struct Batch {
     State* device = nullptr;
-    ATV::minimizer::OptRecord* records = nullptr;
+    TraceBlock* block = nullptr;
+    TraceBlock* pinned = nullptr;
+    std::exception_ptr delivery_error;
+    void prepare_trace(cudaStream_t stream);
+    void submit_trace(BigInt submitted, BigInt budget, cudaStream_t stream);
     Verdict* votes = nullptr;
     bool* requirements = nullptr;
     ConvCheck* check = nullptr;

@@ -260,11 +260,10 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
 With FIRE, CG, steepest descent or L-BFGS and predicate-aware forces
 (`BondHarmonic` or `PairLJCut`), the driver submits the full move budget
 without polling for convergence. Choose a realistic budget because even
-inactive moves incur launch overhead. CG, steepest descent and L-BFGS reserve
-one device trace record per budgeted move. If that trace exceeds available
-device memory at setup, the run uses the synchronous slow path. FIRE keeps
-only the latest metrics. The driver retrieves the verdict and any completed
-trace records after submission.
+inactive moves incur launch overhead. CG, steepest descent and L-BFGS stream
+trace records through fixed-size buffers. Host trace storage grows with the
+number of completed moves. FIRE keeps only the latest metrics. The driver
+retrieves the verdict after submission, regardless of the trace budget.
 The first terminal vote freezes the state. Only completed moves count toward
 the return value, trace and output cadence. A zero budget evaluates the
 initial forces without polling criteria. Armijo backtracking preserves the

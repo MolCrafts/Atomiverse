@@ -10,11 +10,10 @@
 /// (the consumers' captures are graph-captured), so these runs exercise the
 /// zero-sync fast path and the host-side admission together.
 
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include <gtest/gtest.h>
-#ifdef ATV_HAS_MINIMIZER
-#include "atomiverse/cuda/minimize/cg.cuh"
-#include "atomiverse/cuda/minimize/minimize.cuh"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -457,18 +456,37 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
     EXPECT_LT(fast.steps.size(), 100u) << "stopped within a few steps";
 }
 
-#ifdef ATV_HAS_MINIMIZER
-TEST(CaptureBuffer, JoinRetiresInactiveTicketsAfterConvergence) {
+TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery) {
     Probe probe("speculative", 1);
-    auto frame = make_frame();
-    cuda::minimizer::Minimize min;
-    min.set_optimizer(cuda::minimizer::CG{0.001});
-    min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
-    min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
-    min.add_criterion(cuda::ForceConverged{1e10, 1e10, 1e10, 1e10, 1e10});
-    min.on(minimizer::Phase::end_of_step).add_ref(probe);
-    min.build();
-    ASSERT_EQ(min.run(frame, 12), 2);
-    EXPECT_EQ(probe.steps, (std::vector<BigInt>{0, 1, 2}));
+    cuda::CaptureBuffer buffer;
+    cuda::Context runtime;
+    auto frame = cpu::to_cuda(make_frame());
+    long long* label = nullptr;
+    int* enabled = nullptr;
+    ATV_CUDA_CHECK(cudaMalloc(&label, sizeof(*label)));
+    ATV_CUDA_CHECK(cudaMalloc(&enabled, sizeof(*enabled)));
+    runtime.capture = &buffer;
+    runtime.device_step = label;
+    runtime.opt.enabled = enabled;
+    buffer.set_budget(cuda::CaptureBuffer::frame_bytes(kN, probe_columns()));
+    probe.build({runtime, frame});
+    buffer.ensure({runtime, frame});
+    // Reuse a single slot across an invalid ticket and a later valid one.
+    for (long long step : {0, 1, 2}) {
+        const int active = step != 1;
+        ATV_CUDA_CHECK(
+            cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active),
+                                  cudaMemcpyHostToDevice));
+        buffer.join(probe, step + 1, CaptureKind::step);
+        buffer.launch(probe, {runtime, frame, 0, step}, label, 1, false);
+    }
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    buffer.drain(true);
+    EXPECT_EQ(probe.steps, (std::vector<BigInt>{1, 3}));
+    probe.destroy({runtime, frame});
+    buffer.release();
+    cudaFree(label);
+    cudaFree(enabled);
+    cuda::destroy(frame);
 }
-#endif
