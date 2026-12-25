@@ -70,6 +70,9 @@ Use the original snapshots for the fresh evaluations.
 
 The timing modes `fixed` and `changing` measure
 build plus run(0) separately, warm up three steps and time 20 more.
+After timing, check the resolved `grid` and final x length `lx`. For the
+4 × 4 × 4 replication on a 64 × 80 × 96 grid, expect 48 in fixed mode
+and 48 × (1 + 23 × 0.001) = 49.104 in changing mode.
 
 Require finite complete records and compare each energy and force component
 to LAMMPS within 1e-8 relative, and energy, force components and virial

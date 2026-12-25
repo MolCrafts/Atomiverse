@@ -133,9 +133,11 @@ void replay(const std::string& mode, const std::string& name) {
         advance(3);
         start = Clock::now();
         advance(20);
-        auto elapsed = Clock::now() - start;
+        const auto elapsed = Clock::now() - start;
+        const auto [nx, ny, nz] = solver.mesh();
         std::cout << "{\"mode\":\"" << mode << "\",\"atoms\":" << req.natoms
-                  << ",\"setup_s\":"
+                  << ",\"lx\":" << f.box.cell()(0, 0) << ",\"grid\":[" << nx
+                  << ',' << ny << ',' << nz << "],\"setup_s\":"
                   << std::chrono::duration<double>(setup).count()
                   << ",\"steps\":20,\"elapsed_s\":"
                   << std::chrono::duration<double>(elapsed).count() << "}"

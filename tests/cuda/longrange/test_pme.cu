@@ -41,6 +41,7 @@
 #include "atomiverse/core/longrange_math.h"
 #include "atomiverse/core/profile.h"
 #include "atomiverse/core/system_scalars.h"
+#include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/longrange/pppm.h"
@@ -53,7 +54,6 @@
 #include "cuda/precision_helpers.h"
 
 #include "core/pppm_lammps_reference.h"
-#include "cpu/longrange/periodic_rocksalt.h"
 #include "cuda/longrange/kspace_virial_helpers.h"
 
 using namespace ATV;
@@ -349,8 +349,11 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
         cpu::Context runtime;
         cpu::KSpacePPPM reference(kStencilAlpha, spacing, order);
         reference.build({runtime, host});
-        ATV::test::zero_force_energy_stress(host);
-        reference.launch({runtime, host, 0, 0});
+        const cpu::LaunchContext ctx{runtime, host, 0, 0};
+        cpu::ZeroForces{}.launch(ctx);
+        cpu::ZeroEnergy{}.launch(ctx);
+        cpu::ZeroStress{}.launch(ctx);
+        reference.launch(ctx);
         EXPECT_EQ(out.mesh, reference.mesh());
         const auto tolerance = [](double value) {
             return value == 0 ? 1e-12 : 1e-9 * std::abs(value);
