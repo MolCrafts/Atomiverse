@@ -13,6 +13,7 @@ import pytest
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
 from benchmarks.scf.bench_rhf import SPEC as RHF
+from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
 
@@ -245,6 +246,29 @@ def test_public_adapter_fresh_state_and_actual_settings_metadata(lightweight_pub
         assert isinstance(actual["conv_tol_grad"], str) and "not_exposed" in actual["conv_tol_grad"]
         assert actual["diis_space"] == "not_exposed"
         assert events.count("sync") == 2
+
+
+def test_cuda_rmp2_requires_device_correlation_binding(lightweight_public_engines, monkeypatch):
+    native = hf.importlib.import_module("atomiverse.scf")
+    row = RMP2.rows[0]
+    cuda = participant(row, "atv.cuda")
+    monkeypatch.setattr(native, "MP2", object, raising=False)
+    with pytest.raises(hf.BindingMissing, match="CudaMP2"):
+        hf.atv_adapter(row, row.systems[0], cuda, threads=1)
+
+    class CudaMP2:
+        def __init__(self, solver, frozen):
+            assert isinstance(solver, native.CudaRHF) and frozen == 0
+
+        def run(self, frame):
+            frame.meta["energy"] = -1.25 * hf.HARTREE_IN_EV
+            return SimpleNamespace(frozen=0, ri=False, e_tot=-1.25, e_corr=-0.25,
+                                   e_corr_os=-0.2, e_corr_ss=-0.05)
+
+    monkeypatch.setattr(native, "CudaMP2", CudaMP2, raising=False)
+    output = hf.atv_adapter(row, row.systems[0], cuda, threads=1)()
+    assert output["metadata"]["resolved_settings"]["correlation"] == "CudaMP2"
+    assert output["observables"]["same_spin_energy_hartree"] == -0.05
 
 
 def test_cuda_adapter_does_not_accept_reported_cpu_fallback(lightweight_public_engines, monkeypatch):

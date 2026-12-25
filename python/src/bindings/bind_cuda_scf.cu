@@ -1,12 +1,14 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA HF methods.
 #include "basis_names.h"
+#include "bind_restricted_mp.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
@@ -29,8 +31,14 @@ class CudaHfHandle {
         method.with_gradient(false);
     }
 
+    static void require_local() {
+        if (ATV::cpu::task::LauncherGate{}.active())
+            throw std::runtime_error(
+                "CUDA HF methods do not support MPI launcher tasks");
+    }
+
     void run(nb::object frame_obj) {
-        require_local_();
+        require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
         {
@@ -42,7 +50,7 @@ class CudaHfHandle {
     }
 
     ForceArray forces(nb::object frame_obj) {
-        require_local_();
+        require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
         ATV::cpu::scf::GradientResult result;
@@ -54,13 +62,6 @@ class CudaHfHandle {
         ATV::cpu::to_molpy(work, *frame);
         return to_force_array(std::span<const double>(result.forces.data(),
                                                       result.forces.size()));
-    }
-
-  private:
-    static void require_local_() {
-        if (ATV::cpu::task::LauncherGate{}.active())
-            throw std::runtime_error(
-                "CUDA HF methods do not support MPI launcher tasks");
     }
 };
 
@@ -111,6 +112,7 @@ void synchronize() {
 } // namespace
 
 void bind_cuda_scf(nb::module_& m) {
+    using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;
     nb::class_<CudaHfHandle<RHF>> rhf(m, "CudaRHF",
@@ -126,6 +128,11 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+
+    bind_restricted_mp<MP2, CudaHfHandle<RHF>,
+                       CudaHfHandle<RHF>::require_local>(
+        m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",
         "CUDA-only unrestricted Hartree-Fock; supports STO-3G s/p systems.");

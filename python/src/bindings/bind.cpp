@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
@@ -301,8 +302,8 @@ NB_MODULE(_atomiverse, m) {
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
         ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
     ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
-                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
-        evaluate, install);
+                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse,
+                                   ATV::cpu::PairDpd>(evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
         evaluate, [](EvaluateHandle& self, auto& pair, bool coulomb) {
             self.driver.set_evaluator_ref(pair);

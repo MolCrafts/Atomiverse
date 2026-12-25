@@ -1406,16 +1406,33 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         } else {
             std::tie(eig_beta_, C_beta_) = diagonalize(fock.F_beta);
         }
+        // Deshifting changes the orbital order. Select again in that basis.
+        if (mom != MomStyle::Off) {
+            density_stage_->select_(C_alpha_, mom_ref_C_alpha_, n_alpha,
+                                    density_stage_->alpha_);
+            if (!restricted)
+                density_stage_->select_(C_beta_, mom_ref_C_beta_, n_beta,
+                                        density_stage_->beta_);
+        }
     }
 
     iterations_ = executed; // loop state lives on the Driver (converged()).
 
     // Publish the wavefunction: assign into the stable shared slot (the
-    // handle-before-run contract). Integer Aufbau occupations per spin.
+    // handle-before-run contract). Preserve the density stage's MO indices.
     const int n_mo = static_cast<int>(C_alpha_.shape()[1]);
-    RealVector f_alpha = xt::zeros<double>({n_mo});
-    for (int i = 0; i < n_alpha && i < n_mo; ++i)
-        f_alpha(i) = 1.0;
+    const bool locked = mom != MomStyle::Off;
+    auto occupations = [&](int count, const auto& selected) -> RealVector {
+        if (locked)
+            return selected.mask;
+        RealVector f = xt::zeros<double>({n_mo});
+        for (int i = 0; i < count && i < n_mo; ++i)
+            f(i) = 1.0;
+        return f;
+    };
+    const auto& alpha = density_stage_->alpha_;
+    const auto& beta = density_stage_->beta_;
+    const RealVector f_alpha = occupations(n_alpha, alpha);
     if (generalized) {
         // Spinor determinant: one channel, N electrons aufbau over the 2n
         // spinors (n_alpha carries the total N for the generalized form).
@@ -1424,13 +1441,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     } else if (restricted) {
         *det_sp_ = SlaterDeterminant(C_alpha_, eig_alpha_, f_alpha, n_alpha);
     } else {
-        RealVector f_beta = xt::zeros<double>({n_mo});
-        for (int i = 0; i < n_beta && i < n_mo; ++i)
-            f_beta(i) = 1.0;
+        const RealVector f_beta = occupations(n_beta, beta);
         *det_sp_ = SlaterDeterminant(C_alpha_, eig_alpha_, f_alpha, n_alpha,
                                      C_beta_, eig_beta_, f_beta, n_beta);
-        det_sp_->set_spin_contamination(
-            compute_spin_contamination(C_alpha_, C_beta_, S_, n_alpha, n_beta));
+        det_sp_->set_spin_contamination(compute_spin_contamination(
+            locked ? alpha.occupied : C_alpha_,
+            locked ? beta.occupied : C_beta_, S_, n_alpha, n_beta));
     }
 
     // Geometry-only D4 correction, with its matching gradient leg below and
@@ -1891,7 +1907,7 @@ GradientResult MeanFieldMethod<D>::forces(Frame& frame,
 
 // ── MOM/IMOM reference install ────────────────────────────────────────────────
 
-namespace {
+namespace internal {
 
 RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
                                    SlaterDeterminant::Spin spin) {
@@ -1903,7 +1919,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
     for (int i = 0; i < n_mo; ++i)
         if (f(i) > 0.5)
             ++n_occ;
-    if (n_occ == 0)
+    if (n_occ == 0 && spin == SlaterDeterminant::Spin::alpha)
         throw std::invalid_argument(
             "MeanFieldMethod::set_mom_reference: spin channel has no occupied "
             "orbitals (f_i > 0.5)");
@@ -1918,7 +1934,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det,
     return C_occ;
 }
 
-} // namespace
+} // namespace internal
 
 template <typename D>
 void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
@@ -1928,11 +1944,11 @@ void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det) {
                                     "generalized (GHF) determinants "
                                     "are not supported for MOM/IMOM in this "
                                     "link — use RHF/UHF/RKS/UKS");
-    mom_ref_C_alpha_ = gather_occupied_columns(det, Spin::alpha);
+    mom_ref_C_alpha_ = internal::gather_occupied_columns(det, Spin::alpha);
     if (det.restricted())
         mom_ref_C_beta_ = mom_ref_C_alpha_;
     else
-        mom_ref_C_beta_ = gather_occupied_columns(det, Spin::beta);
+        mom_ref_C_beta_ = internal::gather_occupied_columns(det, Spin::beta);
 }
 
 // ── QmEngine / EmbeddingEngine (esmm-qmmm-02) ─────────────────────────

@@ -42,7 +42,10 @@ class DIISMixer {
     /// Requires `ws.S`, `ws.X`, `ws.P`, and unshifted F in `ws.work` (as left by
     /// RHFFock / RHFFockDevice). Writes extrapolated F back to `ws.work` and
     /// the EigenSolver input into `ws.H` / `ws.F_prime`.
-    void step(const SolverContext& ctx, SCFWorkspace& ws);
+    /// @param partner Optional second spin sharing one set of Pulay weights.
+    /// @param other Matching beta workspace for the joint solve.
+    void step(const SolverContext& ctx, SCFWorkspace& ws,
+              DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr);
 
     /// @brief Prepare the raw physical Fock for a final canonical iteration.
     /// Measures the physical error and forms X^T F X, preserving DIIS history
@@ -60,6 +63,8 @@ class DIISMixer {
     const prec_t* error() const noexcept { return d_err_; }
 
   private:
+    void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
+    void finish_(const SolverContext& ctx, SCFWorkspace& scf);
     void measure_error_(const SolverContext& ctx, SCFWorkspace& ws);
     void transform_fock_(const SolverContext& ctx, SCFWorkspace& ws);
     int max_vectors_ = 8;
