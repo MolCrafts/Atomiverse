@@ -588,3 +588,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "semiempirical.gfn0"
+chapter = "semiempirical.md"
+label = "GFN0-xTB molecular energy, EEQ charges and analytic forces"
+scope = "Public C++ Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
