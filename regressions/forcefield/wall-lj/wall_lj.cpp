@@ -54,6 +54,8 @@ void replay(bool dynamics, int count) {
         md.set_units("metal");
         md.enable_profiling(ProfileLevel::off);
         md.set_integrator(backend::md::VelocityVerlet{0.001});
+        // Request the virial on the measured step through the MD demand API.
+        md.set_thermo(1, {"pe", "press"});
         for (auto& wall : walls)
             md.on(ATV::md::Phase::post_force).add_ref(wall, 100);
         md.build();
