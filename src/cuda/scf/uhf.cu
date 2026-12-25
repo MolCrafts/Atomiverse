@@ -44,7 +44,9 @@ bool device_sp_sto3g_ok(cpu::scf::BasisSet basis, const int* h_Z, int natm) {
     for (int i = 0; i < natm; ++i) {
         const int Z = h_Z[i];
         if (!cpu::scf::basis_data::is_sp_sto3g(Z))
-            return false;
+            throw std::invalid_argument(
+                "cuda::scf::UHF: no s/p STO-3G target for Z="
+                + std::to_string(Z));
         const int np = cpu::scf::basis_data::sp_sto3g_n_prim(Z);
         if (n_prim0 < 0)
             n_prim0 = np;
