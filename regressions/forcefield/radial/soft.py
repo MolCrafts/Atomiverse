@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 
 import molpy
 import numpy as np
@@ -45,6 +46,10 @@ def sweep(driver, device, power, charge_label, charges):
     sim.set_evaluator(pair)
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
+        sim.enable_profiling("off")
+        if device == "cuda":
+            # MD tallies virials on demand. Read the tensor from the Frame.
+            sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
 
     def sample(frame, suffix):
         if driver is MD:

@@ -30,6 +30,8 @@ and absolute error at most 1e-12 for other zero references.
 Run `python regressions/forcefield/radial/soft.py cpu evaluate` with the
 same logging and thread settings as the native client. Substitute `md` for
 `evaluate` to exercise zero-step Verlet and `cuda` for `cpu` to change device.
+The MD client requests the virial with a pressure recorder when needed.
+It reads the extensive tensor from the Frame and discards recorder output.
 Each sweep keeps its driver, evaluator and Frame while changing only
 `pair.lambda_`. The derivative comes from `pair.dU_dlambda()` after retrieval.
 Compare the 88 soft records per invocation with the same pins and tolerances
