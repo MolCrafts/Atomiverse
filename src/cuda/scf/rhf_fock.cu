@@ -181,6 +181,7 @@ nuclear_repulsion_pairs_kernel(double* __restrict__ v_nuc_out,
 // Coalesced P[k+l*n] along k for fixed l. Do NOT early-out on a sticky
 // converged flag: callers zero G then add Hcore+G; skipping the write
 // yields F=Hcore and corrupts the public energy if the host loop still runs.
+template <bool Compensated = false>
 __global__ void build_G_kernel(prec_t* __restrict__ G,
                                const prec_t* __restrict__ P,
                                const prec_t* __restrict__ ERI, int n) {
@@ -191,16 +192,24 @@ __global__ void build_G_kernel(prec_t* __restrict__ G,
     for (int ij = idx; ij < total; ij += blockDim.x * gridDim.x) {
         int j = ij / n; // column-major: ij = i + j*n
         int i = ij % n;
-        work_t val = work_t(0);
+        work_t val = work_t(0), correction = 0;
         for (int l = 0; l < n; ++l) {
             // ERI[i,j,k,l] col-major: i + j*n + k*n² + l*n³
             const int base_ij_l = i + j * n + l * n3;
             for (int k = 0; k < n; ++k) {
                 const int ij_kl = base_ij_l + k * n2;
                 const int ik_jl = i + k * n + j * n2 + l * n3;
-                val += static_cast<work_t>(P[k + l * n])
-                       * (static_cast<work_t>(ERI[ij_kl])
-                          - work_t(0.5) * static_cast<work_t>(ERI[ik_jl]));
+                const work_t term = ERI[ij_kl] - 0.5 * ERI[ik_jl];
+                if constexpr (Compensated) {
+                    // Preserve small diffuse contributions when summing
+                    // thousands of density products against core terms.
+                    const work_t y = fma(P[k + l * n], term, -correction);
+                    const work_t t = val + y;
+                    correction = (t - val) - y;
+                    val = t;
+                } else {
+                    val += P[k + l * n] * term;
+                }
             }
         }
         G[ij] = val;
@@ -777,7 +786,12 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
+    if (ragged_)
+        build_G_kernel<true>
+            <<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
+    else
+        build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI,
+                                                       n);
 
     cudaMemcpyAsync(scf.H, scf.Hcore, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);

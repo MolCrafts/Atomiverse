@@ -36,6 +36,22 @@ __global__ void add_diagonal_kernel(prec_t* __restrict__ M, prec_t lambda,
         M[i + i * n] += lambda;
 }
 
+// The constrained Pulay minimizer is unchanged by a positive scalar.
+// Keep small but independent residuals above the absolute LU pivot floor.
+// A zero Gram matrix still takes the solver's singular-history path.
+__global__ void normalize_gram(double* gram, int m) {
+    __shared__ double scale;
+    if (threadIdx.x == 0) {
+        double trace = 0;
+        for (int i = 0; i < m; i++)
+            trace += gram[i * (m + 1)];
+        scale = trace > 0 ? trace : 1;
+    }
+    __syncthreads();
+    for (int i = threadIdx.x; i < m * m; i += blockDim.x)
+        gram[i] /= scale;
+}
+
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("CUDA DIIS cuBLAS status "
@@ -244,6 +260,10 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws) {
                                    &one, d_e_hist_, nn, d_e_hist_, nn, &zero,
                                    d_B_, m));
             auto solver = static_cast<cusolverDnHandle_t>(cusolver_handle_);
+            if (scf.hermite) {
+                normalize_gram<<<1, 64, 0, stream>>>(d_B_, m);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             cuda::linalg::solve_pulay(solver, stream, d_B_, d_pulay_, d_c_,
                                       d_solver_work_, d_pivots_, d_info_, m,
                                       slot);

@@ -123,6 +123,7 @@ int main() {
         ATV::cuda::scf::RHF rhf{basis, charge, 1e-12, 200};
 #else
         cpu::scf::RHF rhf{basis, charge, 1e-12, 200};
+        rhf.conv_tol_grad = 1e-11;
 #endif
         auto check = [&](const char* entry) {
             std::printf("charge %d %s %.16g Ha converged %d\n", charge, entry,

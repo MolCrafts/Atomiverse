@@ -1136,7 +1136,9 @@ density contraction avoid a molecular derivative ERI tensor.
 ### CUDA shell tiles
 
 Compile the same client as CUDA C++20 to exercise `cuda::scf::RHF`.
-Both builds use the same deck, charge, convergence threshold and checks.
+Both builds use the same deck, charge, 1e-12 SCF tolerance and checks.
+The CPU client additionally sets the orbital residual tolerance to 1e-11
+to resolve small force components for comparison with the device solver.
 The CUDA force call must also report device SCF and device forces.
 
 For a primitive pair with sum exponent p and product center P, the
@@ -1165,3 +1167,11 @@ of its two basis derivatives. Fixed slots per atom and axis allow
 segmented reduction before adding nuclear repulsion and converting the
 negative gradient to eV/Å. This path evaluates derivatives without
 screening or storing a molecular derivative tensor.
+
+For ragged bases, the Fock kernel carries a compensation term across
+the density contraction to retain small contributions from diffuse AOs.
+Before the bordered CDIIS solve, a nonzero Gram matrix B is divided by
+its trace. This scales the objective cᵀBc by a positive constant and
+leaves the constraint Σcᵢ = 1 unchanged. It prevents uniformly small
+residuals from triggering the absolute singular-pivot guard. Forming
+the scale and applying it cost O(m²) for m history vectors.

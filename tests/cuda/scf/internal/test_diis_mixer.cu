@@ -7,6 +7,7 @@
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/diis_mixer.cuh"
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 
 namespace {
 using ATV::cuda::prec_t;
@@ -75,6 +76,12 @@ TEST_F(DIISMixer, StepExtrapolatesAndOverwritesHistoryRing) {
     expect_matrix(step(second, 1), {-1, 0, 0, 0});
     // The ring now contains 3e and 2e: weights (-2,3) in physical order.
     expect_matrix(step({5, 3, 3, 7}, 2), {-1, 0, 0, -2});
+}
+
+TEST_F(DIISMixer, StepPreservesPulayWeightsForTinyRaggedResiduals) {
+    ws.hermite = std::make_shared<scfi::HermiteIntegrals>();
+    step({1, 1e-11, 1e-11, 2}, 0);
+    expect_matrix(step({3, 2e-11, 2e-11, 4}, 1), {-1, 0, 0, 0});
 }
 
 TEST_F(DIISMixer, StepRetainsLatestFockOnSingularHistory) {
