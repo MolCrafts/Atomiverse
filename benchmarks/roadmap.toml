@@ -244,11 +244,11 @@ reason = "CPU and partial CUDA public periodic surfaces need separate matched mo
 id = "hf.periodic.kuhf"
 chapter = "hartree-fock.md"
 label = "k-point UHF"
-scope = "Periodic open-shell rows not migrated."
+scope = "H2/STO-3G in a 4 Bohr cube, two-point triplet meshes along a and c and a closed-shell control along a."
 rows = []
 cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Periodic open-shell rows not migrated."
+cuda = "pending_migration"
+reason = "Standalone CPU and CUDA C++ Frame runs checked against PySCF 2.15.1. Benchmark migration remains open."
 
 [[capabilities]]
 id = "hf.diis"
