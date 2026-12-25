@@ -1,5 +1,3 @@
-#include <algorithm>
-
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cuda/potentials/pair_dpd.cuh"
 #include "energy_term_helpers.h"
@@ -93,12 +91,11 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile) {
     radial::check(a.meta.get(kEnergy), b.meta.get(kEnergy));
     for (int i = 0; i < 6; ++i)
         radial::check(a.meta.get(kStress)[i], b.meta.get(kStress)[i]);
-    const auto tags = b.span(kAtom_tag);
+    b.rebuild_tag_index(0, n);
+    const auto& index = b.meta.get(cpu::kTagIndex);
     for (int i = 0; i < n; ++i) {
-        const auto j =
-            std::find(tags.begin(), tags.end(), a.span(kAtom_tag)[i]);
-        ASSERT_NE(j, tags.end());
+        const int j = index.at(a.span(kAtom_tag)[i]);
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            radial::check(a.span(key)[i], b.span(key)[j - tags.begin()]);
+            radial::check(a.span(key)[i], b.span(key)[j]);
     }
 }
