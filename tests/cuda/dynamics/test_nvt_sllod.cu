@@ -67,17 +67,23 @@ constexpr md::Phase kStep[] = {
     md::Phase::initial_integrate, md::Phase::pre_exchange,
     md::Phase::final_integrate, md::Phase::end_of_step};
 
-/// The CPU class runs pre_exchange every step here, as on a reneighbor
-/// step, so it wraps rows like the CUDA class does inside its move.
+/// Rebuild every step by default, or only on a requested flip.
 md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate,
-                            int steps, int tchain) {
+                            int steps, int tchain, bool reuse = false) {
     cpu::Context ctx;
     ctx.md.n_dof_global = md::degrees_of_freedom(f.nlocal());
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)
-        for (auto phase : kStep)
+        for (auto phase : kStep) {
+            if (phase == md::Phase::pre_exchange) {
+                const bool requested = ctx.md.reneighbor_requested;
+                ctx.md.reneighbor_requested = false;
+                if (reuse && !requested)
+                    continue;
+            }
             sllod.launch({ctx, f, slot_of(phase), s});
+        }
     return sllod.thermostat_chain();
 }
 
@@ -290,4 +296,32 @@ TEST(NvtSllod, LaunchDefersCrossingToFlipRemap) {
         EXPECT_GT(device.span(kAtom_vx)[i], .08);
     }
     expect_same_state(device, reference, kTol);
+}
+
+TEST(NvtSllod, LaunchMatchesReusedCpuListAcrossEarlierAndCoincidentCrossings) {
+    for (int sign : {-1, 1}) {
+        auto cell = Mat3::diagonal(10., 9., 8.);
+        cell(0, 1) = sign * 4.95;
+        auto reference = sheared_input(cell, kN + 1);
+        auto device = sheared_input(cell, kN + 1);
+        for (auto* frame : {&reference, &device}) {
+            frame->span(kAtom_image)(0, 1) = 2;
+            frame->span(kAtom_y)[kN] = 8.82;
+        }
+        SCOPED_TRACE(sign);
+        const auto want =
+            cpu_run(reference, md::kFlowXY, sign * .01, 2, 1, true);
+        const auto got = cuda_run(device, md::kFlowXY, sign * .01, 2, 1);
+        // Two shear increments and one change of basis by a full x edge.
+        EXPECT_NEAR(device.box.cell()(0, 1), sign * (4.95 + 2 * .09 - 10),
+                    1e-12);
+        EXPECT_EQ(device.span(kAtom_image)(3, 1), -1);
+        ASSERT_EQ(got.eta.size(), 1u);
+        ASSERT_EQ(want.eta.size(), 1u);
+        EXPECT_NEAR(got.eta[0], want.eta[0], kTol);
+        EXPECT_NEAR(got.eta_dot[0], want.eta_dot[0], kTol);
+        EXPECT_EQ(device.span(kAtom_image)(0, 1), 3);
+        EXPECT_EQ(device.span(kAtom_image)(kN, 1), 1);
+        expect_same_state(device, reference, kTol);
+    }
 }

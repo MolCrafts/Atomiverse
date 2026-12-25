@@ -11,6 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::MP2
 
+::: ATV::cuda::scf::D3Zero
+
 ::: ATV::cuda::scf::SCF
 
 ::: ATV::cuda::Evaluate
@@ -18,3 +20,11 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::single_point
 
 ::: ATV::cuda::xc::xc_cam_grid
+
+## Harmonic restraints
+
+::: ATV::cuda::bias::HarmonicBias
+
+## Vibrations
+
+::: ATV::cuda::vib::Hessian
