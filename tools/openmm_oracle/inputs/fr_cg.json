@@ -1,0 +1,25 @@
+{
+  "center_A": [5, 5, 5],
+  "cases": [
+    {
+      "name": "anisotropic",
+      "spring_eV_A2": [1, 2, 3],
+      "positions_A": [[6, 5.5, 6], [5.75, 5.25, 5.25], [5.53125, 5.09375, 4.96875]]
+    },
+    {
+      "name": "isotropic",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[6, 5.5, 6], [5, 5, 5]]
+    },
+    {
+      "name": "stationary",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[5, 5, 5], [5, 5, 5]]
+    },
+    {
+      "name": "restart",
+      "spring_eV_A2": [1, 1, 1],
+      "positions_A": [[6, 5, 5], [3, 5, 5], [9, 5, 5]]
+    }
+  ]
+}

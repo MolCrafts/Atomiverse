@@ -140,3 +140,21 @@ TEST(Plan, NodeNameIsLowerCaseWorkflowKind) {
     plan.kind = ATV::PhaseKind::Evaluate;
     EXPECT_EQ(plan.node_name(), "evaluate");
 }
+
+TEST(PlanBuilder, BuildSnapshotsForceRevisionForPlanEquality) {
+    struct Probe {
+        std::uint64_t revision = 0;
+        std::string name() const { return "probe"; }
+        ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }
+        int frequency() const { return 0; }
+        std::uint64_t force_revision() const { return revision; }
+    } probe;
+    ATV::PlanBuilder<Probe> builder;
+    builder.add({0, 0, &probe});
+    const auto initial = builder.build(1);
+    EXPECT_EQ(initial, builder.build(1));
+    ++probe.revision;
+    const auto changed = builder.build(1);
+    EXPECT_NE(initial, changed);
+    EXPECT_EQ(changed, builder.build(1));
+}
