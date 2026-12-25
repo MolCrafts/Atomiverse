@@ -1,5 +1,6 @@
 /// @file cuda/dynamics/qeq.cu
 /// @brief Paired Jacobi-PCG on the full geometric neighbor CSR.
+#include "atomiverse/core/internal/qeq_pcg.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -14,6 +15,7 @@
 
 namespace ATV::cuda::md {
 namespace {
+namespace pcg = ATV::internal::qeq;
 using Vec = ::cuda::std::array<double, 2>;
 struct Param {
     int type;
@@ -90,13 +92,13 @@ __global__ void finish(Work w, int blocks, Stage stage, double total) {
             if (c.active[d]) {
                 c.beta[d] = a / c.rho[d];
                 c.rho[d] = a;
-                c.active[d] = a > 1e-26 * c.initial[d];
+                c.active[d] = a > pcg::residual_tol_sq * c.initial[d];
             }
             break;
         case Stage::check:
             if (c.active[d] && !c.failed)
                 c.failed = 2;
-            else if (!c.failed && a > 1e-24 * c.initial[d])
+            else if (!c.failed && a > pcg::recomputed_tol_sq * c.initial[d])
                 c.failed = 1;
             break;
         default:
@@ -363,8 +365,7 @@ void QEq::launch(const LaunchContext& ctx) {
         w, s.types, s.params.size(), ctx.frame.atoms.type);
     reduce(Stage::initial);
     // A fixed graph shape. Inactive right-hand sides stay frozen independently.
-    const int limit = w.n >= 246 ? 500 : 2 * w.n + 8;
-    for (int iter = 0; iter < limit; ++iter) {
+    for (int iter = 0; iter < pcg::max_iterations; ++iter) {
         multiply<<<s.blocks, kDefaultBlock, 0, stream>>>(
             w, list, ctx.runtime.host_box, k, cutoff * cutoff, false);
         reduce(Stage::curvature);

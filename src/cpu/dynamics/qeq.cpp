@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/dynamics/qeq.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/qeq_pcg.h"
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
 #include "atomiverse/cpu/frame/box.h"
@@ -22,6 +23,7 @@ namespace cpu {
 namespace md {
 
 namespace {
+namespace pcg = ATV::internal::qeq;
 
 /// Dense symmetric positive-definite solve via Cholesky (row-major), the
 /// same private per-TU pattern as the const-potential electrode solvers.
@@ -275,8 +277,11 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
             walk(add);
     };
     const Pair initial = rho;
-    auto active = [&](int d) { return rho[d] > 1e-26 * initial[d]; };
-    for (int iter = 0; iter < 500 && (active(0) || active(1)); ++iter) {
+    auto active = [&](int d) {
+        return rho[d] > pcg::residual_tol_sq * initial[d];
+    };
+    for (int iter = 0; iter < pcg::max_iterations && (active(0) || active(1));
+         ++iter) {
         multiply();
         for (int d = 0; d < 2; ++d) {
             if (!active(d))
@@ -314,7 +319,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
     }
     for (int d = 0; d < 2; ++d)
         if (active(d) || !std::isfinite(error[d])
-            || error[d] > 1e-24 * initial[d])
+            || error[d] > pcg::recomputed_tol_sq * initial[d])
             throw std::runtime_error("QEq: failed residual check");
 }
 

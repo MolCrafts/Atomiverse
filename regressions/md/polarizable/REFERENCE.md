@@ -666,13 +666,12 @@ K/r once per row, irrespective of the pair exclusions applied later to
 interaction masks. The Krylov vectors use Frame indices, so a reordered
 cluster reads the current row mapping. For M directed cluster tiles,
 each iteration takes O(N + 32²M) work with O(N) extra solver storage
-for a fixed set of types. The two independent residual norms weighted by
-the inverse hardness diagonal target 1e−13 relative. Reapplying H must
-give a relative residual at most 1e−12 within min(2N + 8, 500) iterations.
+for a fixed set of types. Both PCG solvers allow up to 500 iterations.
+Each right-hand side stops independently when its inverse-hardness-weighted
+relative residual reaches 1e−13. Reapplying H must give a relative residual
+of at most 1e−12 for each solution.
 
-The CUDA driver uses `PairCoulSoft` at λ = 1. Its potential for these six
-in-range pairs is K qᵢqⱼ (1/r − 1/r_c), so the replay adds K qᵢqⱼ/r_c
-per pair to compare unshifted energies. Forces and virials are unchanged.
+Both replays use `PairCoulCut` and read the unshifted energy from the Frame.
 A 0.1 Å skin gives the same second-step rebuild. Compare FP64 to the CPU
 at 1e−9 relative per nonzero component and 1e−12 absolute on symmetry zeros.
 
