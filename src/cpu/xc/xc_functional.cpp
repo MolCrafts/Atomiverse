@@ -800,16 +800,17 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     double sr_a, vr_a, vss_a, sr_b, vr_b, vss_b;
     b88_exchange_spin(ra, sa, ex_a, vx_a, vs_a);
     b88_exchange_spin(rb, sb, ex_b, vx_b, vs_b);
-    b88_short_range_exchange_spin(ra, sa, cam.mu, sr_a, vr_a, vss_a);
-    b88_short_range_exchange_spin(rb, sb, cam.mu, sr_b, vr_b, vss_b);
+    attenuate_b88_spin(ra, cam.mu, ex_a, vx_a, vs_a, sr_a, vr_a, vss_a);
+    attenuate_b88_spin(rb, cam.mu, ex_b, vx_b, vs_b, sr_b, vr_b, vss_b);
     double vwn_a, vwn_b;
     const double vwn =
         (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
     double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab,
                     lyp_bb);
-    out.energy_density = full * (ex_a + ex_b) + cam.beta * (sr_a + sr_b)
-                         + 0.19 * vwn + 0.81 * lyp;
+    const double exchange = full * (ex_a + ex_b) + cam.beta * (sr_a + sr_b);
+    out.energy_density =
+        b88_energy_density(ra, rb, exchange) + 0.19 * vwn + 0.81 * lyp;
     out.vrho_alpha =
         full * vx_a + cam.beta * vr_a + 0.19 * vwn_a + 0.81 * lyp_a;
     out.vrho_beta = full * vx_b + cam.beta * vr_b + 0.19 * vwn_b + 0.81 * lyp_b;

@@ -143,7 +143,7 @@ struct VwnSpin {
     ///
     /// Densities are floored at `kSpinDensityFloor`. With `lsda`, an
     /// exactly empty channel takes 1 ± ζ as 2ρ_σ/ρ, avoiding cancellation;
-    /// hybrid functionals keep the original spin arguments.
+    /// CAM uses these direct fractions throughout the polarization range.
     /// @param ra Alpha density [Bohr^-3], ≥ 0.
     /// @param rb Beta density [Bohr^-3], ≥ 0.
     /// @param alpha Alpha potential v_c^α [Ha] (output).
@@ -160,8 +160,8 @@ struct VwnSpin {
         const double rho = up + down;
         const double x = std::sqrt(std::pow(3.0 / (4.0 * pi * rho), 1.0 / 3.0));
         const double z = (up - down) / rho;
-        const double za = lsda && ra == 0 ? 2 * up / rho : 1 + z;
-        const double zb = lsda && rb == 0 ? 2 * down / rho : 1 - z;
+        const double za = !lsda || ra == 0 ? 2 * up / rho : 1 + z;
+        const double zb = !lsda || rb == 0 ? 2 * down / rho : 1 - z;
         const double a13 = z == 0 ? 1 : std::cbrt(za);
         const double b13 = z == 0 ? 1 : std::cbrt(zb);
         // Constant-expression copies: device code cannot odr-use the

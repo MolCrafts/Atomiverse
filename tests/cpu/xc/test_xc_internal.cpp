@@ -19,6 +19,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include "oracle/cam_b3lyp_pins.h"
+#include "oracle/cam_extremes.h"
+#include "oracle/libxc_parity_helpers.h"
 
 using namespace ATV::cpu::xc;
 
@@ -166,4 +168,43 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesScalarClosedShellPbe) {
     // The tail is untouched.
     for (int i = done; i < n; ++i)
         EXPECT_EQ(energy[i], -1);
+}
+
+TEST(XcInternal, B88ExchangeSpinMatchesPolarizedPins) {
+    for (const auto& p : cam_extremes::points) {
+        const auto& [a, b, aa, ab, bb] = p.input;
+        SCOPED_TRACE(::testing::PrintToString(p.input));
+        XCOutput v{};
+        double ea, eb;
+        b88_exchange_spin(a, aa, ea, v.vrho_alpha, v.vsigma_aa);
+        b88_exchange_spin(b, bb, eb, v.vrho_beta, v.vsigma_bb);
+        v.energy_density = b88_energy_density(a, b, ea + eb);
+        atv_test::xc::compare_pin(v, p.b88, "b88", a + b);
+    }
+}
+
+TEST(XcInternal, B88ShortRangeExchangeSpinMatchesPolarizedPins) {
+    for (const auto& p : cam_extremes::points) {
+        const auto& [a, b, aa, ab, bb] = p.input;
+        SCOPED_TRACE(::testing::PrintToString(p.input));
+        XCOutput v{};
+        double ea, eb;
+        b88_short_range_exchange_spin(a, aa, 0.33, ea, v.vrho_alpha,
+                                      v.vsigma_aa);
+        b88_short_range_exchange_spin(b, bb, 0.33, eb, v.vrho_beta,
+                                      v.vsigma_bb);
+        v.energy_density = b88_energy_density(a, b, ea + eb);
+        atv_test::xc::compare_pin(v, p.ityh, "ityh", a + b);
+    }
+}
+
+TEST(XcInternal, LypCorrelationMatchesPolarizedPins) {
+    for (const auto& p : cam_extremes::points) {
+        const auto& [a, b, aa, ab, bb] = p.input;
+        SCOPED_TRACE(::testing::PrintToString(p.input));
+        XCOutput v{};
+        lyp_correlation(a, b, aa, ab, bb, v.energy_density, v.vrho_alpha,
+                        v.vrho_beta, v.vsigma_aa, v.vsigma_ab, v.vsigma_bb);
+        atv_test::xc::compare_pin(v, p.lyp, "lyp", a + b);
+    }
 }
