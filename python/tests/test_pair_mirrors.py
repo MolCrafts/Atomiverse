@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 import pytest
@@ -116,6 +117,8 @@ def test_coulomb_constant_and_special_weights() -> None:
 @pytest.mark.parametrize(
     ("terms", "expected"),
     [
+        ((LJCut(1, 0.75, 3, energy_shift=False),), _lj(1, 1, 0.75)),
+        ((LJCut([LJTypeCoeff(0, 0, 1, 0.75)], 3, energy_shift=False),), _lj(1, 1, 0.75)),
         ((WCA(1, 1),), 1.0),
         ((Yukawa(2, 0.8, 3),), 2 * (math.exp(-0.8) - math.exp(-2.4) / 3)),
         ((Buck(100, 0.25, 1, 3),), 100 * (math.exp(-4) - math.exp(-12)) - 1 + 3**-6),
@@ -135,16 +138,24 @@ def test_radial_set_evaluator(device, driver, terms, expected):
     """A unit separation exposes coefficient order, cutoff shift and coupling."""
     bonds = [(0, 1)] if len(terms) == 2 else ()
     frame = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1], bonds)
+    energy = _radial_energy(device, driver, frame, *terms)
+    assert energy == pytest.approx(expected, rel=1e-9)
+
+
+def _radial_energy(device, driver, frame, *terms, request_stress=False):
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(3, 0.3))
     for term in terms:
         sim.set_evaluator(term)
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
+        if request_stress and device == "cuda":
+            # CUDA MD tallies the step-zero virial only for a pressure consumer.
+            sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         sim.run(frame, 0)
     else:
         sim.run(frame)
-    assert float(frame.meta["energy"]) == pytest.approx(expected, rel=1e-9)
+    return float(frame.meta["energy"])
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -161,3 +172,51 @@ def test_coul_soft_requires_charge(device, driver):
             sim.run(frame, 0)
         else:
             sim.run(frame)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+@pytest.mark.parametrize("shift", [None, False, True])
+@pytest.mark.parametrize("form", ["scalar", "mixed", "override"])
+def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
+    rows = [LJTypeCoeff(0, 0, 1, 1, 2), LJTypeCoeff(1, 1, 0.25, 1.25, 3)]
+    diagonal = [(1, 1, 2), (0.25, 1.25, 3)]
+    cross = (0.5, 1.125, 2.5)
+    if form == "override":
+        cross = (0.75, 1.0625, 2.75)
+        rows.append(LJTypeCoeff(0, 1, *cross))
+    elif form == "scalar":
+        cross = (1, 1, 2.25)
+        diagonal = [cross, cross]
+
+    args = cross if form == "scalar" else (rows, 2.25)
+    options = {} if shift is None else {"energy_shift": shift}
+    pair = LJCut(*args, s12=0.5, **options)
+    pair.set_tail_correction(True)
+    frame = _frame([(0, 0, 0), (1.25, 0, 0)], [1, 0], [0, 0], bonds=[(0, 1)])
+    energy = _radial_energy(device, driver, frame, pair, request_stress=True)
+
+    # Atomiverse also permits a shifted pair with the analytic LJ tail.
+    tail = sum(
+        8 * math.pi * eps * sig**6 * (sig**6 - 3 * rc**6) / (9 * rc**9)
+        for eps, sig, rc in [*diagonal, cross, cross]
+    ) / 40**3
+    eps, sig, rc = cross
+    offset = 0 if shift is False else _lj(rc, eps, sig)
+    expected = 0.5 * (_lj(1.25, eps, sig) - offset) + tail
+    assert energy == pytest.approx(expected, rel=1e-9)
+
+    # The offset and tail are position independent. Only the tail contributes
+    # to the diagonal virial, in addition to the half-weighted pair.
+    sr6 = (sig / 1.25) ** 6
+    virial = 12 * eps * sr6 * (2 * sr6 - 1)
+    force = virial / 1.25
+    forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(forces, [[-force, 0, 0], [force, 0, 0]], rtol=1e-9, atol=1e-12)
+    pressure_tail = sum(
+        16 * math.pi * e * s**6 * (2 * s**6 - 3 * r**6) / (9 * r**9)
+        for e, s, r in [*diagonal, cross, cross]
+    ) / 40**3
+    assert frame.meta["stress"] == pytest.approx(
+        [virial + pressure_tail, pressure_tail, pressure_tail, 0, 0, 0], rel=1e-9, abs=1e-12
+    )

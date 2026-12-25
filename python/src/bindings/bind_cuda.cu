@@ -66,6 +66,7 @@
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
+#include "atomiverse/cuda/potentials/improper_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
@@ -78,6 +79,7 @@
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include "atomiverse/cuda/record/pressure_series.cuh"
 #include "radial_setters.h"
+#include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
@@ -146,12 +148,15 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
-    auto install = [](Handle& self, auto pair) {
+    auto install = [](Handle& self, auto potential) {
         self.require_configurable();
-        self.driver.set_evaluator(std::move(pair));
-        if constexpr (std::is_same_v<decltype(pair), cuda::PairCoulSoft>)
+        self.driver.set_evaluator(std::move(potential));
+        if constexpr (std::is_same_v<decltype(potential), cuda::PairCoulSoft>)
             self.requires_charge = true;
     };
+    python::bind_torsions<cuda::DihedralCharmm, cuda::DihedralFourier,
+                          cuda::ImproperCvff, cuda::ImproperHarmonic>(cls,
+                                                                      install);
     python::bind_radial_pairs<cuda::PairWCA, cuda::PairYukawa, cuda::PairBuck,
                               cuda::PairMorse>(cls, install);
     python::bind_soft_pairs<cuda::PairLJSoft, cuda::PairCoulSoft>(cls, install);
@@ -159,25 +164,14 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
             self.require_configurable();
-            if (!p.energy_shift)
-                throw std::invalid_argument(
-                    "CUDA PairLJCut is always shifted at each pair's cutoff: "
-                    "energy_shift=False is CPU-only");
-            // Same constructor rule as the CPU replay (`PairLJCutParams::
-            // typed`): a table selects the per-type twin.
-            if (p.typed()) {
-                auto lj = cuda::PairLJCut{p.coeffs, p.cutoff};
-                if (!p.r4.empty())
-                    lj.set_r4_attraction(p.r4);
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            } else {
-                auto lj = cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-                lj.set_special_bonds(p.s12, p.s13, p.s14)
-                    .set_tail_correction(p.tail);
-                self.driver.set_evaluator(std::move(lj));
-            }
+            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
+                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
+            if (!p.r4.empty())
+                lj.set_r4_attraction(p.r4);
+            lj.set_special_bonds(p.s12, p.s13, p.s14)
+                .set_energy_shift(p.energy_shift)
+                .set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(lj));
         },
         nb::arg("evaluator"));
     cls.def(
@@ -608,13 +602,6 @@ void bind_cuda(nb::module_& m) {
                 cuda::DihedralMultiHarmonic{cuda_multi_harmonic_rows(p)});
         },
         nb::arg("evaluator"));
-    eval.def(
-        "set_evaluator",
-        [](CudaEvaluateHandle& self, const cpu::task::DihedralCharmmParams& p) {
-            self.require_configurable();
-            self.driver.set_evaluator(cuda::DihedralCharmm{p.K, p.n, p.delta});
-        },
-        nb::arg("evaluator"));
     bind_cuda_nemd(m);
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
     ATV::python::bind_units(
@@ -783,17 +770,6 @@ void bind_cuda(nb::module_& m) {
                 // The dihedral slot is singular: one Dihedral style per run.
                 self.driver.set_dihedral(
                     cuda::DihedralMultiHarmonic{cuda_multi_harmonic_rows(p)});
-            },
-            nb::arg("evaluator"))
-        .def(
-            "set_evaluator",
-            [](CudaMdHandle& self, const cpu::task::DihedralCharmmParams& p) {
-                self.require_configurable();
-                // A periodic-torsion force term on the plural evaluator slot
-                // (it is a Potential, not the Dihedral slot), so it may
-                // join a DihedralMultiHarmonic.
-                self.driver.set_evaluator(
-                    cuda::DihedralCharmm{p.K, p.n, p.delta});
             },
             nb::arg("evaluator"))
         .def(

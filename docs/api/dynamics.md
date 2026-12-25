@@ -17,6 +17,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairLJCut
 
+::: ATV::cuda::PairLJCut
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
@@ -50,6 +52,12 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Harmonic impropers
+
+::: ATV::cpu::ImproperHarmonic
+
+::: ATV::cuda::ImproperHarmonic
 
 ## Class2 coefficients
 

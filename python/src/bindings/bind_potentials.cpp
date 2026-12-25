@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
+#include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -597,6 +598,21 @@ void bind_potentials(nb::module_& m) {
             "Construct with spring constants K [energy/length^2] and maximum "
             "extensions R0 [length] per bond type.");
 
+    nb::class_<TorsionTerm>(
+        m, "TorsionTerm", "One K [energy], n (0..6), delta [rad] Fourier term.")
+        .def(nb::init<double, int, double>(), nb::arg("K"), nb::arg("n"),
+             nb::arg("delta"))
+        .def_ro("K", &TorsionTerm::K)
+        .def_ro("n", &TorsionTerm::n)
+        .def_ro("delta", &TorsionTerm::delta);
+    nb::class_<python::DihedralFourierParams>(
+        m, "DihedralFourier",
+        "Sum K(1 + cos(n phi - delta)) over TorsionTerm rows indexed by "
+        "dihedral type_id. An empty row disables that type.")
+        .def(nb::init<std::vector<std::vector<TorsionTerm>>>(),
+             nb::arg("terms"))
+        .def_ro("terms", &python::DihedralFourierParams::terms);
+
     nb::class_<cpu::task::DihedralCharmmParams>(
         m, "DihedralCharmm",
         "CHARMM periodic torsion V = K(1 + cos(n phi - delta)).\n\n"
@@ -624,9 +640,9 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
-        "Harmonic improper torsion V = K(chi - chi0)^2 (LAMMPS "
-        "`improper_style harmonic`), where chi is the angle between the two "
-        "planes of the 4-tuple.\n\n"
+        "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
+        "[-pi, pi] and unwrapped displacement. LAMMPS "
+        "`improper_style harmonic` uses the unsigned angle.\n\n"
         "Reads the frame's IMPROPER topology — a separate block from "
         "`dihedrals`, holding the out-of-plane tuples that keep a group "
         "planar (an sp2 centre, an aromatic ring).")
