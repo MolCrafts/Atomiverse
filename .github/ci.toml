@@ -1,0 +1,44 @@
+# When each check of tools/check.py runs: MolCrafts/molcrafts-ci/docs/ci.md.
+[env]
+# The molpy that the checks and CI build against. Commit, not branch.
+MOLPY_COMMIT = "ba3dbf3ba339b284397d5c5155cb416a445d041a"
+
+[tools]
+python = "3.12"
+rust = true
+
+[check.versions]
+run = "python3 tools/check.py versions"
+
+[check.cpp]
+paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "rust-toolchain.toml", ".github/ci.toml"]
+os = ["linux", "macos"]
+setup = "tools/ci-setup.sh"
+cache = ["build/ccache", "build/check-cache"]
+timeout = 120
+run = "python3 tools/check.py cpp python"
+
+[check.python]
+paths = ["python/*"]
+os = ["linux", "macos"]
+setup = "tools/ci-setup.sh"
+cache = ["build/ccache", "build/check-cache"]
+timeout = 120
+run = "python3 tools/check.py python"
+
+[check.package]
+stage = "master"
+os = ["linux", "windows"]
+timeout = 60
+run = "python3 tools/check.py package"
+
+[check.docs]
+stage = "master"
+setup = "tools/ci-setup.sh"
+cache = ["build/ccache", "build/check-cache"]
+timeout = 120
+run = "python3 tools/check.py docs"
+
+[check.lint]
+stage = "master"
+run = "uvx pre-commit run --all-files --show-diff-on-failure"
