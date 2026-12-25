@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,7 +27,6 @@ namespace semiempirical {
 namespace {
 
 using basis_data::Gfn0Element;
-using basis_data::kGfn0AutoAA;
 using basis_data::kGfn0D4a1;
 using basis_data::kGfn0D4a2;
 using basis_data::kGfn0D4s8;
@@ -47,7 +47,9 @@ using basis_data::kGfn0SrbSteepness;
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kSqrtPi = 1.7724538509055160273;
-constexpr double kAatoau = 1.0 / kGfn0AutoAA;
+// Match the XYZ coordinates in the xTB 6.8.0 gradient file. The fitted
+// Hamiltonian still uses its own kGfn0EvToAu energy scale.
+constexpr double kAatoau = units::kAngstromInBohr;
 
 using Grad3 = std::array<double, 3>;
 
@@ -949,20 +951,27 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     return e_ha;
 }
 
-double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
-                   const StorageReal* z, const int* type, int n_at, int chrg,
-                   bool want_grad, std::vector<Grad3>* grad_ha_bohr) {
+double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
+                   const StorageReal* y, const StorageReal* z, const int* type,
+                   int n_at, int chrg, bool want_grad,
+                   std::vector<Grad3>* grad_ha_bohr) {
     std::vector<const Gfn0Element*> el(static_cast<std::size_t>(n_at));
-    double n_elec = -static_cast<double>(chrg);
+    std::int64_t n_elec = -static_cast<std::int64_t>(chrg);
     for (int a = 0; a < n_at; ++a) {
         el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += static_cast<double>(type[a] - ncore(type[a]));
+        n_elec += type[a] - ncore(type[a]);
     }
-    if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+    if (n_elec <= 0 || n_elec % 2 != 0)
         throw std::runtime_error(
-            "GFN0: odd/non-integer valence electron count not supported");
-    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+            "GFN0: nonpositive or odd valence electron count not supported");
+
+    std::vector<AO> aos;
+    std::vector<int> ao0;
+    build_basis(el, n_at, aos, ao0);
+    if (n_elec / 2 > static_cast<std::int64_t>(aos.size()))
+        throw std::runtime_error(
+            "GFN0: occupied orbital count exceeds basis size");
+    const int n_occ = static_cast<int>(n_elec / 2);
 
     std::vector<Grad3> xyz(static_cast<std::size_t>(n_at));
     for (int a = 0; a < n_at; ++a) {
@@ -976,7 +985,6 @@ double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
     std::vector<double> cn;
     std::vector<Grad3> dcndr;
     coordination_numbers(el, xyz, n_at, cn, want_grad, dcndr);
-    std::vector<double> qat;
     std::vector<Grad3> dqdr;
     double e_ies = 0;
     eeq_charges(el, xyz, n_at, chrg, cn, qat, e_ies, want_grad, dcndr, g, dqdr);
@@ -1011,14 +1019,10 @@ double energy_gfn0(const Frame& f, const StorageReal* x, const StorageReal* y,
             /*s9=*/0.0);
     }
 
-    std::vector<AO> aos;
-    std::vector<int> ao0;
-    build_basis(el, n_at, aos, ao0);
     std::vector<std::array<double, 2>> se, dSEdcn, dSEdq;
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
     const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad,
                                    dSEdcn, dSEdq, dcndr, dqdr, g);
-    (void)f;
     if (want_grad && grad_ha_bohr)
         *grad_ha_bohr = std::move(g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
@@ -1056,8 +1060,10 @@ void GFN0::launch(const LaunchContext& ctx) {
 
     const bool do_f = with_forces && ctx.forces_requested;
     std::vector<Grad3> grad;
-    const double e_ha = energy_gfn0(f, x, y, z, type, n_at, charge, do_f,
+    std::vector<double> qat;
+    const double e_ha = energy_gfn0(qat, x, y, z, type, n_at, charge, do_f,
                                     do_f ? &grad : nullptr);
+    std::copy(qat.begin(), qat.end(), f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;
     energy_meta += energy_;
 

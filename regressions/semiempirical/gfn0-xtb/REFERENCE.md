@@ -1,6 +1,53 @@
 # semiempirical/gfn0-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn0-xtb` and keeps its own oracle record.
+## Public GFN0 energy, EEQ charges and analytic forces
+
+The standalone `public.cpp` client links against `atomiverse` with C++20.
+The older sections below describe archived cases from the retired runner.
+To refresh the external pins offline and run the client from the project root
+with xTB 6.8.0 on PATH and XTBPATH pointing to its parameter directory, use
+
+```bash
+cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 tools/tb_oracle/pin_gfn0.py "${cases[@]}"
+verify_gfn0 "${cases[@]}"
+```
+
+Each directory holds `mol.xyz` in Å and `xtb-6.8.0.pin`. The first two
+lines identify the program, version, case, atom count, charge and energy
+in Eh. Each following atom row preserves XYZ order and gives the element,
+`xtbout.json` partial charge [e] and signed `gradient` triple [Eh/bohr].
+The remaining lines reproduce the command, printed energy breakdown and
+electronic temperature. Occupations printed at 300 K are integer for these
+closed-shell cases.
+
+| xTB 6.8.0 case | Net charge [e] | TOTAL ENERGY [Eh] |
+|---|---:|---:|
+| Methanol | 0 | -7.597234517339 |
+| Water | 0 | -4.366816418333 |
+| Ammonia | 0 | -4.573133309834 |
+| Formamide | 0 | -9.981047570876 |
+| Ammonium | +1 | -3.343754380338 |
+
+In xTB v6.8.0, `src/peeq_module.f90` (`peeq`) calls
+`src/xtb/eeq.f90` (`chargeEquilibration`) after the D4 calculation.
+These constrained charges shift the Hamiltonian and populate `wfn%q`,
+printed by `src/main/json.F90`. The separate D4 charges stay internal.
+The XYZ conversion uses the shared Bohr length, consistent with the
+coordinates printed in the gradient file. The fitted Hamiltonian retains
+its own eV conversion.
+
+The client runs `cpu::Evaluate::run` in metal units, first on displaced
+coordinates and then on the pin geometry, in both energy-only and force
+modes. Absolute limits are 1e-3 eV for total energy, 1e-7 e per charge
+(xTB prints eight decimals) and 1e-4 eV/Å per signed force component,
+including zeros. The archived comparison convention is
+`F = -gradient * 27.211386245988 / 0.52917726`. Charge sums must agree
+within 1e-10 e and net forces within 1e-9 eV/Å per axis. Energy-only calls
+must leave zero forces. The client also checks the 6.7.1 methanol energy
+and water energy and force pins below. Halving the GFN0 BJ damping
+parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
+energy or force comparison.
 
 
 ## Reference — methanol GFN0-xTB energy vs xtb
