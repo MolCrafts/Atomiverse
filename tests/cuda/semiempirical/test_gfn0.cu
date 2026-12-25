@@ -27,7 +27,7 @@ void compare_launch(cpu::Frame& frame, int charge, bool forces) {
     cpu::semiempirical::GFN0 host(charge);
     host.with_forces = forces;
     cpu::Evaluate cpu_eval;
-    cpu_eval.set_units("electronic");
+    cpu_eval.set_units("metal");
     cpu_eval.set_evaluator_ref(host);
     cpu_eval.build();
     cpu_eval.run(reference);
@@ -35,7 +35,7 @@ void compare_launch(cpu::Frame& frame, int charge, bool forces) {
     cuda::semiempirical::GFN0 device(charge);
     device.with_forces = forces;
     cuda::Evaluate gpu_eval(forces, false);
-    gpu_eval.set_units("electronic");
+    gpu_eval.set_units("metal");
     gpu_eval.set_evaluator_ref(device);
     gpu_eval.build();
     gpu_eval.run(frame);
@@ -102,7 +102,7 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
 TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {
     auto frame = qm::make_h2(0);
     cuda::Evaluate evaluator;
-    evaluator.set_units("electronic");
+    evaluator.set_units("metal");
     evaluator.set_evaluator(cuda::semiempirical::GFN0{});
     evaluator.build();
     qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
@@ -113,7 +113,7 @@ TEST(GFN0, BuildRejectsUnsupportedElement) {
     auto frame = qm::make_fluorine_atom();
     cuda::semiempirical::GFN0 device;
     cuda::Evaluate evaluator;
-    evaluator.set_units("electronic");
+    evaluator.set_units("metal");
     evaluator.set_evaluator_ref(device);
     evaluator.build();
     qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
