@@ -214,8 +214,14 @@ def main() -> int:
         help="Monkhorst-Pack nx,ny,nz for krhf/kuhf (default 1,1,2 / 2,1,1)",
     )
     p.add_argument("--xc", default="b3lyp")
-    p.add_argument("--ip-space", type=int, help="Solve this many IP roots before selecting the lowest --nstates")
-    p.add_argument("--ncvs", type=int, help="Lowest occupied orbitals retained for CVS-IP-ADC(2)")
+    p.add_argument(
+        "--ip-space",
+        type=int,
+        help="Solve this many IP roots before selecting the lowest --nstates",
+    )
+    p.add_argument(
+        "--ncvs", type=int, help="Lowest occupied orbitals retained for CVS-IP-ADC(2)"
+    )
     p.add_argument("--nstates", type=int, default=3)
     p.add_argument(
         "--ncas",
@@ -279,7 +285,9 @@ def main() -> int:
         help="PySCF solvent method string (default C-PCM)",
     )
     args = p.parse_args()
-    if args.method != "ip-adc2" and (args.ncvs is not None or args.ip_space is not None):
+    if args.method != "ip-adc2" and (
+        args.ncvs is not None or args.ip_space is not None
+    ):
         p.error("--ncvs and --ip-space require ip-adc2")
 
     try:
@@ -1453,16 +1461,22 @@ def main() -> int:
             p.error("require 1 <= nstates <= IP solve size")
         e_adc, vectors, _, _ = myadc.kernel(nroots=roots)
         flags = re.findall(r"conv = (True|False)", log.getvalue())
-        if (len(e_adc) != roots or flags != ["True"] * roots
-                or not np.isfinite(e_adc).all() or not np.isfinite(vectors).all()
-                or not np.isfinite(myadc.e_corr)):
+        if (
+            len(e_adc) != roots
+            or flags != ["True"] * roots
+            or not np.isfinite(e_adc).all()
+            or not np.isfinite(vectors).all()
+            or not np.isfinite(myadc.e_corr)
+        ):
             raise RuntimeError(log.getvalue())
-        order = np.argsort(e_adc)[:args.nstates]
+        order = np.argsort(e_adc)[: args.nstates]
         e_adc = e_adc[order]
-        out.update(ip_space=roots, ncvs=args.ncvs, nstates=args.nstates, adc_converged=True)
+        out.update(
+            ip_space=roots, ncvs=args.ncvs, nstates=args.nstates, adc_converged=True
+        )
         if args.ncvs:
             # PySCF normalizes the IP vectors in get_properties.
-            out["core_weights"] = (abs(vectors[:args.ncvs, order]) ** 2).tolist()
+            out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
         out["ip_ha"] = [float(x) for x in e_adc]
         out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
