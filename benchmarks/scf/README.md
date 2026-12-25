@@ -183,6 +183,10 @@ python -m benchmarks run --method rks --method uks --tier acceptance \
   --out /path/to/fresh/dft-acceptance
 ```
 
+The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
+`grid_xc_hartree` with PySCF at the converged density. Absolute tolerances
+are 1e-8 electrons and 1e-8 Ha respectively.
+
 The rows name their XC ingredients explicitly: LSDA uses VWN5; B3LYP uses
 VWN-RPA; PBE0 includes 25% exact exchange. Standard CAM-B3LYP uses libxc
 functional 433 on the reference side, including short-range ITYH-B88 and

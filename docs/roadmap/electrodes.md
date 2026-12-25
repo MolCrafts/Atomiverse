@@ -61,6 +61,6 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Item | Status |
 | ---- | ------ |
-| Full 2D-PBC Ewald electrochemical cell | ○ (Yeh–Berkowitz slab only) |
+| Full 2D-PBC Ewald electrochemical cell | ○ Gaussian constant-potential electrodes remain open. The separate [point-charge evaluator](force-fields.md#2-nonbonded) covers fixed charges only. |
 | ML heterogeneous electrodes | Blocked |
 | PLUMED bridge | In-tree `cpu/bias/` instead |

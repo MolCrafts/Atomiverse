@@ -1373,7 +1373,23 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const bool did_converge = this->converged();
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
-    // KS retains the unmodified physical Fock from this loop. HF level shifts
+    // DensityStage advances P after the last physical build. Reuse the
+    // prepared grid and J engine so the standalone LSDA total, moments and
+    // semicanonical orbitals all refer to that accepted density.
+    if constexpr (std::is_same_v<D, RKS>) {
+        if (did_converge && !opts.nested && !opts.forces && !pcm_
+            && xc_type_ == xc::XCType::LSDA) {
+            fock_stage_->build_physical_fock_();
+            const auto e = internal::mean_field_energy_at_density(
+                restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
+                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
+                v_nuc_, e_solvent_, e_pcm_fock_half_);
+            e_total_ = e.total;
+            e_one_ = e.one_electron;
+            e_coulomb_ = e.coulomb;
+        }
+    }
+    // KS retains the unmodified physical Fock. HF level shifts
     // and the SOSCF finish use the existing unshifted canonicalization below.
     if (did_converge && !is_hf && !rohf && mom == MomStyle::Off) {
         // KS energy convergence does not constrain the eigenvalues of a DIIS

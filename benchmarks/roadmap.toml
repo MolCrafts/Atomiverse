@@ -1,6 +1,16 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "forcefield.lj-pme"
+chapter = "force-fields.md"
+label = "LJ-PME dispersion"
+scope = "Public C++ PairLJPME in Evaluate and MD on one periodic orthorhombic cell with a fixed mesh and atom set. Full, real and reciprocal contributions with geometric, arithmetic and explicit coefficients."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS dispersion PPPM comparisons in regressions/longrange/lj-pme cover energies, forces and six virials. No live accuracy row exists."
+
+[[capabilities]]
 id = "forcefield.coulomb.special"
 chapter = "force-fields.md"
 label = "Standalone cut and screened Coulomb special pairs"
@@ -431,16 +441,26 @@ cuda = "not_implemented"
 reason = "CPU GHF shares the automatic exact J/K engine; a separately budget-constrained benchmark row has not been migrated."
 
 [[capabilities]]
+id = "dft.d4.molecular"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D4"
+scope = "Energy and Cartesian forces with EEQ and ATM off/on for neutral and charged molecules"
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public D4 energy and forces replay in regressions/scf/dispersion uses dftd4 4.3.1 pins. No scientific benchmark row covers this replay."
+
+[[capabilities]]
 id = "dft.rks.energy"
 chapter = "dft.md"
 label = "RKS molecular energy"
-scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF."
+scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF."
 rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy"]
 cpu_rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy"]
-cuda_rows = []
+cuda_rows = ["rks.lsda.sto3g.energy"]
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
+cuda = "implemented"
+reason = "CUDA covers the water LSDA/STO-3G energy and grid diagnostics only."
 
 [[capabilities]]
 id = "dft.rks.gradient"
@@ -600,6 +620,18 @@ cuda = "implemented"
 reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
 
 [[capabilities]]
+id = "dft.gpw.plus-u"
+chapter = "dft.md"
+label = "GPW net Mulliken DFT+U"
+scope = "Gamma UKS periodic H3 PBE, SZV and DZV, 1 eV on hydrogen s shells. Energy, full forces, EU and printed occupations against CP2K 2026.2."
+rows = ["gpw.h3-uks-u-szv.pbe", "gpw.h3-uks-u-dzv.pbe"]
+cpu_rows = ["gpw.h3-uks-u-szv.pbe", "gpw.h3-uks-u-dzv.pbe"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU run and forces. No net stress or multi-k qualification."
+
+[[capabilities]]
 id = "fd-hessian"
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"
@@ -628,3 +660,43 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "longrange.ewald-2d"
+chapter = "force-fields.md"
+label = "Open-z point-charge Ewald"
+scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "dftb0-energy"
+chapter = "semiempirical.md"
+label = "Non-SCC DFTB0 energy"
+scope = "Band sum and repulsion within 1e-6 eV of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
+
+[[capabilities]]
+id = "dftb0-charges"
+chapter = "semiempirical.md"
+label = "DFTB0 Mulliken charges"
+scope = "Each gross atomic charge within 1e-7 e of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
+
+[[capabilities]]
+id = "dftb0-forces"
+chapter = "semiempirical.md"
+label = "Analytic DFTB0 forces"
+scope = "Each Cartesian force component within 1e-5 eV/Å of DFTB+ 26.1 for neutral closed-shell mio-1-1 clusters through 128 atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
