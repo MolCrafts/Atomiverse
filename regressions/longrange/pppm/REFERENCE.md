@@ -54,7 +54,8 @@ OMP_NUM_THREADS=1 ATV_LOG_LEVEL=off ./cpu_pppm < cases.in
 Cell entries are row-major with lattice vectors in columns. Atoms are
 x y z q, with tags starting at one in input order. Zero alpha or zero
 mesh selects `from_accuracy`. Evaluate releases its mesh, so the zero
-grid in its output means unavailable. Read the companion MD grid after
+grid in its output means unavailable. Each snapshot reads α directly from
+the solver’s long-range contract. Read the companion MD grid after
 run(0). The live case continues on the same Frame for 1, 1 and 0 steps
 with x deformation. Check that length and tilt change twice, the last
 cell repeats and mesh counts remain fixed. Replay each output cell and

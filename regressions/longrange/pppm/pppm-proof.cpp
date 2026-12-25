@@ -33,8 +33,9 @@ using List = backend::md::NeighborList<>;
 using namespace ATV;
 
 namespace {
-void snapshot(const std::string& name, cpu::Frame& f, double alpha,
-              std::array<int, 3> mesh) {
+void snapshot(const std::string& name, cpu::Frame& f,
+              const backend::KSpacePPPM& solver, std::array<int, 3> mesh) {
+    const double alpha = solver.long_range_contract().alpha;
     std::vector<int> rows(f.nlocal(), -1);
     for (int i = 0; i < f.nlocal(); ++i)
         rows.at(f.span(kAtom_tag)[i] - 1) = i;
@@ -93,7 +94,7 @@ void replay(const std::string& mode, const std::string& name) {
             ? Solver(req.alpha, {req.mesh[0], req.mesh[1], req.mesh[2]},
                      req.order)
             : Solver::from_accuracy(req);
-    double alpha = solver.long_range_contract().alpha;
+    const double alpha = solver.long_range_contract().alpha;
     auto configure = [&](auto& driver) {
         driver.set_units("lj");
         driver.set_neighbor(List{req.cutoff, .3});
@@ -106,7 +107,7 @@ void replay(const std::string& mode, const std::string& name) {
         eval.build();
         eval.run(f);
         // Evaluate releases the mesh. The companion MD record owns the counts.
-        snapshot(name, f, alpha, {});
+        snapshot(name, f, solver, {});
         return;
     }
     constexpr double dt = .001;
@@ -141,12 +142,13 @@ void replay(const std::string& mode, const std::string& name) {
                   << std::endl;
         return;
     }
-    snapshot(name, f, alpha, solver.mesh());
+    snapshot(name, f, solver, solver.mesh());
     if (mode == "live") {
         int segment = 0;
         for (int steps : {1, 1, 0}) {
             advance(steps);
-            snapshot(name + std::to_string(++segment), f, alpha, solver.mesh());
+            snapshot(name + std::to_string(++segment), f, solver,
+                     solver.mesh());
         }
     } else if (mode != "md")
         throw std::runtime_error("Unknown mode");
