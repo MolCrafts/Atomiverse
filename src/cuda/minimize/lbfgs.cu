@@ -90,7 +90,8 @@ pack_xg(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
         const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
         const fixed_t* __restrict__ fz, mixed_t* __restrict__ xp,
         mixed_t* __restrict__ gp, acc_t* __restrict__ dots, int n_dots,
-        acc_t* __restrict__ ls, const acc_t* __restrict__ energy, int n) {
+        acc_t* __restrict__ ls, const acc_t* __restrict__ energy,
+        const int* __restrict__ fixed, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i == 0) {
         for (int k = 0; k < n_dots; ++k)
@@ -100,6 +101,14 @@ pack_xg(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     }
     if (i >= n)
         return;
+    // Zero both packed vectors. Their differences and every two-loop
+    // update then stay zero on the fixed subspace.
+    if (fixed && fixed[i]) {
+#pragma unroll
+        for (int c = 0; c < 3; ++c)
+            xp[c * n + i] = gp[c * n + i] = 0;
+        return;
+    }
     xp[i] = load_position(x, xc, i);
     xp[n + i] = load_position(y, yc, i);
     xp[2 * n + i] = load_position(z, zc, i);
@@ -273,7 +282,8 @@ apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
            ImageInt* __restrict__ image_prev, const acc_t* __restrict__ dir_max,
            mixed_t alpha0, acc_t* __restrict__ ls, bool line_search,
            ForceFault* fault, const std::int64_t* __restrict__ tag,
-           const long long* step_ptr, long long step, cuda::Box box, int n) {
+           const long long* step_ptr, long long step, cuda::Box box,
+           const int* __restrict__ fixed, int n) {
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     box = box.current();
@@ -285,7 +295,7 @@ apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         ls[0] = acc_t(alpha);
 
     acc_t gd = 0;
-    if (i < n) {
+    if (i < n && (!fixed || !fixed[i])) {
         mixed_t pos[3];
 #pragma unroll
         for (int c = 0; c < 3; ++c) {
@@ -320,10 +330,10 @@ rollback(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
          pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
          ImageInt* __restrict__ image, const ImageInt* __restrict__ image_prev,
          const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
-         mixed_t alpha, cuda::Box box, int n) {
+         mixed_t alpha, cuda::Box box, const int* __restrict__ fixed, int n) {
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || (fixed && fixed[i]))
         return;
     mixed_t pos[3];
 #pragma unroll
@@ -420,18 +430,20 @@ __global__ void line_judge(const acc_t* __restrict__ energy,
 /// @brief Re-take the scheduled trial (`LineState::move`) from x_prev with
 ///        α = `target` along the stored direction — the rollback below with
 ///        a device-decided α.
-__global__ void
-line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
-          pos_t* __restrict__ xc, pos_t* __restrict__ yc,
-          pos_t* __restrict__ zc, ImageInt* __restrict__ image,
-          const ImageInt* __restrict__ image_prev,
-          const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
-          const LineState* __restrict__ state, cuda::Box box, int n) {
+__global__ void line_move(pos_t* __restrict__ x, pos_t* __restrict__ y,
+                          pos_t* __restrict__ z, pos_t* __restrict__ xc,
+                          pos_t* __restrict__ yc, pos_t* __restrict__ zc,
+                          ImageInt* __restrict__ image,
+                          const ImageInt* __restrict__ image_prev,
+                          const mixed_t* __restrict__ x_prev,
+                          const mixed_t* __restrict__ dir,
+                          const LineState* __restrict__ state, cuda::Box box,
+                          const int* __restrict__ fixed, int n) {
     if (!state->move)
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || (fixed && fixed[i]))
         return;
     const mixed_t alpha = mixed_t(state->target);
     mixed_t pos[3];
@@ -587,13 +599,13 @@ void LBFGS::launch(const LaunchContext& ctx) {
             line_move<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
                 d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
-                n_);
+                ctx.runtime.opt.fixed, n_);
         };
         auto restore_origin = [&] {
             rollback<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
                 d_image_prev_, d_xprev_, d_dir_, mixed_t(0),
-                ctx.runtime.host_box, n_);
+                ctx.runtime.host_box, ctx.runtime.opt.fixed, n_);
         };
         try {
             // line_judge stops the search by the budget at the latest.
@@ -674,7 +686,8 @@ void LBFGS::launch(const LaunchContext& ctx) {
     auto enqueue = [&] {
         pack_xg<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_x_,
-            d_g_, d_dot_, n_dots_, d_ls_, &frame.scalars->energy, n);
+            d_g_, d_dot_, n_dots_, d_ls_, &frame.scalars->energy,
+            ctx.runtime.opt.fixed, n);
         if (with_pair) {
             sy_dot<<<grid, block, 0, stream>>>(d_x_, d_g_, d_xprev_, d_gprev_,
                                                d_s_, d_y_, ring,
@@ -693,14 +706,15 @@ void LBFGS::launch(const LaunchContext& ctx) {
             d_dir_, d_xprev_, d_gprev_, a.image, d_image_prev_,
             d_dot_ + kDirMax, static_cast<mixed_t>(alpha0_), d_ls_, ls_enabled_,
             frame.force_fault, a.tag, ctx.runtime.device_step,
-            static_cast<long long>(ctx.step), ctx.runtime.host_box, n);
+            static_cast<long long>(ctx.step), ctx.runtime.host_box,
+            ctx.runtime.opt.fixed, n);
         if (ls_enabled_) {
             auto* state = static_cast<LineState*>(d_line_state_);
             line_begin<<<1, 1, 0, stream>>>(d_ls_, state, d_verdict_);
             line_move<<<grid, block, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
                 d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
-                n);
+                ctx.runtime.opt.fixed, n);
         }
     };
     // The legacy default stream cannot be captured (component tests drive

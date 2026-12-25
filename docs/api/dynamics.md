@@ -1,6 +1,6 @@
 # Molecular dynamics and minimization
 
-The CPU MD and minimization drivers and the components the tutorials mount on them.
+The MD and minimization drivers and the components the tutorials mount on them.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -8,6 +8,14 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::md::MD
 
 ::: ATV::cpu::md::VelocityVerlet
+
+::: ATV::cpu::md::FixFreeze
+
+::: ATV::cuda::md::FixFreeze
+
+::: ATV::cpu::md::FixMove
+
+::: ATV::cuda::md::FixMove
 
 ::: ATV::cpu::md::FixAddForce
 
@@ -19,15 +27,49 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::PairLJCut
 
+::: ATV::cuda::PairLJCutCoulLong
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::minimizer::kAtomFixed
+
 ::: ATV::cpu::minimizer::LBFGS
 
+`ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
+line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
+constructor argument to use the ratio of successive squared gradient norms.
+Both formulas restart along the force if the direction fails to descend.
+
+::: ATV::minimizer::CGFormula
+
 ::: ATV::cpu::minimizer::CG
+
+`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
+uses a fixed step and restarts along the force on a non-descent direction.
+Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
+`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+
+::: ATV::cuda::minimizer::CG
+
+::: ATV::cuda::minimizer::FIRE
+
+## Harmonic RMSD restraint
+
+Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
+The reference tags select the atoms to fit. Supply whole molecules in Cartesian
+coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
+
+Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
+`last_bias_energy()` after `Evaluate::run` returns.
+
+::: ATV::cpu::bias::RmsdCV
+
+::: ATV::cuda::bias::HarmonicBias
 
 ## Multiple timesteps
 
@@ -104,5 +146,9 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::PairMorse
 
 ::: ATV::cuda::PairLJSoft
+
+::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
