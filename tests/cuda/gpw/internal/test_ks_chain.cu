@@ -277,7 +277,7 @@ ChainHost run_device(const UniformGrid& grid,
                      const std::vector<DeviceProduct>& prods,
                      const std::vector<double>& n_ion,
                      const std::vector<double>& v_loc, bool do_integrate,
-                     XCType xc = XCType::PADE) {
+                     XCType xc = XCType::PADE, bool nonperiodic = false) {
     const long ng = grid.npts();
     const int nprod = static_cast<int>(prods.size());
     auto* d_prods = static_cast<DeviceProduct*>(
@@ -311,7 +311,7 @@ ChainHost run_device(const UniformGrid& grid,
             dmalloc(static_cast<size_t>(nprod) * sizeof(double)));
     }
 
-    DeviceKsChain chain(to_desc(grid));
+    DeviceKsChain chain(nonperiodic ? to_open_desc(grid) : to_desc(grid));
     ChainHost out;
     out.e = chain.run(d_prods, nprod, d_n_ion, d_v_loc, d_acc, xc);
 
@@ -888,6 +888,23 @@ TEST_P(KsChainDevice, RunUksReducesToRunForEqualChannels) {
               1e-9 * std::max(1., max_abs(restricted.veff)));
 }
 
+TEST(KsChainDevice, RunMatchesIsolatedProductWithIonicDensity) {
+    const auto grid = cubic_grid(16, 8.);
+    const double center[3] = {3.5, 4.2, 4.5};
+    const double ion[3] = {4., 4., 4.};
+    const std::vector<DeviceProduct> products{make_ss(.8, center, .7)};
+    const auto ions = host_collocate(grid, {make_ss(2., ion, 1.)});
+    const auto rho = host_collocate(grid, products);
+    const auto cpu = ks_grid_build_rks(grid, rho, ions, {}, XCType::PADE, true,
+                                       false, false, false);
+    const auto gpu =
+        run_device(grid, products, ions, {}, true, XCType::PADE, true);
+    EXPECT_NEAR(gpu.e.e_hartree, cpu.e_hartree, 1e-9 * std::abs(cpu.e_hartree));
+    EXPECT_LE(max_abs_diff(gpu.veff, cpu.veff), 1e-9 * max_abs(cpu.veff));
+    const auto acc = host_integrate(grid, products, cpu.veff);
+    EXPECT_NEAR(gpu.acc[0], acc[0], 1e-9 * std::abs(acc[0]));
+}
+
 // ── Two-level product MG chain vs CPU fragment ────────────────────────────
 TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment) {
     const double L = 8.0;
@@ -901,8 +918,8 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment) {
     std::vector<DeviceProduct> prods1 = {make_ss(/*p=*/0.8, pc_c, /*w=*/0.7)};
 
     // CPU: collocate → prolong → KS → restrict → integrate
-    const auto rho0 = host_collocate(fine, prods0);
-    const auto rho1 = host_collocate(coarse, prods1);
+    const auto rho0 = host_collocate_periodic(fine, prods0);
+    const auto rho1 = host_collocate_periodic(coarse, prods1);
     const auto up = prolong_fft(coarse, fine, rho1, /*periodic=*/true);
     std::vector<double> rho_fine = rho0;
     for (std::size_t i = 0; i < rho_fine.size(); ++i)
@@ -915,12 +932,12 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment) {
         ks_grid_build_rks(fine, rho_fine, n_ion, v_loc, XCType::PADE,
                           /*nonperiodic=*/false, false, false, false);
     const auto V1 = restrict_fft(fine, coarse, cpu.veff, /*periodic=*/true);
-    const auto acc0 = host_integrate(fine, prods0, cpu.veff);
-    const auto acc1 = host_integrate(coarse, prods1, V1);
+    const auto acc0 = host_integrate_periodic(fine, prods0, cpu.veff);
+    const auto acc1 = host_integrate_periodic(coarse, prods1, V1);
 
     // Device multi-grid chain
     MultigridDesc mg;
-    mg.levels = {to_open_desc(fine), to_open_desc(coarse)};
+    mg.levels = {to_desc(fine), to_desc(coarse)};
     KsMultiGridChainDevice chain(mg);
 
     auto* d_p0 = static_cast<DeviceProduct*>(dmalloc(sizeof(DeviceProduct)));
@@ -983,8 +1000,9 @@ TEST(KsMultiGridChainDevice, RunMatchesFineOnlyChainForSingleLevel) {
     const auto rho = host_collocate(fine, prods);
     std::vector<double> n_ion(rho.size(), 0.0);
     std::vector<double> v_loc;
-    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE,
-                                       false, false, false, false);
+    const auto cpu =
+        ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE,
+                          /*nonperiodic=*/true, false, false, false);
     const auto acc = host_integrate(fine, prods, cpu.veff);
 
     MultigridDesc mg;
@@ -1046,8 +1064,9 @@ TEST(KsMultiGridChainDevice,
         }
     }
 
-    const auto cpu = ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE,
-                                       false, false, false, false);
+    const auto cpu =
+        ks_grid_build_rks(fine, rho, n_ion, v_loc, XCType::PADE,
+                          /*nonperiodic=*/true, false, false, false);
     const auto V1 = restrict_fft(fine, coarse, cpu.veff, true);
     const auto acc0 = host_integrate(fine, prods0, cpu.veff);
     const auto acc1 = host_integrate(coarse, prods1, V1);

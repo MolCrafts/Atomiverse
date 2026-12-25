@@ -6,7 +6,7 @@
 /// spectral spin gradients/flux divergences and shared device XC point laws,
 /// `product_integrate`, spectral multigrid prolong/restrict). Mirrors the
 /// fine-grid paths of CPU `ks_grid_build_rks/uks` (Padé or PBE-family GGA,
-/// periodic Poisson) plus collocate/integrate bookends, and the multi-level
+/// periodic or isolated MT Poisson) plus collocate/integrate bookends, and the multi-level
 /// product density assembly of CPU Γ multigrid (collocate per level → spectral
 /// prolong to fine → KS on fine → spectral restrict → integrate per level).
 /// **Not** a full GPW method product: no k-points, no vdW, no public

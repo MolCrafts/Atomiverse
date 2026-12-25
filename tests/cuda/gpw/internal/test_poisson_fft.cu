@@ -255,3 +255,18 @@ TEST(PoissonFftDevice, SolveMatchesIsolatedChargedDensityOnOddFastAxis) {
     for (std::size_t i = 0; i < rho.size(); ++i)
         ASSERT_NEAR(gpu.v[i], cpu.v_r[i], 1e-12 * std::abs(cpu.v_r[i])) << i;
 }
+
+TEST(PoissonFftDevice, SolveRetainsIsolatedZeroModeForConstantDensity) {
+    const UniformGrid grid{{12, 14, 16}, {9., 10., 11.}};
+    constexpr double density = 0.25;
+    const double dc = ATV::cpu::gpw::internal::mt_multiplier(grid).front();
+    ASSERT_GT(dc, 0.);
+    const auto gpu =
+        run_device(grid, std::vector<double>(grid.npts(), density), true);
+    const double potential = dc * density;
+    const double energy =
+        0.5 * grid.weight() * grid.npts() * density * potential;
+    EXPECT_NEAR(gpu.e_hartree, energy, 1e-12 * energy);
+    for (double v : gpu.v)
+        ASSERT_NEAR(v, potential, 1e-12 * potential);
+}

@@ -1068,7 +1068,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | GTH PP | ✓ | ◐ | CPU PW uses the public NC protocol and canonical radial operators; [external Si₂ project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md) pins E/full F. CUDA builtin Si₂ now has a matched QE PBE/Γ/smearing E/full-F pin. CPU GPW retains its Gaussian-projector path; CUDA GPW remains partial |
 | Explicit PW FFT grid | ✓ | ✓ | `PW::fft_grid` (C++ CPU/CUDA and Python) fixes the dense grid like QE `nr1/nr2/nr3`; XC is then evaluated on that grid instead of the padded 3/2 (LDA) / 3× (GGA) quadrature. Default `{0,0,0}` keeps the automatic grid |
 | FFT Poisson | ✓ | ✓ | [pw/rks][pw-rks], [gpw/rks][gpw-rks] |
-| Martyna–Tuckerman Poisson | ✓ | ○ | [gpw/rks][gpw-rks], `GpwDft` four-grid PBE energy and full forces for isolated water and H₂ against CP2K 2026.2. CUDA rejects nonperiodic GPW |
+| Martyna–Tuckerman Poisson | ✓ | ◐ | [gpw/rks][gpw-rks], `GpwDft` four-grid PBE energy and full forces for isolated water and H₂ against CP2K 2026.2. CUDA Poisson and single- and two-level KS stages match CPU unit references, including the finite zero mode. Public CUDA `GpwDft` still rejects isolated calculations |
 | OT minimizer | ✓ | ○ | [gpw/orbital-transformation][gpw-ot]; CPU DIIS/OT now share typed Driver execution, with current scoped lifecycle/MPI checks above. CUDA OT remains unsupported |
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open |

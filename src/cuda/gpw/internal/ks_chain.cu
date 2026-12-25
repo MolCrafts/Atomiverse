@@ -174,7 +174,8 @@ GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
 KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     : coll_grid_(coll), poisson_grid_(to_poisson_grid(coll)),
       ntot_(coll.npts()), weight_(coll.weight()), stream_(stream),
-      poisson_(poisson_grid_, stream), spectral_(poisson_grid_, stream) {
+      poisson_(poisson_grid_, stream, !coll.periodic),
+      spectral_(poisson_grid_, stream) {
     if (ntot_ <= 0)
         throw std::runtime_error("cuda::gpw KsChainDevice: empty grid");
     const size_t bytes = static_cast<size_t>(ntot_) * sizeof(double);

@@ -44,6 +44,16 @@ Normalization and this integral share a fixed-order chunk reduction.
 Compare CP2K `src/pw/pw_poisson_methods.F::pw_poisson_solve_v_nodv_*`
 and `src/qs_force.F::qs_forces` for the corresponding potential and forces.
 
+The isolated Poisson unit control uses a uniform density of 0.25 on a
+12 × 14 × 16 mesh in a 9 × 10 × 11 Bohr cell. Only the zero mode contributes,
+so \(V_g=K_0\rho\) and \(E_H=\Omega K_0\rho^2/2\) for cell volume \(\Omega\).
+The device solve must reproduce both at 1e-12 relative error using the
+cached CPU multiplier. Setting only \(K_0\) to zero in the device multiplication
+must fail both the uniform-density check and the isolated KS product check.
+The latter compares the Hartree energy, effective potential and integrated
+product with the CPU grid build at 1e-9 relative tolerance (maximum norm
+for the field). These stage checks do not establish SCF or force parity.
+
 Absolute ceilings are 1e-3 Ha for energy and 1e-3 Ha/Bohr for every force
 component, including zeros. The water net-force norm must be ≤5e-4 Ha/Bohr.
 The 10 Å water image effect fits inside these limits. To distinguish
