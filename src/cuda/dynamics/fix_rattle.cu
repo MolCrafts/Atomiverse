@@ -194,14 +194,12 @@ __global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref,
         atomicAdd(stress + d, l * w[d]);
 }
 
-__global__ void
-shake_predict_forces(Positions p, const int* offset, const int2* pair,
-                     const mixed_t* d2, const mixed_t* imi, const mixed_t* imj,
-                     const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
-                     const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
-                     mixed_t* vx, mixed_t* vy, mixed_t* vz, bool drift,
-                     int clusters, double dt, double dtfsq, mixed_t tolerance,
-                     int max_iter, cuda::Box box, ForceFault* fault) {
+__global__ void shake_predict_forces(
+    const int* offset, const int2* pair, const mixed_t* d2, const mixed_t* imi,
+    const mixed_t* imj, const mixed_t* ref, mixed_t* lambda, mixed_t* predicted,
+    const fixed_t* fx, const fixed_t* fy, const fixed_t* fz, mixed_t* vx,
+    mixed_t* vy, mixed_t* vz, bool drift, int clusters, double dt, double dtfsq,
+    mixed_t tolerance, int max_iter, cuda::Box box, ForceFault* fault) {
     const int cluster = blockIdx.x * blockDim.x + threadIdx.x;
     if (cluster >= clusters || state_frozen(fault))
         return;
@@ -213,16 +211,13 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
         for (int a = 0; a < 2; ++a) {
             const int i = atoms[a];
             predicted[3 * i] = ATV::md::internal::shake_predict(
-                load_position(p.x, p.xc, i), vx[i],
-                decode_force<mixed_t>(fx[i]), mixed_t(dt),
+                mixed_t(0), vx[i], decode_force<mixed_t>(fx[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
             predicted[3 * i + 1] = ATV::md::internal::shake_predict(
-                load_position(p.y, p.yc, i), vy[i],
-                decode_force<mixed_t>(fy[i]), mixed_t(dt),
+                mixed_t(0), vy[i], decode_force<mixed_t>(fy[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
             predicted[3 * i + 2] = ATV::md::internal::shake_predict(
-                load_position(p.z, p.zc, i), vz[i],
-                decode_force<mixed_t>(fz[i]), mixed_t(dt),
+                mixed_t(0), vz[i], decode_force<mixed_t>(fz[i]), mixed_t(dt),
                 mixed_t(dtfsq) * im[a]);
         }
     }
@@ -233,7 +228,11 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
             const int i = pair[k].x, j = pair[k].y;
             mixed_t* xi = predicted + 3 * i;
             mixed_t* xj = predicted + 3 * j;
-            mixed_t r[3] = {xi[0] - xj[0], xi[1] - xj[1], xi[2] - xj[2]};
+            // Predict in bond coordinates, including corrections from earlier
+            // bonds in this sweep. Wrap again if the nearest image changed.
+            mixed_t r[3];
+            for (int d = 0; d < 3; ++d)
+                r[d] = ref[3 * k + d] + (xi[d] - xj[d]);
             box.min_image(r[0], r[1], r[2]);
             const mixed_t error = ATV::md::internal::shake_update(
                 xi, xj, r, ref + 3 * k, d2[k], imi[k], imj[k], tolerance,
@@ -250,7 +249,7 @@ shake_predict_forces(Positions p, const int* offset, const int2* pair,
     if (!drift || iteration == 0)
         return;
 
-    // The converged positions are dead. Reuse their slots for the net
+    // The converged displacements are dead. Reuse their slots for the net
     // velocity change so small impulses sum before rounding against v.
     // Each thread owns all endpoints of its cluster.
     mixed_t* delta = predicted;
@@ -655,9 +654,9 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx,
     const bool drift = ctx.at(ATV::md::Phase::initial_integrate);
     shake_predict_forces<<<cuda::grid_size(s.n_clusters, block), block, 0,
                            stream>>>(
-        pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda,
-        s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters,
-        dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
+        s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda, s.acceleration,
+        a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, drift, s.n_clusters, dt_, dtfsq,
+        tol_, max_iter_, ctx.runtime.host_box, f.force_fault);
     if (drift) {
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
