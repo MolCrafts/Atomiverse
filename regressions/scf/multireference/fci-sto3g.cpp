@@ -2,7 +2,6 @@
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
-#include <chrono>
 #endif
 #include <cmath>
 #include <cstdio>
@@ -60,21 +59,6 @@ int main() {
               && std::abs(actual.e_fci - total) <= 1e-6
               && std::abs(actual.e_corr - corr) <= 1e-6))
             throw std::runtime_error("CUDA FCI mismatch");
-        if (charge == 2) {
-            using Clock = std::chrono::steady_clock;
-            for (int repeat = 0; repeat < 2; ++repeat) {
-                const auto start = Clock::now();
-                FCI<RHF>{mf}.run(frame);
-                const auto mid = Clock::now();
-                ATV::cuda::scf::FCI<DeviceRHF>{gpu}.run(frame);
-                const auto end = Clock::now();
-                std::printf(
-                    "{\"molecule\":\"H2O2+\",\"atoms\":3,\"determinants\":1225,"
-                    "\"cpu_s\":%.9g,\"cuda_s\":%.9g}\n",
-                    std::chrono::duration<double>(mid - start).count(),
-                    std::chrono::duration<double>(end - mid).count());
-            }
-        }
 #endif
         return result;
     };
