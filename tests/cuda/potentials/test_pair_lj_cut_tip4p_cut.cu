@@ -51,11 +51,16 @@ TEST(PairLJCutTip4pCut,
                                    .set_special_bonds(.25, .5, 0));
     expect_only_term(b, a, kEnergyPair, kParity);
     radial::check(a.meta.get(kEnergy), b.meta.get(kEnergy));
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
         radial::check(a.meta.get(kStress)[i], b.meta.get(kStress)[i]);
-        for (int j = 0; j < 6; ++j)
-            if (a.span(kAtom_tag)[i] == b.span(kAtom_tag)[j])
-                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-                    radial::check(a.span(key)[i], b.span(key)[j]);
+    const int n = a.nlocal();
+    ASSERT_EQ(n, b.nlocal());
+    b.clear_tag_index();
+    b.rebuild_tag_index(0, n);
+    const auto& index = b.meta.get(cpu::kTagIndex);
+    for (int i = 0; i < n; ++i) {
+        const int j = index.at(a.span(kAtom_tag)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            radial::check(a.span(key)[i], b.span(key)[j]);
     }
 }

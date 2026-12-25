@@ -1,5 +1,4 @@
 // Public Evaluate replay. Read tools/lammps_oracle/inputs/tip4p_cut/cases on stdin.
-#include <array>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -38,7 +37,7 @@ int main() {
         auto cell = Mat3::diagonal(16, 16, 16);
         cell(1, 2) = 1.25;
         f.box = cpu::Box(cell);
-        std::array<int, 6> order{5, 1, 3, 6, 4, 2};
+        constexpr int order[]{5, 1, 3, 6, 4, 2};
         for (int i = 0; i < 6; ++i) {
             const int site = order[i] - 1;
             const bool oxygen = site % 3 == 0;
@@ -67,13 +66,16 @@ int main() {
         eval.set_evaluator(std::move(pair));
         eval.build();
         eval.run(f);
-        for (int i = 0; i < 6; ++i)
-            order.at(f.span(kAtom_tag)[i] - 1) = i;
+        f.clear_tag_index();
+        f.rebuild_tag_index(0, f.nlocal());
+        const auto& index = f.meta.get(cpu::kTagIndex);
         std::printf("{\"case\":\"%s\",\"values\":[%.17g", name.c_str(),
                     f.meta.get(kEnergy));
-        for (int i : order)
+        for (int tag = 1; tag <= 6; ++tag) {
+            const int i = index.at(tag);
             std::printf(",%.17g,%.17g,%.17g", f.span(kAtom_fx)[i],
                         f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]);
+        }
         for (int k = 0; k < 6; ++k)
             std::printf(",%.17g", f.meta.get(kStress)[k]);
         std::puts("]}");
