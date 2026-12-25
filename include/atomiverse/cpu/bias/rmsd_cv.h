@@ -36,7 +36,10 @@ class RmsdCV final : public CollectiveVariable {
     const char* name() const override { return "rmsd_cv"; }
 
   private:
+    /// @cond
+    friend class HarmonicBias;
     friend class ATV::cuda::bias::HarmonicBias;
+    /// @endcond
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 

@@ -40,10 +40,15 @@ sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
     if (i >= n || (fixed && fixed[i]))
         return;
 
+    // Divide by the original tick scale as in CG. A rounded reciprocal
+    // shifts the exact unit-force overshoot by one FP64 ulp.
     const mixed_t scale = alpha * ftm2v / mass[i];
-    mixed_t px = load_position(x, xc, i) + scale * decode_force<mixed_t>(fx[i]);
-    mixed_t py = load_position(y, yc, i) + scale * decode_force<mixed_t>(fy[i]);
-    mixed_t pz = load_position(z, zc, i) + scale * decode_force<mixed_t>(fz[i]);
+    mixed_t px =
+        load_position(x, xc, i) + scale * decode_force<mixed_t, true>(fx[i]);
+    mixed_t py =
+        load_position(y, yc, i) + scale * decode_force<mixed_t, true>(fy[i]);
+    mixed_t pz =
+        load_position(z, zc, i) + scale * decode_force<mixed_t, true>(fz[i]);
     // PBC wrap by whole lattice vectors, counted into the image flags as in
     // the MD integrators (r + H·image follows the relaxation).
     box.wrap_position(px, py, pz, image ? image + 3 * i : nullptr);

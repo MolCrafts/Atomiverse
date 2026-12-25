@@ -1,6 +1,6 @@
 # gpw/dft-plus-u
 
-One case; every section below is run by `atv_regressions --case gpw/dft-plus-u` and keeps its own oracle record.
+The NiO sections retain their historical oracle records. The H3 cases use the periodic benchmark participant.
 
 
 ## Reference — NiO molecule Γ-UKS GPW + Dudarev DFT+U (PADE / SZV-GTH-PADE)
@@ -596,3 +596,125 @@ form). All +U fixed points moved; ATV-self absolute pins below were
 re-measured on the new functional (identity/dual gates unchanged and tighter).
 
 - E(k-UKS+U 1×1×2, 100 Ry): −0.546250995860 → **−0.734377348082 Ha**; max|σ_an−σ_fd| improved 9.3e-4 → **3.0e-9 Ha/Bohr³** (gate tightened to 1e-4).
+
+## H3 Γ UKS net Mulliken (CP2K 2026.2)
+
+Acceptance limits fixed before comparison, per component, in atomic units
+(see benchmarks/periodic/cases.py). Total energy 5e-6 Ha, forces 5e-5
+Ha/Bohr, diagonal stress if supported 5e-5 Ha/Bohr³. Require EU within
+1e-8 Ha (100 times the energy threshold) and changes below that bound
+when tightening both SCFs from 1e-10 to 1e-11. Use ATV residual tolerance
+equal to its energy tolerance and EPS_DEFAULT 1e-10. Printed F8.3 values
+allow 0.0005 + 1e-8 absolute error. For future FP64 device comparisons
+require |device − CPU| ≤ 1e-9 max(|CPU|, 1e-8) in atomic units.
+
+### Reproduction and model
+
+Run `python3 tools/cp2k_oracle/pin_gpw_u.py --output pins.json` with
+`cp2k.psmp` on PATH and CP2K_DATA_DIR pointing to the installation's data.
+Inputs are `tools/cp2k_oracle/inputs/gpw-u/{SZV,DZV}.inp` with BASIS_SET
+and GTH_POTENTIALS. Use the last restored SCF before NUMERICAL STRESS END,
+whose energy must equal the following unstrained FORCE_EVAL. Both inputs
+use 2α/1β, PBE, GTH-PBE-q1, one 80 Ry grid and a 12 × 11 × 10 Bohr cell.
+
+Run `atv_periodic_dft < SZV.in` and `atv_periodic_dft < DZV.in` from this
+directory. The public Frame participant calls build, run and forces.
+The result line contains total energy and EU in Ha, Cartesian forces in
+Ha/Bohr and the full blocks by atom, then spin, then matrix row. The
+H SZV orbital is the first H DZV contraction. CP2K 2026.2 (9e9476c)
+with PRINT_LEVEL HIGH prints its CODATA 2006 conversion
+
+```text
+[a.u.] -> [eV]                                             2.72113838565563E+01
+```
+
+Thus CP2K's 1 eV input requires 27.211386245988 / 27.2113838565563 eV
+at the ATV boundary to apply the same interaction in Hartree.
+For the negative control replace `plus_u net` with `plus_u gross` and
+require convergence and an EU error above 1e-8 Ha. For zero U compare
+`plus_u net 0` with `plus_u none 0`. Tighten only the first-line tolerance
+to 1e-11 for the stability check.
+
+Following CP2K src/dft_plus_u.F, routines plus_u and mulliken, each
+same-atom s block includes every contraction. For each spin, Qᵢⱼ = Pᵢⱼ Sᵢⱼ,
+EU = U [Tr(Q) − Tr(Q²)] / 2 and ΔHᵢⱼ = U (δᵢⱼ/2 − Qⱼᵢ) Sᵢⱼ.
+Caching the AO indices and overlap per geometry takes O(Σ n²) storage
+for block sizes n. Each build visits Σ n² entries per spin. The overlap
+derivative is U (δᵢⱼ/2 − Qⱼᵢ) Pᵢⱼ. Both centers translate together, so
+only the ordinary energy-weighted Pulay term remains, as in the
+MULLIKEN dispatch from qs_force.F. Image strain is outside this gate.
+
+CP2K reports shell diagonals and totals to three decimals. SZV exposes
+the complete block. DZV cross terms enter EU and forces but are absent
+from the occupation table. CP2K warns of negative DFT+U energy and
+possibly unphysical Mulliken charges for DZV. This is a numerical
+comparison of the specified model, not a physical recommendation.
+The force rows end in the norm and the stress rows are in bar.
+
+### SZV.inp — CP2K 2026.2 (9e9476c)
+
+Tighter EPS_SCF = 1e-11 printed EU = 0.00857690587031 Ha. At 1e-10
+
+```text
+DFT+U energy:                                                 0.00857690587233
+DFT+U occupations of spin 1 for the atoms of atomic kind 1: H
+Atom   Shell         s   Trace
+1       1     1.144   1.144
+Total     1.144   1.144
+2       1     0.169   0.169
+Total     0.169   0.169
+3       1     0.852   0.852
+Total     0.852   0.852
+DFT+U occupations of spin 2 for the atoms of atomic kind 1: H
+Atom   Shell         s   Trace
+1       1     0.043   0.043
+Total     0.043   0.043
+2       1     0.401   0.401
+Total     0.401   0.401
+3       1     0.093   0.093
+Total     0.093   0.093
+ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -1.511840786609473
+FORCES|      1 -3.49850823E-01  7.67659942E-02 -3.41963068E-01   4.95204358E-01
+FORCES|      2 -1.82708850E-01 -4.37603205E-01  2.70568284E-01   5.45972788E-01
+FORCES|      3  1.56162560E-01  3.82757488E-01  3.60959505E-01   5.48800332E-01
+STRESS|      x       -7.49899950256E+04   9.79721636511E+03   6.70824214622E+03
+STRESS|      y        9.79721636511E+03  -5.47325562401E+03   1.58056483043E+04
+STRESS|      z        6.70824214622E+03   1.58056483043E+04   4.27068446384E+04
+```
+
+### DZV.inp — CP2K 2026.2 (9e9476c)
+
+Tighter EPS_SCF = 1e-11 printed EU = -50.82962851625123 Ha. At 1e-10
+
+```text
+DFT+U energy:                                               -50.82962851624328
+DFT+U occupations of spin 1 for the atoms of atomic kind 1: H
+Atom   Shell         s   Trace
+1       1    13.724  13.724
+1       2    16.280  16.280
+Total    30.004  30.004
+2       1     0.370   0.370
+2       2     1.361   1.361
+Total     1.731   1.731
+3       1    13.744  13.744
+3       2    16.983  16.983
+Total    30.727  30.727
+DFT+U occupations of spin 2 for the atoms of atomic kind 1: H
+Atom   Shell         s   Trace
+1       1     0.051   0.051
+1       2     0.435   0.435
+Total     0.485   0.485
+2       1    13.794  13.794
+2       2    19.712  19.712
+Total    33.506  33.506
+3       1     0.189   0.189
+3       2     0.889   0.889
+Total     1.078   1.078
+ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -49.318838745810034
+FORCES|      1  4.81871567E+00  1.09489872E+00  2.98015548E-01   4.95051888E+00
+FORCES|      2 -1.12346021E+01  3.86651055E+00  3.59347769E+00   1.24128671E+01
+FORCES|      3  6.30086280E+00 -4.95931922E+00 -3.80705592E+00   8.87633899E+00
+STRESS|      x       -3.28845761345E+06   6.70809671354E+05   6.77386574823E+05
+STRESS|      y        6.70809671354E+05  -1.78137218702E+06  -1.13191040632E+06
+STRESS|      z        6.77386574823E+05  -1.13191040632E+06  -1.07833711457E+06
+```

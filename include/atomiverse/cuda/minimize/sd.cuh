@@ -4,7 +4,7 @@
 ///
 /// `SteepestDescent` is an `Optimizer`-role component that moves atoms
 /// along the force (negative gradient) direction each iteration:
-/// `x += alpha * f / m * ftm2v. It is hot-swappable: it plugs into the
+/// `x += alpha * f / m * ftm2v`. It is hot-swappable: it plugs into the
 /// single `cuda::minimizer::Minimize` driver exactly as the CPU
 /// `cpu::minimizer::LBFGS` / `CG` Optimizer components plug into
 /// `cpu::minimizer::Minimize`.
@@ -13,9 +13,8 @@
 ///   search_direction (SD step) -> line_search -> force ->
 ///   convergence_check -> end_of_step
 ///
-/// At step 0 forces are zero (from initialization), so no movement
-/// occurs. From step 1 onward, atoms move downhill using forces from the
-/// previous iteration.
+/// The driver evaluates the starting forces before the first move. A finite
+/// step can raise the energy and is never rolled back.
 ///
 /// ## It measures, it does not decide
 ///
@@ -48,10 +47,10 @@ namespace ATV {
 namespace cuda {
 namespace minimizer {
 
-/// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v.
+/// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v`.
 ///
 /// Binds `search_direction` (the step) and `convergence_check` (the metric publish).
-/// The `alpha` parameter controls the step size (a pseudo-timestep in fs) — same unit
+/// The `alpha` parameter controls the step size (squared run time units) — same unit
 /// conversion as `VelocityVerlet`. Tagged `role()==Optimizer` so
 /// `cuda::minimizer::Minimize` build-time validation accepts it as the
 /// required optimization step.
@@ -60,8 +59,7 @@ namespace minimizer {
 class SteepestDescent : public cuda::Optimizer {
   public:
     /// @brief Construct a steepest-descent step.
-    /// @param alpha Step size [fs] (pseudo-timestep, same units as
-    ///        VelocityVerlet dt).
+    /// @param alpha Acceleration multiplier in squared run time units.
     explicit SteepestDescent(double alpha) : alpha_(alpha) {}
 
     /// @brief Component name.

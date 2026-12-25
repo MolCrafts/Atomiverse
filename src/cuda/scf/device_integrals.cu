@@ -16,7 +16,10 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/point_charges.cuh"
+#include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include "internal/esp_fit.cuh"
+#include <limits>
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -122,6 +125,56 @@ __device__ void os_overlap_1d_device(work_t PA, work_t PB, work_t inv2g,
                 + inv2g * (work_t(i) * s_im1 + work_t(j) * s_jm1);
         }
     }
+}
+
+// One lane owns both symmetric entries and reuses the three 1D
+// overlap tables for all Cartesian moments. Raise the polynomial only.
+__global__ void position_integrals(double* out, SCFWorkspace ws,
+                                   const int* offsets) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int j = blockIdx.y * blockDim.y + threadIdx.y;
+    if (i >= ws.n || j > i)
+        return;
+    const int a = ws.d_ao_shell[i], b = ws.d_ao_shell[j];
+    int l[3], r[3];
+    cart_ang_device(ws.d_shell_L[a], ws.d_ao_cart[i], l);
+    cart_ang_device(ws.d_shell_L[b], ws.d_ao_cart[j], r);
+    const double* A = ws.d_shell_center + 3 * a;
+    const double* B = ws.d_shell_center + 3 * b;
+    double sum[3] = {};
+    for (int p = offsets[a]; p < offsets[a + 1]; ++p) {
+        for (int q = offsets[b]; q < offsets[b + 1]; ++q) {
+            const double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q];
+            const double g = x + y;
+            double s[3], moment[3];
+            for (int d = 0; d < 3; ++d) {
+                double table[20]; // (f + 1) against f
+                const double delta = A[d] - B[d];
+                const double base =
+                    sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);
+                os_overlap_1d_device(-y * delta / g, x * delta / g, 0.5 / g,
+                                     base, l[d] + 1, r[d], table);
+                const int index = l[d] * (r[d] + 1) + r[d];
+                s[d] = table[index];
+                moment[d] = table[index + r[d] + 1] + A[d] * s[d];
+            }
+            const double c = ws.d_shell_coeff[p] * ws.d_shell_coeff[q];
+            for (int d = 0; d < 3; ++d)
+                sum[d] += c * moment[d] * s[(d + 1) % 3] * s[(d + 2) % 3];
+        }
+    }
+    for (int d = 0; d < 3; ++d) {
+        double* axis = out + d * ws.n * ws.n;
+        axis[i + ws.n * j] = axis[j + ws.n * i] = sum[d];
+    }
+}
+
+void launch_position_integrals(double* moments, const SCFWorkspace& ws,
+                               const int* offsets, void* stream) {
+    const int blocks = (ws.n + 15) / 16;
+    position_integrals<<<dim3(blocks, blocks), dim3(16, 16), 0,
+                         static_cast<cudaStream_t>(stream)>>>(moments, ws,
+                                                              offsets);
 }
 
 __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3],
@@ -1559,19 +1612,19 @@ __device__ void sp_1e_deriv_center(int which, // 0 = d/dA, 1 = d/dB
     }
 }
 
-// dV/dC for one nucleus (includes −Z) via translational invariance on V_C.
-__device__ void sp_nuclear_operator_deriv(
-    const int a_ang[3], const int b_ang[3], const prec_t* alpha_i,
-    const prec_t* coeff_i, const work_t Ai[3], const prec_t* alpha_j,
-    const prec_t* coeff_j, const work_t Bj[3], int n_prim, int C_atom,
-    const prec_t* atom_pos, int Zc, work_t dV_dC[3]) {
-    for (int d = 0; d < 3; ++d)
-        dV_dC[d] = work_t(0);
-    if (Zc == 0)
-        return;
-    work_t Cpos[3] = {static_cast<work_t>(atom_pos[C_atom * 3 + 0]),
-                      static_cast<work_t>(atom_pos[C_atom * 3 + 1]),
-                      static_cast<work_t>(atom_pos[C_atom * 3 + 2])};
+// Contract one attractive operator. For an external site we also need
+// the basis-center derivatives, before using translation to obtain dV/dC.
+enum class Attraction { Value, Operator, AllCenters };
+template <Attraction mode>
+__device__ double
+sp_attraction(const int a_ang[3], const int b_ang[3], const prec_t* alpha_i,
+              const prec_t* coeff_i, const work_t Ai[3], const prec_t* alpha_j,
+              const prec_t* coeff_j, const work_t Bj[3], int n_prim,
+              const double* Cpos, double charge, double* dC = nullptr,
+              double* centerA = nullptr, double* centerB = nullptr) {
+    double value = 0;
+    if (charge == 0)
+        return value;
     for (int p = 0; p < n_prim; ++p) {
         work_t ap = static_cast<work_t>(alpha_i[p]);
         work_t cp = static_cast<work_t>(coeff_i[p]);
@@ -1591,6 +1644,12 @@ __device__ void sp_nuclear_operator_deriv(
                 PB[e] = P[e] - Bj[e];
             }
             work_t PC[3] = {P[0] - Cpos[0], P[1] - Cpos[1], P[2] - Cpos[2]};
+            if constexpr (mode == Attraction::Value) {
+                value -= charge * cpq
+                         * nuclear_prim_device(a_ang, b_ang, gamma, PA, PB, PC,
+                                               K_AB);
+                continue;
+            }
             // d(np)/dA and d(np)/dB (np = nuclear_prim, no −Z)
             work_t dA[3], dB[3];
             for (int d = 0; d < 3; ++d) {
@@ -1622,12 +1681,195 @@ __device__ void sp_nuclear_operator_deriv(
                 }
                 dB[d] = vb;
             }
-            // V = −Z * np; dV/dC = −Z * d(np)/dC = −Z * (−(dA+dB))
-            for (int d = 0; d < 3; ++d)
-                dV_dC[d] += cpq * work_t(-Zc) * (-(dA[d] + dB[d]));
+            for (int d = 0; d < 3; ++d) {
+                dC[d] += cpq * charge * (dA[d] + dB[d]);
+                if constexpr (mode == Attraction::AllCenters) {
+                    centerA[d] -= cpq * charge * dA[d];
+                    centerB[d] -= cpq * charge * dB[d];
+                }
+            }
+        }
+    }
+    return value;
+}
+
+namespace internal {
+namespace {
+constexpr int site_threads = 64;
+using SiteReduce = cub::BlockReduce<double, site_threads>;
+
+// Each block owns an unordered AO pair. Each lane contracts a strided
+// sequence of sites. Only the final reduced matrix element is published.
+template <bool forces>
+__global__ void embedding_ao(SCFWorkspace ws, const cpu::EmbeddingSite* sites,
+                             int count, cpu::EmbeddingForce* reaction) {
+    const int pair = blockIdx.x;
+    const int i = int((sqrt(8.0 * pair + 1) - 1) * 0.5);
+    const int j = pair - i * (i + 1) / 2;
+    const int si = ws.d_ao_shell[i], sj = ws.d_ao_shell[j];
+    const int p = ws.n_prim;
+    int a[3], b[3];
+    cart_ang_device(ws.d_shell_L[si], ws.d_ao_cart[i], a);
+    cart_ang_device(ws.d_shell_L[sj], ws.d_ao_cart[j], b);
+    double potential = 0, da[3]{}, db[3]{};
+    double weight = 0;
+    if constexpr (forces)
+        weight = -(i == j ? 1 : 2) * ws.P[i + j * ws.n]
+                 * units::kHartreePerBohrInEvPerAngstrom;
+    for (int c = threadIdx.x; c < count; c += site_threads) {
+        const auto site = sites[c];
+        const double pos[] = {site.x, site.y, site.z};
+        double dc[3]{};
+        potential +=
+            sp_attraction<forces ? Attraction::AllCenters : Attraction::Value>(
+                a, b, ws.d_shell_alpha + si * p, ws.d_shell_coeff + si * p,
+                ws.d_shell_center + 3 * si, ws.d_shell_alpha + sj * p,
+                ws.d_shell_coeff + sj * p, ws.d_shell_center + 3 * sj, p, pos,
+                site.q, dc, da, db);
+        if constexpr (forces) {
+            atomicAdd(&reaction[c].fx, weight * dc[0]);
+            atomicAdd(&reaction[c].fy, weight * dc[1]);
+            atomicAdd(&reaction[c].fz, weight * dc[2]);
+        }
+    }
+    __shared__ SiteReduce::TempStorage scratch;
+    if constexpr (forces) {
+        for (int d = 0; d < 3; ++d) {
+            const double fa = SiteReduce(scratch).Sum(weight * da[d]);
+            __syncthreads();
+            const double fb = SiteReduce(scratch).Sum(weight * db[d]);
+            __syncthreads();
+            if (threadIdx.x == 0) {
+                atomicAdd(ws.d_gradient + d * ws.natm + ws.d_shell_atom[si],
+                          fa);
+                atomicAdd(ws.d_gradient + d * ws.natm + ws.d_shell_atom[sj],
+                          fb);
+            }
+        }
+    } else {
+        const double v = SiteReduce(scratch).Sum(potential);
+        if (threadIdx.x == 0) {
+            ws.Hcore[i + j * ws.n] += v;
+            if (i != j)
+                ws.Hcore[j + i * ws.n] += v;
         }
     }
 }
+
+// One block per site visits all nuclei and optionally the lower site triangle.
+template <bool forces>
+__global__ void
+embedding_coulomb(SCFWorkspace ws, const cpu::EmbeddingSite* sites, bool self,
+                  cpu::EmbeddingForce* reaction, int* singular) {
+    const int c = blockIdx.x;
+    const auto site = sites[c];
+    double energy = 0;
+    for (int k = threadIdx.x; k < ws.natm + (self ? c : 0); k += site_threads) {
+        const int j = k - ws.natm;
+        const auto other = j >= 0 ? sites[j]
+                                  : cpu::EmbeddingSite{ws.d_atom_pos[3 * k],
+                                                       ws.d_atom_pos[3 * k + 1],
+                                                       ws.d_atom_pos[3 * k + 2],
+                                                       double(ws.d_atom_Z[k])};
+        const double x = site.x - other.x, y = site.y - other.y,
+                     z = site.z - other.z;
+        const double r2 = x * x + y * y + z * z;
+        if (r2 == 0) {
+            atomicExch(singular, 1);
+            continue;
+        }
+        const double e = site.q * other.q / sqrt(r2);
+        if constexpr (forces) {
+            const double scale = e / r2 * units::kHartreePerBohrInEvPerAngstrom;
+            atomicAdd(&reaction[c].fx, scale * x);
+            atomicAdd(&reaction[c].fy, scale * y);
+            atomicAdd(&reaction[c].fz, scale * z);
+            if (j >= 0) {
+                atomicAdd(&reaction[j].fx, -scale * x);
+                atomicAdd(&reaction[j].fy, -scale * y);
+                atomicAdd(&reaction[j].fz, -scale * z);
+            } else {
+                atomic_add_grad3(ws.d_gradient, ws.d_gradient + ws.natm,
+                                 ws.d_gradient + 2 * ws.natm, k, -scale * x,
+                                 -scale * y, -scale * z);
+            }
+        } else
+            energy += e;
+    }
+    if constexpr (!forces) {
+        __shared__ SiteReduce::TempStorage scratch;
+        const double total = SiteReduce(scratch).Sum(energy);
+        if (threadIdx.x == 0)
+            atomicAdd(ws.d_V_nuc, total);
+    }
+}
+} // namespace
+
+PointCharges::~PointCharges() {
+    cudaFree(sites_);
+    cudaFree(forces_);
+    cudaFree(singular_);
+}
+
+void PointCharges::prepare(const SCFWorkspace& ws,
+                           const std::vector<cpu::EmbeddingSite>& sites,
+                           bool self, void* stream) {
+    auto s = static_cast<cudaStream_t>(stream);
+    if (sites.size()
+        > std::size_t(std::numeric_limits<int>::max() - ws.natm - site_threads))
+        throw std::invalid_argument("Too many embedding sites");
+    count_ = static_cast<int>(sites.size());
+    self_ = self;
+    auto packed = sites;
+    for (auto& site : packed) {
+        site.x *= units::kAngstromInBohr;
+        site.y *= units::kAngstromInBohr;
+        site.z *= units::kAngstromInBohr;
+        if (!std::isfinite(site.x) || !std::isfinite(site.y)
+            || !std::isfinite(site.z) || !std::isfinite(site.q))
+            throw std::invalid_argument(
+                "Non-finite embedding site position or charge");
+    }
+    ATV_CUDA_CHECK(device_malloc(&sites_, sites.size() * sizeof(*sites_)));
+    ATV_CUDA_CHECK(device_malloc(&forces_, sites.size() * sizeof(*forces_)));
+    ATV_CUDA_CHECK(device_malloc(&singular_, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(sites_, packed.data(),
+                                   sites.size() * sizeof(*sites_),
+                                   cudaMemcpyHostToDevice, s));
+    ATV_CUDA_CHECK(cudaMemsetAsync(singular_, 0, sizeof(int), s));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(forces_, 0, sites.size() * sizeof(*forces_), s));
+    embedding_coulomb<false>
+        <<<count_, site_threads, 0, s>>>(ws, sites_, self_, forces_, singular_);
+    int singular = 0;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&singular, singular_, sizeof(int),
+                                   cudaMemcpyDeviceToHost, s));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(s));
+    if (singular)
+        throw std::invalid_argument(
+            "Coincident embedding site and nucleus or self-energy pair");
+    embedding_ao<false><<<ws.n*(ws.n + 1) / 2, site_threads, 0, s>>>(
+        ws, sites_, count_, forces_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void PointCharges::add_forces(const SCFWorkspace& ws, void* stream) {
+    auto s = static_cast<cudaStream_t>(stream);
+    embedding_coulomb<true>
+        <<<count_, site_threads, 0, s>>>(ws, sites_, self_, forces_, singular_);
+    embedding_ao<true><<<ws.n*(ws.n + 1) / 2, site_threads, 0, s>>>(
+        ws, sites_, count_, forces_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void PointCharges::retrieve(std::vector<cpu::EmbeddingForce>& forces,
+                            void* stream) const {
+    forces.resize(count_);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(
+        forces.data(), forces_, forces.size() * sizeof(*forces_),
+        cudaMemcpyDeviceToHost, static_cast<cudaStream_t>(stream)));
+}
+} // namespace internal
 
 __device__ void
 sp_eri_deriv_center(int which, // 0..3 = A,B,C,D
@@ -1759,9 +2001,10 @@ __global__ void rhf_forces_1e_sp_kernel(
                          Pmn * (dT[2] + dV[2]) - Wmn * dS[2]);
     }
     for (int C = 0; C < natm; ++C) {
-        work_t dVc[3];
-        sp_nuclear_operator_deriv(a_ang, b_ang, a_i, c_i, Ai, a_j, c_j, Bj,
-                                  n_prim, C, atom_pos, atom_Z[C], dVc);
+        work_t dVc[3]{};
+        sp_attraction<Attraction::Operator>(a_ang, b_ang, a_i, c_i, Ai, a_j,
+                                            c_j, Bj, n_prim, atom_pos + 3 * C,
+                                            atom_Z[C], dVc);
         atomic_add_grad3(fx, fy, fz, C, Pmn * dVc[0], Pmn * dVc[1],
                          Pmn * dVc[2]);
     }

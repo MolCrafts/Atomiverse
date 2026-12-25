@@ -6,10 +6,7 @@
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
 ///
-/// Homomorphic with `cpu::Context`: same-named slices carry the same
-/// semantics. CUDA has no Sampling / Path driver, so only the `loop`, `md`
-/// and `capture` slices exist on this backend — homomorphism means "same
-/// slice, same meaning", not "same field set".
+/// The Path driver publishes a borrowed device band during graph capture.
 ///
 /// @see cuda::Frame for the device-side data
 #pragma once
@@ -28,7 +25,11 @@
 namespace ATV {
 namespace cuda {
 
+namespace md {
+class DistanceConstraints;
+}
 struct PairList;
+struct ReplicaBand;
 class Backend;
 class CaptureBuffer;
 class EventRing;
@@ -53,6 +54,8 @@ struct DynamicsServices {
     const BigInt* n_constraints_by_type = nullptr;
     int n_constraint_types = 0;
     bool constraints_by_type_known = false;
+    /// SHAKE solvers borrowing the integrator's final drift, linked at build.
+    md::DistanceConstraints* shake = nullptr;
     /// @brief Non-owning handle to the active neighbor pair list.
     ///
     /// Published by `NeighborList::build()` (and re-published on each
@@ -63,6 +66,8 @@ struct DynamicsServices {
     /// `cpu::DynamicsServices::pair_list`.
     /// @see cuda::PairList
     const PairList* pair_list = nullptr;
+    double neighbor_cutoff = 0;   ///< Guaranteed geometric coverage [length].
+    bool dynamic_charges = false; ///< Gather charges after pre_force writes.
 
     /// @brief Sorted exclusion CSR in original/local atom indices.
     /// Pair evaluators publish their fully excluded ordinary interactions
@@ -168,6 +173,7 @@ struct Context {
 
     ExecServices exec; ///< Parent evaluation intent for nested dispatch.
     OptimizationServices opt;
+    ReplicaBand* replicas = nullptr; ///< Borrowed for path launches only.
 
     /// @brief Cell kernel argument with a backend-owned device cache view.
     /// Host values select invariant geometry specializations and initialize

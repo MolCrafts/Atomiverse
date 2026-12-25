@@ -46,12 +46,14 @@
 #include <vector>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV {
@@ -60,16 +62,23 @@ namespace scf {
 
 struct RhfLoopState;
 class MP2;
+class SelectedCI;
+class ADC;
 namespace internal {
 class EspFit;
-}
+struct IpRequest;
+} // namespace internal
+template <class Method>
+class TDA;
+template <class Method>
+class FCI;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
 ///
 /// Closed-shell RHF. Construct with basis (and optional SCF knobs); Frame
 /// in/out only. The self-consistency loop is this Driver. Private device
-/// workspace is owned by this object and released when `run` / `forces`
-/// returns.
+/// scratch is released on return. Standalone results retain the device
+/// orbitals, ERIs and shell data for TDA until the next solve or destruction.
 class RHF : public cuda::Driver<ATV::scf::Phase>,
             public cuda::DriverNode,
             public cuda::HF {
@@ -90,6 +99,25 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        nuclear forces after SCF (standalone `forces()` always
     ///        computes them). Mutable for `with_gradient` chaining only.
     bool compute_force = true;
+
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    RHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
+
+    /// @brief External sites [Å, e] for standalone STO-3G s/p calculations.
+    std::vector<cpu::EmbeddingSite> point_charges;
+    /// @brief Include the Coulomb energy and forces between distinct sites.
+    bool embed_self_energy = true;
+    /// @brief Reaction forces from the last standalone force evaluation.
+    /// @return Forces in input order [eV/Å], empty after energy-only runs.
+    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const {
+        return site_forces_;
+    }
 
     /// @brief Construct RHF parameters (primary public form).
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
@@ -198,7 +226,13 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
   private:
     friend class MP2;
     friend class internal::EspFit;
-    void run_read_only_(const cpu::Frame& frame, internal::EspFit* esp);
+    friend class SelectedCI;
+    friend class ADC;
+    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
+                       internal::EspFit* esp = nullptr);
+    friend class TDA<RHF>;
+    const SCFWorkspace& reference_() const;
+    friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
     void cache_host_types(const cpu::Frame& frame);
 
@@ -211,9 +245,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        `compute_force`. `run(const Frame&)` passes false.
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
     /// @return Iterations executed.
+    template <class Correlation = MP2>
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool nuclear_forces, bool host_current = false,
-                    MP2* correlation = nullptr, bool accumulate = false,
+                    Correlation* correlation = nullptr, bool accumulate = false,
+                    SelectedCI* selected = nullptr,
+                    internal::IpRequest* ip = nullptr,
                     internal::EspFit* esp = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
@@ -247,6 +284,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     bool last_device_sp_ = false;
     /// Nuclear Z [e] for shell packing; refreshed only at an identity change.
     std::vector<int> host_Z_;
+    std::vector<cpu::EmbeddingForce> site_forces_;
 };
 
 } // namespace scf

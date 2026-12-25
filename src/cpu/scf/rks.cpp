@@ -31,6 +31,19 @@ RKS::RKS(BasisSet basis_in,
     diis_start_iter = 1;
     tol = 1e-9;
 }
+
+double RKS::grid_electrons() const {
+    if (!has_result())
+        throw std::logic_error("RKS grid count requires a converged result");
+    return int_n_alpha_ + int_n_beta_;
+}
+
+double RKS::grid_xc_energy() const {
+    if (!has_result())
+        throw std::logic_error("RKS grid energy requires a converged result");
+    return e_xc_grid_;
+}
+
 void RKS::resolve_occupation(int n_electrons) {
     xc_type_ = xc;
     n_alpha_ = n_electrons / 2;

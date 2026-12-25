@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
@@ -59,6 +60,12 @@ class FixAddForce : public cpu::Bias {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
+    /// @brief Invalidate the initial Verlet force after a parameter edit.
+    /// @return Revision of the current constant bias arguments.
+    std::uint64_t force_revision() const override {
+        return revision_.observe(Fx, Fy, Fz, type_id);
+    }
+
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
@@ -66,6 +73,7 @@ class FixAddForce : public cpu::Bias {
     double last_energy() const noexcept { return last_u_; }
 
   private:
+    mutable ATV::internal::ForceArgumentRevision revision_;
     double last_u_ = 0.0;
 };
 

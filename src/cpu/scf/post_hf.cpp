@@ -4,6 +4,8 @@
 ///        (mp2.kernel, CCSD.kernel / ccsd_t, CASCI/CASSCF, NEVPT). This file
 ///        only moves the dispatch off MeanFieldMethod.
 
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
 #include <algorithm>
@@ -391,6 +393,48 @@ MP4Result MP4<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
     mf.materialize_eri_();
     return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                       frozen);
+}
+
+void SelectedCIResult::publish(Frame& frame, double reference_energy) {
+    e_corr = e_tot - reference_energy;
+    converged = true;
+    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+        e_tot * units::kHartreeInEv;
+}
+
+SelectedCIResult SelectedCI::run(Frame& frame) {
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) { return run(native); });
+    if (rhf_.periodic || rhf_.ri != RI::None)
+        throw std::invalid_argument("SelectedCI requires molecular exact RHF");
+    internal::validate_selected_ci(*this, internal::selected_ci_cpu_width);
+    drive_converged(rhf_, frame, nullptr, "SelectedCI::run");
+    using Spin = SlaterDeterminant::Spin;
+    const auto& det = rhf_.determinant();
+    const xt::xtensor<double, 2> c = det.coefficients(Spin::alpha);
+    const int n = static_cast<int>(c.shape(1));
+    if (n > internal::selected_ci_max_orbitals
+        || det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
+        throw std::invalid_argument(
+            "SelectedCI requires closed shell and <= 56 MOs");
+    rhf_.materialize_eri_();
+    const auto ints = rhf_.integral_view_();
+    const auto h = mo_hcore(ints.Hcore, c, n);
+    const auto g = ao2mo_full(ints.ERI, c, n);
+    internal::SelectedSpace space(*this, h, g, det.n_electrons(Spin::alpha));
+    space.adapt(frame);
+    SelectedCIResult result{};
+    result.e_tot = space.energy + ints.V_nuc + rhf_.energy_disp();
+    result.residual = space.norm;
+    result.macrocycles = space.cycles;
+    result.workspace_bytes = space.workspace_bytes();
+    result.matvecs = space.matvecs;
+    result.alpha_ = space.alphas();
+    result.beta_ = space.betas();
+    result.coefficients_ = std::move(space.coefficients);
+    result.publish(frame, rhf_.energy());
+    return result;
 }
 
 template <typename Method>

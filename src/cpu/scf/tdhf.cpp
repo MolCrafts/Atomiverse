@@ -169,9 +169,7 @@ TDHFPack::Roots TDHFPack::rpa(int n_states) const {
 }
 
 TDHFPack::Roots TDHFPack::tda_dense_(int n_states) const {
-    RealMatrix A = 0.5
-                   * (hessian_.dense_plus(ch_, alpha_hf_)
-                      + hessian_.dense_minus(ch_, alpha_hf_));
+    RealMatrix A = hessian_.dense_A(ch_, alpha_hf_);
     if (fxc_)
         A += fxc_->dense();
     auto [w, U] = xt::linalg::eigh(A); // ascending

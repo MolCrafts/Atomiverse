@@ -1,6 +1,148 @@
 # scf/uhf
 
-One case; every section below is run by `atv_regressions --case scf/uhf` and keeps its own oracle record.
+## Balanced MINAO and the O₂ Hcore control
+
+The external oracle is PySCF 2.15.1. Run from the repository root with
+single-threaded BLAS for repeatable output. Table generation also uses
+clang-format 23.1.8 and the repository style.
+
+```bash
+python tools/gen_minao_data.py --check src/cpu/scf/minao_data.cpp
+python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao.json > regressions/scf/uhf/minao-pyscf-2.15.1.jsonl
+```
+
+Each input row gives the case name, ordered coordinates in Å, charge and
+twice the spin. Each corresponding output line gives the program version,
+AO labels, overlap, spectrum, rank, initial spin matrices and traces, final
+energy in Ha and analytic gradient in Ha/Bohr. Lines 1–12 include the full
+tagged MINAO occupations, occupied subset and total density. For example,
+line 5 gives HeH⁺ a projected trace of 2.97995189850125 electrons. Line 13
+uses the Hcore start for triplet O₂. Its energy is −147.37855914166414 Ha,
+compared with −147.6339467854502 Ha from MINAO on line 12.
+
+`minao.cpp` is a standalone replay linked against the HF-enabled
+`atomiverse` target. It uses fresh UHF instances for `run` and `forces`.
+Both calculations use Cartesian all-electron STO-3G, zero damping, CDIIS
+from cycle 1, 200 cycles maximum, energy tolerance 1e-12 Ha and orbital
+gradient tolerance 1e-8. Compare |ΔE| < 1e-8 Ha, each |Δg| < 1e-6 Ha/Bohr
+and each |Σg| < 1e-8 Ha/Bohr. Convergence alone cannot verify a seed.
+
+### Projection and comparison
+
+PySCF `scf/hf.py:init_guess_by_minao` uses `ano` (ANO-RCC), distinct
+from the Molpro `minao` basis. For each neutral atom, `scf/atom_hf.py:frac_occ`
+uses `NRSRHF_CONFIGURATION`. A channel of population q and degeneracy
+d = 2ℓ + 1 has floor(q/(2d)) filled radial columns and a remaining
+occupation (q mod 2d)/d on each angular component. The generator keeps
+primitive-major coefficients and drops only columns with exactly zero
+weight. Ghosts supply target orbitals only.
+
+For target overlap S and cross-overlap B, `scf/addons.py:project_mo_nr2nr`
+uses `_project_solve` with eigenvalues strictly above 1e-6. Require full
+rank here. On that domain the projection is the solution of SC = B.
+Solve all occupied columns together. The density P = C diag(f) Cᵀ is a
+sum of terms fⱼ cⱼ cⱼᵀ, so omitting zero terms is exact. For n target and
+m retained auxiliary AOs this takes O(n³ + n²m) work after overlap
+construction and O(n² + nm) storage. Singular targets are a rejection
+control. No truncated-rank equivalence is assumed.
+
+Use `scf/uhf.py:UHF.init_guess_by_minao(breaksym=0)` and compare both
+spin matrices before the first Fock build, each equal to P/2 here.
+PySCF normalizes STO-3G contractions. For the rounded contractions used
+by `ShellList`, set Dᵢᵢ = √Sᵢᵢ and compare DPD and D⁻¹SD⁻¹ to PySCF.
+This change of AO coordinates preserves Tr(PS) without adjusting charge.
+The replay checks that CUDA UHF rejects fluorine by atomic number at setup
+because its target STO-3G basis is absent. A missing auxiliary entry on a
+supported target instead logs the atomic number and retains Hcore.
+
+Absolute limits are 1e-12 per occupation, 1e-9 per normalized overlap or density entry and
+1e-9 electrons per trace. A negative control perturbs one B p occupation
+by 0.1 with the pins fixed. Both occupation and seed checks must fail.
+The final oracle calls `UHF.kernel(dm0=seed)` and
+`nuc_grad_method().kernel()` (`grad/uhf.py`, `grad/rhf.py`).
+
+For a separate FP64 force comparison between implementations, tighten
+the orbital-gradient and density-residual thresholds to 1e-13 each.
+The 1e-8 orbital-gradient setting suffices for the external oracle but
+can leave iteration error above the relative force threshold.
+Require relative errors below 1e-9 for energy and every nonzero force.
+For symmetry zeros (reference magnitude below 1e-12 Ha/Bohr), require
+absolute agreement within 1e-9 Ha/Bohr. The seed comparison uses the
+original criteria regardless of the final convergence thresholds.
+
+### Paired device replay
+
+Compile the same `minao.cpp` as CUDA C++20 (CMake source property
+`LANGUAGE CUDA`) and link against the CUDA and HF enabled `atomiverse`
+target with separable compilation. This selects the tighter thresholds
+above for rows 1–12 and checks both device execution flags on the force
+path. Before either solver runs, represent the paired coordinates in
+`cuda::mixed_t`, matching Frame upload (FP32 for single, FP64 otherwise).
+This avoids comparing gradients at two different geometries. Keep the
+original PySCF pins and limits in every mode. Row 13 remains the explicit CPU Hcore control. Fluorine has auxiliary
+data but no STO-3G target in this pack.
+
+The device projection normalizes each packed radial contraction once.
+Each thread computes one cross-overlap at column-major offset i + nj
+from current device centers. Cholesky factorization and a multi-column
+solve give C for positive definite S. Scale column j by its occupation
+and multiply by Cᵀ into the expired factor buffer. Each spin receives
+(P + Pᵀ)/4. This has the same asymptotic cost as the CPU projection.
+The matrix unit checks each spin against the CPU projection to 2e-12,
+including a basis-only center between occupied centers. That last case
+tests internal packing only. Public CUDA UHF has no ghost selector.
+
+### ANO-RCC data provenance
+
+PySCF 2.15.1 (Copyright 2014-2024 The PySCF Developers, Apache-2.0)
+supplies the offline reader and `gto/basis/ano.dat` dated 2019-01-21,
+SHA-256 `940e3cd63db8105254ea971d1397b87625602d478dc0415c169b8d7839abe4c3`.
+No PySCF implementation is copied. The occupied H–F exponents and
+coefficients were independently matched exactly to the
+[Basis Set Exchange ANO-RCC revision 0](https://github.com/MolSSI-BSE/basis_set_exchange/blob/master/basis_set_exchange/data/ano/bse_v0/ANO-RCC.0.json)
+(SHA-256 `244f3e07c91962d52d4711a3d0d40d03f1f91b9b6388d958663a2531f867887f`).
+The generated table selects occupied columns, changes storage order and
+adds neutral occupations. Omit `--check` to regenerate it.
+
+- H, He — Widmark, Malmqvist and Roos, Theor. Chim. Acta **77**, 291–306 (1990).
+- Li, Be — Roos, Veryazov and Widmark, Theor. Chem. Acc. **111**, 345–351 (2003).
+- B–F — Roos, Lindh, Malmqvist, Veryazov and Widmark, J. Phys. Chem. A **108**, 2851–2858 (2004).
+- Basis Set Exchange — Pritchard et al., J. Chem. Inf. Model. **59**, 4814–4820 (2019).
+
+Retain the [Basis Set Exchange BSD-3-Clause notice](https://github.com/MolSSI-BSE/basis_set_exchange/blob/master/LICENSE)
+with source and binary distributions of the table.
+
+```
+Copyright (c) 2020 The Molecular Sciences Software Institute, Virginia Tech
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived
+from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
 
 
 ## UHF / STO-3G — H₂⁺, H₂, H₂O⁺

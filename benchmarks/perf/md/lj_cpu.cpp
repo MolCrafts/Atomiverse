@@ -47,7 +47,7 @@
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/eam.h"
 #include "atomiverse/cpu/potentials/sw.h"
-#include "atomiverse/cpu/potentials/sw_data/sw_tables.h"
+#include "atomiverse/potentials/internal/sw_tables.h"
 #endif
 
 namespace {
@@ -376,7 +376,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
         });
     if (m.name == "sw-lj")
         s.artifact("sw", [&](std::ostream& table) {
-            const auto& p = cpu::sw_data::kStillingerWeber[0];
+            const auto& p = potentials::internal::si;
             table << std::setprecision(17)
                   << "# Original Si SW; DOI 10.1103/PhysRevB.31.5262\nSi Si Si "
                   << p.eps << ' ' << p.sigma << ' ' << p.a << ' ' << p.lambda
