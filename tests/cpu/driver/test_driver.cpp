@@ -1592,6 +1592,24 @@ TEST(Driver, PollCriteriaRequiresEveryConvergenceCriterion) {
     }
 }
 
+TEST(Driver, PollCriteriaPreservesComponentStopAndStillPollsEveryCriterion) {
+    AlwaysStop guard;
+    AlwaysConverged requirement;
+    PollDriver driver;
+    driver.add_criterion_ref(guard);
+    driver.add_criterion_ref(requirement);
+    cpu::Frame frame(1);
+    cpu::Context context;
+    auto& status = driver.mutable_outer_status();
+    status.stop_requested = true;
+    status.reason = "component";
+    EXPECT_EQ(driver.poll_criteria_(0, frame, context), Verdict::Stop);
+    EXPECT_EQ(status.reason, "component");
+    EXPECT_FALSE(status.converged);
+    EXPECT_EQ(guard.polls, 1);
+    EXPECT_EQ(requirement.polls, 1);
+}
+
 /// A stop guard is neutral until it stops; then Stop beats Converged in the
 /// same iteration, whatever the registration order, and the stopping
 /// criterion is credited as the reason.

@@ -416,6 +416,7 @@ atv_unit_test(cpu/frame/test_molpy_exchange.cpp REQUIRES IO MOLPY)
 atv_unit_test(cpu/frame/test_pbc.cpp)
 
 # ── cpu/gpw ───────────────────────────────────────────────────────────
+atv_unit_test(core/gpw/internal/test_diis_gate.cpp REQUIRES GPW)
 atv_unit_test(cpu/gpw/test_bands_dos.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/test_berry_polarization.cpp REQUIRES GPW PW)
 atv_unit_test(cpu/gpw/test_gaussian_basis.cpp REQUIRES GPW)
