@@ -4,6 +4,7 @@
 ///        the coordinates scale together, so fractional coordinates are
 ///        preserved; and one MD step against the CPU class in every units
 ///        style.
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <string>
@@ -50,12 +51,18 @@ cpu::Frame tilted_input() {
 
 // Engineering and true strain on each cell axis.
 TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
+    // Cross the signed 32-bit boundary after activation. During replay
+    // the captured host step stays fixed while the device clock advances.
+    constexpr BigInt origin = (BigInt{1} << 31) - 1;
+    constexpr int steps = 3;
+    const long long clock_steps[steps] = {origin, origin + 1, origin + 2};
+    const thrust::device_vector<long long> clock(clock_steps,
+                                                 clock_steps + steps);
     for (const bool trate : {false, true})
         for (const int axis : {0, 1, 2}) {
             SCOPED_TRACE(std::string(trate ? "trate" : "erate") + " axis "
                          + std::to_string(axis));
             const double rate = 2e-3, dt = 1.0;
-            const int steps = 3;
 
             cpu::Frame reference = tilted_input();
             const cpu::Frame input = tilted_input();
@@ -67,11 +74,13 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                 deform.build({ctx, reference});
                 for (int s = 0; s < steps; ++s)
                     deform.launch({ctx, reference,
-                                   slot_of(md::Phase::initial_integrate), s});
+                                   slot_of(md::Phase::initial_integrate),
+                                   origin + s});
             }
 
-            cpu::Frame device = tilted_input();
-            {
+            for (bool replay : {false, true}) {
+                SCOPED_TRACE(replay ? "device clock" : "host clock");
+                cpu::Frame device = tilted_input();
                 ATV::cuda::Frame frame = cpu::to_cuda(device);
                 ATV::cuda::Context context;
                 ATV::cuda::md::Deform deform(
@@ -79,47 +88,53 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates) {
                           : ATV::cuda::md::Deform::Mode::erate,
                     rate, dt, axis);
                 deform.build({context, frame});
-                for (int s = 0; s < steps; ++s)
+                for (int s = 0; s < steps; ++s) {
+                    if (replay)
+                        context.device_step = clock.data().get() + s;
                     deform.launch({context, frame,
-                                   slot_of(md::Phase::initial_integrate), s});
+                                   slot_of(md::Phase::initial_integrate),
+                                   replay ? origin : origin + s});
+                }
                 ATV_CUDA_CHECK(cudaDeviceSynchronize());
                 ATV::cuda::to_cpu(frame, device);
                 deform.destroy({context, frame});
                 ATV::cuda::destroy(frame);
-            }
 
-            const double L0 = input.box.cell()(axis, axis);
-            const double t = steps * dt;
-            const double want =
-                trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
-            EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    EXPECT_NEAR(device.box.cell()(a, b),
-                                reference.box.cell()(a, b), 1e-12)
-                        << "cell(" << a << "," << b << ")";
-            // Three remaps each round a coordinate and its scale in a
-            // 10 Å cell.
-            const double cart_tol =
-                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps * L0);
-            const double frac_tol =
-                atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps);
-            for (int i = 0; i < 4; ++i) {
-                const Vec3 r{device.span(kAtom_x)[i], device.span(kAtom_y)[i],
-                             device.span(kAtom_z)[i]};
-                const Vec3 r0{input.span(kAtom_x)[i], input.span(kAtom_y)[i],
-                              input.span(kAtom_z)[i]};
-                const auto s = device.box.to_fractional(r);
-                const auto s0 = input.box.to_fractional(r0);
+                const double L0 = input.box.cell()(axis, axis);
+                const double t = steps * dt;
+                const double want =
+                    trate ? L0 * std::exp(rate * t) : L0 * (1 + rate * t);
+                EXPECT_NEAR(reference.box.cell()(axis, axis), want, 1e-12);
                 for (int a = 0; a < 3; ++a)
-                    EXPECT_NEAR(s[a], s0[a], frac_tol)
-                        << "row " << i << " axis " << a;
-                EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i],
-                            cart_tol);
-                EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i],
-                            cart_tol);
-                EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i],
-                            cart_tol);
+                    for (int b = 0; b < 3; ++b)
+                        EXPECT_NEAR(device.box.cell()(a, b),
+                                    reference.box.cell()(a, b), 1e-12)
+                            << "cell(" << a << "," << b << ")";
+                // Three remaps each round a coordinate and its scale in a
+                // 10 Å cell.
+                const double cart_tol = atv_test::tolerance<ATV::cuda::mixed_t>(
+                    1e-10, 2 * steps * L0);
+                const double frac_tol =
+                    atv_test::tolerance<ATV::cuda::mixed_t>(1e-10, 2 * steps);
+                for (int i = 0; i < 4; ++i) {
+                    const Vec3 r{device.span(kAtom_x)[i],
+                                 device.span(kAtom_y)[i],
+                                 device.span(kAtom_z)[i]};
+                    const Vec3 r0{input.span(kAtom_x)[i],
+                                  input.span(kAtom_y)[i],
+                                  input.span(kAtom_z)[i]};
+                    const auto s = device.box.to_fractional(r);
+                    const auto s0 = input.box.to_fractional(r0);
+                    for (int a = 0; a < 3; ++a)
+                        EXPECT_NEAR(s[a], s0[a], frac_tol)
+                            << "row " << i << " axis " << a;
+                    EXPECT_NEAR(device.span(kAtom_x)[i],
+                                reference.span(kAtom_x)[i], cart_tol);
+                    EXPECT_NEAR(device.span(kAtom_y)[i],
+                                reference.span(kAtom_y)[i], cart_tol);
+                    EXPECT_NEAR(device.span(kAtom_z)[i],
+                                reference.span(kAtom_z)[i], cart_tol);
+                }
             }
         }
 }
