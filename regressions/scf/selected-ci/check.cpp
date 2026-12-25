@@ -53,16 +53,19 @@ int main() {
                 > 1e-9 * std::abs(cpu_result.e_tot)
             || !std::ranges::equal(r.alpha(), cpu_result.alpha())
             || !std::ranges::equal(r.beta(), cpu_result.beta())
+            || std::abs(cpu_result.e_corr + hf.energy() - cpu_result.e_tot)
+                   > 1e-12
             || std::abs(r.e_corr + device_hf.energy() - r.e_tot) > 1e-12)
             return 3;
 #else
         const auto r = ci.run(frame);
+        if (std::abs(r.e_corr + hf.energy() - r.e_tot) > 1e-12)
+            return 1;
 #endif
         if (std::abs(frame.meta.get(kEnergy) - r.e_tot * units::kHartreeInEv)
                 > 1e-11
             || frame.meta.get(kEnergyElectronic) != frame.meta.get(kEnergy)
-            || !r.converged || r.residual > 1e-6
-            || std::abs(r.e_corr + hf.energy() - r.e_tot) > 1e-12)
+            || !r.converged || r.residual > 1e-6)
             return 1;
         // Independent diagnostics after the public call, never passed to CI.
         xt::xtensor<double, 2> c =
