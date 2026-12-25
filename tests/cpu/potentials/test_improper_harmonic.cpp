@@ -84,6 +84,13 @@ TEST(ImproperHarmonic, ConstructorRejectsBadParams) {
                  std::invalid_argument);
 }
 
+TEST(ImproperHarmonic, LaunchRejectsMissingType) {
+    auto frame = make_right_angle_improper();
+    frame.span(kAtom_improper_type)(1, 0) = 1;
+    cpu::ImproperHarmonic pot({0.4}, {0.0});
+    EXPECT_THROW(eval_energy(frame, pot), std::runtime_error);
+}
+
 TEST(ImproperHarmonic, LaunchForcesSumToZero) {
     auto frame = make_right_angle_improper();
     frame.span(ATV::kAtom_x)[3] = 1.15;
@@ -123,4 +130,58 @@ TEST(ImproperHarmonic, LaunchForceMatchesEnergyGradient) {
 TEST(ImproperHarmonic, ProfileCategoryIsBond) {
     EXPECT_EQ(cpu::ImproperHarmonic({1.0}, {0.0}).profile_category(),
               ProfileCategory::bond);
+}
+
+TEST(ImproperHarmonic, LaunchPreservesSignedTorqueAtAndAcrossPlanarity) {
+    for (double chi : {-2.5, -1e-12, 0.0, 1e-12, 2.5}) {
+        const double c = std::cos(chi), s = std::sin(chi);
+        for (double target : {-1.0, 1.0}) {
+            for (int order : {0, 1, 2}) {
+                SCOPED_TRACE(::testing::Message()
+                             << chi << ", " << target << ", " << order);
+                cpu::Frame frame(4);
+                frame.box = cpu::Box::cubic(20);
+                const int tags[] = {2, 0, 3, 1};
+                const double xyz[][3] = {
+                    {0, 1, 0}, {0, 0, 0}, {1, 0, 0}, {1, c, s}};
+                for (int i = 0; i < 4; ++i) {
+                    frame.span(kAtom_tag)[i] = tags[i];
+                    frame.span(kAtom_x)[i] = xyz[tags[i]][0];
+                    frame.span(kAtom_y)[i] = xyz[tags[i]][1];
+                    frame.span(kAtom_z)[i] = xyz[tags[i]][2];
+                }
+                frame.clear_tag_index();
+                frame.rebuild_tag_index(0, 4);
+                if (order == 0)
+                    frame.add_improper(0, 1, 2, 3, 1);
+                else if (order == 1)
+                    frame.add_improper(3, 2, 1, 0, 1);
+                else
+                    frame.add_improper(3, 1, 2, 0, 1);
+                // Only the endpoint exchange reverses the angle and its gradient.
+                const double sign = order == 2 ? -1 : 1;
+                const double delta = sign * chi - target, d = sign * 2 * delta;
+                cpu::ImproperHarmonic style({0, 1}, {0, target});
+                EXPECT_NEAR(eval_energy(frame, style), delta * delta, 1e-13);
+                EXPECT_NEAR(frame.meta.get(kEnergyImproper), delta * delta,
+                            1e-13);
+                const double force[][3] = {{0, 0, d},
+                                           {0, 0, -d},
+                                           {0, -d * s, d * c},
+                                           {0, d * s, -d * c}};
+                for (int i = 0; i < 4; ++i) {
+                    EXPECT_NEAR(frame.span(kAtom_fx)[i], force[tags[i]][0],
+                                1e-13);
+                    EXPECT_NEAR(frame.span(kAtom_fy)[i], force[tags[i]][1],
+                                1e-13);
+                    EXPECT_NEAR(frame.span(kAtom_fz)[i], force[tags[i]][2],
+                                1e-13);
+                }
+                const double virial[] = {0, d * c * s, -d * s * c,
+                                         0, 0,         d * s * s};
+                for (int i = 0; i < 6; ++i)
+                    EXPECT_NEAR(frame.meta.get(kStress)[i], virial[i], 1e-13);
+            }
+        }
+    }
 }

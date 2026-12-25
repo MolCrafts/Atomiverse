@@ -1,0 +1,17 @@
+units metal
+atom_style molecular
+region cell block -10 10 -10 10 -10 10
+create_box 1 cell {kind}/types {types} extra/{kind}/per/atom 2
+create_atoms 1 single 1 2 {three_z}
+create_atoms 1 single 0 0 0
+create_atoms 1 single 2 1 {z}
+create_atoms 1 single 3 3 {minus_z}
+mass 1 1
+pair_style zero 8
+pair_coeff * *
+{kind}_style {style}
+{kind}_coeff 1 {coeff}
+create_bonds single/{kind} 1 {order}
+{extra}
+thermo_style custom step pe edihed eimp
+run 0
