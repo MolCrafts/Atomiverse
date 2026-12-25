@@ -20,6 +20,8 @@ namespace scf {
 struct KuhfLoop;
 
 /// @brief Device KUHF (FFTDF J/K, Ewald exchange divergence).
+/// Graph replay requires the built-in stages and energy criterion.
+/// run() rejects additional components and termination policies.
 class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF {
   public:
     /// @brief Use electronic native units.

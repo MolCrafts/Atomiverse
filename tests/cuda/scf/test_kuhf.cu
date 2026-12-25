@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/scf/kuhf.h"
+#include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/scf/kuhf.cuh"
 #include <gtest/gtest.h>
 
@@ -35,4 +36,22 @@ TEST(KUHF, RunRejectsInvalidMeshPopulationBeforeWriteback) {
     EXPECT_EQ(frame.meta.get(kEnergy), 11);
     EXPECT_EQ(frame.meta.get(kEnergyElectronic), 12);
     EXPECT_EQ(device.iterations(), 0);
+}
+
+TEST(KUHF, RunRejectsInvalidDevicePoliciesBeforeAssembly) {
+    cpu::Frame frame(1);
+    cuda::ForceConverged extra;
+    cuda::scf::KUHF policies{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
+    policies.add_criterion_ref(extra);
+    EXPECT_THROW(policies.run(frame), std::invalid_argument);
+
+    cuda::scf::KUHF stages{cpu::scf::BasisSet::STO3G, {1, 1, 1}, 1, 0};
+    stages.on(ATV::scf::Phase::check).add_ref(extra);
+    try {
+        stages.run(frame);
+        FAIL() << "accepted a host-only stage";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(extra.name()),
+                  std::string::npos);
+    }
 }

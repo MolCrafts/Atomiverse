@@ -223,7 +223,7 @@ __global__ void save_population(Arrays a) {
     if (t < 2 * a.modes && !a.result->accepted)
         a.snapshot[t] = a.occ[t / a.modes * a.nk * a.n + a.valid[t % a.modes]];
 }
-__global__ void check_energy(Arrays a) {
+__global__ void check_energy(Arrays a, double tol) {
     auto& r = *a.result;
     if (r.accepted)
         return;
@@ -234,10 +234,7 @@ __global__ void check_energy(Arrays a) {
     ++r.iteration;
     if (!isfinite(e))
         r.failed = 1;
-}
-__global__ void accept(Result* r, double tol) {
-    if (!r->failed && r->delta < tol)
-        r->accepted = 1;
+    r.accepted = !r.failed && r.delta < tol;
 }
 
 void require_fft(cufftResult status) {
@@ -472,11 +469,10 @@ class EnergyDelta final : public cuda::Criterion {
     explicit EnergyDelta(double tol) : tol_(tol) {}
     std::string name() const override { return "kuhf_energy_delta"; }
     bool contributes_to_convergence() const override { return true; }
-    void enqueue(Engine& e) { accept<<<1, 1, 0, e.stream>>>(e.a.result, tol_); }
-    Verdict verdict(const cuda::LoopState& s) override {
-        return s.metrics.energy_change < tol_ * units::kHartreeInEv
-                   ? Verdict::Converged
-                   : Verdict::Continue;
+    bool accepted = false;
+    void enqueue(Engine& e) { check_energy<<<1, 1, 0, e.stream>>>(e.a, tol_); }
+    Verdict verdict(const cuda::LoopState&) override {
+        return accepted ? Verdict::Converged : Verdict::Continue;
     }
 };
 
@@ -491,6 +487,8 @@ class Stage final : public cuda::Component {
           EnergyDelta& criterion)
         : engine_(engine), phase_(phase), name_(name), criterion_(criterion) {}
     std::string name() const override { return name_; }
+    bool graph_capturable() const override { return true; }
+    Phase phase() const { return phase_; }
     void launch(const cuda::LaunchContext& ctx) override {
         if (!ctx.at(phase_))
             return;
@@ -508,7 +506,6 @@ class Stage final : public cuda::Component {
             e.density();
             break;
         case Phase::check:
-            check_energy<<<1, 1, 0, e.stream>>>(e.a);
             criterion_.enqueue(e);
             break;
         default:
@@ -521,11 +518,12 @@ class Stage final : public cuda::Component {
 struct KuhfLoop {
     Engine* engine = nullptr;
     EnergyDelta criterion;
-    Stage fock{engine, Phase::fock, "kuhf_fock", criterion};
-    Stage mix{engine, Phase::mix, "kuhf_mix", criterion};
-    Stage diag{engine, Phase::diagonalize, "kuhf_diagonalize", criterion};
-    Stage density{engine, Phase::density, "kuhf_density", criterion};
-    Stage check{engine, Phase::check, "kuhf_check", criterion};
+    Stage stages[ATV::slot_count<Phase>()]{
+        {engine, Phase::fock, "kuhf_fock", criterion},
+        {engine, Phase::mix, "kuhf_mix", criterion},
+        {engine, Phase::diagonalize, "kuhf_diagonalize", criterion},
+        {engine, Phase::density, "kuhf_density", criterion},
+        {engine, Phase::check, "kuhf_check", criterion}};
     explicit KuhfLoop(double tol) : criterion(tol) {}
 };
 
@@ -534,11 +532,8 @@ KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha,
     : basis(basis_in), k_mesh(mesh), n_alpha(alpha), n_beta(beta),
       charge(charge_in), tol(tol_in), max_iter(cap),
       loop_(std::make_unique<KuhfLoop>(tol)) {
-    on(Phase::fock).add_ref(loop_->fock);
-    on(Phase::mix).add_ref(loop_->mix);
-    on(Phase::diagonalize).add_ref(loop_->diag);
-    on(Phase::density).add_ref(loop_->density);
-    on(Phase::check).add_ref(loop_->check);
+    for (auto& stage : loop_->stages)
+        on(stage.phase()).add_ref(stage);
     add_criterion_ref(loop_->criterion);
     build();
 }
@@ -560,6 +555,25 @@ void KUHF::solve(cpu::Frame& frame) {
     if (!(tol > 0) || max_iter < 1)
         throw std::runtime_error(
             "KUHF: tol must be positive and max_iter >= 1");
+    // A single replayable iteration has no per-step host admission or
+    // polling. Recompile to include mounts made after construction.
+    if (criteria_.size() != 1 || criteria_.front() != &loop_->criterion)
+        throw std::invalid_argument(
+            "KUHF: only kuhf_energy_delta can terminate the device loop");
+    build();
+    for (const auto& slot : plan().slots) {
+        auto& stage = loop_->stages[slot.phase];
+        for (const auto& op : slot.ops)
+            if (op.component != &stage || !op.component->graph_capturable()
+                || op.scheduling != Scheduling::blocking || op.frequency != 0
+                || op.frequency_phase != 0)
+                throw std::invalid_argument(
+                    "KUHF: unsupported device stage or schedule: "
+                    + op.component->name());
+        if (slot.ops.size() != 1)
+            throw std::invalid_argument("KUHF: expected exactly one "
+                                        + stage.name());
+    }
     auto input = cpu::scf::internal::kuhf_assemble(frame, basis, k_mesh.data(),
                                                    n_alpha, n_beta, charge);
     try {
@@ -574,13 +588,10 @@ void KUHF::solve(cpu::Frame& frame) {
         ATV_CUDA_CHECK(
             cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
         try {
-            for (const auto& slot : plan().slots)
-                for (const auto& op : slot.ops)
-                    if (op.component) {
-                        cuda::LaunchContext lc{ctx, backend_->frame(),
-                                               slot.phase, 0};
-                        op.component->launch(lc);
-                    }
+            for (const auto& slot : plan().slots) {
+                cuda::LaunchContext lc{ctx, backend_->frame(), slot.phase, 0};
+                slot.ops.front().component->launch(lc);
+            }
             ATV_CUDA_CHECK(cudaGetLastError());
         } catch (...) {
             cudaStreamEndCapture(stream, &e.graph);
@@ -602,6 +613,7 @@ void KUHF::solve(cpu::Frame& frame) {
                 "KUHF: nonfinite energy or Hermitian eigensolver failure");
         metrics_.energy = result.energy * units::kHartreeInEv;
         metrics_.energy_change = result.delta * units::kHartreeInEv;
+        loop_->criterion.accepted = result.accepted;
         if (poll_criteria_(result.iteration - 1) != Verdict::Converged)
             throw std::runtime_error("KUHF: SCF did not converge in "
                                      + std::to_string(max_iter)
