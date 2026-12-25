@@ -73,9 +73,10 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``MP2(rhf, frozen=0)``
-    Canonical CPU MP2 on an ``RHF`` reference. Each ``run(frame)`` performs
-    fresh RHF followed by MP2. It returns an ``MP2Result`` with total,
+``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
+    Canonical MP2 on an ``RHF`` or ``CudaRHF`` reference, respectively. Each
+    ``run(frame)`` performs fresh RHF followed by MP2.
+    It returns an ``MP2Result`` with total,
     correlation, opposite-spin and same-spin energies in Hartree and writes
     the correlated total in eV to ``frame.meta["energy"]``. ``rhf.energy()``
     gives the RHF reference energy in Hartree. ``frozen`` excludes that many
@@ -179,8 +180,9 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     __all__ += ["MP3", "MP3Result"]
 
 if hasattr(_cpp, "CudaRHF"):
+    CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaUHF = _cpp.CudaUHF
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += ["CudaMP2", "CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]

@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
@@ -29,8 +30,14 @@ class CudaHfHandle {
         method.with_gradient(false);
     }
 
+    static void require_local() {
+        if (ATV::cpu::task::LauncherGate{}.active())
+            throw std::runtime_error(
+                "CUDA HF methods do not support MPI launcher tasks");
+    }
+
     void run(nb::object frame_obj) {
-        require_local_();
+        require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
         {
@@ -42,7 +49,7 @@ class CudaHfHandle {
     }
 
     ForceArray forces(nb::object frame_obj) {
-        require_local_();
+        require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
         ATV::cpu::scf::GradientResult result;
@@ -54,13 +61,6 @@ class CudaHfHandle {
         ATV::cpu::to_molpy(work, *frame);
         return to_force_array(std::span<const double>(result.forces.data(),
                                                       result.forces.size()));
-    }
-
-  private:
-    static void require_local_() {
-        if (ATV::cpu::task::LauncherGate{}.active())
-            throw std::runtime_error(
-                "CUDA HF methods do not support MPI launcher tasks");
     }
 };
 
@@ -111,6 +111,7 @@ void synchronize() {
 } // namespace
 
 void bind_cuda_scf(nb::module_& m) {
+    using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;
     nb::class_<CudaHfHandle<RHF>> rhf(m, "CudaRHF",
@@ -126,6 +127,36 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+
+    nb::class_<MP2>(m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.")
+        .def(
+            "__init__",
+            [](MP2* self, CudaHfHandle<RHF>& reference, int frozen) {
+                if (frozen < 0)
+                    throw std::invalid_argument("frozen must be nonnegative");
+                new (self) MP2(reference.method);
+                self->frozen = frozen;
+            },
+            nb::arg("rhf"), nb::arg("frozen") = 0, nb::keep_alive<1, 2>())
+        .def_ro("frozen", &MP2::frozen)
+        .def(
+            "run",
+            [](MP2& self, nb::object frame_obj) {
+                CudaHfHandle<RHF>::require_local();
+                auto frame = borrow_molpy_frame(frame_obj);
+                auto work = ATV::cpu::from_molpy(*frame);
+                ATV::cpu::scf::MP2Result result;
+                {
+                    nb::gil_scoped_release release;
+                    result = self.run(work);
+                }
+                ATV::cpu::to_molpy(work, *frame);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh CUDA RHF and MP2. Return energies in Hartree and write "
+            "the correlated total in eV to frame.meta['energy'].");
+
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",
         "CUDA-only unrestricted Hartree-Fock; supports STO-3G s/p systems.");
