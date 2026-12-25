@@ -127,10 +127,8 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
                         g.sin_phi, energy, dE_dphi, d2E_dphi2);
             energy_total += energy;
 
-            const double dV_dcos = dihedral_geom::dV_dcos_from_dE_dphi(
-                dE_dphi, g.sin_phi, g.cos_phi, d2E_dphi2);
             double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x,
+            dihedral_geom::forces_from_dE_dphi(g, dE_dphi, f1x, f1y, f1z, f2x,
                                                f2y, f2z, f3x, f3y, f3z, f4x,
                                                f4y, f4z);
             if (do_forces) {

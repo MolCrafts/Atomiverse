@@ -89,7 +89,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 
 
 class Evaluate:
-    """One native energy/force evaluation with borrowed, kept-alive methods.
+    """One native energy/force evaluation with owned classical terms or borrowed methods.
 
     ``units`` is the run's LAMMPS ``units`` style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
@@ -97,7 +97,7 @@ class Evaluate:
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
-        self._requires_charge = False
+        self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -121,12 +121,15 @@ class Evaluate:
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         self._cpp.set_evaluator(method)
-        if (
-            self.device == "cpu"
-            and has_domain("potentials")
-            and isinstance(method, _cpp.PairCoulSoft)
-        ):
-            self._requires_charge = True
+        if self.device == "cpu" and self._charge_source is None:
+            if has_domain("potentials") and isinstance(method, _cpp.PairCoulSoft):
+                self._charge_source = "CoulSoft"
+            elif (
+                (has_domain("potentials") and isinstance(method, _cpp.PairLJCutCoulLong))
+                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
+                or (has_domain("md") and isinstance(method, _cpp.FixEfield))
+            ):
+                self._charge_source = type(method).__name__
         self._built = False
         return self
 
@@ -143,8 +146,10 @@ class Evaluate:
     def run(self, frame: object) -> None:
         if not self._built:
             self.build()
-        if self._requires_charge and "charge" not in frame["atoms"]:
-            raise RuntimeError("CoulSoft requires a charge column in frame['atoms']")
+        if self._charge_source and "charge" not in frame["atoms"]:
+            raise RuntimeError(
+                f"{self._charge_source} requires a charge column in frame['atoms']"
+            )
         self._cpp.run(frame)
 
 
