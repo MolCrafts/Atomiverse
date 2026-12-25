@@ -1,0 +1,21 @@
+{
+  "basis": "sto-3g",
+  "cart": true,
+  "ccsd_converged": true,
+  "charge": 0,
+  "conv_tol": 1e-12,
+  "converged": true,
+  "e_corr_ha": -0.04943856303196309,
+  "e_hf_ha": -74.96302313846289,
+  "e_tot_ccsd_ha": -75.01246170149486,
+  "e_tot_ha": -75.01246170149486,
+  "geom": "water",
+  "method": "ccsd",
+  "nao": 7,
+  "natm": 3,
+  "ok": true,
+  "pyscf": "2.15.1",
+  "spin": 0,
+  "t1_norm": 0.013692559058959598,
+  "t2_norm": 0.16113328641160168
+}

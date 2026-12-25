@@ -1,0 +1,21 @@
+{
+  "basis": "sto-3g",
+  "cart": true,
+  "ccsd_converged": true,
+  "charge": 0,
+  "conv_tol": 1e-12,
+  "converged": true,
+  "e_corr_ha": -0.020524527098082293,
+  "e_hf_ha": -1.1167593073964255,
+  "e_tot_ccsd_ha": -1.1372838344945078,
+  "e_tot_ha": -1.1372838344945078,
+  "geom": "h2",
+  "method": "ccsd",
+  "nao": 2,
+  "natm": 2,
+  "ok": true,
+  "pyscf": "2.15.1",
+  "spin": 0,
+  "t1_norm": 1.1512626589264753e-16,
+  "t2_norm": 0.11326347755992708
+}
