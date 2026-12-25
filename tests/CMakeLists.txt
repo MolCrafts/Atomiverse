@@ -762,6 +762,8 @@ atv_unit_test(cpu/xc/wb97m/test_kernel.cpp REQUIRES HF)
 # ── cuda/asynchronous ─────────────────────────────────────────────────
 atv_unit_test(cuda/asynchronous/test_capture_buffer.cu REQUIRES MD IO NEIGHBOR POTENTIALS)
 
+atv_unit_test(cuda/bias/test_harmonic_bias.cu REQUIRES PATH)
+
 # ── cuda/communication ────────────────────────────────────────────────
 atv_unit_test(cuda/communication/test_multi_gpu.cu REQUIRES MD)
 atv_unit_test(cuda/communication/test_spatial_grid.cu)

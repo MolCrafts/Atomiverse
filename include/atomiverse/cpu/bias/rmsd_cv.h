@@ -2,9 +2,14 @@
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/bias/collective_variable.h"
+
+namespace ATV::cuda::bias {
+class HarmonicBias;
+}
 
 namespace ATV::cpu::bias {
 
@@ -31,6 +36,8 @@ class RmsdCV final : public CollectiveVariable {
     const char* name() const override { return "rmsd_cv"; }
 
   private:
+    friend class ATV::cuda::bias::HarmonicBias;
+    void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 
     TagIndex selection_;

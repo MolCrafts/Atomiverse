@@ -39,10 +39,12 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
     if (want_force) {
         const double fac = -k_ * d;
         const int n = f.nlocal();
+        auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
+             fz = f.span(kAtom_fz);
         for (int i = 0; i < n; ++i) {
-            f.span(kAtom_fx)[i] += fac * grad_[3 * i + 0];
-            f.span(kAtom_fy)[i] += fac * grad_[3 * i + 1];
-            f.span(kAtom_fz)[i] += fac * grad_[3 * i + 2];
+            fx[i] += fac * grad_[3 * i + 0];
+            fy[i] += fac * grad_[3 * i + 1];
+            fz[i] += fac * grad_[3 * i + 2];
         }
     }
 }

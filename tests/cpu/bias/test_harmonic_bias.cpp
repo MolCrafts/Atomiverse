@@ -13,16 +13,15 @@
 using namespace ATV;
 
 TEST(HarmonicBias, LaunchAddsEnergyAndForce) {
-    cpu::Frame f(2);
+    cpu::Frame f(64);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
     f.span(kAtom_z)[0] = 0;
     f.span(kAtom_x)[1] = 2.0;
     f.span(kAtom_y)[1] = 0;
     f.span(kAtom_z)[1] = 0;
-    f.span(kAtom_tag)[0] = 1;
-    f.span(kAtom_tag)[1] = 2;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < f.nlocal(); ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_type)[i] = 0;
@@ -35,7 +34,9 @@ TEST(HarmonicBias, LaunchAddsEnergyAndForce) {
     cpu::bias::HarmonicBias bias(std::move(cv), k, center);
     cpu::Context ctx;
     bias.build({ctx, f});
+    f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
     bias.launch({ctx, f, 0, 0});
+    EXPECT_NO_THROW(f.end_resolution_window("harmonic_bias"));
 
     // ξ=2, d=-1, U=0.5*k*1=1
     EXPECT_NEAR(bias.last_cv(), 2.0, 1e-12);

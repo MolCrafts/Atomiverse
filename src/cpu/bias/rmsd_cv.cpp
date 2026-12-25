@@ -48,9 +48,14 @@ void RmsdCV::build(const Frame& frame) {
 
 void RmsdCV::resolve(const Frame& frame) const {
     revision_ = 0;
+    resolve_tags({frame.span(kAtom_tag).data(),
+                  static_cast<std::size_t>(frame.nlocal())});
+    revision_ = frame.row_revision();
+}
+
+void RmsdCV::resolve_tags(std::span<const TagInt> tags) const {
     std::fill(rows_.begin(), rows_.end(), -1);
-    const auto tags = frame.span(kAtom_tag);
-    const int n = frame.nlocal();
+    const int n = static_cast<int>(tags.size());
     for (int i = 0; i < n; ++i) {
         auto it = selection_.find(tags[i]);
         if (it == selection_.end())
@@ -64,7 +69,6 @@ void RmsdCV::resolve(const Frame& frame) const {
     if (std::find(rows_.begin(), rows_.end(), -1) != rows_.end())
         throw std::invalid_argument(
             "RmsdCV: all reference tags must be locally owned");
-    revision_ = frame.row_revision();
 }
 
 double RmsdCV::evaluate(const Frame& frame, double* grad) const {

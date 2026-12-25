@@ -613,6 +613,9 @@ if(ATV_BUILD_GPU)
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
+    if(ATV_BUILD_PATH)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+    endif()
     if(ATV_BUILD_MD)
         # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
         # must stay under MD (MD=OFF was a silent link hole vs nve_limit).

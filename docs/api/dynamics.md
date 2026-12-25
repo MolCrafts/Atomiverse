@@ -33,7 +33,13 @@ Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
 coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
 
+Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
+`last_bias_energy()` after `Evaluate::run` returns.
+
 ::: ATV::cpu::bias::RmsdCV
+
+::: ATV::cuda::bias::HarmonicBias
 
 ## Multiple timesteps
 

@@ -11,6 +11,14 @@
 #include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 
+#ifdef __CUDACC__
+#include "atomiverse/cuda/bias/harmonic_bias.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
+
 using namespace ATV;
 
 int main() {
@@ -32,9 +40,9 @@ int main() {
             }
         }
         std::cin.exceptions(std::ios::badbit);
-        cpu::bias::HarmonicBias bias(
+        backend::bias::HarmonicBias bias(
             std::make_unique<cpu::bias::RmsdCV>(reference), k, center);
-        cpu::Evaluate eval;
+        backend::Evaluate eval;
         eval.set_units("metal");
         eval.set_evaluator_ref(bias);
         eval.build();

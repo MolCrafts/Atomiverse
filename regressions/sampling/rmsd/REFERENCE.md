@@ -24,7 +24,9 @@ only the reference tags. `getCollectiveVariableValues` gives the distance
 independently of the energy and forces from `getState`.
 
 Compile `rmsd.cpp` as a C++20 client linked to `atomiverse` with PATH and
-EVALUATE enabled. For an executable named `verify_rmsd`, stream the same
+EVALUATE enabled. Compile the same file as CUDA C++20 with CUDA enabled
+to run the device evaluator. Both clients use the same host reference CV.
+For an executable named `verify_rmsd`, stream the same
 deck without reordering either Frame.
 
 ```sh
@@ -82,3 +84,22 @@ $kr_0^2/2$. Record 4 prints 0.3750000000000001 eV and all-zero forces.
 The reference and row cache take linear space. Each fit takes linear time
 in selected atoms plus constant solver work. A row change requires a scan
 of owned tags. A gradient request also clears all owned gradient rows.
+
+## Device evaluation
+
+Each `cuda::Evaluate::run` materializes the current Frame and builds the
+restraint before the single pass. Setup resolves the uploaded tags in
+reference order. No row permutation occurs between setup and retrieval.
+A single 256-thread block strides over this selection. CUB block reductions
+sum the centroid offsets, nine covariance entries and squared residuals.
+One thread solves the same scaled quaternion problem as the CPU. Block
+barriers publish the centroid, rotation and derivative factor. Each thread
+adds forces to its own unique rows using the Frame's fixed-point codec.
+The work and storage are linear in the selection size after setup. Only
+retrieval reads the distance, energy and latched fit error on the host.
+
+Across the seven records in FP64, the largest relative differences in
+distance, energy or a force component were below 1e-13 against OpenMM
+8.6.1 on each backend and below 2e-14 between backends. All zero targets
+matched exactly. Reversing the sign of the CUDA force factor should fail
+`HarmonicBias.LaunchMatchesCpuForStridedReorderedSubset`.
