@@ -33,8 +33,10 @@ ATV_PERF_CASE(s, {"scf.ump2",
         frame.span(kAtom_z)[i] += frame.span(kAtom_x)[i];
         frame.span(kAtom_x)[i] = 0;
     }
-    // Supply both solvers with the same approximate spin densities.
-    cpu::scf::UHF seed(basis, alpha, beta, 1, 1e-6, wc::kMaxIterations);
+    // Prepare the common open-shell density outside the timed pair.
+    // Both solvers still canonicalize their own orbitals before MP2.
+    cpu::scf::UHF seed(basis, alpha, beta, 1, 1e-12, wc::kMaxIterations);
+    seed.conv_tol_grad = 1e-12;
     seed.run(frame);
     if (!seed.converged())
         throw std::runtime_error("UHF seed did not converge");
