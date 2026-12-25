@@ -901,3 +901,69 @@ k-mesh is forced very fine (the 6 Å lateral cell caps the real-space cutoff at
 evaluates 45 minimum-image pairs and no reciprocal space at all. The cost gap
 is the model gap documented above, so this case carries **`perf_exempt` with a
 technical reason**, not "no binary".
+
+### Public PIM dimer replay with optional Tang–Toennies damping
+
+Compile `pim-scf.cpp` as a C++20 client linked to `atomiverse` with double
+storage and work precision. From the repository root, run
+
+```sh
+python3 -B tools/metalwalls_oracle/inputs/metalwalls/pim-induced-dipole-bulk/closed_form_check.py | ./verify_pim
+```
+
+The client builds `cpu::Evaluate` with `set_evaluator_ref` and metal units.
+The 50 Å cubic cell contains charges +1 and −1 e at (10,10,10) Å and
+that point plus the listed displacement. The cutoff is 20 Å. Only induction
+contributes. Use 500 Jacobi steps at most, with strict maximum component
+change below 1e−12 e·Å (1e−14 for the bare pair). Check the final axial
+fixed-point residual against the same threshold. Check each moment, both
+energy channels, both forces and all six virials at 1e−9 relative, with
+1e−12 absolute for zeros and exact zero for an inactive system.
+
+Gate A above still uses the archived MetalWalls c8ad175d isolated limit,
+with its original relative tolerances. Gate B still uses its absolute
+tolerances after rescaling energy and forces to its archived Coulomb
+constant of 14.399645 eV·Å/e². The additional raw metal checks below use
+the SI conversion 8.9875517923e9 × 1.602176634e−19 / 1e−10.
+MetalWalls provides the bare comparison only.
+
+For the analytical pin, use the exponential Thole convention in Gate B
+(B. T. Thole, Chemical Physics 59, 341–350, 1981,
+[DOI](https://doi.org/10.1016/0301-0104(81)85176-2)). With zero damping
+or a zero polarizability use unit Thole factors. Set
+\(S_n=\lambda_n f_n\) with
+\(f_n=1-e^{-bR}\sum_{j=0}^n (bR)^j/j!\), or unity for \(b=0\).
+For equal and opposite unit charges, both axial fields are \(E=S_3/R^2\)
+and the mutual coupling is \(C=(3S_5-S_3)/R^3\).
+Inverting the two-site system gives
+\(m_i=\alpha_i E(1+C\alpha_j)/D\) with
+\(D=1-P C^2\) and \(P=\alpha_0\alpha_1\).
+Differentiate the scalar energy \(U=-k E^2\chi/2\), where
+\(\chi=(\alpha_0+\alpha_1+2PC)/D\) and
+\(\chi'=2P C'(1+C\chi)/D\).
+Then \(F_0=U' d/R=-F_1\) and \(W=-d\otimes F_0\).
+This constant-cost derivative is independent of the engine's pair gradient.
+
+The CPU reference applies the all-pairs operator matrix-free, reusing
+the permanent field across iterations. This costs O(N²) per step of
+Jacobi and O(N) workspace. In the fixed-dipole gradient the coefficients
+\(A=S_3/R^3\) and \(B=3S_5/R^5\) require
+\(A'/R=-3\lambda_5 f_3/R^5+\lambda_3 f'_3/R^4\) and
+\(B'/R=-15\lambda_7 f_5/R^7+3\lambda_5 f'_5/R^6\).
+Here \(f'_n=b e^{-bR}(bR)^n/n!\).
+
+Printed analytical output follows. Units are Å³ for α, inverse Å for b,
+Å for d, e·Å for axial m, eV for U and W, eV/Å for force, e/Å² for E
+and inverse Å³ for C. The Thole coefficient a is dimensionless.
+
+```text
+# Python 3.12.16 Applequist/Thole K=14.399645478487878 R=3.0 q=+1,-1
+# case alpha0 alpha1 a b dx dy dz m0 m1 U F0x F0y F0z Wxx Wyy Wzz Wxy Wxz Wyz E C
+bare 1 1.5 0 0 3 0 0 0.12448132780082986 0.18049792531120326 -0.24397739572818325 0.3492691337609886 0.0 0.0 -1.047807401282966 0.0 0.0 -0.0 -0.0 0.0 0.1111111111111111 0.07407407407407407
+thole 1 1.5 0.39 0 3 0 0 0.08288254521570944 0.12342697961661496 -0.12040946814818056 0.040341074209072465 0.0 0.0 -0.1210232226272174 0.0 0.0 -0.0 -0.0 0.0 0.08106241819171449 0.014746589681190962
+rotated 1 1.5 0.39 0 1 -2 2 0.08288254521570944 0.12342697961661496 -0.12040946814818056 0.013447024736357489 -0.026894049472714978 0.026894049472714978 -0.013447024736357489 -0.053788098945429956 -0.053788098945429956 0.026894049472714978 -0.026894049472714978 0.053788098945429956 0.08106241819171449 0.014746589681190962
+tt 1 1.5 0 1.5 1 -2 2 0.07403453896248656 0.11057775231651516 -0.0971338090119826 0.017842666060144712 -0.035685332120289424 0.035685332120289424 -0.017842666060144712 -0.07137066424057885 -0.07137066424057885 0.035685332120289424 -0.035685332120289424 0.07137066424057885 0.07307822712948989 0.008648320416744772
+combined 1 1.5 0.39 1.5 1 -2 2 0.05288839991580743 0.07954709055347511 -0.05083657179576067 -0.007196185555899458 0.014392371111798917 -0.014392371111798917 0.007196185555899458 0.028784742223597833 0.028784742223597833 -0.014392371111798917 0.014392371111798917 -0.028784742223597833 0.05331508027451823 -0.005363871333848076
+mixed 1 0 0.39 1.5 1 -2 2 0.07307822712948989 0.0 -0.03845012977062563 0.007225506271898152 -0.014451012543796304 0.014451012543796304 -0.007225506271898152 -0.028902025087592608 -0.028902025087592608 0.014451012543796304 -0.014451012543796304 0.028902025087592608 0.07307822712948989 0.008648320416744772
+inactive 0 0 0.39 0 1 -2 2 0.0 0.0 -0.0 0.0 -0.0 0.0 -0.0 -0.0 -0.0 0.0 -0.0 0.0 0.1111111111111111 0.07407407407407407
+```
