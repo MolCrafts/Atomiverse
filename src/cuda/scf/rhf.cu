@@ -51,6 +51,9 @@
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/internal/fci_device.cuh"
+#endif
 
 namespace ATV {
 namespace cuda {
@@ -401,9 +404,10 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
                                    static_cast<int>(this->plan().slots.size()));
 }
 
+template <class Correlation>
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                     bool nuclear_forces, bool host_current, MP2* correlation,
-                     bool accumulate) {
+                     bool nuclear_forces, bool host_current,
+                     Correlation* correlation, bool accumulate) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -469,6 +473,14 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     guard.complete = true;
     return iters;
 }
+
+template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
+                                   bool, MP2*, bool);
+#ifndef ATV_GPU_HIP
+template int RHF::drive_loop_<internal::FCIDevice>(cuda::Context&, cuda::Frame&,
+                                                   int, bool, bool,
+                                                   internal::FCIDevice*, bool);
+#endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->build_borrowed_(ctx, frame);

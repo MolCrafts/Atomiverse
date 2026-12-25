@@ -1,4 +1,9 @@
 // Standalone public replay. Inputs and PySCF 2.15.1 pins are in REFERENCE.md.
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/scf/fci.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include <chrono>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -23,6 +28,36 @@ int main() {
         if (!(mf.converged() && std::abs(result.e_fci - total) <= 1e-6
               && std::abs(result.e_corr - corr) <= 1e-6))
             throw std::runtime_error("PySCF FCI mismatch");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+        using DeviceRHF = ATV::cuda::scf::RHF;
+        DeviceRHF gpu{basis, charge, 1e-12};
+        const auto actual = ATV::cuda::scf::FCI<DeviceRHF>{gpu}.run(frame);
+        std::printf("CUDA FCI total=%.17g correlation=%.17g Ha\n", actual.e_fci,
+                    actual.e_corr);
+        if (!(gpu.converged()
+              && std::abs(actual.e_fci - result.e_fci)
+                     <= 1e-9 * std::abs(result.e_fci)
+              && std::abs(actual.e_corr - result.e_corr)
+                     <= 1e-9 * std::abs(result.e_corr)
+              && std::abs(actual.e_fci - total) <= 1e-6
+              && std::abs(actual.e_corr - corr) <= 1e-6))
+            throw std::runtime_error("CUDA FCI mismatch");
+        if (charge == 2) {
+            using Clock = std::chrono::steady_clock;
+            for (int repeat = 0; repeat < 2; ++repeat) {
+                const auto start = Clock::now();
+                FCI<RHF>{mf}.run(frame);
+                const auto mid = Clock::now();
+                ATV::cuda::scf::FCI<DeviceRHF>{gpu}.run(frame);
+                const auto end = Clock::now();
+                std::printf(
+                    "{\"molecule\":\"H2O2+\",\"atoms\":3,\"determinants\":1225,"
+                    "\"cpu_s\":%.9g,\"cuda_s\":%.9g}\n",
+                    std::chrono::duration<double>(mid - start).count(),
+                    std::chrono::duration<double>(end - mid).count());
+            }
+        }
+#endif
         return result;
     };
     const auto he = check(examples::molecule<1>({{{2, 4.003, 0, 0, 0}}}), 0,
