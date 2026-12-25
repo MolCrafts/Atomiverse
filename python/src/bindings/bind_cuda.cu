@@ -201,9 +201,9 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, const cpu::task::CoulLongParams& p) {
             self.require_configurable();
-            // Real-space half. No special-bond weights: charged beads are
-            // not 1-2 or 1-3 of each other, and 1-4 Coulomb stays on.
-            // LAMMPS matches with `special_bonds coul 1 1 1`.
+            if (p.s12 != 1 || p.s13 != 1 || p.s14 != 1)
+                throw std::invalid_argument(
+                    "CoulLong: special Coulomb weights require CPU execution");
             self.driver.set_evaluator(cuda::CoulLong{p.alpha, p.cutoff});
         },
         nb::arg("evaluator"));

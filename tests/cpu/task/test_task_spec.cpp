@@ -17,6 +17,14 @@
 using namespace ATV;
 using namespace ATV::cpu::task;
 
+TEST(CoulLongParams, ConstructorDefaultsAllShellWeightsToOne) {
+    const CoulLongParams defaults{0.32, 7};
+    EXPECT_EQ(defaults, (CoulLongParams{0.32, 7, 1, 1, 1}));
+    EXPECT_NE(defaults, (CoulLongParams{0.32, 7, 0, 1, 1}));
+    EXPECT_NE(defaults, (CoulLongParams{0.32, 7, 1, 0, 1}));
+    EXPECT_NE(defaults, (CoulLongParams{0.32, 7, 1, 1, 0}));
+}
+
 // ── component_id / component_name ───────────────────────────────────────
 
 // Structurally near-identical params (the three cell relaxers, the "four

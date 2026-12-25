@@ -696,10 +696,14 @@ void bind_potentials(nb::module_& m) {
         "build() refuses a run that installs only one of the two halves.")
         .def(
             "__init__",
-            [](cpu::task::CoulLongParams* p, double alpha, double cutoff) {
-                new (p) cpu::task::CoulLongParams{alpha, cutoff};
+            [](cpu::task::CoulLongParams* p, double alpha, double cutoff,
+               double s12, double s13, double s14) {
+                new (p) cpu::task::CoulLongParams{alpha, cutoff, s12, s13, s14};
             },
-            nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,
+            nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
+            "s12, s13 and s14 weight the full Coulomb interaction for pairs "
+            "one, two and three bonds apart inside the cutoff. "
             "Construct with the Ewald splitting parameter alpha [1/length] — "
             "which must equal the KSpacePME alpha — and the real-space "
             "cutoff [length]. The neighbor list must be built with a cutoff >= "

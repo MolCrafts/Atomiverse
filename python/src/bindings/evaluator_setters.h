@@ -184,7 +184,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         evaluator_setter_name<Direct>("set_evaluator_coul_long"),
         [](Handle& self, const ATV::cpu::task::CoulLongParams& p) {
             self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::CoulLong{p.alpha, p.cutoff});
+                                 ATV::cpu::task::internal::make_coul_long(p));
         },
         nb::arg("comp"),
         "Append the real-space half of an Ewald/PME split. Half a Hamiltonian "

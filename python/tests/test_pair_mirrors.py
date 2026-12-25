@@ -13,6 +13,7 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
+from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
@@ -109,6 +110,32 @@ def test_coulomb_constant_and_special_weights() -> None:
     energy = _energy(frame, CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k))
     assert energy == pytest.approx(0.25 * k * q[0] * q[3] / 4.5, rel=1e-12)
     assert math.isfinite(energy)
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+def test_coul_long_weights_correct_bare_interaction(driver):
+    # A neutral chain keeps the reciprocal energy identical for both runs.
+    # At unit spacing the bare sums by shell are -3, +1 and -1/3.
+    energies = []
+    for pair in (CoulLong(0.32, CUTOFF), CoulLong(0.32, CUTOFF, s12=0, s13=0.5, s14=0.25)):
+        sim = driver(device="cpu", units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+        sim.set_evaluator(pair)
+        sim.set_evaluator(KSpaceEwald(0.32))
+        if driver is MD:
+            sim.set_integrator(VelocityVerlet(1e-5))
+        for charge in (1.0, 0.5):
+            frame = _frame(
+                [(i, 0, 0) for i in range(4)], [0] * 4,
+                [charge, -charge, charge, -charge], [(0, 1), (1, 2), (2, 3)],
+            )
+            if driver is MD:
+                sim.run(frame, 0)
+            else:
+                sim.run(frame)
+            energies.append(float(frame.meta["energy"]))
+    assert energies[2] - energies[0] == pytest.approx(2.75, rel=1e-12)
+    assert energies[3] - energies[1] == pytest.approx(2.75 / 4, rel=1e-12)
 
 
 @pytest.mark.parametrize("device", DEVICES)
