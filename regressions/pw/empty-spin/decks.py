@@ -8,6 +8,7 @@ base = Path(__file__).with_name('empty-spin.in').read_text()
 mesh = 'K_POINTS crystal\n8\n' + '\n'.join(
     f'{first} {second} {third} 0.125' for first, second, third in product((0, .5), repeat=3)
 )
+crystal_gamma = 'K_POINTS crystal\n1\n0 0 0 1'
 lsda = 'SLA+VWN+NOGX+NOGC'
 for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
     deck = base.replace(lsda, lsda if model == 'lsda' else model)
@@ -56,7 +57,7 @@ for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
         elif '--crystal' in sys.argv[2:]:
             if label not in ('gamma', 'short', 'rotated'):
                 continue
-            text = text.replace('K_POINTS gamma', 'K_POINTS crystal\n1\n0 0 0 1')
+            text = text.replace('K_POINTS gamma', crystal_gamma)
             text = text.replace('&ELECTRONS', "&ELECTRONS\n startingpot='file',")
             label += '-crystal'
         elif '--seed' in sys.argv[2:]:
@@ -64,4 +65,7 @@ for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
                 continue
             text = text.replace('&ELECTRONS', "&ELECTRONS\n startingpot='file',")
             label += '-seed'
+        elif '--stable' in sys.argv[2:] and model == 'lsda' and label == 'gamma':
+            # The packed Gamma solver varies in the last printed H2 force digits.
+            text = text.replace('K_POINTS gamma', crystal_gamma)
         (Path(sys.argv[1]) / f'{model}-{label}.in').write_text(text)

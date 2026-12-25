@@ -6,8 +6,12 @@ of the binary, deck, GTH potential, output and XML, the printed `! total
 energy` (Ry, including the smearing correction), all total `force =` rows
 (Ry/Bohr), and the first three columns of `total stress` (Ry/Bohr³).
 The XML `ks_energies` records give the ordered crystal points, plane-wave
-counts, weights and individual occupations (alpha then beta). Actual Γ uses
-52 stored modes in QE, equivalent to 103 complex modes. The explicit
+counts, weights and individual occupations (alpha then beta). The fixed H₂
+control uses one explicit crystal point (0, 0, 0) with weight one. This
+keeps all 103 complex modes at Γ and makes the printed forces reproducible.
+With QE 7.6's packed Γ representation the forces varied by 4e-8 Ha/Bohr
+between runs. The smeared Γ cases retain the packed representation with
+52 stored modes, equivalent to 103 complex modes. The explicit
 {0, ½}³ mesh uses 103, 108, 112, 108, 106, 108, 108 and 108 modes.
 
 All cases use H GTH-PBE-q1, SLA+VWN, 6/24 Ry cutoffs, a 72³ FFT and
