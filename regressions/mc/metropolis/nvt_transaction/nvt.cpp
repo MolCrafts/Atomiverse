@@ -103,8 +103,14 @@ void resolved(const MC& mc, const cpu::Frame& f, const Pin& first,
                 require(device->span(kAtom_image)(i, k)
                             == f.span(kAtom_image)(i, k),
                         "backend image");
+            // Evaluate sorts its copy spatially. Both MC frames keep
+            // the original dense tag order throughout the transaction.
+            const auto row = copy.span(kAtom_tag)[i] - 1;
+            require(row >= 0 && row < device->nlocal()
+                        && device->span(kAtom_tag)[row] == row + 1,
+                    "backend tag");
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-                same(device->span(key)[i], copy.span(key)[i]);
+                same(device->span(key)[row], copy.span(key)[i]);
         }
         for (int k = 0; k < 6; ++k)
             same(device->meta.get(kStress)[k], copy.meta.get(kStress)[k]);
@@ -267,7 +273,8 @@ void crossings(int pairs) {
     gpu.run(distant, 0);
     resolved(mc, far, outside, &distant);
     std::printf("CUDA matched %lld attempts, %lld commits, %d dimers\n",
-                gpu.attempts(), gpu.accepts(), pairs);
+                static_cast<long long>(gpu.attempts()),
+                static_cast<long long>(gpu.accepts()), pairs);
 #else
     resolved(mc, far, outside);
 #endif
@@ -335,7 +342,8 @@ void translations() {
             require(x.span(kAtom_image)(i, k) == y.span(kAtom_image)(i, k),
                     "CUDA split image");
     }
-    std::printf("CUDA translations %lld/64\n", first.accepts());
+    std::printf("CUDA translations %lld/64\n",
+                static_cast<long long>(first.accepts()));
 #endif
     std::printf("translations %lld/64\n", whole.accepts());
 }
