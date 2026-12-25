@@ -331,3 +331,11 @@ with exact zeros. It checks H−U = RT and G = H−TS. Doubling pressure,
 multiplicity or symmetry number separately changes the respective entropy
 by −R ln 2, +R ln 2 or −R ln 2. A second client argument also enables
 field-by-field comparison to the first at the same tolerance.
+
+For paired replay, build the two clients as above and run
+`python regressions/response/vibrations/check_rrho.py fd_cpu fd_gpu`.
+After diagonalization, one CUDA block traverses the signed spectrum in
+block strides. CUB reduces (θ, xb, xb − ln(1−exp(−x))) in FP64 using
+a fixed tree. One thread adds the molecular terms from the reference
+rotor and the supplied conditions, including when the spectrum is empty.
+The ten scalars share the final transfer with the modes and frequencies.

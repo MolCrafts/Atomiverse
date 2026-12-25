@@ -21,5 +21,7 @@ struct RigidBasis {
     RigidBasis(const std::vector<double>& mass, const std::vector<double>& r0);
     std::array<std::vector<double>, 6> columns;
     int rank;
+    double mass_sum;                 // amu
+    std::array<double, 3> constants; // GHz
 };
 } // namespace ATV::cpu::vib::internal

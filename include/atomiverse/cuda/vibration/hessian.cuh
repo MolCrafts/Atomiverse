@@ -13,22 +13,30 @@ struct PhaseTraits<ATV::vib::Phase> {
 
 namespace vib {
 /// @brief Central differences and projected molecular modes for BondHarmonic.
-/// Uses metal units. Thermochemistry fields are not computed.
+/// Uses metal units. RRHO corrections use zero electronic energy.
 class Hessian final : public Driver<ATV::vib::Phase> {
   public:
     /// @brief Bind displacement, accumulator clearing and central differences.
-    Hessian();
+    /// @param temperature Temperature in K.
+    /// @param pressure Pressure in bar.
+    /// @param multiplicity Spin multiplicity (2S+1).
+    /// @param symmetry_number Rotational symmetry number.
+    Hessian(double temperature = 298.15, double pressure = 1.01325,
+            int multiplicity = 1, int symmetry_number = 1);
     ~Hessian() override;
     /// @brief Evaluate all displacements and the equilibrium geometry.
     /// @param frame Molecular coordinates (Å in metal units), atomic numbers and bonds. Preserved.
-    /// @return Cartesian curvature (eV/Å²), signed frequencies (cm⁻¹) and mass-weighted modes.
+    /// @return Cartesian curvature (eV/Å²), signed frequencies (cm⁻¹) mass-weighted modes,
+    /// RRHO energies (Eh) and entropies (Eh/K).
     cpu::vib::HessianResult run(cpu::Frame& frame);
     /// @brief Access the most recent successful run.
-    /// @return Cached curvature and modes.
+    /// @return Cached modes, curvature and RRHO corrections.
     const cpu::vib::HessianResult& last_result() const { return result_; }
 
   private:
     void validate_components() const override;
+    double temperature_, pressure_;
+    int multiplicity_, symmetry_number_;
     struct Pass;
     std::unique_ptr<Pass> pass_;
     cpu::vib::HessianResult result_;

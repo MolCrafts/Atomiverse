@@ -123,18 +123,16 @@ int main(int argc, char** argv) {
     frame.build_special_list();
     const auto original = frame;
     Samples samples(n);
-#ifdef __CUDACC__
-    if (rrho)
-        throw std::invalid_argument("CUDA Hessian lacks RRHO inputs");
-    ATV::cuda::vib::Hessian driver;
-    driver.on(vib::Phase::force)
-        .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
-        .add_ref(samples, 1);
-#else
     double temperature = 298.15, pressure = 1.01325;
     int multiplicity = 1, sigma = 1;
     if (rrho)
         std::cin >> temperature >> pressure >> multiplicity >> sigma;
+#ifdef __CUDACC__
+    ATV::cuda::vib::Hessian driver(temperature, pressure, multiplicity, sigma);
+    driver.on(vib::Phase::force)
+        .add(ATV::cuda::BondHarmonic{{k / 2}, {rest}})
+        .add_ref(samples, 1);
+#else
     cpu::vib::Hessian driver(temperature, pressure, multiplicity, sigma, "",
                              "");
     driver.on(vib::Phase::force)
