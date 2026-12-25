@@ -14,7 +14,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Löwdin | ✓ | ○ | |
 | Merz–Kollman / CHELPG | ✓ | ○ | |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ○ | `AM1BCCCharges`; ATV AM1 + molpy BCC typing; matches AmberTools antechamber at fixed geometry |
-| Gasteiger–Marsili (PEOE) | ◐ | ◐ | `Evaluate.run(frame)` with `GasteigerCharges` matches AmberTools 26.0 GAS labels and six-decimal charges on eight explicit-hydrogen graphs, including acetate and methylammonium. |
+| Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. |
 | NPA / Hirshfeld / RESP | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 

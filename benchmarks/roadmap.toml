@@ -32,7 +32,7 @@ cpu_rows = ["forcefield.gasteiger.assign"]
 cuda_rows = ["forcefield.gasteiger.assign"]
 cpu = "implemented"
 cuda = "implemented"
-reason = "Evaluate.run(frame) uses molpy GAS typing and checks molecular charge. CUDA performs FP64 PEOE sweeps on device."
+reason = "AmberTools 26.0 pins in regressions/multiscale/gasteiger verify GAS labels and both assign and Evaluate.run(frame) within 5e-7 e per atom and 1e-10 e for the molecular total. CUDA retains FP64 results in all three precision modes."
 
 [[capabilities]]
 id = "post-hf.rmp2.energy"
