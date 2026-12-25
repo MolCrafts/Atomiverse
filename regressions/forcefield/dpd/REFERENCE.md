@@ -54,6 +54,15 @@ The periodic typed run starts at stream offset 17 with skin 0.01 to force
 a neighbor rebuild. The scalar run uses offset zero and skin 0.3 to reuse
 the list while velocities change. For FP64 backend comparisons use 1e-9 relative per component.
 
+The public Python scalar check in `python/tests/test_pair_mirrors.py`
+runs both row orders with tags 17 and 93 through Evaluate and MD. It
+checks the closed-form energy and forces at γ = 0 and compares the
+moving pair by tag at γ = 4.5. The C++ typed case uses the symmetric
+cross amplitude 17. After the scalar MD run, the CUDA client also changes
+the stream origin to 31 and compares eight more steps with a fresh
+driver starting at 39. This checks that a cached graph and its initial
+forces follow the new stream.
+
 ## Statistical protocol
 
 Run the dimer client with `draws` for 65,536 fixed-geometry evaluations.
@@ -63,7 +72,14 @@ sampling forces at steps 1 through 65,536. Project the first force on d/r,
 subtract a w − γ w² u and divide by σ w/√dt. Require absolute mean and
 absolute lag-one correlation ≤ 5/√n, absolute sample variance error
 ≤ 5√(2/(n−1)), and componentwise momentum residual ≤ 1e-12.
-Independent streams are compared statistically.
+Independent LAMMPS and Atomiverse streams are compared statistically.
+For the identical Atomiverse streams, compare energy, six forces and
+six conservative virials at every draw in FP64. The integrated replay
+passed all 65,536 draws at 1e-9 relative error per nonzero component.
+At zero-based draw 25126 the thermostat nearly cancels the conservative
+force. The shared FP64 force deposit retains the residual below one
+fixed-point tick. `PairDpd.LaunchPreservesSmallForceAfterThermostatCancellation`
+replays this draw through Evaluate with no absolute tolerance floor.
 
 For `tools/lammps_oracle/inputs/dpd/in.bulk`, use 32 independent FCC
 replicas with 256 unit masses, density 3, a = 25, γ = 4.5, rc = T = 1,
