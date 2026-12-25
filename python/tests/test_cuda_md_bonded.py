@@ -83,13 +83,14 @@ def _chains() -> "molpy.Frame":
     return frame
 
 
-def _molecular_md(device: str, *, charmm: bool) -> MD:
+def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     """metal units: eV, Å, ps. Entry 0 of every bonded table is a decoy."""
     alpha = 3.5 / _CUTOFF
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
     sim.set_evaluator(
         av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
+        .set_force_switch(inner)
     )
     sim.set_evaluator(av.KSpacePPPM(alpha, 1.0, 5))
     sim.set_evaluator(av.BondHarmonic([1e3, 13.0], [9.0, 1.53]))
@@ -120,12 +121,12 @@ def _cols(frame: "molpy.Frame", keys) -> np.ndarray:
 @needs_cuda
 @needs_kspace
 class TestCudaMolecularParity:
-    @pytest.mark.parametrize("charmm", [False, True])
-    def test_one_step_matches_cpu(self, charmm: bool) -> None:
+    @pytest.mark.parametrize(("charmm", "inner"), [(False, 0.0), (True, 0.0), (False, 4.0)])
+    def test_one_step_matches_cpu(self, charmm: bool, inner: float) -> None:
         frames = {}
         for device in ("cpu", "cuda"):
             frame = _chains()
-            _molecular_md(device, charmm=charmm).run(frame, 1)
+            _molecular_md(device, charmm=charmm, inner=inner).run(frame, 1)
             frames[device] = frame
         start = _chains()
         cpu, gpu = frames["cpu"], frames["cuda"]

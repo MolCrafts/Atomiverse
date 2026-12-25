@@ -320,7 +320,7 @@ void bind_potentials(nb::module_& m) {
             nb::arg("inner"),
             "GROMACS force switch of the LJ term from inner [length] to each "
             "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
-            "CPU only, not with set_tail_correction; returns self.")
+            "Incompatible with set_tail_correction. Returns self.")
         .def(
             "set_energy_shift",
             [](nb::object self, bool on) {

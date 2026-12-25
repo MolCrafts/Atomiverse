@@ -20,16 +20,17 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "core/typed_lj_cases.h"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/potentials/pair_energy_term_helpers.h"
 #include "cuda/potentials/typed_lj_helpers.h"
 #include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pppm.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
 #include "atomiverse/cuda/longrange/pme.cuh"
-#include "cuda/potentials/pair_energy_term_helpers.h"
 #endif
 
 using namespace ATV;
@@ -269,6 +270,39 @@ TEST(PairLJCutCoulLong, SetTailCorrectionAddsTypedTailBeyondEachPairCutoff) {
                                                       kTypedAlpha, kCutoff}
                                   .set_tail_correction(true)),
                 triplet_tail_energy() / v, triplet_tail_virial() / v);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchRejectsInvalidRadiusAndTail) {
+    cuda::PairLJCutCoulLong pair{diagonal_rows(), kTypedAlpha, kCutoff};
+    EXPECT_THROW(pair.set_force_switch(-1), std::invalid_argument);
+    EXPECT_THROW(
+        coul_long(dimer(0, 1, 7), std::move(pair).set_force_switch(kCut0)),
+        std::invalid_argument);
+    EXPECT_THROW(
+        coul_long(dimer(0, 1, 7),
+                  cuda::PairLJCutCoulLong(diagonal_rows(), kTypedAlpha, kCutoff)
+                      .set_force_switch(1)
+                      .set_tail_correction(true)),
+        std::invalid_argument);
+}
+
+TEST(PairLJCutCoulLong, SetForceSwitchMatchesCpuAndPreservesUnitWeightBonds) {
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 2, 3}};
+    for (bool bonded : {false, true}) {
+        const auto c = run_cpu(dimer(0, 0, 2.5, bonded),
+                               cpu::PairLJCutCoulLong(rows, kAlpha, kCut)
+                                   .set_special_bonds(1, 1, 1, 1, 1, 1)
+                                   .set_force_switch(2),
+                               cpu::KSpaceEwald(kAlpha, 1e-6));
+        const auto g = run_cuda(dimer(0, 0, 2.5, bonded),
+                                cuda::PairLJCutCoulLong(rows, kAlpha, kCut)
+                                    .set_special_bonds(1, 1, 1, 1, 1, 1)
+                                    .set_force_switch(2),
+                                cuda::KSpaceEwald(kAlpha, 1e-6));
+        expect_pair({g.meta.get(kEnergy), g.span(kAtom_fx)[0],
+                     g.span(kAtom_fx)[1], g.meta.get(kStress)[0]},
+                    c.meta.get(kEnergy), c.span(kAtom_fx)[1], 2.5);
+    }
 }
 
 #ifdef ATV_HAS_KSPACE

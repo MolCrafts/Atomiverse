@@ -158,7 +158,7 @@ struct PairLJCutCoulLongParams {
     /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
     bool tail = false;
     double switch_inner =
-        0; ///< Start of the CPU force switch [Å], zero disables it.
+        0; ///< Start of the LJ force switch [Å], zero disables it.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a,
                        const PairLJCutCoulLongParams& b) {

@@ -54,3 +54,22 @@ sets at 10⁻⁸ relative error. LAMMPS stable_22Jul2025
 the listed-pair reference. The multiplicative switch in
 `src/KSPACE/pair_lj_charmmfsw_coul_long.cpp` (`compute`) has different
 interior forces and cannot supply the ordinary-pair reference.
+
+## CUDA replay
+
+Compile the same clients as CUDA C++20 with `SCREENED_CUDA`. The ordinary
+tile reads the unshifted LJ and r⁻⁴ row and a second row of three switch
+coefficients at the same type index. It adds H/r to the force multiplier
+and the integrated correction above to the energy. These operations share
+the screened Coulomb traversal and virial reduction. All listed pairs,
+including those with unit weights, use the sparse unswitched pass. Setup
+stores three extra scalars per type pair. Each tile pair and each listed
+pair takes constant additional work.
+
+For the FP64 relative comparison run the dimer client with arguments
+`2 256` on both backends. The second argument sets the interacting ε.
+Multiply the last 13 pin columns by 256 because both U and H are linear
+in ε. This keeps even the smallest nonzero force component above 0.0006,
+so a fixed-point quantum (2.42 × 10⁻¹³) is below 10⁻⁹ of its magnitude.
+Use 10⁻⁹ relative for CUDA against CPU, exact zeros, and the same 10⁻⁸
+analytic and LAMMPS bounds as above.

@@ -26,6 +26,7 @@ using namespace ATV;
 // One input row per dimer: cutoff, distance, cross override flag.
 int main(int argc, char** argv) {
     const double inner = argc > 1 ? std::stod(argv[1]) : 2;
+    const double epsilon = argc > 2 ? std::stod(argv[2]) : 1;
     double cutoff, r;
     int cross;
     while (std::cin >> cutoff >> r >> cross) {
@@ -41,9 +42,10 @@ int main(int argc, char** argv) {
             f.span(kAtom_z)[i] = 4 - i * r * 2 / 3;
         }
         f.rebuild_tag_index(0, 2);
-        std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, cutoff}};
+        std::vector<LJTypeCoeff> rows{{0, 0, epsilon, 1, cutoff}};
         if (cross)
-            rows = {{0, 0, 2, 1, 3}, {1, 1, 1, 2, 5}, {0, 1, 1, 1, cutoff}};
+            rows = {
+                {0, 0, 2, 1, 3}, {1, 1, 1, 2, 5}, {0, 1, epsilon, 1, cutoff}};
         backend::Evaluate eval;
         eval.set_units("lj");
         eval.set_neighbor(List{5, 0.5});

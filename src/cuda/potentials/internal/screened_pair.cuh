@@ -138,11 +138,12 @@ class ScreenedExceptions {
     /// @param lj LJ weight by graph distance; index 0 unused.
     /// @param coul Coulomb weight by graph distance; index 0 unused.
     /// @param who Style name for error messages.
+    /// @param list_all Keep even unit-weight bonded pairs unswitched.
     void build(const Frame& f, const std::vector<int>& types, int n_types,
                const double (&lj)[4], const double (&coul)[4],
-               const std::string& who) {
+               const std::string& who, bool list_all) {
         const int n = f.n_atoms();
-        bool any_special = false;
+        bool any_special = list_all;
         for (int d = 1; d <= 3; ++d)
             any_special = any_special || lj[d] != 1.0 || coul[d] != 1.0;
         std::vector<std::vector<int>> graph(n);
@@ -183,7 +184,7 @@ class ScreenedExceptions {
             }
             depth.erase(i);
             for (auto [j, d] : depth) {
-                if (lj[d] == 1.0 && coul[d] == 1.0)
+                if (!list_all && lj[d] == 1.0 && coul[d] == 1.0)
                     continue; // an ordinary pair: stays in the tiles
                 partners.push_back(j);
                 if (i < j)
@@ -304,7 +305,7 @@ class ScreenedTiles {
     void build(const BuildContext& ctx, const LJTypeTable& table,
                const std::vector<int>& types, const double (&lj)[4],
                const double (&coul)[4], const std::string& who,
-               MakeTerm make_term) {
+               MakeTerm make_term, bool list_all = false) {
         std::vector<tile::TypedPairCoeff> host(table.pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k) {
             const LJPairCoeff& c = table.pairs()[k];
@@ -316,9 +317,10 @@ class ScreenedTiles {
         }
         upload_rows(table_, host);
         // Exceptions: the nearest bond-graph shell (1, 2, 3) of a pair
-        // decides its weights; only shells whose (LJ, Coulomb) weights differ
-        // from (1, 1) leave the tiles.
-        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who);
+        // decides its weights; a force switch also distinguishes
+        // unit-weight listed pairs from ordinary pairs.
+        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who,
+                          list_all);
         tiles_.build(ctx, make_term(table_), exceptions_.blocks());
         exceptions_.publish(ctx);
     }
