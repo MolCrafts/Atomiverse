@@ -843,6 +843,7 @@ atv_unit_test(cuda/gpw/internal/test_kpoint_basis.cu REQUIRES GPW PW OWN_EXE LIN
 atv_unit_test(cuda/gpw/internal/test_kpoint_collocate.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/gpw/internal/test_kpoint_bands.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_kpoint_dos.cu REQUIRES GPW PW)
+atv_unit_test(cuda/gpw/internal/test_spectra.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_kpoint_diis_eigen.cu
     REQUIRES GPW PW
     OWN_EXE

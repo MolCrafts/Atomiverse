@@ -570,7 +570,7 @@ printed mesh level and requested path level within 0.001 Ha absolute,
 without shifting energies. Total or free energy has a separate 0.001 Ha
 external gate. Preserve the historical 150 Ry Na freezes independently.
 Use the Si gap and DOS gates above, including 50 meV for both spins and Γ,
-and require the same Na band to cross the chemical potential.
+and require exactly the CP2K crossing set (bands 9 and 10, one-based) at each program’s own chemical potential. The replay also checks the normalized SCF quadrature independently of the path.
 
 In `qs_dos.F:calculate_dos_kp`, density is a normalized nearest-bin
 histogram. The printed occupation sums give 16 electrons for Si (8 per
@@ -622,6 +622,12 @@ The checker compares every level, edge energy, count and grid sample
 with absolute tolerance 1e-12 and relative tolerance 1e-9. Spin labels
 and path edge indices must match exactly. The internal solve checks a
 supplied potential independently of multi-k SCF convergence.
+
+`FrozenPath` prepares the path AO table and canonical transforms at setup,
+then projects each supplied spin potential on the same stream. `MeshDos`
+uses the SCF mesh weights and retained ranks. The device VBM or supplied
+chemical potential sets its cutoff. Retrieval returns the device integrals
+for both spin channels. These stages are tested with supplied inputs only.
 
 ### External records and limits
 

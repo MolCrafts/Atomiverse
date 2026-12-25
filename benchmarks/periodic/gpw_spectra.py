@@ -87,7 +87,7 @@ def parity(case, records, cpu):
     path = "path" in case
     rows = "ATV_PATH" if path else "ATV_MESH"
     summary = "ATV_BANDS" if path else "ATV_DOS"
-    labels = {rows, summary, "ATV_EDGES"}
+    labels = {rows, summary, "ATV_EDGES", "ATV_QUADRATURE"}
     if not path:
         labels.add("ATV_BIN")
     failures = []
@@ -125,7 +125,10 @@ def check(case, records, pin):
     if not np.isfinite(rows).all() or not np.isfinite(summary).all():
         raise ValueError(f"{case}: nonfinite spectral output")
     delta = compare_values(values[:, :count], levels[:, :count], 1e-3, 0)
+    mesh = np.asarray(records["ATV_QUADRATURE"])
     checks = {
+        "quadrature": compare_values(mesh, pin["weight_kfrac"], 1e-12, 0)["pass"]
+        and abs(mesh[:, 0].sum() - 1) <= 1e-12,
         "energy": abs(energy - pin["energy_ha"]) <= 1e-3,
         "spin": compare_values(rows[:, 0], [r["spin"] for r in ref], 0, 0)["pass"],
         "k": compare_values(rows[:, 1:4], [r["k"] for r in ref], 5e-9, 0)["pass"],
@@ -142,16 +145,41 @@ def check(case, records, pin):
             )
     if path:
         if na:
-            checks["crossing"] = np.any(
-                (values.min(axis=0) < mu) & (values.max(axis=0) > mu)
+            # Band indices are one-based in the CP2K printout. Compare the
+            # full set, including any crossing beyond the requested levels.
+            def crossings(spectrum, fermi):
+                return 1 + np.flatnonzero(
+                    (spectrum.min(axis=0) < fermi) & (fermi < spectrum.max(axis=0))
+                )
+
+            expected = crossings(levels, pin["fermi_ha"])
+            checks["crossing"] = expected.size > 0 and np.array_equal(
+                crossings(values, mu), expected
             )
         else:
             vbm, cbm = details
-            local = (values[:, 8] - values[:, 7]) * HARTREE_IN_EV
-            checks["gamma_extrema"] = vbm == cbm == 0
+            (edges,) = records["ATV_EDGES"]
+            spins = 2 if uks else 1
+            occupied = values[:, 7].reshape(-1, spins)
+            empty = values[:, 8].reshape(-1, spins)
+            local = (empty - occupied) * HARTREE_IN_EV
+            checks["gamma_extrema"] = (
+                vbm == cbm == 0
+                and np.all(occupied.argmax(axis=0) == 0)
+                and np.all(empty.argmin(axis=0) == 0)
+            )
+            checks["edges"] = (
+                edges[2:] == [vbm, cbm, 7, 8]
+                and compare_values(
+                    edges[:2], [occupied.max(), empty.min()], 1e-12, 1e-9
+                )["pass"]
+            )
             checks["local_gaps"] = np.all(local > 0)
-            checks["gamma_gap"] = abs(local[0] - 0.893516) <= 0.05
-            checks["path_gap"] = abs(gap * HARTREE_IN_EV - 0.893516) <= 0.05
+            checks["gamma_gap"] = np.all(abs(local[0] - 0.893516) <= 0.05)
+            spin_gaps = (empty.min(axis=0) - occupied.max(axis=0)) * HARTREE_IN_EV
+            checks["path_gap"] = abs(gap * HARTREE_IN_EV - 0.893516) <= 0.05 and np.all(
+                abs(spin_gaps - 0.893516) <= 0.05
+            )
     else:
         bins = np.asarray(records["ATV_BIN"])
         checks["grid"] = (
@@ -227,7 +255,8 @@ if __name__ == "__main__":
                 wrong = check(case, result["records"], cases["si-weighted"])
                 report["wrong_weight_failures"] = wrong["failures"]
                 if (
-                    "energy" not in wrong["failures"]
+                    "quadrature" not in wrong["failures"]
+                    or "energy" not in wrong["failures"]
                     or "levels" not in wrong["failures"]
                 ):
                     report["failures"].append("negative_control")

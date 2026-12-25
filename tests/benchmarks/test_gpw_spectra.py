@@ -40,7 +40,12 @@ def test_parse_bands_rejects_duplicate_spin_or_missing_level(text):
 def test_check_rejects_a_uniform_level_shift_even_with_correct_gap():
     levels = [-1.0] * 8 + [0.893516 - 1] * 4
     pin = {"energy_ha": -10, "bands": [{"spin": 1, "k": [0] * 3, "energy_ev": levels}]}
+    pin["weight_kfrac"] = [[1, 0, 0, 0]]
     records = {
+        "ATV_QUADRATURE": pin["weight_kfrac"],
+        "ATV_EDGES": [
+            [levels[i] / HARTREE_IN_EV + 0.002 for i in (7, 8)] + [0, 0, 7, 8]
+        ],
         "ATV_BANDS": [[-10, 0, 0.893516 / HARTREE_IN_EV, 0, 0]],
         "ATV_PATH": [[1, 0, 0, 0, *(e / HARTREE_IN_EV + 0.002 for e in levels)]],
     }
@@ -51,6 +56,7 @@ def test_check_rejects_a_uniform_level_shift_even_with_correct_gap():
     "key,column",
     [
         ("ATV_EDGES", 3),
+        ("ATV_QUADRATURE", 0),
         ("ATV_MESH", 0),
         ("ATV_MESH", 4),
         ("ATV_BIN", 1),
@@ -75,9 +81,33 @@ def test_parity_rejects_one_wrong_spectral_field(key, column):
             "ATV_DOS": [[-10, 0, 2, 16, 8, 8]],
         }
     )
+    cpu["ATV_QUADRATURE"] = [[1, 0, 0, 0]]
     actual = deepcopy(cpu)
     assert not parity(case, actual, cpu)
     actual[key][0][column] += (
         1e-11 if key in {"ATV_EDGES", "ATV_MESH"} and column < 4 else 0.01
     )
     assert parity(case, actual, cpu) == [key]
+
+
+def test_check_requires_every_crossing_and_normalized_scf_weights():
+    mesh = [[0.25, 0, 0, 0], [0.75, 0.25, 0.25, 0.25]]
+    pin = {"energy_ha": -95, "fermi_ha": 0, "weight_kfrac": mesh, "bands": []}
+    records = {"ATV_BANDS": [[-95, 0, 0, 0, 0]], "ATV_PATH": [], "ATV_QUADRATURE": mesh}
+    for k, sign in enumerate((-1, 1)):
+        levels = [-1] * 8 + [sign * 0.0002, sign * 0.0002] + [1] * 6
+        point = [k / 2, 0, 0]
+        records["ATV_PATH"].append([1, *point, *levels])
+        pin["bands"].append(
+            {"spin": 1, "k": point, "energy_ev": [e * HARTREE_IN_EV for e in levels]}
+        )
+    assert not check("na-tight-path", records, pin)["failures"]
+    # Band 9 still crosses and all levels stay inside the energy tolerance.
+    records["ATV_PATH"][0][4 + 9] = 0
+    assert check("na-tight-path", records, pin)["failures"] == ["crossing"]
+    records["ATV_PATH"][0][4 + 9] = -0.0002
+    records["ATV_QUADRATURE"] = [[0.75, 0, 0, 0], [0.25, 0.25, 0.25, 0.25]]
+    assert check("na-tight-path", records, pin)["failures"] == ["quadrature"]
+    mesh[0][0] = 0.5
+    records["ATV_QUADRATURE"] = mesh
+    assert check("na-tight-path", records, pin)["failures"] == ["quadrature"]

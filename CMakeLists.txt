@@ -974,6 +974,7 @@ if(ATV_BUILD_GPW)
                 src/cuda/gpw/internal/kpoint_collocate.cu
                 src/cuda/gpw/internal/kpoint_bands.cu
                 src/cuda/gpw/internal/kpoint_dos.cu
+                src/cuda/gpw/internal/spectra.cu
                 src/cuda/gpw/internal/kpoint_integrate.cu
                 src/cuda/gpw/internal/kpoint_diis_eigen.cu
                 src/cuda/gpw/internal/kpoint_stvnl.cu
