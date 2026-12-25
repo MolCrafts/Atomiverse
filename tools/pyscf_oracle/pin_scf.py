@@ -99,6 +99,12 @@ O  0.000000  0.000000  1.210000
 H  0.000000  0.943000 -0.587000
 H  0.000000 -0.943000 -0.587000
 """,
+        "ch2o-tda": """
+C  0  0  0
+O  0  0  1.203
+H  0.9345370953  0 -0.5783091021
+H -0.9345370953  0 -0.5783091021
+""",
         "ch4": """
 C  0.000000  0.000000  0.000000
 H  0.629118  0.629118  0.629118
@@ -294,6 +300,11 @@ def main() -> int:
         action="store_true",
         help="Pin matched level-3 RKS quadrature and LDA point values",
     )
+    p.add_argument(
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA excitation spin"
+    )
+    p.add_argument("--td-conv-tol", type=float)
+    p.add_argument("--td-max-cycle", type=int)
     args = p.parse_args()
     if args.rks_grid_diagnostics and args.method != "rks":
         p.error("--rks-grid-diagnostics requires rks")
@@ -301,6 +312,12 @@ def main() -> int:
         args.ncvs is not None or args.ip_space is not None
     ):
         p.error("--ncvs and --ip-space require ip-adc2")
+    if args.method != "tda" and any(
+        x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
+    ):
+        p.error("--channel and --td-* require tda")
+    if args.method == "tda" and (args.spin or args.nstates < 1):
+        p.error("RHF TDA requires spin zero and a positive root count")
 
     try:
         import pyscf
@@ -1129,13 +1146,49 @@ def main() -> int:
         else:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
+        if m == "tda":
+            import numpy as np
+
+            if not mf.converged or not np.isfinite(e):
+                raise RuntimeError("Invalid RHF reference")
+            td.singlet = args.channel != "triplet"
+            if args.td_conv_tol is not None:
+                td.conv_tol = args.td_conv_tol
+            if args.td_max_cycle is not None:
+                td.max_cycle = args.td_max_cycle
+            out.update(
+                channel=args.channel or "singlet",
+                nstates=args.nstates,
+                td_conv_tol=td.conv_tol,
+                td_max_cycle=td.max_cycle,
+            )
         td.kernel()
+        if m == "tda":
+            if (
+                len(td.e) != args.nstates
+                or len(td.converged) != args.nstates
+                or not all(td.converged)
+                or not np.isfinite(td.e).all()
+                or np.any(td.e <= 0)
+                or np.any(np.diff(td.e) < 0)
+            ):
+                raise RuntimeError(
+                    f"Invalid TDA roots: {td.e}, converged={td.converged}"
+                )
+            out["transition_dipole_au"] = td.transition_dipole().tolist()
         out["excitation_ha"] = [float(x) for x in td.e]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in td.e]
         if hasattr(td, "converged"):
             out["td_converged"] = [bool(c) for c in td.converged]
         if hasattr(td, "oscillator_strength"):
             out["oscillator_strength"] = [float(x) for x in td.oscillator_strength()]
+        if m == "tda":
+            for key, shape in (
+                ("transition_dipole_au", (args.nstates, 3)),
+                ("oscillator_strength", (args.nstates,)),
+            ):
+                if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
+                    raise RuntimeError(f"Invalid TDA {key}")
     elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("sf-tda", "sf-tddft"):

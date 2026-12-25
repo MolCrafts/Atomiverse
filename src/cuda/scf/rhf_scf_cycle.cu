@@ -291,6 +291,21 @@ void RhfScfCycle::finish(void* stream) {
     }
 }
 
+void RhfScfCycle::detach_reference(SCFWorkspace& reference) {
+    reference.n = workspace_.n;
+    reference.n_occ = workspace_.n_occ;
+    reference.n_shells = workspace_.n_shells;
+    std::swap(reference.C, workspace_.C);
+    std::swap(reference.eig, workspace_.eig);
+    std::swap(reference.ERI, workspace_.ERI);
+    std::swap(reference.d_shell_alpha, workspace_.d_shell_alpha);
+    std::swap(reference.d_shell_coeff, workspace_.d_shell_coeff);
+    std::swap(reference.d_shell_center, workspace_.d_shell_center);
+    std::swap(reference.d_shell_L, workspace_.d_shell_L);
+    std::swap(reference.d_ao_shell, workspace_.d_ao_shell);
+    std::swap(reference.d_ao_cart, workspace_.d_ao_cart);
+}
+
 void RhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
     SolverContext ctx{stream, frame, 0};
     switch (path_) {

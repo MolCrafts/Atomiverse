@@ -201,6 +201,11 @@ class RhfConverged : public cuda::Criterion {
 struct RhfLoopState {
     EngineSlot slot;
     std::optional<internal::PointCharges> embedding;
+    SCFWorkspace reference;
+    ~RhfLoopState() {
+        if (reference.C)
+            internal::free_workspace_device(reference);
+    }
     internal::NuclearIdentity identity;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
@@ -464,6 +469,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!point_charges.empty() && (!host_current || post_hf))
         throw std::invalid_argument(
             "Point charges require standalone CUDA RHF");
+    if (loop_->reference.C)
+        internal::free_workspace_device(loop_->reference);
     assemble_(ctx, frame, nuclear_forces, host_current);
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
@@ -530,12 +537,23 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         pull_energy_(ctx, frame);
         if (loop_->analyze)
             loop_->populations = analysis.result();
+#ifndef ATV_GPU_HIP
+        if (!post_hf)
+            loop_->slot.cycle->detach_reference(loop_->reference);
+#endif
     }
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
     guard.complete = true;
     return iters;
+}
+
+const SCFWorkspace& RHF::reference_() const {
+    if (!energy_available_ || !loop_ || !loop_->reference.C)
+        throw std::runtime_error(
+            "CUDA TDA requires a converged standalone RHF run");
+    return loop_->reference;
 }
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
