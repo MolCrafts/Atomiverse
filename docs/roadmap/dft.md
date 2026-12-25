@@ -751,9 +751,8 @@ Complete-method solves stay outside unit tests: archived cases go to
 - [ ] `dispersion-depth`: public-consumer D3/D4/TS/MBD energy/full-F/stress
   coverage and device counterparts; replace XDM's reimplementation pins
   with an accepted independent engine reference.
-- [ ] `dftu-matched-model`: align projector/occupation definitions with an
-  independent engine before promoting DFT+U comparisons; qualify Γ/multi-k,
-  spin, OT and forces/stress separately.
+- [ ] `dftu-matched-model`: extend the Γ UKS H₃ net Mulliken pins to other
+  shells, multi-k, RKS, OT, stress and CUDA.
 
 **P3 — response, long trajectories and scale**
 
@@ -953,7 +952,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | k-point RKS | ✓ | ✓ | [pw/rks][pw-rks] on both; [gpw/rks][gpw-rks] CPU; CUDA GPW remains ◐ |
 | Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
-| Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: Γ/multi-k E/F/σ paths; ATV gross-Mulliken and CP2K net-Mulliken differ, so the recorded loose comparisons do not qualify a matched-model pin |
+| Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: CPU Γ UKS H₃ PBE net Mulliken matches CP2K 2026.2 for energy, EU, forces and printed occupations. Multi-k and stress remain gross only |
 | Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
@@ -996,7 +995,7 @@ of solver, functional, spin, grid, dispersion and k-mesh.
 | Area | Status | Notes |
 | ---- | :----: | ----- |
 | Functionals | ✓ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]: PADE/LSD, PBE; other reachable functionals lack GPW pins (§2) |
-| DFT+U | ◐ | [gpw/dft-plus-u][gpw-u], [gpw/orbital-transformation][gpw-ot]: projector mismatch; OT reachability does not close external validation |
+| DFT+U | ◐ | [gpw/dft-plus-u][gpw-u], [gpw/orbital-transformation][gpw-ot]: net Mulliken validated for Γ UKS H₃ SZV and DZV. OT and historical NiO use gross Mulliken |
 | Smearing / multigrid / OT | ✓ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks], [gpw/orbital-transformation][gpw-ot]; only the recorded combinations |
 | Analytic forces + fixed-P strain-FD stress | ◐ | Public stress is an orthorhombic diagonal strain difference with zero shear; it is not a closed-form tensor. [gpw/rks][gpw-rks], [gpw/uks][gpw-uks] retain their quantity-specific historical pins; broader k/spin/metallic depth remains open |
 | Dispersion / vdW | ◐ | §3: energy pins for several methods; XDM oracle and public force/stress coverage remain open |
@@ -1083,7 +1082,7 @@ coverage gaps.
 | ----- | ----- | -------------------------- |
 | Historical CPU baseline (2026-10-25) | Registered Gaussian, PW, GPW and composed workflows | 1785 units and all 68 enabled cases passed; all 301 reported section times were ≤60 s (maximum 52.4 s). The independent installed XC project passed RKS/UKS energies, full forces and lifecycle checks after relocation. CPU only; CUDA still requires GH200 validation. |
 | Pending broader qualification | Molecular functional/basis/system range; GPW functional variants | The current live matrix closes specific RKS/UKS energy/full-force combinations, including PBE0 and spherical def2-SVP. Other systems, functionals, providers and GPW variants do not inherit those passes. |
-| Pending matched-model qualification | DFT+U | Gross-Mulliken ATV occupation differs from CP2K's net-Mulliken block. Loose NiO comparisons and ATV finite differences do not close this gap. |
+| Partial matched-model qualification | DFT+U | [H₃ Γ UKS][gpw-u] covers printed s diagonals and traces. CP2K omits DZV off-diagonals. Net stress, multi-k and CUDA remain open. |
 | Verified model repair, limited scalar boundary parity | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. Three extreme scalar points still differ in underlying B88/LYP/VWN components; they are not marked passed. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
 | Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ/full 2×2×2 LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, unpinned CPU empty-spin domains (dispatched, awaiting QE capture) and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |

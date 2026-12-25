@@ -55,6 +55,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::gpw::PlusU
+
+::: ATV::cpu::gpw::PlusUProjector
+
+::: ATV::cpu::gpw::PlusUOccupation
+
 ::: ATV::cpu::semiempirical::AM1
 
 ::: ATV::cpu::semiempirical::AM1BCCCharges
