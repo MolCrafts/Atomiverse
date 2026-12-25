@@ -582,7 +582,8 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
     cudaFree(dC);
 }
 
-void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
+void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
+                          const double* host_positions_bohr) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
@@ -733,8 +734,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
-    const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
-    {
+    if (host_positions_bohr) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, host_positions_bohr,
+                                       3 * natm * sizeof(prec_t),
+                                       cudaMemcpyHostToDevice, stream));
+    } else {
+        const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
         const int block = cuda::kDefaultBlock;
         const int grid = cuda::grid_size(natm, block);
         pack_atom_pos_bohr_kernel<<<grid, block, 0, stream>>>(

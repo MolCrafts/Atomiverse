@@ -194,6 +194,7 @@ class RhfConverged : public cuda::Criterion {
 struct RhfLoopState {
     EngineSlot slot;
     internal::NuclearIdentity identity;
+    std::vector<double> host_positions_bohr;
     RhfStage fock;
     RhfStage mix;
     RhfStage diag;
@@ -264,6 +265,20 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
         return;
     }
     host_Z_.resize(static_cast<std::size_t>(n));
+    // Standalone electronic integrals need the same coordinates as the
+    // multipoles, even when the classical Frame stores just one float.
+    if constexpr (kPrecisionMode == PrecisionMode::Single) {
+        loop_->host_positions_bohr.resize(3 * n);
+        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+                   z = frame.span(kAtom_z);
+        for (int i = 0; i < n; ++i) {
+            loop_->host_positions_bohr[3 * i] = x[i] * units::kAngstromInBohr;
+            loop_->host_positions_bohr[3 * i + 1] =
+                y[i] * units::kAngstromInBohr;
+            loop_->host_positions_bohr[3 * i + 2] =
+                z[i] * units::kAngstromInBohr;
+        }
+    }
     const auto type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < n; ++i)
         host_Z_[static_cast<std::size_t>(i)] = type[i];
@@ -344,7 +359,10 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
         loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
                                                     tol, max_iter, level_shift);
     }
-    loop_->slot.cycle->build(ctx.stream, frame);
+    loop_->slot.cycle->build(ctx.stream, frame,
+                             host_current && !loop_->host_positions_bohr.empty()
+                                 ? loop_->host_positions_bohr.data()
+                                 : nullptr);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
