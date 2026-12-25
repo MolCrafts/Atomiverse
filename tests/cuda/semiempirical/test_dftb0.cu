@@ -72,3 +72,27 @@ TEST(DFTB0, RunRejectsInvalidGeometryAndBasis) {
     f.span(kAtom_atomic_number)[0] = 7;
     EXPECT_THROW(method.run(f), std::invalid_argument);
 }
+
+TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing) {
+    // Above 32 AOs the cyclic solver ranks eigenvalues on device. The first
+    // two H sites have unit mio overlap despite their nonzero separation.
+    cpu::Frame f(34);
+    f.box = cpu::Box::cubic(80);
+    for (int i = 0; i < f.nlocal(); ++i) {
+        f.span(kAtom_atomic_number)[i] = 1;
+        f.span(kAtom_mass)[i] = 1.008;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_x)[i] = i == 1 ? 0.001 : double(i);
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    f.meta.get(kEnergy) = 42;
+    f.span(kAtom_charge)[0] = 3;
+    f.span(kAtom_fx)[1] = 7;
+    DFTB0 method;
+    EXPECT_THROW(method.forces(f), std::runtime_error);
+    EXPECT_EQ(f.meta.get(kEnergy), 42);
+    EXPECT_EQ(f.span(kAtom_charge)[0], 3);
+    EXPECT_EQ(f.span(kAtom_fx)[1], 7);
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+}

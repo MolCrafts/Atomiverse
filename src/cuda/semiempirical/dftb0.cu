@@ -266,6 +266,12 @@ __global__ void cyclic(double* a, double* vectors, double* sorted, double* eps,
             }
         }
         if (!__syncthreads_or(active)) {
+            // NaNs compare unordered and would give several columns rank zero.
+            bool invalid = false;
+            for (int i = tid; i < n; i += blockDim.x)
+                invalid |= !isfinite(a[i * (n + 1)]);
+            if (__syncthreads_or(invalid))
+                break;
             // Stable rank, including exact ties. Quadratic work beside cubic sweeps.
             for (int i = tid; i < n; i += blockDim.x) {
                 double e = a[i * (n + 1)];
