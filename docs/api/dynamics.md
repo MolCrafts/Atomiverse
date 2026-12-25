@@ -21,6 +21,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixAddForce
 
+::: ATV::cpu::md::FixEfield
+
+::: ATV::cuda::md::FixEfield
+
+::: ATV::cpu::md::FixOscillatingEfield
+
+::: ATV::cuda::md::FixOscillatingEfield
+
 ::: ATV::cpu::md::NeighborList
 
 ::: ATV::cpu::PairLJCut
@@ -28,6 +36,19 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::PairLJCut
 
 ::: ATV::cuda::PairLJCutCoulLong
+
+::: ATV::cpu::GbObc2
+
+::: ATV::cuda::GbObc2
+
+::: ATV::cpu::PairGaussianCoul
+::: ATV::cuda::PairGaussianCoul
+
+::: ATV::cpu::PairDpd
+
+::: ATV::cpu::Ewald2D
+
+::: ATV::cuda::Ewald2D
 
 ::: ATV::cpu::md::FixWallLJ1043
 
@@ -138,6 +159,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ## Single-type radial pairs
 
 ::: ATV::cuda::PairWCA
+
+::: ATV::cuda::PairDpd
+
+::: ATV::cuda::PairDpd::packed_tiles
 
 ::: ATV::cuda::PairYukawa
 

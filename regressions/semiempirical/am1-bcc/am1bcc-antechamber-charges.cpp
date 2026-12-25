@@ -1,4 +1,4 @@
-/// @file regressions/semiempirical/am1bcc-antechamber-charges/reg_am1bcc-antechamber-charges.cpp
+/// @file regressions/semiempirical/am1-bcc/am1bcc-antechamber-charges.cpp
 /// @brief AM1-BCC and ABCG2 charges of phenol and acetate vs AmberTools
 ///        antechamber.
 ///
@@ -15,16 +15,14 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
-#include "harness/registry.h"
+#include "atomiverse/molpy.hpp"
 
 namespace atv_reg_semiempirical_am1bcc_antechamber_charges {
 
@@ -122,29 +120,43 @@ constexpr double kChargeTolE = 6.0e-4;
 constexpr double kEquivalentTolE = 1.0e-12;
 constexpr double kNetChargeTolE = 1.0e-6;
 
-ATV::cpu::Frame build(const Molecule& m) {
-    const int n = static_cast<int>(m.atoms.size());
-    ATV::cpu::Frame f(n);
-    for (int i = 0; i < n; ++i) {
-        const auto k = static_cast<std::size_t>(i);
-        f.span(ATV::kAtom_atomic_number)[k] = m.atoms[k].z;
-        f.span(ATV::kAtom_x)[k] = static_cast<ATV::StorageReal>(m.atoms[k].x);
-        f.span(ATV::kAtom_y)[k] = static_cast<ATV::StorageReal>(m.atoms[k].y);
-        f.span(ATV::kAtom_z)[k] =
-            static_cast<ATV::StorageReal>(m.atoms[k].z_ang);
-        f.span(ATV::kAtom_tag)[k] = i;
+void populate(const Molecule& m, molrs::FrameRef& frame) {
+    molrs::KeyedMetaValue units{};
+    units.key = "units_style";
+    units.dtype = molrs::MetaType::String;
+    units.string_value = "electronic";
+    molrs::frame_set_meta(frame, std::move(units));
+    std::vector<std::uint64_t> species, left, right;
+    std::vector<double> x, y, z, charge;
+    for (const auto& atom : m.atoms) {
+        species.push_back(atom.z);
+        x.push_back(atom.x);
+        y.push_back(atom.y);
+        z.push_back(atom.z_ang);
+        charge.push_back(0.125 * charge.size());
     }
-    f.clear_tag_index();
-    f.rebuild_tag_index(0, n);
-    for (const auto& b : m.bonds)
-        f.add_bond(b[0], b[1], 0);
-    f.box = ATV::cpu::Box::cubic(40.0); // isolation only
-    return f;
+    for (const auto& bond : m.bonds) {
+        left.push_back(bond[0]);
+        right.push_back(bond[1]);
+    }
+    const auto n = m.atoms.size();
+    molrs::frame_set_column_u64(frame, "atoms", "atomic_number",
+                                {species.data(), n});
+    molrs::frame_set_column_f64(frame, "atoms", "x", {x.data(), n});
+    molrs::frame_set_column_f64(frame, "atoms", "y", {y.data(), n});
+    molrs::frame_set_column_f64(frame, "atoms", "z", {z.data(), n});
+    molrs::frame_set_column_f64(frame, "atoms", "charge", {charge.data(), n});
+    molrs::frame_set_column_u64(frame, "bonds", "atomi",
+                                {left.data(), left.size()});
+    molrs::frame_set_column_u64(frame, "bonds", "atomj",
+                                {right.data(), right.size()});
 }
 
 bool check_per_atom(const char* what, const Molecule& m,
                     const std::vector<double>& got,
                     const std::vector<double>& want, double tol) {
+    if (got.size() != want.size())
+        return false;
     double worst = 0.0;
     int worst_i = 0;
     for (std::size_t i = 0; i < want.size(); ++i) {
@@ -177,20 +189,25 @@ bool run_case(const Molecule& m) {
         const bool is_bcc = std::string(set) == "bcc";
         const char* label = is_bcc ? "bcc" : "abcg2";
 
-        auto frame = build(m);
         AM1 am1{m.net_charge};
         am1.density_tol = 1.0e-10;
         AM1BCCCharges model{am1, set};
         auto transport = molrs::frame_new();
-        ATV::cpu::to_molpy(frame, *transport);
+        populate(m, *transport);
         auto q = model.assign(*transport);
+        if (q.size() != m.atoms.size())
+            return false;
 
-        if (is_bcc) {
-            // Base stage: ATV AM1 Mulliken vs sqm's, before any averaging.
-            ok &= check_per_atom("am1", m,
-                                 model.last_am1_result().mulliken_charges,
-                                 m.sqm_mulliken, kBaseTolE);
-        }
+        const auto original =
+            molrs::frame_column_f64(*transport, "atoms", "charge");
+        for (int i = 0; i < n; ++i)
+            if (original[i] != 0.125 * i) {
+                std::fprintf(stderr, "FAIL: %s %s changed input charge %d\n",
+                             m.name, label, i);
+                ok = false;
+            }
+        ok &= check_per_atom("am1", m, model.last_am1_result().mulliken_charges,
+                             m.sqm_mulliken, kBaseTolE);
 
         double total = 0.0;
         for (int i = 0; i < n; ++i) {
@@ -239,5 +256,4 @@ int run() {
 
 } // namespace atv_reg_semiempirical_am1bcc_antechamber_charges
 
-ATV_REGRESSION("semiempirical/am1-bcc", "am1bcc-antechamber-charges",
-               atv_reg_semiempirical_am1bcc_antechamber_charges::run);
+int main() { return atv_reg_semiempirical_am1bcc_antechamber_charges::run(); }

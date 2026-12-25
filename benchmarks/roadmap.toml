@@ -29,10 +29,10 @@ label = "Canonical molecular RMP2 energy"
 scope = "Fresh RHF and all-electron canonical MP2 for water and eight waters in Cartesian STO-3G; total, reference, correlation and spin-channel energies against live PySCF."
 rows = ["rmp2.sto3g.energy"]
 cpu_rows = ["rmp2.sto3g.energy"]
-cuda_rows = []
+cuda_rows = ["rmp2.sto3g.energy"]
 cpu = "implemented"
-cuda = "pending_migration"
-reason = "CPU uses the public Python MP2 binding. The native CUDA energy solver is covered by C++ regressions and awaits a public Python binding."
+cuda = "implemented"
+reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
 
 [[capabilities]]
 id = "post-hf.rmp3.energy"
@@ -164,11 +164,11 @@ reason = "Relativistic molecular rows not migrated."
 id = "hf.delta_scf"
 chapter = "hartree-fock.md"
 label = "Delta-SCF / MOM / IMOM"
-scope = "Excited-state occupation and stability inputs not migrated."
+scope = "UHF MOM and IMOM alpha promotions in STO-3G on N2 and water."
 rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Excited-state occupation and stability inputs not migrated."
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived PySCF 2.15.1 energies, spin masks and densities in regressions/scf/uhf/delta-scf await live benchmark migration."
 
 [[capabilities]]
 id = "hf.rhf.hessian"
@@ -244,11 +244,11 @@ reason = "CPU and partial CUDA public periodic surfaces need separate matched mo
 id = "hf.periodic.kuhf"
 chapter = "hartree-fock.md"
 label = "k-point UHF"
-scope = "Periodic open-shell rows not migrated."
+scope = "H2/STO-3G in a 4 Bohr cube, two-point triplet meshes along a and c and a closed-shell control along a."
 rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Periodic open-shell rows not migrated."
+cpu = "implemented"
+cuda = "implemented"
+reason = "Standalone CPU and CUDA C++ Frame runs checked against PySCF 2.15.1. Benchmark migration remains open."
 
 [[capabilities]]
 id = "hf.diis"
@@ -588,3 +588,23 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "multiscale.gb-obc2"
+chapter = "multiscale.md"
+label = "Classical OBC-II and ACE implicit solvent"
+scope = "Single-rank C++ Evaluate. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "longrange.ewald-2d"
+chapter = "force-fields.md"
+label = "Open-z point-charge Ewald"
+scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."

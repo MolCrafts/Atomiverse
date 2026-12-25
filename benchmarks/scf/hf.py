@@ -161,14 +161,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     molpy = importlib.import_module("molpy")
     scf = importlib.import_module("atomiverse.scf")
     threadpoolctl = importlib.import_module("threadpoolctl")
-    name = ("Cuda" if participant.backend == "cuda" else "") + row.model["method"]
+    prefix = "Cuda" if participant.backend == "cuda" else ""
+    name = prefix + row.model["method"]
     cls = getattr(scf, name, None)
     if cls is None:
         raise BindingMissing(f"Public atomiverse.scf.{name} is absent from the loaded binary")
     correlation_method = row.model.get("correlation")
-    post_hf_cls = getattr(scf, correlation_method, None) if correlation_method else None
+    post_hf_cls = getattr(scf, prefix + correlation_method, None) if correlation_method else None
     if correlation_method and post_hf_cls is None:
-        raise BindingMissing(f"Public atomiverse.scf.{correlation_method} is absent from the loaded binary")
+        raise BindingMissing(f"Public atomiverse.scf.{prefix}{correlation_method} is absent from the loaded binary")
     module = importlib.import_module(cls.__module__)
     limits = threadpoolctl.threadpool_limits(limits=threads)
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()

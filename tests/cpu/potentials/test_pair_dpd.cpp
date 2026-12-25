@@ -10,7 +10,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <string_view>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/ghost_contract.h"
@@ -340,4 +343,54 @@ TEST(PairDpd, DeclareGhostsReadsVelocitiesAtStepFreshness) {
         EXPECT_EQ(c.find(v)->freshness, Freshness::step) << v;
         EXPECT_EQ(c.find(v)->access, GhostAccess::read) << v;
     }
+}
+
+TEST(PairDpd, LaunchSkipsNearOverlapAndCutoffButIncludesEpsilon) {
+    for (double r : {0.0, std::nextafter(1e-10, 0.0), 1e-10, kRc}) {
+        auto f = make_dpd_dimer();
+        f.span(kAtom_x)[1] = r;
+        f.span(kAtom_y)[1] = f.span(kAtom_z)[1] = 0;
+        cpu::Context ctx;
+        cpu::PairDpd pair{kA, 0, kT, kRc, kDt};
+        pair.build({ctx, f});
+        pair.launch({ctx, f, 0, 0});
+        const double w = r == 1e-10 ? 1 - r / kRc : 0;
+        EXPECT_NEAR(f.meta.get(kEnergy), 0.5 * kA * kRc * w * w, 1e-12) << r;
+        EXPECT_NEAR(f.span(kAtom_fx)[0], -kA * w, 1e-12) << r;
+        EXPECT_EQ(f.span(kAtom_fx)[0], -f.span(kAtom_fx)[1]);
+        pair.destroy({ctx, f});
+    }
+}
+
+TEST(PairDpd, ConstructorRejectsInvalidAmplitudeTables) {
+    using Table = std::vector<std::vector<double>>;
+    for (const Table& table :
+         {Table{}, Table{{1, 2}, {2}}, Table{{1, 2}, {3, 4}},
+          Table{{std::numeric_limits<double>::infinity()}}})
+        EXPECT_THROW((cpu::PairDpd{table, 1, kT, kRc, kDt}),
+                     std::invalid_argument);
+}
+
+TEST(PairDpd, LaunchUsesForceFieldTypesAndShiftedTagStream) {
+    auto f = make_dpd_dimer();
+    f.span(kAtom_type)[1] = 1;
+    f.span(kAtom_tag)[0] = 81;
+    f.span(kAtom_tag)[1] = 13;
+    auto reference = f;
+    cpu::Context ctx;
+    cpu::PairDpd table{{{2, kA}, {kA, 3}}, 1, kT, kRc, kDt, kSeed};
+    cpu::PairDpd scalar{kA, 1, kT, kRc, kDt, kSeed};
+    table.set_step(7);
+    table.build({ctx, f});
+    scalar.build({ctx, reference});
+    table.launch({ctx, f, 0, 4});
+    scalar.launch({ctx, reference, 0, 11});
+    EXPECT_EQ(f.meta.get(kEnergy), reference.meta.get(kEnergy));
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        EXPECT_EQ(f.span(key)[0], reference.span(key)[0]);
+        EXPECT_EQ(f.span(key)[0], -f.span(key)[1]);
+    }
+    EXPECT_NE(f.span(kAtom_fx)[0], dpd_force_at_step(1, 11)[0]);
+    table.destroy({ctx, f});
+    scalar.destroy({ctx, reference});
 }
