@@ -20,6 +20,36 @@ TEST(PairDpd, GraphEpochTracksEffectiveStreamArguments) {
     EXPECT_EQ(pair.graph_epoch(), initial + 2);
 }
 
+TEST(PairDpd, DestroyRestoresSinglePointNoiseScale) {
+    using namespace ATV;
+    using namespace atv_test::potentials;
+    cpu::PairDpd host{25, 4.5, 300, 2.5, 0.02};
+    cuda::PairDpd device{25, 4.5, 300, 2.5, 0.02};
+    auto frame = chains_frame();
+    auto copy = frame;
+
+    // Different MD overrides prevent identical stale scales masking each other.
+    host.set_timestep(0.01);
+    device.set_timestep(0.005);
+    const auto epoch = device.graph_epoch();
+    {
+        cpu::Evaluate cpu_eval;
+        cuda::Evaluate gpu_eval;
+        cpu_eval.set_neighbor(cpu::md::NeighborList<>{3, 0.3});
+        gpu_eval.set_neighbor(cuda::NeighborList{3, 0.3});
+        cpu_eval.set_evaluator_ref(host);
+        gpu_eval.set_evaluator_ref(device);
+        cpu_eval.build();
+        gpu_eval.build();
+        cpu_eval.run(frame);
+        gpu_eval.run(copy);
+    }
+    EXPECT_EQ(device.graph_epoch(), epoch + 1);
+    device.set_timestep(0.02);
+    EXPECT_EQ(device.graph_epoch(), epoch + 1);
+    radial::compare(std::move(host), std::move(device));
+}
+
 TEST(PairDpd, LaunchMatchesCpuWithNoiseAndConservativeVirial) {
     ATV::cpu::PairDpd host{25, 4.5, 300, 2.5, 0.005, 37291};
     ATV::cuda::PairDpd device{25, 4.5, 300, 2.5, 0.005, 37291};

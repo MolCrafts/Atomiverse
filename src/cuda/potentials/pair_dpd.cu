@@ -11,6 +11,7 @@ struct PairDpd::State {
     internal::ClusterTileEngine<tile::Dpd> tiles;
     tile::Dpd term{};
     double temperature;
+    double single_point_scale;
     std::vector<double> amplitudes;
     double* table = nullptr;
     ~State() { cudaFree(table); }
@@ -25,7 +26,8 @@ PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
     state_->term.gamma = gamma;
     state_->term.cutoff = cutoff;
     state_->term.seed = seed;
-    state_->term.inv_sqrt_dt = potentials::internal::dpd_inv_sqrt_dt(dt);
+    state_->single_point_scale = potentials::internal::dpd_inv_sqrt_dt(dt);
+    state_->term.inv_sqrt_dt = state_->single_point_scale;
 }
 
 PairDpd::PairDpd(std::vector<std::vector<double>> matrix, double gamma,
@@ -56,7 +58,10 @@ void PairDpd::set_step(BigInt step) {
 }
 
 void PairDpd::set_timestep(double dt) {
-    const double scale = potentials::internal::dpd_inv_sqrt_dt(dt);
+    set_noise_scale(potentials::internal::dpd_inv_sqrt_dt(dt));
+}
+
+void PairDpd::set_noise_scale(double scale) {
     if (state_->term.inv_sqrt_dt != scale) {
         state_->term.inv_sqrt_dt = scale;
         ++epoch_;
@@ -101,6 +106,7 @@ void PairDpd::build(const BuildContext& ctx) {
 }
 
 void PairDpd::destroy(const DestroyContext&) {
+    set_noise_scale(state_->single_point_scale);
     state_->tiles.destroy();
     cudaFree(state_->table);
     state_->table = nullptr;

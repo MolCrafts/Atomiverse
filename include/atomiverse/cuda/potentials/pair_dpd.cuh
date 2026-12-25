@@ -57,6 +57,7 @@ class PairDpd : public Pair, public TimestepConsumer {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    void set_noise_scale(double scale);
     std::uint64_t epoch_ = 0;
     struct State;
     std::unique_ptr<State> state_;

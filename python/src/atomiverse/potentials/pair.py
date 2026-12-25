@@ -144,20 +144,7 @@ LJSoft = _cpp.PairLJSoft
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
 CoulSoft = _cpp.PairCoulSoft
 
-#: Groot-Warren dissipative particle dynamics (DPD) —
-#: ``cpu::PairDpd(a [energy/length], gamma [energy·time/length²], temperature [temperature], cutoff [length],
-#: dt [time], seed)``. Coarse-grained: a particle is a blob of fluid, not an
-#: atom, so the conservative force is soft — ``F^C = a·w(r)·r̂`` with
-#: ``w = 1 − r/r_c``, reported energy ``U^C = ½·a·r_c·w²`` [energy] — and the
-#: coarsened-away motion returns as a pairwise dissipative/random thermostat
-#: with ``σ² = 2·gamma·k_B·T``. It is therefore a THERMOSTAT as well as a
-#: potential: install it instead of, not beside, a thermostat (it does *not*
-#: replace the integrator), and supply ``dt`` for single points. MD uses
-#: the integrator timestep for the ``1/√dt`` noise scale. Stress carries the conservative
-#: virial only, and the random force is redrawn every step from a stream keyed
-#: on seed, step and sorted global atom tags. Row order does not affect the
-#: draw. Setting ``gamma=0`` disables both thermostat terms.
-#: Python accepts one amplitude. C++ also accepts an ``a_matrix``.
+#: Single-amplitude pair evaluator. See ``PairDpd`` for units and thermostat semantics.
 Dpd = _cpp.PairDpd
 
 __all__ = [

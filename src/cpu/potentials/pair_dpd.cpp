@@ -16,7 +16,8 @@ namespace cpu {
 PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff,
                  double dt, std::uint64_t seed)
     : Pair(cutoff), a_default_(a), gamma_(gamma), temperature_(temperature),
-      inv_sqrt_dt_(potentials::internal::dpd_inv_sqrt_dt(dt)), seed_(seed) {
+      single_point_scale_(potentials::internal::dpd_inv_sqrt_dt(dt)),
+      inv_sqrt_dt_(single_point_scale_), seed_(seed) {
     potentials::internal::validate_dpd(a, gamma, temperature, cutoff);
 }
 

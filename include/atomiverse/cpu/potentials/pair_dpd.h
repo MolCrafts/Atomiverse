@@ -147,6 +147,11 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext&) override { loop_.reset(); }
 
+    /// @brief Restore the constructor noise scale for the next single point.
+    void destroy(const DestroyContext&) override {
+        inv_sqrt_dt_ = single_point_scale_;
+    }
+
   protected:
     void compute(const LaunchContext& ctx) override;
 
@@ -155,6 +160,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     std::vector<std::vector<double>> a_mat_;
     double gamma_ = 0;
     double temperature_ = 0;
+    double single_point_scale_;
     double inv_sqrt_dt_;
     std::uint64_t seed_ = 1;
     /// Stream index of loop step 0; see `set_step`.

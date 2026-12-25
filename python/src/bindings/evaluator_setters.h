@@ -401,29 +401,8 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                                    p.cutoff, p.dt, p.seed});
         },
         nb::arg("comp"),
-        "Append the Groot-Warren dissipative-particle-dynamics (DPD) pair "
-        "evaluator. DPD is COARSE-GRAINED — a particle stands for a blob of "
-        "fluid, not an atom — so the conservative force is soft, "
-        "F^C = a w(r) rhat with w = 1 - r/r_c and rhat along r_i - r_j "
-        "(reported energy U^C = a r_c w^2 / 2 [eV]), and the degrees of "
-        "freedom that were coarsened away come back as a pairwise "
-        "dissipative/random thermostat with sigma^2 = 2 gamma k_B T.\n\n"
-        "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, a NoseHoover / Langevin / CSVR thermostat. MD uses the "
-        "integrator timestep for the 1/sqrt(dt) noise scale. Single points "
-        "use the constructor dt.\n\n"
-        "Single-amplitude only: the C++ class's multi-component "
-        "a_matrix[type_i][type_j] constructor is not bound, so one `a` "
-        "[eV/A] applies to every pair.\n\n"
-        "Two consequences worth stating before you read a number off a run:\n"
-        "  * the reported stress carries the CONSERVATIVE virial only. The "
-        "dissipative and random forces are thermostat terms with zero mean at "
-        "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
-        "them would put timestep-dependent noise into every pressure without "
-        "changing its average.\n"
-        "  * the random draw is keyed by seed, step and sorted global atom "
-        "tags. Reordering rows preserves the draw. Setting gamma = 0 disables "
-        "both thermostat terms.");
+        "Append a PairDpd evaluator. See PairDpd for thermostat and timestep "
+        "semantics.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_bond_fene"),
