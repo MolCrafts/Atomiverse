@@ -309,3 +309,47 @@ def test_cuda_rks_restricted_grid_contract():
         limited.run(frame)
     assert not limited.converged() and limited.iterations() == 0
     assert frame.meta["energy"] == -314.15
+
+
+@pytest.mark.parametrize("option", [
+    {"select_cutoff": -1}, {"ci_coeff_cutoff": 1}, {"max_space": 1},
+    {"max_strings": 4097}, {"tol": float("nan")}, {"max_cycle": 0},
+    {"start_tol": 0}, {"tol_decay_rate": 2}, {"level_shift": 0},
+])
+def test_selected_ci_rejects_invalid_controls(option):
+    with pytest.raises(ValueError, match="SelectedCI"):
+        scf.SelectedCI(scf.RHF(basis="STO-3G"), **option)
+
+
+def test_selected_ci_owns_reference_and_returns_independent_arrays():
+    import atomiverse as av
+
+    method = av.SelectedCI(scf.RHF(basis="STO-3G", tol=1e-12), select_cutoff=0,
+                           ci_coeff_cutoff=0, max_strings=2)
+    gc.collect()
+    frame = h2_frame()
+    result = method.run(frame)
+    assert isinstance(result, av.SelectedCIResult)
+    assert result.converged and result.residual <= 1e-6
+    assert result.matvecs > 0 and result.workspace_bytes > 0
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-10)
+    alpha, beta, c = result.alpha, result.beta, result.coefficients
+    result.coefficients[:] = 0
+    assert np.linalg.norm(result.coefficients) == pytest.approx(1, abs=1e-12)
+    del result, method
+    gc.collect()
+    assert alpha.dtype == beta.dtype == np.uint64
+    np.testing.assert_array_equal(alpha, [1, 2])
+    np.testing.assert_array_equal(beta, alpha)
+    assert c.shape == (2, 2) and c.flags.c_contiguous
+    assert np.linalg.norm(c) == pytest.approx(1, abs=1e-12)
+
+
+def test_selected_ci_pruning_and_correlation_in_real_units():
+    rhf = scf.RHF(basis="STO-3G", tol=1e-12)
+    frame = h2_frame()
+    frame.meta["units_style"] = "real"
+    result = scf.SelectedCI(rhf, select_cutoff=0.1, ci_coeff_cutoff=0.01).run(frame)
+    assert result.coefficients.shape == (1, 1)
+    assert result.e_tot - rhf.energy() == pytest.approx(result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)

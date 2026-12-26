@@ -52,6 +52,7 @@
 #ifdef ATV_HAS_HF
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
+#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
 #include "xc_names.h"
@@ -385,6 +386,94 @@ void bind_scf(nb::module_& m) {
         .def_ro("frozen", &MP3Result::frozen);
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+
+    using ATV::cpu::scf::SelectedCI;
+    using ATV::cpu::scf::SelectedCIResult;
+    using Masks = nb::ndarray<nb::numpy, std::uint64_t, nb::ndim<1>>;
+    nb::class_<SelectedCIResult>(m, "SelectedCIResult",
+                                 "Variational state. Energies and residual in "
+                                 "Hartree. Arrays are independent copies.")
+        .def_ro("e_tot", &SelectedCIResult::e_tot)
+        .def_ro("e_corr", &SelectedCIResult::e_corr)
+        .def_ro("residual", &SelectedCIResult::residual)
+        .def_ro("macrocycles", &SelectedCIResult::macrocycles)
+        .def_ro("matvecs", &SelectedCIResult::matvecs)
+        .def_ro("workspace_bytes", &SelectedCIResult::workspace_bytes)
+        .def_ro("converged", &SelectedCIResult::converged)
+        .def_prop_ro(
+            "alpha",
+            [](const SelectedCIResult& r) {
+                return to_owned_array<Masks>(r.alpha(), {r.alpha().size()});
+            },
+            "Sorted alpha masks. Bit zero is the lowest MO.")
+        .def_prop_ro(
+            "beta",
+            [](const SelectedCIResult& r) {
+                return to_owned_array<Masks>(r.beta(), {r.beta().size()});
+            },
+            "Sorted beta masks. Bit zero is the lowest MO.")
+        .def_prop_ro(
+            "coefficients",
+            [](const SelectedCIResult& r) {
+                return to_matrix_array(r.coefficients(), r.alpha().size(),
+                                       r.beta().size());
+            },
+            "Normalized amplitudes with alpha rows and beta columns.");
+
+    nb::class_<SelectedCI>(
+        m, "SelectedCI",
+        "One variational ground state on molecular RHF. Selection, tolerances "
+        "and shift in Hartree. Pruning uses spin marginal norms.")
+        .def(
+            "__init__",
+            [](SelectedCI* self, MethodHandle<RHF>& rhf, double select_cutoff,
+               double ci_coeff_cutoff, double tol, double start_tol,
+               double tol_decay_rate, double level_shift, int max_space,
+               int max_cycle, int max_strings) {
+                SelectedCI ci(rhf.method);
+                ci.select_cutoff = select_cutoff;
+                ci.ci_coeff_cutoff = ci_coeff_cutoff;
+                ci.tol = tol;
+                ci.start_tol = start_tol;
+                ci.tol_decay_rate = tol_decay_rate;
+                ci.level_shift = level_shift;
+                ci.max_space = max_space;
+                ci.max_cycle = max_cycle;
+                ci.max_strings = max_strings;
+                ATV::cpu::scf::internal::validate_selected_ci(
+                    ci, ATV::cpu::scf::internal::selected_ci_cpu_width);
+                new (self) SelectedCI(ci);
+            },
+            nb::arg("rhf"), nb::kw_only(), nb::arg("select_cutoff") = 1e-3,
+            nb::arg("ci_coeff_cutoff") = 1e-4, nb::arg("tol") = 1e-12,
+            nb::arg("start_tol") = 3e-4, nb::arg("tol_decay_rate") = 0.3,
+            nb::arg("level_shift") = 1e-3, nb::arg("max_space") = 12,
+            nb::arg("max_cycle") = 100, nb::arg("max_strings") = 512,
+            nb::keep_alive<1, 2>())
+        .def_ro("select_cutoff", &SelectedCI::select_cutoff)
+        .def_ro("ci_coeff_cutoff", &SelectedCI::ci_coeff_cutoff)
+        .def_ro("tol", &SelectedCI::tol)
+        .def_ro("start_tol", &SelectedCI::start_tol)
+        .def_ro("tol_decay_rate", &SelectedCI::tol_decay_rate)
+        .def_ro("level_shift", &SelectedCI::level_shift)
+        .def_ro("max_space", &SelectedCI::max_space)
+        .def_ro("max_cycle", &SelectedCI::max_cycle)
+        .def_ro("max_strings", &SelectedCI::max_strings)
+        .def(
+            "run",
+            [](SelectedCI& self, nb::object frame) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                auto result = [&] {
+                    nb::gil_scoped_release release;
+                    return self.run(work);
+                }();
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
+            "publish the total in Frame units.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",

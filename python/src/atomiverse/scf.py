@@ -84,6 +84,10 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
+``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
+    Run fresh molecular RHF and one adaptive variational ground state.
+    The result holds Hartree energies, sorted spin masks and amplitudes.
+
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
@@ -186,6 +190,11 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
 
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
+
+if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
+    SelectedCI = _cpp.SelectedCI
+    SelectedCIResult = _cpp.SelectedCIResult
+    __all__ += ["SelectedCI", "SelectedCIResult"]
 
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
