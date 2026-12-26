@@ -307,6 +307,7 @@ drivers*:
 ```cpp
 // 1. Optimize
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");  // Match the Hessian default (Å, eV).
 opt.set_optimizer(cpu::minimizer::LBFGS{/* ... */});
 opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 opt.build();  opt.run(frame, 100);
