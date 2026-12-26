@@ -26,6 +26,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
@@ -228,4 +229,22 @@ TEST(StabilityAnalysis, LowestPairReturnsLowestDavidsonMode) {
         EXPECT_NEAR(sigma(i), lambda * mode(i), 1e-7);
     }
     EXPECT_NEAR(norm, 1.0, 1e-12);
+}
+
+TEST(StabilityResponse, SigmaPlusMatchesBothDenseChannels) {
+    auto syn = make_synthetic(8, 3, 19);
+    OrbitalHessian h{syn.det, syn.eri};
+    IntegralWorkspace ints;
+    ints.n_basis = 8;
+    ints.ERI = syn.eri;
+    cpu::scf::internal::ExactJK jk;
+    jk.prepare(ints.view());
+    cpu::scf::internal::StabilityResponse response{syn.det, jk};
+    const RealVector trial = xt::linspace<double>(-0.4, 0.8, h.n_ov());
+    for (auto ch : {Channel::singlet, Channel::triplet}) {
+        const auto sigma = response.sigma_plus(trial, ch);
+        const auto expected = h.sigma_plus(trial, ch);
+        for (int i = 0; i < h.n_ov(); ++i)
+            EXPECT_NEAR(sigma(i), expected(i), 1e-12);
+    }
 }

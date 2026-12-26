@@ -30,7 +30,8 @@ class StabilityAnalysis {
     /// @brief Rotation-space size at or below which `lowest` uses the dense
     ///        eigensolve; above it, the matrix-free Davidson path
     ///        (dimensionless; member, not a config bag).
-    int dense_threshold = 512;
+    static constexpr int default_dense_threshold = 512;
+    int dense_threshold = default_dense_threshold;
 
     /// @brief Lowest eigenvalue of (A + B)_ch — dense for
     ///        n_ov ≤ dense_threshold, Davidson otherwise.
@@ -74,6 +75,24 @@ class StabilityAnalysis {
     Root solve_davidson_(Channel ch) const; ///< Matrix-free lowest root.
 
     const OrbitalHessian& hessian_; ///< Borrowed kernel.
+};
+
+class ExactJK;
+
+/// Real RHF A+B action without an AO tensor or MO quarter transforms.
+class StabilityResponse {
+  public:
+    /// Borrow the J/K engine and extract the integer-occupied and virtual MOs.
+    StabilityResponse(const SlaterDeterminant& det, const ExactJK& jk);
+    /// Apply the channel Hessian to an ai-ordered trial vector.
+    RealVector sigma_plus(const RealVector& trial, Channel ch) const;
+    /// Lowest Davidson eigenpair with the orbital gaps as preconditioner.
+    StabilityAnalysis::Root lowest_pair(Channel ch) const;
+
+  private:
+    const ExactJK& jk_;
+    RealMatrix occupied_, virtual_;
+    RealVector gaps_;
 };
 
 } // namespace internal
