@@ -32,10 +32,10 @@ __global__ void evaluate(Point* points, int n) {
 }
 
 void grid(double* r, int n, electronic::PbeEndpoint endpoint) {
-    cuda::xc::xc_pbe_spin_grid(
+    ATV::cuda::xc::xc_pbe_spin_grid(
         XCType::PBE, r, r + n, r + 2 * n, r + 3 * n, r + 4 * n, r + 5 * n,
         r + 6 * n, r + 7 * n, r + 8 * n, r + 9 * n, r + 10 * n, n, nullptr,
-        cuda::xc::SpinDensityPolicy::PositivePart, endpoint);
+        ATV::cuda::xc::SpinDensityPolicy::PositivePart, endpoint);
 }
 
 void fields() {
