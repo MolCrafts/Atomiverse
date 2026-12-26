@@ -4,6 +4,7 @@
 ///        the image handling of the `initial_integrate` drift.
 
 #include <gtest/gtest.h>
+#include <limits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -42,4 +43,33 @@ TEST(VelocityVerlet, LaunchLeavesBoxCrossingUnwrapped) {
         {context, frame, ATV::slot_of(ATV::md::Phase::initial_integrate), 0});
     EXPECT_NEAR(frame.span(ATV::kAtom_x)[0], 10.1, 1e-14);
     EXPECT_DOUBLE_EQ(frame.span(ATV::kAtom_x)[1], -.1);
+}
+
+TEST(VelocityVerlet, LaunchSkipsBothKicksAndDriftForMasslessRows) {
+    using namespace ATV;
+    cpu::Context context;
+    cpu::Frame f(1);
+    f.span(kAtom_mass)[0] = 0;
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_vx)[0] = 2;
+    f.span(kAtom_x)[0] = 1;
+    cpu::md::VelocityVerlet vv(kDt);
+    for (auto phase :
+         {md::Phase::initial_integrate, md::Phase::final_integrate}) {
+        vv.launch({context, f, slot_of(phase), 0});
+        EXPECT_EQ(f.span(kAtom_vx)[0], 2);
+        EXPECT_EQ(f.span(kAtom_x)[0], 1);
+    }
+}
+
+TEST(VelocityVerlet, BuildRejectsNegativeOrNonfiniteMass) {
+    using namespace ATV;
+    cpu::Context context;
+    cpu::Frame f(1);
+    cpu::md::VelocityVerlet vv(kDt);
+    for (double mass : {-1., std::numeric_limits<double>::quiet_NaN(),
+                        std::numeric_limits<double>::infinity()}) {
+        f.span(kAtom_mass)[0] = mass;
+        EXPECT_THROW(vv.build({context, f}), std::invalid_argument);
+    }
 }

@@ -272,7 +272,20 @@ skin_gate_k(const int* __restrict__ orig_index, int num_slots,
             pos_t* __restrict__ cl_x, pos_t* __restrict__ cl_y,
             pos_t* __restrict__ cl_z, ClusterImage* __restrict__ images,
             T image_cut, double skin, Box box_arg, const Box* reference_box,
-            Control* control, SkinGateHandle handle ATV_REBUILD_GATE_PARAM) {
+            Control* control, SkinGateHandle handle,
+            const int* enabled ATV_REBUILD_GATE_PARAM) {
+    if constexpr (Gate) {
+        if (enabled && !*enabled) {
+            if (blockIdx.x == 0 && threadIdx.x == 0) {
+#ifdef ATV_GPU_HIP
+                control->rebuilt = 0;
+#else
+                cudaGraphSetConditional(handle, 0u);
+#endif
+            }
+            return;
+        }
+    }
 #ifdef ATV_GPU_HIP
     if constexpr (!Gate) {
         ATV_REBUILD_GATE_RETURN;
@@ -348,7 +361,7 @@ void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
         slots.orig_index, slots.num_slots, x, y, z, slots.ref_x, slots.ref_y,
         slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
         force_t(slots.image_cut), skin, box, reference_box, control, {},
-        nullptr);
+        slots.enabled, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -364,7 +377,7 @@ void launch_skin_gate(const ClusterSlots& slots, const pos_t* pos_x,
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, slots.ref_x,
         slots.ref_y, slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z,
         slots.images, T(slots.image_cut), skin, box, reference_box, control,
-        handle ATV_REBUILD_GATE_ARG);
+        handle, slots.enabled ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -379,8 +392,8 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x,
     skin_gate_k<T, false><<<grid, 256, 0, stream>>>(
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, nullptr,
         nullptr, nullptr, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
-        T(slots.image_cut), 0.0, box, nullptr, nullptr,
-        {} ATV_REBUILD_GATE_ARG);
+        T(slots.image_cut), 0.0, box, nullptr, nullptr, {},
+        nullptr ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

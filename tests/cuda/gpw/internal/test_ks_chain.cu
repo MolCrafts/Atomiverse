@@ -713,6 +713,7 @@ struct SpinTestChain {
                       const std::vector<DeviceProduct>& b,
                       const std::vector<double>& ions,
                       const std::vector<double>& local, XCType xc) {
+        chain->prepare_uks(xc);
         SpinTestBuffers buffers(stream);
         auto* da = buffers.upload(a);
         auto* db = buffers.upload(b);
@@ -774,6 +775,22 @@ void spin_matches_cpu(const UniformGrid& grid,
               1e-9 * std::max(1., max_abs(ab)) + 1e-12);
 }
 } // namespace
+
+TEST(KsChainDevice, PrepareUksReservesAndReusesSpinFields) {
+    DeviceKsChain chain(to_desc(cubic_grid(12, 6.)));
+    EXPECT_EQ(chain.d_rho_a(), nullptr);
+    chain.prepare_uks(XCType::PADE);
+    const auto* alpha = chain.d_rho_a();
+    ASSERT_NE(alpha, nullptr);
+    ASSERT_NE(chain.d_rho_b(), nullptr);
+    ASSERT_NE(chain.d_vxc_b(), nullptr);
+    ASSERT_NE(chain.d_veff_b(), nullptr);
+    EXPECT_THROW(chain.run_uks_from_rho(alpha, chain.d_rho_b(), nullptr,
+                                        nullptr, XCType::PBE),
+                 std::logic_error);
+    chain.prepare_uks(XCType::PBE);
+    EXPECT_EQ(chain.d_rho_a(), alpha);
+}
 
 TEST_P(KsChainDevice, RunUksMatchesCpuForUnequalChannelsAndSpinSwap) {
     const auto grid = cubic_grid(12, 6.);

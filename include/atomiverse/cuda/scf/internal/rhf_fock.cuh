@@ -51,7 +51,7 @@ class RHFFock {
     double* d_temp_ = nullptr;
 };
 
-/// @brief Fock build with device integral kernels (s + p, l ≤ 1).
+/// @brief Fock build with uniform s/p or ragged device integral kernels.
 ///
 /// Wave 4: molecular shell list (mixed Z OK). Host provides per-shell α/c/L
 /// and atom ownership; geometry centers expand on device from atom positions.
@@ -73,11 +73,11 @@ class RHFFockDevice {
                   const double* coeff_mol, const int* L_mol,
                   const int* atom_of_mol, int n_occ, double level_shift = 0.0);
 
-    /// @brief Ragged Cartesian shells, every l ≤ 3.
+    /// @brief Ragged Cartesian shells, every l ≤ 4.
     ///
     /// `alpha` / `coeff` are the raw basis-table contraction (not
     /// physically normalized). `nprim[s]` / `prim_off[s]` index that
-    /// flat list. Device `launch_*_lgt1` builds S, T, V, and the ERI.
+    /// flat list. The device Hermite engine builds S, T, V, and the ERI.
     /// When `spherical` is true the SCF dimension is the 2l+1 basis and
     /// the Cartesian tensors are sandwiched with CartToSph on device.
     /// @param n_prim_total Length of `alpha` and `coeff`.

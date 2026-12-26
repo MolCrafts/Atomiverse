@@ -116,10 +116,12 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
 // live tile chunks, then the extras, so each block sums the same partials in
 // the same order as a contiguous layout would.
 template <bool Energy, bool Virial, bool Derivative>
-__global__ void reduce_partials(const acc_t* partial, const int* tile_count,
-                                int tile_slots, int extra_slots, int stride,
-                                EnergyTerm energy, acc_t* stress,
-                                acc_t* derivative) {
+__global__ void
+reduce_partials(const acc_t* partial, const int* tile_count, int tile_slots,
+                int extra_slots, int stride, EnergyTerm energy, acc_t* stress,
+                acc_t* derivative, const int* enabled = nullptr) {
+    if (enabled && !*enabled)
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const int chunks = (*tile_count + warp::subgroups_per_block(kTileBlock) - 1)
                        / warp::subgroups_per_block(kTileBlock);
@@ -168,7 +170,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     const int* __restrict__ tile_count, Box box_arg,
     const ClusterImage* __restrict__ images, force_t cut2, int owned_rows,
     const int* __restrict__ row_counts, fixed_t* fx, fixed_t* fy, fixed_t* fz,
-    ForceFault* fault, acc_t* partial, int partial_stride) {
+    ForceFault* fault, acc_t* partial, int partial_stride, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     using Param = typename Term::Param;
     const ForceBox box = box_arg.current().as<force_t>();
     // Device-decided owned count (multi-GPU), else the host count.
@@ -244,11 +248,19 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 } else {
                     box.min_image(dx, dy, dz);
                 }
-                const force_t r2 = dx * dx + dy * dy + dz * dz;
+                force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
                 if (ai >= 0 && aj >= 0 && ai != aj
                     && (mask & (warp::lane_bit(jlane))) && r2 > 0
                     && r2 < cut2) {
+                    // Virtual sites keep the physical neighbor guard but
+                    // use their own separation for both force and virial.
+                    if constexpr (requires {
+                                      term.displace(a, pj, dx, dy, dz);
+                                  }) {
+                        term.displace(a, pj, dx, dy, dz);
+                        r2 = dx * dx + dy * dy + dz * dz;
+                    }
                     const auto c = [&] {
                         if constexpr (requires {
                                           term.pair(r2, a, pj, dx, dy, dz);
@@ -544,18 +556,24 @@ class ClusterTileEngine {
         if (!tile_slots_ || p->num_clusters == 0)
             return;
         const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        // Rebuild hooks run before pre_force, even on a rebuild step.
+        if (ctx.runtime.md.dynamic_charges)
+            gather(stream);
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
+        const auto& term = live ? *live : term_;
+        auto fx = f.atoms.fx, fy = f.atoms.fy, fz = f.atoms.fz;
+        if constexpr (requires { term.force_columns(fx, fy, fz); })
+            term.force_columns(fx, fy, fz);
         auto run = [&](auto ortho) {
             constexpr bool O = decltype(ortho)::value;
             cluster_tile<Term, O, Energy, Virial, OpenZ>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
-                    live ? *live : term_, p->cl_x, p->cl_y, p->cl_z, open_z,
-                    params_, p->cl_orig_index, packed_.ci, packed_.j,
-                    packed_.masks, tile_count_(), ctx.runtime.host_box,
-                    p->cl_image, cut2, n_owned, f.row_counts, f.atoms.fx,
-                    f.atoms.fy, f.atoms.fz, f.force_fault, partial_,
-                    partial_capacity_);
+                    term, p->cl_x, p->cl_y, p->cl_z, open_z, params_,
+                    p->cl_orig_index, packed_.ci, packed_.j, packed_.masks,
+                    tile_count_(), ctx.runtime.host_box, p->cl_image, cut2,
+                    n_owned, f.row_counts, fx, fy, fz, f.force_fault, partial_,
+                    partial_capacity_, ctx.runtime.opt.enabled);
         };
         if (ctx.runtime.host_box.ortho)
             run(std::true_type{});
@@ -613,7 +631,8 @@ class ClusterTileEngine {
                 <<<grid_size(partial_capacity_), kDefaultBlock, 0,
                    static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
                     partial_, tile_count_(), tile_slots_, extra_,
-                    partial_capacity_, energy, stress, derivative);
+                    partial_capacity_, energy, stress, derivative,
+                    ctx.runtime.opt.enabled);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
     }

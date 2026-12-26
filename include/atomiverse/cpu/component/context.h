@@ -41,6 +41,7 @@ class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 
 namespace md {
+class DistanceConstraints;
 struct AtomSortState;
 struct PairList;
 class ChunkForces;
@@ -171,6 +172,8 @@ struct DynamicsServices {
     const BigInt* n_constraints_by_type = nullptr;
     int n_constraint_types = 0;
     bool constraints_by_type_known = false;
+    /// SHAKE solvers borrowing the integrator's final drift, linked at build.
+    md::DistanceConstraints* shake = nullptr;
 
     /// @brief True only while the final step of the current `run(n_steps)`
     /// call is executing. Set by the Dynamics driver loop before the last

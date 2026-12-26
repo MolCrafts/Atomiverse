@@ -591,7 +591,7 @@ compatible campaign/source/protocol identities, detects duplicate conflicting
 cells, and preserves failures; the merge command is not implemented in the HF
 slice. Selective developer runs are marked partial.
 
-`molci run benchmark-hf` runs the campaign against one dev commit and a
+`tools/check.py benchmark-hf` runs the campaign against one dev commit and a
 local MolPy checkout. It runs the framework/binding tests and selected
 CPU tier, validates
 the snapshot through molci, and preserves numerical failures and hardware
