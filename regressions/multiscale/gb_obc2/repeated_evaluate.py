@@ -25,7 +25,7 @@ def check_identity(frame, columns, bond):
 
 
 def replay(case, pin, order, repeat):
-    particles = np.array(case["atoms"])[order]
+    particles = np.array(case["atoms"], dtype=float)[order]
     cutoff = 10 * case.get("cutoff", 0)
     modes = av.GbObc2.Mode
     mode = (
