@@ -999,9 +999,7 @@ void Frame::build_special_list() {
 
     struct SpecialRow {
         std::vector<TagInt> values;
-        int n12 = 0;
-        int n13 = 0;
-        int n14 = 0;
+        int counts[3]{}; // Cumulative 1–2, 1–3 and 1–4 counts.
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
     int widest = 0;
@@ -1015,7 +1013,7 @@ void Frame::build_special_list() {
         pending.push_back(root);
         seen[root] = root;
         std::size_t begin = 0;
-        for (int depth = 1; depth <= 3; ++depth) {
+        for (int& count : out.counts) {
             const auto end = pending.size();
             for (auto i = begin; i < end; ++i) {
                 for (int next : adjacency[pending[i]]) {
@@ -1030,12 +1028,7 @@ void Frame::build_special_list() {
             for (auto i = end; i < pending.size(); ++i)
                 out.values.push_back(tags[pending[i]]);
             begin = end;
-            if (depth == 1)
-                out.n12 = static_cast<int>(out.values.size());
-            else if (depth == 2)
-                out.n13 = static_cast<int>(out.values.size());
-            else
-                out.n14 = static_cast<int>(out.values.size());
+            count = static_cast<int>(out.values.size());
         }
         widest = std::max(widest, static_cast<int>(out.values.size()));
     }
@@ -1045,9 +1038,8 @@ void Frame::build_special_list() {
     auto values = span(kAtom_special);
     for (int row = 0; row < n; ++row) {
         const auto& src = rows[static_cast<std::size_t>(row)];
-        counts(row, 0) = src.n12;
-        counts(row, 1) = src.n13;
-        counts(row, 2) = src.n14;
+        for (int shell = 0; shell < 3; ++shell)
+            counts(row, shell) = src.counts[shell];
         for (std::size_t i = 0; i < src.values.size(); ++i)
             values(row, static_cast<int>(i)) = src.values[i];
     }
