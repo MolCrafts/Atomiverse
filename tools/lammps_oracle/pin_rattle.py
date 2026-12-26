@@ -48,13 +48,14 @@ def replay(sim, case, mode, chunks):
             ("v", 1, 3),
         ]:
             record[key] = list(sim.gather_atoms(key, dtype, count))
-        print(json.dumps(record, allow_nan=False, separators=(",", ":")))
+        if sim.extract_setting("world_rank") == 0:
+            print(json.dumps(record, allow_nan=False, separators=(",", ":")))
 
 
 if __name__ == "__main__":
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
-        if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
-            raise RuntimeError("requires single-rank LAMMPS 22 July 2025")
+        if sim.version() != 20250722 or sim.extract_setting("world_size") != 2:
+            raise RuntimeError("requires two-rank LAMMPS 22 July 2025")
         for name in CASES:
             if name == "startup":
                 replay(sim, name, "samples", [0])
