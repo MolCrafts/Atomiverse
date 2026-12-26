@@ -13,14 +13,8 @@
 /// Not a Component. Outer `cuda::Evaluate` / `cuda::md::MD` nest it with
 /// `set_evaluator` / `on(phase).add`, which mounts a private slot.
 ///
-/// **Energy:** device integrals, no host ERI. STO-3G l ≤ 1 uses
-/// `launch_*_sp`. Cartesian l ≤ 3 uses `launch_*_lgt1`. Spherical bases
-/// with l ≤ 3 (def2-SVP, def2-TZVP) use that Cartesian engine and the
-/// CPU CartToSph sandwich on device. l ≥ 4 throws `launch_eri_g`.
-/// **Forces:** STO-3G s/p (`launch_rhf_forces_sp`). Any other basis
-/// throws `launch_rhf_forces_lgt1` on `run(Frame&)` / `forces(Frame&)`
-/// when `compute_force` is set — `with_gradient(false)` keeps that
-/// energy. `run(const Frame&)` never assembles forces.
+/// Uniform STO-3G s/p and ragged all-electron shells through g use
+/// device integrals and analytic gradients. The const run omits forces.
 ///
 /// Units: `kEnergy` [eV] from `run(Frame&)` only; forces `kAtom_f*`
 /// [eV/Å]; `energy()` [Hartree]. `run(const Frame&)` writes nothing.
@@ -46,12 +40,14 @@
 #include <vector>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV {
@@ -61,13 +57,23 @@ namespace scf {
 struct RhfLoopState;
 class MP2;
 class CCSD;
+class SelectedCI;
+class ADC;
+namespace internal {
+class EspFit;
+struct IpRequest;
+} // namespace internal
+template <class Method>
+class TDA;
+template <class Method>
+class FCI;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
 ///
 /// Closed-shell RHF. Construct with basis (and optional SCF knobs); Frame
 /// in/out only. The self-consistency loop is this Driver. Private device
-/// workspace is owned by this object and released when `run` / `forces`
-/// returns.
+/// scratch is released on return. Standalone results retain the device
+/// orbitals, ERIs and shell data for TDA until the next solve or destruction.
 class RHF : public cuda::Driver<ATV::scf::Phase>,
             public cuda::DriverNode,
             public cuda::HF {
@@ -88,6 +94,25 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        nuclear forces after SCF (standalone `forces()` always
     ///        computes them). Mutable for `with_gradient` chaining only.
     bool compute_force = true;
+
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    RHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
+
+    /// @brief External sites [Å, e] for standalone STO-3G s/p calculations.
+    std::vector<cpu::EmbeddingSite> point_charges;
+    /// @brief Include the Coulomb energy and forces between distinct sites.
+    bool embed_self_energy = true;
+    /// @brief Reaction forces from the last standalone force evaluation.
+    /// @return Forces in input order [eV/Å], empty after energy-only runs.
+    const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const {
+        return site_forces_;
+    }
 
     /// @brief Construct RHF parameters (primary public form).
     /// @param basis_in Basis set (e.g. `BasisSet::STO3G`).
@@ -179,12 +204,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     int iterations() const { return iterations_; }
 
     /// @brief True when the most recent force assembly used device kernels
-    ///        (s/p STO-3G path). False for energy-only. Out-of-coverage
+    ///        for the gradient. False for energy-only. Out-of-coverage
     ///        `forces()` throws instead of a host fallback.
     bool last_force_on_device() const { return last_force_device_; }
 
     /// @brief True when the most recent SCF built integrals on device
-    ///        (`launch_*_sp` or `launch_*_lgt1`), including a non-zero
+    ///        (uniform or ragged), including a non-zero
     ///        level shift. False only if `run` / `forces` has not completed
     ///        a device SCF (a missing kernel throws instead of host-filling).
     bool last_scf_on_device() const { return last_device_sp_; }
@@ -196,6 +221,14 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
   private:
     friend class MP2;
     friend class CCSD;
+    friend class internal::EspFit;
+    friend class SelectedCI;
+    friend class ADC;
+    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
+                       internal::EspFit* esp = nullptr);
+    friend class TDA<RHF>;
+    const SCFWorkspace& reference_() const;
+    friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
     void cache_host_types(const cpu::Frame& frame);
 
@@ -208,19 +241,19 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     ///        `compute_force`. `run(const Frame&)` passes false.
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
     /// @return Iterations executed.
+    template <class Correlation = MP2>
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool nuclear_forces, bool host_current = false,
-                    MP2* correlation = nullptr, bool accumulate = false,
-                    CCSD* coupled_cluster = nullptr);
+                    Correlation* correlation = nullptr, bool accumulate = false,
+                    SelectedCI* selected = nullptr,
+                    internal::IpRequest* ip = nullptr,
+                    internal::EspFit* esp = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
     /// @brief Build or rebuild the private integral workspace at `frame`.
-    /// @param nuclear_forces Refuse a basis with no device force kernel
-    ///        before the SCF starts. Ignored by `run(const Frame&)`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
-                   bool host_current);
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,
@@ -230,7 +263,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Free the private integral workspace, if any.
     void release_engine_();
 
-    /// @brief Device s/p analytic forces into `frame` [eV/Å].
+    /// @brief Device analytic forces into `frame` [eV/Å].
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
 
     /// @brief One D2H of the device energy scalar into `energy_ha_` [Ha].
@@ -244,6 +277,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     bool last_device_sp_ = false;
     /// Nuclear Z [e] for shell packing; refreshed only at an identity change.
     std::vector<int> host_Z_;
+    std::vector<cpu::EmbeddingForce> site_forces_;
 };
 
 } // namespace scf

@@ -44,7 +44,7 @@ int run(int argc, char** argv) {
     const int n_iter = (argc > 1) ? std::atoi(argv[1]) : 1;
     const int n = (n_iter > 0) ? n_iter : 1;
 
-    const cpu::scf::D4 d4{};
+    const cpu::scf::D4 d4{.s9 = 1.0};
     double got = 0.0;
     for (int i = 0; i < n; ++i)
         got = d4.energy(frame);

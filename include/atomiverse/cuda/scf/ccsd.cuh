@@ -41,7 +41,13 @@ class CCSD {
 
   private:
     friend class RHF;
-    double evaluate_(const SCFWorkspace&, cuda::Frame&, cudaStream_t);
+    struct Storage;
+    std::shared_ptr<Storage> storage_;
+    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
+                         bool);
+    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
+                          bool);
+    double retrieve_result_(cuda::Context&);
     RHF& mf_;
     cpu::scf::CCSDResult result_{};
 };

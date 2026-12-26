@@ -107,6 +107,29 @@ void check(const Record& r) {
         EXPECT_NEAR(raw, 0., 1e-10);
     }
 }
+// PySCF 2.15.1, pin_rhf_high_l.py, shells 4 and 10. The bra
+// center derivatives have the opposite sign from ipkin and ipnuc.
+TEST_F(GaussianCoreDerivatives, InspectContractedGPair) {
+    const double alpha[] = {.9, .4},
+                 coeff[] = {.7470751769771943, .03442592325631634};
+    Engine engine({{2, alpha, coeff, {0, 0, 0}, 4, 15, 0},
+                   {2, alpha, coeff, {.2, -.6, .8}, 4, 15, 15}},
+                  {{1, {0, 0, 0}},
+                   {1, {.2, -.6, .8}},
+                   {1, {-.7, .3, .1}},
+                   {1, {.1, .5, .7}}},
+                  false);
+    const auto block = engine.inspect(0, 1);
+    constexpr int n = 15 * 15;
+    ASSERT_EQ(block.size(), 26 * n);
+    EXPECT_NEAR(block[0], .9907033567706655, 1e-11);
+    EXPECT_NEAR(block[n], -2.0621969577545247, 1e-11);
+    EXPECT_NEAR(block[2 * n], .6991875367524412, 1e-11);
+    EXPECT_NEAR(block[5 * n - 1], 1.6645371774420656, 1e-11);
+    EXPECT_NEAR(block[8 * n], -.7063552205882282, 1e-11);
+    EXPECT_NEAR(block[11 * n - 1], -1.8202871281609483, 1e-11);
+}
+
 TEST_F(GaussianCoreDerivatives, CartesianThroughF) {
     const auto& r = pin("through_f_cart");
     check(r);
@@ -231,7 +254,7 @@ TEST_F(GaussianCoreDerivatives, RejectsInvalidInputs) {
     auto nn = r.nuclei;
     EXPECT_THROW(Engine(sh, nn, true, 1), std::length_error);
     EXPECT_THROW(Engine(sh, nn, true, 64u << 20, 0), std::invalid_argument);
-    sh[0].l = 4;
+    sh[0].l = 5;
     EXPECT_THROW(Engine(sh, nn, true), std::invalid_argument);
     sh = r.shells();
     sh[0].center[0] = std::numeric_limits<double>::quiet_NaN();

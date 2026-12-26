@@ -6,24 +6,17 @@
 /// `cuda::minimizer::Minimize` next to `CG` / `SteepestDescent`.
 ///
 /// Execution model: the search-direction iteration (history update,
-/// two-loop recursion, step application) is device-resident and replayed
-/// as one captured graph. The curvature test and the pair ring live on the
+/// two-loop recursion, step application) is device-resident. The curvature test and the pair ring live on the
 /// device: a candidate pair is staged in a spare buffer and swapped in only
 /// when y·s > 1e-10, so a rejected pair never overwrites the oldest stored
 /// one. The recursion launches a fixed `2 memory + 1` vector passes (each
 /// update fused with the next inner product, y·y cached per pair; passes
 /// beyond the stored count exit at once), so the launch sequence does not
-/// depend on device state. Host touch points per iteration:
-///   - `convergence_check` runs the shared `ConvCheck` bridge (the
-///     metrics must reach the host, where the driver polls its
-///     handlers).
-///   - The optional Armijo line search decides on the device: the
-///     direction graph opens it (origin slope and energy), and each bounded
-///     trial — one force evaluation, then the device verdict and the next
-///     trial's move, replayed as a graph — ends in one stream sync after
-///     which the host reads the verdict from a mapped host word (the CUDA
-///     RHF convergence-flag pattern). No scalar is copied back; all
-///     geometry and force arrays stay on device.
+/// depend on device state. In bounded submission, a device predicate
+/// disables the remainder of the trial budget once Armijo accepts or fails.
+/// A failed trial restores the origin, including force words and virial.
+/// Host-only policies keep the synchronous path with graph replay.
+///
 ///
 /// **Tolerances are not here.** They belong to the termination policy —
 /// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and

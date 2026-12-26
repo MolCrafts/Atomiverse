@@ -21,8 +21,8 @@ The C++ extension `_atomiverse` is built on the user's machine from the
 
 Build the molpy wheel and the `molcxx` bridge from the same local molpy
 checkout selected by `ATV_MOLPY_PATH` (default `../molpy`). Capsule
-validation remains required. CI builds against `MOLPY_REF` from
-`.github/partners.env`.
+validation remains required. CI builds against `MOLPY_COMMIT` from
+`.github/ci.toml`.
 
 Because pip installs the native wheel, `_atomiverse*.so` and the
 `_build_info.json` CMake writes beside it are RECORD-tracked files of the

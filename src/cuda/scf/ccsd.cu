@@ -36,13 +36,15 @@ struct Packet {
     bool converged;
 };
 
-struct Storage {
+} // namespace
+struct CCSD::Storage {
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};
     cublasHandle_t blas{};
     double* arena{};
     Packet* state{};
     void* scratch{};
+    size_t max_bytes{}, sum_bytes{};
     ~Storage() {
         if (exec)
             cudaGraphExecDestroy(exec);
@@ -56,6 +58,7 @@ struct Storage {
     }
 };
 
+namespace {
 constexpr int threads = 256;
 int blocks(int size) { return 1 + (size - 1) / threads; }
 
@@ -330,8 +333,17 @@ __global__ void trivial(Packet* state, const SystemScalars* scalars) {
     state->failure = !state->converged;
 }
 
-void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
-           const CCSD& method, cudaStream_t stream) {
+} // namespace
+#else
+struct CCSD::Storage {};
+#endif
+void CCSD::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
+                           cuda::Frame& frame, bool) {
+#if CUDART_VERSION >= 12040
+    storage_ = std::make_shared<Storage>();
+    auto& store = *storage_;
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* scalars = frame.scalars;
     const int n = ws.n, o = ws.n_occ, v = n - o;
     if (o <= 0 || v < 0 || !ws.C || !ws.ERI || !ws.eig || !scalars)
         throw std::invalid_argument(
@@ -340,17 +352,17 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
     Packet* state = store.state;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(Packet), stream));
     if (!v) {
-        trivial<<<1, 1, 0, stream>>>(state, scalars);
+
         return;
     }
     // Every flattened kernel index and cuBLAS dimension fits a signed int.
     if (n > 215)
         throw std::length_error(
             "CCSD: fourth-power tensor exceeds int indexing");
-    const int n3 = n * n * n, n4 = n3 * n, s = o * v, d = s * s, len = s + d;
-    const size_t oo = o * o, vv = v * v;
-    const internal::CcWorkspace plan(n, o, method.diis);
-    const int capacity = plan.capacity;
+    const int s = o * v, d = s * s, len = s + d;
+
+    const internal::CcWorkspace plan(n, o, diis);
+
     size_t max_bytes = 0, sum_bytes = 0;
     double* empty = nullptr;
     ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty,
@@ -369,6 +381,31 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
     auto blas = store.blas;
     check(cublasSetStream(blas, stream));
     check(cublasSetWorkspace(blas, store.arena, plan.blas_bytes));
+    store.max_bytes = max_bytes;
+    store.sum_bytes = sum_bytes;
+#else
+    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
+#endif
+}
+
+void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
+                            cuda::Frame& frame, bool) {
+#if CUDART_VERSION >= 12040
+    auto& store = *storage_;
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* scalars = frame.scalars;
+    auto* state = store.state;
+    const int n = ws.n, o = ws.n_occ, v = n - o;
+    if (!v) {
+        trivial<<<1, 1, 0, stream>>>(state, scalars);
+        return;
+    }
+    auto blas = store.blas;
+    auto max_bytes = store.max_bytes, sum_bytes = store.sum_bytes;
+    const int n3 = n * n * n, n4 = n3 * n, s = o * v, d = s * s, len = s + d;
+    const size_t oo = o * o, vv = v * v;
+    const internal::CcWorkspace plan(n, o, diis);
+    const int capacity = plan.capacity;
     auto cursor = store.arena + plan.blas_bytes / sizeof(double);
     auto take = [&](size_t count) {
         auto start = cursor;
@@ -402,7 +439,7 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
                  take(d)};
     double* denom = take(len);
     double *history = nullptr, *errors = nullptr, *gram = nullptr;
-    if (method.diis) {
+    if (diis) {
         history = take(8ull * len);
         errors = take(8ull * len);
         gram = take(64);
@@ -448,7 +485,7 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
                                                        history, errors, state);
         ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial,
                                               &state->residual, len, stream));
-        if (method.diis) {
+        if (diis) {
             check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, 8, 8, len, &one,
                               errors, len, errors, len, &zero, gram, 8));
             mix<<<1, threads, 0, stream>>>(state, len, gram, history, a.t);
@@ -457,8 +494,7 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
                                                         a.trial);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial,
                                               &state->energy, d, stream));
-        criterion<<<1, 1, 0, stream>>>(state, scalars, method.tol,
-                                       method.max_iter, handle);
+        criterion<<<1, 1, 0, stream>>>(state, scalars, tol, max_iter, handle);
         ATV_CUDA_CHECK(cudaGetLastError());
     } catch (...) {
         cudaStreamEndCapture(stream, &body);
@@ -467,15 +503,13 @@ void solve(Storage& store, const SCFWorkspace& ws, SystemScalars* scalars,
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
     ATV_CUDA_CHECK(cudaGraphInstantiate(&store.exec, store.graph, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(store.exec, stream));
-}
-} // namespace
 #endif
+}
 
-double CCSD::evaluate_(const SCFWorkspace& ws, cuda::Frame& frame,
-                       cudaStream_t stream) {
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
-    Storage store;
-    solve(store, ws, frame.scalars, *this, stream);
+double CCSD::retrieve_result_(cuda::Context& ctx) {
+#if CUDART_VERSION >= 12040
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto& store = *storage_;
     Packet final{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(&final, store.state, sizeof(Packet),
                                    cudaMemcpyDeviceToHost, stream));
@@ -514,7 +548,8 @@ cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
         mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter, false, true,
-                        nullptr, false, this);
+                        this);
+        storage_.reset();
         if (!result_.converged)
             throw std::invalid_argument(
                 "CCSD: amplitudes did not converge within the iteration cap");
@@ -526,6 +561,7 @@ cpu::scf::CCSDResult CCSD::run(cpu::Frame& frame) {
         if (frame.meta.contains(kEnergyElectronic.key))
             frame.meta.get(kEnergyElectronic) = energy;
     } catch (...) {
+        storage_.reset();
         result_.converged = false;
         try {
             mf_.release_backend_();

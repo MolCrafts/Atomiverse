@@ -21,9 +21,9 @@ set atom 1 vx 0.01 vy 0.02 vz -0.03
 set atom 2 vx 0.04 vy -0.06 vz -0.02
 set atom 3 vx -0.02 vy 0.03 vz 0.01
 timestep 0.1
-fix integrate all nve
 fix constraint all shake 1e-8 500 0 b 1
+fix integrate all {fix}
 compute pv all pressure NULL virial
-thermo_style custom step pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_style custom step temp pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
 thermo_modify norm no
 run 0 post no
