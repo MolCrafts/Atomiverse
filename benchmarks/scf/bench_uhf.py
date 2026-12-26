@@ -9,6 +9,9 @@ SPEC = Method(id="uhf", rows=[
     row("UHF", "sto3g.hcore.forces", "forces", "STO-3G", ["o2_triplet"], guess="hcore"),
     row("UHF", "def2svp.energy", "energy", "def2-SVP", ["o2_triplet"], guess="minao"),
     row("UHF", "def2svp.forces", "forces", "def2-SVP", ["o2_triplet"], guess="minao"),
+    row("UHF", "sto3g.minao.spin_square", "spin_square", "STO-3G",
+        ["h2", "h2_plus", "oh", "o2_triplet"], guess="minao"),
+    row("UHF", "sto3g.broken.spin_square", "spin_square", "STO-3G", ["h2_broken"]),
 ])
 
 if __name__ == "__main__":

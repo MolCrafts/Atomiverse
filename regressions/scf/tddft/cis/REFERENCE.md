@@ -53,6 +53,16 @@ set -o pipefail
 "$build/verify_cis" | python regressions/scf/tddft/cis/check.py
 ```
 
+With the HF Python extension, molpy and NumPy installed, replay the same
+inputs from the repository root. The Python client checks the invalid root
+counts, one root, the entire space and the comparison prefix in both channels.
+
+```sh
+set -o pipefail
+python regressions/scf/tddft/cis/cis.py | python regressions/scf/tddft/cis/check.py
+python regressions/scf/tddft/cis/controls.py
+```
+
 The client uses Frame, RHF and TDA. Each output row gives the CIS marker,
 geometry, channel, RHF energy (Ha), excitation (eV), f and three dipole
 components. The comparator checks RHF within 1e-6 Ha, sorted energies within
