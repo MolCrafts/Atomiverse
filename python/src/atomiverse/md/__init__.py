@@ -328,8 +328,11 @@ class MD:
         set on one driver (LAMMPS one ``fix temp/csvr`` per group with
         ``fix_modify temp`` a ``compute temp/com``). A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
-        On both devices ``NoseHoover`` and ``CSVR`` take the integrator's
-        timestep in place of their own ``dt``.
+
+        On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
+        timestep published by the integrator. Langevin scales its random
+        force with the full ``VelocityVerlet`` step or the outer rRESPA step.
+        Its constructor ``dt`` applies only if no component publishes a timestep.
         """
         if getattr(self, "_nvt_sllod", False):
             raise ValueError(
@@ -381,8 +384,10 @@ class MD:
         ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
         terms follow LAMMPS: bond innermost, angle with bond, dihedral with
         angle, improper with dihedral, pair outermost, kspace with pair.
-        One rank or one GPU. A fix without rRESPA support raises at the
-        first ``run``, as LAMMPS refuses it.
+        On one rank or one GPU, Langevin acts at the outermost ``post_force``
+        with the outer timestep. Use ``set_run_span`` to ramp across runs.
+        The first ``run`` rejects unsupported fixes such as standalone
+        ``NoseHoover``.
         """
         self._cpp.set_respa([int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()})
         self._built = False
