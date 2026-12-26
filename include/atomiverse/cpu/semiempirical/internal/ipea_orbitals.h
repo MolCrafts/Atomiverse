@@ -1,0 +1,91 @@
+#pragma once
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+#include "atomiverse/cpu/linalg/matrix.h"
+
+extern "C" {
+void dpotrf_(const char*, const int*, double*, const int*, int*);
+void dsygst_(const int*, const char*, const int*, double*, const int*,
+             const double*, const int*, int*);
+void dsyevd_(const char*, const char*, const int*, double*, const int*, double*,
+             double*, const int*, int*, const int*, int*);
+void dtrsm_(const char*, const char*, const char*, const char*, const int*,
+            const int*, const double*, const double*, const int*, double*,
+            const int*);
+}
+
+namespace ATV::cpu::semiempirical::internal {
+
+// One geometry, including any vertical ions. All matrices are column-major.
+// GeneralizedEigenSolver factors S and recovers every orbital on every call.
+// Here the occupied subspace is known only after assigning degeneracies.
+class IpeaOrbitals {
+  public:
+    explicit IpeaOrbitals(const linalg::RealMatrix& overlap) : lower_(overlap) {
+        const auto n = overlap.shape(0);
+        if (!n || n != overlap.shape(1)
+            || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
+            throw std::invalid_argument("IPEA: invalid overlap size");
+        n_ = static_cast<int>(n);
+        for (double x : overlap)
+            if (!std::isfinite(x))
+                throw std::invalid_argument("IPEA: nonfinite overlap");
+        int info = 0;
+        dpotrf_("L", &n_, lower_.data(), &n_, &info);
+        if (info)
+            throw std::runtime_error("IPEA: overlap is not positive definite");
+        vectors_.resize(overlap.shape());
+        energies_.resize({n});
+        work_.resize(1 + 6 * n + 2 * n * n);
+        iwork_.resize(3 + 5 * n);
+    }
+
+    void diagonalize(const linalg::RealMatrix& h) {
+        if (h.shape() != lower_.shape())
+            throw std::invalid_argument("IPEA: Hamiltonian size mismatch");
+        for (double v : h)
+            if (!std::isfinite(v))
+                throw std::invalid_argument("IPEA: nonfinite Hamiltonian");
+        vectors_ = h;
+        const int type = 1, lw = static_cast<int>(work_.size()),
+                  liw = static_cast<int>(iwork_.size());
+        int info = 0;
+        // S = L L^T. Solve (L^-1 H L^-T) U = U eps.
+        dsygst_(&type, "L", &n_, vectors_.data(), &n_, lower_.data(), &n_,
+                &info);
+        if (info)
+            throw std::runtime_error("IPEA: overlap transformation failed");
+        dsyevd_("V", "L", &n_, vectors_.data(), &n_, energies_.data(),
+                work_.data(), &lw, iwork_.data(), &liw, &info);
+        if (info)
+            throw std::runtime_error("IPEA: diagonalization failed");
+        for (double e : energies_)
+            if (!std::isfinite(e))
+                throw std::runtime_error("IPEA: nonfinite orbital energy");
+    }
+
+    // Call once per diagonalization. Only columns [0,count) become C = L^-T U.
+    void backtransform(int count) {
+        if (count < 0 || count > n_)
+            throw std::invalid_argument("IPEA: invalid orbital count");
+        constexpr double one = 1.;
+        dtrsm_("L", "L", "T", "N", &n_, &count, &one, lower_.data(), &n_,
+               vectors_.data(), &n_);
+    }
+
+    const linalg::RealMatrix& coefficients() const { return vectors_; }
+    const linalg::RealVector& eigenvalues() const { return energies_; }
+
+  private:
+    int n_;
+    linalg::RealMatrix lower_, vectors_;
+    linalg::RealVector energies_;
+    std::vector<double> work_;
+    std::vector<int> iwork_;
+};
+
+} // namespace ATV::cpu::semiempirical::internal

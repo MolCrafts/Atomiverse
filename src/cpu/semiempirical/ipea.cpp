@@ -14,13 +14,14 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
+#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+#include <xtensor/generators/xbuilder.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -289,6 +290,12 @@ void fill_shell_prims(Shell& sh, const IpeaElement& el, int ish,
         orthogonalize_s(sh.prim, ortho_against->prim);
 }
 
+// xtb scf_module.F90 intcut at accuracy <= 1. Use the same primitive
+// pairs for the overlap and its derivative.
+bool screened(double a, double b, double r2) {
+    return a * b * r2 > 25. * (a + b);
+}
+
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                      const double B[3], linalg::RealMatrix& S, double scale,
                      linalg::RealMatrix& H, double hij) {
@@ -297,14 +304,20 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
         cart_pow(a.l, ia, pa);
     for (int ib = 0; ib < b.nao; ++ib)
         cart_pow(b.l, ib, pb);
+    double r2 = 0;
+    for (int d = 0; d < 3; ++d)
+        r2 += (A[d] - B[d]) * (A[d] - B[d]);
     for (int ia = 0; ia < a.nao; ++ia) {
         for (int ib = 0; ib < b.nao; ++ib) {
             double sij = 0;
             for (const auto& p : a.prim)
-                for (const auto& q : b.prim)
+                for (const auto& q : b.prim) {
+                    if (screened(p.a, q.a, r2))
+                        continue;
                     sij += p.c * q.c
                            * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
                                   pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
+                }
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
             S(nu, mu) = S(mu, nu) = scale * sij;
@@ -561,9 +574,9 @@ struct SccOut {
     std::vector<double> V;
 };
 
-SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
-                  double mix_beta, double kT_ha, bool want_grad,
-                  Runtime* host) {
+SccOut scc_energy(const IpeaSystem& sys, internal::IpeaOrbitals& solver,
+                  double scc_tol, int max_scc, double mix_beta, double kT_ha,
+                  bool want_grad, Runtime* host) {
     const int n = sys.n_ao;
     std::vector<double> q(sys.n_sh), q_at(sys.n_at), q_out(sys.n_sh), occ(n);
     internal::ChargeMixer mixer(mix_beta, 6);
@@ -585,7 +598,8 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
     };
     linalg::RealMatrix H = sys.H0;
     out.P.resize(H.shape());
-    linalg::GeneralizedEigenSolver solver(n);
+    const auto& C = solver.coefficients();
+    const auto& eps = solver.eigenvalues();
     int occupied = 0;
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
@@ -608,16 +622,17 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
             }
         },
         [&] {
-            solver.solve(H, sys.S);
-            occupations(solver.eigenvalues(), n, sys.n_elec, kT_ha, occ);
+            solver.diagonalize(H);
+            occupations(eps, n, sys.n_elec, kT_ha, occ);
             // Column-major C. Reuse the spent Hamiltonian for C sqrt(occ).
-            const auto& C = solver.eigenvectors();
             occupied = 0;
-            while (occupied < n && occ[occupied] > 0) {
-                const double weight = std::sqrt(occ[occupied]);
-                for (int i = 0; i < n; ++i)
-                    H(i, occupied) = C(i, occupied) * weight;
+            while (occupied < n && occ[occupied] > 0)
                 ++occupied;
+            solver.backtransform(occupied);
+            for (int j = 0; j < occupied; ++j) {
+                const double weight = std::sqrt(occ[j]);
+                for (int i = 0; i < n; ++i)
+                    H(i, j) = C(i, j) * weight;
             }
             linalg::internal::syrk_lower('N', n, occupied, 1., H.data(), n, 0.,
                                          out.P.data(), n);
@@ -655,11 +670,9 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
         out.W.resize(H.shape());
         for (int j = 0; j < occupied; ++j)
             for (int i = 0; i < n; ++i)
-                H(i, j) = solver.eigenvectors()(i, j) * occ[j]
-                          * solver.eigenvalues()(j);
+                H(i, j) = C(i, j) * occ[j] * eps(j);
         linalg::internal::gemm('N', 'T', n, n, occupied, 1., H.data(), n,
-                               solver.eigenvectors().data(), n, 0.,
-                               out.W.data(), n);
+                               C.data(), n, 0., out.W.data(), n);
     }
     update_potential();
     double e_h0 = 0;
@@ -790,6 +803,8 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
                     double ds[3] = {0, 0, 0};
                     for (const auto& p : si.prim) {
                         for (const auto& qq : sj.prim) {
+                            if (screened(p.a, qq.a, r * r))
+                                continue;
                             double sp = 0;
                             double dsp[3];
                             ov3d_grad(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
@@ -915,8 +930,9 @@ void IPEA::launch(const LaunchContext& ctx) {
     if (sys.n_elec % 2)
         throw std::runtime_error(
             "IPEA: closed-shell ground state requires an even valence count");
+    internal::IpeaOrbitals solver(sys.S);
     const auto solve = [&](double kt, bool grad) {
-        return scc_energy(sys, scc_tol, max_scc, mix_beta, kt, grad,
+        return scc_energy(sys, solver, scc_tol, max_scc, mix_beta, kt, grad,
                           ctx.runtime.exec.runtime);
     };
     const auto out = solve(0., do_f);
