@@ -155,11 +155,17 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el,
     }
 }
 
+struct EeqResponse {
+    linalg::RealMatrix lu;
+    std::vector<int> pivots;
+    std::vector<std::vector<Grad3>> residual_derivative;
+};
+
 void eeq_charges(const std::vector<const Gfn0Element*>& el,
                  const std::vector<Grad3>& xyz, int n_at, int chrg,
                  const std::vector<double>& cn, std::vector<double>& qat,
                  double& e_ies, bool want_grad, const std::vector<Grad3>& dcndr,
-                 std::vector<Grad3>& g, std::vector<Grad3>& dqdr) {
+                 std::vector<Grad3>& g, EeqResponse& response) {
     const int ndim = n_at + 1;
     linalg::RealMatrix J = xt::zeros<double>({ndim, ndim});
     linalg::RealVector x = xt::zeros<double>({ndim});
@@ -195,8 +201,13 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     }
     x(n_at) = static_cast<double>(chrg);
     J(n_at, n_at) = 0.0;
-    linalg::RealMatrix Jwork = J;
-    linalg::RealVector q = xt::linalg::solve(Jwork, x);
+    response.lu = J;
+    response.pivots.resize(static_cast<std::size_t>(ndim));
+    linalg::RealVector q = x;
+    if (cxxlapack::gesv(ndim, 1, response.lu.data(), ndim,
+                        response.pivots.data(), q.data(), ndim)
+        != 0)
+        throw std::runtime_error("GFN0: singular EEQ matrix");
     qat.resize(static_cast<std::size_t>(n_at));
     for (int i = 0; i < n_at; ++i)
         qat[static_cast<std::size_t>(i)] = q(i);
@@ -208,7 +219,8 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
         return;
 
     // djdr[moved][col][xyz]; col in 0..ndim-1 (Lagrange unused).
-    std::vector<std::vector<Grad3>> djdr(
+    auto& djdr = response.residual_derivative;
+    djdr.assign(
         static_cast<std::size_t>(n_at),
         std::vector<Grad3>(static_cast<std::size_t>(ndim), Grad3{0, 0, 0}));
     std::vector<Grad3> djdtr(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
@@ -276,23 +288,6 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
                 [static_cast<std::size_t>(k)] +=
                 djdtr[static_cast<std::size_t>(iat)]
                      [static_cast<std::size_t>(k)];
-    }
-    linalg::RealMatrix Jinv = xt::linalg::inv(J);
-    dqdr.assign(static_cast<std::size_t>(n_at) * static_cast<std::size_t>(n_at),
-                Grad3{0, 0, 0});
-    for (int moved = 0; moved < n_at; ++moved) {
-        for (int a = 0; a < n_at; ++a) {
-            Grad3 acc{0, 0, 0};
-            for (int col = 0; col < ndim; ++col) {
-                const double invca = Jinv(col, a);
-                const auto& djc = djdr[static_cast<std::size_t>(moved)]
-                                      [static_cast<std::size_t>(col)];
-                acc[0] -= djc[0] * invca;
-                acc[1] -= djc[1] * invca;
-                acc[2] -= djc[2] * invca;
-            }
-            dqdr[static_cast<std::size_t>(moved * n_at + a)] = acc;
-        }
     }
 }
 
@@ -451,8 +446,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                   bool want_grad,
                   const std::vector<std::array<double, 2>>& dSEdcn,
                   const std::vector<std::array<double, 2>>& dSEdq,
-                  const std::vector<Grad3>& dcndr,
-                  const std::vector<Grad3>& dqdr, std::vector<Grad3>& g) {
+                  const std::vector<Grad3>& dcndr, const EeqResponse& response,
+                  std::vector<Grad3>& g) {
     const int nao = static_cast<int>(aos.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
     linalg::RealMatrix S = xt::zeros<double>({nao, nao});
@@ -521,7 +516,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                            C.data(), nao, 0.0, W.data(), nao);
 
     std::vector<double> dHdcn(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> dHdq(static_cast<std::size_t>(n_at), 0.0);
+    std::vector<double> dHdq(static_cast<std::size_t>(n_at) + 1, 0.0);
 
     for (int mu = 0; mu < nao; ++mu) {
         const auto& u = aos[static_cast<std::size_t>(mu)];
@@ -593,17 +588,27 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                        [static_cast<std::size_t>(v.shell)];
         }
     }
+    // J q = x, so dE/dq · dq = -lambda^T (dJ q - dx). The constraint
+    // multiplier has zero energy sensitivity. Reuse the charge solve's LU.
+    const int ndim = n_at + 1;
+    auto& lambda = dHdq;
+    if (cxxlapack::getrs('T', ndim, 1, response.lu.data(), ndim,
+                         response.pivots.data(), lambda.data(), ndim)
+        != 0)
+        throw std::runtime_error("GFN0: EEQ adjoint solve failed");
     for (int moved = 0; moved < n_at; ++moved) {
         for (int a = 0; a < n_at; ++a) {
             const auto& dcn = dcndr[static_cast<std::size_t>(moved * n_at + a)];
-            const auto& dq = dqdr[static_cast<std::size_t>(moved * n_at + a)];
+            const auto& dr =
+                response.residual_derivative[static_cast<std::size_t>(moved)]
+                                            [static_cast<std::size_t>(a)];
             const double dcnE = dHdcn[static_cast<std::size_t>(a)];
-            const double dqE = dHdq[static_cast<std::size_t>(a)];
             for (int k = 0; k < 3; ++k) {
                 g[static_cast<std::size_t>(moved)]
                  [static_cast<std::size_t>(k)] +=
                     dcn[static_cast<std::size_t>(k)] * dcnE
-                    + dq[static_cast<std::size_t>(k)] * dqE;
+                    - dr[static_cast<std::size_t>(k)]
+                          * lambda[static_cast<std::size_t>(a)];
             }
         }
     }
@@ -640,9 +645,10 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
     std::vector<double> cn;
     std::vector<Grad3> dcndr;
     coordination_numbers(el, xyz, n_at, cn, want_grad, dcndr);
-    std::vector<Grad3> dqdr;
+    EeqResponse response;
     double e_ies = 0;
-    eeq_charges(el, xyz, n_at, chrg, cn, qat, e_ies, want_grad, dcndr, g, dqdr);
+    eeq_charges(el, xyz, n_at, chrg, cn, qat, e_ies, want_grad, dcndr, g,
+                response);
     const double e_rep = repulsion_energy(el, xyz, n_at, want_grad, g);
     const double e_srb = srb_energy(el, xyz, n_at, cn, want_grad, dcndr, g);
 
@@ -677,7 +683,7 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
     std::vector<std::array<double, 2>> se, dSEdcn, dSEdq;
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
     const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad,
-                                   dSEdcn, dSEdq, dcndr, dqdr, g);
+                                   dSEdcn, dSEdq, dcndr, response, g);
     if (want_grad && grad_ha_bohr)
         *grad_ha_bohr = std::move(g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;

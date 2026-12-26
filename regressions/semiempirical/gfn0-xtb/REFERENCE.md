@@ -136,6 +136,15 @@ Reference: Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv (2019),
 DOI 10.26434/chemrxiv.8326202.v1. **Not** DFTB+; **not** OpenMOPAC;
 **not** GFN2 (the on-disk `ch3oh_gfn2` transcript is a different Hamiltonian).
 
+For the CPU EHT force contribution, let \(Jz=x\) be the constrained
+EEQ solve, including the charge multiplier in \(z\). Solve
+\(J^T\lambda=(\partial E_{\rm EHT}/\partial q,0)\) with the same pivoted
+LU factors. Differentiating the charge equation gives the energy derivative
+\(-\lambda^T[(\partial J)z-\partial x]\) for each nuclear coordinate.
+After factorization this takes quadratic work for the solve and all
+contractions, avoiding the cubic product for the full charge Jacobian.
+The stationary electrostatic derivative and D4 charge model are separate.
+
 ### Offline oracle run
 
 Binary: xtb 6.7.1 (`xtb/6.7.1-gcc-2025b-eb` on the pin host; compiled
