@@ -75,10 +75,22 @@ using the printed pins, and repeats the decision through Python MC.
 Removing the last branch bond, displacing its stationary end or dropping
 reverse selection must each violate the corresponding bound.
 
-For separate timing run `benchmarks/compare/cbmc-openmm/compare.py`
-with its compiled `scores.cpp` client. This replays eight fixed trial
-geometries on periodic branched 16-mers. OpenMM CPU timings and Reference
-accuracy checks use separate contexts. The public MC timing includes
+From the repository root, run both endpoint modes with the compiled
+`scores.cpp` client and an environment containing Atomiverse and OpenMM.
+
+```sh
+export OMP_NUM_THREADS=1 OPENMM_CPU_THREADS=1
+for mode in terminal bridge; do
+    PYTHONPATH=".:$PYTHONPATH" python benchmarks/compare/cbmc-openmm/compare.py ./scores "$mode"
+done
+```
+
+Each mode scores eight two-bead candidates on 46,656 atoms in periodic
+branched 16-mers. Both use the same seeded Gaussian draws. The bridge
+conditions each draw on the fixed endpoint. After warmup, each `cpu` and
+`oracle` pair gives seconds for the entire pool in Atomiverse and OpenMM
+CPU. OpenMM Reference checks the energies separately. Each
+`public_mc_attempt_s` measures one complete Python MC attempt, including
 proposal generation and the decision.
 
 ## OpenMM Reference output

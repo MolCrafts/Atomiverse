@@ -180,7 +180,8 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
     }
 
     std::vector<std::array<double, 3>> F_host(1, {0.0, 0.0, 0.0});
-    ATV::cpu::gpw::add_local_pp_hf_forces(grid, atoms, true, rho, F_host);
+    ATV::cpu::gpw::internal::add_ionic_grid_forces(
+        grid, atoms, true, std::vector<double>(ng, 0.0), &rho, F_host);
 
     DeviceForceAtom ha{};
     ha.pos[0] = a.pos[0];
@@ -261,6 +262,90 @@ CollocateGridDesc resident_test_grid() {
     return grid;
 }
 } // namespace
+
+TEST(GpwForceWorkspace, BuildGridRejectsMalformedSparseTables) {
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
+                                          .off = {0, 3, 2},
+                                          .fu = {0, 1},
+                                          .fv = {.75, .5},
+                                          .npts = 6};
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.off = {0, 1, 1};
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.off.back() = 2;
+    basis.fu.back() = 2;
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+    basis.fu.back() = 1;
+    basis.gidx.back() = basis.npts;
+    EXPECT_THROW(workspace.build_grid(basis, 2, nullptr),
+                 std::invalid_argument);
+}
+
+TEST(GpwForceWorkspace, BuildRejectsOutOfRangeDerivativeFunction) {
+    using namespace ATV::cuda::gpw::internal;
+    GpwForceWorkspace workspace;
+    const ATV::cpu::gpw::CompactBasisGrid basis{.off = {0}, .npts = 8};
+    const ATV::cpu::gpw::CompactBasisGrid derivative{
+        .gidx = {1}, .off = {0, 1}, .fu = {3}, .fv = {.5}, .npts = 8};
+    EXPECT_THROW(workspace.build(resident_test_grid(), basis, derivative, {0},
+                                 std::vector<DeviceForceAtom>(1), {}, {},
+                                 nullptr),
+                 std::invalid_argument);
+}
+
+TEST(GpwForceWorkspace, CollocateMatchesCpuOnScreenedBasis) {
+    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {1, 4},
+                                                .off = {0, 1, 4},
+                                                .fu = {2, 0, 1, 2},
+                                                .fv = {.75, .5, -.25, .125},
+                                                .npts = 6,
+                                                .weight = .125};
+    const std::vector<double> density = {2, .3, -.4, .3, 1, .2, -.4, .2, .5};
+    const auto expected = ATV::cpu::gpw::collocate_density(basis, 3, density);
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, 3, boundary.stream);
+    workspace.collocate(buffers.upload(density, boundary.stream));
+    std::vector<double> rho(expected.size());
+    check_cuda(cudaMemcpyAsync(rho.data(), workspace.d_rho(),
+                               rho.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    for (std::size_t i = 0; i < rho.size(); ++i)
+        EXPECT_NEAR(rho[i], expected[i], 1e-14 * std::abs(expected[i])) << i;
+}
+
+TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
+    ATV::cpu::gpw::CompactBasisGrid basis;
+    basis.npts = 8;
+    basis.weight = .125;
+    basis.gidx = {0, 3, 6};
+    basis.off = {0, 2, 3, 5};
+    basis.fu = {0, 2, 1, 0, 2};
+    basis.fv = {.8, .3, -.5, -.2, .7};
+    const std::vector<double> potential = {1, 2, 3, -4, 5, 6, 7, 8};
+    const auto expected =
+        ATV::cpu::gpw::integrate_potential(basis, 3, potential);
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, 3, boundary.stream);
+    const auto* field = buffers.upload(potential, boundary.stream);
+    std::vector<double> matrix(9, 1);
+    auto* output = buffers.upload(matrix, boundary.stream);
+    workspace.integrate(field, output);
+    check_cuda(cudaMemcpyAsync(matrix.data(), output,
+                               matrix.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    for (int i = 0; i < 9; ++i)
+        EXPECT_NEAR(matrix[i], expected[i], 1e-14);
+}
 
 TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     using ATV::cuda::gpw::internal::AoForceEntry;
