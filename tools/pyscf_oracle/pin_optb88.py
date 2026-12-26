@@ -26,7 +26,8 @@ def main():
         rho = np.array([[a, ga, 0, 0], [b, gb, 0, 0]])[:, :, None]
         record = {**versions, "rho_dx": [a, b, ga, gb]}
         for code in [*xc.split(","), xc, "GGA_X_OPTB88_VDW,LDA_C_PW_MOD"]:
-            exc, vxc, *_ = libxc.eval_xc(code, rho, spin=1, deriv=1)
+            inputs = rho[:, :1] if code == "LDA_C_PW" else rho
+            exc, vxc, *_ = libxc.eval_xc(code, inputs, spin=1, deriv=1)
             record[code] = {
                 "energy_density": float(exc[0] * (a + b)),
                 "vrho": vxc[0][0].tolist(),
