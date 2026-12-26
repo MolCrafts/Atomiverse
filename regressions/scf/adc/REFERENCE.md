@@ -493,10 +493,23 @@ retains multiplicities. Use the dense operator if the estimated work of
 or if the requested roots cannot all be bracketed safely below the first
 pole. This includes uncoupled satellites at the pole.
 
-For a cached RHF Coulomb tensor, bound the discarded Cartesian Frobenius
-norm by a = n_cart² times the maximum omitted integral. Let p and q bound
-the squared spectral norms of the occupied and virtual coefficient blocks
-in Cartesian coordinates. The errors in the ovvo and ovoo tensors are at
+For a cached RHF Coulomb tensor, the CPU transform follows the block
+selection in PySCF `adc/radc_ao2mo.py:transform_integrals_incore`. Two
+pair contractions share the (ia|AO pair) intermediate and produce (ia|pj)
+for all p and occupied j. This takes O(N⁵) work. Each half transform has ovN(N+1)/2
+elements and the output has ovNo elements for o occupied,
+v virtual and N total orbitals in a square basis.
+
+Bound the discarded Cartesian Frobenius norm a using the Schwarz bound Q
+of each shell pair. Give a pair weight w = mQ², with m counting ordered
+Cartesian AO pairs. For pairs excluded entirely, replace Q by the screening
+threshold and sum their weights into D. With R the retained weight sum,
+a² = D(2R+D) + Σ wᵢwⱼ, where the sum covers ordered retained pairs i,j
+whose product QᵢQⱼ fell below threshold. Each term bounds the squared
+norm of its discarded quartet. Sorting by Q and accumulating prefix sums
+costs O(N² log N). Let p and q be the largest Gram eigenvalues of the
+occupied and virtual coefficient blocks in Cartesian coordinates.
+The errors in the ovvo and ovoo tensors are at
 most δ = apq and b = ap√(pq). Let G be the cached ovvo Frobenius norm and
 g twice the positive occupied–virtual gap. The MP2 energy and symmetrized
 M correction are bilinear contractions of ovvo with its denominator-scaled

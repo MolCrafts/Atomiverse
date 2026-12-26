@@ -49,8 +49,8 @@ inline int idx_ijab(int i, int j, int a, int b, int nocc, int nvir) {
 }
 
 /// First-order MP2 doubles t_ij^ab = (ia|bj) / (ε_i+ε_j−ε_a−ε_b).
-/// Chemist MO ERI (pq|rs); returns [nocc,nocc,nvir,nvir].
-xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& eri_mo,
+/// Chemist ovvo block (ia|bj); returns [nocc,nocc,nvir,nvir].
+xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo,
                                const RealVector& eps, int nocc, int nvir) {
     xt::xtensor<double, 4> t2 = xt::zeros<double>(
         {static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc),
@@ -68,13 +68,7 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& eri_mo,
                         throw std::runtime_error(
                             "ADC::adc2: near-zero MP2 doubles denominator "
                             "(degenerate or non-aufbau reference)");
-                    // (ia|bj)
-                    const double ia_bj =
-                        eri_mo(static_cast<std::size_t>(i),
-                               static_cast<std::size_t>(nocc + a),
-                               static_cast<std::size_t>(nocc + b),
-                               static_cast<std::size_t>(j));
-                    t2(i, j, a, b) = ia_bj / denom;
+                    t2(i, j, a, b) = ovvo(i, a, b, j) / denom;
                 }
             }
         }
@@ -1231,7 +1225,7 @@ ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps, n_occ, n_vir);
     const xt::xtensor<double, 2> Mss = compute_mss_(bl, t2, eps, n_occ, n_vir);
 
     const std::vector<double> omega_ha =
@@ -1469,47 +1463,45 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
     const internal::IntegralView pack = mf.integral_view_();
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha (see REFERENCE.md).
-    const auto eri_mo = [&] {
-        if (pack.ERI.size())
-            return ao2mo_full(pack.ERI, C, n_mo);
+    using Block = xt::xtensor<double, 4>;
+    const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
         const auto* cache = mf.post_hf_coulomb_cache_();
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
-        if (cache && gap > 0) {
-            if (auto bound = cache->coulomb_cache_screening_bound()) {
-                const xt::xtensor<double, 2> co =
-                    xt::view(C, xt::all(), xt::range(0, n_occ));
-                const xt::xtensor<double, 2> cv =
+        if (!pack.ERI.size() && cache && gap > 0) {
+            if (auto ao = cache->coulomb_cache_frobenius_bound()) {
+                using Matrix = xt::xtensor<double, 2>;
+                const Matrix co = xt::view(C, xt::all(), xt::range(0, n_occ));
+                const Matrix cv =
                     xt::view(C, xt::all(), xt::range(n_occ, n_mo));
-                const double occ = pack.spherical()
-                                       ? coefficient_norm_squared(
-                                             xt::linalg::dot(pack.c2s, co))
-                                       : coefficient_norm_squared(co);
-                const double vir = pack.spherical()
-                                       ? coefficient_norm_squared(
-                                             xt::linalg::dot(pack.c2s, cv))
-                                       : coefficient_norm_squared(cv);
-                const double ao = *bound * std::pow(pack.n_ao_cart(), 2);
-                const double delta = ao * occ * vir;
-                auto g = ao2mo_full(*cache, C);
-                const auto ovvo =
-                    xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
-                             xt::range(n_occ, n_mo), xt::range(0, n_occ));
-                const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
-                const double error = ao * occ * std::sqrt(3 * occ * vir)
+                const auto norm2 = [&](Matrix x) {
+                    if (pack.spherical())
+                        x = xt::linalg::dot(pack.c2s, x);
+                    return xt::amax(xt::linalg::eigvalsh(
+                        xt::linalg::dot(xt::transpose(x), x)))();
+                };
+                const double occ = norm2(co), vir = norm2(cv);
+                const double delta = *ao * occ * vir;
+                // Both blocks share the (ia|AO pair) half transform.
+                const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
+                const auto v = xt::view(g, xt::all(), xt::all(),
+                                        xt::range(n_occ, n_mo), xt::all());
+                const double gnorm = std::sqrt(xt::sum(xt::square(v))());
+                const double error = *ao * occ * std::sqrt(3 * occ * vir)
                                      + 3 * delta * (2 * gnorm + delta) / gap;
                 if (error <= 1e-8)
-                    return g;
+                    return {v, xt::view(g, xt::all(), xt::all(),
+                                        xt::range(0, n_occ), xt::all())};
             }
         }
-        return ao2mo_full(pack.eri_working(), C, n_mo);
+        const auto g = pack.ERI.size()
+                           ? ao2mo_full(pack.ERI, C, n_mo)
+                           : ao2mo_full(pack.eri_working(), C, n_mo);
+        return {xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                         xt::range(n_occ, n_mo), xt::range(0, n_occ)),
+                xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                         xt::range(0, n_occ), xt::range(0, n_occ))};
     }();
-    const xt::xtensor<double, 4> ovvo =
-        xt::view(eri_mo, xt::range(0, n_occ), xt::range(n_occ, n_mo),
-                 xt::range(n_occ, n_mo), xt::range(0, n_occ));
-    const xt::xtensor<double, 4> ovoo =
-        xt::view(eri_mo, xt::range(0, n_occ), xt::range(n_occ, n_mo),
-                 xt::range(0, n_occ), xt::range(0, n_occ));
-    const auto t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const auto t2 = mp2_t2_(ovvo, eps, n_occ, n_vir);
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     const auto ip_ha = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
 
@@ -1556,7 +1548,7 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps, n_occ, n_vir);
     const xt::xtensor<double, 2> Mab =
         compute_mab_ea_(t2, bl.ovvo, eps, n_occ, n_vir);
 
