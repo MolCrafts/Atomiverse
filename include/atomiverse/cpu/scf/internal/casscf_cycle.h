@@ -66,6 +66,8 @@ struct CasscfCycle {
     xt::xtensor<double, 4>
         g_mo; ///< (pk|ij), k,i,j in core or active during CASCI.
     CiSolution ci;
+    xt::xtensor<double, 2>
+        active_density; ///< Spin-summed active 1-RDM from gradient().
     std::vector<std::pair<int, int>> pairs;
     std::vector<double>
         grad; ///< Negative orbital derivatives in pair order [Ha].

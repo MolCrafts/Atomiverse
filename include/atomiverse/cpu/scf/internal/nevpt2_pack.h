@@ -23,16 +23,17 @@ namespace scf {
 /// @param e_scf_ha Converged SCF total energy [Hartree] (for CASSCF e_corr).
 /// @param ncas     Number of active spatial orbitals (dimensionless).
 /// @param nelecas  Number of active electrons (even; closed-shell).
+/// @param energy_tol CASSCF energy change tolerance [Hartree].
 /// @param orb_tol  CASSCF orbital-gradient convergence [Hartree].
 /// @param max_macro Maximum CASSCF macro-iterations.
 /// @return NEVPT2 total / PT2 correlation [Hartree] and bookkeeping.
 /// @throws std::invalid_argument on open-shell, missing ERI, invalid active
 ///         space or unsupported determinant dimensions.
-/// @throws std::runtime_error if the orbital gradient fails to converge.
+/// @throws std::runtime_error if the CASSCF reference fails to converge.
 NEVPT2Result nevpt2_energy(const internal::IntegralView& ints,
                            const SlaterDeterminant& det, double e_scf_ha,
-                           int ncas, int nelecas, double orb_tol = 1e-8,
-                           int max_macro = 50);
+                           int ncas, int nelecas, double energy_tol,
+                           double orb_tol, int max_macro);
 
 } // namespace scf
 } // namespace cpu

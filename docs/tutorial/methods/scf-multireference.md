@@ -400,8 +400,10 @@ Subtract `rhf.energy()` from `result.e_nevpt2` for the total correlation.
 Use an even active electron count. The initial active block starts after
 `N_electrons / 2 - nelecas / 2` core orbitals. Orbital optimization can reach
 different stationary states for different starting orbitals. The method
-raises if the maximum orbital gradient fails to fall below
-`max(rhf.tol, 1e-8)` Ha in 50 macroiterations. Dense CI limits each required
+allows 50 macroiterations. It requires an energy change below `rhf.tol` Ha,
+an orbital gradient norm below `max(rhf.tol, 1e-8)` Ha and an active density
+change below three times that numerical gradient tolerance. A full CAS
+needs only one CI solve. Failure to converge raises an exception. Dense CI limits each required
 spin sector to 2000 determinants and the active space to 14 orbitals.
 Determinant strings allow up to 64 spatial orbitals in total.
 

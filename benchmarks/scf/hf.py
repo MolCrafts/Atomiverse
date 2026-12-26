@@ -366,7 +366,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation_method == "NEVPT2":
                 observed.update(correlation="NEVPT2", ncas=result.ncas, nelecas=result.nelecas,
-                                ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8))
+                                ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
+                                casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
             elif correlation_method == "FCI":
                 observed.update(correlation="FCI", frozen=0)
             elif correlation_method == "SelectedCI":
@@ -602,7 +603,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if mrpt is not None:
                 settings.update(correlation="pyscf.mrpt.NEVPT", ncas=mc.ncas, nelecas=sum(mc.nelecas),
                                 ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
-                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0), checkpoint=False)
+                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0),
+                                casscf_energy_tol=mc.conv_tol, active_density_tol=3 * mc.conv_tol_grad,
+                                checkpoint=False)
             elif fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)

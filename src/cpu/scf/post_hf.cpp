@@ -738,7 +738,8 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
     if (!cache || !cache->expand_unscreened_coulomb(mf.ints_ERI_))
         mf.materialize_eri_();
     return nevpt2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
-                         ncas, nelecas, /*orb_tol=*/std::max(mf.tol, 1e-8),
+                         ncas, nelecas, mf.tol,
+                         /*orb_tol=*/std::max(mf.tol, 1e-8),
                          /*max_macro=*/50);
 }
 

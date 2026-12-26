@@ -28,18 +28,17 @@ namespace scf {
 
 NEVPT2Result nevpt2_energy(const internal::IntegralView& ints,
                            const SlaterDeterminant& det, double e_scf_ha,
-                           int ncas, int nelecas, double orb_tol,
-                           int max_macro) {
+                           int ncas, int nelecas, double energy_tol,
+                           double orb_tol, int max_macro) {
     CasscfCycle cycle(ints, det, e_scf_ha, ncas, nelecas);
     const auto start = LogClock::now();
     if (cycle.n_mo > 64)
         throw std::invalid_argument(
             "NEVPT2: determinant strings support at most 64 spatial orbitals");
-    const auto cas = casscf_energy(cycle, orb_tol, max_macro);
+    const auto cas = casscf_energy(cycle, energy_tol, orb_tol, max_macro);
     if (!cas.converged)
-        throw std::runtime_error(
-            "NEVPT2: CASSCF orbital gradient did not converge in "
-            + std::to_string(max_macro) + " iterations");
+        throw std::runtime_error("NEVPT2: CASSCF reference did not converge in "
+                                 + std::to_string(max_macro) + " iterations");
     const auto pt2 = LogClock::now();
     if (cycle.ncore + ncas < cycle.n_mo)
         cycle.g_mo = ao2mo_full(ints.ERI, cycle.C, cycle.n_mo);

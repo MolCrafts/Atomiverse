@@ -15,7 +15,7 @@ namespace scf {
 ///
 /// Integral-level entry for SC-NEVPT2. The product iteration is
 /// `CASSCF::run` (`Driver<mc::Phase>`). This function walks the same
-/// `CasscfCycle` stages and records whether max |g| fell under `orb_tol`.
+/// `CasscfCycle` stages and checks energy, orbital gradient and active density changes.
 /// It does not publish `ConvergenceMetrics`.
 ///
 /// Active orbitals are the contiguous block `[ncore, ncore+ncas)` with
@@ -24,12 +24,14 @@ namespace scf {
 /// a complete active space and are never stepped.
 ///
 /// @param cycle Caller-owned orbital and CI state retained for PT2.
-/// @param orb_tol  Orbital-gradient convergence [Hartree] (max |g_pq|).
+/// @param energy_tol Maximum change in total energy [Hartree].
+/// @param orb_tol Orbital-gradient norm tolerance [Hartree].
 /// @param max_macro Maximum (CI + orbital) macro-iterations.
 /// @return CASSCF total / correlation energies [Hartree] and bookkeeping.
 /// @throws std::invalid_argument on open-shell, missing ERI, or invalid
 ///         active-space dimensions (no silent fallback).
-CASSCFResult casscf_energy(CasscfCycle& cycle, double orb_tol, int max_macro);
+CASSCFResult casscf_energy(CasscfCycle& cycle, double energy_tol,
+                           double orb_tol, int max_macro);
 
 } // namespace scf
 } // namespace cpu

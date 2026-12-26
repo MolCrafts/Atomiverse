@@ -18,7 +18,7 @@
 /// The generator itself is the existing diagonal Newton step, not
 /// `rotate_orb_cc`. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
 /// This file does not assign a converged flag; `casscf_energy` only records
-/// whether the residual met `orb_tol` for the NEVPT2 integral entry.
+/// the convergence checks for the NEVPT2 integral entry.
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -327,13 +327,12 @@ void CasscfCycle::gradient() {
         return;
     }
 
-    xt::xtensor<double, 2> act1;
     xt::xtensor<double, 4> act2;
-    make_rdm12(ci, ncas, act1, act2);
+    make_rdm12(ci, ncas, active_density, act2);
 
     xt::xtensor<double, 2> g1;
     xt::xtensor<double, 4> g2;
-    embed_rdms(n_mo, ncore, ncas, act1, act2, g1, g2);
+    embed_rdms(n_mo, ncore, ncas, active_density, act2, g1, g2);
     const xt::xtensor<double, 2> F = generalized_fock(h_mo, g_mo, g1, g2);
 
     gmax = 0.0;
@@ -370,21 +369,40 @@ void CasscfCycle::gradient() {
     have_step = true;
 }
 
-CASSCFResult casscf_energy(CasscfCycle& cycle, double orb_tol, int max_macro) {
+CASSCFResult casscf_energy(CasscfCycle& cycle, double energy_tol,
+                           double orb_tol, int max_macro) {
     // The PT2 reference needs a tightly stationary CAS. Update the inverse
     // orbital Hessian with BFGS, including coupling between rotations that
     // the independent diagonal steps miss for weakly occupied orbitals.
     const auto m = cycle.pairs.size();
     xt::xtensor<double, 2> inverse = xt::zeros<double>({m, m});
     std::vector<double> previous, step(m), y(m), hy(m);
+    bool met = false;
     int executed = 0;
     for (; executed < max_macro;) {
+        const double last_energy = cycle.e_cas;
+        auto last_density = std::move(cycle.active_density);
         cycle.rotate();
         cycle.casci();
         cycle.gradient();
         ++executed;
-        if (cycle.residual() < orb_tol)
+        // PySCF mc1step.kernel checks the active 1-RDM change against
+        // three times the gradient tolerance. A full CAS has no rotations.
+        if (m == 0) {
+            met = true;
             break;
+        }
+        if (executed > 1 && std::abs(cycle.e_cas - last_energy) < energy_tol) {
+            double norm2 = 0;
+            for (double x : cycle.grad)
+                norm2 += x * x;
+            const double change =
+                xt::linalg::norm(cycle.active_density - last_density);
+            if (std::sqrt(norm2) < orb_tol && change < 3 * orb_tol) {
+                met = true;
+                break;
+            }
+        }
         if (previous.empty()) {
             for (std::size_t i = 0; i < m; ++i) {
                 auto [p, q] = cycle.pairs[i];
@@ -426,13 +444,10 @@ CASSCFResult casscf_energy(CasscfCycle& cycle, double orb_tol, int max_macro) {
             cycle.K(p, q) = -step[i];
         }
     }
-    return CASSCFResult{cycle.e_cas,
-                        cycle.e_cas - cycle.e_scf,
-                        cycle.ncas,
-                        cycle.nelecas,
-                        cycle.ncore,
-                        executed,
-                        executed > 0 && cycle.residual() < orb_tol};
+    return CASSCFResult{cycle.e_cas, cycle.e_cas - cycle.e_scf,
+                        cycle.ncas,  cycle.nelecas,
+                        cycle.ncore, executed,
+                        met};
 }
 
 } // namespace scf
