@@ -160,8 +160,8 @@ TEST_P(NddoFock, OneCenterFockMatchesCpuForIndependentSpinDensity) {
 }
 
 TEST_P(NddoFock, AtomicChargesMatchCpu) {
-    const auto expected =
-        cpu::atomic_charges_from_packed_density(system, packed_p);
+    std::array<double, 4> expected{};
+    cpu::atomic_charges_from_packed_density(system, packed_p, expected);
     gpu::atomic_charges(4, n, atoms, dp, dq, stream);
     std::array<double, 4> actual{};
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), dq, sizeof(actual),

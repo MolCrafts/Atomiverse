@@ -147,8 +147,9 @@ void NDDOSolver::build(const cpu::Frame& reference) {
         state_.initial_spin_density, state_.initial_one_center_fock);
 
     diagonalizer_.build(system_.n_orbitals);
-    scf_coeff_.reserve(static_cast<std::size_t>(system_.n_orbitals)
-                       * system_.n_orbitals);
+    const auto n = static_cast<std::size_t>(system_.n_orbitals);
+    scf_coeff_.reserve(n * n);
+    density_builder_.dense_.resize(n * n);
     n_atoms_ = reference.nlocal();
     scf_delta_ = std::numeric_limits<double>::infinity();
     scf_energy_delta_ = std::numeric_limits<double>::infinity();
@@ -167,7 +168,6 @@ void NDDOSolver::build(const cpu::Frame& reference) {
     pending_spin_density_.reserve(state_.initial_spin_density.size());
     if (unrestricted_) {
         const auto packed = state_.initial_packed_density.size();
-        const auto n = static_cast<std::size_t>(system_.n_orbitals);
         beta_coeff_.reserve(n * n);
         beta_density_.resize(packed);
         beta_trial_.resize(packed);
@@ -451,8 +451,8 @@ void NDDOSolver::scf_check() {
     result_.iterations = scf_iter_;
     result_.total_energy_ev = total_ev;
     result_.electronic_energy_hartree = total_ev * units::kEvInHartree;
-    result_.mulliken_charges =
-        atomic_charges_from_packed_density(system_, scf_density_);
+    atomic_charges_from_packed_density(system_, scf_density_,
+                                       result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
     if (scf_delta_ <= config_.density_tol
         && energy_delta <= config_.energy_tol) {
