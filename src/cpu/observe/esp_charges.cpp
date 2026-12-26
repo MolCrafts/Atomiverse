@@ -14,6 +14,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
 namespace ATV {
@@ -24,8 +25,6 @@ namespace {
 using scf::MeanFieldOutputs;
 using scf::RealMatrix;
 using scf::RealVector;
-using scf::native::Atom;
-using scf::native::ShellBlock;
 
 constexpr double kPi = 3.14159265358979323846;
 
@@ -95,67 +94,18 @@ double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
 }
 
 /// @brief QM ESP V_k = Σ_A Z_A/|R_A−r_k| − Tr(P·⟨1/|r−r_k|⟩) [Hartree/e]
-///        at each grid point, via `nuclear_block` with a unit point charge
-///        at r_k (spherical packs sandwich with c2s).
 std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
                            const std::vector<std::array<double, 3>>& grid_ang) {
-    const auto& shells = *outputs.shells;
-    const auto blocks = scf::blocks_from_shells(shells);
-    const int n_blocks = static_cast<int>(blocks.size());
-    const int n_cart = static_cast<int>(shells.size());
-    const int natm = static_cast<int>(sites.z.size());
-
-    const bool sph = outputs.c2s && outputs.c2s->size() > 0;
-    const RealMatrix P = outputs.result->density_total();
-
-    std::vector<double> V(grid_ang.size(), 0.0);
-    RealMatrix N_cart = xt::zeros<double>({n_cart, n_cart});
-    std::vector<double> buf;
+    const auto blocks = scf::blocks_from_shells(*outputs.shells);
+    auto V = scf::internal::electronic_potential(
+        blocks, outputs.result->density_total(), outputs.c2s.get(), grid_ang);
     for (std::size_t k = 0; k < grid_ang.size(); ++k) {
-        const auto& p = grid_ang[k];
-        // Nuclear term [Hartree/e], distances in Bohr.
         double v_nuc = 0.0;
-        for (int A = 0; A < natm; ++A)
-            v_nuc += static_cast<double>(sites.z[static_cast<std::size_t>(A)])
-                     / (dist(p, sites.pos_ang[static_cast<std::size_t>(A)])
+        for (std::size_t a = 0; a < sites.z.size(); ++a)
+            v_nuc += sites.z[a]
+                     / (dist(grid_ang[k], sites.pos_ang[a])
                         * units::kAngstromInBohr);
-
-        // ⟨μ|−1/|r−r_k||ν⟩ via a unit fake nucleus at r_k.
-        const Atom probe{1,
-                         {p[0] * units::kAngstromInBohr,
-                          p[1] * units::kAngstromInBohr,
-                          p[2] * units::kAngstromInBohr}};
-        N_cart.fill(0.0);
-        for (int i = 0; i < n_blocks; ++i) {
-            for (int j = 0; j <= i; ++j) {
-                const ShellBlock& A = blocks[static_cast<std::size_t>(i)];
-                const ShellBlock& B = blocks[static_cast<std::size_t>(j)];
-                buf.assign(static_cast<std::size_t>(A.n_cart * B.n_cart), 0.0);
-                scf::native::nuclear_block(A, B, &probe, 1, buf.data());
-                for (int ia = 0; ia < A.n_cart; ++ia)
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        const double v = buf[ia * B.n_cart + ib];
-                        N_cart(A.ao_start + ia, B.ao_start + ib) = v;
-                        N_cart(B.ao_start + ib, A.ao_start + ia) = v;
-                    }
-            }
-        }
-
-        // Electron term: −Tr(P·⟨1/r⟩) = +Tr(P·N) since N carries the −Z=−1.
-        double tr = 0.0;
-        if (sph) {
-            const auto& C = *outputs.c2s;
-            const RealMatrix N_sph = xt::linalg::dot(
-                xt::transpose(C), RealMatrix(xt::linalg::dot(N_cart, C)));
-            for (std::size_t i = 0; i < N_sph.shape()[0]; ++i)
-                for (std::size_t j = 0; j < N_sph.shape()[1]; ++j)
-                    tr += P(i, j) * N_sph(i, j);
-        } else {
-            for (int i = 0; i < n_cart; ++i)
-                for (int j = 0; j < n_cart; ++j)
-                    tr += P(i, j) * N_cart(i, j);
-        }
-        V[k] = v_nuc + tr;
+        V[k] += v_nuc;
     }
     return V;
 }

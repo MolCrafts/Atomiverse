@@ -209,6 +209,27 @@ Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
 Each charge must be finite and within 1e-3 e, the absolute total within
 1e-10 e and the hydrogen difference at most 2e-3 e.
 
+### CPU molecular potential
+
+For a spherical basis the CPU transforms the density once as Pcart = C P Cᵀ.
+For each primitive pair with exponents α, β, let γ = α + β and
+U = (αA + βB)/γ. The CPU contracts the same Hermite coefficients as
+`nuclear_block` before visiting probes. For normalized contraction
+coefficients cα and cβ the stored weights are
+
+    w = −2π cα cβ exp(−αβ |A−B|² / γ) / γ
+    H[t,u,v] = w Σ(i≥j) P̃[i,j] Ex[i,j,t] Ey[i,j,u] Ez[i,j,v]
+
+Here P̃ is Pcart on the diagonal and Pcart[i,j] + Pcart[j,i] elsewhere.
+At each probe r the electronic term is the sum of H[t,u,v] R⁰[t,u,v]
+over all pairs and indices. The recurrence starts at
+Rᵐ[0,0,0] = (−2γ)ᵐ Fm(γ |U−r|²). Interchanging these finite sums preserves
+the unit-probe attraction and needs only t+u+v ≤ lA+lB. The CPU evaluates
+independent probe tiles with SIMD lanes across probes. For bounded shells
+and contraction lengths, setup and stored weights cost O(N²) for N Cartesian
+AOs. Evaluating G probes costs O(G N²) with O(G) output and fixed scratch
+per worker. The spherical transform adds O(N³) work.
+
 ### CUDA replay and density convergence
 
 For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
