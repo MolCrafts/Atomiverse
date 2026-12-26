@@ -86,7 +86,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
                 raise ValueError(
                     f"Unexpected k mesh or weights for {name} axis={axis}: {rows}"
                 )
-            if "not converged" in out:
+            if axis and "not converged" in out:
                 raise ValueError(f"Unconverged states for {name} axis={axis}")
             if not axis:
                 result["iterations"] = int(

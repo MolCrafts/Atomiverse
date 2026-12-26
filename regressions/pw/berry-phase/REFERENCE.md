@@ -1,6 +1,55 @@
 # pw/berry-phase
 
-One case; every section below is run by `atv_regressions --case pw/berry-phase` and keeps its own oracle record.
+## Public Python comparison with Quantum ESPRESSO 7.6
+
+From the checkout root, with QE 7.6 on PATH and a PW-enabled Python package,
+run the following commands. The pin script reads only QE output.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python tools/qe_oracle/pin_berry_phase.py --scratch "${TMPDIR:-/tmp}/berry" \
+  --output regressions/pw/berry-phase/qe-7.6.jsonl
+python regressions/pw/berry-phase/replay.py
+```
+
+The deck and fractional positions are in `tools/qe_oracle/inputs/pw-berry-phase/`.
+Each [record](qe-7.6.jsonl) holds the printed SCF total energy in Ry and
+iteration count, then Ionic Phase, Electronic Phase, TOTAL PHASE and MOD_TOT
+for directions 1 through 3. The ideal and displaced Si₂ energies are
+−15.67138397 and −15.66764787 Ry in both spin settings. For the displacement
+QE prints −0.92000 ionic, −0.08000 electronic and −1.00000 total along the
+third axis. The modulus is 2 for restricted Si and 1 for collinear Si.
+
+All cases use SLA VWN (1,2,0,0,0,0,0), 15/60 Ry cutoffs, fixed occupations,
+unshifted 2×2×2 SCF sampling without symmetry reduction and mixing 0.3.
+The Si₂ FFT grid is 24³. The conventional Si₈ cell with one displaced atom
+and the 6 Å cubic H₂ cell use 32³. Si uses the UPF below, H the published
+GTH-PBE-q1 in `tools/qe_oracle/inputs/pw-spin-smear-stress/`. H₂ crosses the
+first cell boundary. Its raw ionic sum of 1 e and zero electronic phase
+must yield a centered total of 0 e because H has odd valence.
+QE uses an estimated SCF energy error of 1e-10 Ry and initial Davidson
+threshold 1e-12 Ry. PW stops at density L2 change 1e-6 and targets a
+band residual of 1e-7 Ha. These criteria measure different quantities.
+
+QE 7.6 `PW/src/bp_strings.f90::kp_strings` includes both endpoints,
+so `nppstr=5` matches four links. Each NSCF run uses the saved SCF density.
+As in `PW/src/bp_c_phase.f90::c_phase`, align phases around the circular
+mean before averaging the four equally weighted strings. Each link matches
+integer reciprocal indices, forms the occupied overlap in O(G n²) for G
+plane waves and n occupied states, and uses pivoted LU in O(n³). Normalizing
+each determinant preserves its argument and prevents product underflow.
+
+Require SCF convergence, absolute energy error ≤1e-5 Ha after dividing Ry
+by two, and centered electronic and total differences ≤0.01 e, the
+displacement bound 0.02 × 0.5, well above QE five-place rounding.
+Compare spin-summed electronic phases in cycles modulo 2 for restricted
+and 1 for collinear, and totals modulo MOD_TOT. Check the selected branch
+before converting to Cartesian dipole (1e-9 e Å). Never subtract QE's
+reduced ionic phase directly from the raw ionic sum. Retain the Si₂
+symmetry and ionic checks below. Omitting the electronic term must fail
+the displaced total by 0.08 e.
+
+The following C++ sections describe archived case sources.
 
 
 ## Reference — Berry-phase (King–Smith–Vanderbilt) polarization, bulk Si
@@ -26,8 +75,8 @@ closing the loop through the periodic-gauge coefficient shift
 Public path:
 
 ```cpp
-cpu::pw::PW method{cpu::pw::UpfPseudopotential{"..."}, /*ecut_ry=*/15.0,
-                   /*k_mesh=*/2, cpu::scf::XCType::LSDA};
+cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut_ry=*/15.0,
+                   /*k_mesh=*/2, cpu::xc::XCType::LSDA};
 cpu::pw::BerryPolarization berry;   // members: k_perp, k_string, directions
 auto r = berry.compute(method, frame);
 // r.phase_el / r.p_el_frac / r.p_ion_frac / r.p_frac [e] / r.dipole_e_ang [e Å]
@@ -119,21 +168,6 @@ ONCV plane-wave twin; the symmetry pins above (lattice membership, ASR
 \(Z^*=0\)) are basis-independent and are the scientific content. Offline twin
 input echo: `tools/cp2k_oracle/inputs/si_berry_polarization_note.inp`.
 
-### Performance
-
-| Item | Value |
-| ---- | ----- |
-| `perf_exempt` | **true** |
-| Reason | No CP2K binary / module on the build host for a fair wall twin this shift |
-| ATV twin wall (informative) | ~18 s (Release, ecut 15 / k=2; 2 SCF + 4 direction sweeps of 16 NSCF diagonalizations) |
-| `ratio_atv_over_cp2k` | n/a (exempt) |
-| `within_10x` | n/a (exempt; correctness gate only) |
-
-When a CP2K binary is available: time the same geometry with the oracle
-input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\) here, require
-\(r \le 10\).
-
-
 ## Reference — Collinear-spin Berry-phase polarization, bulk Si
 
 ### Method
@@ -154,8 +188,8 @@ Ionic bookkeeping is spin-independent.
 Public path:
 
 ```cpp
-cpu::pw::PW method{cpu::pw::UpfPseudopotential{"..."}, /*ecut_ry=*/15.0,
-                   /*k_mesh=*/2, cpu::scf::XCType::LSDA};
+cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut_ry=*/15.0,
+                   /*k_mesh=*/2, cpu::xc::XCType::LSDA};
 method.spin_polarized = true;
 method.multiplicity = 1;          // N↑−N↓ = 0 for diamond Si
 cpu::pw::BerryPolarization berry; // k_perp, k_string, directions
@@ -219,16 +253,6 @@ LSD spin section for documentation — absolute phases still not comparable
 to ONCV PW; symmetry pins are the scientific content.
 
 Input echo: `tools/cp2k_oracle/inputs/si_berry_spin_note.inp`.
-
-### Performance
-
-| Item | Value |
-| ---- | ----- |
-| `perf_exempt` | **true** |
-| Reason | No loadable CP2K/QE PW binary on the build host for a fair wall twin this shift (same host constraint as `berry-polarization`) |
-| ATV twin wall (informative) | **32.05 s** (Release, ecut 15 / k=2; 2 collinear SCF + string sweeps) |
-| `ratio_atv_over_cp2k` | n/a (exempt) |
-| `within_10x` | n/a (exempt; correctness gate only) |
 
 Measured on this host (2026-07-26, Release): ideal phases
 \(\varphi=0\) per direction (quantization exact to print precision),
