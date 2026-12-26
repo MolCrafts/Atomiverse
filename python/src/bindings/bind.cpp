@@ -78,6 +78,9 @@ void bind_minimizer(nb::module_& m);
 #ifdef ATV_HAS_VIB
 void bind_vib(nb::module_& m);
 #endif
+#ifdef ATV_HAS_FEM
+void bind_fem(nb::module_& m);
+#endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
 #endif
@@ -276,8 +279,8 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
-                    throw std::runtime_error(
-                        "CoulSoft requires a charge column in frame['atoms']");
+                    throw std::runtime_error("Coulomb evaluation requires a "
+                                             "charge column in frame['atoms']");
 #endif
                 auto work = ATV::cpu::from_molpy_for_run(
                     *frame, self.driver.units().name());
@@ -426,6 +429,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_VIB
     bind_vib(m);
+#endif
+#ifdef ATV_HAS_FEM
+    bind_fem(m);
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);

@@ -51,13 +51,23 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
+namespace ATV::cpu::scf {
+struct SCFInitialGuess;
+}
 namespace ATV {
 namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+namespace internal {
+class UhfScfCycle;
+}
+template <class Method>
+class TDA;
+class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
 class UHF : public cuda::Driver<ATV::scf::Phase>,
@@ -84,6 +94,15 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     ///        for `with_gradient`. Standalone `forces()` always computes them.
     bool compute_force = true;
 
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    UHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
+
     /// @brief Construct UHF parameters.
     /// @param basis_in Basis set. Device path accepts STO-3G only.
     /// @param n_alpha_in Alpha electrons.
@@ -98,6 +117,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
                  double level_shift_in = 0.0, bool compute_force_in = true);
 
     ~UHF() override;
+    /// @brief Release the standalone reference and its stream.
+    void shutdown() override;
     UHF(UHF&&) noexcept;
     UHF& operator=(UHF&&) = delete;
     UHF(const UHF&) = delete;
@@ -171,14 +192,22 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     friend class NPA;
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
+    friend class TDA<UHF>;
+    const internal::UhfScfCycle& reference_(void*& stream) const;
+    friend class MP2;
+    void solve_(cpu::Frame& frame, MP2* mp2,
+                const cpu::scf::SCFInitialGuess* guess,
+                Populations* populations = nullptr);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false,
+                    bool host_current = false, MP2* mp2 = nullptr,
+                    const cpu::scf::SCFInitialGuess* guess = nullptr,
                     Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
     void release_engine_();
+    void release_reference_();
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 

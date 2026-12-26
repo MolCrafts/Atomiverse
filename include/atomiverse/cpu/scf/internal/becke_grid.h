@@ -17,6 +17,11 @@ class BeckeGrid {
   public:
     BeckeGrid(const native::Atom* atoms, int natm, GridLevel level);
 
+    // Untranslated, unpartitioned quadrature indexed by atomic number.
+    using AtomicTemplates = std::array<std::vector<GridPoint>, 87>;
+    AtomicTemplates atomic_templates(int n_radial = 50,
+                                     int n_angular = 110) const;
+
     // Includes every signed/zero point in parent/radial/Lebedev order.
     std::vector<GridPoint> raw_points(int n_radial = 50,
                                       int n_angular = 110) const;
@@ -26,12 +31,14 @@ class BeckeGrid {
     void response(const GridPoint* points, std::size_t count, double* dw,
                   double* normalized_weights = nullptr) const;
 
-  private:
     struct Pair {
         int a, b;
         double distance, inverse, inverse3, adjustment;
         std::array<double, 3> delta;
     };
+    const std::vector<Pair>& pairs() const noexcept { return pairs_; }
+
+  private:
     std::vector<native::Atom> atoms_;
     std::vector<Pair> pairs_;
     GridLevel level_;
