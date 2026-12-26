@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
@@ -436,6 +437,8 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     }
     out.scf_converged = scf.converged;
     out.energy_ry = scf.energy;
+    ATV_INFO("[pw] collinear bands SCF iterations={} converged={}",
+             scf.iterations, scf.converged);
     out.nspin = 2;
     out.magnetization = scf.magnetization;
 

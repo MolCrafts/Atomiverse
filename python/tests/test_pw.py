@@ -695,3 +695,57 @@ class TestPwBomd:
         fx = np.asarray(bomd_si2[0]["atoms"]["fx"], dtype=np.float64)
         assert np.all(np.isfinite(fx))
         assert np.any(fx != 0.0)
+
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestSpectra:
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_keeps_smeared_scf_when_adding_spectral_bands(self, spin):
+        from atomiverse.pw import Bands, BandsResult, Dos, DosResult
+
+        method = _si2_method("LSDA")
+        method.spin_polarized = spin
+        method.smearing = "fermi_dirac"
+        method.extra_bands = 2
+        frame = _si2_frame(0)
+        bands = Bands()
+        bands.set_diamond_path(4)
+        assert len(bands.kfrac) == 16
+        bands.kfrac = [[0, 0, 0]]
+        bands.n_bands = 6
+        path = bands.compute(method, frame)
+        assert isinstance(path, BandsResult)
+        assert path.scf_converged
+        assert len(path.eigenvalues_ry[0]) == 6
+        dos = Dos()
+        dos.k_mesh = 1
+        dos.n_bands = 8
+        result = dos.compute(method, frame)
+        assert isinstance(result, DosResult)
+        assert result.scf_converged
+        assert result.scf_energy_ry == pytest.approx(path.energy_ry, abs=1e-12)
+        assert result.nspin == path.nspin == (2 if spin else 1)
+        assert len(result.dos) == dos.n_bins
+        with pytest.raises(AttributeError):
+            result.gap_ry = 1
+
+    def test_compute_accepts_full_majority_with_empty_minority_states(self):
+        from atomiverse.pw import Dos
+
+        method = _si2_method("LSDA")
+        method.spin_polarized = True
+        method.multiplicity = 3
+        dos = Dos()
+        dos.k_mesh = 1
+        dos.n_bands = 5
+        result = dos.compute(method, _si2_frame(_STRETCH))
+        assert result.magnetization == pytest.approx(2)
+        assert result.gap_ry == pytest.approx(result.e_cbm_ry - result.e_vbm_ry)
+        np.testing.assert_allclose(result.dos, np.add(result.dos_alpha, result.dos_beta))
+
+    def test_compute_requires_periodic_frame(self):
+        from atomiverse.pw import Bands, Dos
+
+        for consumer in (Bands(), Dos()):
+            with pytest.raises(RuntimeError, match="periodic cell"):
+                consumer.compute(_si2_method(), _si2_frame(0, with_box=False))

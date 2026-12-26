@@ -63,7 +63,11 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::pw::Bands
 
+::: ATV::cpu::pw::BandsResult
+
 ::: ATV::cpu::pw::Dos
+
+::: ATV::cpu::pw::DosResult
 
 ::: ATV::pw::Dispersion
 

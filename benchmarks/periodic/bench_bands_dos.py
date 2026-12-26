@@ -62,7 +62,7 @@ def qe_observables(case, records):
             )
     obs["dos_edges"] = extrema
     occ = np.array([r["occupations"] for r in rows]).reshape(64, spins, 8)
-    if abs(occ.sum() * 2 / spins / 64 - 8) > 1e-7:
+    if not np.isfinite(occ).all() or abs(occ.sum() * 2 / spins / 64 - 8) > 1e-7:
         raise ValueError("Expected eight electrons on QE mesh")
     if fd:
         obs["mu"] = [2 * float(records[key]["fermi_ha"]) for key in ("scf", "nscf")]
@@ -116,7 +116,7 @@ def cpu_observables(case, output):
             obs["gamma_x"] = spectrum[3, 0, b] - spectrum[0, 0, b - 1]
     if case.endswith("fd"):
         occ = states[:, :, 8:]
-        if abs(occ.sum() * 2 / spins / 64 - 8) > 1e-7:
+        if not np.isfinite(occ).all() or abs(occ.sum() * 2 / spins / 64 - 8) > 1e-7:
             raise ValueError("Incorrect mesh electron count")
         obs["occupations"] = occ.tolist()
         obs["mu"] = [fields["bands"][0][3], fields["dos"][0][3]]

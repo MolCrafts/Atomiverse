@@ -30,11 +30,63 @@ Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions
 Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`
 (CPU build environment `buildenv-gcc/2026.03-mpich`).
 
+## Python example
+
+Run from the repository root with the PW extension. Each call converges
+its own density on the method's mesh. For smearing, `extra_bands` sets the
+SCF manifold. Increasing `n_bands` adds spectral states without changing
+that density. Request at least one empty state for DOS and cover the SCF
+manifold for spin-polarized smearing.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import Bands, Dos, PW, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 1.3575]))
+atoms.insert("mass", np.full(2, 28.0855))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]
+))
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+pw.fft_grid = [32, 32, 32]
+pw.spin_polarized = True
+pw.smearing = "fermi_dirac"
+pw.degauss = 0.02
+pw.extra_bands = 4
+pw.tol = 1e-8
+pw.mix_beta = 0.5
+
+bands = Bands()
+bands.set_diamond_path(4)
+path = bands.compute(pw, frame)
+dos = Dos()
+dos.k_mesh = 4
+dos.sigma_ry = 0.05
+mesh = dos.compute(pw, frame)
+assert path.scf_converged and mesh.scf_converged
+print(path.eigenvalues_ry[0], path.eigenvalues_beta_ry[0])
+print(path.e_fermi_ry, mesh.e_fermi_ry)
+```
+
+The first Fermi level comes from SCF. The second is recomputed on the DOS
+mesh across both spin channels. Read `mesh.dos` in states/Ry/cell at
+`mesh.energy_ry`. The broadened integral `mesh.n_elec_to_vbm` stops at
+the mesh Fermi level or, for fixed filling, the highest occupied energy
+across spins. It can differ from the occupation count when bands overlap.
+
 ## Method
 
 **SCF.** Periodic plane-wave Kohn–Sham DFT from the same PW stack as
 [pw-lda-si](pw-rks.md#pw-lda-si) (Hartree in \(G\)-space, LDA XC — Slater +
-PW92, `XCType::LSDA` — on the FFT grid, Davidson diagonalization, NC UPF).
+VWN5, `XCType::LSDA` — on the FFT grid, Davidson diagonalization, NC UPF).
 Collinear runs (nspin=2) use Hartree from total
 \(\rho=\rho_\uparrow+\rho_\downarrow\), separate \(V_{\mathrm{xc}}^\sigma\) and
 Davidson per spin, as in
