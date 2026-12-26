@@ -4,8 +4,8 @@ Tutorial: [Electrodes](../tutorial/electrodes.md).
 
 Constant-potential electrodes are **Components on `cpu::md::MD`**, not a
 driver category. Membership is atom type on the Frame
-(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. Constant-potential MD is
-CPU-only. Legend: [Roadmap index](index.md).
+(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. See the tables for
+backend coverage. Legend: [Roadmap index](index.md).
 
 Anchors: MetalWalls (`c8ad175d`), LAMMPS ELECTRODE, or literature closed forms
 under `md`.
@@ -43,7 +43,8 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM + XL dipoles | ✓ | ○ | |
+| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
+| XL dipoles | ✓ | ○ | |
 | Dipole ⊕ electrode joint SCF | ✓ | ○ | No Ewald yet |
 | AIM / DAIM | ○ | ○ | Blocked |
 
