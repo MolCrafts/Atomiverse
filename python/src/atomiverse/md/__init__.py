@@ -530,7 +530,7 @@ class MD:
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft)
+            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, _cpp.ChargingWork)
         ):
             self._cpp.set_evaluator(component)
         else:
@@ -758,6 +758,9 @@ ZeroMomentum = _cpp.ZeroMomentum
 #: −Σ q E·r^u on unwrapped coordinates and no virial is added.
 FixEfield = _cpp.FixEfield
 
+#: Electrode work in eV from fixed potentials [V] and current charges [e].
+ChargingWork = _cpp.ChargingWork
+
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
 
@@ -777,6 +780,7 @@ __all__ = [
     "MD",
     "InitVelocity",
     "FixEfield",
+    "ChargingWork",
     "ConfigurationalTemperature",
     "PhaseBuilder",
     "FixShake",

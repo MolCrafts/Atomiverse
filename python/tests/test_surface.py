@@ -230,6 +230,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "NvtSllod",
         "AngleCosine",
         "FixEfield",
+        "ChargingWork",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
         "ImproperCvff",
         # Thermostatted NEMD of molten salts (spec nemd-thermostats, CPU):
