@@ -115,7 +115,7 @@ from atomiverse._units import resolve as _resolve_units
 
 require_domain(__name__, "minimize")
 from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,
+    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
     bind_evaluator as _bind_evaluator,
 )
 
