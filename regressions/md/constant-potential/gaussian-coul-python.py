@@ -66,6 +66,7 @@ for case in [*cases, "replicas", "crossing", "empty"]:
     pin = pins[name]
     copies = 17 if case == "replicas" else 1
     widths = [] if case == "empty" else list(map(float, pin["widths"]))
+    off = None
     for setting in (False, True):
         frame = evaluate(pin, widths, setting, copies, case == "crossing")
         energy = frame.meta["energy"]
