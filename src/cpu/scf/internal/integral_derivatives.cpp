@@ -773,78 +773,86 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         const long long n_quartets =
             1LL * n_blocks * n_blocks * n_blocks * n_blocks;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel
 #endif
-        for (long long q = 0; q < n_quartets; ++q) {
-            const int tid =
+        {
+            std::vector<double> deriv_A, deriv_B, deriv_C;
 #ifdef _OPENMP
-                omp_get_thread_num();
-#else
-                0;
+#pragma omp for schedule(dynamic, 32)
 #endif
-            auto& Gl = grad_local[tid];
-            long long t = q;
-            const int id = static_cast<int>(t % n_blocks);
-            t /= n_blocks;
-            const int ic = static_cast<int>(t % n_blocks);
-            t /= n_blocks;
-            const int ib = static_cast<int>(t % n_blocks);
-            const int ia = static_cast<int>(t / n_blocks);
+            for (long long q = 0; q < n_quartets; ++q) {
+                const int tid =
+#ifdef _OPENMP
+                    omp_get_thread_num();
+#else
+                    0;
+#endif
+                auto& Gl = grad_local[tid];
+                long long t = q;
+                const int id = static_cast<int>(t % n_blocks);
+                t /= n_blocks;
+                const int ic = static_cast<int>(t % n_blocks);
+                t /= n_blocks;
+                const int ib = static_cast<int>(t % n_blocks);
+                const int ia = static_cast<int>(t / n_blocks);
 
-            const auto& Bsi = bpl.blocks[ia];
-            const auto& Bsj = bpl.blocks[ib];
-            const auto& Bsk = bpl.blocks[ic];
-            const auto& Bsl = bpl.blocks[id];
-            const int na = Bsi.n_cart, nb = Bsj.n_cart;
-            const int nc = Bsk.n_cart, nd = Bsl.n_cart;
-            const int i0 = Bsi.ao_start, j0 = Bsj.ao_start;
-            const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
-            const int atom_i = block_to_atom[ia];
-            const int atom_j = block_to_atom[ib];
-            const int atom_k = block_to_atom[ic];
-            const int atom_l = block_to_atom[id];
-            const int block_n = na * nb * nc * nd;
+                const auto& Bsi = bpl.blocks[ia];
+                const auto& Bsj = bpl.blocks[ib];
+                const auto& Bsk = bpl.blocks[ic];
+                const auto& Bsl = bpl.blocks[id];
+                const int na = Bsi.n_cart, nb = Bsj.n_cart;
+                const int nc = Bsk.n_cart, nd = Bsl.n_cart;
+                const int i0 = Bsi.ao_start, j0 = Bsj.ao_start;
+                const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
+                const int atom_i = block_to_atom[ia];
+                const int atom_j = block_to_atom[ib];
+                const int atom_k = block_to_atom[ic];
+                const int atom_l = block_to_atom[id];
+                const int block_n = na * nb * nc * nd;
 
-            std::vector<double> deriv_A(3 * block_n, 0.0);
-            std::vector<double> deriv_B(3 * block_n, 0.0);
-            std::vector<double> deriv_C(3 * block_n, 0.0);
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 0, deriv_A.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 1, deriv_B.data());
-            native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, 2, deriv_C.data());
+                deriv_A.assign(3 * block_n, 0.0);
+                deriv_B.assign(3 * block_n, 0.0);
+                deriv_C.assign(3 * block_n, 0.0);
+                native::internal::rys_eri_block_deriv_abc(
+                    Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
+                    deriv_C.data());
 
-            for (int ia_ao = 0; ia_ao < na; ++ia_ao) {
-                const int i = i0 + ia_ao;
-                for (int ib_ao = 0; ib_ao < nb; ++ib_ao) {
-                    const int j = j0 + ib_ao;
-                    for (int ic_ao = 0; ic_ao < nc; ++ic_ao) {
-                        const int k = k0 + ic_ao;
-                        for (int id_ao = 0; id_ao < nd; ++id_ao) {
-                            const int l = l0 + id_ao;
-                            const double factor_J = 0.5 * Pc(i, j) * Pc(k, l);
-                            // Unsymmetrized GHF exchange: −½ Σ D_jk E_li
-                            const double factor_K =
-                                -0.5
-                                * (Paa(j, k) * Paa(l, i) + Pbb(j, k) * Pbb(l, i)
-                                   + Pab(j, k) * Pba(l, i)
-                                   + Pba(j, k) * Pab(l, i));
-                            const double factor = factor_J + factor_K;
-                            if (std::abs(factor) < 1e-18)
-                                continue;
-                            const int ao_idx =
-                                ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd
-                                + id_ao;
-                            for (int axis = 0; axis < 3; ++axis) {
-                                const double dA =
-                                    deriv_A[axis * block_n + ao_idx];
-                                const double dB =
-                                    deriv_B[axis * block_n + ao_idx];
-                                const double dC =
-                                    deriv_C[axis * block_n + ao_idx];
-                                const double dD = -(dA + dB + dC);
-                                Gl(atom_i, axis) += factor * dA;
-                                Gl(atom_j, axis) += factor * dB;
-                                Gl(atom_k, axis) += factor * dC;
-                                Gl(atom_l, axis) += factor * dD;
+                for (int ia_ao = 0; ia_ao < na; ++ia_ao) {
+                    const int i = i0 + ia_ao;
+                    for (int ib_ao = 0; ib_ao < nb; ++ib_ao) {
+                        const int j = j0 + ib_ao;
+                        for (int ic_ao = 0; ic_ao < nc; ++ic_ao) {
+                            const int k = k0 + ic_ao;
+                            for (int id_ao = 0; id_ao < nd; ++id_ao) {
+                                const int l = l0 + id_ao;
+                                const double factor_J =
+                                    0.5 * Pc(i, j) * Pc(k, l);
+                                // Unsymmetrized GHF exchange: −½ Σ D_jk E_li
+                                const double factor_K =
+                                    -0.5
+                                    * (Paa(j, k) * Paa(l, i)
+                                       + Pbb(j, k) * Pbb(l, i)
+                                       + Pab(j, k) * Pba(l, i)
+                                       + Pba(j, k) * Pab(l, i));
+                                const double factor = factor_J + factor_K;
+                                if (std::abs(factor) < 1e-18)
+                                    continue;
+                                const int ao_idx =
+                                    ((ia_ao * nb + ib_ao) * nc + ic_ao) * nd
+                                    + id_ao;
+                                for (int axis = 0; axis < 3; ++axis) {
+                                    const double dA =
+                                        deriv_A[axis * block_n + ao_idx];
+                                    const double dB =
+                                        deriv_B[axis * block_n + ao_idx];
+                                    const double dC =
+                                        deriv_C[axis * block_n + ao_idx];
+                                    const double dD = -(dA + dB + dC);
+                                    Gl(atom_i, axis) += factor * dA;
+                                    Gl(atom_j, axis) += factor * dB;
+                                    Gl(atom_k, axis) += factor * dC;
+                                    Gl(atom_l, axis) += factor * dD;
+                                }
                             }
                         }
                     }
