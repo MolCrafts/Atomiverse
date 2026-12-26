@@ -1,5 +1,11 @@
 # CPU and CUDA feature map
 
+Start with [WCA](wca.md), [Yukawa](yukawa.md) or [Morse](morse.md) using
+the [local CPU procedure](../SKILL.md#launch). For current states use the
+[nonbonded table](../../../../docs/roadmap/force-fields.md#2-nonbonded) rows
+`WCA / Yukawa` and `Buckingham / Morse`. These lack dedicated TOML IDs.
+Older Tack commands below describe archived runs only.
+
 See [freeze, deformation, restraints, minimization and D3(0)](public-replays.md)
 for public drivers and paired evidence.
 

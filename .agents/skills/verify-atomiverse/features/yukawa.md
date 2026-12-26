@@ -2,13 +2,15 @@
 
 [Backend evidence and catalogue](README.md)
 
+After Launch and Doctor, use the pins from Drive. Python calls `MD.run(frame, 0)`.
+
 The [client](../pairs.cpp) calls `ATV::cpu::Evaluate::set_evaluator`
 with `ATV::cpu::PairYukawa{2.0, 0.8, 3.0}`, then builds and runs on a Frame.
 For CUDA use the `yukawa` record in the [radial matrix](../SKILL.md#radial-matrix).
 
 ```bash
 style=yukawa
-"${slot[@]}" env ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 "$B/verify_pairs" "$style" > "$E/$style.json"
+"${py[@]}" "$S/dimer.py" cpu "$style" | grep -E '^\[[-0-9]+[.,]' > "$E/$style.json"
 "$S/check.py" "$style" "$E/lammps.jsonl" "$E/$style.json" | tee "$E/$style-errors.json"
 ```
 
