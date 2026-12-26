@@ -13,6 +13,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::FCIResult
 
+After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
+stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
+shows the Python equivalent.
+
+::: ATV::cpu::scf::Stability
+
+::: ATV::cpu::scf::StabilityResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult
@@ -31,17 +39,22 @@ Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
+::: ATV::cpu::scf::ExcitationChannel
+
+::: ATV::cpu::scf::ExcitedStatesResult
+
 ::: ATV::cpu::scf::TDA
 
 For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
 Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
 After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
-Its read-only properties give energies in eV (`energy_ev`), dimensionless
-`oscillator_strength`, and a NumPy copy of the length-gauge dipoles
+Its array properties return independent NumPy copies of the energies in eV
+(`energy_ev`), dimensionless `oscillator_strength`, and length-gauge dipoles
 (`transition_dipole_au`, shape `(n_states, 3)`, in e·Bohr).
+The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
 Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 
-::: ATV::cpu::scf::ExcitedStatesResult
+::: ATV::cpu::scf::TDDFT
 
 ::: ATV::cpu::scf::KUHF
 
@@ -58,6 +71,13 @@ Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 ::: ATV::cpu::scf::D3BJ
 
 ::: ATV::cpu::scf::UKS
+
+Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
+determinant after `run(frame)` or `forces(frame)`. The return value is a
+single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
+⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
+when the result is unavailable.
+See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
 
 ::: ATV::cpu::scf::SlaterDeterminant
 
@@ -96,6 +116,8 @@ Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 ::: ATV::dispersion::d2_element
 
 ::: ATV::cpu::gpw::GpwDft
+
+::: ATV::cpu::semiempirical::GasteigerCharges
 
 ::: ATV::cpu::gpw::PlusU
 
