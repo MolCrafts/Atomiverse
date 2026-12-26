@@ -119,6 +119,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "NoseHoover",
         "Langevin",
         "CSVR",
+        "DistanceCV",
+        "AngleCV",
+        "DihedralCV",
+        "HarmonicBias",
         "Minimize",
         "SteepestDescent",
         "LBFGS",
@@ -414,7 +418,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 154
+        assert len(_CANONICAL_ALL) == 158
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
