@@ -18,6 +18,7 @@ pin_tdhf() {
 for channel in singlet triplet; do
     pin_tdhf ch2o-tda '6-31g*' 208 "$channel"
     pin_tdhf ch4 sto-3g 20 "$channel"
+    pin_tdhf water3 '6-31g*' 630 "$channel"
 done
 ```
 
@@ -85,4 +86,44 @@ print("PySCF", pyscf.__version__, "triplet A+B (Ha)", vind([[1., 1.]])[0, 0])
 
 ```text
 PySCF 2.15.1 triplet A+B (Ha) -0.20924716286523803
+```
+
+## Cartesian GPU reduction
+
+The PySCF reference uses `tdscf/rhf.py::_gen_tdhf_operation` and
+`scf/_response_functions.py::_gen_rhf_response`. Its real eigensolver
+is `tdscf/_lr_eig.py::real_eig`. The equivalent symmetric reduction here
+uses the retained RHF coefficients, eigenvalues and AO integrals. With
+p = a·o + i and q = b·o + j, transform OVOV and OOVV in batches over
+occupied indices. Read J = (ia|jb) and L = (ib|ja) from OVOV and
+K = (ij|ab) from OOVV. Add the orbital gaps on the diagonal of both
+M+ = Δ + cJ − K − L and M− = Δ − K + L, with c = 4 for singlets and
+zero for triplets.
+
+Diagonalize M− once as UΛUᵀ and scale columns to obtain S = U√Λ and
+S⁻ᵀ = U/√Λ. Since SSᵀ = M−, an orthonormal eigenvector z of
+SᵀM+S with eigenvalue ω² gives P = Sz/√ω and Q = √ω S⁻ᵀz.
+Substitution gives M+P = ωQ, M−Q = ωP and PᵀQ = 1.
+The singlet dipole is √2 RᵀP for occupied–virtual position integrals R.
+Triplets are dark. Reapply the original blocks before publishing any
+roots. Reject λ_min ≤ 1e-10 Ha, ω² ≤ 1e-10 Ha², failed solves and
+violations of the metric or residual bounds above.
+
+The reduced solve uses divide and conquer through 512 pairs and iterative
+cuSOLVER Jacobi above that size (100 sweeps at most). Both keep dense
+matrices. For n basis functions and m pairs, transformation costs O(n⁵),
+the eigensystems O(m³), and storage O(n⁴ + m²). The CPU uses Davidson
+above 512 pairs. The asymmetric water trimer (57 Cartesian functions,
+15 occupied, 42 virtual) checks its isolated first root in both channels.
+The full PySCF pin records the next gap as well.
+
+Configure the replay with CUDA and HF enabled using the same project
+include as the CPU commands above. Run both executables from that build
+so their stored geometries match.
+
+```bash
+cmake --build "$build" --target verify_tdhf verify_tdhf_cuda
+ATV_LOG_LEVEL=debug "$build/verify_tdhf" > cpu.log
+ATV_LOG_LEVEL=debug "$build/verify_tdhf_cuda" > cuda.log
+python regressions/scf/tddft/tdhf/check.py --cpu cpu.log < cuda.log
 ```

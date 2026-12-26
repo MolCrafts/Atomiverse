@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/tdhf_integrals.cuh"
 #include "atomiverse/cuda/scf/tdhf.cuh"
 #include "response_scratch.cuh"
 #include <cmath>
@@ -104,16 +105,14 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
         throw std::invalid_argument(
             "CUDA TDHF requires Cartesian RHF orbitals");
     pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
-    const int m = o * v, n2 = n * n, n3 = n * n2, mm = m * m, mk = m * k;
+    const int m = o * v, n2 = n * n, mm = m * m, mk = m * k;
     internal::ResponseScratch<Root> s;
     s.initialize();
     auto stream = s.stream;
     // Reuse transformation storage for spectral factors, reduced matrix,
     // amplitudes and independent Hessian actions.
-    const size_t first_size = size_t(n3) * o,
-                 second_size = size_t(n2) * o * std::max(o, v);
-    const size_t transform =
-        first_size + second_size + size_t(m) * n * o + 2 * mm;
+    const internal::TdhfIntegrals integrals(ws);
+    const size_t transform = integrals.scratch_size() + 2 * mm;
     const size_t solve = 4 * mm + 4 * mk;
     const size_t count =
         2 * mm + 2 * m + std::max(transform, solve) + 3 * (n2 + n * o + m + k);
@@ -127,9 +126,8 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     ATV_CUDA_CHECK(device_malloc(&s.device, k * sizeof(Root)));
     ATV_CUDA_CHECK(cudaMallocHost(&s.host, k * sizeof(Root)));
     double *plus = s.data, *minus = plus + mm, *lambda = minus + mm,
-           *w2 = lambda + m, *first = w2 + m, *second = first + first_size,
-           *third = second + second_size, *J = third + size_t(m) * n * o,
-           *K = J + mm;
+           *w2 = lambda + m, *first = w2 + m,
+           *J = first + integrals.scratch_size(), *K = J + mm;
     double *L = first, *invT = L + mm, *tmp = invT + mm, *Z = tmp + mm,
            *P = Z + mm, *Q = P + mk, *MP = Q + mk, *MQ = MP + mk;
     constexpr auto vec = CUSOLVER_EIG_MODE_VECTOR;
@@ -157,24 +155,7 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     const double one = 1, zero = 0;
     constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
     const double *co = ws.C, *cv = co + n * o;
-    check_library(cublasDgemm(s.blas, N, N, n3, o, n, &one, ws.ERI, n3, co, n,
-                              &zero, first, n3),
-                  "mu");
-    for (bool direct : {true, false}) {
-        int x = direct ? v : o, y = direct ? o : v;
-        check_library(cublasDgemm(s.blas, T, N, x, n2 * o, n, &one,
-                                  direct ? cv : co, n, first, n, &zero, second,
-                                  x),
-                      "nu");
-        check_library(cublasDgemmStridedBatched(
-                          s.blas, N, N, x, y, n, &one, second, x, x * n,
-                          direct ? co : cv, n, 0, &zero, third, x, m, n * o),
-                      "lambda");
-        check_library(cublasDgemmStridedBatched(
-                          s.blas, N, N, m, v, n, &one, third, m, m * n, cv, n,
-                          0, &zero, direct ? J : K, m, m * v, o),
-                      "sigma");
-    }
+    integrals.transform(s.blas, first, J, K);
     assemble<<<(mm + 255) / 256, 256, 0, stream>>>(plus, minus, J, K, ws.eig, o,
                                                    v, singlet);
     ATV_CUDA_CHECK(cudaMemcpyAsync(L, minus, mm * sizeof(double),

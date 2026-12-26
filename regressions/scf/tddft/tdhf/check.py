@@ -145,7 +145,11 @@ def check(geom, channel, rows, cpu=None):
 
 
 def read_cases(stream):
-    cases = {(g, c): [] for g in ("ch2o-tda", "ch4", "water3") for c in ("singlet", "triplet")}
+    cases = {
+        (g, c): []
+        for g in ("ch2o-tda", "ch4", "water3")
+        for c in ("singlet", "triplet")
+    }
     diagnostics = []
     tda = []
     for line in stream:

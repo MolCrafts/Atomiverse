@@ -349,6 +349,8 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
+    // Coupled residuals can add two directions per root and iteration.
+    // Keep room for the low-root triplet expansion on the water trimer.
     const int max_subspace = std::min(n, std::max(128, 12 * k));
     const int max_iter = 300;
 

@@ -76,6 +76,14 @@ int main() {
         rhf.run(frame);
         if (!rhf.converged())
             throw std::runtime_error("RHF failed");
+#ifdef TDHF_CUDA
+        try {
+            backend::TDHF<backend::RHF>{rhf}.run(
+                1, static_cast<ExcitationChannel>(-1));
+            throw std::logic_error("Invalid spin accepted");
+        } catch (const std::invalid_argument&) {
+        }
+#endif
         const int k = water ? 1 : methane ? 20 : 8;
         for (auto ch :
              {ExcitationChannel::singlet, ExcitationChannel::triplet}) {
@@ -95,7 +103,6 @@ int main() {
                 full = solver.run(m, ch);
 
                 if (first.energy_ev.size() != 1 || full.energy_ev.size() != m
-
                     || std::abs(first.energy_ev[0] - full.energy_ev[0]) > 1e-9)
                     throw std::runtime_error("Inconsistent boundary request");
             }
