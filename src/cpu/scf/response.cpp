@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/scf/internal/ucphf_pack.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
+#include "atomiverse/cpu/scf/post_hf.h"
 
 namespace ATV {
 namespace cpu {
@@ -499,6 +500,48 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame,
         });
 }
 
+template <>
+vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
+                                          const SCFInitialGuess* guess) {
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return run(native, guess);
+        });
+    const auto& ref = *mf_->mf_;
+    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1
+        || ref.ri != RI::None || ref.coulomb != Coulomb::Direct
+        || angular_convention(ref.basis)
+               != basis_data::AngularConvention::Cartesian
+        || ref.periodic || ref.x2c || ref.d4 || !ref.ecp.empty()
+        || !ref.ghost_atoms.empty() || !ref.point_charges.empty()
+        || ref.external_field != std::array<double, 3>{}
+        || ref.mom != MomStyle::Off || ref.is_cpmd() || ref.is_xl_bomd())
+        throw std::invalid_argument(
+            "MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
+            "all-electron MP2 and no reference extensions");
+
+    mf_->run(frame, guess);
+    return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
+        RHF fresh(ref.basis, ref.charge);
+        copy_scf_controls(ref, fresh);
+        fresh.conv_tol_grad = ref.conv_tol_grad;
+        fresh.use_diis = ref.use_diis;
+        fresh.mixer = ref.mixer;
+        fresh.mixer_switch_tol = ref.mixer_switch_tol;
+        fresh.level_shift = ref.level_shift;
+        fresh.lindep_threshold = ref.lindep_threshold;
+        fresh.max_memory_mb = ref.max_memory_mb;
+        fresh.soscf = ref.soscf;
+        fresh.soscf_start = ref.soscf_start;
+        fresh.soscf_max_micro = ref.soscf_max_micro;
+        fresh.soscf_trust = ref.soscf_trust;
+        fresh.mpi = ref.mpi;
+        fresh.set_threads(ref.requested_threads_);
+        return MP2<RHF>{fresh}.forces(displaced, guess);
+    });
+}
+
+template class Hessian<MP2<RHF>>;
 template class Hessian<RHF>;
 template class Hessian<UHF>;
 template class Hessian<RKS>;

@@ -17,7 +17,9 @@ namespace cpu {
 namespace scf {
 
 vib::HessianResult central_difference_nuclear_hessian(
-    Frame& frame, const std::function<GradientResult(Frame&)>& forces_at) {
+    Frame& reference, const std::function<GradientResult(Frame&)>& forces_at) {
+    // Isolate all callback writes, including metadata, even on exceptions.
+    Frame frame(reference);
     const int natm = static_cast<int>(frame.nlocal());
     const int n3 = 3 * natm;
     // Central FD of the caller's analytic forces. Match the offline PySCF pin
@@ -78,12 +80,6 @@ vib::HessianResult central_difference_nuclear_hessian(
                 }
         }
     }
-
-    // Restore geometry to the reference r0.
-    for (int A = 0; A < natm; ++A)
-        for (int d = 0; d < 3; ++d)
-            coord(A, d) = static_cast<StorageReal>(
-                r0[static_cast<std::size_t>(3 * A + d)]);
 
     // Symmetrize (FD noise).
     for (int i = 0; i < n3; ++i)

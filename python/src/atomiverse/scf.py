@@ -74,6 +74,11 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``MP2Hessian(mp2).run(frame)``
+    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
+    and write the original geometry's total energy in Frame units.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -192,8 +197,9 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     else:
         MP2 = _cpp.MP2
 
+    MP2Hessian = _cpp.MP2Hessian
     MP2Result = _cpp.MP2Result
-    __all__ += ["MP2", "MP2Result"]
+    __all__ += ["MP2", "MP2Result", "MP2Hessian"]
 
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3

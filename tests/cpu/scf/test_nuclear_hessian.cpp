@@ -87,6 +87,19 @@ cpu::Frame make_frame(const std::vector<double>& r0) {
 // Happy path + ordering: asymmetric 6x6 K with distinct diagonals -> the
 // template returns 1/2 (K + K^T) with atom-major (col = 3A+d) index layout.
 TEST(NuclearHessian,
+     CentralDifferenceNuclearHessianPreservesGeometryOnFailure) {
+    auto frame = make_frame({1., 2., 3.});
+    auto fail = [](cpu::Frame& displaced) -> cpu::scf::GradientResult {
+        displaced.span(kAtom_y)[0] = 0;
+        throw std::runtime_error("failed gradient");
+    };
+    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(frame, fail),
+                 std::runtime_error);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 1.);
+    EXPECT_EQ(frame.span(kAtom_y)[0], 2.);
+}
+
+TEST(NuclearHessian,
      CentralDifferenceNuclearHessianRecoversSymmetrizedQuadraticStiffness) {
     // Exactly-representable reference geometry (Angstrom), atom-major.
     const std::vector<double> r0 = {0.0, 0.5,   1.25,  // atom 0 (x,y,z)
