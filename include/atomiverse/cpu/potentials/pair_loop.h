@@ -259,11 +259,11 @@ class PairLoop {
     template <class K>
     static bool skip_zero_(const K& kernel, int i, int j, bool& singular) {
         if constexpr (requires { kernel.singular_at_zero(j); }) {
-            if (i != j) {
-                if (!kernel.singular_at_zero(j))
-                    return false;
-                singular = true;
-            }
+            if (i == j)
+                return true;
+            const bool hard = kernel.singular_at_zero(j);
+            singular |= hard;
+            return hard;
         }
         return true;
     }
@@ -416,19 +416,17 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                         dzb[t] = dz;
                         r2b[t] = dx * dx + dy * dy + dz * dz;
                     }
-                    // Branchless ascending compaction keeps list order.
+                    // Ascending compaction keeps list order.
                     int ns = 0;
                     for (int t = 0; t < nc; ++t) {
                         const double r2 = r2b[t];
                         surv[ns] = t;
                         r2s[ns] = r2;
-                        ns += (r2 >= rc_sq
-                               || (r2 == 0.0
-                                   && skip_zero_(kernel, i,
-                                                 neighbors[off + base + t],
-                                                 singular)))
-                                  ? 0
-                                  : 1;
+                        const bool skip =
+                            r2 == 0.0
+                            && skip_zero_(kernel, i, neighbors[off + base + t],
+                                          singular);
+                        ns += !(r2 >= rc_sq || skip);
                     }
                     if constexpr (has_prepare_<Kernel>
                                   || has_prepare_rows_<Kernel>) {

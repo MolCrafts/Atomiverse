@@ -352,8 +352,7 @@ NB_MODULE(_atomiverse, m) {
                  slot.add(ATV::cpu::ZeroEnergy{}, 0);
                  slot.add(ATV::cpu::ZeroStress{}, 0);
              })
-        .def_prop_ro("_energy_a",
-                     [](const EvaluateHandle& self) { return self.energy_a; });
+        .def_ro("_energy_a", &EvaluateHandle::energy_a);
     auto install = [](EvaluateHandle& self, auto pair) {
         self.driver.set_evaluator(std::move(pair));
     };
