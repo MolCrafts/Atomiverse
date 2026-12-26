@@ -20,6 +20,7 @@
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pme.h"
@@ -43,6 +44,7 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
+#include "damped_coulomb_setters.h"
 #include "frame_guards.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -56,6 +58,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -72,6 +75,9 @@ void bind_potentials(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
+#ifdef ATV_HAS_PATH
+void bind_pimd(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_MC
 void bind_mc(nb::module_& m);
@@ -214,10 +220,16 @@ NB_MODULE(_atomiverse, m) {
               ATV::cpu::to_molpy(work, *frame);
           });
 
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
+#endif
     struct EvaluateHandle {
 #ifdef ATV_HAS_POTENTIALS
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
+#endif
+#ifdef ATV_HAS_MD
+        bool charging_work = false;
 #endif
         ATV::cpu::Evaluate driver;
     };
@@ -229,6 +241,11 @@ NB_MODULE(_atomiverse, m) {
     evaluate
         .def(nb::init<>())
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        .def("set_gasteiger",
+             [](EvaluateHandle& self) {
+                 self.driver.set_evaluator(
+                     ATV::cpu::semiempirical::GasteigerCharges{});
+             })
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::semiempirical::AM1& method) {
@@ -284,6 +301,11 @@ NB_MODULE(_atomiverse, m) {
                         "Evaluate has no MPI task payload; run locally");
                 auto frame = borrow_molpy_frame(obj);
 #ifdef ATV_HAS_POTENTIALS
+#ifdef ATV_HAS_MD
+                if (self.charging_work)
+                    require_charging_work_inputs(*frame,
+                                                 self.driver.units().name());
+#endif
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
                     throw std::runtime_error("Coulomb evaluation requires a "
@@ -308,6 +330,7 @@ NB_MODULE(_atomiverse, m) {
     auto install = [](EvaluateHandle& self, auto pair) {
         self.driver.set_evaluator(std::move(pair));
     };
+    ATV::python::bind_damped_pairs<true>(evaluate);
     ATV::python::bind_torsions<
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
         ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
@@ -420,6 +443,17 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+#ifdef ATV_HAS_PATH
+    bind_pimd(m);
+#endif
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {
+            self.driver.set_evaluator_ref(work);
+            self.charging_work = true;
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::FixEfieldParams& p) {
