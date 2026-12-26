@@ -971,6 +971,16 @@ cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
 
 [[capabilities]]
+id = "optimization.dimer"
+chapter = "optimization.md"
+label = "Dimer saddle search"
+scope = "Cartesian mode rotation, reflected translation and negative-curvature convergence with a force callback or graph-capturable evaluators."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public Dimer::run on planar, signed and coupled quadratic surfaces in regressions/path/saddle-search. No live benchmark row."
+
+[[capabilities]]
 id = "optimization.internal-coordinates"
 chapter = "optimization.md"
 label = "Redundant internal-coordinate minimization"
