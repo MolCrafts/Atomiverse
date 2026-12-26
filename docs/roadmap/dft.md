@@ -472,13 +472,15 @@ Complete-method solves stay outside unit tests: archived cases go to
   meshes. Job 5956311 covers the single-grid, two-k-point H₃ PBE case with
   energy, every force and the three diagonal stresses against CP2K 2026.2.
   Three-grid H₃ has a CPU result and remains open on CUDA.
-- [ ] `xc-spin-domain-derivatives` — The opt-in PBE endpoint
-  `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 on all 50 CPU
-  points in both threshold modes and both projected Fourier fields in
-  `regressions/scf/xc_spin_domain/`. The default native operator retains
-  the historical 38 point differences. Its negative-beta potential of
-  about 99.42 Ha and raw energy slope of about −0.03354 Ha describe
-  different operations. GPW retains its prepared native operator.
+- [x] `xc-spin-domain-derivatives` — On CPU and CUDA the opt-in PBE
+  endpoint `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 for all
+  50 points in both threshold modes and both projected Fourier fields in
+  `regressions/scf/xc_spin_domain/`. Each component passes at 1e-12
+  absolute or relative error with exact structural zeros. The default
+  native operator retains the historical 38 point differences. For the
+  zero-gradient negative-beta probe, its potential is −0.2479758895 Ha
+  and the raw energy slope is −0.0309003897 Ha. GPW retains its prepared
+  native operator.
   CUDA reproduces both local potentials and all six flux components for
   the signed point deck under both policies. On the separate periodic H2
   triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy
