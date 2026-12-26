@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
@@ -967,6 +968,17 @@ void bind_potentials(nb::module_& m) {
             },
             "Explicit (K0, K1, K2), or None when derived from grid_spacing.");
 #endif
+
+    nb::class_<cpu::Ewald2D>(
+        m, "Ewald2D",
+        "Complete Coulomb interaction for a neutral orthorhombic slab, "
+        "periodic in xy and open in z. Use once with a half neighbor list "
+        "in local Evaluate or fixed-cell MD. No CoulLong or k-space partner.")
+        .def(nb::init<double, double, double>(), nb::arg("alpha"),
+             nb::arg("cutoff"), nb::arg("accuracy") = 1e-16,
+             "Screening alpha [inverse run length], real cutoff [run length] "
+             "and dimensionless reciprocal Gaussian tail threshold.")
+        .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
 
     nb::class_<cpu::task::KSpaceEwaldParams>(
         m, "KSpaceEwald",
