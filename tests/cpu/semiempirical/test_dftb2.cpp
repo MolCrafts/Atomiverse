@@ -240,7 +240,7 @@ TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters) {
     for (int multiplicity : {1, 3}) {
         auto large = qm::make_h2(0.74);
         auto small = qm::make_h2(0.74);
-        small.box = cpu::Box::cubic(2.0);
+        small.box = cpu::Box::cubic(1.48);
         DFTB2 d{DftbSkSet::MioSketch, 0, multiplicity};
         d.boundary = DftbBoundary::cluster;
         d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
@@ -256,14 +256,16 @@ TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters) {
 
 TEST(DFTB2, RunIncludesRepulsiveImagesForLattices) {
     auto f = qm::make_h2(0.74);
-    f.box = cpu::Box::cubic(2.0);
+    f.box = cpu::Box::cubic(1.48);
     DFTB2 d{DftbSkSet::MioSketch};
     d.boundary = DftbBoundary::cluster;
     d.run(f);
     const double isolated = d.last_e_rep();
     d.boundary = DftbBoundary::lattice;
     d.run(f);
-    EXPECT_GT(std::abs(d.last_e_rep() - isolated), 1e-6);
+    // Only the central bond and its equal-length image lie within 2.08 bohr.
+    ASSERT_GT(std::abs(isolated), 1e-6);
+    EXPECT_NEAR(d.last_e_rep(), 2 * isolated, 1e-12);
 }
 
 // ── td_casida(): admission ─────────────────────────────────────────────
