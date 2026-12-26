@@ -1004,6 +1004,7 @@ if(ATV_BUILD_CUDA)
 endif()
 
 atv_unit_test(cuda/scf/test_d3_zero.cu REQUIRES HF NEIGHBOR EVALUATE)
+atv_unit_test(cuda/scf/test_dftd3.cu REQUIRES HF NEIGHBOR EVALUATE)
 if(ATV_BUILD_CUDA)
     atv_unit_test(cuda/scf/test_kuhf.cu REQUIRES HF)
     atv_unit_test(cuda/scf/test_xdm.cu REQUIRES HF)
