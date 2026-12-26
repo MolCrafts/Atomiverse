@@ -290,7 +290,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_mixing_norm"] = norm
             observed = dict(iterations=int(solver.iterations()), converged=True,
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
-                            solver_type=type(solver).__name__, energy_only=row.task != "forces",
+                            solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation is not None:

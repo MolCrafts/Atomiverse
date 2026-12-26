@@ -209,7 +209,7 @@ performance ratio or replace the remaining DFT roadmap gaps.
 
 ## RHF CIS
 
-Run `python -m benchmarks run --method rhf-cis --tier performance --threads 1 --repeats 5`
+Select `--method rhf-cis --tier performance --threads 1 --repeats 5` in the benchmark command above
 with the HF extension and PySCF. Each call converges a fresh Cartesian RHF
 reference, then reuses it for the full singlet and triplet spectra. Methane
 and formaldehyde use the [archived inputs](../../regressions/scf/tddft/cis/REFERENCE.md).
