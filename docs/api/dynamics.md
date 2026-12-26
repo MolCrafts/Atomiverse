@@ -51,6 +51,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::NeighborList
 
+::: ATV::cpu::BondFeneExpand
+
 ::: ATV::cpu::PairLJCut
 
 ::: ATV::cpu::PairLJPME
