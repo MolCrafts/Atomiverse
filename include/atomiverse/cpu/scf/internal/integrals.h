@@ -190,10 +190,11 @@ struct IntegralWorkspace {
     /// @param compute_pvp If true, assemble the spin-free nuclear pVp matrix
     ///                    `W` (needed by scalar-relativistic x2c-1e). Default
     ///                    false keeps the non-relativistic path untouched.
+    /// @param normalize_sto3g Use unit-norm STO-3G contractions.
     IntegralWorkspace(const Frame& frame, BasisSet basis, int charge = 0,
                       bool compute_eri = false, std::string ecp = {},
                       const std::vector<int>& ghost_atoms = {},
-                      bool compute_pvp = false);
+                      bool compute_pvp = false, bool normalize_sto3g = false);
 
     /// @brief Number of doubly-occupied orbitals (RHF closed-shell).
     /// @return `n_electrons / 2`.
