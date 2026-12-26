@@ -259,6 +259,21 @@ class TestSpinSquare:
             with pytest.raises(RuntimeError, match="converged"):
                 diagnostic()
 
+    def test_uks_hessian_result_lifetime(self):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+        solver = UKS("STO-3G", 1, 1, "LSDA")
+        solver.level_shift = 0.2
+        driver = Hessian(solver)
+        driver.run(frame)
+        # The two electrons share the same spatial orbital in singlet H2.
+        assert solver.spin_square() == pytest.approx(0.0, abs=1e-12)
+        assert solver.spin_contamination() == pytest.approx(0.0, abs=1e-12)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            driver.run(object())
+        self._assert_spin_unavailable(solver)
+
     @pytest.mark.parametrize("method", [UHF, UKS])
     @pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
     def test_empty_channel_and_result_lifetime(self, method, counts):
