@@ -39,12 +39,6 @@ class StabilityAnalysis {
     /// @return λ_min [Hartree].
     double lowest(Channel ch) const;
 
-    /// @brief Normalized eigenvector of λ_min[(A + B)_ch] — the instability
-    ///        mode when λ_min < 0 (composite index a·n_occ + i).
-    /// @param ch Excitation channel.
-    /// @return Unit-norm mode vector, length n_ov (dimensionless).
-    RealVector lowest_vector(Channel ch) const;
-
     /// @brief Dense-path lowest eigenvalue (always builds the n_ov × n_ov
     ///        matrix; parity anchor for the Davidson path).
     /// @param ch Excitation channel.

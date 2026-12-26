@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -24,10 +25,6 @@ namespace internal {
 
 double StabilityAnalysis::lowest(Channel ch) const {
     return lowest_pair(ch).value;
-}
-
-RealVector StabilityAnalysis::lowest_vector(Channel ch) const {
-    return lowest_pair(ch).vector;
 }
 
 double StabilityAnalysis::lowest_dense(Channel ch) const {
@@ -96,15 +93,21 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply) {
         auto [w, S] = xt::linalg::eigh(H);
         const double theta = w(0);
 
-        RealVector x = xt::zeros<double>({static_cast<std::size_t>(n)});
-        RealVector Ax = xt::zeros<double>({static_cast<std::size_t>(n)});
-        for (int p = 0; p < m; ++p) {
-            const double c = S(p, 0);
-            for (int r = 0; r < n; ++r) {
-                x(r) += c * V[static_cast<std::size_t>(p)](r);
-                Ax(r) += c * W[static_cast<std::size_t>(p)](r);
+        // Transform the basis and its cached products together, both for
+        // the lowest root and for the additional roots retained at restart.
+        const auto ritz = [&](int k) {
+            RealVector v = xt::zeros<double>({n});
+            RealVector y = xt::zeros<double>({n});
+            for (int p = 0; p < m; ++p) {
+                const double c = S(p, k);
+                for (int r = 0; r < n; ++r) {
+                    v(r) += c * V[p](r);
+                    y(r) += c * W[p](r);
+                }
             }
-        }
+            return std::pair{std::move(v), std::move(y)};
+        };
+        auto [x, Ax] = ritz(0);
         RealVector rvec = Ax - theta * x;
         double rnorm = 0.0;
         for (int r = 0; r < n; ++r)
@@ -123,7 +126,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply) {
                 x(r) /= xn;
             ATV_INFO("[stability] Davidson iterations={} residual={:.3e}",
                      iter + 1, rnorm);
-            return {theta, x};
+            return {theta, std::move(x)};
         }
         theta_old = theta;
         have_old = true;
@@ -142,14 +145,10 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply) {
         if (m >= max_subspace) {
             const int keep = m / 4;
             std::vector<RealVector> next_v, next_w;
-            for (int k = 0; k < keep; ++k) {
-                RealVector v = xt::zeros<double>({n});
-                RealVector y = xt::zeros<double>({n});
-                for (int p = 0; p < m; ++p)
-                    for (int r = 0; r < n; ++r) {
-                        v(r) += S(p, k) * V[p](r);
-                        y(r) += S(p, k) * W[p](r);
-                    }
+            next_v.push_back(std::move(x));
+            next_w.push_back(std::move(Ax));
+            for (int k = 1; k < keep; ++k) {
+                auto [v, y] = ritz(k);
                 next_v.push_back(std::move(v));
                 next_w.push_back(std::move(y));
             }

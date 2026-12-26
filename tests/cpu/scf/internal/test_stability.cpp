@@ -194,11 +194,11 @@ TEST(StabilityAnalysis, LowestSwitchesToDavidsonAboveDenseThreshold) {
     EXPECT_NEAR(dense, davidson, 1e-10);
 }
 
-TEST(StabilityAnalysis, LowestVectorIsNormalizedEigenvector) {
+TEST(StabilityAnalysis, LowestPairReturnsNormalizedDenseMode) {
     auto ref = make_h2_reference(1.5);
     OrbitalHessian h{ref.det, ref.eri};
     StabilityAnalysis stab{h};
-    const RealVector x = stab.lowest_vector(Channel::triplet);
+    const auto [lambda, x] = stab.lowest_pair(Channel::triplet);
     ASSERT_EQ(static_cast<int>(x.size()), h.n_ov());
     double norm = 0.0;
     for (std::size_t i = 0; i < x.size(); ++i)
@@ -206,7 +206,6 @@ TEST(StabilityAnalysis, LowestVectorIsNormalizedEigenvector) {
     EXPECT_NEAR(norm, 1.0, 1e-12);
     // A·x = λ·x for the dense build.
     const RealMatrix M = h.dense_plus(Channel::triplet);
-    const double lambda = stab.lowest(Channel::triplet);
     for (int r = 0; r < h.n_ov(); ++r) {
         double acc = 0.0;
         for (int c = 0; c < h.n_ov(); ++c)
