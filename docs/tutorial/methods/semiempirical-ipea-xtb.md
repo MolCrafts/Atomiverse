@@ -233,7 +233,7 @@ Re-pin offline only (record TOTAL ENERGY [Eh], and per section
 
 Public energy pin: **−127.09014645 eV**.
 
-The [archived polar comparisons](../../../regressions/semiempirical/ipea-xtb/REFERENCE.md)
+The [archived polar comparisons](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/ipea-xtb/REFERENCE.md)
 cover water, ammonia and formaldehyde with xtb 6.8.0. The oxygen shell
 polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
 The methane measurements in the historical sections below predate the

@@ -838,3 +838,15 @@ class TestIPEA:
     def test_single_point_rejects_open_shell(self, ch4_frame, charge, spin):
         with pytest.raises(RuntimeError, match="closed.shell"):
             av.single_point(ch4_frame, av.IPEA(charge, spin))
+
+    def test_single_point_rejects_unsupported_species(self):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(20.0)
+        atoms = molpy.Block()
+        for axis in "xyz":
+            atoms.insert(axis, np.zeros(1))
+        atoms.insert("atomic_number", np.array([9], dtype=np.uint32))
+        frame["atoms"] = atoms
+        with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+            av.single_point(frame, av.IPEA())

@@ -18,9 +18,9 @@ namespace semiempirical {
 /// Special-purpose GFN1 reparametrization for ionization potentials and
 /// electron affinities (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879
 /// (2017), DOI 10.1039/c7sc00601b): EHT + Klopman–Ohno SCC with
-/// \(g_{\exp}=1\), atomic third-order \(\Gamma q^3\), extra \((n+1)s\)
-/// functions on C/N/O, exponential pair repulsion, D3(BJ) with the GFN1
-/// damping set. Not GFN1, not GFN2, not DFTB. Static tables in
+/// \(g_{\exp}=1\), atomic third-order \(-\Gamma X^3/3\) in excess population
+/// \(X\), extra \((n+1)s\) functions on C/N/O, exponential pair repulsion,
+/// and D3(BJ) with the GFN1 damping set. Static tables in
 /// `basis_data/ipea_tables.h` cover Z = 1, 6, 7, 8 only.
 ///
 /// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
@@ -29,25 +29,22 @@ namespace semiempirical {
 /// (`with_forces = true`). N-electron ground state is closed shell only.
 /// Vertical IP/EA (`compute_vip` / `compute_vea`) are xtb `--vip`/`--vea`
 /// ΔSCC at charge ±1 with degenerate-shell occupations (xtb 300 K Fermi
-/// on a Td-degenerate t2) plus `kIpeaShiftEv`.
+/// on a Td-degenerate t2) minus `kIpeaShiftEv`.
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å],
 /// Hessian [eV/Å²], IP/EA [eV].
 ///
-/// Oracle: **xtb** (never OpenMOPAC / DFTB+). Pins:
-/// `regressions/semiempirical/ipea-xtb/` (energy),
-/// `regressions/semiempirical/ipea-xtb/` (forces),
-/// `regressions/semiempirical/ipea-xtb/` (FD Hessian),
-/// `regressions/semiempirical/ipea-xtb/` (ΔSCC IP/EA).
+/// Oracle records for energies, forces, Hessian and ΔSCC IP/EA are in
+/// `regressions/semiempirical/ipea-xtb/` (xtb 6.7.1 and 6.8.0).
 ///
 /// @code
-///   cpu::Evaluate eval;
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.with_forces = true;
-///   eval.on(evaluate::Phase::evaluate).add(std::move(ipea));
+///   cpu::single_point(frame, ipea);
 /// @endcode
 class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].
+    /// The energy change must also fall below 1e-8 Hartree.
     double scc_tol = 1e-8;
     /// @brief Maximum SCC iterations (dimensionless). Exhausting it throws.
     int max_scc = 250;
