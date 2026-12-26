@@ -240,6 +240,9 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "GaussThermostat",
         "ConfigurationalThermostat",
         "ConfigurationalTemperature",
+        "ConstPotBO",
+        "ChargeChargeAutocorr",
+        "ElastanceObserver",
         "KSpaceEwald",
     }
 )

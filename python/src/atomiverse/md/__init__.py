@@ -451,9 +451,15 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
+
+        Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
+        and ``ElastanceObserver``. These live components require a charge
+        column and cannot be serialized into an MPI task.
         """
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if not configurational and type(component) not in (
+        if type(component) in (ConstPotBO, ChargeChargeAutocorr, ElastanceObserver):
+            self._require_same_device(type(component).__name__, "cpu")
+        elif not configurational and type(component) not in (
             _cpp.InitVelocity,
             _cpp.ZeroMomentum,
             _cpp.FixShake,
@@ -462,7 +468,7 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                f"FixLincs or ConfigurationalTemperature, got "
+                f"FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, ChargeChargeAutocorr or ElastanceObserver, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -744,6 +750,9 @@ class MD:
 # InitVelocity lives next to MD (cpu/dynamics/init.h); integrators,
 # thermostats and barostats live in the sibling modules `md.integrator`,
 # `md.thermostat` and `md.barostat`.
+ConstPotBO = _cpp.ConstPotBO
+ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
+ElastanceObserver = _cpp.ElastanceObserver
 InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
@@ -778,6 +787,9 @@ __all__ = [
     "InitVelocity",
     "FixEfield",
     "ConfigurationalTemperature",
+    "ConstPotBO",
+    "ChargeChargeAutocorr",
+    "ElastanceObserver",
     "PhaseBuilder",
     "FixShake",
     "FixRattle",

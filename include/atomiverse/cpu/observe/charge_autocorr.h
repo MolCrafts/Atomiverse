@@ -1,8 +1,7 @@
 /// @file cpu/observe/charge_autocorr.h
-/// @brief Electrode total-charge autocorrelation \(C_{QQ}(t)\) foothold.
+/// @brief Electrode total-charge autocorrelation \(C_{QQ}(t)\).
 #pragma once
 
-#include <deque>
 #include <string>
 #include <vector>
 
@@ -20,7 +19,7 @@ class ConstPotBO;
 /// @brief Streaming \(C_{QQ}(\tau)=\langle \delta Q(t)\delta Q(t+\tau)\rangle\).
 ///
 /// Borrows a non-owning `ConstPotBO*` (caller keeps it alive). Samples
-/// \(Q=\sum_{\mathrm{group}} Q_g\) every `every` end_of_step launches.
+/// the charge on group zero every `every` end_of_step launches. Both products and mean use only the last max_lag + 1 samples.
 class ChargeChargeAutocorr : public cpu::Observer {
   public:
     /// @param conp Non-owning pointer to const-pot solver (must outlive this).
@@ -34,21 +33,31 @@ class ChargeChargeAutocorr : public cpu::Observer {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +30)};
     }
 
+    /// @brief Identify the borrowed charge source for driver registration.
+    /// @return Solver that must be registered on the same driver.
+    const md::ConstPotBO* solver() const { return conp_; }
+
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief \(C_{QQ}(0)\) after at least one sample.
-    double C0() const;
-    /// @brief \(C_{QQ}(\tau)\) for lag in samples; 0 if insufficient data.
+    /// @brief Population variance of retained charges.
+    /// @return Variance in e², zero before sampling.
+    double C0() const { return C_lag(0); }
+    /// @brief Centered covariance averaged over overlapping pairs.
+    /// @param lag Delay in retained samples.
+    /// @return Covariance in e² or zero for unavailable lags.
     double C_lag(int lag) const;
-    int n_samples() const { return static_cast<int>(history_.size()); }
+    /// @brief Current history length.
+    /// @return Number of retained samples.
+    int n_samples() const { return count_; }
 
   private:
-    md::ConstPotBO* conp_ = nullptr;
-    int every_ = 1;
-    int max_lag_ = 50;
-    std::deque<double> history_;
-    double mean_ = 0.0;
-    int n_mean_ = 0;
+    md::ConstPotBO* conp_;
+    int every_;
+    std::vector<double> history_;
+    std::size_t start_ = 0;
+    int count_ = 0;
+    mutable double mean_ = 0;
+    mutable bool mean_valid_ = false;
 };
 
 } // namespace cpu

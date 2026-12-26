@@ -313,6 +313,7 @@ double ConstPotBO::pair_b_(double r, double q, double eta_i) const {
 }
 
 void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
+    ++matrix_generation_;
     const int m = static_cast<int>(elec_atoms_.size());
     if (m == 0)
         return;
@@ -862,9 +863,6 @@ double ConstPotBO::matrix_condition() const {
     const int m = static_cast<int>(elec_atoms_.size());
     if (m <= 0 || A_.empty())
         return 0.0;
-    // Power iteration for λ_max, inverse-free estimate of λ_min via
-    // Rayleigh on residual of Cholesky — use Gershgorin fallback for
-    // foothold: κ ≈ max_i A_ii / min_i A_ii for diagonally dominant A.
     double amin = A_[0], amax = A_[0];
     for (int i = 0; i < m; ++i) {
         const double aii = A_[static_cast<std::size_t>(i) * m + i];

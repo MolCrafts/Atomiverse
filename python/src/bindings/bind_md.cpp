@@ -50,6 +50,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
+#include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -67,6 +68,8 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/observe/charge_autocorr.h"
+#include "atomiverse/cpu/observe/elastance_observer.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. The four headers below
@@ -209,10 +212,24 @@ struct MdHandle {
         driver.set_integrator_ref(integrator);
     }
 
-    /// @brief Borrow a live `ConfigurationalTemperature` observer.
+    cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+
+    /// @brief Borrow a local observer and its live diagnostics.
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
+        if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
+            if (electrode_solver_)
+                throw std::invalid_argument("MD already has a ConstPotBO");
+            electrode_solver_ = &observer;
+            unmirrored_coulomb_ = true;
+        } else if constexpr (std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+                             || std::is_same_v<Observer,
+                                               cpu::ElastanceObserver>) {
+            if (observer.solver() != electrode_solver_)
+                throw std::invalid_argument(
+                    "register the same ConstPotBO with MD.set_observer first");
+        }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
     }
@@ -752,6 +769,56 @@ void bind_md(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
+    using BO = cpu::md::ConstPotBO;
+    nb::class_<BO, cpu::Component>(
+        m, "ConstPotBO",
+        "Gaussian constant-potential charge solve before forces. Configure "
+        "groups before running.")
+        .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
+        .def("add_electrode",
+             static_cast<BO& (BO::*)(int, double)&>(&BO::add_electrode),
+             nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal,
+             "Add a Frame atom type at potential psi [V].")
+        .def("add_electrode",
+             static_cast<BO& (BO::*)(int, double, double)&>(&BO::add_electrode),
+             nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
+             nb::rv_policy::reference_internal,
+             "Add a type at psi [V] with its own width [1/Å].")
+        .def_rw("electroneutrality", &BO::electroneutrality,
+                "Project total electrode charge to zero by default.")
+        .def_rw("global_electroneutrality", &BO::global_electroneutrality,
+                "Include the electrolyte in the neutrality target.")
+        .def("total_charge", &BO::total_charge, nb::arg("group"),
+             "Charge [e] by zero-based registration order.")
+        .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
+                     "Absolute net electrode charge [e].")
+        .def_prop_ro("matrix_condition", &BO::matrix_condition,
+                     "Diagonal ratio, ignoring mutual coupling.")
+        .def_prop_ro("capacitance", &BO::capacitance,
+                     "Integral capacitance [e/V].");
+
+    using Corr = cpu::ChargeChargeAutocorr;
+    nb::class_<Corr, cpu::Component>(
+        m, "ChargeChargeAutocorr",
+        "Group-zero charge covariance over the last max_lag + 1 samples, every "
+        "MD steps from index zero.")
+        .def(nb::init<BO*, int, int>(), nb::arg("solver"), nb::arg("every") = 1,
+             nb::arg("max_lag") = 50, nb::keep_alive<1, 2>())
+        .def_prop_ro("n_samples", &Corr::n_samples, "Retained sample count.")
+        .def_prop_ro("C0", &Corr::C0, "Population variance [e²].")
+        .def("C_lag", &Corr::C_lag, nb::arg("lag"),
+             "Covariance [e²] at lag in samples, zero if unavailable.");
+
+    using Elastance = cpu::ElastanceObserver;
+    nb::class_<Elastance, cpu::Component>(
+        m, "ElastanceObserver",
+        "End-of-step diagnostics of the registered constant-potential solver.")
+        .def(nb::init<BO*>(), nb::arg("solver"), nb::keep_alive<1, 2>())
+        .def_prop_ro("last_condition", &Elastance::last_condition,
+                     "Spectral condition of the SPD elastance matrix.")
+        .def_prop_ro("last_capacitance", &Elastance::last_capacitance,
+                     "Last integral capacitance [e/V].");
+
     nb::class_<cpu::ConfigurationalTemperature, cpu::Component>(
         m, "ConfigurationalTemperature",
         "Observer of the first-order configurational temperature "
@@ -1282,6 +1349,12 @@ void bind_md(nb::module_& m) {
             nb::arg("comp"), nb::keep_alive<1, 2>(),
             "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
             "into the MPI task payload.")
+        .def("set_observer", &MdHandle::set_local_observer_<BO>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Corr>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
