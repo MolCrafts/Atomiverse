@@ -464,6 +464,16 @@ three sectors while keeping both exchange partners. The dimension is
 d = c + vc(2o−c). All occupied orbitals contribute to MP2 and to the
 internal contraction in M. Only its two external indices are projected.
 
+For each virtual d, the CPU packs the columns (l,e) of the one-hole
+intermediate with l running over all occupied orbitals and e over all
+virtuals. In row i define E = (t[l,i,d,e] − t[i,l,d,e])/4,
+A = t[i,l,d,e]/2 − E, V = (id|el), W = (ie|dl) and Z = (ld|ei).
+Collecting the coefficients of each integral in PySCF `get_imds` gives
+the correction A Vᵀ + V Aᵀ + E Wᵀ + Z Eᵀ. Three matrix products per d
+suffice because the first two terms are transposes. Keeping W and Z
+separate preserves the check for asymmetric input. The work is O(c²ov²)
+with O(cov + c²) temporary storage.
+
 The dense CPU calculation fills the signed blocks directly. With
 B[(a,j,k),i] = (ja|ki), exchange P swapping j and k, and diagonal
 D = εⱼ + εₖ − εₐ, the blocks are −M, −Bᵀ(2I−P), −B and −D.
