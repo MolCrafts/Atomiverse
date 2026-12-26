@@ -3,8 +3,8 @@
 Resuming a capability check? Check [public API prerequisites](public-api-prerequisites.md)
 before running any commands that launch work.
 
-See [CPU Python replays](cpu-python.md) for the nine landed features, three
-branch handoffs, catalogue IDs and verification records.
+See [CPU Python replays](cpu-python.md) for landed features, branch handoffs,
+catalogue IDs and verification records.
 
 Start with [WCA](wca.md), [Yukawa](yukawa.md) or [Morse](morse.md) using
 the [local CPU procedure](../SKILL.md#launch). For current states use the
@@ -146,7 +146,7 @@ with the relevant clients and flags.
 
 | Catalogue ID | Public path and reference | Run directory | CPU / CUDA evidence |
 | --- | --- | --- | --- |
-| No ID | Add `FixOscillatingEfield` at MD `post_force` as in the run's `replay.cpp`. Compare split and continuous steps with LAMMPS 20250722. | `cuda-oscillating-efield-cuda-final516eb77f5` | `efield.jsonl` / `gpu.jsonl` |
+| No ID | For the C++ split and continuous runs, use the archived `replay.cpp`. For live edits see [CPU Python continuation](cpu-python.md#landed-on-dev). Remount the field on CUDA after edits. | `cuda-oscillating-efield-cuda-final516eb77f5` | `efield.jsonl` / `gpu.jsonl` |
 | `multiscale.gb-obc2` | Run `GbObc2` through Evaluate using `regressions/multiscale/gb_obc2/compare.py` with each client built from `evaluate.cpp`. Define `GB_CUDA` for CUDA. Compare with OpenMM Reference. | `gb-obc2-cuda-final89f6c8551` | `host.eval` / `gpu.eval` |
 | `hf.periodic.kuhf` | Compile `regressions/scf/periodic-hf/kuhf.cpp` as CUDA to exercise both `KUHF::run` methods against PySCF. | `hf-kuhf-cuda-final` | `public.log` contains both energies and mask checks |
 | No ID | Call `AM1BCCCharges(method, family, device=d).assign(mol)` with `cpu` and `cuda` for both `bcc` and `abcg2`. Check raw and corrected charges against AmberTools as in `replay.py`. | `cuda-am1-bcc-cuda-final618c6d3` | `results.json` contains the paired phenol and acetate records |
