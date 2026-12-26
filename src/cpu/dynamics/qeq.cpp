@@ -90,6 +90,10 @@ double coupling(const cpu::Box& box, double dx, double dy, double dz,
 QEq::QEq(double cutoff_in) : QEq(cutoff_in, 0.) {}
 
 QEq::QEq(double cutoff_in, double target) : cutoff(cutoff_in), qtot(target) {
+    validate_();
+}
+
+void QEq::validate_() const {
     if (!std::isfinite(qtot))
         throw std::invalid_argument("QEq: total charge must be finite");
     if (!(cutoff > 0.0) || !std::isfinite(cutoff))
@@ -124,10 +128,7 @@ void QEq::prepare_(const cpu::Frame& frame) {
     if (n && params_.empty())
         throw std::runtime_error(
             "QEq: register per-type parameters via set_type(type, chi, eta)");
-    if (!(cutoff > 0.0) || !std::isfinite(cutoff))
-        throw std::invalid_argument("QEq: cutoff must be > 0 [length]");
-    if (!std::isfinite(qtot))
-        throw std::invalid_argument("QEq: total charge must be finite");
+    validate_();
     chi_i_.resize(n);
     eta_i_.resize(n);
     s_.resize(n);
@@ -169,9 +170,7 @@ void QEq::build(const BuildContext& ctx) {
             sparse = false;
     }
     factor_.resize(sparse ? 0 : n * n);
-    residual_.resize(sparse ? n : 0);
-    direction_.resize(residual_.size());
-    product_.resize(residual_.size());
+    resize_pcg_(sparse ? n : 0);
     // A bounded cache, never a limit on coordination. Stream larger lists.
     if (sparse)
         edges_.reserve(64 * n);
@@ -321,10 +320,8 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length) {
         next[i] = first;
         first = i;
     }
-    residual_.resize(n);
-    direction_.resize(n);
-    product_.resize(n);
-    pcg_solve_(n, [&](auto add) {
+    resize_pcg_(n);
+    pcg_solve_([&](auto add) {
         for (auto edge : edges)
             add(edge);
     });
@@ -370,7 +367,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
         if (!std::isfinite(x[i]) || !std::isfinite(y[i])
             || !std::isfinite(z[i]))
             throw std::runtime_error("QEq: nonfinite position");
-    pcg_solve_(n, [&](auto add) {
+    pcg_solve_([&](auto add) {
         if (cache)
             for (auto edge : edges_)
                 add(edge);
@@ -379,7 +376,14 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
     });
 }
 
-void QEq::pcg_solve_(int n, const auto& for_each_edge) {
+void QEq::resize_pcg_(std::size_t n) {
+    residual_.resize(n);
+    direction_.resize(n);
+    product_.resize(n);
+}
+
+void QEq::pcg_solve_(const auto& for_each_edge) {
+    const int n = static_cast<int>(s_.size());
     Pair rho{};
     for (int i = 0; i < n; ++i) {
         s_[i] = t_[i] = 0;

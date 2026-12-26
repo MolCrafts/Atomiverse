@@ -141,6 +141,7 @@ class QEq : public cpu::Component {
     double coulomb_ = 1.0;
 
     void collect_params_(const cpu::Frame& frame);
+    void validate_() const;
     void prepare_(const cpu::Frame& frame);
     void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
                       units::Conversion length = {});
@@ -152,7 +153,8 @@ class QEq : public cpu::Component {
     std::vector<Edge> edges_;
     std::vector<Pair> residual_, direction_, product_;
     bool periodic_solve_(const cpu::Frame& frame, units::Conversion length);
-    void pcg_solve_(int n, const auto& for_each_edge);
+    void resize_pcg_(std::size_t n);
+    void pcg_solve_(const auto& for_each_edge);
     void sparse_solve_(const LaunchContext& ctx);
     void write_(cpu::Frame& frame, units::Conversion restore = {});
 };

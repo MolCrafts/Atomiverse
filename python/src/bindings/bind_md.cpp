@@ -549,10 +549,9 @@ void bind_md(nb::module_& m) {
                     self.run(work, name);
                 }
                 // Full MD write-back would also add velocities, forces and images.
-                auto charge = work.span(kAtom_charge);
-                std::vector<double> values(work.nlocal());
-                for (int i = 0; i < work.nlocal(); ++i)
-                    values[i] = charge[i];
+                const auto* charge = work.span(kAtom_charge).data();
+                const std::vector<double> values(charge,
+                                                 charge + work.nlocal());
                 molrs::frame_set_column_f64(
                     *ref, "atoms", "charge",
                     ::rust::Slice<const double>(values.data(), values.size()));
