@@ -20,12 +20,27 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
 namespace md {
 
-NVELimit::NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax) {}
+NVELimit::NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax) {
+    if (!std::isfinite(dt) || dt <= 0)
+        throw std::invalid_argument("NVELimit: dt must be finite and positive");
+    if (!std::isfinite(xmax) || xmax <= 0)
+        throw std::invalid_argument(
+            "NVELimit: xmax must be finite and positive");
+}
+
+void NVELimit::build(const cpu::BuildContext& ctx) {
+    const auto mass = ctx.frame.span(kAtom_mass);
+    for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        if (mass[i] < 0 || !std::isfinite(mass[i]))
+            throw std::invalid_argument(
+                "NVELimit: set finite nonnegative masses");
+}
 
 void NVELimit::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
@@ -49,6 +64,8 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
     if (ctx.at(ATV::md::Phase::initial_integrate)) {
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
+            if (sp_mass[i] == 0)
+                continue;
             const double dtfm = dtf / sp_mass[i];
             sp_vx[i] += dtfm * sp_fx[i];
             sp_vy[i] += dtfm * sp_fy[i];
@@ -70,6 +87,8 @@ void NVELimit::launch(const cpu::LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
+            if (sp_mass[i] == 0)
+                continue;
             const double dtfm = dtf / sp_mass[i];
             sp_vx[i] += dtfm * sp_fx[i];
             sp_vy[i] += dtfm * sp_fy[i];
