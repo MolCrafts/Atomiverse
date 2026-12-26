@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/anisotropic_cell_relax.cpp
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,7 @@ AnisotropicCellRelax::AnisotropicCellRelax(double P_target_ev_a3, double alpha)
 }
 
 void AnisotropicCellRelax::build(const BuildContext& ctx) {
+    internal::require_unconstrained_cell(ctx.frame);
     const LaunchContext reduction{ctx.runtime, ctx.frame, 0, 0};
     if (global_max(reduction, (!relax_x && !relax_y && !relax_z) ? 1.0 : 0.0)
         != 0)

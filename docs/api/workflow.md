@@ -23,6 +23,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::Criterion
 
+::: ATV::cuda::Criterion
+
+::: ATV::cuda::Criterion::device_policy
+
 ::: ATV::cpu::ForceConverged
 
 ::: ATV::cpu::AllReplicasConverged
@@ -34,6 +38,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::Metropolis
 
 ::: ATV::cpu::DriverNode
+
+::: ATV::cpu::Component::force_revision
 
 ::: ATV::cpu::Component::respa_term
 

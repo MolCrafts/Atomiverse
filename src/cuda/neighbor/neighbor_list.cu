@@ -63,6 +63,7 @@ struct GraphKey {
     double s_excl = 1.0;
     std::uint64_t hooks = 0;
     unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
+    const int* enabled = nullptr;
     bool operator==(const GraphKey&) const = default;
 };
 
@@ -272,6 +273,8 @@ void NeighborList::build(const BuildContext& ctx) {
 
     // Publish OpenMM cluster CSR (force source of truth). Contents filled on
     // first rebuild in launch(); addresses stable for the run.
+    pairs_.cutoff = cutoff_;
+    pairs_.skin = skin_;
     pairs_.cl_row_ptr = s.buf.row_ptr.data();
     pairs_.cl_col_idx = s.buf.col_idx.data();
     pairs_.cl_orig_index = s.buf.original_index.data();
@@ -290,6 +293,7 @@ void NeighborList::build(const BuildContext& ctx) {
     // Publish the pair list to the execution context for downstream pair
     // mirroring cpu::md::NeighborList.
     ctx.runtime.md.pair_list = &pairs_;
+    ctx.runtime.md.neighbor_cutoff = cutoff_;
     ctx.runtime.md.exclusions_baked = false;
 }
 
@@ -347,8 +351,10 @@ const int* live_rows(const Frame& frame) {
 }
 
 // The slot-ordered live state the gate reads and publishes.
-ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff) {
+ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff,
+                           const int* enabled = nullptr) {
     ClusterSlots slots;
+    slots.enabled = enabled;
     slots.orig_index = b.original_index.data();
     slots.num_slots = nc * kClusterSize;
     slots.ref_x = b.ref_x.data();
@@ -518,10 +524,10 @@ void NeighborList::launch(const LaunchContext& ctx) {
     if (s.first_launch)
         ATV_CUDA_CHECK(
             cudaMemsetAsync(&s.control.data()->force, 1, sizeof(int), stream));
-    launch_hip_skin_gate(cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                         frame.atoms.y, frame.atoms.z, skin_,
-                         ctx.runtime.host_box, s.reference_box.data(),
-                         s.control.data(), stream);
+    launch_hip_skin_gate(
+        cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+        frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
+        ctx.runtime.host_box, s.reference_box.data(), s.control.data(), stream);
     const int* rebuild_gate = &s.control.data()->rebuilt;
     enqueue_hierarchy(args, ctx, stream, rebuild_gate);
     s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
@@ -540,9 +546,10 @@ void NeighborList::launch(const LaunchContext& ctx) {
             stream, s.capture_stream,
             [&](cudaGraphConditionalHandle handle) {
                 launch_skin_gate<force_t>(
-                    cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                    frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
-                    s.reference_box.data(), s.control.data(), handle, stream);
+                    cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+                    frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
+                    ctx.runtime.host_box, s.reference_box.data(),
+                    s.control.data(), handle, stream);
             },
             [&](cudaStream_t body) {
                 enqueue_hierarchy(args, ctx, body);
@@ -567,7 +574,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
                        ctx.runtime.md.excl_partners,
                        ctx.runtime.md.s_excl,
                        hooks_.version,
-                       rebuilds};
+                       rebuilds,
+                       ctx.runtime.opt.enabled};
     if (!s.step_graph.ready() || !(s.key == key)) {
         s.release_graph();
         const auto cs = s.capture_stream;
@@ -588,8 +596,9 @@ void NeighborList::launch(const LaunchContext& ctx) {
                             "capture gate");
                 try {
                     launch_skin_gate<force_t>(
-                        cluster_slots(s.buf, nc, cutoff_), frame.atoms.x,
-                        frame.atoms.y, frame.atoms.z, skin_,
+                        cluster_slots(s.buf, nc, cutoff_,
+                                      ctx.runtime.opt.enabled),
+                        frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
                         ctx.runtime.host_box, s.reference_box.data(),
                         s.control.data(), handle, cs);
                 } catch (...) {
@@ -699,6 +708,7 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx) {
 void NeighborList::destroy(const DestroyContext& ctx) {
     pairs_ = {};
     ctx.runtime.md.pair_list = nullptr;
+    ctx.runtime.md.neighbor_cutoff = 0;
     ctx.runtime.md.exclusions_baked = false;
     // Graph, capture stream, pinned scratch and DeviceVectors are released by
     // the State destructor.

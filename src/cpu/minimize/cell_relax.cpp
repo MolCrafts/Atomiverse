@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/cell_relax.cpp
 #include "atomiverse/cpu/minimize/cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,7 +33,8 @@ double IsotropicCellRelax::pressure_from_frame_(const Frame& f) const {
     return tr / (3.0 * V);
 }
 
-void IsotropicCellRelax::build(const BuildContext&) {
+void IsotropicCellRelax::build(const BuildContext& ctx) {
+    internal::require_unconstrained_cell(ctx.frame);
     pressure_ = 0;
     p_residual_ = 0;
     scale_step_ = 1.0;

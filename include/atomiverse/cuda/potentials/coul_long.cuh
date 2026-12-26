@@ -26,6 +26,13 @@ class CoulLong : public Pair,
     /// @param alpha  Ewald splitting parameter α [1/Å]. Must match reciprocal.
     /// @param cutoff Real-space cutoff [Å] (≤ the neighbor-list cutoff).
     CoulLong(double alpha, double cutoff);
+    /// @brief Scale nearest bond shells before build. Defaults to unity.
+    /// @param s12 Dimensionless weight at one bond.
+    /// @param s13 Dimensionless weight at two bonds.
+    /// @param s14 Dimensionless weight at three bonds.
+    /// @return This evaluator.
+    CoulLong& set_special_bonds(double s12, double s13, double s14) &;
+    CoulLong set_special_bonds(double s12, double s13, double s14) &&;
     ~CoulLong() override;
     CoulLong(CoulLong&&) noexcept;
     CoulLong& operator=(CoulLong&&) noexcept;

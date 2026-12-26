@@ -360,6 +360,9 @@ void write(Writer& w, const PairCoulCutParams& p) {
 void write(Writer& w, const CoulLongParams& p) {
     w.f64(p.alpha);
     w.f64(p.cutoff);
+    w.f64(p.s12);
+    w.f64(p.s13);
+    w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
 // byte, r^-4 rows, the tail byte — `read_pair_lj_coul_long` reads the same
@@ -482,6 +485,8 @@ void write(Writer& w, const DihedralCharmmParams& p) {
     w.vec(p.K);
     w.vec_i32(p.n);
     w.vec(p.delta);
+    w.vec(p.weights);
+    w.lj_rows(p.lj14);
 }
 void write(Writer& w, const ImproperHarmonicParams& p) {
     w.vec(p.K);
@@ -887,7 +892,7 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::PairCoulCut:
         return PairCoulCutParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::CoulLong:
-        return CoulLongParams{r.f64(), r.f64()};
+        return CoulLongParams{r.f64(), r.f64(), r.f64(), r.f64(), r.f64()};
     case ComponentId::KSpacePME:
         return KSpacePmeParams{r.f64(), r.f64(), r.i32()};
     case ComponentId::AM1:
@@ -913,7 +918,8 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::BondFene:
         return BondFeneParams{r.vec(), r.vec()};
     case ComponentId::DihedralCharmm:
-        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec()};
+        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec(), r.vec(),
+                                    r.lj_rows()};
     case ComponentId::ImproperHarmonic:
         return ImproperHarmonicParams{r.vec(), r.vec()};
     case ComponentId::PairLJCutCoulLong:

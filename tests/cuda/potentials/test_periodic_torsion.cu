@@ -5,6 +5,8 @@
 ///        own term exactly as the same-settings CPU style; and the shared
 ///        `PeriodicTorsionSet::compute` gives one MD step of bonded chains
 ///        that matches the CPU styles in every units style.
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <vector>
 
@@ -12,6 +14,7 @@
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
 #include "cuda/potentials/energy_term_helpers.h"
@@ -53,4 +56,76 @@ TEST(PeriodicTorsionSet, ComputeCharmmDihedralsMatchCpuAfterOneMdStep) {
 TEST(DihedralCharmm, ProfileCategoryIsBond) {
     EXPECT_EQ(cuda::DihedralCharmm({0.03}, {3}, {0.0}).profile_category(),
               ProfileCategory::bond);
+}
+
+TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
+    using namespace atv_test::potentials;
+    auto frame = chains_frame();
+    // Tilt the plane so endpoint forces have measurable components on all
+    // axes. The small displacement out of that plane drives the virial.
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        // Give both backends identical coordinates even with FP32 storage.
+        for (auto axis : {kAtom_x, kAtom_y}) {
+            auto& coordinate = frame.span(axis)[i];
+            coordinate = std::round(coordinate * 1024) / 1024;
+        }
+        frame.span(kAtom_z)[i] =
+            5.0 + frame.span(kAtom_y)[i] / 8.0 + (i % 3) / 4096.0;
+    }
+    expect_torsion_parity(
+        frame, cpu::ImproperCvff({0.5, 0.25}, {-1, -1}, {2, 2}),
+        cuda::ImproperCvff({0.5, 0.25}, {-1, -1}, {2, 2}), {&kEnergyImproper});
+    ASSERT_GT(frame.meta.get(kEnergyImproper), 0);
+}
+
+TEST(DihedralCharmm, LaunchCombinesAngularAndWeightedForcesAndVirialLikeCpu) {
+    using namespace atv_test::potentials;
+    auto frame = chains_frame();
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        for (auto axis : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto& coordinate = frame.span(axis)[i];
+            coordinate = std::round(coordinate * 1024) / 1024;
+        }
+        frame.span(kAtom_charge)[i] = i % 2 ? -0.5 : 0.75;
+    }
+    const std::vector<LJTypeCoeff> rows = {{0, 1, 0.5, 2}};
+    expect_torsion_parity(
+        frame,
+        cpu::DihedralCharmm({0.5, 0.25}, {3, 2}, {0.3, 0}, {0.5, 1}, rows),
+        cuda::DihedralCharmm({0.5, 0.25}, {3, 2}, {0.3, 0}, {0.5, 1}, rows),
+        {&kEnergyDihedral, &kEnergyPair});
+}
+
+TEST(DihedralCharmm, LaunchReportsWeightedEndpointsInPairTermLikeCpu) {
+    const std::vector<LJTypeCoeff> rows = {{0, 0, 0.5, 1}, {1, 1, 0.25, 1.2}};
+    atv_test::potentials::expect_bonded_term(
+        cpu::DihedralCharmm({0, 0}, {1, 2}, {0, 0}, {0.5, 1}, rows),
+        cuda::DihedralCharmm({0, 0}, {1, 2}, {0, 0}, {0.5, 1}, rows),
+        kEnergyPair);
+}
+
+TEST(DihedralCharmm, LaunchForceOnlyUsesBondedImageForCollinearEndpoints) {
+    using namespace atv_test::potentials;
+    auto frame = chains_frame();
+    // Three bonds cross x=14 and span +8, while the nearest image is -6.
+    constexpr double x[] = {13, 3, 5, 7, 9};
+    for (int i = 0; i < 5; ++i) {
+        frame.span(kAtom_x)[i] = x[i];
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+        frame.span(kAtom_charge)[i] = 1;
+    }
+    ChainsDeviceInput input(frame);
+    cuda::DihedralCharmm style({0, 0}, {1, 1}, {0, 0}, {.5, 0}, {{0, 1, 0, 1}});
+    style.build({input.context, input.frame});
+    cuda::LaunchContext ctx{input.context, input.frame, 0, 0};
+    ctx.energy_requested = ctx.stress_requested = false;
+    style.launch(ctx);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cuda::to_cpu(input.frame, frame);
+    style.destroy({input.context, input.frame});
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], -1. / 128,
+                cuda::kForceFixedResolution);
+    EXPECT_NEAR(frame.span(kAtom_fx)[3], 1. / 128, cuda::kForceFixedResolution);
+    EXPECT_EQ(frame.meta.get(kEnergyPair), 0);
+    EXPECT_EQ(frame.meta.get(kStress)[0], 0);
 }

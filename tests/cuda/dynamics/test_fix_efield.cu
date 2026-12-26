@@ -145,8 +145,13 @@ TEST(FixEfield, LaunchSkipsUnrequestedForceAndEnergy) {
 TEST(FixEfield, GraphEpochChangesWithField) {
     ATV::cuda::md::FixEfield field(kEx, kEy, kEz);
     const auto epoch = field.graph_epoch();
+    field.Ex = -field.Ex;
+    field.Ey = -field.Ey;
+    const auto switched = field.drive_epoch();
+    EXPECT_NE(switched, epoch);
+    EXPECT_EQ(field.graph_epoch(), switched);
     field.Ez = 0.06;
-    EXPECT_NE(field.graph_epoch(), epoch);
+    EXPECT_NE(field.graph_epoch(), switched);
 }
 
 namespace {

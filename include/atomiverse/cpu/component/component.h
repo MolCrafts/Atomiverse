@@ -9,6 +9,8 @@
 /// inherit at most one kind: Concrete → Kind → Component.
 #pragma once
 
+#include <cstdint>
+
 #include "atomiverse/core/input_change.h"
 
 #include <memory>
@@ -243,6 +245,11 @@ class Component {
     /// top of `Verlet::run`) returns `N - 1`, so it fires after steps
     /// N, 2N, ….
     virtual int frequency_phase() const { return 0; }
+
+    /// @brief Identify mutable force parameters between runs on one Frame.
+    /// @return A key that changes when the cached initial force must be
+    /// recomputed. Components with fixed parameters return zero.
+    virtual std::uint64_t force_revision() const { return 0; }
     virtual std::size_t memory_bytes() const { return 0; }
     virtual std::vector<DefaultBinding> default_bindings() const { return {}; }
 

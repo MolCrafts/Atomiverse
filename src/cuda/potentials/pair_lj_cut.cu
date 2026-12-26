@@ -1,5 +1,5 @@
 /// @file cuda/potentials/pair_lj_cut.cu
-/// @brief CUDA PairLJCut — Lennard-Jones 12-6 shifted on the cluster-tile
+/// @brief CUDA PairLJCut — Lennard-Jones 12-6 on the cluster-tile
 ///        engine (`internal/cluster_tile.cuh`, terms `tile::LJ` =
 ///        `potentials::LJKernel` and `tile::TypedLJ`), with LAMMPS-style
 ///        `special_bonds` 1-2/1-3/1-4 exclusions.
@@ -73,7 +73,9 @@ lj_exceptions(const LJException* __restrict__ pairs, int count,
               const pos_t* __restrict__ z,
               const tile::TypedPairCoeff* __restrict__ table, cuda::Box box_arg,
               fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault,
-              EnergyTerm energy, acc_t* stress) {
+              EnergyTerm energy, acc_t* stress, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t e = 0, v[6] = {};
@@ -123,7 +125,9 @@ lj_exceptions(const LJException* __restrict__ pairs, int count,
 
 /// LAMMPS `pair_modify tail yes`: etail/V and ptail/V from the live cell.
 __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail,
-                        EnergyTerm energy, acc_t* stress) {
+                        EnergyTerm energy, acc_t* stress, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const cuda::Box box = box_arg.current();
     const double inv_volume = 1.0 / static_cast<double>(box.volume());
     if (energy)
@@ -137,11 +141,11 @@ __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail,
 
 void internal::launch_lj_tail(const Box& box, const LJTail& tail,
                               EnergyTerm energy, acc_t* stress,
-                              cudaStream_t stream) {
+                              cudaStream_t stream, const int* enabled) {
     if (!energy && stress == nullptr)
         return;
     kernels::lj_tail<<<1, 1, 0, stream>>>(box, tail.energy, tail.virial, energy,
-                                          stress);
+                                          stress, enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -156,12 +160,10 @@ struct PairLJCut::State {
 
 PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     : Pair(cutoff), epsilon_(epsilon), sigma_(sigma),
-      state_(std::make_unique<State>()) {
-    v_shift_ = kernels::lj_shift(epsilon, sigma, cutoff);
-}
+      state_(std::make_unique<State>()) {}
 
 PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
-    : Pair(cutoff), epsilon_(0.0), sigma_(0.0), v_shift_(0.0),
+    : Pair(cutoff), epsilon_(0.0), sigma_(0.0),
       state_(std::make_unique<State>()) {
     if (coeffs.empty())
         throw std::invalid_argument(
@@ -189,6 +191,16 @@ PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) & {
 
 PairLJCut PairLJCut::set_type_coeff(const LJTypeCoeff& row) && {
     set_type_coeff(row);
+    return std::move(*this);
+}
+
+PairLJCut& PairLJCut::set_energy_shift(bool on) & {
+    energy_shift_ = on;
+    return *this;
+}
+
+PairLJCut PairLJCut::set_energy_shift(bool on) && {
+    energy_shift_ = on;
     return std::move(*this);
 }
 
@@ -272,6 +284,9 @@ void PairLJCut::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "cuda::PairLJCut: fractional special-bond weights and the tail "
             "correction need a single GPU (no ghost rows)");
+    const double v_shift = !table_ && energy_shift_
+                               ? kernels::lj_shift(epsilon_, sigma_, cutoff_)
+                               : 0.0;
     std::vector<int> types;
     if (table_) {
         // LAMMPS init_one over every type the Frame rows carry (owned and,
@@ -296,7 +311,7 @@ void PairLJCut::build(const BuildContext& ctx) {
                     "table");
             max_type = std::max(max_type, t);
         }
-        table_->build(max_type + 1, /*shift=*/true);
+        table_->build(max_type + 1, energy_shift_);
         n_types_ = table_->n_types();
         std::vector<tile::TypedPairCoeff> host(table_->pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k) {
@@ -322,7 +337,7 @@ void PairLJCut::build(const BuildContext& ctx) {
     } else {
         state_->single.build(
             ctx,
-            tile::LJ{{epsilon_, sigma_ * sigma_, cutoff_ * cutoff_, v_shift_}},
+            tile::LJ{{epsilon_, sigma_ * sigma_, cutoff_ * cutoff_, v_shift}},
             /*extra_partials=*/0);
     }
     // LAMMPS init_one tail over the global type counts of this build.
@@ -525,7 +540,7 @@ void PairLJCut::build(const BuildContext& ctx) {
                                            force_t(4.0 * epsilon_ * s6 * s6),
                                            force_t(4.0 * epsilon_ * s6),
                                            force_t(cutoff_ * cutoff_),
-                                           force_t(v_shift_),
+                                           force_t(v_shift),
                                            force_t(0),
                                            force_t(0),
                                            force_t(0),
@@ -652,8 +667,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                     pairs_d, n_exceptions_, frame.atoms.x, frame.atoms.y,
                     frame.atoms.z, d_table, box, frame.atoms.fx, frame.atoms.fy,
                     frame.atoms.fz, frame.force_fault,
-                    energy_term(frame.scalars, EnergyKind::Pair, E),
-                    stress_ptr);
+                    energy_term(frame.scalars, EnergyKind::Pair, E), stress_ptr,
+                    ctx.runtime.opt.enabled);
         };
         using T = std::true_type;
         using F = std::false_type;
@@ -670,7 +685,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         internal::launch_lj_tail(
             box, tail_pref_,
             energy_term(frame.scalars, EnergyKind::Pair, energy), stress_ptr,
-            stream);
+            stream, ctx.runtime.opt.enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

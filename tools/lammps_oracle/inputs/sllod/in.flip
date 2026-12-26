@@ -15,7 +15,7 @@ pair_style lj/cut 2.5
 pair_coeff 1 1 1 1
 pair_modify shift {shift} tail no
 neighbor .3 bin
-neigh_modify every 1 delay 0 check no
+neigh_modify every 1 delay 0 check {check}
 timestep {dt}
 fix flow all deform 1 xy erate {rate} remap v flip yes units box
 fix bath all nvt/sllod temp 1 1 .1 tchain {length} tloop 1 psllod no

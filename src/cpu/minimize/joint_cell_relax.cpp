@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/joint_cell_relax.cpp
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,8 @@ double JointIsotropicRelax::pressure_from_frame_(const Frame& f) {
     return (s[0] + s[1] + s[2]) / (3.0 * V);
 }
 
-void JointIsotropicRelax::build(const BuildContext&) {
+void JointIsotropicRelax::build(const BuildContext& ctx) {
+    internal::require_unconstrained_cell(ctx.frame);
     pressure_ = 0;
     p_residual_ = 0;
     max_force_ = 0;

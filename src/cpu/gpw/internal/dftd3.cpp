@@ -786,19 +786,33 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
 // Molecular algorithm: direct transplant of simple-dftd3 v1.7.0 commit
 // 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90
-// (weight_references/get_atomic_c6), ncoord.f90, damping/rational.f90
+// (weight_references/get_atomic_c6), ncoord.f90, damping/rational.f90 and zero.f90
 // (get_dispersion_derivs), disp.f90; LGPL-3.0-or-later. Reference data from
 // src/dftd3/reference.f90 and data/r4r2.f90; covrad from mctc-lib v0.7.0,
 // src/mctc/data/covrad.f90 (Apache-2.0).
+// mctc-lib v0.7.0 CODATA 2018 Bohr radius [Angstrom].
+constexpr double molecular_bohr = 0.5291772109044924;
+
+D3ZeroDamping::D3ZeroDamping(double rs6, double rs8)
+    : pairs(kD3MolecularMaxElem + 1) {
+    const auto& ref = d3_molecular_reference();
+    for (int hi = 1; hi <= kD3MolecularMaxElem; ++hi)
+        for (int lo = 1; lo <= hi; ++lo) {
+            const int pair = lo - 1 + hi * (hi - 1) / 2;
+            const double r0 = basis_data::kD3ReferenceR0[pair] / molecular_bohr;
+            const double r6 = rs6 * r0, r8 = rs8 * r0;
+            pairs[hi][lo] = pairs[lo][hi] = {3 * ref.r2r4[hi] * ref.r2r4[lo],
+                                             r6 * r6, r8 * r8};
+        }
+}
+
 D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1) {
     using namespace basis_data;
-    // mctc-lib v0.7.0 CODATA 2018 Bohr radius [Angstrom].
-    constexpr double bohr = 0.5291772109044924;
     for (int a = 1; a <= kD3MolecularMaxElem; ++a) {
         reference_count[a] = kD3ReferenceCount[a - 1];
         for (int i = 0; i < 7; ++i)
             reference_cn[a][i] = kD3ReferenceCN[a - 1][i];
-        rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / bohr;
+        rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / molecular_bohr;
         r2r4[a] =
             std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(double(a)));
     }
@@ -834,10 +848,12 @@ void D3MolecularWorkspace::resize(std::size_t n) {
     derivative.resize(n);
 }
 
-void D3MolecularWorkspace::evaluate(
-    const D3MolecularReference& ref, double s6, double s8, double a1, double a2,
-    double cn_cutoff, double pair_cutoff, double& energy,
-    std::vector<std::array<double, 3>>& forces) {
+void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
+                                    double s8, double a1, double a2,
+                                    double cn_cutoff, double pair_cutoff,
+                                    double& energy,
+                                    std::vector<std::array<double, 3>>& forces,
+                                    const D3ZeroDamping* zero) {
     const auto n = z.size();
     energy = 0;
     std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
@@ -845,10 +861,12 @@ void D3MolecularWorkspace::evaluate(
     std::fill(dedcn.begin(), dedcn.end(), 0.0);
     for (std::size_t i = 0; i < n; ++i) {
         if (z[i] < 1 || z[i] > kD3MolecularMaxElem)
-            throw std::invalid_argument("D3BJ: elemental Z must be in [1,103]");
+            throw std::invalid_argument(
+                "Molecular D3: elemental Z must be in [1,103]");
         for (double v : pos[i])
             if (!std::isfinite(v))
-                throw std::invalid_argument("D3BJ: positions must be finite");
+                throw std::invalid_argument(
+                    "Molecular D3: positions must be finite");
     }
     const double cn2 = cn_cutoff * cn_cutoff, pair2 = pair_cutoff * pair_cutoff;
     // ncoord.f90: every contribution within the independent CN cutoff survives.
@@ -861,7 +879,7 @@ void D3MolecularWorkspace::evaluate(
             }
             if (r2 < 1e-12)
                 throw std::invalid_argument(
-                    "D3BJ: coincident atomic positions");
+                    "Molecular D3: coincident atomic positions");
             if (r2 > cn2)
                 continue;
             const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];
@@ -919,13 +937,22 @@ void D3MolecularWorkspace::evaluate(
                     di += derivative[i][a] * weight[j][b] * value;
                     dj += weight[i][a] * derivative[j][b] * value;
                 }
-            const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
-            const double r0 = a1 * std::sqrt(rr) + a2, r02 = r0 * r0;
-            const double r06 = r02 * r02 * r02, r08 = r06 * r02, r4 = r2 * r2;
-            const double t6 = 1.0 / (r4 * r2 + r06), t8 = 1.0 / (r4 * r4 + r08);
-            const double edisp = s6 * t6 + s8 * rr * t8;
-            const double gdisp =
-                -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+            double edisp, gdisp;
+            if (zero) {
+                const auto term = zero->pairs[z[i]][z[j]].radial(r2, s6, s8);
+                edisp = term.value;
+                gdisp = term.slope;
+            } else {
+                const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
+                const double r0 = a1 * std::sqrt(rr) + a2, r02 = r0 * r0;
+                const double r06 = r02 * r02 * r02, r08 = r06 * r02,
+                             r4 = r2 * r2;
+                const double t6 = 1.0 / (r4 * r2 + r06),
+                             t8 = 1.0 / (r4 * r4 + r08);
+                edisp = s6 * t6 + s8 * rr * t8;
+                gdisp =
+                    -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+            }
             energy -= c6 * edisp;
             dedcn[i] -= di * edisp;
             dedcn[j] -= dj * edisp;
