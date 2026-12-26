@@ -74,28 +74,6 @@ void restore_pair_row(std::size_t n, const double* packed, double* ao) {
             ao[a * n + b] = ao[b * n + a] = *packed++;
 }
 
-xt::xtensor<double, 4> transform_cached_ovov(const internal::ExactJK& cache,
-                                             const xt::xtensor<double, 2>& Co,
-                                             const xt::xtensor<double, 2>& Cv) {
-    const auto n = Co.shape(0), no = Co.shape(1), nv = Cv.shape(1);
-    const auto np = n * (n + 1) / 2;
-    const auto nov = no * nv;
-    const xt::xtensor<double, 2> half = [&] {
-        auto pair_ov = xt::xtensor<double, 2>::from_shape({np, nov});
-        transform_pair_rows(np, Co, Cv, pair_ov.data(),
-                            [&](std::size_t pair, double* ao) {
-                                cache.unpack_coulomb_cache_row(pair, ao);
-                            });
-        return xt::xtensor<double, 2>(xt::transpose(pair_ov));
-    }();
-    auto ovov = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    transform_pair_rows(nov, Co, Cv, ovov.data(),
-                        [&](std::size_t ov, double* ao) {
-                            restore_pair_row(n, half.data() + ov * np, ao);
-                        });
-    return ovov;
-}
-
 } // namespace
 
 namespace internal {
@@ -216,6 +194,31 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
 }
 
 } // namespace
+
+xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
+                                       const xt::xtensor<double, 2>& Co,
+                                       const xt::xtensor<double, 2>& Cv,
+                                       const xt::xtensor<double, 2>& left,
+                                       const xt::xtensor<double, 2>& right) {
+    const auto n = Co.shape(0), no = Co.shape(1), nv = Cv.shape(1);
+    const auto np = n * (n + 1) / 2;
+    const auto nov = no * nv;
+    const xt::xtensor<double, 2> half = [&] {
+        auto pair_ov = xt::xtensor<double, 2>::from_shape({np, nov});
+        transform_pair_rows(np, Co, Cv, pair_ov.data(),
+                            [&](std::size_t pair, double* ao) {
+                                cache.unpack_coulomb_cache_row(pair, ao);
+                            });
+        return xt::xtensor<double, 2>(xt::transpose(pair_ov));
+    }();
+    auto result = xt::xtensor<double, 4>::from_shape(
+        {no, nv, left.shape(1), right.shape(1)});
+    transform_pair_rows(nov, left, right, result.data(),
+                        [&](std::size_t ov, double* ao) {
+                            restore_pair_row(n, half.data() + ov * np, ao);
+                        });
+    return result;
+}
 
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,
                                   const xt::xtensor<double, 2>& C, int n_occ,
@@ -375,7 +378,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
                 xt::view(C, xt::all(), xt::range(n_active, n_active + n_vir));
             const auto start = LogClock::now();
             const auto result =
-                evaluate(transform_cached_ovov(*cached_jk, Co, Cv));
+                evaluate(ao2mo_cached_ov(*cached_jk, Co, Cv, Co, Cv));
 
             // Bound the Frobenius norm of the omitted Cartesian AO tensor by
             // n_cart² * schwarz, and propagate through each coefficient block.

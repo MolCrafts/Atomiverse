@@ -9,6 +9,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::RESPCharges
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
@@ -89,6 +91,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::cpu::scf::TDA
 
 ::: ATV::cpu::scf::TDDFT
+
+::: ATV::cpu::scf::KRHF
 
 ::: ATV::cpu::scf::KUHF
 

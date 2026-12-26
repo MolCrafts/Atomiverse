@@ -47,6 +47,11 @@ void GbObc2::launch(const LaunchContext& ctx) {
             if (!(f.box.face_height(d) >= 2 * model_.cutoff))
                 throw std::invalid_argument(
                     "GbObc2: periodic cell width must cover twice the cutoff");
+    // The list excludes its outer radius, but OBC-II includes r == cutoff.
+    if (list && !(list->cutoff + ctx.runtime.md.neighbor_skin > model_.cutoff))
+        throw std::invalid_argument(
+            "GbObc2: use a positive neighbor skin or a neighbor cutoff larger "
+            "than the OBC-II cutoff");
     md::ForcePass pass(ctx);
     const int team = pass.team(list ? list->total_pairs : n, list ? 256 : 16);
     if (tags_.size() != static_cast<size_t>(n)

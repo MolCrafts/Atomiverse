@@ -24,6 +24,13 @@ xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
                                    const xt::xtensor<double, 2>& C3);
 } // namespace internal
 
+/// @brief Transform an admitted bare cache to (ia|pq) with independent ket blocks.
+xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
+                                       const xt::xtensor<double, 2>& Co,
+                                       const xt::xtensor<double, 2>& Cv,
+                                       const xt::xtensor<double, 2>& left,
+                                       const xt::xtensor<double, 2>& right);
+
 /// @brief Transform AO two-electron integrals to the MO (ia|jb) ovov block.
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,
                                   const xt::xtensor<double, 2>& C, int n_occ,
