@@ -1,6 +1,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
@@ -131,6 +133,26 @@ void PolarResponse::build(int n, int no, int ncart, cudaStream_t stream) {
                                              &packet_->norms, m, MaxNorms{},
                                              Norms{}, stream));
     ATV_CUDA_CHECK(device_malloc(&scratch_, bytes_));
+}
+
+void PolarResponse::prepare_moments(const SCFWorkspace& ws,
+                                    cudaStream_t stream) {
+    // The n^3 transform buffer can hold n_shells + 1 offsets (n >= 2).
+    auto* starts = reinterpret_cast<int*>(first_);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(starts, offsets.data(),
+                                   offsets.size() * sizeof(int),
+                                   cudaMemcpyHostToDevice, stream));
+    auto cart = ws;
+    cart.n = ws.n_cart;
+    launch_position_integrals(dipoles, cart, starts, stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    if (ws.d_c2s)
+        ws.hermite->transform_moments(dipoles);
+    for (int d = 0; d < 3; ++d) {
+        const double shift = -origin[d];
+        check_blas(cublasDaxpy(blas_, ws.n * ws.n, &shift, ws.S, 1,
+                               dipoles + d * ws.n * ws.n, 1));
+    }
 }
 
 double* PolarResponse::tensor() const { return host_->tensor; }

@@ -19,10 +19,13 @@ class PolarResponse {
     double retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
                     cudaStream_t stream);
     std::vector<double> positions_bohr;
-    double* dipoles = nullptr;
+    std::vector<int> offsets;
+    double origin[3]{};
+    void prepare_moments(const SCFWorkspace& ws, cudaStream_t stream);
     double* tensor() const;
 
   private:
+    double* dipoles = nullptr;
     struct Packet;
     Packet *packet_ = nullptr, *host_ = nullptr;
     double *h_ = nullptr, *lu_ = nullptr, *first_ = nullptr, *second_ = nullptr;
@@ -35,6 +38,4 @@ class PolarResponse {
     cusolverDnHandle_t solver_ = nullptr;
 };
 
-void launch_dipoles(double* out, const SCFWorkspace& ws, int ncart,
-                    const int* counts, const int* offsets, cudaStream_t stream);
 } // namespace ATV::cuda::scf::internal

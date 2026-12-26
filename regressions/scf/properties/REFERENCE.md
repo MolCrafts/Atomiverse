@@ -223,3 +223,224 @@ same singlet Hessian as CPU with O(n³) temporary storage and O(n⁵) total
 transform work. With m occupied-virtual pairs, pivoted LU solves all three
 columns of H U = −B in O(m³) work and O(m²) storage. The reported tensor
 is −4 BᵀU, subject to the CPU residual and reciprocity checks.
+## Water ESP replay with PySCF 2.15.1
+
+Run `python tools/pin_charges_oracle.py --esp-dir <scratch-directory>`
+with PySCF 2.15.1. The water input in `main` uses O, H, H in the order above,
+neutral singlet, Cartesian 6-31G*, RHF tolerance 1e-12 and at most 200 cycles.
+The two files `h2o_mk_pyscf_2.15.1.dat` and `h2o_chelpg_pyscf_2.15.1.dat`
+record ordered x, y, z in Å and the potential in Hartree/e before fitting.
+The original 2.14.0 record above remains separate.
+
+```text
+PySCF 2.15.1 H2O RHF converged E_Ha -76.01050498825704
+PySCF 2.15.1 MK: n_pts = 364
+PySCF 2.15.1 MK q [e]: -0.8070921420826791 0.40400813835520338 0.40308400372747571 | sum = 0.00e+00
+PySCF 2.15.1 CHELPG: n_pts = 8485
+PySCF 2.15.1 CHELPG q [e]: -0.80500612385678549 0.40200885942968734 0.40299726442709821 | sum = 5.55e-17
+```
+
+PySCF's `scf/hf.py` RHF kernel and `make_rdm1` supply the spin-summed
+density P. `gto/mole.py::Mole.intor("int1e_grids")` supplies the positive
+Coulomb matrices I. For distances in Bohr and D[k,A] = 1/r[k,A], the
+external potential is V[k] = (DZ)[k] − tr(P I[k]). The native
+`nuclear_block` already includes the minus sign for a unit probe.
+The printed charges are a derived comparison using the pin script's
+constrained fit. Stationarity of ‖Dq − V‖² with sum(q) = Q gives
+(DᵀD)q + λ1 = DᵀV. Here Q = 0. The independent analytic unit cases use
+V = Dq*, so a feasible q* attains zero residual and is unique for full
+column rank. Identical columns leave only the sum determined. Minimizing
+q₁² + q₂² at sum 0.6 e gives 0.3 e each.
+
+Each `.residual` file gives q in its header and Dq − V in probe order.
+For the original pins, call `fit_esp(data[:, :3].copy(), data[:, 3].copy(),
+coords, 0.0)` on the archived `np.loadtxt` data. Recomputing RHF can
+change the final digits. The separately named `_tight` files use the same
+input with PySCF `conv_tol_grad=1e-11` instead of the default 1e-6.
+
+```text
+PySCF 2.15.1 H2O tight RHF converged E_Ha -76.010504988257082
+PySCF 2.15.1 MK_tight: n_pts = 364
+PySCF 2.15.1 MK_tight q [e]: -0.80709214131674056 0.40400813794999341 0.40308400336674716 | sum = 0
+PySCF 2.15.1 MK_tight residual [Hartree/e] RMS 0.0021812508316580298 max 0.0068395673937689545
+PySCF 2.15.1 CHELPG_tight: n_pts = 8485
+PySCF 2.15.1 CHELPG_tight q [e]: -0.80500612300232122 0.4020088590144496 0.40299726398787167 | sum = 5.5511151231257827e-17
+PySCF 2.15.1 CHELPG_tight residual [Hartree/e] RMS 0.0023124636681799908 max 0.021642166529783104
+```
+
+Link `h2o_esp.cpp` as a standalone C++20 client against the HF-enabled
+`atomiverse` target and run it from this directory. It checks exact counts
+and coordinate order to 1e-12 Å, then compares both `fit_potential` (explicit
+Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
+Each charge must be finite and within 1e-3 e, the absolute total within
+1e-10 e and the hydrogen difference at most 2e-3 e.
+
+### CUDA replay and density convergence
+
+For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
+`observe/esp_charges` translation units and add this directory to their
+include path. The diagnostic captures the actual converted samples before
+the CPU solve and at final CUDA retrieval. Production builds omit it.
+With HF and CUDA enabled, compile the same client as CUDA C++20 and link
+against `atomiverse`. Run beside the data and residual files. The CUDA `fit` call
+takes a configured RHF method and runs it on the read-only geometry. It
+consumes the density before the workspace is released. The supplied
+potential path runs without RHF. Both paths check every charge against
+PySCF as above and against CPU to 1e-9 relative. Both RHF runs use the
+1e-12 energy threshold and 200-cycle limit. Both backends tighten
+the orbital gradient limit to 1e-11 because the default √tol can leave the density
+underconverged for this comparison. CUDA RHF also requires a density
+change below 1e-12. For a closed-shell projector the orthonormal
+commutator has two opposite transpose blocks ±2 F_vo. Its Frobenius
+norm is √2 times the gradient norm. CUDA measures this before DIIS
+and again with the physical Fock on the final unmixed step.
+
+For spherical AOs, the normalized Cartesian-to-spherical matrix C from
+RHF setup gives tr(P Cᵀ I C) = tr((C P Cᵀ) I). Two GEMMs transform the
+density once. Each CUDA block owns one probe and reduces triangular AO
+pairs in a fixed order, weighting diagonal integrals by Pᵢᵢ and the rest
+by Pᵢⱼ + Pⱼᵢ. The existing nuclear attraction recurrence gives the
+positive unit-probe integral before multiplication by −Z in the RHF
+Hamiltonian. Subtracting the contraction from DZ gives the molecular
+potential. Reversing this subtraction is the sign control.
+
+SYRK and GEMV form the lower triangle and right side of the symmetric
+KKT problem. For K = U diag(d) Uᵀ, apply U diag(d⁺) Uᵀ to the right side.
+Use d⁺ = 1/d for |d| > 1e-12 max|d| and zero otherwise. SYEVD sorts
+the spectrum, so only the two endpoints are needed for this maximum.
+The singular values of symmetric K are |d|, giving the CPU minimum-norm
+cutoff while retaining the sign of the constraint mode.
+
+For G probes, A sites and N Cartesian AOs at bounded shell size and
+contraction length, the fit costs O(G N² + G A² + A³), plus O(N³) for
+a spherical transform. Additional storage is O(G A + A² + N²). Supplied
+potentials omit both AO terms.
+
+### Pointwise acceptance
+
+Run `fit_potential` against both records and molecular `fit` only against
+the tight record on each backend. Compare every probe and charge at
+1e-9 relative to the reference. Use the larger of this bound and the
+listed absolute floor where one applies.
+
+| Quantity | Reference | Absolute floor (Hartree/e) |
+| --- | --- | --- |
+| Molecular V | Tight PySCF | 1e-9 |
+| Molecular Dq − V with captured or pinned V | Tight PySCF residual | 1e-12 |
+| Molecular CUDA V and Dq − V with captured V | CPU | 1e-12 |
+| Supplied V and both supplied residuals | Corresponding PySCF record or CPU | None |
+| All fitted charges (e) | Corresponding PySCF record or CPU | None |
+
+Without a floor, exact zeros retain the absolute 1e-12 check in the
+quantity's units. The molecular residual floor accounts for cancellation
+near zero when the converged densities differ in their final digits.
+The replay prints RMS, maximum magnitude, charge defect and the infinity norm of
+Dᵀr + λ1 for r = Dq − V and λ = −mean(Dᵀr) (limit 1e-10 in atomic units).
+Reversing the electronic sign and perturbing one supplied sample by
+1e-6 Hartree/e must each fail the pointwise comparison.
+
+The two RHF records cannot both pass for one density. For example, MK
+probe 28 (zero-based) has −8.290280493650215e-6 and −8.290443816338922e-6
+Hartree/e in the default and tight PySCF 2.15.1 records. The separation of
+1.63323e-10 Hartree/e exceeds 1e-9 times the sum of the magnitudes.
+Under that historical relative test the intervals were disjoint at
+299 MK and 6,209 CHELPG probes. The default-gradient molecular result
+is retained here for history only.
+The CPU fit accumulates one triangle of DᵀD and DᵀV in extended precision
+before the existing double-precision solve to reduce cancellation in Dq − V.
+
+CUDA performs one step of iterative refinement after the eigensolve.
+For x = (q, λ), form b − Kx = (Dᵀ(V − Dq) − λ1, Q − sum(q)) directly
+from D and V and add K⁺(b − Kx) to x. This avoids subtracting large
+rounded Gram products. The correction uses the same retained modes, so
+it cannot add a discarded null-space component. It costs O(G A + A²)
+and reuses probe-coordinate and eigensolver storage.
+
+## Ordinary Löwdin charge and spin (lowdin.cpp)
+
+Run `python tools/pin_charges_oracle.py` from the repository root with
+PySCF 2.15.1. The five neutral Cartesian calculations converged with MINAO
+and `conv_tol=1e-12`. Coordinates in Å follow the atom order below.
+Water uses O (0, 0, 0.1173), H (0, 0.7572, −0.4692), H (0, −0.7572, −0.4692).
+OH uses O at the origin and H (0, 0, 0.96966).
+
+| PySCF 2.15.1 | (α, β) | Energy (Ha) | Charges (e) | Spin (electrons) |
+| --- | --- | --- | --- | --- |
+| H₂O RHF/6-31G* | (5, 5) | −76.01050498825703 | −0.7284015337457603, 0.36420076687288194, 0.36420076687288094 | 0, 0, 0 |
+| H₂O RHF/STO-3G | (5, 5) | −74.96302313846292 | −0.25302172635316467, 0.126510863176583, 0.12651086317657412 | 0, 0, 0 |
+| H₂O RHF/6-31G | (5, 5) | −75.98397447272197 | −0.5815654066627296, 0.29078270333136624, 0.29078270333136846 | 0, 0, 0 |
+| H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
+| OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
+
+Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
+with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
+per spin population and 1e-10 for each sum in the same units. Charge sums
+to zero and spin sums to α − β. Restricted spin must vanish exactly.
+The original PySCF 2.14.0 water pin above still applies.
+
+PySCF's `lo/orth.py::orth_ao` with method `lowdin`, phase adjustment off
+and pre-orthogonalizer D = diag(1/√Sᵢᵢ) gives C = D (DSD)⁻¹ᐟ².
+Require CᵀSC = I to exclude rank loss. With T = CᵀS, pass T P Tᵀ and I
+to `scf/hf.py::mulliken_pop` or the spin-resolved `scf/uhf.py::mulliken_pop`
+and `mulliken_spin_pop`. Meta-Löwdin would partition the AO space differently.
+
+PySCF 2.15.1 printed the following AO populations (electrons, rounded).
+For 6-31G* the order is O 1s, 2s, 3s, 2p(x,y,z), 3p(x,y,z),
+3d(xx,xy,xz,yy,yz,zz), then 1s, 2s on each H. For STO-3G it is
+O 1s, 2s, 2p(x,y,z), then 1s on each H.
+
+```text
+H2O 6-31G* total
+1.977702493397 0.714179707677 0.482480712045
+1.126512726254 0.745091703341 0.900491766166
+0.871188614858 0.587899386386 0.740574579690
+0.168703200254 0.000000000000 0.002298658888
+0.203476255642 0.027721908631 0.180079820516
+0.429875563373 0.205923669754 0.429875563373 0.205923669754
+H2O STO-3G total
+1.996016901458 1.676035174865 2.000000000000 1.100757574973 1.480212075057 0.873489136823 0.873489136823
+OH STO-3G total
+1.998074702996 1.848159058344 1.999544198967 1.000455801033 1.263363385887 0.890402852773
+OH STO-3G spin
+0.000223071188 0.014202308237 0.000455801033 0.999544198967 0.041489490784 -0.055914870210
+OH pi alpha, beta off-diagonal [-1.1331613098391524e-16, 0.021344631146645365]
+```
+
+OH's degenerate π orbitals can rotate around z between solves. Compare
+the O 2px, 2py block in its principal axes using the printed off-diagonal
+(sum for total, difference for spin). Its eigenvalues are 1 and 2 for
+population, 0 and 1 for spin. The atomic checks use the unrotated results.
+
+### Cartesian CUDA replay
+
+With CUDA and HF enabled the same client also runs each geometry with
+`with_gradient(false).with_lowdin()` and reads `cuda::lowdin_charge` and
+`cuda::lowdin_spin` from `result_handle()`. Both methods use a 200 iteration
+limit. CPU uses a 1e-12 Ha energy tolerance and a 1e-12 DIIS residual.
+CUDA uses a 1e-12 density residual. In addition to the PySCF and sum checks
+above, each FP64 CUDA result must agree with the CPU within 1e-9 relative
+error, including exact zero restricted spin. In single mode the Frame
+stores coordinates in FP32. Round the input coordinates once for both
+solvers in that mode so they evaluate the same geometry. Retain the
+original PySCF pins and all tolerances in every mode.
+
+For diagonal Rᵢᵢ = √Sᵢᵢ and R⁻¹ S R⁻¹ = U Λ Uᵀ, transform the occupied
+columns as Y = U √Λ Uᵀ R C_occ. Squared row norms give the diagonal of
+Y Yᵀ, the same transformed density used by the CPU. Concatenate UHF
+occupied columns before both matrix multiplies, then sum and subtract
+their spin-resolved populations. RHF uses the same row norm twice.
+The Cartesian AO-to-shell and shell-to-atom maps assign populations to
+nuclei. For n AOs, k occupied columns and A atoms, the eigensolve costs
+O(n³), the transforms O(n²k), and the reductions O(nk + An). Scratch is
+O(n² + nk + A) plus solver workspace. Only two A-element arrays and a
+status word cross the device boundary for this analysis.
+
+Compile the replay as CUDA C++20 when linking the CUDA library. For the
+three cases below, the FP64 device replay printed these atomic
+results in electronic units (rounded to 12 decimal places).
+
+| Case | Charge [e] | Spin [electrons] |
+| --- | --- | --- |
+| Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
+| Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
+| OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |

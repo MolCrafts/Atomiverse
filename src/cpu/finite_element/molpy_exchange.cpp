@@ -1,0 +1,94 @@
+#include "atomiverse/cpu/finite_element/molpy_exchange.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace ATV::cpu::fem {
+
+namespace {
+
+constexpr std::uint64_t kMaxInt = std::numeric_limits<int>::max();
+
+int row_count(const molrs::FrameRef& src, const char* block) {
+    if (!molrs::frame_has_block(src, block))
+        throw std::invalid_argument("fem::from_molpy: the frame has no '"
+                                    + std::string(block) + "' block");
+    const std::int64_t rows = molrs::frame_block_n_rows(src, block);
+    if (rows <= 0 || static_cast<std::uint64_t>(rows) > kMaxInt)
+        throw std::invalid_argument("fem::from_molpy: the block '"
+                                    + std::string(block) + "' has "
+                                    + std::to_string(rows) + " rows");
+    return static_cast<int>(rows);
+}
+
+/// Insert a `nodes` column and fill it with the values of the molpy column.
+template <typename T, typename Values>
+void insert_column(Frame& dst, const ColKey<T>& key, const Values& values) {
+    auto& block = dst.block(key.block);
+    if (values.size() != static_cast<std::size_t>(block.rows()))
+        throw std::invalid_argument("fem::from_molpy: the column '"
+                                    + std::string(key.key)
+                                    + "' needs one value per node");
+    block.insert(key.key, {.dtype = key.dtype});
+    std::copy(values.begin(), values.end(), dst.span(key).data());
+}
+
+} // namespace
+
+Frame from_molpy(const molrs::FrameRef& src,
+                 std::span<const Unknown> unknowns) {
+    Frame dst;
+    dst.blocks.emplace("nodes", Block(row_count(src, "nodes")));
+    dst.blocks.emplace("elements", Block(row_count(src, "elements")));
+    const auto real = [&](const ColKey<AccReal>& key) {
+        insert_column(dst, key,
+                      molrs::frame_column_f64(src, key.block, key.key));
+    };
+    for (const auto& axis : kNodePosition)
+        real(axis);
+    for (const auto& [value, load, held] : unknowns) {
+        real(value);
+        real(load);
+        insert_column(dst, held,
+                      molrs::frame_column_i32(src, held.block, held.key));
+    }
+
+    const auto nodes =
+        molrs::frame_column_u64(src, kElementNodes.block, kElementNodes.key);
+    auto& elements = dst.block("elements");
+    elements.insert(kElementNodes.key,
+                    {.dtype = ColDType::Int,
+                     .cols = static_cast<int>(nodes.size() / elements.rows())});
+    const auto element_nodes = dst.span(kElementNodes);
+    std::size_t i = 0;
+    for (int e = 0; e < elements.rows(); ++e)
+        for (int a = 0; a < element_nodes.cols(); ++a) {
+            const std::uint64_t node = nodes[i++];
+            if (node > kMaxInt)
+                throw std::invalid_argument("fem::from_molpy: element "
+                                            + std::to_string(e) + " names node "
+                                            + std::to_string(node));
+            element_nodes(e, a) = static_cast<int>(node);
+        }
+    return dst;
+}
+
+void to_molpy(const Frame& src, molrs::FrameRef& dst,
+              std::span<const Unknown> unknowns) {
+    const int rows = src.block("nodes").rows();
+    if (molrs::frame_block_n_rows(dst, "nodes") != rows)
+        throw std::invalid_argument(
+            "fem::to_molpy: the frames have different numbers of nodes");
+    for (const Unknown& unknown : unknowns) {
+        const auto value = src.span(unknown.value);
+        molrs::frame_set_column_f64(
+            dst, "nodes", unknown.value.key,
+            {value.data(), static_cast<std::size_t>(rows)});
+    }
+}
+
+} // namespace ATV::cpu::fem
