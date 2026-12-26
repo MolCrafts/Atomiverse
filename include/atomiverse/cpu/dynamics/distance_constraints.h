@@ -38,11 +38,12 @@ namespace md {
 /// Nosé–Hoover rechecks the transformed bond after the initial kick.
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
-/// half-kick. FixShake and FixRattle select these concrete algorithms.
+/// half-kick. On one rank FixRattle projects the input state before neighbor
+/// setup. Two coupled constraints use a direct solve for each correction.
 ///
 /// LINCS (FixLincs) runs RATTLE's two stages and shares its bindings, virial
-/// convention and initialization, but replaces the constraint-by-constraint
-/// Gauss–Seidel sweep with the matrix expansion of Hess et al., J. Comput.
+/// convention and initial virial, but replaces the projection sweeps
+/// with the matrix expansion of Hess et al., J. Comput.
 /// Chem. 18, 1463 (1997): with \(S = \mathrm{diag}(1/\sqrt{1/m_i + 1/m_j})\)
 /// and \(B\) the unit reference bond directions,
 /// \((S B M^{-1} B^T S)^{-1} = (I - A)^{-1} \approx \sum_{n \le

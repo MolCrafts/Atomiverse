@@ -3,7 +3,6 @@
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
 #include "atomiverse/core/dynamics_math.h"
-#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
@@ -563,8 +562,13 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx) {
 
 namespace {
 struct ProjectionRow {
-    Vec3 r, direction;
+    std::array<double, 3> r, direction;
+    double coefficient(const ProjectionRow& other) const {
+        return r[0] * other.direction[0] + r[1] * other.direction[1]
+               + r[2] * other.direction[2];
+    }
     double rhs, error;
+    double min_diagonal;
 };
 } // namespace
 
@@ -576,7 +580,7 @@ double DistanceConstraints::project_sweep_(int begin, int end,
                                            Equation equation,
                                            Apply apply) const {
     const auto diagonal = [&](int k, const ProjectionRow& row) {
-        return (local_imi_[k] + local_imj_[k]) * row.r.dot(row.direction);
+        return (local_imi_[k] + local_imj_[k]) * row.coefficient(row);
     };
     if (end - begin == 2) {
         const int p = begin, q = p + 1;
@@ -591,8 +595,8 @@ double DistanceConstraints::project_sweep_(int begin, int end,
                   * ((local_j_[p] == local_j_[q])
                      - (local_j_[p] == local_i_[q]));
         const double aa = diagonal(p, a), bb = diagonal(q, b);
-        const double ab = shared * a.r.dot(b.direction),
-                     ba = shared * b.r.dot(a.direction);
+        const double ab = shared * a.coefficient(b),
+                     ba = shared * b.coefficient(a);
         const double det = aa * bb - ab * ba;
         if (std::abs(det) > 1e-12 * (std::abs(aa * bb) + std::abs(ab * ba))) {
             apply(p, a.direction, (bb * a.rhs - ab * b.rhs) / det);
@@ -608,7 +612,7 @@ double DistanceConstraints::project_sweep_(int begin, int end,
         if (row.error <= tol_)
             continue;
         const double denom = diagonal(k, row);
-        if (std::abs(denom) >= 5e-13)
+        if (std::abs(denom) > row.min_diagonal)
             apply(k, row.direction, row.rhs / denom);
     }
     return worst;
@@ -649,15 +653,18 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                 k0, k1,
                 [&](int q) {
                     const int i = local_i_[q], j = local_j_[q];
-                    Vec3 r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
-                    box.min_image(r.x(), r.y(), r.z());
-                    const double sigma = r.norm_squared() - local_d2_[q];
+                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
+                                            z[i] - z[j]};
+                    box.min_image(r[0], r[1], r[2]);
+                    const double sigma =
+                        r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[q];
                     return ProjectionRow{r,
                                          {ref_sx_[q], ref_sy_[q], ref_sz_[q]},
                                          -0.5 * sigma,
-                                         std::abs(sigma) / local_d2_[q]};
+                                         std::abs(sigma) / local_d2_[q],
+                                         5e-13};
                 },
-                [&](int q, const Vec3& direction, double g) {
+                [&](int q, const std::array<double, 3>& direction, double g) {
                     const int i = local_i_[q], j = local_j_[q];
                     const double sx = direction[0], sy = direction[1],
                                  sz = direction[2];
@@ -733,14 +740,16 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
                 k0, k1,
                 [&](int q) {
                     const int i = local_i_[q], j = local_j_[q];
-                    Vec3 r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
-                    box.min_image(r.x(), r.y(), r.z());
-                    const double rv =
-                        r.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
-                    return ProjectionRow{r, r, -rv,
-                                         std::abs(rv) / local_d2_[q]};
+                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
+                                            z[i] - z[j]};
+                    box.min_image(r[0], r[1], r[2]);
+                    const double rv = r[0] * (vx[i] - vx[j])
+                                      + r[1] * (vy[i] - vy[j])
+                                      + r[2] * (vz[i] - vz[j]);
+                    return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q],
+                                         0.0};
                 },
-                [&](int q, const Vec3& direction, double g) {
+                [&](int q, const std::array<double, 3>& direction, double g) {
                     const int i = local_i_[q], j = local_j_[q];
                     const double rx = direction[0], ry = direction[1],
                                  rz = direction[2];

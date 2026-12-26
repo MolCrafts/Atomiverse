@@ -1,0 +1,78 @@
+# Completed Verlet steps with RATTLE
+
+The external reference is LAMMPS 22 July 2025 (Python wheel
+2025.7.22.4.0). Run from the repository root with the matching MPI launcher
+and LAMMPS module, then use an environment with Atomiverse and molpy for replay.
+
+```sh
+mpiexec -n 2 python tools/lammps_oracle/pin_rattle.py > regressions/dynamics/rattle/reference.jsonl
+python regressions/dynamics/rattle/replay.py
+python regressions/dynamics/rattle/replay.py --shake
+```
+
+The last command is a negative control. It must fail the tangent check on
+completed steps without RATTLE's velocity projection. The control excludes
+the separate startup case.
+
+The deck, case table and input coordinates live in
+`tools/lammps_oracle/inputs/rattle/`. The case fields give the central x
+coordinate, first bond scale, second bond flag and angle flag. LJ units,
+masses 2 and 1, shifted LJ with unit epsilon and sigma, cutoff 2.5, skin
+0.3, special weights 0/1/1, timestep 0.001 and zero harmonic stiffnesses
+isolate the constraint from bonded forces. The third atom interacts with
+the rotating cluster. Both arms have length 1. The rigid angle has cosine
+−0.28, giving an outer distance of 1.6 by the cosine rule.
+
+Each JSON line records the version, case, run mode, step, cell, IDs, images
+and the gathered x and v triples in ID order. For example, line 2 gives
+rotor atom 1 at step 1 as (4.000250106648049, 4.000140052560565,
+5.000160065684519) with velocity (0.25021337075762456,
+0.14010515392513737, 0.16013141059918182). Line 526 gives startup atom 1
+at (4.000533333333333, 4.00024, 5.00032) with velocity
+(0.27133333333333337, 0.1496, 0.1728). Its initial bond was 1.002 and
+its input velocity was (0.25, 0.14, 0.16).
+
+## Why two oracle ranks
+
+In LAMMPS `src/RIGID/fix_shake.cpp`, `FixShake::pre_neighbor` uses the
+closest image to list clusters. A bond spanning a periodic face can appear
+twice on one rank. In `fix_rattle.cpp`, `FixRattle::vrattle2` maps the
+IDs back to owned rows and applies the same correction twice. At periodic
+step 1 the one-rank y velocity of atom 2 was 0.10047975023395925,
+versus 0.1005698474702358 for the translated interior rotor.
+Splitting along x assigns one endpoint to each rank and recovers
+0.10056984747029499. The public CPU replay uses one rank. The bulk timing
+lattice keeps every constrained cluster inside the box on one rank.
+
+## Observable and gates
+
+LAMMPS prepares the next drift in `FixRattle::final_integrate` through
+`FixShake::post_force`. Atomiverse projects immediately after drift, adds
+the displacement divided by the timestep to half-step velocities and
+projects velocities after the final kick. Compare completed states because
+the two methods store the constraint impulse at different stages.
+At startup the coordinate correction has no timestep impulse.
+
+For edge a, let B be the signed edge-atom incidence matrix, r the current
+minimum-image separation, s the pre-drift separation and M the diagonal
+mass matrix. Set C = B M⁻¹ Bᵀ. For the position Newton step solve
+A λ = (d² − |r|²)/2 with A_ab = C_ab (r_a · s_b). Apply
+M⁻¹ Bᵀ (λ s) to positions. For velocities use r in place of s and
+right-hand side −r · Δv. These are the linearized squared-distance
+equations and their time derivatives, respectively. The two-bond solve
+uses the 2 by 2 determinant as in `FixRattle::vrattle3`. Other clusters
+and ill-conditioned blocks use sequential corrections. Each sweep costs
+linear work in the number of edges. Recheck the actual updated coordinates
+and velocities, with at most 500 sweeps.
+
+For each constrained edge require |r · r − d²| / d² ≤ 1e−12 and
+|r · Δv| / d² ≤ 1e−12 in inverse LJ time. Compare positions modulo the
+cell and velocities componentwise to 1e−8 relative, requiring exact zeros.
+Check steps 0 through 100, an independent 100-step run and a fresh
+17 + 23 + 60 continuation, including agreement of both endpoints.
+The separate startup pin checks step zero only.
+
+For the bulk comparison install both Python packages in one environment and
+run `OMP_NUM_THREADS=1 python benchmarks/compare/rattle-lammps/run.py`.
+It checks all atoms after three warmup steps before timing 100 more steps
+per engine in five alternating pairs.

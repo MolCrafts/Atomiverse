@@ -751,6 +751,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "md.rattle"
+chapter = "molecular-dynamics.md"
+label = "RATTLE position and tangent velocity constraints"
+scope = "Public Verlet trajectories, periodic dimers, coupled bonds, a rigid angle, off-manifold startup and continuation."
+rows = []
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "LAMMPS 22 July 2025 states in regressions/dynamics/rattle and bulk timing in benchmarks/compare/rattle-lammps. Device startup and public trajectory qualification remain pending."
+
+[[capabilities]]
 id = "md.lincs"
 chapter = "molecular-dynamics.md"
 label = "LINCS distance constraints"
