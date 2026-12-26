@@ -2,7 +2,7 @@
 /// @brief Linear-response TD-DFTB (Casida) on SCC-DFTB2 — H2 (+ H2O windows).
 ///
 /// oracle: literature (Niehaus et al., PRB 63, 085108 (2001)).
-/// No citable H2/mio-1-1 TD-DFTB value; snapshot is a drift guard.
+/// Two-level H2 analytic check. See REFERENCE.md for the external roots.
 /// Public API only (`cpu::semiempirical::DFTB2::td_casida` + Frame).
 /// Exit non-zero on failure. <= 60 s.
 #include <cmath>
@@ -19,19 +19,9 @@ namespace atv_reg_semiempirical_td_dftb_h2 {
 
 using namespace ATV;
 
-// ── Self-consistency snapshot, NOT an oracle number ────────────────────
-// H2 at r = 0.74 A, MioSketch (H onsite/U and the whole H-H SK + repulsive
-// grid ARE transcribed mio-1-1). Triplet kernel uses published PBE W_ss(H)
-// via spin_w_ha (HOAO collapse). One sigma_g -> sigma_u channel. These are
-// Atomiverse's own converged values, pinned to catch silent drift — no DFTB+
-// identity is claimed (no published TD-DFTB/mio-1-1 H2 value was located).
-// Gap/S1 unchanged by W (Δq≡0; singlet kernel is γ). T1 re-pinned after
-// published W_ss(H) (dftb-data-00-honesty, 2026-09-04); supersedes sketch-W
-// 15.01024822 eV.
+// Additional gap drift guard only. The response uses analytic identities.
 static constexpr double kH2GapEv = 15.44081455;
-static constexpr double kH2SingletEv = 16.39162450;
-static constexpr double kH2TripletEv = 13.67637744;
-static constexpr double kSnapshotTolEv = 1.0e-6;
+static constexpr double kTwoLevelTolEv = 1.0e-6;
 
 // Structural tolerances (see REFERENCE.md).
 static constexpr double kZeroCouplingTolEv = 1.0e-10;
@@ -163,16 +153,23 @@ int run() {
         return 1;
     }
 
-    // Snapshot pin (drift guard only — see REFERENCE.md).
-    const double d_gap = std::fabs(s.ks_gap_ev[0] - kH2GapEv);
-    const double d_s = std::fabs(s.energy_ev[0] - kH2SingletEv);
-    const double d_t = std::fabs(t.energy_ev[0] - kH2TripletEv);
-    std::printf("  snapshot |dgap|=%.3e |dS1|=%.3e |dT1|=%.3e eV\n", d_gap, d_s,
-                d_t);
-    if (d_gap > kSnapshotTolEv || d_s > kSnapshotTolEv
-        || d_t > kSnapshotTolEv) {
-        std::printf("FAIL H2 snapshot pin drifted beyond %.1e eV\n",
-                    kSnapshotTolEv);
+    // Equal Slater exponents, mio-1-1 H Hubbard U and PBE W_ss (Ha).
+    // q = (q1, -q1) gives K_S = 2 q1² (U - gamma12), K_T = 2 q1² W.
+    constexpr double ha = 27.211386245988;
+    constexpr double u = 0.4195;
+    constexpr double r = 0.74 * 1.8897261245650618;
+    constexpr double x = 3.2 * u * r;
+    const double gamma =
+        (1 - std::exp(-x) * (1 + 11 * x / 16 + 3 * x * x / 16 + x * x * x / 48))
+        / r;
+    const double gap = s.ks_gap_ev[0];
+    const auto root = [&](double interaction) {
+        return std::sqrt(gap * (gap + 8 * q1 * q1 * interaction * ha));
+    };
+    if (std::fabs(gap - kH2GapEv) > kTwoLevelTolEv
+        || std::fabs(s.energy_ev[0] - root(u - gamma)) > kTwoLevelTolEv
+        || std::fabs(t.energy_ev[0] - root(-0.072)) > kTwoLevelTolEv) {
+        std::printf("FAIL H2 two-level response\n");
         return 1;
     }
 
