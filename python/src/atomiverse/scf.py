@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF`` and ``CudaUHF``.
+``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -48,7 +48,8 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock.
+    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
@@ -106,7 +107,8 @@ explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD``, ``aug-cc-pVDZ``, ``cc-pVDZ``;
+``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
@@ -193,7 +195,8 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
 if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
+    CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaMP2", "CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]

@@ -6,10 +6,7 @@
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
 ///
-/// Homomorphic with `cpu::Context`: same-named slices carry the same
-/// semantics. CUDA has no Sampling / Path driver, so only the `loop`, `md`
-/// and `capture` slices exist on this backend — homomorphism means "same
-/// slice, same meaning", not "same field set".
+/// The Path driver publishes a borrowed device band during graph capture.
 ///
 /// @see cuda::Frame for the device-side data
 #pragma once
@@ -32,6 +29,7 @@ namespace md {
 class DistanceConstraints;
 }
 struct PairList;
+struct ReplicaBand;
 class Backend;
 class CaptureBuffer;
 class EventRing;
@@ -68,6 +66,8 @@ struct DynamicsServices {
     /// `cpu::DynamicsServices::pair_list`.
     /// @see cuda::PairList
     const PairList* pair_list = nullptr;
+    double neighbor_cutoff = 0;   ///< Guaranteed geometric coverage [length].
+    bool dynamic_charges = false; ///< Gather charges after pre_force writes.
 
     /// @brief Sorted exclusion CSR in original/local atom indices.
     /// Pair evaluators publish their fully excluded ordinary interactions
@@ -124,13 +124,20 @@ struct ExecServices {
     bool energy_requested = true;
 };
 
+namespace minimizer::internal {
+struct Batch;
+}
+
 struct OptimizationServices {
+    minimizer::internal::Batch* batch = nullptr;
+    const int* enabled =
+        nullptr; ///< Device phase predicate, null outside bounded submission.
     const int* fixed = nullptr; ///< Borrowed device atoms.fixed for this run.
     int mobile = 0;             ///< Mobile rows when fixed is non-null.
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
-    std::function<void(bool)> reeval_forces;
+    std::function<void()> reeval_forces;
 };
 
 /// @brief CUDA execution context passed to components via
@@ -173,6 +180,7 @@ struct Context {
 
     ExecServices exec; ///< Parent evaluation intent for nested dispatch.
     OptimizationServices opt;
+    ReplicaBand* replicas = nullptr; ///< Borrowed for path launches only.
 
     /// @brief Cell kernel argument with a backend-owned device cache view.
     /// Host values select invariant geometry specializations and initialize
