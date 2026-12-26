@@ -1,5 +1,6 @@
 /// @file cpu/potentials/bond_fene_expand.cpp
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
@@ -107,11 +108,83 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
             double energy_total = 0;
             md::Voigt6 vir_local;
 
+            using Batch = xsimd::batch<double>;
+            constexpr int width = Batch::size;
+            Batch energy(0.);
+            Batch virial[6] = {Batch(0.), Batch(0.), Batch(0.),
+                               Batch(0.), Batch(0.), Batch(0.)};
             for (int t = t_begin; t < t_end; ++t) {
                 const int i = tup[3 * t + 0];
                 const int j = tup[3 * t + 1];
                 const int type = tup[3 * t + 2];
                 const auto& a = coeffs_[type];
+                // Consecutive rows on both sides permit vector loads and
+                // updates. Check every tuple, including its type, before use.
+                if (f.box.is_orthorhombic() && t_end - t >= width) {
+                    int lane = 1;
+                    for (; lane < width; ++lane) {
+                        const int* next = tup + 3 * (t + lane);
+                        if (next[0] != i + lane || next[1] != j + lane
+                            || next[2] != type)
+                            break;
+                    }
+                    if (lane == width) {
+                        auto displacement = [&](const StorageReal* p) {
+                            return Batch::load_unaligned(p + i)
+                                   - Batch::load_unaligned(p + j);
+                        };
+                        Batch dx = displacement(x_ptr),
+                              dy = displacement(y_ptr),
+                              dz = displacement(z_ptr);
+                        f.box.min_image_batch(dx, dy, dz);
+                        const Batch r =
+                            xsimd::sqrt(dx * dx + dy * dy + dz * dz);
+                        const Batch s = r - a.delta;
+                        const Batch s2 = s * s;
+                        const Batch q = 1. - s2 * a.inv_r02;
+                        // Leave warnings and all singular inputs to the scalar path.
+                        if (xsimd::all((r > 0.) & (s != 0.) & (q >= 0.1)
+                                       & (xsimd::abs(s) < a.max_extension))) {
+                            energy += a.spring * xsimd::log(q);
+                            Batch radial = -a.k * s / q;
+                            if (a.four_eps != 0) {
+                                const auto active = s2 < a.cutoff2;
+                                const Batch ratio = xsimd::select(
+                                    active, a.sigma2 / s2, Batch(0.));
+                                const Batch b = ratio * ratio * ratio;
+                                energy += xsimd::select(
+                                    active, a.four_eps * (b * (b - 1.) + 0.25),
+                                    Batch(0.));
+                                radial += 12. * a.four_eps * b * (b - 0.5) / s;
+                            }
+                            const Batch factor = radial / r;
+                            const Batch fx = factor * dx, fy = factor * dy,
+                                        fz = factor * dz;
+                            if (ctx.forces_requested) {
+                                auto apply = [&](double* p, Batch force) {
+                                    (Batch::load_unaligned(p + i) + force)
+                                        .store_unaligned(p + i);
+                                    // Adjacent bonds can share an endpoint.
+                                    (Batch::load_unaligned(p + j) - force)
+                                        .store_unaligned(p + j);
+                                };
+                                apply(tf.fx, fx);
+                                apply(tf.fy, fy);
+                                apply(tf.fz, fz);
+                            }
+                            if (ctx.stress_requested) {
+                                virial[0] += dx * fx;
+                                virial[1] += dy * fy;
+                                virial[2] += dz * fz;
+                                virial[3] += dx * fy;
+                                virial[4] += dx * fz;
+                                virial[5] += dy * fz;
+                            }
+                            t += width - 1;
+                            continue;
+                        }
+                    }
+                }
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
                 double dz = z_ptr[i] - z_ptr[j];
@@ -162,6 +235,10 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
                 if (ctx.stress_requested)
                     vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
             }
+            energy_total += xsimd::reduce_add(energy);
+            if (ctx.stress_requested)
+                for (int k = 0; k < 6; ++k)
+                    vir_local.v[k] += xsimd::reduce_add(virial[k]);
             forces.store(c, energy_total, vir_local);
         });
 
