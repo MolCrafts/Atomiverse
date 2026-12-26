@@ -53,6 +53,8 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 
 ::: ATV::cuda::scf::MP2
 
+::: ATV::cuda::scf::CCSD
+
 ::: ATV::cuda::scf::TDA
 
 ::: ATV::cuda::scf::FCI
@@ -62,6 +64,8 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 ::: ATV::cuda::scf::D3BJ
 
 ::: ATV::cuda::scf::SCF
+
+::: ATV::cuda::semiempirical::GasteigerCharges
 
 ::: ATV::cuda::Evaluate
 

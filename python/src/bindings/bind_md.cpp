@@ -17,6 +17,7 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/electrodes/charging_work.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
@@ -61,6 +62,7 @@
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -131,6 +133,7 @@ struct MdHandle {
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
     python::SoftTerms soft_terms;
+    bool charging_work = false;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
 
@@ -201,12 +204,12 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
-    /// @brief Borrow a live `GearPC`: its diagnostics (constraint drift,
-    ///        ξ, T_C1) stay readable on the Python object.
-    void set_gear_pc_(cpu::md::GearPC& integrator) {
+    /// @brief Borrow an integrator that has no MPI task representation.
+    template <typename Integrator>
+    void set_local_integrator_(Integrator& integrator) {
         require_configurable_("set_integrator");
-        unmirrored_.push_back("gear_pc");
         driver.set_integrator_ref(integrator);
+        unmirrored_.push_back(integrator.name());
     }
 
     /// @brief Borrow a live `ConfigurationalTemperature` observer.
@@ -441,6 +444,8 @@ struct MdHandle {
     /// later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -614,6 +619,18 @@ void bind_md(nb::module_& m) {
             "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
             "engineering rate [1/time], direction 0..5, chain length tchain.");
 
+    nb::class_<cpu::electrodes::ChargingWork>(
+        m, "ChargingWork",
+        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
+        "solving charges. Supply unique electrode_types (atoms.type_id) and "
+        "matching potential_V in volts. Unlisted types contribute zero. "
+        "Requires "
+        "atoms.charge in e, metal units and a local run.")
+        .def(nb::init<std::vector<int>, std::vector<double>>(),
+             nb::arg("electrode_types"), nb::arg("potential_V"))
+        .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
+                     "Charging work at the last evaluation [eV].");
+
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",
         "Constant uniform electric field (LAMMPS `fix efield Ex Ey Ez`, "
@@ -714,6 +731,15 @@ void bind_md(nb::module_& m) {
                 "Target temperature [temperature].")
         .def_ro("Q", &cpu::md::ConfigurationalThermostat::Q,
                 "Thermostat mass [energy^3 time^2/length^4].");
+
+    nb::class_<cpu::md::NVELimit, cpu::Component>(
+        m, "NVELimit",
+        "Velocity Verlet with a displacement cap after each half-kick. "
+        "Clipping changes kinetic energy. The MPI launcher cannot carry it.")
+        .def(nb::init<double, double>(), nb::arg("dt"), nb::arg("xmax"),
+             "Positive finite timestep dt [time] and maximum displacement "
+             "xmax [distance] in the run's units.")
+        .def_prop_ro("dt", &cpu::md::NVELimit::timestep, "Timestep [time].");
 
     nb::class_<cpu::md::GearPC, cpu::Component>(
         m, "GearPC",
@@ -849,9 +875,10 @@ void bind_md(nb::module_& m) {
             nb::arg("T_start"), nb::arg("T_stop"), nb::arg("damp"),
             nb::arg("dt"), nb::arg("seed"),
             "Construct with ramp temperatures T_start/T_stop [temperature], "
-            "damping "
-            "time damp [time] (LAMMPS `damp`), timestep dt [time], and RNG "
-            "seed.");
+            "damping time damp [time] (LAMMPS `damp`), timestep dt [time], "
+            "and RNG seed. On CPU and CUDA, the random force uses the "
+            "integrator's published timestep (full VelocityVerlet step or "
+            "outer rRESPA step). dt applies only if no timestep is published.");
 
     nb::class_<cpu::task::FixCsvrParams>(
         m, "CSVR",
@@ -1188,8 +1215,10 @@ void bind_md(nb::module_& m) {
             "dihedral, improper, pair or kspace to a level counted from 1 "
             "(innermost). Unset terms follow LAMMPS: bond innermost, angle "
             "with bond, dihedral with angle, improper with dihedral, pair "
-            "outermost, kspace with pair. Single rank; a fix without rRESPA "
-            "support raises at the first run().")
+            "outermost, kspace with pair. Single rank. "
+            "Langevin acts at the outermost post_force with the outer "
+            "timestep. Use set_run_span for a ramp across runs. The first "
+            "run() rejects unsupported fixes such as standalone NoseHoover.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::VelocityVerletParams& p) {
@@ -1274,14 +1303,15 @@ void bind_md(nb::module_& m) {
                                      cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "LAMMPS-style set_thermostat (CSVR).")
-        .def(
-            "set_integrator",
-            [](MdHandle& self, cpu::md::GearPC& integrator) {
-                self.set_gear_pc_(integrator);
-            },
-            nb::arg("comp"), nb::keep_alive<1, 2>(),
-            "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
-            "into the MPI task payload.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::NVELimit>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a displacement-limited Verlet integrator.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::GearPC>, nb::arg("comp"),
+             nb::keep_alive<1, 2>(),
+             "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
+             "into the MPI task payload.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
@@ -1333,6 +1363,13 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
+            self.set_local_evaluator(work, "ChargingWork", true);
+            self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
         md, [](MdHandle& self, auto& pair, bool coulomb) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
