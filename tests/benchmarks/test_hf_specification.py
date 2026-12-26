@@ -325,3 +325,34 @@ def test_cis_observables_group_degenerate_roots_and_preserve_cartesian_products(
 def test_cis_observables_reject_even_a_faint_triplet():
     with pytest.raises(hf.ScientificFailure, match="exactly dark"):
         hf._cis_observables("triplet", 1, np.ones(1), np.zeros(1), np.full((1, 3), 1e-16))
+
+
+def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightweight_public_engines, monkeypatch):
+    from benchmarks.scf.bench_selected_ci import SPEC
+
+    events, _ = lightweight_public_engines
+    row = SPEC.rows[0]
+
+    class SelectedCI:
+        def __init__(self, rhf, **controls):
+            self.rhf = rhf
+            self.max_strings = 512
+            self.__dict__.update(controls)
+            events.append(("ci", rhf.token))
+
+        def run(self, frame):
+            self.rhf.run(frame)
+            return SimpleNamespace(e_tot=-1, e_corr=0, converged=True, residual=0,
+                                   alpha=np.array([1]), beta=np.array([1]), coefficients=np.ones((1, 1)),
+                                   macrocycles=1, matvecs=2)
+
+    monkeypatch.setattr(hf.importlib.import_module("atomiverse.scf"), "SelectedCI", SelectedCI, raising=False)
+    run = hf.atv_adapter(row, row.systems[0], participant(row, "atv.cpu"), 1)
+    assert events == []
+    for token in range(2):
+        result = run()
+        assert events[-2:] == [("ci", token), ("run", token)]
+        resolved = result["metadata"]["resolved_settings"]
+        assert resolved["ci"] == row.model["ci"]
+        assert resolved["dimensions"] == [1, 1]
+        assert "frozen" not in resolved

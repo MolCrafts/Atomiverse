@@ -107,6 +107,27 @@ all-electron canonical MP3. It compares the RHF, total, correlation, second-orde
 and third-order energies against PySCF RHF and MO integrals with the NumPy
 [spatial MP3 diagram sum](../../tools/pyscf_oracle/mp3.py).
 
+`--method selected-ci` compares fresh RHF and one adaptive CI root with
+PySCF. Acceptance covers the six [selection and pruning pairs](../../tools/pyscf_oracle/inputs/selected_ci.json)
+on H₂, H₆ and H₈. The energy tolerance is 1e-8 Ha and both ordered mask
+lists must match exactly. Smoke uses H₂. Performance uses H₈ and an
+extended asymmetric H₁₄ chain with the default cutoffs. The
+[replay](../../regressions/scf/selected-ci/REFERENCE.md) checks orbital
+phases and signed amplitudes outside the timed calculation.
+
+To run only this specification from the repository root, use the campaign API.
+
+```python
+from pathlib import Path
+from benchmarks.framework.execution import run_campaign
+from benchmarks.scf.bench_selected_ci import SPEC
+
+bundle = run_campaign([SPEC], tier="acceptance", threads=1, repeats=1,
+                      warmup=0, timeout=300, root=Path.cwd(),
+                      out=Path("build/selected-ci"))
+print(bundle.summary)
+```
+
 ```bash
 python -m benchmarks list
 python -m benchmarks catalog
