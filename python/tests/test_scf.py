@@ -323,6 +323,8 @@ class TestRKS:
 class TestUKS:
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
+        assert method.grid == "SG0"
+        method.grid = "MatchPySCF"
         assert method.xc == "OptB88VdW"
         assert method.grid == "MatchPySCF"
 

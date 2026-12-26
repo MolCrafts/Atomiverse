@@ -196,6 +196,10 @@ The rows name their XC ingredients explicitly: LSDA uses VWN5; B3LYP uses
 VWN-RPA; PBE0 includes 25% exact exchange. Standard CAM-B3LYP uses libxc
 functional 433 on the reference side, including short-range ITYH-B88 and
 VWN5. PBEsol, revPBE and RPBE use their explicit exchange/correlation pairs.
+The `optb88vdw.sto3g` energy and force rows use `GGA_X_OPTB88_VDW,LDA_C_PW`
+for water (asymmetric for forces), H₂⁺ and triplet O₂. This semilocal pair
+excludes nonlocal correlation, dispersion corrections and exact exchange.
+See the [point and molecular pins](../../regressions/scf/optb88-molecular/REFERENCE.md).
 Both engines use the declared
 MatchPySCF/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
 `SG1` and `MatchPySCF`; this benchmark explicitly selects `MatchPySCF` rather

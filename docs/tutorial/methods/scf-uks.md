@@ -18,6 +18,40 @@ UKS excited states live in [scf-tddft.md](scf-tddft.md). The case needs
 
 Case: `ctest -R '^scf/uks$'` — sources and oracle record in [`regressions/scf/uks/`](../../../regressions/scf/uks/). One section of the case per `##` heading below: `atv_regressions --case scf/uks --section <name>`.
 
+## Semilocal optB88 for triplet oxygen
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`MatchPySCF` explicitly for the level-3 grid.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.], [0., 0., 1.2075]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
+method.grid = "MatchPySCF"
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_space = 8
+method.diis_start_cycle = 1
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.run(frame)` and read `method.energy()`.
+
 ## uks-hessian-o2-sto3g — UKS nuclear Hessian, O₂ / LSDA / STO-3G {#uks-hessian-o2-sto3g}
 
 ### Summary

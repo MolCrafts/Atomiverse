@@ -64,7 +64,9 @@ struct DensityPowers {
 
 struct SpinPowers {
     double zeta, za, zb, a13, b13;
-    explicit SpinPowers(double z) : zeta(z), za(1 + z), zb(1 - z) {
+    explicit SpinPowers(double z) : SpinPowers(z, 1 + z, 1 - z) {}
+    SpinPowers(double z, double plus, double minus)
+        : zeta(z), za(plus), zb(minus) {
         if (z == 0) {
             // Exact equal inputs retain exactly zero interpolation weights.
             a13 = b13 = 1;
@@ -233,7 +235,13 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
     double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
     double zeta = (rho_a - rho_b) / rho;
     double epsilon, dec_drs, dec_dz;
-    pw92_epsilon<Original>(rs, SpinPowers(zeta), epsilon, dec_drs, dec_dz);
+    // Computing 1 - |zeta| by subtraction loses significant digits in
+    // the minority cube root. Form both fractions from the same floored
+    // densities for molecular LDA_C_PW.
+    const auto spin = Original
+                          ? SpinPowers(zeta, 2 * rho_a / rho, 2 * rho_b / rho)
+                          : SpinPowers(zeta);
+    pw92_epsilon<Original>(rs, spin, epsilon, dec_drs, dec_dz);
     double rs3_dec = (rs / 3.0) * dec_drs;
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;

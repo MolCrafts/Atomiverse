@@ -23,6 +23,40 @@ whose oracle records live in the case `REFERENCE.md`. Background:
 
 Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/rks/`](../../../regressions/scf/rks/). One section of the case per `##` heading below: `atv_regressions --case scf/rks --section <name>`.
 
+## Semilocal optB88 for asymmetric water
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`MatchPySCF` explicitly for the level-3 grid.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.2, -0.1, 0.3], [0.97, 0.36, -0.14], [-0.31, 0.64, -0.37]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
+method.grid = "MatchPySCF"
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_space = 8
+method.diis_start_cycle = 1
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.run(frame)` and read `method.energy()`.
+
 ## Common setup and oracle
 
 - System: gas-phase H₂O, charge 0, closed shell; O (0, 0, 0.1173),
