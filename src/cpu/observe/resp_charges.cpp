@@ -6,9 +6,10 @@
 #include "atomiverse/cpu/observe/internal/esp_units.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
-#include <xtensor-blas/xlapack.hpp>
+#include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu {
 RESPCharges::RESPCharges(double qwt, bool ihfree) : qwt_(qwt), ihfree_(ihfree) {
@@ -105,6 +106,32 @@ RESPCharges::fit_potential(const std::vector<double>& values,
             qi = charge(qi);
         check_total(atomic);
         return q;
+    }
+
+    // Only exempt charges can vary along a null direction. Append the
+    // total-charge row to their probe matrix A, giving Gram A^T A + 11^T.
+    // LU alone can accept a roundoff-sized pivot in a singular system.
+    std::vector<int> exempt;
+    for (int i = 0; i < n; ++i)
+        if (weights[i] == 0.)
+            exempt.push_back(i);
+    const auto h = exempt.size();
+    if (h > 1) {
+        if (grid.size() < h - 1)
+            throw std::runtime_error("Singular RESP system");
+        xt::xtensor<double, 2> constrained({h, h});
+        for (std::size_t i = 0; i < h; ++i) {
+            const auto offset = static_cast<std::size_t>(exempt[i]) * dim;
+            for (std::size_t j = i; j < h; ++j)
+                constrained(j, i) = constrained(i, j) =
+                    gram[offset + exempt[j]] + 1.;
+        }
+        const auto eigenvalues = xt::linalg::eigvalsh(constrained);
+        const double tolerance = (grid.size() + 1)
+                                 * std::numeric_limits<double>::epsilon()
+                                 * eigenvalues(h - 1);
+        if (eigenvalues(0) <= tolerance)
+            throw std::runtime_error("Singular RESP system");
     }
 
     // Amber resp.F matbld/rstran/charge_opt, with an exact zero in the

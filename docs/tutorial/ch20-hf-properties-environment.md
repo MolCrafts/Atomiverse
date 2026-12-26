@@ -237,8 +237,12 @@ Frame use Å, Hartree/e and e. In C++ include
 `atomiverse/cpu/observe/resp_charges.h` and call
 `ATV::cpu::RESPCharges{}.fit_potential(values, probes, frame, total)`.
 Optional trailing potential and grid units override the sample units.
-A singular restrained system or failure to converge in 24 updates raises
-a runtime error.
+In a restrained fit, the probes and total charge must uniquely determine
+the exempt hydrogen charges for fixed heavy-atom charges. For example,
+four exempt hydrogens require at least three independent probes. A singular
+restrained system or failure to converge in 24 updates raises a runtime error.
+The C++ header `atomiverse/cpu/observe/resp_charges.h` is installed with
+`ATV_BUILD_HF=ON`.
 
 ### Hirshfeld charges from a density grid
 

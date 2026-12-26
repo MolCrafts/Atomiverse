@@ -83,6 +83,21 @@ TEST(RESPCharges, FitPotentialRejectsInvalidInputs) {
 }
 
 TEST(RESPCharges, FitPotentialReportsSingularExemptSites) {
+    // Three distinct hydrogens need two independent probes in addition
+    // to the total charge. Repeating the same probe adds no information.
+    cpu::Frame ammonia(4);
+    ammonia.span(kAtom_atomic_number)[0] = 7;
+    for (int i = 1; i < 4; ++i)
+        ammonia.span(kAtom_atomic_number)[i] = 1;
+    ammonia.span(kAtom_x)[1] = ammonia.span(kAtom_y)[2] =
+        ammonia.span(kAtom_z)[3] = 1.;
+    const std::array<double, 3> probe{2., 3., 4.};
+    EXPECT_THROW(RESPCharges{}.fit_potential({0.}, {probe}, ammonia, 0.),
+                 std::runtime_error);
+    EXPECT_THROW(
+        RESPCharges{}.fit_potential({0., 0.}, {probe, probe}, ammonia, 0.),
+        std::runtime_error);
+
     auto f = h2o_frame();
     f.span(kAtom_y)[2] = f.span(kAtom_y)[1];
     EXPECT_THROW(RESPCharges{}.fit_potential({0.}, {{3, 0, 0}}, f, 0.),
