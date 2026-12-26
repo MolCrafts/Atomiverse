@@ -10,6 +10,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
@@ -331,26 +332,24 @@ PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc,
     const int n_unit = unit.nlocal();
     const auto mass = masses_from_frame(unit);
 
-    std::vector<std::array<double, 3>> qs = qfrac;
-    if (qs.empty()) {
-        PhononDispersion tmp;
-        tmp.set_diamond_path(4);
-        qs = tmp.qfrac;
-    }
-
     PhononDispersionResult out;
-    out.qfrac = qs;
+    if (qfrac.empty()) {
+        PhononDispersion path;
+        path.set_diamond_path();
+        out.qfrac = std::move(path.qfrac);
+    } else {
+        out.qfrac = qfrac;
+    }
     out.n_atoms_unit = n_unit;
     out.n_branches = 3 * n_unit;
     out.na = na;
     out.nb = nb;
     out.nc = nc;
-    out.frequencies_cm.resize(qs.size());
+    out.frequencies_cm.reserve(out.qfrac.size());
 
     FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
-    for (std::size_t iq = 0; iq < qs.size(); ++iq) {
-        out.frequencies_cm[iq] = omega_at_q(sum.at(qs[iq]), mass);
-    }
+    for (const auto& q : out.qfrac)
+        out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
     return out;
 }
 
@@ -359,8 +358,8 @@ std::vector<double> PhononDispersion::frequencies_at_q(
     int nb, int nc, const std::array<double, 3>& q_frac) const {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const auto mass = masses_from_frame(unit);
-    return omega_at_q(
-        force_constants_at_q(hessian_sc, unit, na, nb, nc, q_frac), mass);
+    FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
+    return omega_at_q(sum.at(q_frac), mass);
 }
 
 } // namespace vib

@@ -37,8 +37,6 @@ struct PhononHandle {
     std::mutex running;
 
     PhononHandle(int a, int b, int c) : driver(a, b, c) {}
-    PhononHandle(const PhononHandle&) = delete;
-    PhononHandle& operator=(const PhononHandle&) = delete;
 
     Phonon& configurable() {
         if (built)

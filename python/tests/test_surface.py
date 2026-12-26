@@ -315,7 +315,6 @@ _MC_NAMES: tuple[str, ...] = (
     "LinearKineticSolver",
 )
 
-#: The vibrational-analysis surface (spec py-vib): the finite-difference
 #: Molecular and periodic vibration exports.
 _VIB_NAMES: tuple[str, ...] = (
     "Hessian",
