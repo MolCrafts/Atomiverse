@@ -5,8 +5,16 @@ description: Verify Atomiverse CPU and CUDA behavior through public drivers and 
 
 # Verify Atomiverse
 
-Read the [feature map](features/README.md) and the selected case's REFERENCE.md
-before measuring. The following Bash session proves FIRE on CPU. Each client
+Read the selected case's REFERENCE.md before measuring. The minimizer
+clients in [clients.cmake](clients.cmake) use these cases.
+
+| Target | Case |
+| --- | --- |
+| `verify_fire` | [FIRE](../../../regressions/minimizer/fire-quadratic/REFERENCE.md) |
+| `verify_fr` | [Fletcher–Reeves](../../../regressions/minimizer/fr-cg/REFERENCE.md) |
+| `verify_fixed` | [Fixed atom](../../../regressions/minimizer/fixed-atom/REFERENCE.md) |
+
+The following Bash session proves FIRE on CPU. Each client
 builds a fresh Frame from embedded inputs and exits. Independent runs can
 share a checkout with separate output and build paths. No server is involved.
 
@@ -36,7 +44,7 @@ test -x "$build/verify_fire"
 ## Doctor
 
 Check the linked client without starting a simulation. For a different
-feature use the target in the [map](features/README.md).
+case, substitute its target from the table above.
 
 ```bash
 export LD_LIBRARY_PATH="$deps/rust/lib:${LD_LIBRARY_PATH:-}"
@@ -136,16 +144,18 @@ command=$(base64 -w0 | jq -Rsec '
   @base64d |
   if length == 0 or index("\u0000") != null then error("empty or NUL-containing Bash script")
   elif length <= 4096 then {kind:"argv",argv:["bash","-c",.]}
-  elif length <= 524288 then {kind:"script",text:.}
-  else error("molq script exceeds schema limit") end')
+  elif length > 524288 then error("molq script exceeds schema limit")
+  elif utf8bytelength + 1 > 131072 then error("script exceeds Linux argument limit")
+  else {kind:"script",text:.} end')
 ```
 
 GNU base64 keeps multibyte characters intact across jq 1.7 raw input
 buffer boundaries. Decode before counting Unicode characters or checking
 for NUL. Molq’s shell form has the same 4,096-character
-limit as one argument. The inline script form still runs through Bash.
-The upper bound checks schema acceptance only. The execution host can
-impose a smaller argument limit on `bash -c`.
+limit as one argument. Molq accepts up to 524,288 characters in script
+form, but passes the entire script as one argument to `bash -c`. On the
+Linux execution host with 4 KiB pages, that argument can occupy at most
+131,072 bytes (32 pages), including the terminating NUL.
 
 For any other command, use this block **instead** with one JSON argument
 array on stdin. Keep argument boundaries intact and reject invalid arrays
