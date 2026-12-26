@@ -3,9 +3,11 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
+#include <cub/block/block_reduce.cuh>
 #include <cub/device/device_reduce.cuh>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
@@ -22,11 +24,81 @@ static_assert(chunk_size <= minimizer::internal::TraceBlock::capacity);
 struct State {
     DimerAngles rotation;
     double dot, angle, scale, force;
-    int rotations, iterations, cap;
-    bool converged, failed;
+    int rotations;
+    BigInt iterations, cap;
+    bool failed;
+    driver::internal::DeviceVerdict decision;
+    ConvergenceMetrics metrics;
     long long step;
     SystemScalars physical;
 };
+
+// The saddle requirement needs the rotation sample in addition to the
+// generic metrics. Fuse its vote into the device fold before translation.
+class Saddle final : public Criterion {
+  public:
+    std::string name() const override { return "dimer_saddle"; }
+    bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState&) override {
+        throw std::logic_error("Dimer saddle requires device rotation data");
+    }
+    __device__ static Verdict vote(const State& sample, double force_tol,
+                                   double rotation_tol) {
+        return sample.rotation.at_saddle(sample.force, force_tol, rotation_tol)
+                   ? Verdict::Converged
+                   : Verdict::Continue;
+    }
+};
+
+// Additional policies observe physical midpoint metrics before the old
+// coordinates are overwritten. No endpoint contributes to the sample.
+__global__ void measure(Frame f, int n, const double* previous, State* s) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double f2 = 0, d2 = 0, dmax = 0;
+    if (i < n) {
+        auto a = f.atoms;
+        pos_t* x[] = {a.x, a.y, a.z};
+        pos_t* corr[] = {a.x_corr, a.y_corr, a.z_corr};
+        fixed_t* words[] = {a.fx, a.fy, a.fz};
+        for (int k = 0; k < 3; ++k) {
+            double force = decode_force<double>(words[k][i]);
+            f2 += force * force;
+            if (s->iterations) {
+                double dx =
+                    load_position(x[k], corr[k], i) - previous[k * n + i];
+                d2 += dx * dx;
+                dmax = fmax(dmax, fabs(dx));
+            }
+        }
+    }
+    using Reduce = cub::BlockReduce<double, 256>;
+    __shared__ Reduce::TempStorage temp;
+    auto& m = s->metrics;
+    double max2 = Reduce(temp).Reduce(f2, ::cuda::maximum<>{});
+    if (!threadIdx.x)
+        atomic_max_nonneg(&m.max_force, sqrt(max2));
+    __syncthreads();
+    double disp = Reduce(temp).Reduce(dmax, ::cuda::maximum<>{});
+    if (!threadIdx.x)
+        atomic_max_nonneg(&m.max_displacement, disp);
+    __syncthreads();
+    double sum = Reduce(temp).Sum(d2);
+    if (!threadIdx.x)
+        atomicAdd(&m.rms_displacement, sum);
+}
+
+__global__ void sample_metrics(State* s, int size, Handle outer) {
+    auto& m = s->metrics;
+    m.has_displacement = s->iterations != 0;
+    m.energy_change =
+        m.has_displacement ? fabs(s->physical.energy - m.energy) : 1e30;
+    m.energy = s->physical.energy;
+    m.rms_displacement = sqrt(m.rms_displacement / size);
+    m.rms_force = sqrt(s->dot / size);
+    // DevicePolicy takes the iteration by value. Return to the submission
+    // stream for its launches, without synchronizing or reading the sample.
+    cudaGraphSetConditional(outer, 0);
+}
 
 __global__ void planar(Frame f, int n, double kx, double ky) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -119,20 +191,28 @@ __global__ void normalize(int size, double* mode, const State* s) {
     if (j < size)
         mode[j] /= sqrt(s->dot);
 }
-__global__ void initialize(State* s, int cap, int* enabled) {
+__global__ void initialize(State* s, BigInt cap, int* enabled) {
     s->cap = cap;
     *enabled = 1;
 }
-__global__ void enter_chunk(const State* s, int* enabled, Handle outer) {
+__global__ void enter_chunk(State* s, int* enabled, Handle outer) {
     // A queued successor must not touch the accepted midpoint.
     if (s->failed)
         *enabled = 0;
+    if (*enabled) {
+        s->metrics.max_force = 0;
+        s->metrics.max_displacement = 0;
+        s->metrics.rms_displacement = 0;
+    }
     cudaGraphSetConditional(outer, *enabled);
 }
 __global__ void finish_iteration(const State* s, int* enabled, Handle outer) {
     // The translated midpoint evaluation can itself fail.
-    *enabled = !s->failed && !s->converged && s->iterations < s->cap;
-    cudaGraphSetConditional(outer, *enabled && s->iterations % chunk_size != 0);
+    *enabled = !s->failed && s->decision.result() == Verdict::Continue
+               && s->iterations < s->cap;
+    if (outer)
+        cudaGraphSetConditional(outer,
+                                *enabled && s->iterations % chunk_size != 0);
 }
 __global__ void reset(State* s, Handle inner) {
     s->rotations = 0;
@@ -163,13 +243,27 @@ __global__ void decide_rotation(State* s, double delta, double tol, int cap,
     cudaGraphSetConditional(inner, again);
 }
 __global__ void decide_translation(State* s, double dR, double f_tol,
-                                   double rot_tol, Handle move) {
+                                   double rot_tol, Handle move,
+                                   const int* enabled, const Verdict* votes,
+                                   const bool* required, size_t count,
+                                   size_t saddle) {
+    if (!*enabled) {
+        cudaGraphSetConditional(move, 0);
+        return;
+    }
     s->force = sqrt(s->dot);
     if (!isfinite(s->force))
         s->failed = true;
-    s->converged = s->rotation.at_saddle(s->force, f_tol, rot_tol);
+    driver::internal::DeviceVerdict decision;
+    for (size_t i = 0; i < count; ++i) {
+        if (i == saddle)
+            decision.add(i, Saddle::vote(*s, f_tol, rot_tol), true);
+        else
+            decision.add(i, votes[i], required[i]);
+    }
+    s->decision = decision;
     ++s->iterations;
-    bool search = !s->failed && !s->converged;
+    bool search = !s->failed && decision.result() == Verdict::Continue;
     bool translate = search && s->force > 0;
     if (translate)
         s->scale = translation(dR, s->force) / s->force;
@@ -180,8 +274,8 @@ struct Search {
     Backend& backend;
     cudaStream_t stream, side{};
     const long long* previous_step;
-    cudaGraph_t graph{};
-    cudaGraphExec_t exec{};
+    cudaGraph_t graph{}, translation_graph{};
+    cudaGraphExec_t exec{}, translation_exec{};
     State* s{};
     double* arrays{};
     fixed_t* packed{};
@@ -201,6 +295,10 @@ struct Search {
         if (pending) // Error path only. Callbacks borrow batch storage.
             cudaStreamSynchronize(stream);
         backend.context().device_step = previous_step;
+        if (translation_exec)
+            cudaGraphExecDestroy(translation_exec);
+        if (translation_graph)
+            cudaGraphDestroy(translation_graph);
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -240,7 +338,34 @@ struct Search {
                                         deps.size(), &p));
         return p.conditional.phGraph_out[0];
     }
-    State run(const Dimer& d, int cap, double kx, double ky) {
+    State run(const Dimer& d, BigInt cap, double kx, double ky,
+              const std::vector<Criterion*>& criteria) {
+        const size_t count = criteria.size();
+        const bool extra = count > 1;
+        size_t saddle = count;
+        std::vector<Criterion::DevicePolicy> policies(count);
+        auto required = std::make_unique<bool[]>(count);
+        for (size_t i = 0; i < count; ++i) {
+            required[i] = criteria[i]->contributes_to_convergence();
+            if (dynamic_cast<Saddle*>(criteria[i])) {
+                saddle = i;
+                continue;
+            }
+            policies[i] = criteria[i]->device_policy();
+            if (!policies[i] || !criteria[i]->default_bindings().empty())
+                throw std::invalid_argument(
+                    "Dimer: supply a device policy without phase bindings for "
+                    + criteria[i]->name());
+        }
+        if (extra) {
+            ATV_CUDA_CHECK(
+                device_malloc(&batch.votes, count * sizeof(Verdict)));
+            ATV_CUDA_CHECK(
+                device_malloc(&batch.requirements, count * sizeof(bool)));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(batch.requirements, required.get(),
+                                           count * sizeof(bool),
+                                           cudaMemcpyHostToDevice, stream));
+        }
         Frame& f = backend.frame();
         const int n = f.n_atoms(), size = 3 * n;
         const int atoms = (n + 255) / 256, blocks = (size + 255) / 256;
@@ -305,7 +430,8 @@ struct Search {
         // The setup evaluation warms the list and supplies the first midpoint.
         evaluate(stream);
         for (auto* component : d.plan().components())
-            if (!component->graph_capturable())
+            if (!dynamic_cast<Criterion*>(component)
+                && !component->graph_capturable())
                 throw std::invalid_argument("Dimer: not graph capturable: "
                                             + component->name());
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
@@ -319,6 +445,8 @@ struct Search {
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
             &inner, body, 0, cudaGraphCondAssignDefault));
         begin(body);
+        if (extra)
+            measure<<<atoms, 256, 0, stream>>>(f, n, r, s);
         midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, true);
         reset<<<1, 1, 0, stream>>>(s, inner);
         begin(loop(body, inner, inner_node));
@@ -344,20 +472,31 @@ struct Search {
         dot(stream, force, mode);
         project<<<blocks, 256, 0, stream>>>(size, force, mode, work, s, 2);
         dot(stream, work, work);
+        if (extra) {
+            sample_metrics<<<1, 1, 0, stream>>>(s, size, outer);
+            end();
+            ATV_CUDA_CHECK(cudaGraphCreate(&translation_graph, 0));
+            begin(translation_graph);
+        }
         graph_capture::splice_if(
             stream, side,
             [&](Handle gate) {
-                decide_translation<<<1, 1, 0, stream>>>(s, d.dR, d.f_tol,
-                                                        d.rot_tol, gate);
+                decide_translation<<<1, 1, 0, stream>>>(
+                    s, d.dR, d.f_tol, d.rot_tol, gate, enabled, batch.votes,
+                    batch.requirements, count, saddle);
             },
             [&](cudaStream_t lane) {
                 displace<<<atoms, 256, 0, lane>>>(f, n, r, work, 0, s);
                 evaluate(lane);
             });
-        finish_iteration<<<1, 1, 0, stream>>>(s, enabled, outer);
+        finish_iteration<<<1, 1, 0, stream>>>(s, enabled,
+                                              extra ? Handle{} : outer);
         end();
         ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+        if (extra)
+            ATV_CUDA_CHECK(
+                cudaGraphInstantiate(&translation_exec, translation_graph, 0));
         pending = true;
         BigInt remaining = cap;
         while (remaining > 0) {
@@ -365,7 +504,18 @@ struct Search {
                 batch.next_chunk(std::min<BigInt>(remaining, chunk_size));
             if (!count)
                 break;
-            ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+            if (extra) {
+                for (BigInt j = 0; j < count; ++j) {
+                    ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+                    for (size_t i = 0; i < policies.size(); ++i)
+                        if (i != saddle)
+                            policies[i](&s->metrics, cap - remaining + j,
+                                        enabled, batch.votes + i, stream);
+                    ATV_CUDA_CHECK(cudaGraphLaunch(translation_exec, stream));
+                }
+            } else {
+                ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+            }
             batch.publish(stream);
             remaining -= count;
         }
@@ -399,6 +549,12 @@ void Dimer::use_inverted_harmonic(double kx, double ky) {
     kx_ = kx;
     ky_ = ky;
 }
+void Dimer::install_defaults() {
+    for (auto* criterion : criteria_)
+        if (dynamic_cast<Saddle*>(criterion))
+            return;
+    add_criterion(Saddle{});
+}
 void Dimer::validate_components() const {
     auto scan = scan_pending_infra_();
     if (kx_ && scan.has_force)
@@ -409,8 +565,8 @@ void Dimer::validate_components() const {
     throw_if_missing_neighbor_list_(scan, "cuda::path::Dimer",
                                     "Use set_neighbor.");
 }
-int Dimer::run(cpu::Frame& frame, int max_iter) {
-    converged_ = false;
+BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter) {
+    mutable_outer_status().reset();
     validate_search(delta, dR, rot_tol, f_tol, max_rotations);
     if (max_iter < 1 || frame.nlocal() < 1
         || frame.nlocal() > (INT_MAX - 255) / 3)
@@ -430,11 +586,17 @@ int Dimer::run(cpu::Frame& frame, int max_iter) {
                     "are supported");
     try {
         setup_pass(frame);
-        State result = Search(*backend_).run(*this, max_iter, kx_, ky_);
-        teardown_pass(frame);
+        State result;
+        {
+            DispatchGuard guard{*this};
+            result =
+                Search(*backend_).run(*this, max_iter, kx_, ky_, criteria_);
+        }
         if (result.failed || !std::isfinite(result.dot))
             throw std::domain_error("Dimer: invalid device evaluation");
-        converged_ = result.converged;
+        metrics_ = result.metrics;
+        publish_verdict_(result.decision);
+        teardown_pass(frame);
         force_ = std::sqrt(result.dot);
         return result.iterations;
     } catch (...) {

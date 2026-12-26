@@ -1,9 +1,15 @@
 // Standalone public CUDA Dimer replay. See REFERENCE.md for the exact surfaces.
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/dimer.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -96,7 +102,7 @@ bool translated(Trace* device, bool coupled) {
         Quadratic(coupled ? Surface::Coupled : Surface::Signed, device));
     Trace t[2]{};
     ATV_CUDA_CHECK(cudaMemset(device, 0, sizeof(t)));
-    int steps = d.run(f, 1);
+    BigInt steps = d.run(f, 1);
     ATV_CUDA_CHECK(cudaMemcpy(t, device, sizeof(t), cudaMemcpyDeviceToHost));
     bool ok = steps == 1 && !d.converged() && close(d.max_force(), .44);
     using Vector = std::array<double, 6>;
@@ -144,8 +150,8 @@ bool translated(Trace* device, bool coupled) {
         return false;
     if (coupled) {
         d.f_tol = 1e-10;
-        int restart = d.run(f, 300);
-        std::printf("restart=%d\n", restart);
+        BigInt restart = d.run(f, 300);
+        std::printf("restart=%lld\n", static_cast<long long>(restart));
         ok &= restart == 9 && d.converged() && close(d.max_force(), 0)
               && close(f.meta.get(kEnergy), 0);
         for (int i = 0; i < n; ++i)
@@ -166,12 +172,56 @@ bool translated(Trace* device, bool coupled) {
     }
     return ok;
 }
+
+bool neighbor_rebuilds() {
+    cpu::Frame ref(2);
+    ref.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 2; ++i) {
+        ref.span(kAtom_tag)[i] = 2 - i;
+        ref.span(kAtom_mass)[i] = 1;
+        ref.span(kAtom_type)[i] = 0;
+        ref.span(kAtom_x)[i] = 4 + i * 1.2;
+        ref.span(kAtom_y)[i] = 4 + i * .5;
+        ref.span(kAtom_z)[i] = 4 + i * .3;
+    }
+    cpu::Frame gpu = ref;
+    cpu::Evaluate eval;
+    eval.set_neighbor(cpu::md::NeighborList<>{2.5, .01, 1, 0, true});
+    eval.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    eval.build();
+    cpu::path::Dimer cpu_search(.04, .03, 1, 1e-4, .01, 42);
+    cpu_search.set_force_fn([&](cpu::Frame& f) { eval.run(f); });
+    gpu::path::Dimer search(.04, .03, 1, 1e-4, .01, 42);
+    search.set_neighbor(gpu::NeighborList{2.5, .01});
+    search.set_evaluator(gpu::PairLJCut{1, 1, 2.5});
+    bool ok = cpu_search.run(ref, 2) == 2;
+    ok &= search.run(gpu, 2) == 2;
+    ok &= search.converged() == cpu_search.converged();
+    constexpr bool fp64 = gpu::kPrecisionMode == gpu::PrecisionMode::Double;
+    auto compare = [&](double actual, double expected) {
+        ok &= std::abs(actual - expected)
+              <= (fp64 ? 1e-9 : 2e-4) * std::abs(expected);
+    };
+    compare(search.max_force(), cpu_search.max_force());
+    compare(gpu.meta.get(kEnergy), ref.meta.get(kEnergy));
+    for (int k = 0; k < 6; ++k)
+        compare(gpu.meta.get(kStress)[k], ref.meta.get(kStress)[k]);
+    for (int i = 0; i < 2; ++i) {
+        ok &= gpu.span(kAtom_tag)[i] == ref.span(kAtom_tag)[i];
+        for (auto key :
+             {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+            compare(gpu.span(key)[i], ref.span(key)[i]);
+    }
+    std::printf("LJ neighbor rebuilds %s\n", ok ? "PASS" : "FAIL");
+    return ok;
+}
 } // namespace
 
 int main() {
     Trace* device;
     ATV_CUDA_CHECK(cudaMalloc(&device, 2 * sizeof(Trace)));
-    bool ok = translated(device, false);
+    bool ok = neighbor_rebuilds();
+    ok &= translated(device, false);
     ok &= translated(device, true);
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
@@ -186,7 +236,7 @@ int main() {
                            : surface == Surface::Invalid ? INT_MAX
                                                          : 1;
         try {
-            int steps = d.run(f, budget);
+            BigInt steps = d.run(f, budget);
             ok &= surface != Surface::Invalid && steps == budget
                   && d.converged() == (surface == Surface::Signed)
                   && close(d.max_force(), 0) && close(f.meta.get(kEnergy), 0);
@@ -208,10 +258,11 @@ int main() {
     f.span(kAtom_y)[0] = .25;
     gpu::path::Dimer planar(.01, .03, 12, .001, .02, 42);
     planar.use_inverted_harmonic();
-    int steps = planar.run(f, 300);
+    BigInt steps = planar.run(f, 300);
     double r = std::hypot(f.span(kAtom_x)[0], f.span(kAtom_y)[0]);
     ok &= steps == 16 && planar.converged() && r < .1
           && planar.max_force() < .02 && close(planar.max_force(), r);
-    std::printf("planar=%d r=%.17g %s\n", steps, r, ok ? "PASS" : "FAIL");
+    std::printf("planar=%lld r=%.17g %s\n", static_cast<long long>(steps), r,
+                ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }

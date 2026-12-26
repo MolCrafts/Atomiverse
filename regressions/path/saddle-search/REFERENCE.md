@@ -115,6 +115,12 @@ projected components directly avoids cancellation near zero residual.
 Work and storage per rotation are linear in atom count apart from the
 physical force evaluations.
 
+The CUDA client also compares two iterations on a tilted Lennard-Jones
+pair with the CPU search. The 0.04 Å probes exceed the 0.01 Å neighbor
+skin. Require identical tags, iteration counts and convergence, and compare
+the force norm, energy, six stress entries, positions and forces at relative
+tolerance 1e-9 in double precision and 2e-4 otherwise.
+
 ## Reference — IRC on Müller–Brown
 
 - Fukui, *Acc. Chem. Res.* **14**, 363 (1981)

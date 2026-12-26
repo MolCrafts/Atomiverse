@@ -498,7 +498,7 @@ int main() {
 
     cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
     search.use_inverted_harmonic();
-    int steps = search.run(frame, 300);
+    auto steps = search.run(frame, 300);
     return search.converged() && steps == 16 ? 0 : 1;
 }
 ```
@@ -519,6 +519,12 @@ must support graph capture, preserve row order and run at every probe.
 CUDA checks convergence on the device after each rotation search. It queues
 at most two groups of eight iterations. Once the search stops, a queued
 group exits without evaluating forces.
+
+CUDA uses `BigInt` for the iteration budget and return value. Extra
+criteria registered with `add_criterion` must provide a device policy
+without phase bindings. They see the physical midpoint before translation.
+Every convergence criterion must agree with the saddle test. A stop guard
+takes priority. Check `stop_reason()` for the deciding criterion's name.
 
 The iteration count includes the accepting midpoint. Check `converged()`
 even if the count equals the budget. The returned Frame holds the physical

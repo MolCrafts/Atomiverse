@@ -28,20 +28,19 @@ class Dimer : public Driver<ATV::evaluate::Phase> {
     /// @param ky Unstable spring magnitude [eV/Å²].
     void use_inverted_harmonic(double kx = 1, double ky = 1);
     /// @brief Search and return the physical midpoint state.
+    /// Extra criteria must supply a device policy without phase bindings.
+    /// Check converged() and stop_reason() for the combined verdict.
     /// @param frame Input geometry and output positions, energy, forces and virial.
     /// @param max_iter Translation budget.
     /// @return Number of search iterations.
-    int run(cpu::Frame& frame, int max_iter);
-    /// @brief Check the last saddle test.
-    /// @return True for a stationary, negative-curvature mode.
-    bool converged() const { return converged_; }
+    BigInt run(cpu::Frame& frame, BigInt max_iter);
     /// @brief Read the last force norm.
     /// @return Reflected force norm [eV/Å].
     double max_force() const { return force_; }
 
   private:
+    void install_defaults() override;
     void validate_components() const override;
     double kx_ = 0, ky_ = 0, force_ = 0;
-    bool converged_ = false;
 };
 } // namespace ATV::cuda::path
