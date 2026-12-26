@@ -137,7 +137,7 @@ struct OptimizationServices {
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
-    std::function<void(bool)> reeval_forces;
+    std::function<void()> reeval_forces;
 };
 
 /// @brief CUDA execution context passed to components via

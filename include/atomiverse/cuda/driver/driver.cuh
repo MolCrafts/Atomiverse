@@ -545,6 +545,11 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             const Verdict vote = h->verdict(st);
             decision.add(i, vote, h->contributes_to_convergence());
         }
+        return publish_verdict_(decision);
+    }
+
+    /// Publish a completed vote from host polling or device retrieval.
+    Verdict publish_verdict_(const driver::internal::DeviceVerdict& decision) {
         if (decision.invalid)
             throw std::logic_error(
                 "Criterion returned Converged without declaring "

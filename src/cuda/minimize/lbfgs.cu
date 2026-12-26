@@ -335,37 +335,6 @@ apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         block_sum_into(gd, &ls[1]);
 }
 
-/// @brief Armijo rollback: re-take the trial from x_prev with the
-///        contracted α along the SAME stored direction, then wrap.
-///
-/// x_prev is the reconstructed coordinate, so the split store restores the
-/// primary and correction columns together; the image flags restart from
-/// their x_prev values, so the rejected trial's crossings are undone.
-__global__ void
-rollback(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
-         pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
-         ImageInt* __restrict__ image, const ImageInt* __restrict__ image_prev,
-         const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
-         mixed_t alpha, cuda::Box box, const int* __restrict__ fixed, int n) {
-    box = box.current();
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n || (fixed && fixed[i]))
-        return;
-    mixed_t pos[3];
-#pragma unroll
-    for (int c = 0; c < 3; ++c)
-        pos[c] = alpha == 0 ? x_prev[c * n + i]
-                            : x_prev[c * n + i] + alpha * dir[c * n + i];
-    ImageInt* row = nullptr;
-    if (image != nullptr) {
-        row = image + 3 * i;
-#pragma unroll
-        for (int c = 0; c < 3; ++c)
-            row[c] = image_prev[3 * i + c];
-    }
-    wrap_store(x, y, z, xc, yc, zc, row, i, pos, box);
-}
-
 /// Line-search verdicts, written by the device into the mapped host word.
 enum LineVerdict : int {
     kSearching = 0,       ///< Rejected: the next trial is in place.
@@ -498,9 +467,8 @@ __global__ void gate_trial(internal::State* batch, const LineState* state,
     batch->enabled = finish ? !batch->failure : state->verdict == kSearching;
 }
 
-/// @brief Re-take the scheduled trial (`LineState::move`) from x_prev with
-///        α = `target` along the stored direction — the rollback below with
-///        a device-decided α.
+/// Reconstruct the trial from the saved coordinates and image flags.
+/// A null state restores the origin unconditionally on the host error path.
 __global__ void
 line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
           pos_t* __restrict__ xc, pos_t* __restrict__ yc,
@@ -509,13 +477,13 @@ line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
           const mixed_t* __restrict__ x_prev, const mixed_t* __restrict__ dir,
           const LineState* __restrict__ state, cuda::Box box,
           const int* __restrict__ fixed, int n, const int* enabled) {
-    if ((enabled && !*enabled) || !state->move)
+    if ((enabled && !*enabled) || (state && !state->move))
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || (fixed && fixed[i]))
         return;
-    const mixed_t alpha = mixed_t(state->target);
+    const mixed_t alpha = state ? mixed_t(state->target) : mixed_t(0);
     mixed_t pos[3];
 #pragma unroll
     for (int c = 0; c < 3; ++c)
@@ -695,7 +663,7 @@ void LBFGS::launch(const LaunchContext& ctx) {
                 a, frame.scalars, state, batch->device, n_);
             for (int trial = 0; trial < max_ls_; ++trial) {
                 gate_trial<<<1, 1, 0, stream>>>(batch->device, state, false);
-                ctx.runtime.opt.reeval_forces(true);
+                ctx.runtime.opt.reeval_forces();
                 judge();
             }
             trial_snapshot<true><<<grid_size(n_), kDefaultBlock, 0, stream>>>(
@@ -703,16 +671,10 @@ void LBFGS::launch(const LaunchContext& ctx) {
             gate_trial<<<1, 1, 0, stream>>>(batch->device, state, true);
             return;
         }
-        auto restore_origin = [&] {
-            rollback<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
-                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
-                d_image_prev_, d_xprev_, d_dir_, mixed_t(0),
-                ctx.runtime.host_box, ctx.runtime.opt.fixed, n_);
-        };
         try {
             // line_judge stops the search by the budget at the latest.
             for (int trial = 0; trial < max_ls_; ++trial) {
-                ctx.runtime.opt.reeval_forces(true);
+                ctx.runtime.opt.reeval_forces();
 #ifdef ATV_GPU_HIP
                 auto verdict = std::atomic_ref(*h_verdict_);
                 verdict.store(kVerdictPending, std::memory_order_relaxed);
@@ -752,7 +714,10 @@ void LBFGS::launch(const LaunchContext& ctx) {
         } catch (...) {
             // No failed candidate is returned. The outer driver discards device
             // results and the evaluation-history transaction on this exception.
-            restore_origin();
+            line_move<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
+                a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
+                d_image_prev_, d_xprev_, d_dir_, nullptr, ctx.runtime.host_box,
+                ctx.runtime.opt.fixed, n_, nullptr);
             cudaStreamSynchronize(stream);
             throw;
         }

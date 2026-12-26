@@ -87,7 +87,8 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     State result{};
     try {
         setup_pass(frame);
-        auto& opt = this->backend_->context().opt;
+        auto& context = backend_->context();
+        auto& opt = context.opt;
         if (mobile && *mobile != frame.nlocal()) {
             const auto bytes = frame.nlocal() * sizeof(int);
             int* device = nullptr;
@@ -99,7 +100,6 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         }
         opt.fixed = mask.get();
         opt.mobile = mobile.value_or(frame.nlocal());
-        auto& context = backend_->context();
         const auto stream = static_cast<cudaStream_t>(context.stream);
         std::vector<Criterion::DevicePolicy> policies;
         bool resident = max_iter > 0;
@@ -127,9 +127,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 resident &= bool(policies.back());
             }
         }
-        if (resident && retain_trace)
-            batch.prepare_trace(stream);
         if (resident) {
+            if (retain_trace)
+                batch.prepare_trace(stream);
             const auto count = criteria_.size();
             auto required = std::make_unique<bool[]>(count);
             for (std::size_t i = 0; i < count; ++i)
@@ -150,7 +150,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         this->backend_->prepare_run();
         // Enqueue only: the caller (the L-BFGS line search) judges the
         // trial on the device, the force fault included.
-        this->backend_->context().opt.reeval_forces = [this](bool) {
+        opt.reeval_forces = [this] {
             const int phase = slot_of(ATV::minimizer::Phase::force);
             this->backend_->execute_phases(0, phase, phase + 1);
         };
@@ -195,23 +195,15 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 std::rethrow_exception(batch.delivery_error);
             if (result.failure)
                 internal::throw_line_failure(result.failure, backend_->frame());
-            if (result.decision.invalid)
-                throw std::logic_error(
-                    "Criterion returned Converged without declaring "
-                    "contributes_to_convergence()");
             iters = result.completed;
-            metrics_ = result.metrics;
-            batch.check->last_energy_ = metrics_.energy;
-            batch.check->max_force_ = metrics_.max_force;
-            if (!result.enabled) {
+            if (!result.decision.invalid) {
+                metrics_ = result.metrics;
+                batch.check->last_energy_ = metrics_.energy;
+                batch.check->max_force_ = metrics_.max_force;
                 if (result.fault.kinds)
                     cuda::throw_if_force_fault(backend_->frame());
-                const auto verdict = result.decision.result();
-                status_.converged = verdict == Verdict::Converged;
-                status_.stop_requested = verdict == Verdict::Stop;
-                status_.reason = criteria_.at(result.decision.reason)->name();
-                stopped = true;
             }
+            stopped = publish_verdict_(result.decision) != Verdict::Continue;
             opt.enabled = nullptr;
 
             if (stopped && context.capture)

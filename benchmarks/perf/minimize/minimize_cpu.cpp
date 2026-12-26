@@ -334,8 +334,6 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
     const int side = s.size(16);
     if (side < 1 || side * std::cbrt(1.0 / 0.0177) < 2 * kCutoff)
         throw UsageError("LJ box must span at least twice the cutoff");
-    const BigInt steps = s.steps(400);
-    constexpr BigInt kShort = 200;
     Counts counts;
     double final = 0;
     Probe probe{counts, true};
@@ -356,18 +354,18 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
         counts = {};
         opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
         opt.build();
-        if (opt.run(frame, budget) != budget)
-            throw std::runtime_error("CPU L-BFGS stopped before its budget");
+        const auto moves = opt.run(frame, budget);
         final = frame.meta.get(kEnergy);
+        return moves;
     };
-    s.warmup([&] { minimize(2); });
-    minimize(0);
+    s.warmup([&] {
+        if (minimize(2) != 2)
+            throw std::runtime_error("CPU L-BFGS stopped during warmup");
+    });
+    if (minimize(0) != 0)
+        throw std::runtime_error("CPU L-BFGS moved at zero budget");
     const double initial = final;
-    s.measure_difference(
-        static_cast<double>(steps), "iteration", [&] { minimize(kShort); },
-        [&] { minimize(kShort + steps); });
-    s.metric("atoms", double(side) * side * side, "count");
-    s.metric("moves", kShort + steps, "count");
+    measure_lbfgs(s, side, minimize);
     s.metric("force_evaluations",
              counts.initial + counts.trials + counts.committed, "count");
     s.metric("final_energy", final, "eV");

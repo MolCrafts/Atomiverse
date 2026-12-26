@@ -54,7 +54,7 @@ std::pair<std::string, double> one_trial(Trial trial) {
     optimizer.build({ctx, device});
     optimizer.launch(
         {ctx, device, slot_of(minimizer::Phase::search_direction), 0});
-    ctx.opt.reeval_forces = [&](bool) { trial(device, ctx); };
+    ctx.opt.reeval_forces = [&] { trial(device, ctx); };
     std::string what;
     try {
         optimizer.launch(
@@ -111,7 +111,7 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy) {
                               sizeof(double), cudaMemcpyHostToDevice, stream),
               cudaSuccess);
     int trials = 0;
-    ctx.opt.reeval_forces = [&](bool) {
+    ctx.opt.reeval_forces = [&] {
         ++trials;
         EXPECT_TRUE(ctx.exec.trial_evaluation);
     };
@@ -154,7 +154,7 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginAndClearsTrialFlag) {
         {ctx, device, slot_of(minimizer::Phase::search_direction), 0});
     int trials = 0;
     const double rejected_energy = 101.0;
-    ctx.opt.reeval_forces = [&](bool) {
+    ctx.opt.reeval_forces = [&] {
         ++trials;
         EXPECT_TRUE(ctx.exec.trial_evaluation);
         EXPECT_EQ(cudaMemcpyAsync(&device.scalars->energy, &rejected_energy,
@@ -225,7 +225,7 @@ TEST(LBFGS, LaunchLineSearchRestoresImageOfRejectedTrial) {
         lbfgs.build({dev.context, dev.frame});
         lbfgs.launch(dev.at(minimizer::Phase::search_direction));
         int trials = 0;
-        dev.context.opt.reeval_forces = [&](bool) {
+        dev.context.opt.reeval_forces = [&] {
             // Reject the first trial (energy rises), accept the second.
             dev.set_energy(++trials == 1 ? 1.0e3 : -1.0e3);
         };
@@ -249,7 +249,7 @@ TEST(LBFGS, LaunchLineSearchExhaustedBudgetRestoresOriginImage) {
         lbfgs.line_search(1e-4, 0.5, 1e-6);
         lbfgs.build({dev.context, dev.frame});
         lbfgs.launch(dev.at(minimizer::Phase::search_direction));
-        dev.context.opt.reeval_forces = [&](bool) { dev.set_energy(1.0e3); };
+        dev.context.opt.reeval_forces = [&] { dev.set_energy(1.0e3); };
         EXPECT_THROW(lbfgs.launch(dev.at(minimizer::Phase::line_search)),
                      std::runtime_error);
         dev.retrieve(host);
@@ -303,7 +303,7 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin) {
         opt.build({dev.context, f});
         opt.launch(dev.at(minimizer::Phase::search_direction));
         int index = 0;
-        dev.context.opt.reeval_forces = [&](bool) {
+        dev.context.opt.reeval_forces = [&] {
             simulate_trial<<<1, 1>>>(dev.context.opt.enabled, f.scalars,
                                      f.atoms.fx, f.force_fault, kind, index++);
         };

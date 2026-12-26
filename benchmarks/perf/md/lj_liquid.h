@@ -3,6 +3,7 @@
 #include <cmath>
 #include <random>
 
+#include "../harness/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -72,5 +73,25 @@ inline cpu::Frame displaced(int side) {
         f.span(kAtom_z)[i] += u(rng);
     }
     return f;
+}
+
+/// Time the same interval on both backends. Setup and retrieval are
+/// included in both samples and cancel in the long-minus-short difference.
+template <class Run>
+void measure_lbfgs(Session& s, int side, Run&& run) {
+    constexpr BigInt kShort = 200;
+    const BigInt steps = s.steps(400);
+    auto measure = [&](BigInt budget) {
+        const auto moves = run(budget);
+        if (moves != budget)
+            throw std::runtime_error(
+                "L-BFGS stopped after " + std::to_string(moves) + " of "
+                + std::to_string(budget) + " iterations (lower --steps)");
+    };
+    s.measure_difference(
+        static_cast<double>(steps), "iteration", [&] { measure(kShort); },
+        [&] { measure(kShort + steps); });
+    s.metric("atoms", double(side) * side * side, "count");
+    s.metric("moves", kShort + steps, "count");
 }
 } // namespace atv_perf::liquid

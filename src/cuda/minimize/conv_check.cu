@@ -87,6 +87,18 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
     }
 }
 
+__host__ __device__ void
+publish_metrics(ConvergenceMetrics& metrics,
+                const ATV::minimizer::OptRecord& record, bool displacement) {
+    metrics.energy = record.energy;
+    metrics.max_force = record.max_force;
+    metrics.rms_force = record.rms_force;
+    metrics.max_displacement = record.max_displacement;
+    metrics.rms_displacement = record.rms_displacement;
+    metrics.energy_change = record.energy_change;
+    metrics.has_displacement = displacement;
+}
+
 // The launch boundary orders every block's contribution before the single
 // writer. Keep the previous energy in the record itself. The first sample
 // is independent of the optimizer step and of host trace retention.
@@ -108,13 +120,7 @@ __global__ void finish_metrics(const acc_t* sums, const double* energy,
     if (state) {
         if (block)
             block->records[block->size++] = *record;
-        state->metrics = {record->energy,
-                          record->max_force,
-                          record->rms_force,
-                          record->max_displacement,
-                          record->rms_displacement,
-                          record->energy_change,
-                          displacement};
+        publish_metrics(state->metrics, *record, displacement);
     }
 }
 
@@ -189,15 +195,8 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& rec = *h_record_;
     trace.push_back(rec);
-    if (ConvergenceMetrics* m = ctx.runtime.loop.metrics) {
-        m->energy = rec.energy;
-        m->max_force = rec.max_force;
-        m->rms_force = rec.rms_force;
-        m->max_displacement = rec.max_displacement;
-        m->rms_displacement = rec.rms_displacement;
-        m->energy_change = rec.energy_change;
-        m->has_displacement = has_disp;
-    }
+    if (ConvergenceMetrics* m = ctx.runtime.loop.metrics)
+        publish_metrics(*m, rec, has_disp);
     last_energy_ = rec.energy;
     max_force_ = rec.max_force;
 }

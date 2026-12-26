@@ -494,17 +494,12 @@ ATV_PERF_CASE(s,
                0.03,
                2e-5}) {
     const int side = s.size(16);
-    const BigInt steps = s.steps(400);
-    constexpr BigInt kShort = 200;
     const bool line_search = s.variant() == "lbfgs-ls";
     require_minimum_image(System::liquid, side);
     ForceProbe probe;
-    std::vector<BigInt> done;
-    done.reserve(static_cast<std::size_t>(2 * s.repeats() + 2));
-    cpu::Frame last = displaced(side); // the frame of the latest run
+    cpu::Frame last;
     auto minimize = [&](BigInt budget) {
-        auto& frame = last;
-        frame = displaced(side);
+        last = displaced(side);
         cuda::minimizer::Minimize min;
         min.set_units("metal");
         min.set_neighbor(cuda::NeighborList{kCutoff});
@@ -515,23 +510,10 @@ ATV_PERF_CASE(s,
         min.set_optimizer(std::move(lbfgs));
         min.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
         min.build();
-        done.push_back(min.run(frame, budget));
+        return min.run(last, budget);
     };
     s.warmup([&] { minimize(2); }); // context, modules, graph capture
-    done.clear();
-    s.measure_difference(
-        static_cast<double>(steps), "iteration", [&] { minimize(kShort); },
-        [&] { minimize(kShort + steps); });
-    for (std::size_t i = 0; i + 1 < done.size(); i += 2)
-        if (done[i + 1] - done[i] != steps)
-            throw std::runtime_error(
-                "L-BFGS stopped before its budget: the short run did "
-                + std::to_string(done[i]) + " of " + std::to_string(kShort)
-                + " iterations, the long run " + std::to_string(done[i + 1])
-                + " of " + std::to_string(kShort + steps) + " (lower --steps)");
-
-    s.metric("atoms", last.nlocal(), "count");
-    s.metric("moves", done.back(), "count");
+    measure_lbfgs(s, side, minimize);
     s.metric("force_evaluations", probe.calls, "count");
     auto max_force = [](const cpu::Frame& f) {
         double m = 0;
