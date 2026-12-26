@@ -15,11 +15,13 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/gb_obc2.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -34,6 +36,7 @@
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
+#include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
@@ -71,6 +74,9 @@ void bind_potentials(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
+#ifdef ATV_HAS_PATH
+void bind_pimd(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_MC
 void bind_mc(nb::module_& m);
@@ -267,6 +273,15 @@ NB_MODULE(_atomiverse, m) {
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
+#ifdef ATV_HAS_POTENTIALS
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+#endif
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
@@ -355,6 +370,13 @@ NB_MODULE(_atomiverse, m) {
         nb::arg("evaluator"));
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
+            self.driver.set_evaluator_ref(slab);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
@@ -433,6 +455,19 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+    auto bind_wall = [&]<typename Wall>() {
+        evaluate.def(
+            "set_evaluator",
+            [](EvaluateHandle& self, Wall& wall) {
+                self.driver.set_evaluator_ref(wall);
+            },
+            nb::arg("wall"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
+#ifdef ATV_HAS_PATH
+    bind_pimd(m);
+#endif
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {

@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::Pimd
+
 ::: ATV::cpu::md::VelocityVerlet
 
 ::: ATV::cpu::md::NVELimit
@@ -16,6 +18,16 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::md::FixLincs
 
 ::: ATV::cpu::electrodes::ChargingWork
+
+For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
+call `QEq::run(frame, "metal")` after registering the atom types. In MD,
+attach the component at `pre_force` to refresh charges as atoms move.
+
+::: ATV::cpu::md::ConstPotBO
+
+::: ATV::cpu::ChargeChargeAutocorr
+
+::: ATV::cpu::ElastanceObserver
 
 ::: ATV::cpu::md::QEq
 
@@ -54,6 +66,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::md::FixOscillatingEfield
 
 ::: ATV::cpu::md::NeighborList
+
+::: ATV::cpu::AngleCharmm
 
 ::: ATV::cpu::PairLJCut
 
@@ -151,6 +165,10 @@ eval.run(f);
 ::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
+
+::: ATV::cpu::path::Dimer
+
+::: ATV::cuda::path::Dimer
 
 ### Variable-cell minimization
 
@@ -389,3 +407,13 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
+
+## Crystal phonons
+
+::: ATV::cpu::vib::Phonon
+
+::: ATV::cpu::vib::PhononResult
+
+::: ATV::cpu::vib::PhononDispersion
+
+::: ATV::cpu::vib::PhononDispersionResult

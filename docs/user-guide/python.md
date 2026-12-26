@@ -384,6 +384,99 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+### A slab periodic in x and y
+
+Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
+orthorhombic slab. Omit `CoulLong` and all reciprocal partners. The local
+driver needs a half neighbor list covering the real cutoff, which must be
+less than half each planar period. There are no bonded exclusions or
+neutralizing background.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.from_lengths_tilts([12, 10, 92], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([2.0, 2.0]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([1.0, 91.0]))
+frame["atoms"] = atoms
+
+sim = av.Evaluate(units="lj")
+sim.set_neighbor(av.NeighborList(4.7, 0.2))
+sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7))
+sim.run(frame)
+print(frame.meta["energy"])  # about 4.35828
+```
+
+The ions are 90 lengths apart along z. The dimensionless `accuracy`
+(default `1e-16`) controls the reciprocal tail. Choose `alpha` in inverse
+run lengths and `cutoff` in run lengths to suppress the real-space tail
+separately. For fixed-cell `MD` use the same registration with
+`VelocityVerlet`. Keep charges fixed and preserve the image column `iz`
+so the physical height remains `z + Lz * iz`. Rebuild before the occupied
+height range grows by more than `1 / alpha` from its initial value.
+
+## OBC-II implicit solvent
+
+Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
+forces. Each atom needs a charge (zero is valid) and a zero-based
+`type_id` indexing both the intrinsic radii and dimensionless screening
+scales. Neutral and bonded atoms also screen their neighbors.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = av.GbObc2([1.5, 1.7], [0.8, 0.9], av.GbObc2.Mode.CutoffPeriodic, 10.0)
+driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(10.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+The default `Mode.NoCutoff` uses all pairs without images and needs no
+neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
+need a positive cutoff and a half list covering it. OBC-II includes pairs
+exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
+a positive skin as above. With zero skin, set the list cutoff higher.
+Only the periodic
+mode uses minimum images. Supply unique tags and a cell at least twice
+the cutoff wide in every direction. Keep nonperiodic coordinates inside
+the box and use distinct positions.
+
+Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
+0.009 nm. The relative permittivities default to `solute=1` and
+`solvent=78.3`. The ACE surface coefficient `gamma=2.25936` always uses
+kJ/mol/nm². Set it to zero for polar energy alone.
+
+Read the energies in run units (kcal/mol here) after a successful run.
+The next evaluation replaces the results. Each read of `born_radii` and
+`radius_tags` gives an independent NumPy copy. Match forces in `fx`,
+`fy`, `fz` to the returned atom tags. A neighbor build can reorder atoms.
+Before reusing a mixed-type frame, restore `type_id` in the returned tag
+order because the input type column keeps its original order.
+
 ## Force fields from molpy
 
 molpy composes a force field from LAMMPS-standard styles
@@ -785,6 +878,42 @@ energies in eV, dimensionless oscillator strengths and length-gauge dipoles
 in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
 phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
+
+**Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
+meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
+and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
+and its doublet cation on the same grid. Each `forces()` call solves for
+the energy as well.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS, UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]]) / 1.8897261245650618
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+for method in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    method.grid = "MatchPySCF"
+    method.init_guess = "minao"
+    method.damping = 0.0
+    method.conv_tol_grad = 1e-8
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    forces = method.forces(frame)
+    assert method.converged()
+    print(method.xc, method.energy(), forces)  # Ha and eV/Å
+```
 
 ## CPU geometry minimization
 
@@ -1404,13 +1533,18 @@ sim.run(frame, 13)  # Continue on the same unedited frame.
 print(frame["atoms"]["x"])
 ```
 
-Escape hatch for custom phase/order: `sim.on(phase).add(comp, order=0)`. It
-covers exactly the six components listed under `_PHASE_DISPATCH` in
-`atomiverse/md/__init__.py` — `PairLJCut`, `NeighborList`, `BondHarmonic`,
-`AngleHarmonic`, `DihedralMultiHarmonic` and `Thermo` — and raises `TypeError`
-naming that list for anything else, including every style of the widened
-catalogue below. Those go through `set_evaluator`, which is where phase and
-order are the driver's business anyway.
+Use `sim.on(phase).add(component, order=...)` to choose a phase and execution
+order. The default order is 0 for `PairLJCut`, `NeighborList`, `BondHarmonic`,
+`AngleHarmonic`, `DihedralMultiHarmonic` and `Thermo`.
+
+For a uniform field, `sim.on("post_force").add(FixEfield(Ex, Ey, Ez))`
+defaults to order 100, before virtual sites redistribute forces to their
+parents at order 110. Explicitly registering `FixEfield` at any other phase
+raises `ValueError`. To apply the field during the `force` phase, use
+`sim.set_evaluator(FixEfield(Ex, Ey, Ez))` instead.
+
+Passing any other component type to `sim.on(phase).add(...)` raises
+`TypeError` and lists the supported types.
 
 The `set_evaluator` slot is plural, so a force field is several calls. Only
 `PairLJCut` and the electrostatic styles consume a `NeighborList` — every
@@ -1458,6 +1592,7 @@ own.
 | `set_evaluator` | `BondHarmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
+| `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `AngleCosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
 | `set_evaluator` | `DihedralMultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
@@ -1467,6 +1602,52 @@ own.
 | `Thermo(freq)` | end_of_step | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### CHARMM angles
+
+Register `atomiverse.potentials.angle.Charmm` (also `atomiverse.AngleCharmm`)
+directly with local `Evaluate` or `MD`. This native component needs a complete
+Frame. It has no MPI task serialization or force-field compiler entry.
+Each angle contributes `K (θ − theta0)² + Kub (r − r0)²` to the angle energy.
+The middle atom is the center. The two nonzero minimum-image legs determine
+the endpoint distance r, even when it exceeds half the box.
+
+Supply four equally long finite lists indexed by the raw angle `type_id`.
+Use energy/rad² for K, radians for theta0, energy/length² for Kub and
+length for r0. Both stiffnesses already include the factor of one half.
+Convert LAMMPS equilibrium angles from degrees with `np.deg2rad`.
+Set Kub to zero for bending alone. The angular force uses a minimum sine
+of 0.001. Coincident endpoints give zero spring force.
+
+This right angle has a 5 Å endpoint separation and stores 2.5 eV in
+the endpoint spring.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Charmm
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
 
 #### Langevin temperature ramps with rRESPA
 
@@ -1690,6 +1871,51 @@ argument optional and already at its C++ default:
 | Mass | amu |
 | Temperature | K |
 | Force | eV/Å |
+
+## Free and trapped ring polymers
+
+Build the `path` and `md` modules together. Each atom describes one independent
+ring polymer. Supply at least one atom, equal finite positive masses and
+at least two beads. This example uses reduced LJ units.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Pimd
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items():
+    atoms.insert(name, np.array([value]))
+frame["atoms"] = atoms
+
+polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
+               seed=42, k_external=0.0, units="lj")
+polymer.run(frame, n_blocks=2)
+print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
+polymer.run(frame, n_blocks=2)
+print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
+```
+
+The initial positions and velocities set the centroid. Missing velocities
+start at zero. The seed selects independent Gaussian internal coordinates
+and velocities at the requested temperature. Each call advances the exact
+harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
+positions back to the Frame. Reuse the same unchanged Frame to continue.
+Start a fresh `Pimd` with a different seed for an independent sample.
+
+Zero `k_external` gives a free particle. A positive value K adds
+`K * |r|² / 2` about the origin **per bead**. To average a physical oscillator
+over P beads use `k_external=k_physical/P`. Both `spring_constant()` and K use
+energy per squared length. `mean_bead_spread()` and `radius_of_gyration_sq()`
+give the same squared distance from the centroid averaged over beads and atoms
+in run units. Both use the internal normal modes, so translating a free polymer
+leaves its measured spread unchanged even at large unwrapped coordinates.
+After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
+expectation at that mass, even if a trap was used. The propagation assumes
+unwrapped positions and includes no thermostat or interactions between atoms.
 
 ## Plane-wave DFT (`pw` module)
 

@@ -28,8 +28,8 @@ struct SccOutcome {
 /// and the convergence verdict.
 ///
 /// The Criterion is polled after the iteration, so a converged iteration must
-/// not be mixed. The mix stage accepts when `residual < tol` and mixes
-/// otherwise. The caller publishes the residual from its charges step with
+/// not be mixed. The mix stage uses the same criterion as the verdict, including
+/// the energy change when required. The caller publishes the residual from its charges step with
 /// `set_residual`. Each iteration starts from +\infty, so a charges step that
 /// forgets to publish cannot converge.
 ///
@@ -73,6 +73,10 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase> {
     bool phase_wants_stress(ATV::scc::Phase) const override { return false; }
 
   private:
+    friend class IPEA;
+    // Optional IPEA energy test [Hartree]. The charge residual stays in e.
+    double energy_change_ = 0;
+    double energy_tol_ = 0;
     double residual_ = 0;
 };
 

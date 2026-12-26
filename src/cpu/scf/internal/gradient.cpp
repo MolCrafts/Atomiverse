@@ -23,7 +23,10 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <optional>
 
+#include <algorithm>
 #include <cmath>
+#include <exception>
+#include <omp.h>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -185,7 +188,8 @@ static void accumulate_xc_gradient(
     // Bound AO workspace independently of the total molecular grid size.
     constexpr int block_size = 256;
     const int total_points = static_cast<int>(grid.points.size());
-    for (int start = 0; start < total_points; start += block_size) {
+    const auto accumulate_block = [&](int start,
+                                      xt::xtensor<double, 2>& local) {
         const int G = std::min(block_size, total_points - start);
         const size_t Gs = static_cast<size_t>(G);
 
@@ -470,7 +474,7 @@ static void accumulate_xc_gradient(
                         xc_grad += gga_contraction(g, dd, -1.0, &shells_A);
                     }
                 }
-                grad_out(A, dd) += xc_grad;
+                local(A, dd) += xc_grad;
             }
         }
 
@@ -497,7 +501,7 @@ static void accumulate_xc_gradient(
                     if (rho >= 1e-20)
                         gc += gga_contraction(g, dd, +1.0, nullptr);
                 }
-                grad_out(P, dd) += gc;
+                local(P, dd) += gc;
             }
         }
 
@@ -525,10 +529,40 @@ static void accumulate_xc_gradient(
                 const double f_xc = energy_density(g);
                 for (int A = 0; A < natm; ++A)
                     for (int d = 0; d < 3; ++d)
-                        grad_out(A, d) += scale * dw[A * 3 + d] * f_xc;
+                        local(A, d) += scale * dw[A * 3 + d] * f_xc;
             }
         }
-    } // grid block
+    };
+
+    // Only built-in providers guarantee independent batch evaluations.
+    // Keep the 256-point AO workspace per worker and reduce only atom gradients.
+    const int blocks = (total_points + block_size - 1) / block_size;
+    const int workers = dynamic_cast<const xc::BuiltinXc*>(functional)
+                            ? std::min(blocks, omp_get_max_threads())
+                            : 1;
+    if (workers <= 1) {
+        for (int start = 0; start < total_points; start += block_size)
+            accumulate_block(start, grad_out);
+        return;
+    }
+
+    std::vector<xt::xtensor<double, 2>> partial(
+        workers, xt::zeros<double>(grad_out.shape()));
+    std::exception_ptr failure;
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (int b = 0; b < blocks; ++b) {
+        try {
+            accumulate_block(b * block_size, partial[omp_get_thread_num()]);
+        } catch (...) {
+#pragma omp critical(xc_gradient_failure)
+            if (!failure)
+                failure = std::current_exception();
+        }
+    }
+    if (failure)
+        std::rethrow_exception(failure);
+    for (const auto& local : partial)
+        grad_out += local;
 }
 
 // ── Unified gradient ─────────────────────────────────────────────────

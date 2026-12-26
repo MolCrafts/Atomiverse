@@ -42,12 +42,8 @@ namespace internal {
 ///        (RHF→UHF, external / spin-symmetry-breaking stability).
 enum class Channel { singlet, triplet };
 
-/// @brief Result of the shared direct random-phase-approximation (dRPA) /
-///        Casida (linear-response) Hermitian reduction
-///        \((A-B)^{1/2}(A+B)(A-B)^{1/2}\) — the single solve behind both
-///        `DirectRPA<RHF>::run` (reads `omega` + `e_c`) and `G0W0<RHF>::run` (reads
-///        `omega` + the `X`/`Y` amplitude matrices its screened Coulomb
-///        consumes). Lightweight value object; \(T,T^{-1}\) stay method-private.
+/// @brief Casida spectrum and amplitudes for the screened interaction in G0W0.
+/// DirectRPA computes the spectrum without forming the amplitude matrices.
 struct DirectRpaResult {
     /// @brief Positive dRPA excitation energies \(\Omega_s\) [Hartree],
     ///        ascending, length n_ov (= √eigenvalues of the reduced matrix).
@@ -173,8 +169,7 @@ class OrbitalHessian {
     ///        eigendecomposition \(M=Z\,\omega^2\,Z^\top\). Returns the positive
     ///        excitation energies \(\Omega_s=\sqrt{\omega_s^2}\), the plasmon
     ///        correlation energy \(E_c=\tfrac12(\sum_s\Omega_s-\mathrm{Tr}\,A)\),
-    ///        and the RPA \(X,Y\) amplitudes. The one solve shared by
-    ///        `DirectRPA<RHF>::run` (dRPA correlation) and `G0W0<RHF>::run` (screened W).
+    ///        and the RPA \(X,Y\) amplitudes used for screening in G0W0.
     ///
     /// The \((A-B)^{\pm1/2}\) factors use `linalg::sym_power`; a positive-
     /// definiteness guard on \(\lambda_{\min}(A-B)\le\)`kAmBFloor` and the
