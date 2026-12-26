@@ -16,7 +16,10 @@ int main(int argc, char** argv) {
     if (argc != 7)
         return 2;
     const std::string molecule = argv[1];
-    const bool water = molecule == "water-sto3g";
+    const bool spherical = molecule == "water-def2svp";
+    const bool water = molecule == "water-sto3g" || spherical;
+    const auto basis =
+        spherical ? cpu::scf::BasisSet::Def2SVP : cpu::scf::BasisSet::STO3G;
     if (!water && molecule != "h2-1.4-bohr" && molecule != "h2-1.8-bohr")
         return 2;
     const double half = molecule == "h2-1.4-bohr" ? .7 : .9;
@@ -30,7 +33,7 @@ int main(int argc, char** argv) {
                                  * units::kBohrInAngstrom;
     }
     frame.box = cpu::Box::cubic(40.);
-    cpu::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200);
+    cpu::scf::RHF hf(basis, 0, 1e-12, 200);
     // The energy tolerance alone permits a sqrt(tol) orbital residual.
     hf.conv_tol_grad = 1e-12;
     cpu::scf::RTTDHF rt(hf, std::stod(argv[2]), std::stoll(argv[3]),
@@ -38,7 +41,7 @@ int main(int argc, char** argv) {
                         std::stoll(argv[6]));
     auto trace = rt.run(frame);
 #ifdef __CUDACC__
-    cuda::scf::RHF gpu(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    cuda::scf::RHF gpu(basis, 0, 1e-12, 200, 0., false);
     cuda::scf::RTTDHF device(gpu, std::stod(argv[2]), std::stoll(argv[3]),
                              {0, 0, std::stod(argv[4])}, std::stoi(argv[5]),
                              std::stoll(argv[6]));
