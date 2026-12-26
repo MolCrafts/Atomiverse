@@ -88,6 +88,7 @@ void bind_potentials(nb::module_& m) {
         .def_prop_ro(
             "born_radii",
             [](const Gb& term) { return to_vector_array(term.born_radii()); },
+            nb::rv_policy::move,
             "Copy of Born radii in run lengths, aligned with radius_tags.")
         .def_prop_ro(
             "radius_tags",
@@ -96,7 +97,7 @@ void bind_potentials(nb::module_& m) {
                 auto tags = term.radius_tags();
                 return to_owned_array<Tags>(tags, {tags.size()});
             },
-            "Copy of atom tags paired with born_radii.")
+            nb::rv_policy::move, "Copy of atom tags paired with born_radii.")
         .def_prop_ro("polar_energy", &Gb::polar_energy,
                      "Polar energy in run units.")
         .def_prop_ro("ace_energy", &Gb::ace_energy,
