@@ -49,6 +49,7 @@
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "distance_lj.h"
 
 namespace {
 
@@ -223,33 +224,6 @@ cpu::Frame rosen_frame(int n) {
     return f;
 }
 
-constexpr double kLjCutoff = 2.5, kLjSkin = 0.3;
-const double kFccA = std::cbrt(4.0 / 0.8); // fcc at reduced density 0.8
-constexpr double kFccBasis[4][3] = {
-    {0, 0, 0}, {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0}};
-
-cpu::Frame lj_frame(int side) {
-    const int n = 4 * side * side * side;
-    cpu::Frame f(n);
-    f.box = cpu::Box::cubic(side * kFccA);
-    for (int i = 0; i < n; ++i) {
-        const int cell = i / 4, b = i % 4;
-        f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_type)[i] = 1;
-        f.span(kAtom_mass)[i] = 1.0;
-        f.span(kAtom_x)[i] = (cell / (side * side) + kFccBasis[b][0] + 0.25
-                              + 0.04 * std::sin(i * 1.7))
-                             * kFccA;
-        f.span(kAtom_y)[i] = ((cell / side) % side + kFccBasis[b][1] + 0.25
-                              + 0.04 * std::sin(i * 2.3))
-                             * kFccA;
-        f.span(kAtom_z)[i] =
-            (cell % side + kFccBasis[b][2] + 0.25 + 0.04 * std::sin(i * 3.1))
-            * kFccA;
-    }
-    return f;
-}
-
 /// Energy per atom [ε] of the perfect fcc lattice under the shifted LJ
 /// (ε = σ = 1, cutoff 2.5): a direct sum over lattice vectors.
 double fcc_energy_per_atom() {
@@ -313,71 +287,20 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style,
     return run;
 }
 
-double lj_energy(cpu::Frame f) {
-    cpu::Evaluate eval;
-    eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
-    eval.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
-    eval.build();
-    eval.run(f);
-    return f.meta.get(kEnergy);
-}
-
 ATV_PERF_CASE(s, {"minimize.distance-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Projected descent on periodic LJ dimers",
-                  {"lj"},
+                  "Projected descent on periodic LJ dimers or chains",
+                  {"lj", "tree"},
                   0.03,
                   1e-5}) {
-    const int side = s.size(23);
-    if (side < 4 || side > 812)
-        throw UsageError("Use an FCC side between 4 and 812");
-    const BigInt steps = s.steps(10);
-    auto initial = lj_frame(side);
-    const int n = initial.nlocal();
-    initial.clear_tag_index();
-    initial.rebuild_tag_index(0, n);
-    for (int i = 0; i < n; i += 2)
-        initial.add_bond(i + 1, i + 2, 1);
-    initial.build_special_list();
-    const double distance = kFccA / std::sqrt(2.);
     cpu::minimizer::Minimize opt;
     if (s.threads() > 0)
         opt.set_threads(s.threads());
-    opt.set_units("lj");
-    opt.set_optimizer(
-        cpu::minimizer::ProjectedGradient({{1, distance}}, 0.002));
     opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff});
     opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
-    opt.add_criterion(cpu::minimizer::DistanceConverged{1e-10});
-    opt.build();
-    s.instrument(opt);
-    auto run = [&](cpu::Frame& f) {
-        if (opt.run(f, steps) != steps)
-            throw std::runtime_error("Distance run stopped before budget");
-    };
-    s.warmup([&] {
-        auto f = initial;
-        run(f);
-    });
-    std::vector<cpu::Frame> frames(s.repeats(), initial);
-    size_t next = 0;
-    s.measure(steps, "iteration", [&] { run(frames[next++]); });
-    const auto& f = frames.back();
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    double residual = 0;
-    for (int i = 0; i < n; i += 2) {
-        double dx = x[i] - x[i + 1], dy = y[i] - y[i + 1], dz = z[i] - z[i + 1];
-        f.box.min_image(dx, dy, dz);
-        residual =
-            std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
-    }
-    s.metric("atoms", n, "count");
-    s.metric("constraints", n / 2, "count");
-    s.check_invariant("distance_residual", residual, 1e-12, "1",
-                      "Maximum relative dimer length error");
-    s.check_cpu_twin("final_energy", f.meta.get(kEnergy), lj_energy(f), 1e-10,
-                     1e-10, "epsilon", "Fresh Evaluate with rebuilt neighbors");
+    measure_distance<cpu::minimizer::ProjectedGradient,
+                     cpu::minimizer::DistanceConverged>(s, opt);
 }
 
 // Same displaced lattice and long-minus-short interval as minimize.lbfgs.

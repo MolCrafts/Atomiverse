@@ -103,6 +103,8 @@ local factors. Block reductions combine the slope, maxima and virial.
 
 The search schedules a bounded number of force calls. A failed projection
 exposes the last feasible origin to the evaluator and cannot be accepted.
-After acceptance remaining calls see the accepted geometry. The terminal
+After acceptance the trial predicate disables further force work. The terminal
 mask preserves the physical force words and corrected stress through
-the remaining budget. Only setup and terminal retrieval read device state.
+already submitted work. A pinned completion word and stream callback limit
+submission to two batches of 32 moves. The replay checks the preceding
+budget, the first converged move and a fresh run with a 2^40 move budget.

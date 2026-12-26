@@ -8,7 +8,7 @@ scope = "Single-rank public C++ ProjectedGradient with optional fixed atoms. Cou
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Analytic KKT and OpenMM Reference cases in regressions/minimizer/distance-constraints-opt. Native timing uses minimize.distance-cpu."
+reason = "Analytic KKT and OpenMM Reference cases in regressions/minimizer/distance-constraints-opt. Native timing uses minimize.distance-cpu and minimize.distance-cuda with lj and tree variants."
 
 [[capabilities]]
 id = "forcefield.lj-pme"

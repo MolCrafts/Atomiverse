@@ -58,9 +58,10 @@ bool check(int n, double d, bool control, bool tilted = false) {
     driver.set_evaluator(backend::BondHarmonic{{0.5, 0}, {0, 0}});
     driver.add_criterion(backend::minimizer::DistanceConverged{1e-11});
     driver.build();
+    const auto start = f;
     bool projection_ok = true;
     if (n == 2 && !tilted) {
-        driver.run(f, 0);
+        projection_ok = driver.run(f, 0) == 0 && !driver.converged();
         // Reference.applyConstraints, openmm.jsonl lines 2 and 6.
         const double projected[][3] = {
             {7.713478315427099, 7.654743157400591, 7.475375578387336},
@@ -80,7 +81,44 @@ bool check(int n, double d, bool control, bool tilted = false) {
         std::printf("initial d=%g E=%.17g %s\n", d, f.meta.get(kEnergy),
                     projection_ok ? "PASS" : "FAIL");
     }
+    f = start;
     const auto steps = driver.run(f, tilted ? 0 : 500);
+    if (tilted)
+        projection_ok &= steps == 0 && !driver.converged();
+    else if (!control) {
+        if (steps < 1 || !driver.converged()
+            || driver.stop_reason() != "distance_converged")
+            return false;
+        for (BigInt budget : {steps - 1, steps, BigInt{1} << 40}) {
+            auto prefix = start;
+            auto moves = driver.run(prefix, budget);
+            bool terminal = budget >= steps;
+            projection_ok &= moves == std::min(budget, steps)
+                             && driver.converged() == terminal;
+            std::printf("budget=%lld moves=%lld terminal=%d\n",
+                        (long long)budget, (long long)moves,
+                        driver.converged());
+            if (!terminal)
+                continue;
+            projection_ok &=
+                driver.stop_reason() == "distance_converged"
+                && close(prefix.meta.get(kEnergy), f.meta.get(kEnergy));
+            for (int k = 0; k < 6; ++k)
+                projection_ok &=
+                    close(prefix.meta.get(kStress)[k], f.meta.get(kStress)[k]);
+            for (int i = 0; i < 2 * n; ++i)
+                for (int a = 0; a < 3; ++a) {
+                    projection_ok &=
+                        close(prefix.span(pos[a])[i], f.span(pos[a])[i])
+                        && close(prefix.span(forces[a])[i],
+                                 f.span(forces[a])[i]);
+                    for (auto key : {minimizer::kDistanceReaction,
+                                     minimizer::kProjectedGradient})
+                        projection_ok &=
+                            close(prefix.span(key)(i, a), f.span(key)(i, a));
+                }
+        }
+    }
     const double energy = f.meta.get(kEnergy);
     const double expected =
         tilted ? 2.25 : (n == 2 ? 0.25 : 1) * (3 - d) * (3 - d);

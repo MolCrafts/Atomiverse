@@ -3,7 +3,9 @@
 #include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include <gtest/gtest.h>
 
 namespace {
@@ -123,5 +125,34 @@ TEST(ProjectedGradient, LaunchRestoresPhysicalStateAfterRejectedTrial) {
                              : 0,
                     1e-6);
     }
+}
+TEST(ProjectedGradient, SetupOutputIncludesLatePeriodicPair) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(16);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_x)[i] = i ? 15.5 : 0.5;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = 1;
+    }
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 2);
+    f.add_bond(1, 2, 1);
+    f.build_special_list();
+    gpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.on(minimizer::Phase::force).add(gpu::PairLJCut{1, 1, 2.5}, 150);
+    opt.set_neighbor(gpu::NeighborList{2.5, 0.3});
+    opt.set_optimizer(gpu::minimizer::ProjectedGradient({{1, 1}}, 0.1));
+    opt.add_criterion(gpu::minimizer::DistanceConverged(1e-10));
+    opt.build();
+    EXPECT_EQ(opt.run(f, 0), 0);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, 1e-10);
+        EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24,
+                    1e-10);
+        EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
+    }
+    EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);
 }
 } // namespace

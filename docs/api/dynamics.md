@@ -152,7 +152,8 @@ atomic force together.
 For CUDA use the same constructors in `ATV::cuda::minimizer` with
 `DistanceConverged` as the sole criterion. Choose a distance tolerance
 attainable at the coordinate precision. The device freezes the first
-terminal state while the driver enqueues the remaining budget. The returned
+terminal state. The driver stops submitting bounded batches as soon as a
+completed batch reports termination. The returned
 count includes only iterations through that state.
 
 Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
