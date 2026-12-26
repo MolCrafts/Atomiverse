@@ -12,6 +12,8 @@
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "force_revision_helpers.h"
+
 using namespace ATV;
 
 namespace {
@@ -133,4 +135,12 @@ TEST(FixAddForce, LaunchRejectsTiltedBox) {
     cpu::Context ctx;
     cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1);
     EXPECT_THROW(pull.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(FixAddForce, ForceRevisionTracksComponentsAndType) {
+    cpu::md::FixAddForce fix{1, 2, 3, 1};
+    atv_test::check_force_revision(fix, fix.Fx, fix.Fy, fix.Fz);
+    const auto before = fix.force_revision();
+    fix.type_id = 2;
+    EXPECT_NE(before, fix.force_revision());
 }

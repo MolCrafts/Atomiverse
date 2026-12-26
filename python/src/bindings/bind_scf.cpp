@@ -577,6 +577,18 @@ void bind_scf(nb::module_& m) {
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
+    rks.def(
+           "grid_electrons",
+           [](const MethodHandle<RKS>& self) {
+               return self.method.grid_electrons();
+           },
+           "Electron count on the last physical XC grid [electrons].")
+        .def(
+            "grid_xc_energy",
+            [](const MethodHandle<RKS>& self) {
+                return self.method.grid_xc_energy();
+            },
+            "Integrated semilocal XC energy [Hartree].");
     bind_single_point(rks);
     bind_ks_grid(rks);
 

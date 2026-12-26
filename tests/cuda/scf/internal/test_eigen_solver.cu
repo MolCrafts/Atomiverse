@@ -4,7 +4,7 @@
 ///
 /// The matrix order selects the dispatch path, so each check runs over the
 /// orders that sit on either side of a path boundary: 10 / 43 (UHF / RHF
-/// scale), 33, 64 / 65 (library / device boundary), 112 (water-16), 116 / 117
+/// scale), 32 / 33 (library / device boundary), 64, 65, 112, 116 / 117
 /// (shared-memory capacity edge / next), 215 (dense HF index limit) and 216
 /// (generic synthetic order beyond the molecular dense limit).
 #include <cmath>
@@ -132,7 +132,7 @@ TEST(EigenSolver, StepSolvesTridiagonalSpectrumAndEigenvectors) {
     // generic synthetic SCF helper retains its larger-matrix library
     // contract; this test makes no CUDA-only residency claim for that
     // legacy branch.
-    for (int n : {33, 64, 65, 116, 117, 215, 216}) {
+    for (int n : {32, 33, 64, 65, 116, 117, 215, 216}) {
         SCOPED_TRACE(order_trace(n));
         Harness h(n);
         h.check_tridiagonal();

@@ -18,6 +18,7 @@
 
 #include "../../../../tools/pyscf_oracle/overlap_derivatives_cpu_fixture.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/overlap_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -119,6 +120,36 @@ void expect_response_pin(int index) {
                         sph);
     }
 }
+TEST(OverlapDerivatives, ComputeContractedGPair) {
+    // PySCF 2.15.1, pin_rhf_high_l.py, shells 4 and 10.
+    const double alpha[] = {.9, .4},
+                 coeff[] = {.7470751769771943, .03442592325631634};
+    std::vector<native::Shell> shells;
+    std::vector<int> owners;
+    const internal::CartToSph table;
+    const auto& g = table.matrix(4);
+    std::vector<double> transform(30 * 18);
+    for (int a = 0; a < 2; ++a) {
+        for (int i = 0; i < 15; ++i) {
+            shells.push_back(
+                {2, alpha, coeff, {.2 * a, -.6 * a, .8 * a}, 4, i});
+            owners.push_back(a);
+            for (int j = 0; j < 9; ++j)
+                transform[(15 * a + i) * 18 + 9 * a + j] = g(i, j);
+        }
+    }
+    OverlapResponse e;
+    e.build({{1, {0, 0, 0}}, {1, {.2, -.6, .8}}}, shells, owners, 18,
+            transform);
+    const std::vector<double> w(18 * 18);
+    e.compute(w.data());
+    // Canonical block is transposed, so shell 4 is the second leg.
+    EXPECT_NEAR(e.block(1, 0)[3 * 225], .24596404657207116, 1e-11);
+    EXPECT_NEAR(e.block(1, 0)[6 * 225 - 1], .7772732178973207, 1e-11);
+    EXPECT_NEAR(e.block(1, 0, true)[3 * 81], .35136287043629566, 1e-11);
+    EXPECT_NEAR(e.block(1, 0, true)[6 * 81 - 1], .17883590524412343, 1e-11);
+}
+
 TEST(OverlapDerivatives, WaterPins) {
     const ResponseThreads threads;
     expect_response_pin(0);
@@ -474,7 +505,7 @@ TEST(OverlapDerivatives, WorkspaceAdmission) {
     exact.compute(f.w.data());
     EXPECT_EQ(response_values(exact.shell_pulay(), 3 * f.nbas), prior);
     auto bad = b.shells.shells;
-    bad[0].l = 4;
+    bad[0].l = 5;
     EXPECT_THROW(e.build(b.atoms.atoms, bad, b.shells.atom_of, f.ncart, {}),
                  std::invalid_argument);
     auto owner = b.shells.atom_of;
