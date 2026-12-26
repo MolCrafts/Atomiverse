@@ -84,6 +84,43 @@ TEST(PimInducedDipole, LaunchMatchesCpu) {
     }
 }
 
+TEST(PimInducedDipole, LaunchStopsAtFirstStrictlyConvergedUpdate) {
+    for (double tol : {0.25, 0.26}) {
+        ATV::cuda::PimInducedDipole device(6, {0, 1}, 0, tol, 1000000000);
+        ATV::cuda::Evaluate eval;
+        eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
+        eval.set_evaluator_ref(device);
+        eval.build();
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(16);
+        for (int i = 0; i < 2; ++i) {
+            frame.span(kAtom_tag)[i] = frame.span(kAtom_type)[i] = i + 1;
+            frame.span(kAtom_mass)[i] = 1;
+            frame.span(kAtom_charge)[i] = i ? -1 : 1;
+            frame.span(kAtom_x)[i] = 1 + 2 * i;
+            frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 1;
+        }
+        eval.run(frame);
+        EXPECT_EQ(device.last_pol_iters(), tol == 0.25 ? 2 : 1);
+        EXPECT_DOUBLE_EQ(device.last_mu().at(0), 0.25);
+    }
+}
+
+TEST(PimInducedDipole, OnRetrieveReportsNonfiniteSeed) {
+    ATV::cuda::PimInducedDipole device(6, {1, 1.5});
+    device.mu_guess.assign(9, NAN);
+    ATV::cuda::Evaluate eval;
+    eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
+    eval.set_evaluator_ref(device);
+    eval.build();
+    cpu::Frame frame(3);
+    populate(frame);
+    EXPECT_THROW(eval.run(frame), std::runtime_error);
+    EXPECT_FALSE(device.last_pol_converged());
+    EXPECT_EQ(device.last_pol_iters(), 1);
+    EXPECT_TRUE(device.last_mu().empty());
+}
+
 TEST(PimInducedDipole, OnRetrieveReportsExhaustion) {
     ATV::cuda::PimInducedDipole device(6, {1, 1.5}, 0.39, 1e-12, 1);
     ATV::cuda::Evaluate eval;

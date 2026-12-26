@@ -1,7 +1,16 @@
 #include "atomiverse/cuda/component/context.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/frame/energy_term.cuh"
+#include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pim_induced_dipole.cuh"
 #include "atomiverse/potentials/internal/pim.h"
-#include "internal/cluster_tile.cuh"
+#include "nlist_data.cuh"
+#ifdef ATV_GPU_HIP
+#include <hip/hip_cooperative_groups.h>
+#else
+#include <cooperative_groups.h>
+#endif
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
 namespace ATV::cuda {
@@ -14,7 +23,7 @@ struct Status {
     int active, accepted, iterations;
     bool consumed;
     Failure error;
-    double energy;
+    double energy, maximum;
 };
 struct Tiles {
     const int *index, *rows, *cols;
@@ -26,7 +35,7 @@ struct Tiles {
 struct Work {
     double *alpha, *root, *charge;
     double *field[3], *mu[2][3];
-    double *result, *partial;
+    double* result;
     TagInt* tags;
     Status* status;
 };
@@ -36,7 +45,7 @@ __global__ void reset_status(Status* status) {
         status->active = 0;
         status->iterations = 0;
         status->accepted = 1;
-        status->energy = 0;
+        status->energy = status->maximum = 0;
     }
 }
 __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
@@ -62,13 +71,10 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
 // One lane owns the complete directed sum. Like GbObc2, broadcast even
 // from padding lanes, and ignore special-bond masks on this field walk.
 template <Pass pass>
-__global__ void walk(Tiles t, Work w, int old, Frame::Atoms atoms,
-                     ForceFault* fault, bool forces) {
+__device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
+                       ForceFault* fault, bool forces, EnergyTerm energy,
+                       double* stress) {
     using warp::shuffle_converged;
-    if (w.status->error != Failure::None
-        || (pass == Pass::Update && !w.status->active))
-        return;
-    const int s = blockIdx.x * blockDim.x + threadIdx.x;
     const int ci = s / width, lane = s % width;
     const int source = pass == Pass::Force ? w.status->accepted : old;
     const auto box = t.box.current();
@@ -166,67 +172,76 @@ __global__ void walk(Tiles t, Work w, int old, Frame::Atoms atoms,
             }
         }
     }
-    if constexpr (pass == Pass::Update) {
-        using Reduce = cub::BlockReduce<double, threads>;
+    if constexpr (pass == Pass::Force) {
+        using Values = ::cuda::std::array<double, 7>;
+        using Reduce = cub::BlockReduce<Values, threads>;
         __shared__ typename Reduce::TempStorage temp;
-        const double maximum = Reduce(temp).Reduce(delta, ::cuda::maximum<>{});
-        if (!threadIdx.x)
-            w.partial[blockIdx.x] = maximum;
+        Values values{};
+        values[0] = e;
+        for (int d = 0; d < 6; ++d)
+            values[d + 1] = v[d];
+        const auto out =
+            Reduce(temp).Reduce(values, SumComponents<double, 7>{});
+        if (!threadIdx.x) {
+            atomicAdd(&w.status->energy, out[0]);
+            if (!blockIdx.x)
+                w.status->consumed = true;
+            if (energy)
+                energy.add(out[0]);
+            if (stress)
+                for (int d = 0; d < 6; ++d)
+                    atomicAdd(stress + d, out[d + 1]);
+        }
     }
-    if constexpr (pass == Pass::Force)
-        internal::tally<true, threads>(e, v, w.partial, gridDim.x, blockIdx.x);
+    return delta;
 }
 
-// Nonfinite updates reduce to infinity, so a single maximum carries both
-// the convergence metric and the failure indication.
-__global__ void decide(Work w, int blocks, int iteration, int budget,
-                       double tol) {
+template <Pass pass>
+__global__ void evaluate(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
+                         bool forces, EnergyTerm energy, double* stress) {
+    if (w.status->error == Failure::None)
+        walk<pass>(t, w, 0, blockIdx.x * threads + threadIdx.x, atoms, fault,
+                   forces, energy, stress);
+}
+
+// A resident grid owns the Jacobi loop. The first barrier publishes the
+// next moments and block maxima, the second publishes the scalar verdict.
+__global__ void solve(Tiles t, Work w, int budget, double tol) {
+    const auto grid = cooperative_groups::this_grid();
     auto& status = *w.status;
-    if (!status.active || status.error != Failure::None)
-        return;
-    double delta = 0;
-    for (int i = threadIdx.x; i < blocks; i += threads)
-        delta = fmax(delta, w.partial[i]);
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ typename Reduce::TempStorage temp;
-    const double maximum = Reduce(temp).Reduce(delta, ::cuda::maximum<>{});
-    if (!threadIdx.x) {
-        status.iterations = iteration;
-        if (!isfinite(maximum))
-            status.error = Failure::Nonfinite;
-        else if (maximum < tol) {
-            status.accepted = iteration % 2;
-            status.active = 0;
-        } else if (iteration == budget)
-            status.error = Failure::Exhausted;
-    }
-}
-
-__global__ void finish(Work w, int blocks, EnergyTerm energy, double* stress) {
-    if (w.status->error != Failure::None)
-        return;
-    using Values = ::cuda::std::array<double, 7>;
-    using Reduce = cub::BlockReduce<Values, threads>;
-    __shared__ typename Reduce::TempStorage temp;
-    Values values{};
-    for (int i = threadIdx.x; i < blocks; i += threads)
-        for (int d = 0; d < 7; ++d)
-            values[d] += w.partial[d * blocks + i];
-    const auto out = Reduce(temp).Reduce(values, SumComponents<double, 7>{});
-    if (!threadIdx.x) {
-        w.status->energy = out[0];
-        w.status->consumed = true;
-        if (energy)
-            energy.add(out[0]);
-        if (stress)
-            for (int d = 0; d < 6; ++d)
-                atomicAdd(stress + d, out[d + 1]);
+    while (status.active && status.error == Failure::None) {
+        double delta = 0;
+        for (int base = blockIdx.x * threads; base < t.clusters * width;
+             base += gridDim.x * threads)
+            delta =
+                fmax(delta, walk<Pass::Update>(t, w, status.iterations % 2,
+                                               base + threadIdx.x, {}, nullptr,
+                                               false, {}, nullptr));
+        const double maximum = Reduce(temp).Reduce(delta, ::cuda::maximum<>{});
+        if (!threadIdx.x)
+            atomic_max_nonneg(&status.maximum, maximum);
+        grid.sync();
+        if (grid.thread_rank() == 0) {
+            ++status.iterations;
+            if (!isfinite(status.maximum))
+                status.error = Failure::Nonfinite;
+            else if (status.maximum < tol) {
+                status.accepted = status.iterations % 2;
+                status.active = 0;
+            } else if (status.iterations == budget)
+                status.error = Failure::Exhausted;
+            status.maximum = 0;
+        }
+        grid.sync();
     }
 }
 } // namespace
 
 struct PimInducedDipole::State {
-    thrust::device_vector<double> types, seed, planes, result, partial;
+    thrust::device_vector<double> types, seed, planes, result;
+    int resident_blocks;
     thrust::device_vector<TagInt> tags;
     thrust::device_vector<Status> status;
     Work work{};
@@ -273,7 +288,13 @@ void PimInducedDipole::build(const BuildContext& ctx) {
     s.planes.resize(12 * slots);
     s.result.resize(3 * n);
     s.tags.resize(n);
-    s.partial.resize(7 * ((n + threads - 1) / threads));
+    int device, sms, per_sm;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, solve,
+                                                                 threads, 0));
+    s.resident_blocks = std::min(grid_size(n, threads), sms * per_sm);
     auto& w = s.work;
     w.alpha = s.planes.data().get();
     w.root = w.alpha + slots;
@@ -285,7 +306,6 @@ void PimInducedDipole::build(const BuildContext& ctx) {
     }
     w.result = s.result.data().get();
     w.tags = s.tags.data().get();
-    w.partial = s.partial.data().get();
     w.status = s.status.data().get();
 }
 
@@ -317,24 +337,25 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             tt_b,
             s.k,
             ctx.runtime.host_box};
-    const auto w = s.work;
+    auto w = s.work;
     const int blocks = (n + threads - 1) / threads;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     reset_status<<<1, 1, 0, stream>>>(w.status);
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(),
                                            s.types.size(), s.seed.data().get());
-    walk<Pass::Permanent>
-        <<<blocks, threads, 0, stream>>>(t, w, 0, f.atoms, nullptr, false);
-    for (int it = 0; it < pol_max_iter; ++it) {
-        walk<Pass::Update><<<blocks, threads, 0, stream>>>(
-            t, w, it % 2, f.atoms, nullptr, false);
-        decide<<<1, threads, 0, stream>>>(w, blocks, it + 1, pol_max_iter,
-                                          pol_tol);
-    }
-    walk<Pass::Force><<<blocks, threads, 0, stream>>>(
-        t, w, 0, f.atoms, f.force_fault, ctx.forces_requested);
-    finish<<<1, threads, 0, stream>>>(
-        w, blocks,
+    evaluate<Pass::Permanent><<<blocks, threads, 0, stream>>>(
+        t, w, f.atoms, nullptr, false, {}, nullptr);
+    void* args[] = {&t, &w, &pol_max_iter, &pol_tol};
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+        reinterpret_cast<const void*>(solve), s.resident_blocks, threads, args,
+        0, stream));
+#else
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(solve, s.resident_blocks,
+                                               threads, args, 0, stream));
+#endif
+    evaluate<Pass::Force><<<blocks, threads, 0, stream>>>(
+        t, w, f.atoms, f.force_fault, ctx.forces_requested,
         energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
