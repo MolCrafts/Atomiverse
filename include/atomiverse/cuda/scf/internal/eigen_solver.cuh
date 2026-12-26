@@ -10,8 +10,7 @@
 ///
 /// Uses sorted FP64 cuSOLVER batched Jacobi through order 32, and an
 /// explicitly device-controlled cyclic Jacobi kernel for orders 33..215.
-/// Both evolving Jacobi matrices use shared memory when device capacity
-/// permits; larger matrices retain the same algorithm in device memory.
+/// A cooperative grid updates both evolving matrices in device memory.
 /// Only mapped integer success/failure state is inspected by the host on
 /// these paths. Larger generic/synthetic matrices retain legacy syevd and
 /// its internal norm readback; molecular HF rejects those dimensions before
@@ -38,7 +37,7 @@ namespace internal {
 /// Eigenvalues written to the SCF workspace `ws.eig`, eigenvectors to `ws.C`.
 class EigenSolver {
   public:
-    /// @brief Reserve library/global scratch or opt in to shared matrices.
+    /// @brief Reserve library or cooperative Jacobi scratch.
     /// @param ctx Build context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
@@ -53,12 +52,14 @@ class EigenSolver {
 
     /// Enqueue on the build stream. The caller owns two device status words.
     void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
-    /// @brief Size a resident cooperative grid at setup for a Gram order above 32.
-    static int gram_blocks(int n);
-    /// @brief Enqueue unsorted Gram eigenpairs with n*n + 3 + 4*ceil(n/2)
+    /// @brief Size a resident cooperative grid at setup for an order above 32.
+    static int jacobi_blocks(int n);
+    /// @brief Enqueue Jacobi eigenpairs (sorted for SCF, unordered for Gram)
+    /// with n*n + 3 + 4*ceil(n/2)
     /// doubles of scratch and two device status words.
-    static void launch_gram(const SolverContext& ctx, SCFWorkspace& ws,
-                            int blocks, double* work, int* status);
+    static void launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,
+                              int blocks, double* work, int* status,
+                              bool sorted);
     static constexpr int jacobi_limit = 215;
 
     /// @brief Free cuSOLVER handle and workspace.
@@ -78,7 +79,7 @@ class EigenSolver {
     void* jacobi_params_ = nullptr; ///< Parameters for the small cuSOLVER path.
     void* d_work_ = nullptr; ///< Library scratch or custom Jacobi matrix.
     std::size_t device_work_bytes_ = 0; ///< Reserved device workspace [bytes].
-    std::size_t shared_matrix_bytes_ = 0; ///< Jacobi dynamic shared bytes/CTA.
+    int blocks_ = 0;                    ///< Resident Jacobi grid size.
     int library_work_elements_ = 0; ///< Small-matrix library scratch length.
     int n_ = 0;                     ///< Matrix order reserved in build.
     int* d_info_ = nullptr; ///< Device alias of the mapped control status.

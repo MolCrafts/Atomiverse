@@ -65,9 +65,10 @@ because RᵀS̄R = I. Scatter RV in descending ε order with the valence
 weights. Each Gram inverse square root uses the resident SCF eigensolver
 and scales its eigenvectors in parallel over matrix elements. Above order
 32 a cooperative grid distributes disjoint pairs in each cyclic Jacobi
-round. All blocks use the same rotations for A ← JᵀAJ and U ← UJ and
+round for both the SCF and Gram solves. The SCF solve sorts the diagonal
+with CUB and distributes the column permutation across the grid. All blocks use the same rotations for A ← JᵀAJ and U ← UJ and
 reduce the off-diagonal norm on device. Eigenpair order cancels in
-U diag(λ⁻¹ᐟ²) Uᵀ, so this path omits sorting. For the
+U diag(λ⁻¹ᐟ²) Uᵀ, so the Gram solve omits sorting. For the
 final check, threads square the entries of CᵀSC − I in place and CUB
 sums the entire matrix using the radial solver workspace. The square
 root of this sum must be below 1e-9. Each block sums squared projections

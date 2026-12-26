@@ -271,7 +271,7 @@ void NpaDevice::build(const Basis& basis) {
         ws.C = scratch_ + 6 * nn;
         ws.eig = scratch_ + 9 * nn;
         if (ws.n > 32)
-            gram_blocks_[i] = EigenSolver::gram_blocks(ws.n);
+            gram_blocks_[i] = EigenSolver::jacobi_blocks(ws.n);
         else
             gram_[i].build(ctx_, ws);
     }
@@ -352,7 +352,8 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
         const int* status = info_;
         if (gram_blocks_[i]) {
             // tmp and v are both dead until scaling starts.
-            EigenSolver::launch_gram(ctx_, space, gram_blocks_[i], tmp, info_);
+            EigenSolver::launch_jacobi(ctx_, space, gram_blocks_[i], tmp, info_,
+                                       false);
         } else {
             status = gram_[i].enqueue(ctx_, space);
         }

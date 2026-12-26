@@ -5,7 +5,7 @@
 /// The matrix order selects the dispatch path, so each check runs over the
 /// orders that sit on either side of a path boundary: 10 / 43 (UHF / RHF
 /// scale), 32 / 33 (library / device boundary), 64, 65, 112, 116 / 117
-/// (shared-memory capacity edge / next), 215 (dense HF index limit) and 216
+/// (even and odd orders), 215 (dense HF index limit) and 216
 /// (generic synthetic order beyond the molecular dense limit).
 #include <cmath>
 #include <cstdio>
