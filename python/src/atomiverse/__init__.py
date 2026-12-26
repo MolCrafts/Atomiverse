@@ -32,6 +32,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.barostat.BerendsenBarostat``     ``BerendsenBarostat``       ``cpu::md::Barostat``
 ``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
 ``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
+``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
 ``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
 ``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
 ``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
@@ -50,6 +51,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
 ``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
 ``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
+``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
+``potentials.pair.CoulWolf``          ``PairCoulWolf``            ``cpu::PairCoulWolf``
 ``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
 ``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
 ``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
@@ -58,6 +61,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
 ``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
 ``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
+``longrange.Ewald2D``                 ``Ewald2D``                 ``cpu::Ewald2D``
 ``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
 ``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
@@ -65,6 +69,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
+``potentials.angle.Charmm``           ``AngleCharmm``             ``cpu::AngleCharmm``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
 ``potentials.dihedral.Fourier``       ``DihedralFourier``         ``cpu::DihedralFourier``
@@ -76,6 +81,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``recorder.MrecRecorder``             ``MrecRecorder``            ``cpu::MrecRecorder``
 ``montecarlo.MC``                     ``MC``                      ``cpu::mc::MC``
 ``montecarlo.KMC``                    ``KMC``                     ``cpu::mc::KMC``
+``montecarlo.Widom``                  ``Widom``                   ``cpu::Widom``
+``montecarlo.WidomPotential``         ``WidomPotential``          ``cpu::WidomPotential``
 ``montecarlo.NptMC``                  ``NptMC``                   ``MC::set_npt``
 ``montecarlo.GCMC``                   ``GCMC``                    ``MC::set_gcmc``
 ``montecarlo.TranslateMove``          ``TranslateMove``           ``cpu::mc::TranslateMove``
@@ -90,12 +97,21 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
+``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>``
+``scf.ExcitationChannel``             ``ExcitationChannel``       ``cpu::scf::ExcitationChannel``
+``scf.ExcitedStatesResult``           ``ExcitedStatesResult``     ``cpu::scf::ExcitedStatesResult``
+``scf.Stability``                     ``Stability``               ``cpu::scf::Stability<RHF>``
+``scf.StabilityResult``               ``StabilityResult``         ``cpu::scf::StabilityResult``
 ``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
+``scf.ADC``                           ``ADC``                     ``cpu::scf::ADC<RHF>``
+``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
+``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``
+``scf.SelectedCIResult``              ``SelectedCIResult``        ``cpu::scf::SelectedCIResult``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
 ``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
@@ -148,6 +164,10 @@ it diagonalizes into. Translations and rotations are projected out, so
 ``frequencies`` holds exactly ``3N-6`` entries (``3N-5`` when linear, none
 at all for a lone atom) in cm⁻¹, and the thermochemistry is reported in
 Hartree relative to an electronic energy of zero.
+For crystals, ``Phonon.run(unit)`` returns the unprojected supercell
+spectrum and force constants in a ``PhononResult``. Reuse them with
+``PhononDispersion.compute(result, unit)`` to obtain a
+``PhononDispersionResult`` along a fractional reciprocal path.
 ``help(atomiverse.vibration)`` gives the frame contract (masses come from
 the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
@@ -289,6 +309,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
+    "PairCoulDSF": ("atomiverse.potentials.pair", "CoulDSF"),
+    "PairCoulWolf": ("atomiverse.potentials.pair", "CoulWolf"),
+    "GbObc2": ("atomiverse.potentials", "GbObc2"),
     "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse"),
     "PairBuck": ("atomiverse.potentials.pair", "Buck"),
@@ -297,6 +320,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
     "CoulLong": ("atomiverse.longrange", "CoulLong"),
+    "Ewald2D": ("atomiverse.longrange", "Ewald2D"),
     "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
     "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
@@ -304,8 +328,14 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
+    "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
+    "ChargingWork": ("atomiverse.md", "ChargingWork"),
+    "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
+    "ConstPotBO": ("atomiverse.md", "ConstPotBO"),
+    "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
+    "ElastanceObserver": ("atomiverse.md", "ElastanceObserver"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
@@ -317,6 +347,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MrecRecorder": ("atomiverse.recorder", "MrecRecorder"),
     "MC": ("atomiverse.montecarlo", "MC"),
     "KMC": ("atomiverse.montecarlo", "KMC"),
+    "Widom": ("atomiverse.montecarlo", "Widom"),
+    "WidomPotential": ("atomiverse.montecarlo", "WidomPotential"),
     "NptMC": ("atomiverse.montecarlo", "NptMC"),
     "GCMC": ("atomiverse.montecarlo", "GCMC"),
     "TranslateMove": ("atomiverse.montecarlo", "TranslateMove"),
@@ -347,6 +379,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
+    "IPEA": ("atomiverse.semiempirical", "IPEA"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
     "DFTB3": ("atomiverse.semiempirical", "DFTB3"),
@@ -364,6 +397,10 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
+    "Phonon": ("atomiverse.vibration", "Phonon"),
+    "PhononResult": ("atomiverse.vibration", "PhononResult"),
+    "PhononDispersion": ("atomiverse.vibration", "PhononDispersion"),
+    "PhononDispersionResult": ("atomiverse.vibration", "PhononDispersionResult"),
     "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
     "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
@@ -378,7 +415,12 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
     "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential"),
     "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential"),
+    "Stability": ("atomiverse.scf", "Stability"),
+    "StabilityResult": ("atomiverse.scf", "StabilityResult"),
     "RHF": ("atomiverse.scf", "RHF"),
+    "TDA": ("atomiverse.scf", "TDA"),
+    "ExcitationChannel": ("atomiverse.scf", "ExcitationChannel"),
+    "ExcitedStatesResult": ("atomiverse.scf", "ExcitedStatesResult"),
     "UHF": ("atomiverse.scf", "UHF"),
     "ROHF": ("atomiverse.scf", "ROHF"),
     "GHF": ("atomiverse.scf", "GHF"),
@@ -386,13 +428,18 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP2Result": ("atomiverse.scf", "MP2Result"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
+    "ADC": ("atomiverse.scf", "ADC"),
+    "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
+    "SelectedCI": ("atomiverse.scf", "SelectedCI"),
+    "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
+    "TDDFT": ("atomiverse.scf", "TDDFT"),
     "UKS": ("atomiverse.scf", "UKS"),
 }
 
@@ -458,6 +505,9 @@ _PUBLIC: tuple[str, ...] = (
     "PairLJCutCoulLong",
     "LJTypeCoeff",
     "R4TypeCoeff",
+    "PairCoulDSF",
+    "PairCoulWolf",
+    "GbObc2",
     "PairCoulCut",
     "PairMorse",
     "PairBuck",
@@ -466,14 +516,21 @@ _PUBLIC: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "CoulLong",
+    "Ewald2D",
     "KSpaceEwald",
     "NeighborList",
     "BondHarmonic",
     "BondFene",
     "AngleHarmonic",
     "AngleCosine",
+    "AngleCharmm",
     "FixEfield",
+    "ChargingWork",
+    "QEq",
     "ConfigurationalTemperature",
+    "ConstPotBO",
+    "ChargeChargeAutocorr",
+    "ElastanceObserver",
     "DihedralMultiHarmonic",
     "DihedralCharmm",
     "DihedralFourier",
@@ -484,6 +541,8 @@ _PUBLIC: tuple[str, ...] = (
     "XYZ",
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",
@@ -514,6 +573,7 @@ _PUBLIC: tuple[str, ...] = (
     "RM1Result",
     "MNDOResult",
     "PM3Result",
+    "IPEA",
     "DFTB0",
     "DFTB2",
     "DFTB3",
@@ -525,6 +585,10 @@ _PUBLIC: tuple[str, ...] = (
     "kDftbSpinConstantsLdaHa",
     "Hessian",
     "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
     "StaticProblem",
     "LinearTetrahedron",
     "QuadraticTetrahedron",
@@ -534,7 +598,12 @@ _PUBLIC: tuple[str, ...] = (
     "BandCholesky",
     "single_point",
     "Evaluate",
+    "Stability",
+    "StabilityResult",
     "RHF",
+    "TDA",
+    "ExcitationChannel",
+    "ExcitedStatesResult",
     "UHF",
     "ROHF",
     "GHF",
@@ -542,9 +611,14 @@ _PUBLIC: tuple[str, ...] = (
     "MP2Result",
     "MP3",
     "MP3Result",
+    "ADC",
+    "IPADC2Result",
     "FCI",
     "FCIResult",
+    "SelectedCI",
+    "SelectedCIResult",
     "RKS",
+    "TDDFT",
     "UKS",
     "CudaMP2",
     "CudaRHF",

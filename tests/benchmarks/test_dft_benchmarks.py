@@ -23,6 +23,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "BLYP",
         "B3LYP",
         "CAMB3LYP",
+        "WB97M",
     }
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
@@ -46,6 +47,19 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
                 c.observable == "forces_hartree_per_bohr" and c.atol == 1e-6
                 for c in item.checks
             )
+
+
+@pytest.mark.parametrize("spec,charge", [(RKS, 0), (UKS, 1)])
+def test_wb97m_excludes_nonlocal_correlation_and_dispersion(spec, charge):
+    rows = [item for item in spec.rows if item.model["xc"] == "WB97M"]
+    assert {item.task for item in rows} == {"energy", "forces"}
+    for item in rows:
+        model = item.model
+        assert model["basis"] == "def2-TZVPPD" and not model["cartesian"]
+        assert model["pyscf_xc"] == "wb97m-v"
+        assert model["nlc"] == 0 and model["disp"] is None
+        assert model["alignment"] == 1 and not model["sort_grids"]
+        assert all(s.charge == s.spin == charge for s in item.systems)
 
 
 def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monkeypatch):

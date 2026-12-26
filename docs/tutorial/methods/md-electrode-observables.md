@@ -1,6 +1,83 @@
 # Electrode observables
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+## Measure the response of two plates
+
+Use a separate `ConstPotBO` for each live MD driver. Register it first,
+then register each observer instance once. Distinct observers can read
+the same solution. Each electrode selects a unique Frame `type_id` at an
+applied voltage. The run raises an error if any selected type is absent.
+Supply a `charge` column in e even for initially uncharged
+plates. In this vacuum example the zero field leaves the two sites at rest.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import units
+from atomiverse.md import (
+    MD, ChargeChargeAutocorr, ConstPotBO, ElastanceObserver, FixEfield,
+)
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+units.annotate(frame, "metal")
+
+bo = ConstPotBO(eta=1.0)  # inverse angstroms
+bo.add_electrode(1, 0.0).add_electrode(2, 1.0, eta=1.5)
+corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
+response = ElastanceObserver(bo)
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.1))  # ps
+sim.set_evaluator(FixEfield(0, 0, 0))
+sim.set_observer(bo).set_observer(corr).set_observer(response)
+sim.run(frame, 0)
+sim.run(frame, 7)
+print(bo.total_charge(0), response.last_capacitance)  # about -0.04646 e, 0.04646 e/V
+print(bo.matrix_condition, response.last_condition)  # 1.5, about 1.94409
+print(corr.n_samples, corr.C0, corr.C_lag(1))  # 3, zero variance and covariance
+```
+
+Keep the electrode geometry fixed. Configure all groups and neutrality
+before running. By default the electrode charges sum to zero. With
+`bo.global_electroneutrality = True` the sum also includes electrolyte
+charges. Set `bo.electroneutrality = False` to disable projection.
+The driver retains the live components locally. They cannot be serialized
+into an MPI task.
+
+Initialization solves the charges without sampling. Continued runs on the
+same Frame keep the step index and history. Group zero is the first plate.
+Sampling occurs at zero-based indices divisible by `every`.
+Here indices 2, 4 and 6 remain after index 0 leaves the window.
+For the retained \(n\) samples (at most `max_lag + 1`) with mean \(\bar Q\),
+the covariance is
+
+\[
+C(\ell)=\frac{1}{n-\ell}\sum_{i=0}^{n-\ell-1}(Q_i-\bar Q)(Q_{i+\ell}-\bar Q).
+\]
+
+`C0` is the population variance in e². `C_lag` takes a delay in samples
+and returns zero for negative or unavailable lags. Both constructor
+parameters must be positive integers.
+
+`last_condition` is the largest eigenvalue divided by the smallest for
+the positive definite elastance matrix, including mutual coupling.
+`matrix_condition` uses only the extreme diagonal entries. For two plates
+`last_capacitance` reports the magnitude of the last plate's charge divided
+by the absolute voltage difference (zero for zero difference). A moving
+ion can change this ratio at fixed voltage. Differential capacitance
+requires a separate measurement.
+
+## Other electrode observables
+
+> The archived regression commands below are historical.
 
 Analysis and bookkeeping Components for classical constant-potential electrode
 cells. They never solve electrode charges: they read whatever `kAtom_charge`
@@ -18,7 +95,7 @@ no `*Config` bag and no factory.
 - `cpu::PotentialProfile` — `Observer`, default `end_of_step` @ +45, bound with
   `set_observer_ref`: the planar electrostatic potential profile \(\Psi(z)\).
 
-All sections run on CPU only. The case also registers the section
+The archived case also includes the section
 `thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
 has no section on this page.
 
@@ -307,6 +384,55 @@ Scalfi check: \(Q_L = 0.4\,\mathrm{e}\), \(\Delta\psi = 1.0\,\mathrm{V}\),
 | Domain | owned atoms (`nlocal`); global total via the energy `Reduce` when multi-rank |
 
 ### Usage
+
+For local Python `Evaluate` or `MD` runs, use `units="metal"` and supply both `type_id`
+(UInt) and `charge` (in e). Each distinct electrode type takes one potential
+in volts. The evaluator ignores other types and leaves forces unchanged.
+Register it after any charge update. The MPI launcher cannot transport this
+evaluator.
+
+This example evaluates two plates without advancing the atoms. Each plate
+holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ChargingWork, MD, VelocityVerlet
+
+atoms = molpy.Block()
+atoms.insert("type_id", np.repeat(np.array([1, 2], dtype=np.uint32), 4))
+atoms.insert("charge", np.repeat([0.1, -0.1], 4))
+atoms.insert("mass", np.full(8, 12.011))
+atoms.insert("x", np.tile(np.arange(4, dtype=float), 2))
+atoms.insert("z", np.repeat([0.0, 10.0], 4))
+for key in ("y", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(8))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5])
+md = MD(device="cpu", units="metal")
+md.set_integrator(VelocityVerlet(0.001))
+md.set_evaluator(work)
+md.run(frame, 0)
+print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
+```
+
+For one evaluation without an integrator, use the same frame and potentials.
+
+```python
+from atomiverse import Evaluate
+
+work = ChargingWork([1, 2], [0.5, -0.5])
+evaluation = Evaluate(device="cpu", units="metal")
+evaluation.set_evaluator(work)
+evaluation.run(frame)
+print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
+```
+
+The equivalent C++ evaluation uses the same fixed charges.
 
 ```cpp
 cpu::Frame frame(8);
