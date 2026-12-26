@@ -203,14 +203,14 @@ __global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6,
     }
 }
 
-template <class Pair>
-__global__ void publish(Data<Pair> d, double* energy) {
+__global__ void publish(int n, const double* energies, double from_hartree,
+                        double* energy) {
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ typename Reduce::TempStorage temp;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const double total = Reduce(temp).Sum(i < d.n ? d.energy[i] : 0.0);
+    const double total = Reduce(temp).Sum(i < n ? energies[i] : 0.0);
     if (threadIdx.x == 0)
-        atomicAdd(energy, total * d.units.from_hartree);
+        atomicAdd(energy, total * from_hartree);
 }
 
 template <class Pair>
@@ -239,8 +239,7 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a,
     if (!ctx.frame.atoms.atomic_number)
         throw std::invalid_argument(
             "Molecular D3: populate Frame.span(kAtom_atomic_number) with "
-            "elemental "
-            "Z");
+            "elemental Z");
     d.units.prepare(ctx.runtime.units.physical());
     const auto* list = ctx.runtime.md.pair_list;
     if (!list || !(list->skin > 0 && list->cutoff >= cutoff / d.units.to_bohr))
@@ -297,7 +296,7 @@ template <class Pair>
 void Workspace<Pair>::launch(const LaunchContext& ctx, double cn_cutoff_,
                              double pair_cutoff_, double s6_,
                              double s8_) const {
-    const auto d = data;
+    const auto& d = data;
     if (!d.n)
         return;
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -317,7 +316,8 @@ void Workspace<Pair>::launch(const LaunchContext& ctx, double cn_cutoff_,
         walk<Pass::chain>
             <<<blocks, threads, 0, stream>>>(d, list, cn2, s6_, s8_, a, fault);
     if (ctx.energy_requested)
-        publish<<<blocks, threads, 0, stream>>>(d, &ctx.frame.scalars->energy);
+        publish<<<blocks, threads, 0, stream>>>(
+            d.n, d.energy, d.units.from_hartree, &ctx.frame.scalars->energy);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace

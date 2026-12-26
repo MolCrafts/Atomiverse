@@ -1,4 +1,3 @@
-#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/scf/d3_zero.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -10,14 +9,8 @@ namespace {
 using namespace ATV;
 
 TEST(D3Zero, LaunchMatchesCpuAcrossDirectedTiles) {
-    cpu::Evaluate host;
-    cuda::Evaluate device(true, false);
-    host.set_units("metal");
-    device.set_units("metal");
-    host.set_evaluator(cpu::scf::D3Zero{1, 0.722, 1.217, 1, 8, 12});
-    device.set_neighbor(cuda::NeighborList{7, 0.5});
-    device.set_evaluator(cuda::scf::D3Zero{1, 0.722, 1.217, 1, 8, 12});
-    atv_test::check_d3_tiles(host, device);
+    atv_test::check_d3_tiles<cpu::scf::D3Zero, cuda::scf::D3Zero>(
+        1, 0.722, 1.217, 1, 8, 12);
 }
 
 TEST(D3Zero, LaunchAddsEnergyOnlyWhenRequested) {

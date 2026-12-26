@@ -9,8 +9,17 @@
 
 namespace atv_test {
 template <class Host, class Device>
-void check_d3_tiles(Host& host, Device& device) {
+void check_d3_tiles(double s6, double s8, double radius1, double radius2,
+                    double cn_cutoff, double pair_cutoff) {
     using namespace ATV;
+    cpu::Evaluate host;
+    cuda::Evaluate device(true, false);
+    host.set_units("metal");
+    device.set_units("metal");
+    host.set_evaluator(Host{s6, s8, radius1, radius2, cn_cutoff, pair_cutoff});
+    device.set_neighbor(cuda::NeighborList{7, 0.5});
+    device.set_evaluator(
+        Device{s6, s8, radius1, radius2, cn_cutoff, pair_cutoff});
     host.build();
     device.build();
     // Five copies span a full energy block and a partial block. The

@@ -5,7 +5,6 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include <cmath>
 #include <stdexcept>
 
 namespace ATV::cpu::scf {
