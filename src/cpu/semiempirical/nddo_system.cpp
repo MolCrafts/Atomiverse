@@ -10,6 +10,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
 namespace ATV {
@@ -77,20 +78,9 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     n_electrons = static_cast<int>(electrons);
-    const int unpaired = multiplicity - 1;
-    if (unpaired > n_electrons)
-        throw std::runtime_error(
-            "NDDO spin electron count is outside AO capacity");
-    if ((electrons + unpaired) % 2 != 0) {
-        throw std::runtime_error(
-            "NDDO multiplicity is inconsistent with the electron count");
-    }
-    const auto alpha = (electrons + unpaired) / 2;
-    if (alpha > electrons || alpha > n_orbitals) {
-        throw std::runtime_error(
-            "NDDO spin electron count is outside AO capacity");
-    }
-    n_alpha = static_cast<int>(alpha);
+    n_alpha =
+        ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
+            electrons, multiplicity - 1, n_orbitals);
     n_beta = n_electrons - n_alpha;
 }
 

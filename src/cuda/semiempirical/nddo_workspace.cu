@@ -565,16 +565,8 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             eisol += a->eisol;
             heat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method, z);
         }
-        if (electrons <= 0 || unpaired > electrons)
-            throw std::invalid_argument(
-                "CUDA NDDO multiplicity requires more electrons");
-        if ((electrons - unpaired) % 2)
-            throw std::invalid_argument(
-                "CUDA NDDO multiplicity is inconsistent with electron parity");
-        const auto alpha = (electrons + unpaired) / 2;
-        if (alpha > nao)
-            throw std::invalid_argument(
-                "CUDA NDDO multiplicity exceeds the molecule's AO capacity");
+        const int alpha = ATV::semiempirical::internal::nddo_alpha_count<
+            std::invalid_argument>(electrons, unpaired, nao);
         if (unpaired && nao > kMaxUhfOrbitals)
             throw std::invalid_argument(
                 "CUDA AM1 UHF supports at most 32 orbitals");
