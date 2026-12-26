@@ -66,16 +66,16 @@ context = mm.Context(
 )
 print(
     json.dumps(
-        dict(
-            atoms=n,
-            threads=int(threads),
-            atomiverse=av.__version__,
-            openmm=mm.version.full_version,
-            cpu_setup_s=cpu_setup,
-            oracle_setup_s=perf_counter() - start,
-            iterations=1,
-            load_before=os.getloadavg(),
-        )
+        {
+            "atoms": n,
+            "threads": int(threads),
+            "atomiverse": av.__version__,
+            "openmm": mm.version.full_version,
+            "cpu_setup_s": cpu_setup,
+            "oracle_setup_s": perf_counter() - start,
+            "iterations": 1,
+            "load_before": os.getloadavg(),
+        }
     ),
     flush=True,
 )
@@ -107,15 +107,15 @@ for step in range(6):
     delta = forces - ref_forces[np.asarray(frame["atoms"]["tag"])]
     print(
         json.dumps(
-            dict(
-                step=step,
-                warmup=step == 0,
-                t_s=cpu,
-                t_oracle_s=oracle,
-                energy=energy,
-                oracle_energy=reference,
-                max_force_difference=float(np.max(np.abs(delta))),
-            ),
+            {
+                "step": step,
+                "warmup": step == 0,
+                "t_s": cpu,
+                "t_oracle_s": oracle,
+                "energy": energy,
+                "oracle_energy": reference,
+                "max_force_difference": float(np.max(np.abs(delta))),
+            },
             allow_nan=False,
         ),
         flush=True,
@@ -125,10 +125,10 @@ for step in range(6):
 
 print(
     json.dumps(
-        dict(
-            t_s=min(x for x, y in samples),
-            t_oracle_s=min(y for x, y in samples),
-            load_after=os.getloadavg(),
-        )
+        {
+            "t_s": min(x for x, y in samples),
+            "t_oracle_s": min(y for x, y in samples),
+            "load_after": os.getloadavg(),
+        }
     )
 )
