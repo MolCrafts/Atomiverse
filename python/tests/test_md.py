@@ -687,6 +687,24 @@ class TestThermostatsAndNpt:
             f"ramped={kinetic_ramped!r} vs flat={kinetic_flat!r}"
         )
 
+    def test_npt_chain_lengths_and_continuation(self, argon_frame):
+        def volume(mt, mp, chunks):
+            frame = _independent_argon_frame(argon_frame)
+            sim = self._lj_no_integrator()
+            sim.set_integrator(
+                NoseHooverNH(
+                    20.0, 60 * _FS, 0.0, 500 * _FS, self._DT, mtchain=mt, mpchain=mp
+                )
+            )
+            for steps in chunks:
+                sim.run(frame, steps)
+            return frame.box.volume()
+
+        both = volume(3, 3, [20])
+        assert volume(3, 3, [0, 1, 19]) == pytest.approx(both, rel=1e-12)
+        for mt, mp in [(1, 3), (3, 1)]:
+            assert abs(volume(mt, mp, [20]) - both) > 1e-8 * both
+
     def test_npt_knobs_accepted(self, argon_frame):
         """drag / mtchain / mpchain reach the C++ ctor and still integrate."""
         sim = self._lj_no_integrator()
