@@ -700,6 +700,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "md.lincs"
+chapter = "molecular-dynamics.md"
+label = "LINCS distance constraints"
+scope = "One force-free Verlet step with coupled bonds and a 1–3 distance, orders 1, 4 and 8. Includes periodic images and the initial and step virials of a rotating square."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."
+
+[[capabilities]]
 id = "excited-states.uhf-tda"
 chapter = "excited-states.md"
 label = "Spin-conserving UHF TDA"
@@ -809,6 +819,35 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "multiscale.hirshfeld"
+chapter = "multiscale.md"
+label = "Hirshfeld charges with Gaussian proatoms"
+scope = "Public C++ molecular density grid partition with user-supplied Gaussian exponents by atomic number."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
+[[capabilities]]
+id = "mc-nvt"
+chapter = "sampling.md"
+label = "Canonical Metropolis translations"
+scope = "Single-rank, single-device NVT sampling with symmetric single-atom translations and shifted PairLJCut."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
+
+[[capabilities]]
+id = "mc-transaction"
+chapter = "sampling.md"
+label = "Translation rollback"
+scope = "Restore the last accepted shifted LJ state across periodic crossings, empty proposals and rejected neighbor rebuilds."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay checks tags, coordinates, images, energy, forces and virial against the dimer pins in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
 
 [[capabilities]]
 id = "mk"
