@@ -741,10 +741,12 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
             2 * n * n, f, metrics, false);
 #ifndef ATV_GPU_HIP
         cudaStreamCaptureStatus status;
-        spin_body = nullptr;
+        cudaGraph_t spin_body = nullptr;
+        cudaGraphNode_t fallback = nullptr;
         ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
             stream, &status, nullptr, &spin_body, nullptr, nullptr, nullptr));
-        if (status == cudaStreamCaptureStatusActive) {
+        projectors_ready = status == cudaStreamCaptureStatusActive;
+        if (projectors_ready) {
             const int nn = n * n;
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(metrics->trace, 0, 2 * sizeof(double), stream));
@@ -801,6 +803,14 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
             CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
             eigenvalues, CUDA_R_64F, eigen_work, spin_bytes, nullptr, 0,
             metrics->spin_info, 2));
+        if (projectors_ready) {
+            form_spin_projectors(stream);
+            cudaGraph_t captured;
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, spin_body, &fallback, nullptr, 1,
+                cudaStreamCaptureModeThreadLocal));
+        }
 #endif
         return;
     }
@@ -811,36 +821,32 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n,
         eigenvalues, eigen_work, eigen_work_size, &metrics->eigen_info));
 }
+void NddoWorkspace::form_spin_projectors(cudaStream_t stream) {
+    const double zero = 0;
+    inspect_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
+        2 * n * n, c, metrics, true);
+    safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(n, c, c,
+                                                                    metrics);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    const double one = 1;
+    for (int spin = 0; spin < 2; ++spin) {
+        const int k = spin ? beta_occupied : occupied, offset = spin * n * n;
+        if (k)
+            check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, k,
+                                   &one, c + offset, n, c + offset, n, &zero,
+                                   next + offset, n));
+        else
+            ATV_CUDA_CHECK(cudaMemsetAsync(next + offset, 0,
+                                           n * n * sizeof(double), stream));
+    }
+}
+
 void NddoWorkspace::density(cudaStream_t stream) {
     const double two = 2, zero = 0;
     if (unpaired) {
-        inspect_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
-            2 * n * n, c, metrics, true);
-        safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
-            n, c, c, metrics);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        const double one = 1;
-        for (int spin = 0; spin < 2; ++spin) {
-            const int k = spin ? beta_occupied : occupied,
-                      offset = spin * n * n;
-            if (k)
-                check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, k,
-                                       &one, c + offset, n, c + offset, n,
-                                       &zero, next + offset, n));
-            else
-                ATV_CUDA_CHECK(cudaMemsetAsync(next + offset, 0,
-                                               n * n * sizeof(double), stream));
-        }
-#ifndef ATV_GPU_HIP
-        if (spin_body) {
-            cudaGraph_t captured;
-            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-                stream, spin_body, &fallback, nullptr, 1,
-                cudaStreamCaptureModeThreadLocal));
-            spin_body = nullptr;
-        }
-#endif
+        if (!projectors_ready)
+            form_spin_projectors(stream);
+        projectors_ready = false;
         ATV_CUDA_CHECK(cudaMemsetAsync(&metrics->trial_delta, 0,
                                        3 * sizeof(double), stream));
         update_projectors<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(

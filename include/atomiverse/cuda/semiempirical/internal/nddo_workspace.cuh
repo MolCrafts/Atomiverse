@@ -77,6 +77,7 @@ struct NddoWorkspace {
                 bool trial_evaluation = false);
     void prepare(const cuda::Frame& frame, cudaStream_t stream);
     void diagonalize(cudaStream_t stream);
+    void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
     void fock(const cuda::Frame& frame, cudaStream_t stream);
     void check(cudaStream_t stream);
@@ -94,15 +95,13 @@ struct NddoWorkspace {
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
     const int charge;
+    bool projectors_ready = false;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int unpaired = 0, beta_occupied = 0;
 #ifdef ATV_GPU_HIP
     syevjInfo_t jacobi = nullptr;
 #else
-    // Capture spans diagonalization and occupied-panel formation.
-    cudaGraph_t spin_body = nullptr;
-    cudaGraphNode_t fallback = nullptr;
     cusolverDnParams_t spin_params = nullptr;
     std::size_t spin_bytes = 0;
 #endif

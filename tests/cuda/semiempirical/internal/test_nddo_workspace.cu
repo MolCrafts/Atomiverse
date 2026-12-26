@@ -135,6 +135,55 @@ TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes) {
     }
 }
 
+#ifndef ATV_GPU_HIP
+TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
+    ATV::cpu::Frame atoms(3);
+    for (int i = 0; i < 3; ++i) {
+        atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+        atoms.span(ATV::kAtom_mass)[i] = 1;
+        atoms.span(ATV::kAtom_x)[i] = i;
+        atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
+    }
+    auto frame = ATV::cpu::to_cuda(atoms);
+    work.unpaired = 1;
+    work.ensure(frame, stream);
+    ATV::cuda::destroy(frame);
+    cudaGraph_t graph;
+    ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0,
+                                            cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    work.diagonalize(stream);
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+    // The narrow beta gap cannot be resolved within the SP2 budget.
+    // Reverse the level order to rule out reuse of the first projector.
+    for (double middle : {0., -1. - 1e-9}) {
+        double f[] = {-1, 0, 0, 0, middle, 0, 0, 0, 1,
+                      -1, 0, 0, 0, middle, 0, 0, 0, 1};
+        ASSERT_EQ(
+            cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
+            cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice,
+                                  stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        double result[18];
+        ASSERT_EQ(cudaMemcpyAsync(result, work.next, sizeof(result),
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        for (int i = 0; i < 18; ++i)
+            EXPECT_NEAR(result[i],
+                        double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9)),
+                        1e-13);
+    }
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+}
+#endif
+
 TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane) {
     prepare_hydrogen();
     const double orbitals[] = {1, 1};
