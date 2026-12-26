@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "atomiverse/cpu/replica/replica_set.h"
+#include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV::cpu::path::internal {
 
@@ -15,16 +15,15 @@ class PimdModes {
               double thermal_energy, double spring, double trap,
               std::uint64_t seed);
     void advance(double time);
-    void reconstruct(ReplicaSet& band);
+    double basis(int bead, int mode) const;
 
     // Internal numerical boundary for deterministic mode tests.
     std::vector<double> q, v;
-    std::vector<double> basis;
+    const int beads_;
 
   private:
-    int beads_;
     std::size_t width_;
-    std::vector<double> frequency_, position_, velocity_;
+    std::vector<double> frequency_;
 };
 
 } // namespace ATV::cpu::path::internal

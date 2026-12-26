@@ -45,8 +45,9 @@ The engine keeps real mode coordinates between observations. The centroid
 and even-P Nyquist columns have normalization \(1/\sqrt P\), the paired
 sine and cosine columns \(\sqrt{2/P}\). Only the constant column survives
 the bead average, so the centroid is \(Q_0/\sqrt P\). The rotation and
-internal norm cost O(NP) per observation for N atoms, with O(P² + NP)
-storage. Only the impulse test needs O(NP²) replica reconstruction.
+internal norm cost O(NP) per observation for N atoms, with O(NP)
+storage. The impulse test evaluates the Fourier basis on demand to reconstruct
+one atom’s x and vx in O(P²) time.
 
 ## Public checks
 

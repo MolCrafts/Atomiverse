@@ -21,10 +21,7 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass,
         throw std::invalid_argument("Pimd: invalid harmonic parameters");
     q.resize(width_ * beads);
     v.resize(q.size());
-    basis.resize(static_cast<std::size_t>(beads) * beads);
     frequency_.resize(beads);
-    position_.resize(width_);
-    velocity_.resize(width_);
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> normal;
     const double root = std::sqrt(double(beads));
@@ -34,18 +31,6 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass,
         // Rows j and P-j form a cosine/sine pair. P/2 occurs only once.
         const int k = std::min(j, beads - j);
         const double angle = std::numbers::pi * k / beads;
-        for (int s = 0; s < beads; ++s) {
-            double value;
-            if (!j)
-                value = 1 / root;
-            else if (2 * k == beads)
-                value = (s % 2 ? -1 : 1) / root;
-            else
-                value = std::sqrt(2.0 / beads)
-                        * (j == k ? std::cos(2 * angle * s)
-                                  : std::sin(2 * angle * s));
-            basis[static_cast<std::size_t>(s) * beads + j] = value;
-        }
         const double link = 2 * std::sin(angle);
         const double a = trap + spring * link * link;
         frequency_[j] = std::sqrt(a / mass);
@@ -91,35 +76,17 @@ void PimdModes::advance(double time) {
     }
 }
 
-void PimdModes::reconstruct(ReplicaSet& band) {
-    if (band.size() != beads_)
-        throw std::invalid_argument("Pimd: invalid band");
-    for (int s = 0; s < beads_; ++s)
-        if (3ULL * band.frame(s).nlocal() != width_)
-            throw std::invalid_argument("Pimd: inconsistent replica size");
-    for (int s = 0; s < beads_; ++s) {
-        std::fill(position_.begin(), position_.end(), 0.);
-        std::fill(velocity_.begin(), velocity_.end(), 0.);
-        for (int j = 0; j < beads_; ++j) {
-            const double b = basis[static_cast<std::size_t>(s) * beads_ + j];
-            for (std::size_t i = 0; i < width_; ++i) {
-                position_[i] += b * q[j * width_ + i];
-                velocity_[i] += b * v[j * width_ + i];
-            }
-        }
-        auto& f = band.frame(s);
-        std::size_t offset = 0;
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-            std::copy_n(position_.data() + offset, width_ / 3,
-                        f.span(key).data());
-            offset += width_ / 3;
-        }
-        offset = 0;
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
-            std::copy_n(velocity_.data() + offset, width_ / 3,
-                        f.span(key).data());
-            offset += width_ / 3;
-        }
-    }
+// Only the constant column is needed during propagation. Evaluate other
+// entries on demand for the bead-space impulse checks.
+double PimdModes::basis(int bead, int mode) const {
+    const int k = std::min(mode, beads_ - mode);
+    if (k == 0)
+        return 1 / std::sqrt(double(beads_));
+    if (k == beads_ - k)
+        return (bead % 2 ? -1 : 1) / std::sqrt(double(beads_));
+    const double angle = 2 * std::numbers::pi * k * bead / beads_;
+    return std::sqrt(2.0 / beads_)
+           * (mode == k ? std::cos(angle) : std::sin(angle));
 }
+
 } // namespace ATV::cpu::path::internal

@@ -2,12 +2,11 @@
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 #include <cmath>
 #include <gtest/gtest.h>
-#include <numeric>
 
 using namespace ATV;
 using cpu::path::internal::PimdModes;
 
-TEST(PimdModes, ConstructorOrthonormalOddAndEvenBases) {
+TEST(PimdModes, BasisOrthonormalOddAndEvenBases) {
     cpu::Frame f(1);
     for (int p : {2, 3, 4, 5, 8}) {
         PimdModes modes(f, p, 1, 1, 1, 0, 1);
@@ -15,7 +14,7 @@ TEST(PimdModes, ConstructorOrthonormalOddAndEvenBases) {
             for (int k = 0; k < p; ++k) {
                 double dot = 0;
                 for (int s = 0; s < p; ++s)
-                    dot += modes.basis[s * p + j] * modes.basis[s * p + k];
+                    dot += modes.basis(s, j) * modes.basis(s, k);
                 EXPECT_NEAR(dot, j == k ? 1. : 0., 1e-14);
             }
     }
@@ -27,7 +26,7 @@ TEST(PimdModes, ConstructorRejectsNonfiniteInput) {
     EXPECT_THROW(PimdModes(f, 3, 1, 1, 1, 0, 1), std::invalid_argument);
 }
 
-TEST(PimdModes, ReconstructMatchesFourierImpulseAndFreeDrift) {
+TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift) {
     // Independent x and vx pins from regressions/path/pimd/analytic.jsonl.
     struct Impulse {
         double mass, thermal, spring, trap, time;
@@ -72,11 +71,6 @@ TEST(PimdModes, ReconstructMatchesFourierImpulseAndFreeDrift) {
     f.span(kAtom_vx)[0] = 0.25;
     for (const auto& pin : cases) {
         const int p = static_cast<int>(pin.x.size());
-        std::vector<double> ids(p);
-        std::iota(ids.begin(), ids.end(), 0.);
-        cpu::IdentityReplication replication(std::move(ids));
-        cpu::ReplicaSet band(f, replication);
-        ASSERT_EQ(band.size(), p);
         PimdModes modes(f, p, pin.mass, pin.thermal, pin.spring, pin.trap, 1);
         // A unit impulse at bead zero projects onto the cosine columns.
         for (int j = 1; j < p; ++j) {
@@ -86,10 +80,15 @@ TEST(PimdModes, ReconstructMatchesFourierImpulseAndFreeDrift) {
             modes.v[3 * j] = -0.35 * projection;
         }
         modes.advance(pin.time);
-        modes.reconstruct(band);
         for (int s = 0; s < p; ++s) {
-            EXPECT_NEAR(band.frame(s).span(kAtom_x)[0], pin.x[s], 1e-12);
-            EXPECT_NEAR(band.frame(s).span(kAtom_vx)[0], pin.vx[s], 1e-12);
+            double x = 0, vx = 0;
+            for (int j = 0; j < p; ++j) {
+                const double b = modes.basis(s, j);
+                x += b * modes.q[3 * j];
+                vx += b * modes.v[3 * j];
+            }
+            EXPECT_NEAR(x, pin.x[s], 1e-12);
+            EXPECT_NEAR(vx, pin.vx[s], 1e-12);
         }
     }
 }

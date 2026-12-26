@@ -1,5 +1,5 @@
 /// @file cpu/path/pimd.h
-/// @brief Free and harmonically trapped ring polymers over IdentityReplication.
+/// @brief Free and harmonically trapped ring polymers in normal modes.
 #pragma once
 
 #include "atomiverse/core/unit_system.h"
@@ -19,7 +19,7 @@ namespace ATV {
 namespace cpu {
 namespace path {
 
-/// @brief Ring-polymer MD preset over IdentityReplication (bead indices).
+/// @brief Ring-polymer MD preset with exact harmonic modes or custom bead programs.
 ///
 /// Internal modes start in the conditional canonical distribution. The input
 /// supplies centroid positions and velocities. Only positions are written back.
@@ -66,11 +66,13 @@ class Pimd {
     void run(cpu::Frame& frame, int n_blocks);
 
     /// @return Actual replica count after expansion, requested count before.
-    int n_beads_count() const { return band_ ? band_->size() : n_beads; }
+    int n_beads_count() const {
+        return modes_ ? modes_->beads_ : band_ ? band_->size() : n_beads;
+    }
     /// @return Link stiffness [energy/length²].
     double spring_constant() const { return k_spring_; }
     /// @return Mean squared bead displacement from the centroid [length²].
-    double mean_bead_spread() const { return mean_spread_; }
+    double mean_bead_spread() const { return rg2_; }
     /// @return Squared gyration radius averaged over atoms [length²].
     double radius_of_gyration_sq() const { return rg2_; }
     /// @return Free finite-bead expectation for the run mass [length²].
@@ -94,7 +96,7 @@ class Pimd {
     std::vector<std::unique_ptr<RingPolymerSpring>> springs_;
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     double k_spring_ = 0;
-    double mean_spread_ = 0;
+    std::vector<TagInt> mode_tags_;
     double rg2_ = 0;
     double mass_amu_ = 1.0;
     bool built_ = false;

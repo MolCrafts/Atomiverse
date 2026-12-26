@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -145,13 +146,16 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
     const double spring = compute_k_spring_(temperature, n_beads, mass, units);
     if (!(spring > 0) || !std::isfinite(spring))
         throw std::invalid_argument("Pimd: spring must be finite and positive");
+    const auto tags = frame.span(kAtom_tag).data();
     if (built_) {
-        const auto& first = band_->frame(0);
-        if (owner_ != &frame || n != first.nlocal() || n_beads != band_->size()
-            || mass != mass_amu_ || spring != k_spring_ || k_external != trap_
-            || !std::equal(frame.span(kAtom_tag).data(),
-                           frame.span(kAtom_tag).data() + n,
-                           first.span(kAtom_tag).data()))
+        const auto count =
+            modes_ ? mode_tags_.size() : band_->frame(0).nlocal();
+        const auto original =
+            modes_ ? mode_tags_.data() : band_->frame(0).span(kAtom_tag).data();
+        if (owner_ != &frame || static_cast<std::size_t>(n) != count
+            || n_beads != n_beads_count() || mass != mass_amu_
+            || spring != k_spring_ || k_external != trap_
+            || !std::equal(tags, tags + n, original))
             throw std::invalid_argument("Pimd: continue with the same Frame, "
                                         "atom order and parameters");
         return;
@@ -160,19 +164,18 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
     trap_ = k_external;
     mass_amu_ = mass;
     k_spring_ = spring;
-    std::vector<double> bead_ids(static_cast<std::size_t>(n_beads));
-    for (int i = 0; i < n_beads; ++i)
-        bead_ids[static_cast<std::size_t>(i)] = static_cast<double>(i);
-    IdentityReplication expansion(std::move(bead_ids));
-
-    band_ = std::make_unique<ReplicaSet>(frame, expansion);
     if (!builder_) {
+        mode_tags_.assign(tags, tags + n);
         modes_ = std::make_unique<internal::PimdModes>(
-            frame, band_->size(), units.kinetic_energy.scale() * mass,
+            frame, n_beads, units.kinetic_energy.scale() * mass,
             units.thermal_energy(temperature), spring, k_external, seed);
         built_ = true;
         return;
     }
+    std::vector<double> bead_ids(n_beads);
+    std::iota(bead_ids.begin(), bead_ids.end(), 0.);
+    IdentityReplication expansion(std::move(bead_ids));
+    band_ = std::make_unique<ReplicaSet>(frame, expansion);
     const int P = band_->size();
     programs_.clear();
     springs_.clear();
@@ -217,14 +220,14 @@ void Pimd::propagate_() {
 }
 
 void Pimd::collapse_centroid_(cpu::Frame& out) {
-    const int P = band_->size();
+    const int P = n_beads_count();
     const int n = out.nlocal();
     if (modes_) {
         // The orthonormal transform preserves the squared norm. Skip the
         // centroid row before small displacements round away in bead space.
         const auto& q = modes_->q;
         // Only the constant column survives averaging over beads.
-        const double scale = modes_->basis.front();
+        const double scale = modes_->basis(0, 0);
         std::size_t offset = 0;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
             auto axis = out.span(key);
@@ -242,8 +245,7 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
         double sum = xsimd::reduce_add(squares);
         for (; offset < q.size(); ++offset)
             sum += q[offset] * q[offset];
-        mean_spread_ = sum / (static_cast<double>(P) * n);
-        rg2_ = mean_spread_;
+        rg2_ = sum / (static_cast<double>(P) * n);
         return;
     }
 
@@ -275,7 +277,6 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
 
     // Custom Verlet programs evolve the beads directly.
     double acc = 0;
-    long long count = 0;
     for (int s = 0; s < P; ++s) {
         const auto& f = band_->frame(s);
         const auto x = f.span(kAtom_x);
@@ -286,13 +287,9 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
             const double dy = y[i] - oy[i];
             const double dz = z[i] - oz[i];
             acc += dx * dx + dy * dy + dz * dz;
-            ++count;
         }
     }
-    mean_spread_ = (count > 0) ? acc / static_cast<double>(count) : 0.0;
-    // R_g² = (1/P) Σ_b |r_b − r_c|² for the (single) free particle case n=1;
-    // for multi-atom hosts average over atoms as well.
-    rg2_ = mean_spread_;
+    rg2_ = acc / (static_cast<double>(P) * n);
 }
 
 double Pimd::free_particle_rg2_analytic() const {
