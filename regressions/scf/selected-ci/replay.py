@@ -1,4 +1,5 @@
 """Replay public Python SelectedCI with the orbital diagnostics from check.cpp."""
+
 import json
 import sys
 from pathlib import Path
@@ -9,12 +10,20 @@ from atomiverse.scf import RHF, SelectedCI
 from compare import compare
 
 here = Path(__file__).resolve().parent
-deck = json.loads((here.parents[2] / "tools/pyscf_oracle/inputs/selected_ci.json").read_text())
+deck = json.loads(
+    (here.parents[2] / "tools/pyscf_oracle/inputs/selected_ci.json").read_text()
+)
 records = [json.loads(line) for line in (here / "pyscf.jsonl").read_text().splitlines()]
 orbitals = {r["case"]: r for r in records if "mo" in r}
 native = (line for line in sys.stdin if line.startswith("SCI "))
-cases = ((name, xyz, pair) for name, xyz in deck["hydrogen"].items() for pair in deck["cutoffs"])
-for (name, xyz, pair), line, ref in zip(cases, native, (r for r in records if "total" in r), strict=True):
+cases = (
+    (name, xyz, pair)
+    for name, xyz in deck["hydrogen"].items()
+    for pair in deck["cutoffs"]
+)
+for (name, xyz, pair), line, ref in zip(
+    cases, native, (r for r in records if "total" in r), strict=True
+):
     if name != ref["case"] or pair != [ref["select"], ref["prune"]]:
         raise ValueError("Pin order differs from the deck")
     frame = molpy.Frame()
@@ -30,6 +39,10 @@ for (name, xyz, pair), line, ref in zip(cases, native, (r for r in records if "t
     result = SelectedCI(rhf, select_cutoff=pair[0], ci_coeff_cutoff=pair[1]).run(frame)
     if not result.converged or not rhf.converged():
         raise ValueError("Unconverged reference or CI")
-    np.testing.assert_allclose(result.e_tot, rhf.energy() + result.e_corr, atol=1e-12, rtol=0)
-    np.testing.assert_allclose(frame.meta["energy"], result.e_tot * 27.211386245988, atol=1e-11, rtol=0)
+    np.testing.assert_allclose(
+        result.e_tot, rhf.energy() + result.e_corr, atol=1e-12, rtol=0
+    )
+    np.testing.assert_allclose(
+        frame.meta["energy"], result.e_tot * 27.211386245988, atol=1e-11, rtol=0
+    )
     compare(line, ref, orbitals[name], result)
