@@ -31,7 +31,9 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol,
             "SccDriver: tolerance must be finite and positive");
     mutable_outer_status().reset();
     residual_ = 0;
-    SccResidual criterion(residual_, tol);
+    SccResidual criterion(residual_, tol,
+                          energy_tol_ > 0 ? &energy_change_ : nullptr,
+                          energy_tol_);
 
     auto shift_step = std::make_unique<SccStep>(ATV::scc::Phase::shift,
                                                 "scc_shift", std::move(shift));
@@ -106,6 +108,7 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol,
     for (int iter = 0; iter < max_iter; ++iter) {
         mutable_outer_status().reset();
         residual_ = std::numeric_limits<double>::infinity();
+        energy_change_ = std::numeric_limits<double>::infinity();
         ++out.iterations;
         if (host) {
             host->step_plan(this->plan(), iter);

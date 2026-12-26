@@ -60,7 +60,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` |
-| Direct RPA | ✓ | ○ | `DirectRPA<RHF>::run`; periodic on GPW |
+| Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::run` |
 | One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` |
 | Self-consistent GW / RPAX / SOSEX | ○ | ○ | |
