@@ -512,7 +512,7 @@ The CUDA replay uses the same command with `--device cuda`. It also runs
 the CPU method on fresh copies of the inputs, with matching cold and
 warm starts, and checks both the absolute and relative limits above.
 
-The two symmetric Focks form one FP64 batched Jacobi problem. The 32-AO
+The two symmetric Focks form one FP64 cuSOLVER XsyevBatched problem. The 32-AO
 limit keeps both solves in the small-matrix path. Each occupied panel forms
 Pσ = Cocc,σ Cocc,σᵀ by GEMM, with an explicit zero plane for no occupied
 orbitals. The density residual is the largest elementwise change across P,
@@ -526,9 +526,11 @@ History costs O(n²) space with fixed depth. Direct pair contractions use
 O(A²) work for A atoms and store no pair integral table.
 
 The first iteration satisfying both thresholds freezes the densities,
-energy and iteration count. At most two four-step chunks are in flight.
-A stream callback reads pinned verdict flags after each chunk and wakes
-the submitter. Inactive steps supply identity matrices to the
+energy and iteration count. A CUDA conditional graph repeats the
+four Driver stages while the device reports neither convergence nor failure
+and the iteration count remains below the budget. Capture takes place once
+per solve because a successful commit rotates the density pointers.
+The solver needs no host scratch. Inactive steps supply identity matrices to the
 library operations. A sticky failure or an exhausted budget prevents
 publication and history commit. One warp differentiates each unique pair
 with the spin-resolved exchange weight above.

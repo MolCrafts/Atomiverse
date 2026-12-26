@@ -17,10 +17,17 @@
 
 namespace ATV::cuda::semiempirical {
 namespace {
+#ifndef ATV_GPU_HIP
+__global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap,
+                                  cudaGraphConditionalHandle loop) {
+    cudaGraphSetConditional(loop, !metrics->failed && !metrics->converged
+                                      && metrics->iterations < cap);
+}
+#endif
 constexpr bool kStandaloneFp64 =
     cuda::kPrecisionMode == cuda::PrecisionMode::Double
     && std::is_same_v<StorageReal, double>;
-}
+} // namespace
 
 AM1::AM1(int q, int mult, int cap, double dtol, double etol)
     : charge(q), multiplicity(mult), max_iter(cap), density_tol(dtol),
@@ -240,6 +247,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
     if (multiplicity > 1) {
+#ifdef ATV_GPU_HIP
         // Stream order protects the pinned flags until their callback returns.
         // A second chunk can run while the host retires the first.
         struct Window {
@@ -274,11 +282,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                 ATV_CUDA_CHECK(cudaMemcpyAsync(
                     &window.flags->failed, &workspace_->metrics->failed,
                     2 * sizeof(int), cudaMemcpyDeviceToHost, stream));
-#ifdef ATV_GPU_HIP
                 ATV_CUDA_CHECK(hipLaunchHostFunc(stream, retire, &window));
-#else
-                ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, retire, &window));
-#endif
             }
             // Keep the callback target alive even if publication throws.
             std::unique_lock lock(window.mutex);
@@ -287,11 +291,52 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             cudaStreamSynchronize(stream);
             throw;
         }
+#else
+        // Density planes rotate on commit. Capture the current addresses and
+        // tolerances once per standalone solve, before launching the loop.
+        struct SpinLoop {
+            cudaGraph_t graph = nullptr;
+            cudaGraphExec_t exec = nullptr;
+            ~SpinLoop() {
+                if (exec)
+                    cudaGraphExecDestroy(exec);
+                if (graph)
+                    cudaGraphDestroy(graph);
+            }
+        } scf;
+        ATV_CUDA_CHECK(cudaGraphCreate(&scf.graph, 0));
+        cudaGraphConditionalHandle loop;
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+            &loop, scf.graph, 1, cudaGraphCondAssignDefault));
+        cudaGraphNodeParams params{};
+        params.type = cudaGraphNodeTypeConditional;
+        params.conditional.handle = loop;
+        params.conditional.type = cudaGraphCondTypeWhile;
+        params.conditional.size = 1;
+        cudaGraphNode_t node;
+        ATV_CUDA_CHECK(cudaGraphAddNode(&node, scf.graph, nullptr, 0, &params));
+        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+            stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+            cudaStreamCaptureModeThreadLocal));
+        cudaGraph_t captured = nullptr;
+        try {
+            this->step_borrowed_(ctx, frame, 0);
+            continue_spin_scf<<<1, 1, 0, stream>>>(workspace_->metrics, cap,
+                                                   loop);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        } catch (...) {
+            cudaStreamEndCapture(stream, &captured);
+            throw;
+        }
+        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+        ATV_CUDA_CHECK(cudaGraphInstantiate(&scf.exec, scf.graph, 0));
+        ATV_CUDA_CHECK(cudaGraphLaunch(scf.exec, stream));
+#endif
         if (ctx.exec.forces_requested)
             workspace_->compute_forces(frame, stream);
         workspace_->publish(frame, stream, accumulate);
-        // One retrieval after all masked steps and conditional publication.
-        this->poll_criteria_(submitted - 1, frame, ctx);
+        // The criterion reads the exact iteration count from device metrics.
+        this->poll_criteria_(0, frame, ctx);
     } else {
         for (int i = 0; i < cap; ++i) {
             this->step_borrowed_(ctx, frame, i);

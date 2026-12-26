@@ -112,6 +112,29 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod) {
 }
 
 #if defined(ATV_CUDA_PRECISION_DOUBLE)
+TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes) {
+    prepare_hydrogen();
+    const double focks[] = {-2, std::numeric_limits<double>::quiet_NaN()};
+    ASSERT_EQ(cudaMemcpyAsync(work.f, focks, sizeof(focks),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.diagonalize(stream);
+    double values[2];
+    ASSERT_EQ(cudaMemcpyAsync(values, work.eigenvalues, sizeof(values),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                              sizeof(sei::NddoMetrics), cudaMemcpyDeviceToHost,
+                              stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_TRUE(work.host_metrics->failed);
+    for (int spin = 0; spin < 2; ++spin) {
+        EXPECT_EQ(work.host_metrics->spin_info[spin], 0);
+        EXPECT_DOUBLE_EQ(values[spin], 1);
+    }
+}
+
 TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane) {
     prepare_hydrogen();
     const double orbitals[] = {1, 1};
