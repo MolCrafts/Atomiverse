@@ -68,7 +68,7 @@ Link [cpu.cpp](cpu.cpp) against atomiverse as a C++20 executable. Run
 `ts_replay "$D"/*.in | grep '^{"case"' > "$B/native.jsonl"`, then
 `python -m tools.qe_oracle.pin_ts_dispersion check --pins regressions/pw/ts-dispersion/pins.jsonl --native "$B/native.jsonl"`.
 The client checks independent PW::run and PW::forces solves with a
-1e−12 density tolerance to resolve small force components. The two energies
+5e−14 density tolerance to resolve small force components. The two energies
 must agree within 1e−9 Ha. Read stress and last_result on the same Frame.
 
 | Observable | Total absolute limit | TS on minus off absolute limit |
