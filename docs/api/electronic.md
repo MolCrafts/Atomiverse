@@ -23,6 +23,11 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+UHF starts from Hcore by default. Select `method.init_guess = "minao"`
+in Python or `method.init_guess = ATV::cpu::scf::InitGuess::MINAO` in C++
+before calling `run(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
+shows how to read the first energy and interpret the projected charge.
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.

@@ -27,6 +27,35 @@ from cycle 1, 200 cycles maximum, energy tolerance 1e-12 Ha and orbital
 gradient tolerance 1e-8. Compare |ΔE| < 1e-8 Ha, each |Δg| < 1e-6 Ha/Bohr
 and each |Σg| < 1e-8 Ha/Bohr. Convergence alone cannot verify a seed.
 
+### Initial energies for F, Ne and Na through Cl
+
+Generate the twelve records with PySCF 2.15.1 and one BLAS thread. Run
+the replay with the HF-enabled Python package.
+
+```bash
+{
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-second-row.json --basis 6-31g --initial-only &&
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-ne.json --basis def2-tzvppd --initial-only
+} > regressions/scf/uhf/minao-second-row-pyscf-2.15.1.jsonl
+python regressions/scf/uhf/minao_second_row.py
+```
+
+Lines 1–8 contain F and Na–Cl, lines 9–11 NaCl, HCl and Na⁺, and
+line 12 Ne in Cartesian def2-TZVPPD because 6-31G lacks Ne here.
+The occupied Ne–Cl columns come from the same pinned PySCF ANO-RCC
+file below. The independent Basis Set Exchange check covers H–F only.
+
+For each input density, PySCF `scf/hf.py:energy_tot` and
+`scf/uhf.py:energy_elec` give the nuclear repulsion plus
+½ Σσ Tr[(h + Fσ) Pσ]. Compare `initial_ha` to `UHF.energy()` after one
+undamped iteration within 1e-9 Ha. For example Na and Na⁺ both give
+−161.78346344062143 Ha with Tr(PS) = 10.99943909491162. Check the
+unmixed Hcore value for polarized systems. At equal spin populations
+the native Hcore start mixes frontier orbitals, so use it only to detect
+fallback. Passing `--force-hcore` must fail the MINAO energy comparison.
+The live `guess` benchmark compares one native iteration with PySCF
+`max_cycle=0` on the same balanced seed. Neither is a converged solve.
+
 ### Projection and comparison
 
 PySCF `scf/hf.py:init_guess_by_minao` uses `ano` (ANO-RCC), distinct
