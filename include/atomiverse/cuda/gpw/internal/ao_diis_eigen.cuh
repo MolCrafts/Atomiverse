@@ -120,12 +120,16 @@ class AoDiisEigenDevice {
     const double* d_eig() const { return d_eig_; }
 
     /// Reserve immutable-force handoff scratch during cold geometry setup.
-    /// W is n*n, and one n*n backup protects the accepted SCF density.
+    /// Canonical P and W each require n*n doubles.
     void reserve_force_state();
     /// Canonicalize the supplied physical KS H without DIIS/level shift,
-    /// construct W=f C_occ eps C_occ^T on device, and restore accepted P.
-    /// No scientific payload is downloaded; only cuSOLVER status is a scalar.
+    /// form canonical P and W without changing the accepted SCF density.
+    /// Check solver status at retrieval before publishing any results.
     void finalize_physical_force_state(const double* d_H);
+    /// @brief Check the last cuSOLVER status at a host retrieval boundary.
+    void check_eigen_info() const;
+    /// @return Device canonical density for force contractions.
+    const double* d_force_P() const { return d_force_P_; }
     const double* d_W() const { return d_W_; }
 
     // ── Test / oracle surface (host ↔ device single-shot) ───────────────
@@ -156,9 +160,9 @@ class AoDiisEigenDevice {
   private:
     friend struct PairedDiisProbe; // internal component-unit access only
     void ensure_built_() const;
-    void form_error_();              ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
-    void diis_extrapolate_();        ///< d_H_ ← extrapolated H (or unchanged)
-    void diagonalize_and_density_(); ///< d_H_ → d_C_, d_eig_, d_P_
+    void form_error_();       ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
+    void diis_extrapolate_(); ///< d_H_ ← extrapolated H (or unchanged)
+    void diagonalize_and_density_(const double* force_H = nullptr);
     double err_norm_from_device_() const;
 
     cudaStream_t stream_ = nullptr;
@@ -181,8 +185,9 @@ class AoDiisEigenDevice {
     double* d_S_ = nullptr; ///< n×n
     double* d_X_ = nullptr; ///< n×m
     double* d_W_ = nullptr; ///< n*n physical energy-weighted density
-    double* d_P_saved_ =
-        nullptr;              ///< n*n accepted density during canonical eigen
+
+    double* d_force_P_ = nullptr; ///< n*n raw-H density
+
     double* d_P_ = nullptr;   ///< n×n
     double* d_H_ = nullptr;   ///< n×n work / extrapolated H
     double* d_C_ = nullptr;   ///< n×m AO MOs
@@ -192,6 +197,7 @@ class AoDiisEigenDevice {
     double* d_t1_ = nullptr;  ///< scratch max(n×n, n×m, m×m)
     double* d_t2_ = nullptr;  ///< scratch
     double* d_t3_ = nullptr;  ///< scratch n×n (PH copy / commutator aux)
+
     double* d_H_hist_ = nullptr; ///< max_vectors × n×n
     double* d_e_hist_ = nullptr; ///< max_vectors × m×m
     double* d_c_ = nullptr;      ///< max_vectors coefficients

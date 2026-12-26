@@ -490,33 +490,6 @@ TEST(Frame, GrowInvalidatesOutstandingSpans) {
     EXPECT_EQ(x2[0], StorageReal(1.0));
 }
 
-TEST(Frame, BuildSpecialListOrdersUniqueShortestShellsByRow) {
-    cpu::Frame frame(8);
-    frame.span(kAtom_tag)[1] = 11;
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, 8);
-    // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
-    frame.add_bond(0, 2, 0);
-    frame.add_bond(0, 11, 0);
-    frame.add_bond(2, 3, 0);
-    frame.add_bond(11, 3, 0);
-    frame.add_bond(3, 4, 0);
-    frame.add_bond(4, 6, 0);
-    frame.build_special_list();
-
-    const auto counts = frame.span(kAtom_nspecial);
-    const auto values = frame.span(kAtom_special);
-    EXPECT_EQ(counts(0, 0), 2);
-    EXPECT_EQ(counts(0, 1), 3);
-    EXPECT_EQ(counts(0, 2), 4);
-    EXPECT_EQ(values(0, 0), 11);
-    EXPECT_EQ(values(0, 1), 2);
-    EXPECT_EQ(values(0, 2), 3);
-    EXPECT_EQ(values(0, 3), 4);
-    EXPECT_EQ(counts(6, 2), 4);
-    EXPECT_EQ(counts(7, 2), 0);
-}
-
 TEST(Frame, AddBondInvalidatesTopologySpans) {
     cpu::Frame frame(2);
     frame.clear_tag_index();
@@ -638,6 +611,83 @@ TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce) {
 TEST(Frame, AddBondRejectsUnknownEndpoint) {
     cpu::Frame f(4);
     EXPECT_THROW(f.add_bond(0, 99, 1), std::runtime_error);
+}
+
+TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
+    {
+        cpu::Frame frame(8);
+        frame.span(kAtom_tag)[1] = 11;
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, 8);
+        // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
+        frame.add_bond(0, 2, 0);
+        frame.add_bond(0, 11, 0);
+        frame.add_bond(2, 3, 0);
+        frame.add_bond(11, 3, 0);
+        frame.add_bond(3, 4, 0);
+        frame.add_bond(4, 6, 0);
+        frame.build_special_list();
+
+        const auto counts = frame.span(kAtom_nspecial);
+        const auto values = frame.span(kAtom_special);
+        EXPECT_EQ(counts(0, 0), 2);
+        EXPECT_EQ(counts(0, 1), 3);
+        EXPECT_EQ(counts(0, 2), 4);
+        EXPECT_EQ(values(0, 0), 11);
+        EXPECT_EQ(values(0, 1), 2);
+        EXPECT_EQ(values(0, 2), 3);
+        EXPECT_EQ(values(0, 3), 4);
+        EXPECT_EQ(counts(6, 2), 4);
+        EXPECT_EQ(counts(7, 2), 0);
+    }
+    {
+        cpu::Frame frame(7);
+        for (int i = 0; i < 7; ++i)
+            frame.span(kAtom_tag)[i] = 10 - i;
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, 7);
+        // Two routes to 7, a fourth hop to 5, and an isolated atom 4.
+        frame.add_bond(10, 8, 0);
+        frame.add_bond(10, 9, 0);
+        frame.add_bond(8, 7, 0);
+        frame.add_bond(9, 7, 0);
+        frame.add_bond(7, 6, 0);
+        frame.add_bond(6, 5, 0);
+        frame.build_special_list();
+
+        const auto counts = frame.span(kAtom_nspecial);
+        const auto partners = frame.span(kAtom_special);
+        EXPECT_EQ(counts(0, 0), 2);
+        EXPECT_EQ(counts(0, 1), 3);
+        ASSERT_EQ(counts(0, 2), 4);
+        for (int slot = 0; slot < 4; ++slot)
+            EXPECT_EQ(partners(0, slot), 9 - slot);
+        EXPECT_EQ(counts(5, 2), 4);
+        EXPECT_EQ(counts(6, 2), 0);
+    }
+    {
+        cpu::Frame f(8);
+        f.rebuild_tag_index(0, f.nlocal());
+        // Two paths to row 2, a tail beyond three bonds and an isolated row.
+        f.add_bond(0, 4, 1);
+        f.add_bond(0, 1, 1);
+        f.add_bond(4, 2, 1);
+        f.add_bond(1, 2, 1);
+        f.add_bond(2, 3, 1);
+        f.add_bond(3, 5, 1);
+        f.add_bond(4, 6, 1);
+        f.build_special_list();
+
+        const auto counts = f.span(kAtom_nspecial);
+        const auto partners = f.span(kAtom_special);
+        EXPECT_EQ(counts(0, 0), 2);
+        EXPECT_EQ(counts(0, 1), 4);
+        ASSERT_EQ(counts(0, 2), 5);
+        constexpr std::array expected{1, 4, 2, 6, 3};
+        for (int i = 0; i < 5; ++i)
+            EXPECT_EQ(partners(0, i), expected[i]);
+        EXPECT_EQ(counts(7, 2), 0);
+    }
 }
 
 TEST(Frame, AddAngleRejectsUnknownEndpoint) {
