@@ -18,6 +18,17 @@ inline void validate_d3_zero(double s6, double s8, double rs6, double rs8,
                                         "must be finite and positive");
 }
 
+inline void validate_d3_bj(double s6, double s8, double a1, double a2,
+                           double cn_cutoff, double pair_cutoff) {
+    for (double v : {s6, s8, a1, a2, cn_cutoff, pair_cutoff})
+        if (!std::isfinite(v) || v < 0)
+            throw std::invalid_argument(
+                "D3BJ: parameters must be finite and nonnegative");
+    if (cn_cutoff <= 0 || pair_cutoff <= 0 || (a1 == 0 && a2 == 0))
+        throw std::invalid_argument(
+            "D3BJ: positive cutoffs and damping radius required");
+}
+
 struct D3Units {
     double to_bohr, from_hartree, from_atomic_force;
 
@@ -43,14 +54,16 @@ struct D3ZeroPair {
     __host__ __device__
 #endif
         Radial radial(double r2, double s6, double s8) const {
-        const double x = radius6_sq / r2, y = radius8_sq / r2;
+        // Both damping factors and the radial slope use the same 1/r².
+        const double inv2 = 1 / r2;
+        const double x = radius6_sq * inv2, y = radius8_sq * inv2;
         const double x3 = x * x * x, y4 = y * y * y * y;
         const double f6 = 1 / (1 + 6 * x3 * x3 * x);
         const double f8 = 1 / (1 + 6 * y4 * y4);
-        const double r6 = r2 * r2 * r2;
-        const double t6 = s6 * f6 / r6, t8 = s8 * q * f8 / (r6 * r2);
+        const double inv6 = inv2 * inv2 * inv2;
+        const double t6 = s6 * f6 * inv6, t8 = s8 * q * f8 * inv6 * inv2;
         return {t6 + t8,
-                (t6 * (14 * (1 - f6) - 6) + t8 * (16 * (1 - f8) - 8)) / r2};
+                (t6 * (14 * (1 - f6) - 6) + t8 * (16 * (1 - f8) - 8)) * inv2};
     }
 };
 } // namespace ATV::dispersion::internal

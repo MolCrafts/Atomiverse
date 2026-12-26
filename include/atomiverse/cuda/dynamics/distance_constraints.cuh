@@ -1,6 +1,5 @@
 /// @file cuda/dynamics/distance_constraints.cuh
-/// @brief SHAKE/RATTLE distance constraints on the GPU, one thread per
-///        constraint cluster; the device twin of `cpu::md::DistanceConstraints`.
+/// @brief SHAKE, RATTLE and LINCS distance constraints on the GPU.
 #pragma once
 
 #include "atomiverse/cuda/component/constraint.cuh"
@@ -31,7 +30,7 @@ struct NhDrift {
 };
 } // namespace internal
 
-/// @brief Clustered force-level SHAKE and position/velocity RATTLE.
+/// @brief Clustered force-level SHAKE and position/velocity RATTLE or LINCS.
 ///
 /// The constraint table comes from the frame's bonded topology, exactly as
 /// `cpu::md::DistanceConstraints` builds it: every bond whose type was passed to
@@ -39,9 +38,8 @@ struct NhDrift {
 /// `constrain_angle()` (its 1–3 distance), in the CPU table order (per owner
 /// atom: its bonds, then the angles it centres). Constraints that share an
 /// atom form one cluster (an X–H₃ group is three bonds, plus three 1–3
-/// distances when its H–X–H angles are rigid); one thread solves one cluster
-/// by Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
-/// iterations and arrives at the CPU's answer.
+/// distances when its H–X–H angles are rigid). LINCS uses a cooperative grid for large
+/// clusters. SHAKE and RATTLE use one thread per cluster.
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
 /// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
@@ -84,6 +82,8 @@ class DistanceConstraints : public cuda::Constraint,
     void constrain_angle(int angle_type, double distance_13);
 
     std::string name() const override {
+        if (expansion_order_)
+            return "lincs";
         return velocity_projection_ ? "rattle" : "shake";
     }
     bool graph_capturable() const override { return true; }
@@ -121,6 +121,9 @@ class DistanceConstraints : public cuda::Constraint,
     int n_clusters() const;
 
   private:
+    friend class FixLincs;
+    int expansion_order_ = 0; ///< Positive only for LINCS.
+
     friend class NoseHooverNH;
     using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
     friend ShakeChain;

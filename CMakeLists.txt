@@ -636,6 +636,9 @@ if(ATV_BUILD_GPU)
             src/cuda/scf/scf_evaluator.cu)
     endif()
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
+    if(ATV_BUILD_MC)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
+    endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
     endif()
@@ -710,6 +713,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
@@ -769,6 +773,7 @@ if(ATV_BUILD_HF)
         src/cpu/observe/multipole.cpp
         src/cpu/scf/wannier.cpp
         src/cpu/observe/lowdin.cpp
+        src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
@@ -867,6 +872,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
         src/cpu/scf/d3_zero.cpp
+        src/cpu/scf/xdm.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -883,6 +889,7 @@ if(ATV_BUILD_HF)
     )
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
+            src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
@@ -914,6 +921,7 @@ if(ATV_BUILD_HF)
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_sources(atomiverse PRIVATE src/cuda/scf/xdm.cu)
             target_sources(atomiverse PRIVATE src/cuda/scf/fci.cu)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()

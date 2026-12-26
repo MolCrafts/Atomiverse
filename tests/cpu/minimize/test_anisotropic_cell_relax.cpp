@@ -185,3 +185,18 @@ TEST(AnisotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
     atv_test::minimize::expect_cell_rejects_fixed<
         cpu::minimizer::AnisotropicCellRelax>();
 }
+
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteForcesBeforeUpdate) {
+    cpu::minimizer::AnisotropicCellRelax cell;
+    atv_test::minimize::expect_nonfinite_force_rejected(cell);
+}
+
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
+    atv_test::minimize::expect_invalid_cell_state_rejected<
+        cpu::minimizer::AnisotropicCellRelax>();
+}
+
+TEST(AnisotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
+    atv_test::minimize::expect_cell_energy_change<
+        cpu::minimizer::AnisotropicCellRelax>();
+}
