@@ -35,6 +35,6 @@ For the bulk comparison run `benchmarks/compare/angle-charmm/bulk.py`
 from a scratch directory with `OMP_NUM_THREADS=1`. Use `prepare` with
 LAMMPS once to equilibrate the liquid. Warm up with `profile` under
 Atomiverse and `lammps` under LAMMPS, then alternate `cpu` and `lammps`
-five times. Each call times 50 NVE steps from the saved state, including
+five times. Each call times 100 NVE steps from the saved state, including
 the initial force and neighbor build. Compare final total potential
 and angle energies before comparing the best wall times.

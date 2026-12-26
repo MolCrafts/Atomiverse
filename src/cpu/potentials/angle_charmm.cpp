@@ -46,7 +46,7 @@ void AngleCharmm::build(const BuildContext& ctx) {
         arena->reserve(n_threads, ctx.frame.capacity());
 }
 
-void AngleCharmm::compute(const LaunchContext& ctx) {
+void AngleCharmm::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     if (cache_.stale(ctx)) {
         const auto num_angle = f.span(kAtom_num_angle);

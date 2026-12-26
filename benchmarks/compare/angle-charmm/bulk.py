@@ -9,7 +9,7 @@ import numpy as np
 
 SIDE = 36 / 0.8 ** (1 / 3)
 N = 36**3
-STEPS = 50
+STEPS = 100
 TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
 BONDS = np.vstack((TRIPLES[:, :2], TRIPLES[:, 1:]))
 
