@@ -188,6 +188,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "kDftbSpinConstantsLdaHa",
         "single_point",
         "Evaluate",
+        "SoftCorePerturbation",
         "RHF",
         "UHF",
         "ROHF",
