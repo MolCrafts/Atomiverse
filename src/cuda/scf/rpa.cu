@@ -64,7 +64,6 @@ void check(int code, const char* op) {
                                  + " failed: " + std::to_string(code));
 }
 
-// Match OrbitalHessian::direct_rpa floors for gaps [Ha] and squared roots [Ha²].
 __global__ void gaps(const double* eps, int o, int v, double* d, int* error) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= o * v)
@@ -72,7 +71,7 @@ __global__ void gaps(const double* eps, int o, int v, double* d, int* error) {
     int i = o <= v ? p % o : p / v;
     int a = o <= v ? p / o : p % v;
     double gap = eps[o + a] - eps[i];
-    if (!isfinite(gap) || gap <= 1e-10) {
+    if (!isfinite(gap) || gap <= cpu::scf::internal::kAmBFloor) {
         atomicExch(error, 1);
         gap = 0;
     }
@@ -101,7 +100,7 @@ __global__ void roots(double* w, int m, int* error) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= m)
         return;
-    if (error[1] || !isfinite(w[p]) || w[p] <= 1e-10) {
+    if (error[1] || !isfinite(w[p]) || w[p] <= cpu::scf::internal::kOmega2Tol) {
         atomicExch(error, 1);
         w[p] = 0;
         return;

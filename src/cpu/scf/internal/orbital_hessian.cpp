@@ -15,6 +15,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/scf/rpa.h"
 
 namespace ATV {
 namespace cpu {
@@ -27,12 +28,6 @@ namespace {
 double coulomb_weight(Channel ch) {
     return (ch == Channel::singlet) ? 4.0 : 0.0;
 }
-
-/// (A−B) positivity floor [Hartree] — shared by the pre-refactor rpa.cpp /
-/// g0w0.cpp file-local sym_power copies (both 1e-10, verified identical).
-constexpr double kAmBFloor = 1e-10;
-/// |ω²| zero / instability guard [Hartree²] — identical in rpa.cpp/g0w0.cpp.
-constexpr double kOmega2Tol = 1e-10;
 } // namespace
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,

@@ -43,14 +43,14 @@ DirectRPAResult DirectRPA<Method>::run() const {
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
     const RealVector& eps_raw = det.orbital_energies(Spin::alpha);
+    const auto& occupations = det.occupations(Spin::alpha);
     const int n_mo = static_cast<int>(C.shape()[1]);
     if (n_mo != static_cast<int>(eps_raw.size()))
         throw std::runtime_error("DirectRPA::run: MO dimension mismatch");
 
     std::vector<int> occ, virt;
     for (int p = 0; p < n_mo; ++p) {
-        const double f =
-            det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
+        const double f = occupations(p);
         if (f == 1.0)
             occ.push_back(p);
         else if (f == 0.0)
@@ -85,7 +85,7 @@ DirectRPAResult DirectRPA<Method>::run() const {
         const int a = first[p / second.size()];
         const int b = second[p % second.size()];
         gap[p] = occ_first ? eps_raw(b) - eps_raw(a) : eps_raw(a) - eps_raw(b);
-        if (!std::isfinite(gap[p]) || gap[p] <= 1e-10)
+        if (!std::isfinite(gap[p]) || gap[p] <= internal::kAmBFloor)
             throw std::runtime_error("DirectRPA::run: invalid orbital gap");
         root_gap[p] = std::sqrt(gap[p]);
     }
@@ -124,7 +124,7 @@ DirectRPAResult DirectRPA<Method>::run() const {
     out.omega_ha.resize(n);
     long double sum = 0;
     for (std::size_t p = 0; p < n; ++p) {
-        if (!std::isfinite(squared(p)) || squared(p) <= 1e-10)
+        if (!std::isfinite(squared(p)) || squared(p) <= internal::kOmega2Tol)
             throw std::runtime_error(
                 "DirectRPA::run: invalid squared excitation energy");
         out.omega_ha[p] = std::sqrt(squared(p));
