@@ -797,6 +797,7 @@ atv_unit_test(cpu/vibration/test_hessian_accumulator.cpp REQUIRES VIB)
 atv_unit_test(cpu/vibration/test_phonon.cpp REQUIRES VIB GPW)
 atv_unit_test(cpu/vibration/test_phonon_dispersion.cpp REQUIRES VIB)
 atv_unit_test(cpu/vibration/test_supercell.cpp REQUIRES VIB)
+atv_unit_test(cpu/vibration/test_thermochem.cpp REQUIRES VIB)
 
 # ── cpu/xc ────────────────────────────────────────────────────────────
 atv_unit_test(cpu/xc/test_xc_functional.cpp REQUIRES "HF|PW")
