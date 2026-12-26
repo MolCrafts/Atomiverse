@@ -1005,6 +1005,27 @@ __global__ void __launch_bounds__(256, 2)
                        static_cast<work_t>(shell_centers[sd * 3 + 1]),
                        static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
+        // Hoist the exact-zero shortcut in eri_prim_md_device. Within
+        // these bounds the polynomial arguments stay below 1e16, the
+        // coefficient product is finite and the Gaussian prefactor before
+        // attenuation is below 1e27. Even 1e27 * exp(-840) rounds to zero
+        // in FP64. Outside this domain keep the full arithmetic.
+        bool bounded = true;
+        for (int d = 0; d < 3; ++d)
+            bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10
+                      && fabs(C[d]) <= 1e10 && fabs(D[d]) <= 1e10;
+        const int shells[] = {sa, sb, sc, sd};
+        for (int shell : shells) {
+            for (int i = 0; i < n_prim; ++i) {
+                const int k = shell * n_prim + i;
+                bounded = bounded && shell_alpha[k] >= 1e-10
+                          && shell_alpha[k] <= 1e10
+                          && fabs(shell_coeff[k]) <= 1e10;
+            }
+        }
+        const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+        const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
+        constexpr work_t underflow = 840;
         work_t result = 0;
         for (int p = 0; p < n_prim; ++p) {
             work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
@@ -1012,6 +1033,9 @@ __global__ void __launch_bounds__(256, 2)
             for (int qq = 0; qq < n_prim; ++qq) {
                 work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
                 work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
+                const work_t ab = ap * aq / (ap + aq) * ab2;
+                if (bounded && ab > underflow)
+                    continue;
                 for (int r = 0; r < n_prim; ++r) {
                     work_t ar =
                         static_cast<work_t>(shell_alpha[sc * n_prim + r]);
@@ -1022,6 +1046,9 @@ __global__ void __launch_bounds__(256, 2)
                             static_cast<work_t>(shell_alpha[sd * n_prim + s]);
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
+                        if (bounded
+                            && ab + ar * as / (ar + as) * cd2 > underflow)
+                            continue;
                         result +=
                             cp * cq * cr * cs
                             * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
