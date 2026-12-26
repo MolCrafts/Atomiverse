@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -69,6 +70,16 @@ double dist(const cpu::Frame& f, int i, int j) {
 }
 
 } // namespace
+
+TEST(FixSettle, ConstructorRejectsInvalidGeometryAndTimestep) {
+    for (double bad : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(cpu::md::FixSettle{bad}, std::invalid_argument);
+        EXPECT_THROW(cpu::md::FixSettle(1, bad, 1), std::invalid_argument);
+        EXPECT_THROW(cpu::md::FixSettle(1, 1, bad), std::invalid_argument);
+    }
+    EXPECT_THROW(cpu::md::FixSettle(1, 1, 2), std::invalid_argument);
+}
 
 TEST(FixSettle, LaunchPostIntegrateRestoresWaterGeometry) {
     auto f = tip3p_perturbed();
@@ -188,6 +199,7 @@ TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder) {
     cpu::Context ctx;
     settle.build({ctx, f});
 
+    EXPECT_THROW(settle.add_water(4, 5, 6), std::logic_error);
     // Permute the rows and republish the tag index, exactly as a spatial sort
     // does.
     auto swap_rows = [&](int a, int b) {
@@ -213,6 +225,19 @@ TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder) {
     EXPECT_NEAR(dist(f, o, h1), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, o, h2), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, h1, h2), kDHH, 1e-10);
+
+    // A fourth, unconstrained atom can replace the oxygen between stages.
+    f.grow(4);
+    f.set_nlocal(4);
+    f.span(kAtom_tag)[3] = 4;
+    f.span(kAtom_mass)[3] = 10;
+    f.span(kAtom_x)[3] = 3;
+    f.span(kAtom_vx)[3] = 1;
+    swap_rows(o, 3);
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 4);
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[o], 1);
 }
 
 /// Every component resolves its Frame columns once at launch entry and then
@@ -264,6 +289,12 @@ TEST(FixSettle, LaunchPostIntegrateHandlesMoleculeAcrossPeriodicFace) {
     f.span(kAtom_y)[2] += 0.01;
     settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0});
 
+    // A wrapped H remains in its own image. Only the constraint
+    // displacement, divided by the 2 fs timestep, changes its velocity.
+    EXPECT_NEAR(f.span(kAtom_vx)[1] - 0.02,
+                (f.span(kAtom_x)[1] - (L - kDHH / 2 + 0.01)) / 2, 1e-14);
+    EXPECT_NEAR(f.span(kAtom_vy)[2] + 0.06, (f.span(kAtom_y)[2] - 0.01) / 2,
+                1e-14);
     auto dmi = [&](int i, int j) {
         double dx = f.span(kAtom_x)[i] - f.span(kAtom_x)[j];
         double dy = f.span(kAtom_y)[i] - f.span(kAtom_y)[j];

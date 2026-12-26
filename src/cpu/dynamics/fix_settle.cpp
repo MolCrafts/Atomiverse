@@ -64,15 +64,17 @@ double safe_sqrt(double v) { return std::sqrt(v > 0.0 ? v : 0.0); }
 
 FixSettle::FixSettle(double dt, double d_oh, double d_hh)
     : dt_(dt), d_oh_(d_oh), d_hh_(d_hh) {
-    if (!(dt > 0.0))
-        throw std::invalid_argument("FixSettle: dt must be > 0");
-    if (!(d_oh > 0.0) || !(d_hh > 0.0))
-        throw std::invalid_argument("FixSettle: distances must be > 0");
+    set_timestep(dt);
+    if (!std::isfinite(d_oh) || !std::isfinite(d_hh) || d_oh <= 0 || d_hh <= 0)
+        throw std::invalid_argument(
+            "FixSettle: distances must be finite and positive");
     if (d_hh >= 2.0 * d_oh)
         throw std::invalid_argument("FixSettle: triangle inequality violated");
 }
 
 void FixSettle::add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2) {
+    if (!ref_.empty())
+        throw std::logic_error("FixSettle: register waters before build");
     if (tag_O == tag_H1 || tag_O == tag_H2 || tag_H1 == tag_H2)
         throw std::invalid_argument("FixSettle: water tags must be distinct");
     waters_.push_back({tag_O, tag_H1, tag_H2, -1, -1, -1});
@@ -171,8 +173,11 @@ void FixSettle::build(const BuildContext& ctx) {
     const auto mass = ctx.frame.span(kAtom_mass);
     for (const auto& w : waters_) {
         const double ma = mass[w.ih1], mb = mass[w.ih2];
-        if (!(ma > 0.0) || !(mass[w.io] > 0.0))
-            throw std::runtime_error("FixSettle: water masses must be > 0");
+        if (!std::isfinite(ma) || !std::isfinite(mb)
+            || !std::isfinite(mass[w.io]) || ma <= 0 || mb <= 0
+            || mass[w.io] <= 0)
+            throw std::runtime_error(
+                "FixSettle: water masses must be finite and positive");
         if (std::fabs(ma - mb) > 1e-12 * std::max(ma, mb))
             throw std::runtime_error(
                 "FixSettle: the two hydrogens of a water must have equal mass "
@@ -189,8 +194,7 @@ void FixSettle::snapshot_(const Frame& f) {
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
-    if (ref_.size() != waters_.size() * 9)
-        ref_.assign(waters_.size() * 9, 0.0);
+#pragma omp parallel for schedule(static)
     for (std::size_t k = 0; k < waters_.size(); ++k) {
         const Water& w = waters_[k];
         double* r = ref_.data() + 9 * k;
@@ -224,6 +228,11 @@ void FixSettle::settle_positions_(Frame& f) const {
     auto y = f.span(kAtom_y);
     auto z = f.span(kAtom_z);
     const auto mass = f.span(kAtom_mass);
+
+    auto vx = f.span(kAtom_vx);
+    auto vy = f.span(kAtom_vy);
+    auto vz = f.span(kAtom_vz);
+    const double inv_dt = 1.0 / dt_;
 
     // Waters are disjoint (checked at build), so each is solved by one
     // thread; failures are flagged and thrown after the region.
@@ -319,17 +328,24 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double yc3d = -xb2d * sinthe + yc2d * costhe;
         const double zc3d = zc1d;
 
-        auto place = [&](double xd, double yd, double zd, int row) {
-            x[row] = static_cast<StorageReal>(com.x + ex.x * xd + ey.x * yd
-                                              + ez.x * zd);
-            y[row] = static_cast<StorageReal>(com.y + ex.y * xd + ey.y * yd
-                                              + ez.y * zd);
-            z[row] = static_cast<StorageReal>(com.z + ex.z * xd + ey.z * yd
-                                              + ez.z * zd);
+        // Work in the same unwrapped COM frame as the prediction. Adding
+        // just the displacement preserves each atom's periodic image and
+        // transfers the constraint impulse to its half-step velocity.
+        auto place = [&](double xd, double yd, double zd, Vec3 predicted,
+                         int row) {
+            const double dx = ex.x * xd + ey.x * yd + ez.x * zd - predicted.x;
+            const double dy = ex.y * xd + ey.y * yd + ez.y * zd - predicted.y;
+            const double dz = ex.z * xd + ey.z * yd + ez.z * zd - predicted.z;
+            x[row] += static_cast<StorageReal>(dx);
+            y[row] += static_cast<StorageReal>(dy);
+            z[row] += static_cast<StorageReal>(dz);
+            vx[row] += static_cast<StorageReal>(dx * inv_dt);
+            vy[row] += static_cast<StorageReal>(dy * inv_dt);
+            vz[row] += static_cast<StorageReal>(dz * inv_dt);
         };
-        place(xa3d, ya3d, za3d, o);
-        place(xb3d, yb3d, zb3d, a);
-        place(xc3d, yc3d, zc3d, b);
+        place(xa3d, ya3d, za3d, a1, o);
+        place(xb3d, yb3d, zb3d, b1, a);
+        place(xc3d, yc3d, zc3d, c1, b);
     }
     if (out_of_plane)
         throw std::runtime_error(
@@ -539,6 +555,7 @@ void FixSettle::launch(const LaunchContext& ctx) {
         return;
     }
     if (ctx.at(ATV::md::Phase::final_integrate)) {
+        resolve_rows_(f);
         comm_mode_ = CommMode::VP;
         if (cpu::Comm* comm = ctx.runtime.md.comm)
             comm->forward_comm(*this);

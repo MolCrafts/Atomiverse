@@ -74,12 +74,16 @@ class FixSettle : public Constraint,
         dt_ = dt;
     }
 
-    /// @param dt Timestep [fs] (for velocity stage).
-    /// @param d_oh O–H distance [Å] (TIP3P default 0.9572).
-    /// @param d_hh H–H distance [Å] (TIP3P default 1.5139).
+    /// @brief Constrain isosceles waters in the run unit style.
+    /// @param dt Timestep [time, fs in real units].
+    /// @param d_oh O–H distance [length, Å in real units] (TIP3P default 0.9572).
+    /// @param d_hh H–H distance [length, Å in real units] (TIP3P default 1.5139).
     FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
 
     /// @brief Register one water by stable tags.
+    /// @param tag_O Oxygen atom tag.
+    /// @param tag_H1 First hydrogen atom tag.
+    /// @param tag_H2 Second hydrogen atom tag.
     void add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2);
 
     std::string name() const override { return "settle"; }
