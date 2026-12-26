@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::Pimd
+
 ::: ATV::cpu::md::VelocityVerlet
 
 ::: ATV::cpu::md::NVELimit
@@ -14,6 +16,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::md::FixLincs
 
 ::: ATV::cuda::md::FixLincs
+
+::: ATV::cpu::electrodes::ChargingWork
 
 ::: ATV::cpu::md::QEq
 
@@ -154,6 +158,10 @@ eval.run(f);
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::path::Dimer
+
+::: ATV::cuda::path::Dimer
+
 ### Variable-cell minimization
 
 Use the C++ cell optimizers with a periodic Frame, a positive volume and
@@ -243,6 +251,11 @@ for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
 line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
+
+In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
+this formula together with `LineSearchMode::Fixed`. Use it locally without
+the MPI launcher. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+shows the fixed displacement per unit force in metal units.
 
 ::: ATV::minimizer::CGFormula
 
