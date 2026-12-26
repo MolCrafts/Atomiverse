@@ -17,6 +17,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #ifdef ATV_GPU_HIP
@@ -178,12 +179,34 @@ struct DavidsonState {
     double tolerance;
     int seeds, guesses;
     int changed = 0;
+    bool first_sweep = true;
+    double seed_bound = 0;
+    int invalid_band = 0;
+    double max_residual = 0, max_norm_error = 0;
 };
 
 // Keep the projected matrix a fixed size without reading rank back to the
 // host. A dependent guess is a zero column. Move its decoupled eigenvalue
 // above the entire seed spectrum using the seed block's infinity norm.
 // By Rayleigh-Ritz at least nb physical roots lie below that bound.
+// The seed block is unchanged until restart, which discards the guesses.
+// Reduce one contiguous column per block (the projection is Hermitian).
+__global__ void seed_bound(DavidsonState* state, const cuDoubleComplex* h,
+                           int ld) {
+    if (!state->first_sweep || !state->guesses || state->failure)
+        return;
+    double local = 0;
+    for (int i = threadIdx.x; i < state->seeds; i += kBlock) {
+        const auto z = h[size_t(blockIdx.x) * ld + i];
+        local += fabs(z.x) + fabs(z.y);
+    }
+    using Reduction = cub::BlockReduce<double, kBlock>;
+    __shared__ typename Reduction::TempStorage storage;
+    const double sum = Reduction(storage).Sum(local);
+    if (!threadIdx.x)
+        atomic_max_nonneg(&state->seed_bound, sum);
+}
+
 constexpr double kSeedCutoff = 1e-12;
 __global__ void exclude_dependent(const DavidsonState* state,
                                   cuDoubleComplex* h, int ld,
@@ -193,18 +216,9 @@ __global__ void exclude_dependent(const DavidsonState* state,
         || norms[b] > kSeedCutoff)
         return;
     const int seeds = state->seeds;
-    double bound = 0;
-    for (int j = 0; j < seeds; ++j) {
-        double sum = 0;
-        for (int i = 0; i < seeds; ++i) {
-            const auto z = h[j * ld + i];
-            sum += fabs(z.x) + fabs(z.y);
-        }
-        bound = fmax(bound, sum);
-    }
     // Gershgorin: every seed Ritz value is <= bound, so a diagonal of
     // 2·bound + 1 keeps padded columns strictly above the occupied window.
-    h[(seeds + b) * (ld + 1)] = {2 * bound + 1, 0};
+    h[(seeds + b) * (ld + 1)] = {2 * state->seed_bound + 1, 0};
 }
 
 __device__ double fermi_fraction(double argument) {
@@ -611,6 +625,7 @@ __global__ void append_images(int ng, const int* destinations,
 }
 
 __global__ void finish_round(DavidsonState* state) {
+    state->first_sweep = false;
     state->frozen = state->active == state->previous || --state->remaining == 0;
     state->previous = state->active;
 }
@@ -1582,6 +1597,7 @@ void DeviceBandSolver::enqueue_sweep() {
                     reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng,
                     &c_zero, reinterpret_cast<cuDoubleComplex*>(d_hs_), n_sub),
         "Zgemm V^H HV");
+    seed_bound<<<n_sub0_, kBlock, 0, stream_>>>(state, d_hs_, n_sub);
     exclude_dependent<<<n_blocks(nb), kBlock, 0, stream_>>>(state, d_hs_, n_sub,
                                                             d_nrm_ + 3);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -1951,20 +1967,24 @@ final_residual_in_place(cufftDoubleComplex* hpsi,
         hpsi[i] = {h.x - *eps * c.x, h.y - *eps * c.y};
     }
 }
-__global__ void certify_bands(const DavidsonState* panel, const double* norms,
-                              int bands, double tolerance,
-                              FinalBandStatus* out) {
-    FinalBandStatus result{!panel->failure, 0., 0.};
-    for (int band = 0; band < bands; ++band) {
-        const double residual = norms[band], norm = norms[bands + band];
-        const double error = fabs(norm * norm - 1.);
-        result.max_residual_ha = fmax(result.max_residual_ha, residual);
-        result.max_normalization_error =
-            fmax(result.max_normalization_error, error);
-        result.complete &= isfinite(residual) && isfinite(norm)
-                           && residual <= tolerance && error <= 1e-8;
-    }
-    *out = result;
+__global__ void certify_bands(DavidsonState* panel, const double* norms,
+                              int bands, double tolerance) {
+    const int band = blockIdx.x * blockDim.x + threadIdx.x;
+    if (band >= bands)
+        return;
+    const double residual = norms[band], norm = norms[bands + band];
+    const double error = fabs(norm * norm - 1.);
+    atomic_max_nonneg(&panel->max_residual, fmax(0., residual));
+    atomic_max_nonneg(&panel->max_norm_error, fmax(0., error));
+    if (!isfinite(residual) || !isfinite(norm) || residual > tolerance
+        || error > 1e-8)
+        atomicExch(&panel->invalid_band, 1);
+}
+
+__global__ void publish_certificate(const DavidsonState* panel,
+                                    FinalBandStatus* out) {
+    *out = {!panel->failure && !panel->invalid_band, panel->max_residual,
+            panel->max_norm_error};
 }
 } // namespace
 
@@ -1983,9 +2003,10 @@ void DeviceBandSolver::enqueue_final_bands(FinalBandDestination out,
     enqueue_solve(cpu::pw::internal::kFinalSolveSweeps,
                   cpu::pw::internal::final_band_solve_target(tolerance), trial);
     enqueue_norms(out);
-    certify_bands<<<1, 1, 0, stream_>>>(
-        reinterpret_cast<DavidsonState*>(d_state_), out.device_norms, n_bands_,
-        tolerance, status);
+    auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
+    certify_bands<<<n_blocks(n_bands_), kBlock, 0, stream_>>>(
+        panel, out.device_norms, n_bands_, tolerance);
+    publish_certificate<<<1, 1, 0, stream_>>>(panel, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(spectrum, d_spectrum_,
                                    n_bands_ * sizeof(double),

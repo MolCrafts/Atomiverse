@@ -190,10 +190,14 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     PWResult& forces(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
-    ///        Gamma RKS/UKS FD and nonempty fixed LSDA/PBE-family use
-    ///        certified unstrained final bands and closed-form assembly.
-    ///        UKS checks the orbital XC domain; finite floor/cap domains use
-    ///        the existing numerical epilogue after the two spin band solves.
+    ///        Resident Gamma PZ81 uses certified final bands and analytic
+    ///        stress for restricted and collinear Fermi–Dirac occupations
+    ///        and for fixed collinear occupations, even with an empty
+    ///        minority channel. Its signed continuation covers that limit.
+    ///        Other LSDA and PBE-family Gamma RKS/UKS FD and nonempty
+    ///        fixed cases use closed-form assembly within the qualified
+    ///        XC domain. UKS floor or polarization cap hits there trigger
+    ///        the numerical epilogue after both spin band solves.
     ///        Other domains use frozen-density NSCF strain differences
     ///        (h=2e-3). Neither path starts another reference SCF.
     ///        Returns σ [eV/Å³] and writes
