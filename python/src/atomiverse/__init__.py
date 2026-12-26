@@ -95,9 +95,9 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
-``scf.G0W0``                           ``G0W0``                     ``cpu::scf::G0W0<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
-``scf.G0W0Result``                     ``G0W0Result``               ``cpu::scf::G0W0Result``
+``scf.G0W0``                          ``G0W0``                    ``cpu::scf::G0W0<RHF>``
+``scf.G0W0Result``                    ``G0W0Result``              ``cpu::scf::G0W0Result``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
 ``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
@@ -385,8 +385,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
     "FCI": ("atomiverse.scf", "FCI"),
-    "G0W0": ("atomiverse.scf", "G0W0"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
+    "G0W0": ("atomiverse.scf", "G0W0"),
     "G0W0Result": ("atomiverse.scf", "G0W0Result"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
@@ -540,8 +540,8 @@ _PUBLIC: tuple[str, ...] = (
     "MP3",
     "MP3Result",
     "FCI",
-    "G0W0",
     "FCIResult",
+    "G0W0",
     "G0W0Result",
     "RKS",
     "UKS",
