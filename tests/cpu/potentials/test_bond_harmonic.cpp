@@ -85,6 +85,27 @@ TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
         1e-6);
 }
 
+TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange) {
+    constexpr int n = 2 * cpu::md::ForcePass::kMinTermsPerThread + 1;
+    auto frame = pot_test::jittered_chain(n, 1.0, 2 * n);
+    for (int i = 0; i < n; ++i) {
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    // The chain is at rest. The extra bond reaches back from the last
+    // owner to the first row, outside the last chunk's owner range.
+    frame.add_bond(n - 1, 0, 0);
+    cpu::Context ctx;
+    cpu::md::ChunkForces arena;
+    ctx.md.chunk_forces = &arena;
+    cpu::BondHarmonic bond({1.0}, {1.0});
+    bond.build({ctx, frame});
+    const auto result = pot_test::evaluate_with_arena(bond, ctx, arena, frame);
+    EXPECT_EQ(result.fx.front(), 2 * (n - 2));
+    EXPECT_EQ(result.fx.back(), -2 * (n - 2));
+    bond.destroy({ctx, frame});
+}
+
 TEST(BondHarmonic, LaunchIsBitReproduciblePerThreadCount) {
     // 40,000 bonds: enough to thread (ForcePass::kMinTermsPerThread).
     constexpr int kAtoms = 40001;

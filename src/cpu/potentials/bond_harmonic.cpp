@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -19,6 +21,12 @@ BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
     : K_(std::move(K)), r0_(std::move(r0)) {}
 
 void BondHarmonic::build(const BuildContext& ctx) {
+    const auto counts = ctx.frame.span(kAtom_num_bond);
+    const int n = ctx.frame.nlocal();
+    if (n > 0)
+        cache_.flat.reserve(3
+                            * std::accumulate(counts.data(), counts.data() + n,
+                                              std::size_t{0}));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -107,7 +115,20 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     // keeps its own energy and virial and stores them once; ForcePass sums
     // the chunks in order (deterministic for a given thread count).
     forces.for_each_chunk(
-        n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+        n_tuples, rv.n_force(), md::ForcePass::kMinTermsPerThread,
+        [&](int begin, int end) {
+            // Owners are ordered by row. Partners can be anywhere, including
+            // across a chunk boundary or in the ghost shell.
+            if (begin == end || !ctx.forces_requested)
+                return std::pair{0, 0};
+            int lo = tup[3 * begin], hi = tup[3 * (end - 1)];
+            for (int t = begin; t < end; ++t) {
+                lo = std::min(lo, tup[3 * t + 1]);
+                hi = std::max(hi, tup[3 * t + 1]);
+            }
+            return std::pair{lo, hi + 1};
+        },
+        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
 
