@@ -73,18 +73,21 @@ TEST(BuiltinXc, EvaluateBatchPw86PbeMatchesLibxcAcrossQeMask) {
     const ATV::cpu::xc::BuiltinXc functional(XCType::PW86PBE);
     for (auto spin : {XcSpin::Restricted, XcSpin::Collinear}) {
         const bool restricted = spin == XcSpin::Restricted;
-        const std::array a{0.3, 0.4, 5e-11, 2e-10};
-        const std::array b{0.2, 0.1, 8e-11, 3e-10};
-        const std::array aa{0.0, 0.11, 2e-20, 5e-21};
-        const std::array ab{0.0, -0.03, 1e-20, 2e-21};
-        const std::array bb{0.0, 0.08, 4e-20, 3e-21};
+        // Probe each QE cutoff independently. Scale sigma with rho^(8/3)
+        // for finite reduced gradients at the density cutoff.
+        const std::array a{0.3, 0.4, 5e-11, 2e-10, 0.3, 0.3};
+        const std::array b{0.2, 0.1, 8e-11, 3e-10, 0.2, 0.2};
+        const std::array aa{0.0, 0.11, 2e-27, 5e-26, 2e-20, 5e-21};
+        const std::array ab{0.0, -0.03, 1e-27, 2e-26, 1e-20, 2e-21};
+        const std::array bb{0.0, 0.08, 4e-27, 3e-26, 4e-20, 3e-21};
         XcBatch in{spin,
                    a,
                    restricted ? a : b,
                    aa,
                    restricted ? aa : ab,
                    restricted ? aa : bb};
-        std::array<double, 4> e{}, va{}, vb{}, sa{}, sab{}, sb{}, energy{};
+        std::array<double, a.size()> e{}, va{}, vb{}, sa{}, sab{}, sb{},
+            energy{};
         XcOutput out{e, va, vb, sa, sab, sb};
         functional.evaluate(in, XcOrder::First, out);
         XcOutput only{energy};
@@ -99,5 +102,32 @@ TEST(BuiltinXc, EvaluateBatchPw86PbeMatchesLibxcAcrossQeMask) {
                                 a[i] + in.rho_beta[i]);
             EXPECT_DOUBLE_EQ(energy[i], e[i]);
         }
+    }
+}
+
+TEST(BuiltinXc, EvaluateBatchPw86PbePreservesSharedCorrelationInDiluteTails) {
+    using namespace ATV::electronic;
+    // At very large reduced gradients, the mixed derivative of PBE
+    // correlation suffers cancellation. Exchange must contribute exactly
+    // zero to it in both implementations.
+    const std::array a{5e-11, 2e-10, 5e-11, 2e-10};
+    const std::array b{5e-11, 2e-10, 8e-11, 3e-10};
+    const std::array aa{2e-20, 5e-21, 2e-20, 5e-21};
+    const std::array ab{2e-20, 5e-21, 1e-20, 2e-21};
+    const std::array bb{2e-20, 5e-21, 4e-20, 3e-21};
+    XcBatch in{XcSpin::Collinear, a, b, aa, ab, bb};
+    std::array<double, 4> e{}, va{}, vb{}, sa{}, sab{}, sb{};
+    XcOutput out{e, va, vb, sa, sab, sb};
+    ATV::cpu::xc::BuiltinXc(XCType::PW86PBE).evaluate(in, XcOrder::First, out);
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i], true);
+        const auto pbe =
+            evaluate_xc(XCType::PBE, a[i], b[i], aa[i], ab[i], bb[i]);
+        const auto pbe_ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i]);
+        EXPECT_DOUBLE_EQ(sab[i], pbe.vsigma_ab);
+        EXPECT_DOUBLE_EQ(ref.vsigma_ab, pbe_ref.vsigma_ab);
+        parity::compare_lsda({e[i], va[i], vb[i]}, ref, "tail", a[i] + b[i]);
+        parity::expect_channel(sa[i], ref.vsigma_aa, "vsigma_aa", "tail");
+        parity::expect_channel(sb[i], ref.vsigma_bb, "vsigma_bb", "tail");
     }
 }

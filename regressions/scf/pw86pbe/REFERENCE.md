@@ -20,18 +20,24 @@ Replay with the Python package and benchmark dependencies installed.
 The CPU adapter checks the selected functional and Frame publication.
 
 ```python
-import json, numpy as np
+import json
+
+import numpy as np
 from benchmarks.scf import bench_rks, bench_uks
 from benchmarks.scf.dft import atv_adapter
-rows=bench_rks.SPEC.rows+bench_uks.SPEC.rows
+
+rows = bench_rks.SPEC.rows + bench_uks.SPEC.rows
 for line in open("regressions/scf/pw86pbe/pins.jsonl"):
-    pin=json.loads(line)
-    row=next(r for r in rows if r.id==pin["row"])
-    system=next(s for s in row.systems if s.id==pin["system"]["id"])
-    cpu=next(p for p in row.participants if p.id=="atv.cpu")
-    result=atv_adapter(row,system,cpu,1)()
+    pin = json.loads(line)
+    row = next(r for r in rows if r.id == pin["row"])
+    system = next(s for s in row.systems if s.id == pin["system"]["id"])
+    cpu = next(p for p in row.participants if p.id == "atv.cpu")
+    result = atv_adapter(row, system, cpu, 1)()
+    print(row.id, system.id)
     for check in row.checks:
-        error=np.abs(np.asarray(result["observables"][check.observable])-pin[check.observable])
-        print(json.dumps([pin["pyscf"],row.id,system.id,result["metadata"]["resolved_settings"]["iterations"],check.observable,error.tolist()]))
-        assert np.all(error<=check.atol)
+        error = np.abs(
+            np.asarray(result["observables"][check.observable]) - pin[check.observable]
+        )
+        print(check.observable, error.max())
+        assert np.all(error <= check.atol)
 ```

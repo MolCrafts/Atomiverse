@@ -571,9 +571,15 @@ at construction and read-only afterwards; `tol` / `max_iter` stay writable.
 
 `basis` is one of `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
 `def2-TZVP`, `aug-cc-pVDZ`; `xc` is one of `LSDA`, `PBE`, `PBEsol`,
-`RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`. An
+`RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`. An
 unsupported name raises `ValueError` listing the supported ones — there is
 no fallback basis or functional.
+
+For original PW86 exchange with PBE correlation, select
+`RKS("STO-3G", xc="PW86PBE")` or, for triplet oxygen,
+`UKS("STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")`.
+See the [molecular example](../tutorial/methods/scf-rks.md#molecular-pw86pbe)
+for the grid and analytic forces.
 
 **Units.** `charge` [e], `tol` [Hartree]. `energy()` is Hartree — the atomic
 unit of energy the solver works in, 1 Ha = 27.211386 eV — while
@@ -1507,7 +1513,7 @@ pw.degauss = 0.01           #    "methfessel_paxton"; width [Ry]
 pw.extra_bands = 8          # empty states above E_F for the μ search
 ```
 
-`xc` takes the same functional names as `RKS(xc=...)`: `"LSDA"`,
+The plane-wave `xc` names are `"LSDA"`,
 `"PBE"` (default), `"PBEsol"`, `"RevPBE"`, `"RPBE"`, `"BLYP"`,
 `"OptB88VdW"`, `"B3LYP"`, `"PBE0"`, `"B2PLYP"`. There is no fallback — an
 unknown name raises `ValueError` listing them.
