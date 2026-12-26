@@ -729,7 +729,7 @@ struct GFN1::Workspace {
     double evaluate(const LaunchContext& ctx, const GFN1& method,
                     bool want_grad) {
         auto& f = ctx.frame;
-        const auto* type = f.span(kAtom_atomic_number);
+        const int* type = f.span(kAtom_atomic_number);
         const int n_at = f.nlocal();
         if (invalid_basis)
             std::rethrow_exception(invalid_basis);
@@ -838,6 +838,8 @@ void GFN1::build(const BuildContext& ctx) {
         w.binding.emplace(*host, f);
     }
     w.thermal.scc.build_on(*host);
+    // Register nested profiling sites before the first geometry launch.
+    Runtime::ScopedPlan prepare_sites(*host, w.thermal.scc.plan());
 }
 
 void GFN1::destroy(const DestroyContext& ctx) {

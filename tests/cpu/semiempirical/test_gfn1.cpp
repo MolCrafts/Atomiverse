@@ -112,7 +112,7 @@ TEST(GFN1, LaunchReusesThermalStorageAndRefreshesGeometry) {
     const auto* occupations = g.last_occupations().data();
     const auto* charges = g.last_charges().data();
     const auto initial = g.last_energy();
-    auto* x = f.span(kAtom_x);
+    StorageReal* x = f.span(kAtom_x);
     auto saved = x[1];
     x[1] += 0.1;
     g.launch({ctx, f, 0, 1});
