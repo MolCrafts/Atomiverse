@@ -86,3 +86,17 @@ claimed. The 4.21 Å mesh at .04 Ry gives QE 7.6 −0.86367705 Ry and misses
 the energy limit by an absolute error of 1.36e-4 Ha. The PBE-family
 sweep also encountered final eigenproblem residual failures and energy
 disagreements. These trials do not qualify additional settings.
+
+## Fourier support of the spin orbitals
+
+The local part of QE's `h_psi` needs only V(G−G′). The Fourier coefficient
+of the density in `sum_band` is
+ρ(Q) = Ω⁻¹ Σₙₖ wₖ fₙₖ Σ_G cₙₖ*(G)cₙₖ(G+Q).
+For each axis let D bound the absolute retained density indices and E bound
+the index span of each k sphere. A transform length greater than twice
+max(D, E) prevents a periodic image of a difference from contributing to a
+retained mode. The solver uses a shorter smooth even length when available
+and otherwise keeps the supplied length. Each orbital transform then costs
+O(M log M) for M points on this grid. Signed weights survive even when
+their sum vanishes. The full grid still sets the nonlinear XC quadrature,
+the independent final eigenpair check and the frozen-density stress.
