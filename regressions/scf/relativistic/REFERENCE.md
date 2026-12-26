@@ -166,12 +166,20 @@ mf.kernel()          # E = -135.34256700791678, converged True
 (PySCF 的 `ecp="def2-svp"` 即 def2-ECP 家族;H 无 ECP 条目,全电子 —
 与引擎的逐元素表命中语义一致。)
 
-### 已知偏差(有意为之,已文档化)
+### Python RHF 能量与价电子数（PySCF 2.15.1）
 
-无。ECP 解析梯度不在本环范围(`ScfGradient::compute` 对 ECP pack 抛错,
-镜像球谐基组先例);MINAO 初猜对 ECP pack 回退 Hcore(参考密度为全电子,
-投影到仅价 pack 会重复计入已删除的芯)。
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_hf_ecp.py`
 
+```json
+{"version": "2.15.1", "case": "I2", "atom": "I 0 0 0; I 0 0 2.666", "basis": "def2-svp", "ecp": "def2-svp", "core": [28, 28], "electrons": 50, "nuclear_Ha": 124.05692304013505, "total_Ha": -593.3161818794337, "cycles": 11, "converged": true}
+{"version": "2.15.1", "case": "AuH", "atom": "Au 0 0 0; H 0 0 1.524", "basis": "def2-svp", "ecp": "def2-svp", "core": [60, 0], "electrons": 20, "nuclear_Ha": 6.597353679448819, "total_Ha": -135.34256700791678, "cycles": 13, "converged": true}
+```
+
+`python -m pytest python/tests/test_scf.py::TestEcp` 用相同几何和球谐基组，
+在 `RHF.run(frame)` 前显式设置 `ecp = "def2-ECP"`。要求两例均收敛，
+电子数完全一致，总能量绝对误差 ≤ 1e-8 Ha。PySCF 的
+`gto/mole.py:make_ecp_env` 扣除芯电子，`scf/hf.py:get_hcore` 加入
+`ECPscalar`。能量对照不覆盖梯度。
 
 ## Reference — I₂ RHF/def2-SVP+def2-ECP nuclear gradient
 
@@ -200,14 +208,10 @@ is `.kernel()`). Homonuclear diatomic along z → equal-and-opposite, x/y ~1e-16
 
 Σ over atoms ≈ 1.1e-14 Ha/Bohr(平移不变)。`max|∂E/∂R| = 5.752712e-03`。
 
-### 为什么 1e-5 阈值 + 半数值 dU/dR 说明
+### 梯度实现
 
-Atomiverse 的 ECP 梯度是**半数值**的:除 ECP 单电子块 dU/dR 外全部解析;
-dU/dR 用中心差分(h=1e-4 Bohr)对 ECP 矩阵求导——U 是每几何构建一次的廉价
-单电子矩阵(非 O(N⁴)),且引擎的 U 与 PySCF `ECPscalar` 一致到 ~3e-13,故中心
-差分误差(截断 O(h²) + 舍入)约 1e-8,远低于 1e-5 阈值。ECP 之外的解析项
-(dS/dT/dV_ne/dERI,均已用 Z_val)与 PySCF 解析梯度一致到 ~1e-9。完整解析
-dU/dR 递推是未来升级(见 spec `ponytail:` ceiling)。
+早期实现用中心差分计算 dU/dR。当前 `ScfGradient::compute` 通过
+`EcpIntegrals::nuclear_derivative` 解析计算该项，保留上表的梯度验收阈值。
 
 文献:Kahn, Baybutt, Truhlar, *J. Chem. Phys.* **65**, 3826 (1976),
 DOI 10.1063/1.432900(半定域 ECP 形式);McMurchie, Davidson,
