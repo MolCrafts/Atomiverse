@@ -24,7 +24,7 @@ struct Status {
     int active, accepted, iterations;
     bool consumed;
     Failure error;
-    double energy, maximum;
+    double energy, maximum, virial[6];
 };
 struct Tiles {
     const int *index, *rows, *cols;
@@ -47,6 +47,8 @@ __global__ void reset_status(Status* status) {
         status->iterations = 0;
         status->accepted = 1;
         status->energy = status->maximum = 0;
+        for (double& v : status->virial)
+            v = 0;
     }
 }
 __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
@@ -73,8 +75,7 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
 // from padding lanes, and ignore special-bond masks on this field walk.
 template <Pass pass>
 __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
-                       ForceFault* fault, bool forces, EnergyTerm energy,
-                       double* stress) {
+                       ForceFault* fault, bool forces) {
     using warp::shuffle_converged;
     const int ci = s / width, lane = s % width;
     const int source = pass == Pass::Force ? w.status->accepted : old;
@@ -185,13 +186,8 @@ __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
             Reduce(temp).Reduce(values, SumComponents<double, 7>{});
         if (!threadIdx.x) {
             atomicAdd(&w.status->energy, out[0]);
-            if (!blockIdx.x)
-                w.status->consumed = true;
-            if (energy)
-                energy.add(out[0]);
-            if (stress)
-                for (int d = 0; d < 6; ++d)
-                    atomicAdd(stress + d, out[d + 1]);
+            for (int d = 0; d < 6; ++d)
+                atomicAdd(&w.status->virial[d], out[d + 1]);
         }
     }
     return delta;
@@ -199,10 +195,21 @@ __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
 
 template <Pass pass>
 __global__ void evaluate(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
-                         bool forces, EnergyTerm energy, double* stress) {
+                         bool forces) {
     if (w.status->error == Failure::None)
         walk<pass>(t, w, 0, blockIdx.x * threads + threadIdx.x, atoms, fault,
-                   forces, energy, stress);
+                   forces);
+}
+
+__global__ void publish(Status* status, EnergyTerm energy, double* stress) {
+    if (status->error != Failure::None)
+        return;
+    status->consumed = true;
+    if (energy)
+        energy.add(status->energy);
+    if (stress)
+        for (int d = 0; d < 6; ++d)
+            atomicAdd(stress + d, status->virial[d]);
 }
 
 // A resident grid owns the Jacobi loop. The first barrier publishes the
@@ -216,10 +223,9 @@ __global__ void solve(Tiles t, Work w, int budget, double tol) {
         double delta = 0;
         for (int base = blockIdx.x * threads; base < t.clusters * width;
              base += gridDim.x * threads)
-            delta =
-                fmax(delta, walk<Pass::Update>(t, w, status.iterations % 2,
-                                               base + threadIdx.x, {}, nullptr,
-                                               false, {}, nullptr));
+            delta = fmax(delta, walk<Pass::Update>(t, w, status.iterations % 2,
+                                                   base + threadIdx.x, {},
+                                                   nullptr, false));
         const double maximum = Reduce(temp).Reduce(delta, ::cuda::maximum<>{});
         if (!threadIdx.x)
             atomic_max_nonneg(&status.maximum, maximum);
@@ -344,8 +350,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     reset_status<<<1, 1, 0, stream>>>(w.status);
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(),
                                            s.types.size(), s.seed.data().get());
-    evaluate<Pass::Permanent><<<blocks, threads, 0, stream>>>(
-        t, w, f.atoms, nullptr, false, {}, nullptr);
+    evaluate<Pass::Permanent>
+        <<<blocks, threads, 0, stream>>>(t, w, f.atoms, nullptr, false);
     void* args[] = {&t, &w, &pol_max_iter, &pol_tol};
 #ifdef ATV_GPU_HIP
     ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
@@ -356,7 +362,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
                                                threads, args, 0, stream));
 #endif
     evaluate<Pass::Force><<<blocks, threads, 0, stream>>>(
-        t, w, f.atoms, f.force_fault, ctx.forces_requested,
+        t, w, f.atoms, f.force_fault, ctx.forces_requested);
+    publish<<<1, 1, 0, stream>>>(
+        w.status,
         energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
