@@ -4,6 +4,8 @@
 #include "atomiverse/cpu/vibration/phonon.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#include <limits>
+
 namespace ATV {
 namespace cpu {
 namespace vib {
@@ -20,6 +22,12 @@ PhononResult Phonon::run(cpu::Frame& unit) {
     const int n_unit = unit.nlocal();
     if (n_unit <= 0)
         throw std::invalid_argument("Phonon::run: unit cell has no atoms");
+
+    // Check before expand_supercell multiplies the dimensions. Both the
+    // row index and the 6N displacement counter must fit.
+    if (n_unit > std::numeric_limits<int>::max() / 6 / na / nb / nc)
+        throw std::invalid_argument(
+            "Phonon: supercell exceeds the displacement index range");
 
     // Work frame: expand when supercell > 1×1×1; else run in place on unit.
     const bool expanded = !(na == 1 && nb == 1 && nc == 1);
