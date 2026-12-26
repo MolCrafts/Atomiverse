@@ -9,10 +9,13 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 
 using ATV::cpu::scf::internal::ewald_nuclear;
@@ -87,4 +90,86 @@ TEST(KpointHf, Fft3InverseUndoesForward) {
         EXPECT_NEAR(g[i].real(), f[i].real(), 1e-9);
         EXPECT_NEAR(g[i].imag(), 0.0, 1e-9);
     }
+}
+
+namespace {
+struct HydrogenCell {
+    cpu::Frame frame{1};
+    const int mesh[3]{1, 1, 1};
+    static constexpr auto basis = cpu::scf::BasisSet::STO3G;
+
+    HydrogenCell() {
+        frame.span(kAtom_atomic_number)[0] = 1;
+        frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] =
+            frame.span(kAtom_z)[0] = 0;
+        frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
+    }
+};
+} // namespace
+
+TEST(KpointHf, KuhfAssembleAllowsOddMeshPopulation) {
+    HydrogenCell h;
+    const auto packed =
+        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
+    EXPECT_EQ(packed.nmo, std::vector<int>{1});
+    EXPECT_EQ(packed.ao.size(), packed.ng);
+    EXPECT_EQ(packed.H.size(), 1u);
+    EXPECT_EQ(packed.X.size(), 1u);
+}
+
+TEST(KpointHf, KrhfAssembleRejectsOddMeshPopulation) {
+    HydrogenCell h;
+    EXPECT_THROW(cpu::scf::internal::krhf_assemble(h.frame, h.basis, h.mesh, 0),
+                 std::runtime_error);
+}
+
+TEST(KpointHf, KuhfAssembleRejectsInconsistentSpinCounts) {
+    HydrogenCell h;
+    EXPECT_THROW(
+        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 1, 0),
+        std::runtime_error);
+    EXPECT_THROW(
+        cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 2, 0, -1),
+        std::runtime_error);
+}
+
+TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask) {
+    using namespace cpu::scf::internal;
+    HydrogenCell h;
+    auto cycle = kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
+    kuhf_cycle_fock(*cycle);
+    const auto& occ = kuhf_cycle_occupations(*cycle);
+    EXPECT_EQ(occ[0], std::vector<std::vector<double>>{{1}});
+    EXPECT_EQ(occ[1], std::vector<std::vector<double>>{{0}});
+    const auto packed = kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
+    EXPECT_DOUBLE_EQ(kuhf_cycle_energy(*cycle),
+                     kuhf_cycle_electronic_energy(*cycle) + packed.enuc);
+}
+
+TEST(KpointHf, KuhfCycleDeltaStartsAtInfinity) {
+    HydrogenCell h;
+    auto cycle =
+        cpu::scf::internal::kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
+    EXPECT_EQ(kuhf_cycle_delta(*cycle),
+              std::numeric_limits<double>::infinity());
+    EXPECT_EQ(kuhf_cycle_delta(*cycle), 0);
+}
+
+TEST(KpointHf, KuhfCycleOpenRejectsOccupationOfDiscardedOverlapMode) {
+    // Nearly coincident H centers have two AOs but only one independent
+    // Bloch orbital at Gamma. The triplet cannot fit in the retained space.
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = i * 1e-5 * units::kBohrInAngstrom;
+    }
+    frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
+    const int mesh[3]{1, 1, 1};
+    using namespace cpu::scf::internal;
+    const auto basis = cpu::scf::BasisSet::STO3G;
+    ASSERT_EQ(kuhf_assemble(frame, basis, mesh, 1, 1, 0).nmo,
+              std::vector<int>{1});
+    EXPECT_THROW(kuhf_cycle_open(frame, basis, mesh, 2, 0, 0),
+                 std::runtime_error);
 }

@@ -4,7 +4,7 @@
 /// Implements host<->device conversion through the CUDA precision contract
 /// (cuda/frame/types.cuh): coordinates are split into primary + correction,
 /// velocities and masses stay in integration precision, charges in force
-/// precision, and forces are encoded as 64-bit fixed point. The host cpu::Frame is
+/// precision, and forces are encoded as fixed point. The host cpu::Frame is
 /// blocks+meta+box: per-atom columns are read via span(kAtom_*), the
 /// per-frame scalars are gathered from / scattered to typed meta through the
 /// device-resident SystemScalars bundle, and the cell is frame.box.
@@ -460,7 +460,17 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     // Whole-frame shells are built on the complete bond graph, including
     // 1-4 paths without a dihedral. Shell partners remain tags.
     if (frame.has_bonded()) {
-        const int MS = stride_or_zero(frame, kMaxSpecial);
+        int MS = stride_or_zero(frame, kMaxSpecial);
+        // reserve_topology can allocate shell storage before any graph walk.
+        // Do not publish those empty rows as a resolved special list.
+        if (MS > 0) {
+            const auto counts = frame.span(kAtom_nspecial);
+            for (int row : flat_bond_i)
+                if (counts(row, 0) == 0) {
+                    MS = 0;
+                    break;
+                }
+        }
         d.atoms.maxspecial = MS;
         if (MS > 0 && n > 0) {
             const std::size_t ns_n = static_cast<std::size_t>(cap) * 3;
@@ -538,7 +548,11 @@ void throw_if_force_fault(const Frame& d) {
         what = "a force is NaN/Inf or exceeds the fixed-point range";
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
-                + "a fixed-point force sum wrapped";
+                + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kMolecule)
+        what += std::string(what.empty() ? "" : "; ")
+                + "D3Zero requires Z=1..103, distinct finite positions and "
+                  "an isolated padded box";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";
@@ -588,7 +602,7 @@ void throw_if_force_fault(const Frame& d) {
     throw std::runtime_error(
         "CUDA force fault: " + what + " (|F| must stay below "
         + std::to_string(kFixedLimit * kForceFixedResolution)
-        + " eV/Angstrom); atom tag " + std::to_string(tag)
+        + " in run force units); atom tag " + std::to_string(tag)
         + (fault.step >= 0
                ? ", integration refused at step " + std::to_string(fault.step)
                : std::string(", detected after force evaluation"))

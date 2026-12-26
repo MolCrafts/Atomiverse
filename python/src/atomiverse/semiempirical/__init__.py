@@ -94,7 +94,22 @@ PM3Result = _cpp.PM3Result
 #:
 #:     model = atv.AM1BCCCharges(method=atv.AM1(charge=-1), correction="bcc")
 #:     charges = model.assign(molecule)  # owned float64 charges [e], graph unchanged
-AM1BCCCharges = _cpp.AM1BCCCharges
+def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = None):
+    """Select the SCF device for fixed-geometry AM1-BCC or ABCG2.
+
+    For ions pass AM1(charge=...) and select device="cuda" here. The
+    standalone charge model takes the method's parameters and runs its own
+    closed-shell solve. CUDA uses a density tolerance of at most 1e-13.
+    Graph corrections always run on the host.
+    """
+    if method is None:
+        method = AM1()
+    if device is None:
+        device = getattr(method, "device", "cpu")
+    if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
+        method = AM1(method.charge, method.multiplicity, method.max_iter,
+                     method.density_tol, method.energy_tol)
+    return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.

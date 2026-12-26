@@ -19,9 +19,9 @@ __global__ void publish_probe_result(cuda::Frame frame, int* workspace) {
     frame.scalars->energy = 7.0;
     frame.atoms.x[0] = 2.0;
     frame.atoms.charge[0] = 0.5;
-    frame.atoms.fx[0] = 0;
-    frame.atoms.fy[0] = 0;
-    frame.atoms.fz[0] = 0;
+    frame.atoms.fx[0] = {};
+    frame.atoms.fy[0] = {};
+    frame.atoms.fz[0] = {};
 }
 
 class FailingEvaluator : public cuda::Component {

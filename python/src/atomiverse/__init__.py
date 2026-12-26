@@ -66,6 +66,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
+``potentials.dihedral.Fourier``       ``DihedralFourier``         ``cpu::DihedralFourier``
+``potentials.dihedral.TorsionTerm``   ``TorsionTerm``             ``ATV::TorsionTerm``
 ``potentials.improper.Harmonic``      ``ImproperHarmonic``        ``cpu::ImproperHarmonic``
 ``potentials.improper.Cvff``          ``ImproperCvff``            ``cpu::ImproperCvff``
 ``recorder.Thermo``                   ``Thermo``                  ``cpu::Thermo``
@@ -87,11 +89,13 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
-``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>``
+``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
+``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
+``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
@@ -105,6 +109,13 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.kDftbSpinConstantsPbeHa`` ``kDftbSpinConstantsPbeHa`` ``cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa``
 ``vibration.Hessian``                 ``Hessian``                 ``cpu::vib::Hessian``
 ``vibration.HessianResult``           ``HessianResult``           ``cpu::vib::HessianResult``
+``finite_element.StaticProblem``      ``StaticProblem``           ``cpu::fem::StaticProblem``
+``finite_element.LinearTetrahedron``  ``LinearTetrahedron``       ``cpu::fem::LinearTetrahedron``
+``finite_element.QuadraticTetrahedron``   ``QuadraticTetrahedron`` ``cpu::fem::QuadraticTetrahedron``
+``finite_element.Elasticity``         ``Elasticity``              ``cpu::fem::Elasticity``
+``finite_element.Conduction``         ``Conduction``              ``cpu::fem::Conduction``
+``finite_element.ConjugateGradient``  ``ConjugateGradient``       ``cpu::fem::ConjugateGradient``
+``finite_element.BandCholesky``       ``BandCholesky``            ``cpu::fem::BandCholesky``
 ``driver.single_point``               ``single_point``            ``cpu::single_point``
 =====================================  ==========================  =========================
 
@@ -138,6 +149,11 @@ the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
 no ``device=``.
 
+``StaticProblem`` solves a static finite-element problem on a mesh of
+tetrahedra held by a ``molpy.Frame``. It is assembled from an element, a weak
+form and a linear solver; ``help(atomiverse.finite_element)`` gives the parts
+and the mesh columns.
+
 ``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
 and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
 ``TriclinicCellRelax`` / ``JointIsotropicRelax`` the four variable-cell
@@ -160,12 +176,12 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
 ``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
-``DihedralCharmm`` and ``ImproperHarmonic``, each reading the matching
+``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
+``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
-type. Three practical notes. Among the *pair* styles only ``PairLJCut`` and
-the electrostatic ones consume a ``NeighborList``; the other six walk all
-pairs O(N²) and need none, so size the system accordingly (the bonded styles
-walk topology tuples, not pairs, and never take a neighbor list either).
+type. Supply a ``NeighborList`` covering the longest pair cutoff. Morse,
+Buckingham, Yukawa and WCA can also walk all owned pairs on one CPU rank
+when a covering list is absent. Bonded styles walk topology tuples.
 ``PairBorn``'s type keys are FORCE-FIELD TYPES — the frame's
 ``atoms.type_id`` column, not ``atomic_number`` (the species). And
 ``PairDpd`` thermostats as well as
@@ -175,10 +191,10 @@ build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
 spellings and the units.
 
 Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``am1``, ``hf``, ``pw``, ``kspace``, ``potentials``). On an
-extension built without that module, importing the deep module raises
-``MissingDomainError`` (an ``ImportError``) and the top-level name raises
-``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
+``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``pw``, ``kspace``,
+``potentials``). On an extension built without that module, importing the
+deep module raises ``MissingDomainError`` (an ``ImportError``) and the
+top-level name raises ``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
 
 ``__all__`` is the subset of the public names that the installed extension
 actually carries: a native wheel holds only the modules it was configured
@@ -287,6 +303,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
+    "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
+    "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm"),
     "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
     "Thermo": ("atomiverse.recorder", "Thermo"),
@@ -338,6 +356,13 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
+    "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
+    "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
+    "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
+    "Elasticity": ("atomiverse.finite_element", "Elasticity"),
+    "Conduction": ("atomiverse.finite_element", "Conduction"),
+    "ConjugateGradient": ("atomiverse.finite_element", "ConjugateGradient"),
+    "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
     "PW": ("atomiverse.pw", "PW"),
@@ -353,7 +378,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP2Result": ("atomiverse.scf", "MP2Result"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
+    "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
+    "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
     "UKS": ("atomiverse.scf", "UKS"),
@@ -438,6 +465,8 @@ _PUBLIC: tuple[str, ...] = (
     "ConfigurationalTemperature",
     "DihedralMultiHarmonic",
     "DihedralCharmm",
+    "DihedralFourier",
+    "TorsionTerm",
     "ImproperHarmonic",
     "ImproperCvff",
     "Thermo",
@@ -482,6 +511,13 @@ _PUBLIC: tuple[str, ...] = (
     "kDftbSpinConstantsLdaHa",
     "Hessian",
     "HessianResult",
+    "StaticProblem",
+    "LinearTetrahedron",
+    "QuadraticTetrahedron",
+    "Elasticity",
+    "Conduction",
+    "ConjugateGradient",
+    "BandCholesky",
     "single_point",
     "Evaluate",
     "RHF",
@@ -494,7 +530,9 @@ _PUBLIC: tuple[str, ...] = (
     "MP3Result",
     "RKS",
     "UKS",
+    "CudaMP2",
     "CudaRHF",
+    "CudaRKS",
     "CudaUHF",
 )
 

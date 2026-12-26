@@ -19,21 +19,22 @@ namespace md {
 /// integrated LJ continuum wall (Steele, *Surf. Sci.* **36**, 317 (1973)).
 ///
 /// \[
-/// U(r)=2\pi\varepsilon\left[
+/// V(r)=2\pi\varepsilon\left[
 ///   \tfrac{2}{5}(\sigma/r)^{10}-(\sigma/r)^{4}
 ///   -\frac{\sqrt{2}\,\sigma^{3}}{3\bigl(r+(0.61/\sqrt{2})\sigma\bigr)^{3}}
-/// \right]-U(r_c),\qquad 0<r<r_c
+/// \right]
 /// \]
 ///
 /// with \(r\) the perpendicular distance from the wall plane to the atom on
-/// the fluid side. Energy is **shifted** so \(U(r_c)=0\) (LAMMPS offset).
+/// the fluid side. For \(0<r\le r_c\), \(U(r)=V(r)-V(r_c)\). At the cutoff
+/// the energy vanishes and the unshifted force remains. Both vanish beyond it.
 /// Force is \(-\nabla U\) along the wall normal with LAMMPS sign convention.
 ///
 /// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE). For
 /// single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixWallLJ1043{…})`.
 ///
-/// The potential is defined only on \(0 < r < r_c\): it diverges as
+/// The potential is defined only for \(r>0\): it diverges as
 /// \(r\to0^+\), and its third term has a pole at \(r=-(0.61/\sqrt2)\sigma\),
 /// so for \(-0.431\sigma < r < 0\) the expression is finite and *attractive*.
 /// `launch` therefore throws `std::runtime_error` naming the axis, the wall
@@ -82,19 +83,6 @@ class FixWallLJ1043 : public cpu::Bias {
     double last_energy() const noexcept { return last_u_; }
 
   private:
-    void precompute_();
-
-    // Precomputed coeffs (LAMMPS naming) — set in ctor / when params change
-    // is not live-recomputed after mutate; call precompute_ from launch so
-    // public member edits are honoured.
-    double coeff1_ = 0; ///< 2π·(2/5)·ε·σ¹⁰
-    double coeff2_ = 0; ///< 2π·ε·σ⁴
-    double coeff3_ = 0; ///< 2π·√2/3 ·ε·σ³
-    double coeff4_ = 0; ///< (0.61/√2)·σ
-    double coeff5_ = 0; ///< 10·coeff1
-    double coeff6_ = 0; ///< 4·coeff2
-    double coeff7_ = 0; ///< 3·coeff3
-    double offset_ = 0; ///< U(rc) unshifted
     double last_u_ = 0.0;
 };
 

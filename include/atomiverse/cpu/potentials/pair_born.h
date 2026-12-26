@@ -186,10 +186,6 @@ class PairBorn : public Pair, public CurvatureSource {
     const Entry& entry_for_(int ti, int tj) const;
     /// @brief Gather the type counts and set `etail_pref_` / `ptail_pref_`.
     void prepare_tail_(const Frame& frame);
-    /// The published half list if it lists every pair inside the cutoff,
-    /// else null (the all-pairs walk runs).
-    const md::PairList* covering_list_(const LaunchContext& ctx) const;
-
     // Single-type path
     double A_ = 0;
     double rho_ = 0;

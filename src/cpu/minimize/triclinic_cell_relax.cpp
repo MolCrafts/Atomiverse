@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/triclinic_cell_relax.cpp
 #include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,8 @@ TriclinicCellRelax::TriclinicCellRelax(double alpha, double bulk)
         throw std::invalid_argument("TriclinicCellRelax: invalid parameters");
 }
 
-void TriclinicCellRelax::build(const BuildContext&) {
+void TriclinicCellRelax::build(const BuildContext& ctx) {
+    internal::require_unconstrained_cell(ctx.frame);
     residual_ = 0;
     energy_prev_ = 0;
     step_ = 0;

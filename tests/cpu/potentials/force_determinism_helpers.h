@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -65,6 +66,7 @@ inline ATV::cpu::Frame jittered_chain(int n, double a, double box) {
 /// @brief All-pairs half list over rows [0, n).
 inline ATV::cpu::md::PairList all_pairs_half_list(int n) {
     ATV::cpu::md::PairList p;
+    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
     p.inum = n;
     p.n_rows = n;
     p.ilist.resize(n);

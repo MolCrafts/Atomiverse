@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
@@ -34,10 +35,7 @@ class PairYukawa : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double A_ = 0;
-    double kappa_ = 0;
-    double cutoff_sq_ = 0;
-    double v_shift_ = 0;
+    potentials::internal::YukawaKernel law_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 

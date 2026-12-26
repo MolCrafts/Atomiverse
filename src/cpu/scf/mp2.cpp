@@ -450,13 +450,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         throw std::invalid_argument(
             "ump2_energy: n_electrons exceeds MO count on a spin channel.");
     }
-    // No doubles possible when either both same-spin channels lack space or
-    // the opposite-spin product of virtuals/occs vanishes — still return finite 0.
-    if ((n_occ_a < 2 || n_vir_a < 2) && (n_occ_b < 2 || n_vir_b < 2)
-        && (n_occ_a == 0 || n_occ_b == 0 || n_vir_a == 0 || n_vir_b == 0)) {
-        return {0.0, e_scf_ha, /*ri=*/false, /*frozen=*/0, 0.0, 0.0};
-    }
-
+    // Each empty channel contributes zero, including when all are empty.
     double e_ss = 0.0;
     double e_os = 0.0;
 
@@ -497,15 +491,9 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
                 for (int a = 0; a < n_vir_a; ++a) {
                     for (int b = 0; b < n_vir_b; ++b) {
                         const double v = ovov_ab(i, a, j, b);
-                        const double denom = eps_a(i) + eps_b(j)
-                                             - eps_a(n_occ_a + a)
-                                             - eps_b(n_occ_b + b);
-                        if (denom >= 0.0) {
-                            throw std::invalid_argument(
-                                "ump2_energy: non-negative opposite-spin "
-                                "orbital-energy denominator; reference is "
-                                "degenerate or non-aufbau.");
-                        }
+                        const double denom = mp_denominator(eps_a(i), eps_b(j),
+                                                            eps_a(n_occ_a + a),
+                                                            eps_b(n_occ_b + b));
                         e_os += v * v / denom;
                     }
                 }
@@ -514,7 +502,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
     }
 
     const double e_corr = os_scale * e_os + ss_scale * e_ss;
-    return {e_corr, e_scf_ha + e_corr, /*ri=*/false, /*frozen=*/0, e_os, e_ss};
+    const double e_tot = e_scf_ha + e_corr;
+    if (!std::isfinite(e_corr) || !std::isfinite(e_tot))
+        throw std::invalid_argument("ump2_energy: nonfinite energy.");
+    return {e_corr, e_tot, /*ri=*/false, /*frozen=*/0, e_os, e_ss};
 }
 
 MP2Result romp2_energy(const internal::IntegralView& ints,

@@ -5,11 +5,39 @@ Mean-field methods, their results, the plane-wave and GPW solvers, the semiempir
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
+::: ATV::cpu::scf::BasisSet
+
 ::: ATV::cpu::scf::RHF
+
+::: ATV::cpu::scf::SelectedCI
+
+::: ATV::cpu::scf::SelectedCIResult
+
+::: ATV::cuda::scf::SelectedCI
+
+::: ATV::cpu::scf::ADC
+
+::: ATV::cuda::scf::ADC
+
+::: ATV::cpu::scf::IPADC2Result
 
 ::: ATV::cpu::scf::UHF
 
+Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
+Call `td.run(n_states)` for energies and length-gauge properties, then
+`td.amplitudes()` for the jointly normalized alpha and beta blocks.
+
+::: ATV::cpu::scf::TDA
+
+::: ATV::cpu::scf::KUHF
+
 ::: ATV::cpu::scf::RKS
+
+::: ATV::cpu::scf::RKS::grid_electrons
+
+::: ATV::cpu::scf::RKS::grid_xc_energy
+
+::: ATV::cpu::scf::D3Zero
 
 ::: ATV::cpu::scf::UKS
 
@@ -51,11 +79,27 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::gpw::PlusU
+
+::: ATV::cpu::gpw::PlusUProjector
+
+::: ATV::cpu::gpw::PlusUOccupation
+
 ::: ATV::cpu::semiempirical::AM1
+
+::: ATV::cpu::semiempirical::AM1BCCCharges
+
+::: ATV::cuda::semiempirical::AM1BCCCharges
 
 ::: ATV::cpu::semiempirical::RM1
 
+::: ATV::cpu::semiempirical::DFTB0
+
+::: ATV::cuda::semiempirical::DFTB0
+
 ::: ATV::cpu::semiempirical::DFTB2
+
+::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1
 

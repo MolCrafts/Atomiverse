@@ -1,5 +1,5 @@
 /// @file core/dihedral_geom.h
-/// @brief Shared 4-atom dihedral geometry + dV/dcos → force map, the one
+/// @brief Shared 4-atom dihedral geometry and Cartesian force maps, the one
 ///        implementation of the CPU bonded loops and the CUDA torsion
 ///        kernel (host and device; FP64).
 ///
@@ -19,8 +19,7 @@ namespace dihedral_geom {
 
 /// @brief Bond vectors (min-imaged), plane normals, and cos/sin of φ.
 ///
-/// Normals are stored so `forces_from_dV_dcos` does not re-cross the bonds
-/// (both multi/harmonic and CHARMM call fill then forces every tuple).
+/// Both force projections reuse the plane normals computed by fill().
 struct Geometry {
     double b1x = 0, b1y = 0, b1z = 0;
     double b2x = 0, b2y = 0, b2z = 0;
@@ -29,6 +28,7 @@ struct Geometry {
     double n2x = 0, n2y = 0, n2z = 0;
     double n1_inv = 0; ///< 1/|n1| cached for forces_from_dV_dcos
     double n2_inv = 0;
+    double b2_len = 0;
     double cos_phi = 0;
     double sin_phi = 0; ///< signed: sign((n1 × n2) · b2)
 };
@@ -76,7 +76,8 @@ ATV_GEOM_HD inline bool fill(double r1x, double r1y, double r1z, double r2x,
     const double b2_sq = g.b2x * g.b2x + g.b2y * g.b2y + g.b2z * g.b2z;
     if (b2_sq < 1e-20)
         return false;
-    const double b2_inv = 1.0 / sqrt(b2_sq);
+    g.b2_len = sqrt(b2_sq);
+    const double b2_inv = 1.0 / g.b2_len;
 
     double cos_phi =
         (g.n1x * g.n2x + g.n1y * g.n2y + g.n1z * g.n2z) * g.n1_inv * g.n2_inv;
@@ -92,6 +93,34 @@ ATV_GEOM_HD inline bool fill(double r1x, double r1y, double r1z, double r2x,
     g.cos_phi = cos_phi;
     g.sin_phi = sin_phi;
     return true;
+}
+
+/// @brief Project a signed angular derivative without dividing by sin(φ).
+/// A planar tuple can carry a nonzero torque for a shifted potential.
+/// The endpoint forces are normal to the planes. The projections onto the
+/// central bond determine the remaining forces by torque and force balance.
+ATV_GEOM_HD inline void
+forces_from_dE_dphi(const Geometry& g, double derivative, double& f1x,
+                    double& f1y, double& f1z, double& f2x, double& f2y,
+                    double& f2z, double& f3x, double& f3y, double& f3z,
+                    double& f4x, double& f4y, double& f4z) {
+    const double torque = derivative * g.b2_len;
+    const double a = torque * g.n1_inv * g.n1_inv;
+    const double b = -torque * g.n2_inv * g.n2_inv;
+    const double inv = 1.0 / (g.b2_len * g.b2_len);
+    const double p = (g.b1x * g.b2x + g.b1y * g.b2y + g.b1z * g.b2z) * inv;
+    const double q = (g.b3x * g.b2x + g.b3y * g.b2y + g.b3z * g.b2z) * inv;
+    auto project = [&](double n1, double n2, double& f1, double& f2, double& f3,
+                       double& f4) {
+        f1 = a * n1;
+        f4 = b * n2;
+        const double middle = q * f4 - p * f1;
+        f2 = middle - f1;
+        f3 = -middle - f4;
+    };
+    project(g.n1x, g.n2x, f1x, f2x, f3x, f4x);
+    project(g.n1y, g.n2y, f1y, f2y, f3y, f4y);
+    project(g.n1z, g.n2z, f1z, f2z, f3z, f4z);
 }
 
 /// @brief Map dV/dcos(φ) to Cartesian forces on the four dihedral atoms.

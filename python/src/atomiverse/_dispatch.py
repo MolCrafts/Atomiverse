@@ -36,8 +36,8 @@ EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.DihedralCharmm: "set_evaluator_dihedral_charmm",
     _cpp.ImproperHarmonic: "set_evaluator_improper_harmonic",
     _cpp.AngleCosine: "set_evaluator_angle_cosine",
-    # Amber/GAFF improper registered beside the MPI task wire (like
-    # KSpacePPPM): local runs only.
+    # Amber/GAFF torsions with no MPI task payload.
+    _cpp.DihedralFourier: "set_evaluator_dihedral_fourier",
     _cpp.ImproperCvff: "set_evaluator_improper_cvff",
 }
 

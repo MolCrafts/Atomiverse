@@ -11,94 +11,15 @@
 
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-#include <array>
 #include <cmath>
-#include <limits>
-#include <vector>
-
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/vibration/atomic_masses.h"
+#include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
 namespace ATV {
 namespace cpu {
 namespace vib {
-
-namespace {
-
-/// @brief 3x3 matrix as a flat row-major array.
-using Mat3x3 = std::array<double, 9>;
-
-/// @brief Ascending eigenvalues of a symmetric 3x3 matrix.
-///
-/// Mirrors `numpy.linalg.eigvalsh` for the moment-of-inertia tensor.
-/// @param m Symmetric 3x3 matrix, row-major.
-/// @return The three eigenvalues, ascending.
-std::array<double, 3> eigvalsh3(const Mat3x3& m) {
-    xt::xtensor<double, 2> M = xt::zeros<double>({3, 3});
-    for (int i = 0; i < 3; ++i)
-        for (int j = 0; j < 3; ++j)
-            M(i, j) = m[3 * i + j];
-    auto eig = xt::linalg::eigvalsh(M);
-    return {eig(0), eig(1), eig(2)};
-}
-
-/// @brief Principal-axis rotational constants [GHz].
-///
-/// Verbatim port of `pyscf/hessian/thermo.py::rotation_const` with
-/// `unit='GHz'`. `coords` are mass-centered atomic coordinates in Bohr.
-/// @param mass   Per-atom masses [amu], length N.
-/// @param coords Mass-centered coordinates [Bohr], shape [N,3] row-major.
-/// @return The three rotational constants [GHz], ascending; infinite for
-///         a vanishing principal moment of inertia.
-std::array<double, 3> rotation_const(const std::vector<double>& mass,
-                                     const std::vector<double>& coords) {
-    const int n = static_cast<int>(mass.size());
-    // im = einsum('z,zr,zs->rs', mass, r, r)
-    Mat3x3 im{};
-    for (int z = 0; z < n; ++z)
-        for (int r = 0; r < 3; ++r)
-            for (int s = 0; s < 3; ++s)
-                im[3 * r + s] +=
-                    mass[z] * coords[3 * z + r] * coords[3 * z + s];
-    // im = eye(3) * im.trace() - im
-    const double tr = im[0] + im[4] + im[8];
-    for (int r = 0; r < 3; ++r)
-        for (int s = 0; s < 3; ++s)
-            im[3 * r + s] = (r == s ? tr : 0.0) - im[3 * r + s];
-
-    const std::array<double, 3> e = eigvalsh3(im);
-
-    // unit_im = ATOMIC_MASS * BOHR_SI^2 ; unit_hz = HBAR / (4*pi*unit_im)
-    const double unit_im = nist::ATOMIC_MASS * nist::BOHR_SI * nist::BOHR_SI;
-    const double unit_hz = nist::HBAR / (4.0 * nist::PI * unit_im);
-    std::array<double, 3> rc{};
-    for (int i = 0; i < 3; ++i) {
-        if (e[i] != 0.0)
-            rc[i] = unit_hz / e[i] * 1e-9; // GHz
-        else
-            rc[i] = std::numeric_limits<double>::infinity();
-    }
-    return rc;
-}
-
-/// @brief Rotor-type classification — verbatim `_get_rotor_type`.
-///
-/// @param rc Rotational constants [GHz], ascending.
-/// @return 0 = ATOM, 1 = LINEAR, 2 = REGULAR.
-int get_rotor_type(const std::array<double, 3>& rc) {
-    const bool all_huge = rc[0] > 1e8 && rc[1] > 1e8 && rc[2] > 1e8;
-    if (all_huge)
-        return 0; // ATOM
-    if (rc[0] > 1e8 && (rc[1] - rc[2] < 1e-3))
-        return 1; // LINEAR
-    return 2;     // REGULAR
-}
-
-} // namespace
 
 void Thermochem::launch(const cpu::LaunchContext& ctx) {
     if (ws_ == nullptr)
@@ -122,25 +43,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
     const double R_Eh =
         kB * nist::AVOGADRO / (nist::HARTREE2J * nist::AVOGADRO);
 
-    const std::vector<double>& mass = ws_->mass_amu;
-
-    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
-    // r0 is the equilibrium geometry in Angstrom (link 1).
-    double mass_sum = 0.0; // amu
-    for (int i = 0; i < n; ++i)
-        mass_sum += mass[i];
-    double center[3] = {0.0, 0.0, 0.0};
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            center[d] += mass[i] * ws_->r0[3 * i + d];
-    for (int d = 0; d < 3; ++d)
-        center[d] /= mass_sum;
-
-    std::vector<double> coords(dim); // mass-centered, Bohr.
-    for (int i = 0; i < n; ++i)
-        for (int d = 0; d < 3; ++d)
-            coords[3 * i + d] =
-                (ws_->r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+    const internal::Rotor rotor(ws_->mass_amu, ws_->r0);
 
     // ── Electronic part ─────────────────────────────────────────────────
     // E0 (the SCF total energy) cancels in the thermal Gibbs correction
@@ -152,7 +55,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
     const double H_elec = E0;
 
     // ── Translational part (Sackur-Tetrode) ─────────────────────────────
-    const double mass_tot = mass_sum * nist::ATOMIC_MASS; // kg
+    const double mass_tot = rotor.mass_sum * nist::ATOMIC_MASS; // kg
     const double q_trans =
         std::pow(2.0 * nist::PI * mass_tot * kB * T / (h * h), 1.5) * kB * T
         / P;
@@ -161,12 +64,11 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
     const double H_trans = 2.5 * R_Eh * T; // includes the +kB*T term.
 
     // ── Rotational part ─────────────────────────────────────────────────
-    const auto rot_const = rotation_const(mass, coords); // GHz
-    const int rotor = get_rotor_type(rot_const);
+    const auto& rot_const = rotor.constants; // GHz
     double S_rot = 0.0, E_rot = 0.0, H_rot = 0.0;
-    if (rotor == 0) { // ATOM — no rotational DOF.
+    if (rotor.rank == 3) { // ATOM — no rotational DOF.
         S_rot = E_rot = H_rot = 0.0;
-    } else if (rotor == 1) {                 // LINEAR — 2 rotational DOF.
+    } else if (rotor.rank == 5) {            // LINEAR — 2 rotational DOF.
         const double B = rot_const[1] * 1e9; // Hz
         const double q_rot = kB * T / (sigma * h * B);
         S_rot = R_Eh * (1.0 + std::log(q_rot));
@@ -179,7 +81,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx) {
         S_rot = R_Eh * (1.5 + std::log(q_rot));
         E_rot = H_rot = 1.5 * R_Eh * T;
     }
-    ws_->is_linear = (rotor == 1);
+    ws_->is_linear = (rotor.rank == 5);
 
     // ── Vibrational part (harmonic oscillator) ──────────────────────────
     // The workspace `frequencies` are wavenumbers [cm^-1] with negative

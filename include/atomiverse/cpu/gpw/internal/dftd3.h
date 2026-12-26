@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
+#include "atomiverse/core/dispersion/internal/d3_zero.h"
 
 namespace ATV {
 namespace cpu {
@@ -96,7 +97,15 @@ struct D3MolecularReference {
 /// @return The process-wide molecular D3 reference set.
 const D3MolecularReference& d3_molecular_reference();
 
-/// @brief Reusable molecular two-body D3(BJ) workspace; setup resizes once.
+/// @brief Molecular zero damping, indexed by ordered elemental Z.
+struct D3ZeroDamping {
+    std::vector<
+        std::array<dispersion::internal::D3ZeroPair, kD3MolecularMaxElem + 1>>
+        pairs;
+    D3ZeroDamping(double rs6, double rs8);
+};
+
+/// @brief Reusable molecular two-body D3 workspace; setup resizes once.
 ///
 /// Transplanted from simple-dftd3 v1.7.0 @
 /// 84cb7cddd8d6669c4ecd59b06d53e0d373656239, src/dftd3/model.f90,
@@ -114,7 +123,7 @@ struct D3MolecularWorkspace {
     /// @brief Size every per-atom buffer for `n` atoms.
     /// @param n Atom count.
     void resize(std::size_t n);
-    /// @brief Two-body D3(BJ) energy and forces for the stored geometry.
+    /// @brief Two-body D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.
     /// @param a2 BJ offset [Bohr].
@@ -122,9 +131,11 @@ struct D3MolecularWorkspace {
     /// @param pair_cutoff Two-body cutoff [Bohr].
     /// @param energy Output energy [Hartree].
     /// @param forces Output forces [Hartree/Bohr], presized by the caller.
+    /// @param zero Select zero damping instead of BJ (a1 and a2 unused).
     void evaluate(const D3MolecularReference& ref, double s6, double s8,
                   double a1, double a2, double cn_cutoff, double pair_cutoff,
-                  double& energy, std::vector<std::array<double, 3>>& forces);
+                  double& energy, std::vector<std::array<double, 3>>& forces,
+                  const D3ZeroDamping* zero = nullptr);
 };
 
 /// @brief PBE-D3 (zero damping) dispersion energy and forces.
