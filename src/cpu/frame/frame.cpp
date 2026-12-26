@@ -1033,7 +1033,7 @@ void Frame::build_special_list() {
         out.values.reserve(out.n14);
         for (std::size_t i = 1; i < pending.size(); ++i)
             out.values.push_back(tags[pending[i]]);
-        widest = std::max(widest, static_cast<int>(out.values.size()));
+        widest = std::max(widest, out.n14);
     }
 
     grow_maxspecial(widest);

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <algorithm>
@@ -58,7 +59,6 @@ void BondMorse::compute(const LaunchContext& ctx) {
                 cache_.flat.insert(cache_.flat.end(), {i, j, type});
                 cache_.rows = std::max({cache_.rows, i + 1, j + 1});
             }
-        drops_.dropped += cache_.dropped_at_build;
         cache_.mark_built(ctx);
     }
     cache_.require_complete(ctx, "BondMorse");
@@ -116,12 +116,7 @@ void BondMorse::compute(const LaunchContext& ctx) {
     f.meta.get(kEnergyBond) += energy;
     if (ctx.stress_requested)
         forces.virial().flush_to(f.meta.get(kStress));
-    drops_.evaluated += n;
 }
 
-void BondMorse::destroy(const DestroyContext&) {
-    drops_.report("BondMorse");
-    drops_.reset();
-    cache_.clear();
-}
+void BondMorse::destroy(const DestroyContext&) { cache_.clear(); }
 } // namespace ATV::cpu
