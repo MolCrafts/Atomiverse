@@ -99,15 +99,39 @@ Combine it with components whose applicability survives the bond change.
 ## Measure bidirectional work
 
 Prepare two fixed Hamiltonians and supply equilibrium samples drawn separately
-at the same temperature. Each sample is a pair of a snapshot ID and a molpy
-Frame. For example, for dimers with bond type 1 and real units, use
+at the same temperature. Pair each snapshot ID with a molpy Frame.
+This example uses two illustrative dimer configurations in real units.
+For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
+support the selected device. Python copies each snapshot and computes
+signed work from the two energies returned by Evaluate.
 
 ```python
+import molpy
+import numpy as np
 from atomiverse import BondHarmonic, Evaluate
 from atomiverse.sampling import bidirectional_work
 
-a = Evaluate(units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
-b = Evaluate(units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 4.0]))
+for key in ("y", "z", "mass"):
+    atoms.insert(key, np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+other = frame.copy()
+other["atoms"]["x"][1] = 3.25
+samples_a = [(0, frame)]
+samples_b = [(0, other)]
+device = "cpu"
+
+a = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
+b = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
 
 for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
     print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
