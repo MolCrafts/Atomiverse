@@ -30,4 +30,3 @@ with zero relative tolerance. All 21 energies must agree within 1e-8 Ha and
 each Cartesian component of the 12 force arrays within 1e-6 Ha/Bohr.
 The adapter first checks the Frame energy within 1e-10 Ha and the returned
 forces against the Frame columns within 1e-8 eV/Å.
-
