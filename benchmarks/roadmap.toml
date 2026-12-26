@@ -749,6 +749,7 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "LAMMPS 20250722 drift and Gaussian moments plus Einstein diffusion in regressions/md/brownian. The existing CUDA kernel lacks this Python entry point."
+
 [[capabilities]]
 id = "excited-states.rks-tddft"
 chapter = "excited-states.md"
