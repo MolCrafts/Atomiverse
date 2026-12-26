@@ -214,9 +214,59 @@ tip5p.add_out_of_plane3(/*L2=*/5, 1, 2, 3, a2, b2, c2);
 tip5p.place(w);  // gate r_OL and θ_LOL
 ```
 
-MD binding (defaults on the nested Components): `Place` at
-`md::Phase::post_integrate` (+100) and `pre_force` (+50); `Redistribute` at
-`post_force` (+50). Pair evaluators never special-case tip4p geometry.
+### Apply a field and a wall to a massless site
+
+Use stable atom tags to define one table of sites. Each site needs a zero
+mass and three positive-mass physical parents. The driver copies the table
+when you register it. The initial M position below is a placeholder.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixEfield, FixWallLJ93, VirtualSites
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+theta = np.deg2rad(104.52)
+dx, dy = 0.9572 * np.array([np.cos(theta / 2), np.sin(theta / 2)])
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1, 1, 2], dtype=np.uint32))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008, 0.0]))
+atoms.insert("charge", np.array([0.0, 0.52, 0.52, -1.04]))
+atoms.insert("x", np.array([10.0, 10 + dx, 10 + dx, 0.0]))
+atoms.insert("y", np.array([10.0, 10 + dy, 10 - dy, 0.0]))
+atoms.insert("z", np.full(4, 10.0))
+frame["atoms"] = atoms
+
+sites = VirtualSites()
+sites.add_weighted3(4, 1, 2, 3, sites.tip4p_alpha(0.15, 0.9572, theta))
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.0001))
+sim.set_observer(sites)
+sim.on("post_force").add(FixEfield(0.2, -0.1, 0.05))
+wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0)
+sim.set_observer(wall)
+sim.run(frame, 0)
+print(frame["atoms"]["fx"], wall.last_reaction)
+```
+
+The example evaluates external loads only. For an out-of-plane site use
+`sites.add_out_of_plane3(4, 1, 2, 3, a, b, c)` with dimensionless
+weights and a signed cross coefficient in inverse Å. Wall arguments are
+axis (0, 1, 2), side (−1 low or +1 high), coordinate, epsilon, sigma and
+cutoff. `FixWallLJ126` also reports the signed axial reaction.
+`FixWallLJ1043` reports `last_energy`. Use a local driver without a launcher.
+
+With the default CPU bindings, `Place` runs at `post_integrate` (+100)
+and `pre_force` (+50). At initialization and each step, `post_force`
+applies fields and walls (+100), redistributes each site's accumulated
+force and clears it (+110), then applies distance constraints (+120)
+before Langevin (+500). Keep custom site loads earlier than +110.
+`sim.set_evaluator(FixEfield(...))` still applies the field in `force`.
+
 Sources: `virtual_sites.h` (public `VirtualSites`, `Place`, `Redistribute`),
 `src/cpu/dynamics/virtual_sites.cpp` (place / Feenstra redistribute / TIP4P α /
 TIP5P coeffs); unit coverage in `tests/cpu/dynamics/test_virtual_sites.cpp`.

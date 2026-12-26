@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -28,7 +29,9 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -46,12 +49,12 @@ inline int idx_ijab(int i, int j, int a, int b, int nocc, int nvir) {
 }
 
 /// First-order MP2 doubles t_ij^ab = (ia|bj) / (ε_i+ε_j−ε_a−ε_b).
-/// Chemist MO ERI (pq|rs); returns [nocc,nocc,nvir,nvir].
-xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& eri_mo,
-                               const RealVector& eps, int nocc, int nvir) {
-    xt::xtensor<double, 4> t2 = xt::zeros<double>(
-        {static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc),
-         static_cast<std::size_t>(nvir), static_cast<std::size_t>(nvir)});
+/// Chemist ovvo block (ia|bj); returns [nocc,nocc,nvir,nvir].
+xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo,
+                               const RealVector& eps) {
+    const int nocc = static_cast<int>(ovvo.shape(0));
+    const int nvir = static_cast<int>(ovvo.shape(1));
+    auto t2 = xt::xtensor<double, 4>::from_shape({nocc, nocc, nvir, nvir});
     for (int i = 0; i < nocc; ++i) {
         for (int j = 0; j < nocc; ++j) {
             for (int a = 0; a < nvir; ++a) {
@@ -65,13 +68,7 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& eri_mo,
                         throw std::runtime_error(
                             "ADC::adc2: near-zero MP2 doubles denominator "
                             "(degenerate or non-aufbau reference)");
-                    // (ia|bj)
-                    const double ia_bj =
-                        eri_mo(static_cast<std::size_t>(i),
-                               static_cast<std::size_t>(nocc + a),
-                               static_cast<std::size_t>(nocc + b),
-                               static_cast<std::size_t>(j));
-                    t2(i, j, a, b) = ia_bj / denom;
+                    t2(i, j, a, b) = ovvo(i, a, b, j) / denom;
                 }
             }
         }
@@ -1228,7 +1225,7 @@ ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mss = compute_mss_(bl, t2, eps, n_occ, n_vir);
 
     const std::vector<double> omega_ha =
@@ -1280,44 +1277,44 @@ xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
     for (int i = 0; i < core; ++i)
         M(i, i) = eps(static_cast<std::size_t>(i));
 
-    // Second-order t2 × ovvo (PySCF radc_ip get_imds, adc(2) branch only).
-    for (int i = 0; i < core; ++i) {
-        for (int j = 0; j < core; ++j) {
-            double s = 0.0;
+    // For each d, flatten (l,e) into one contraction index. IpAdcSpace
+    // bounds nocc*nvir by the number of retained doubles, even for CVS.
+    // Keep the two exchange permutations distinct so that the skew check
+    // in ip_adc_roots still sees any asymmetry in the input integrals.
+    const int width = nocc * nvir;
+    auto direct = xt::xtensor<double, 2>::from_shape({core, width});
+    auto exchange = xt::xtensor<double, 2>::from_shape({core, width});
+    auto v = xt::xtensor<double, 2>::from_shape({core, width});
+    auto w = xt::xtensor<double, 2>::from_shape({core, width});
+    auto z = xt::xtensor<double, 2>::from_shape({core, width});
+    xt::xtensor<double, 2> shared = xt::zeros<double>({core, core});
+    for (int d = 0; d < nvir; ++d) {
+        for (int i = 0; i < core; ++i) {
             for (int l = 0; l < nocc; ++l) {
-                for (int d = 0; d < nvir; ++d) {
-                    for (int e = 0; e < nvir; ++e) {
-                        const double t_ilde = t2(i, l, d, e);
-                        const double t_lide = t2(l, i, d, e);
-                        const double v_jdel = ovvo(j, d, e, l); // (jd|el)
-                        const double v_jedl = ovvo(j, e, d, l); // (je|dl)
-                        // 0.25*(ilde,jdel) − 0.25*(lide,jdel)
-                        // −0.25*(ilde,jedl) + 0.25*(lide,jedl)
-                        // +0.5*(ilde,jdel)
-                        s += 0.25 * t_ilde * v_jdel;
-                        s -= 0.25 * t_lide * v_jdel;
-                        s -= 0.25 * t_ilde * v_jedl;
-                        s += 0.25 * t_lide * v_jedl;
-                        s += 0.5 * t_ilde * v_jdel;
-
-                        const double t_jlde = t2(j, l, d, e);
-                        const double t_ljde = t2(l, j, d, e);
-                        const double v_idel = ovvo(i, d, e, l); // (id|el)
-                        const double v_ldei = ovvo(l, d, e, i); // (ld|ei)
-                        // 0.25*(jlde,idel) − 0.25*(ljde,idel)
-                        // −0.25*(jlde,ldei) + 0.25*(ljde,ldei)
-                        // +0.5*(jlde,idel)
-                        s += 0.25 * t_jlde * v_idel;
-                        s -= 0.25 * t_ljde * v_idel;
-                        s -= 0.25 * t_jlde * v_ldei;
-                        s += 0.25 * t_ljde * v_ldei;
-                        s += 0.5 * t_jlde * v_idel;
-                    }
+                for (int e = 0; e < nvir; ++e) {
+                    const int k = l * nvir + e;
+                    const double t = t2(i, l, d, e);
+                    exchange(i, k) = 0.25 * (t2(l, i, d, e) - t);
+                    direct(i, k) = 0.5 * t - exchange(i, k);
+                    v(i, k) = ovvo(i, d, e, l);
+                    w(i, k) = ovvo(i, e, d, l);
+                    z(i, k) = ovvo(l, d, e, i);
                 }
             }
-            M(i, j) += s;
         }
+        // BLAS sees row-major buffers transposed. The direct term occurs
+        // in both orientations, the exchange terms as E W^T and Z E^T.
+        using linalg::internal::gemm;
+        gemm('T', 'N', core, core, width, 1, v.data(), width, direct.data(),
+             width, 1, shared.data(), core);
+        gemm('T', 'N', core, core, width, 1, w.data(), width, exchange.data(),
+             width, 1, M.data(), core);
+        gemm('T', 'N', core, core, width, 1, exchange.data(), width, z.data(),
+             width, 1, M.data(), core);
     }
+    for (int i = 0; i < core; ++i)
+        for (int j = 0; j < core; ++j)
+            M(i, j) += shared(i, j) + shared(j, i);
     return M;
 }
 
@@ -1343,6 +1340,86 @@ xt::xtensor<double, 2> internal::ip_adc_matrix(
         }
     }
     return h;
+}
+
+std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
+                                           const xt::xtensor<double, 2>& mij,
+                                           const xt::xtensor<double, 4>& ovoo,
+                                           const RealVector& eps, int count) {
+    const int c = space.core(), o = space.occupied(), d = space.dimension();
+    const auto dense = [&] {
+        auto roots = dgeev_real_sorted_(ip_adc_matrix(space, mij, ovoo, eps));
+        if (static_cast<int>(roots.size()) < count)
+            throw std::runtime_error(
+                "IP-ADC returned fewer real roots than requested");
+        roots.resize(count);
+        return roots;
+    };
+    // Compare ~50 Schur evaluations per root (d*c² each) with a dense
+    // eigensolve (d³). At most c eigenvalues can lie below the first pole.
+    if (count > c || 50.0 * count * c * c >= double(d) * d)
+        return dense();
+
+    // The two contractions in M are transposes up to roundoff. Do not
+    // discard a significant skew part when taking a symmetric eigenvalue.
+    for (int i = 0; i < c; ++i)
+        for (int j = 0; j < i; ++j)
+            if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
+                return dense();
+
+    // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
+    // P exchanges the holes and commutes with the doubles diagonal.
+    const double minus = (1 - std::sqrt(3.0)) / 2;
+    const double plus = 1 - minus;
+    const int n = d - c;
+    xt::xtensor<double, 2> coupling = xt::empty<double>({n, c});
+    std::vector<double> diagonal(n);
+    for (int r = 0; r < n; ++r) {
+        const auto [a, j, k] = space.unpack(c + r);
+        diagonal[r] = eps(o + a) - eps(j) - eps(k);
+        for (int i = 0; i < c; ++i)
+            coupling(r, i) = plus * ovoo(j, a, k, i) + minus * ovoo(k, a, j, i);
+    }
+
+    // Stay clear of poles. Above the guard the dense solve also captures
+    // uncoupled and repeated two-hole roots, which a secular equation misses.
+    const double pole = *std::min_element(diagonal.begin(), diagonal.end());
+    const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
+    if (upper <= 0)
+        return dense();
+    xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
+    const auto below = [&](double x) {
+        for (int r = 0; r < n; ++r) {
+            const double weight = 1 / (diagonal[r] - x);
+            for (int i = 0; i < c; ++i)
+                scaled(r, i) = weight * coupling(r, i);
+        }
+        // The doubles block of H-xI is positive definite, so the negative
+        // inertia equals that of its c-by-c Schur complement.
+        xt::xtensor<double, 2> h = -mij;
+        linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c,
+                               scaled.data(), c, 1, h.data(), c);
+        const auto eig = xt::linalg::eigvalsh(h);
+        return static_cast<int>(std::lower_bound(eig.begin(), eig.end(), x)
+                                - eig.begin());
+    };
+    if (below(0) || below(upper) < count)
+        return dense();
+    std::vector<double> roots;
+    for (int k = 1; k <= count; ++k) {
+        double lo = 0, hi = upper;
+        while (hi - lo > 1e-13) {
+            const double mid = std::midpoint(lo, hi);
+            if (mid == lo || mid == hi)
+                break;
+            if (below(mid) < k)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        roots.push_back(std::midpoint(lo, hi));
+    }
+    return roots;
 }
 
 template <typename Method>
@@ -1384,27 +1461,53 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
                                     + std::to_string(limit) + "]");
 
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
-    const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
-    const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
-    const xt::xtensor<double, 2> Mij =
-        compute_mij_ip_(t2, bl.ovvo, eps, n_occ, n_vir, space.core());
-
-    const auto ip_ha =
-        dgeev_real_sorted_(internal::ip_adc_matrix(space, Mij, bl.ovoo, eps));
-    if (static_cast<int>(ip_ha.size()) < n_states)
-        throw std::runtime_error(
-            "IP-ADC returned fewer real roots than requested");
-
+    // Reuse the bare RHF cache only if the omitted integrals cannot move
+    // either MP2 or an eigenvalue by more than 1e-8 Ha (see REFERENCE.md).
+    using Block = xt::xtensor<double, 4>;
+    const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
+        if (!pack.ERI.size() && cache && gap > 0) {
+            if (auto ao = cache->coulomb_cache_frobenius_bound()) {
+                using Matrix = xt::xtensor<double, 2>;
+                const Matrix co = xt::view(C, xt::all(), xt::range(0, n_occ));
+                const Matrix cv =
+                    xt::view(C, xt::all(), xt::range(n_occ, n_mo));
+                const auto norm2 = [&](Matrix x) {
+                    if (pack.spherical())
+                        x = xt::linalg::dot(pack.c2s, x);
+                    return xt::amax(xt::linalg::eigvalsh(
+                        xt::linalg::dot(xt::transpose(x), x)))();
+                };
+                const double occ = norm2(co), vir = norm2(cv);
+                const double delta = *ao * occ * vir;
+                // Both blocks share the (ia|AO pair) half transform.
+                const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
+                const auto v = xt::view(g, xt::all(), xt::all(),
+                                        xt::range(n_occ, n_mo), xt::all());
+                const double gnorm = std::sqrt(xt::sum(xt::square(v))());
+                const double error = *ao * occ * std::sqrt(3 * occ * vir)
+                                     + 3 * delta * (2 * gnorm + delta) / gap;
+                if (error <= 1e-8)
+                    return {v, xt::view(g, xt::all(), xt::all(),
+                                        xt::range(0, n_occ), xt::all())};
+            }
+        }
+        const auto g = pack.ERI.size()
+                           ? ao2mo_full(pack.ERI, C, n_mo)
+                           : ao2mo_full(pack.eri_working(), C, n_mo);
+        return {xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                         xt::range(n_occ, n_mo), xt::range(0, n_occ)),
+                xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                         xt::range(0, n_occ), xt::range(0, n_occ))};
+    }();
+    const auto t2 = mp2_t2_(ovvo, eps);
+    const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     IPADC2Result out;
-    out.e_corr_mp2_ha = mp2_corr_ha_(t2, bl.ovvo, n_occ, n_vir);
-    out.energy_ev.resize(static_cast<std::size_t>(n_states));
-    for (int s = 0; s < n_states; ++s)
-        out.energy_ev[static_cast<std::size_t>(s)] =
-            ip_ha[static_cast<std::size_t>(s)] * units::kHartreeInEv;
+    out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
+    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
+    for (double& energy : out.energy_ev)
+        energy *= units::kHartreeInEv;
     return out;
 }
 
@@ -1442,7 +1545,7 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mab =
         compute_mab_ea_(t2, bl.ovvo, eps, n_occ, n_vir);
 

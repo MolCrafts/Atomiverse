@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -374,4 +375,39 @@ TEST(OrbitalHessian, SigmaMinusRejectsVectorOfWrongLength) {
     OrbitalHessian h{ref.det, ref.eri};
     RealVector v2 = xt::zeros<double>({2});
     EXPECT_THROW(h.sigma_minus(v2, Channel::triplet), std::invalid_argument);
+}
+
+TEST(OrbitalHessian, DirectRpaMatchesCoulombOnlyScalarIdentity) {
+    const auto ref = make_h2_reference(0.74);
+    const OrbitalHessian h{ref.det, ref.eri};
+    const auto direct = h.direct_rpa(Channel::singlet, 0.0);
+    const auto exchange = h.direct_rpa(Channel::singlet, 1.0);
+    const auto& eps = ref.det.orbital_energies(SlaterDeterminant::Spin::alpha);
+    const double gap = eps(1) - eps(0);
+    const double k = h.dense_B(Channel::singlet, 0.0)(0, 0) / 2;
+    const double omega = std::sqrt(gap * (gap + 4 * k));
+    ASSERT_EQ(direct.omega.size(), 1u);
+    EXPECT_NEAR(direct.omega(0), omega, 1e-12);
+    EXPECT_NEAR(direct.tr_A, gap + 2 * k, 1e-12);
+    EXPECT_NEAR(direct.e_c, (omega - gap) / 2 - k, 1e-12);
+    EXPECT_GT(std::abs(exchange.omega(0) - omega), 1e-3);
+}
+
+TEST(OrbitalHessian, DirectRpaRejectsUnstableOrNonfiniteResponse) {
+    const RealMatrix c = {{1., 0.}, {0., 1.}};
+    const RealVector occ = {1., 0.};
+    auto response = [&](double gap, double k) {
+        const SlaterDeterminant det{c, RealVector{0., gap}, occ, 1};
+        xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j)
+                eri(i, 1 - i, j, 1 - j) = k;
+        return OrbitalHessian{det, eri}.direct_rpa(Channel::singlet, 0.0);
+    };
+    for (double gap : {-1., 0., 1e-10})
+        EXPECT_THROW(response(gap, 0.25), std::runtime_error);
+    EXPECT_THROW(response(1., -0.5), std::runtime_error);
+    EXPECT_THROW(response(1., -0.25 + 1e-12), std::runtime_error);
+    EXPECT_THROW(response(1., std::numeric_limits<double>::quiet_NaN()),
+                 std::runtime_error);
 }
