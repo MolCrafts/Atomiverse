@@ -10,6 +10,7 @@ import numpy as np
 N = 16384
 D = 0.125
 DT = 0.01
+NO_FIELD = np.zeros(3)
 FIELD = np.array([0.5, -0.25, 0.125])
 START = np.indices((32, 32, 16)).reshape(3, N).T + [16.5, 16.5, 24.5]
 TAGS = np.arange(1, N + 1, dtype=np.int32)
@@ -41,16 +42,16 @@ def displacement(field, seed, steps):
 
 # For independent Gaussian samples the null variance of Pearson r is 1/(N-1).
 for steps in (1, 10):
-    a = displacement(FIELD * 0, 1, steps)
-    b = displacement(FIELD * 0, 3, steps)
-    cross = np.corrcoef(a.T, b.T)[:3, 3:]
-    print(json.dumps(dict(steps=steps, max_abs_correlation=float(abs(cross).max()))))
-    np.testing.assert_array_less(abs(cross), 5 / np.sqrt(N - 1))
+    a = displacement(NO_FIELD, 1, steps)
+    b = displacement(NO_FIELD, 3, steps)
+    cross = abs(np.corrcoef(a.T, b.T)[:3, 3:])
+    print(json.dumps(dict(steps=steps, max_abs_correlation=float(cross.max()))))
+    np.testing.assert_array_less(cross, 5 / np.sqrt(N - 1))
 
 pins = [json.loads(line) for line in PINS.read_text().splitlines()]
 assert len(pins) == 6 and all(p["version"] == 20250722 for p in pins)
 for steps in (1, 100):
-    free = displacement(FIELD * 0, 271828, steps)
+    free = displacement(NO_FIELD, 271828, steps)
     forced = displacement(FIELD, 271828, steps)
     zero, drift = [p for p in pins if p["rng"] == "none" and p["steps"] == steps]
     scale = FIELD * steps * DT
@@ -65,12 +66,12 @@ for steps in (1, 100):
         )
     )
 
-np.testing.assert_array_equal(free, displacement(FIELD * 0, 271828, 100))
+np.testing.assert_array_equal(free, displacement(NO_FIELD, 271828, 100))
 independent = displacement(FIELD, 1618033, 100)
 assert not np.array_equal(forced, independent)
 # t = 1 in reduced units. Each sample contributes once.
 errors = np.array([np.sqrt(2 * D / N), D * np.sqrt(2 / (N - 1))])[:, None]
-for sample, field, pin in zip((free, independent), (FIELD * 0, FIELD), pins[4:]):
+for sample, field, pin in zip((free, independent), (NO_FIELD, FIELD), pins[4:]):
     assert pin["rng"] == "gaussian" and pin["steps"] == 100
     np.testing.assert_array_equal(np.fromstring(pin["field"], sep=" "), field)
     mean = np.array(pin["mean"])
