@@ -420,8 +420,6 @@ def main() -> int:
         td.verbose = 0
         td.kernel()
         ge = gw_exact.GWExact(mf, tdmf=td)
-        ge.eta = 1e-8
-        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
         eps = np.asarray(ge.mo_energy, dtype=float)
@@ -685,11 +683,14 @@ def main() -> int:
         nocc = int(mol.nelectron // 2)
         nvir = int(mf.mo_coeff.shape[1] - nocc)
         td = tdscf_mod.dRPA(mf)
-        td.nstates = nocc * nvir
+        requested = nocc * nvir
+        if requested <= 0:
+            raise ValueError("GWExact needs occupied and virtual orbitals")
+        td.nstates = requested
         td.verbose = 0
         td.kernel()
-        if (len(td.e) != td.nstates or len(td.xy) != td.nstates
-                or np.size(td.converged) != td.nstates or not np.all(td.converged)):
+        if (len(td.e) != requested or len(td.xy) != requested
+                or np.size(td.converged) != requested or not np.all(td.converged)):
             raise RuntimeError("Incomplete direct-RPA spectrum")
         ge = gw_exact.GWExact(mf, tdmf=td)
         ge.eta = 1e-8
@@ -716,7 +717,7 @@ def main() -> int:
                 or not np.all(np.asarray(residuals) < 1e-8)):
             raise RuntimeError("GWExact root failure or excessive residual")
         out.update(scf_converged=bool(mf.converged), drpa_converged=bool(np.all(td.converged)),
-                   gw_converged=bool(ge.converged), requested_states=td.nstates,
+                   gw_converged=bool(ge.converged), requested_states=requested,
                    returned_states=len(td.e), eta_ha=ge.eta, linearized=ge.linearized,
                    root_tol_override=1e-8, root_residuals_ha=residuals)
         qp = np.asarray(ge.mo_energy, dtype=float)

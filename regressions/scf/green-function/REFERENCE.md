@@ -95,8 +95,8 @@ qp_energy_ha = [-20.036423491313, -1.186030709515, -0.616199744189, -0.417155182
 gap_ev = 25.567447140059   ip_ev = 8.999245034044   ea_ev = 16.568202106015
 ```
 
-Use absolute tolerances of 1e-6 Ha for RHF totals, 1e-5 Ha for each
-orbital and screening pole and 1e-4 eV for gap, IP and signed EA. Preserve
+Use absolute tolerances of 1e-6 Ha for RHF totals, 1e-6 Ha for screening poles, 1e-5 Ha for each
+orbital and 1e-4 eV for gap, IP and signed EA. Preserve
 the original H₂ gates below. Reject incomplete spectra and failed roots
 before comparing values.
 

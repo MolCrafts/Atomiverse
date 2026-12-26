@@ -56,7 +56,7 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` Python `scf.G0W0(rhf).run()` reuses the converged RHF orbitals. [evidence](../../regressions/scf/green-function) |
+| G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` and molecular Python uses `scf.G0W0(rhf).run()` after `rhf.run(frame)`. [evidence](../../regressions/scf/green-function) |
 | Direct RPA | ✓ | ○ | `DirectRPA<RHF>::run`; periodic on GPW |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::run` |
 | One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` |
