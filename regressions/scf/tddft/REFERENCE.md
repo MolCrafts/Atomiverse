@@ -1287,14 +1287,19 @@ checks.
 python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom h32 --basis sto-3g --cart --charge 1 --spin 1 --nstates 511 --conv-tol 1e-10
 ```
 
-The CPU benchmark and PySCF start from MINAO, allow 200 SCF cycles and
-require |ΔE| < 1e-10 Ha. The CPU Frobenius norm of the orthogonalized
-commutator across both spins must fall below 1e-10. Its two off-diagonal
-blocks are transposes up to sign, so PySCF's occupied–virtual gradient
-threshold is 1e-10/√2. Both omit a separate density test. PySCF's extra
-post-convergence cycle is off. The CUDA solver uses the same energy limit,
-a density-change bound of 1e-10 and an orbital bound of 1e-5. Its iteration
-counts and times therefore use different convergence conditions.
+Keep the original pin above. For timing, repeat that command with
+`--conv-tol 1e-13` to match the registered H32⁺ energy threshold.
+A small orbital error can move strength between nearby roots while leaving
+the total strength nearly unchanged. In particular, compare the individual
+strength of root 77 and the projectors of roots 52 and 53 (one-based).
+
+All three runs start from MINAO and allow 200 SCF cycles. The CPU requires
+a combined orthogonalized commutator norm below 1e-13. Its two off-diagonal
+blocks are transposes up to sign, so PySCF uses an occupied–virtual gradient
+threshold of 1e-13/√2. Both omit a separate density test. PySCF's extra
+post-convergence cycle is off. CUDA additionally requires a density change
+below 1e-13 and uses an orbital bound of √(1e-13). These different stopping
+conditions prevent a matched CUDA timing comparison.
 
 PySCF reports −17.329263351082034 Ha, first and last excitation energies
 0.10829984283489257 and 1.724611932340799 Ha, and summed oscillator

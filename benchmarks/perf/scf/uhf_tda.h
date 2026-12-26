@@ -52,7 +52,9 @@ void measure(Session& s, Solve solve) {
     const int alpha = chain ? 16 : 5;
     const int beta = alpha - 1;
     const int roots = chain ? 511 : 22;
-    const double tol = chain ? 1e-10 : 1e-12;
+    // Close roots mix to first order in the orbital error divided by
+    // their separation. Energy convergence alone misses strength transfer.
+    const double tol = chain ? 1e-13 : 1e-12;
     double energy = 0.;
     int iterations = 0;
     ATV::cpu::scf::ExcitedStatesResult result;

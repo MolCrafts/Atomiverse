@@ -1004,7 +1004,7 @@ def main() -> int:
         mf.max_cycle = 200
         if h32:
             # The orthonormal commutator contains both vo and ov blocks.
-            mf.conv_tol_grad /= 2**0.5
+            mf.conv_tol_grad = min(mf.conv_tol_grad, args.conv_tol) / 2**0.5
             mf.conv_check = False
     if args.rks_grid_diagnostics:
         if dft.libxc.xc_type(mf.xc) != "LDA":
