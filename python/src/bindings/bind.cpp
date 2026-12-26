@@ -20,6 +20,7 @@
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pme.h"
@@ -422,6 +423,16 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+    auto bind_wall = [&]<typename Wall>() {
+        evaluate.def(
+            "set_evaluator",
+            [](EvaluateHandle& self, Wall& wall) {
+                self.driver.set_evaluator_ref(wall);
+            },
+            nb::arg("wall"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
+    bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::FixEfieldParams& p) {

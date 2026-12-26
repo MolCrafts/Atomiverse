@@ -56,6 +56,7 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -200,6 +201,13 @@ struct MdHandle {
         require_configurable_("set_integrator");
         unmirrored_.push_back("nvt_sllod");
         driver.set_integrator(std::move(integrator));
+    }
+
+    template <int P>
+    void set_wall(cpu::md::FixWallLJ<P>& wall) {
+        require_configurable_("set_evaluator");
+        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        unmirrored_.push_back(wall.name());
     }
 
     /// @brief Borrow an integrator that has no MPI task representation.
@@ -1341,6 +1349,27 @@ void bind_md(nb::module_& m) {
                                  p.component<cpu::md::FixLincs>());
         },
         nb::arg("comp"));
+
+    auto bind_wall = [&]<typename Wall>(const char* name) {
+        nb::class_<Wall>(m, name,
+                         "Fixed LJ plane in run units. Axis 0/1/2 means x/y/z "
+                         "and side -1/+1 "
+                         "means low/high. Energy is shifted to zero at cutoff. "
+                         "Contact raises.")
+            .def(nb::init<int, int, double, double, double, double>(),
+                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"))
+            .def_prop_ro("device", [](const Wall&) { return "cpu"; })
+            .def_prop_ro("last_reaction", &Wall::last_reaction,
+                         "Signed axial force on this face in energy/length, "
+                         "local to this rank.");
+        md.def(
+            "set_evaluator",
+            [](MdHandle& self, Wall& wall) { self.set_wall(wall); },
+            nb::arg("wall"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
+    bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
 
     // The set_evaluator slot is plural: every call appends another
     // energy/force source and they are summed. The typed spellings are what
