@@ -327,6 +327,8 @@ def test_stability_reads_latest_reference_and_owns_results():
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["fx"]), [0.125, 0.125])
     seed = stable.rotated_C
     assert seed.shape == (2, 2) and seed.flags.c_contiguous
+    # The occupied bonding orbital has equal amplitudes on the two atoms.
+    assert seed[0, 0] == pytest.approx(seed[1, 0], abs=1e-12)
     before = seed.copy()
     rhf.run(h2_frame(1.5))
     del rhf

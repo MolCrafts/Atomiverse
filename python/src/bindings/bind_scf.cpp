@@ -381,7 +381,8 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "rotated_C",
             [](const StabilityResult& result) {
-                const auto& c = result.rotated_C;
+                const xt::xtensor<double, 2, xt::layout_type::row_major> c =
+                    result.rotated_C;
                 return to_matrix_array({c.data(), c.size()}, c.shape()[0],
                                        c.shape()[1]);
             },
