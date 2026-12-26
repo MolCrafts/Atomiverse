@@ -6,8 +6,8 @@
 /// branches, small-x/large-x polyfit dispatchers, and the public
 /// dispatcher are retained; the short-range / STG / long-double /
 /// quadmath variants are stripped. nroots 1..5 (d-shells, Ltot <= 8)
-/// use the closed-form fits here; nroots 6 and 7 (f-shells, Ltot up to
-/// 13) route to the iterative modified-Gram-Schmidt root finder in
+/// use the closed-form fits here; nroots 6 through 9 (f/g shells, Ltot up to
+/// 17) route to the iterative modified-Gram-Schmidt root finder in
 /// rys_roots_iterative.{h,cpp} — libcint deliberately does NOT extend
 /// its Chebyshev fits past nroots 5, as high-order fits degrade in the
 /// intermediate-T regime.
@@ -51,6 +51,9 @@ static int rys_root5(double x, double* roots, double* weights);
 } // anonymous namespace
 
 void rys_roots(int nroots, double x, double* u, double* w) {
+    if (nroots < 1 || nroots > kIterativeRysMaxRoots)
+        throw std::invalid_argument("ATV::rys_roots: unsupported nroots="
+                                    + std::to_string(nroots));
     if (x <= SMALLX_LIMIT) {
         int off = nroots * (nroots - 1) / 2;
         for (int i = 0; i < nroots; i++) {
@@ -86,17 +89,8 @@ void rys_roots(int nroots, double x, double* u, double* w) {
     case 5:
         err = rys_root5(x, u, w);
         break;
-    case 6:
-    case 7:
-        // f-shell ERIs (Ltot up to 13) need a 6- or 7-point Rys
-        // quadrature. The closed-form fits stop at nroots 5;
-        // route to the iterative modified-Gram-Schmidt finder.
-        err = rys_roots_iterative(nroots, x, u, w);
-        break;
     default:
-        throw std::invalid_argument("ATV::rys_roots: nroots="
-                                    + std::to_string(nroots)
-                                    + " not supported (max 7)");
+        err = rys_roots_iterative(nroots, x, u, w);
     }
     if (err) {
         throw std::runtime_error("rys_roots fails: nroots="
