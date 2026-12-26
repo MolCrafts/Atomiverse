@@ -43,6 +43,12 @@ Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
     return Outcome::Commit;
 }
 
+void internal::BasinSnapshots::promote(Frame&& trial, bool improved) {
+    current = std::move(trial);
+    if (improved)
+        best = current;
+}
+
 BasinHopping::BasinHopping(Minimize& local, double temperature,
                            double displacement, std::uint64_t seed,
                            BigInt max_iter)
@@ -93,14 +99,14 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops) {
     Context context{};
     context.units = units::for_frame(local_.units(), frame);
     acceptance_.rng.seed(seed_);
-    Frame current(frame);
-    local_.run(current, max_iter_);
+    Frame initial(frame);
+    local_.run(initial, max_iter_);
     acceptance_.converged = local_.converged();
-    start_outcome_(current, context);
-    Frame best(current);
+    start_outcome_(initial, context);
+    internal::BasinSnapshots snapshots{std::move(initial)};
     std::uniform_real_distribution<double> move(-displacement_, displacement_);
     for (BigInt i = 0; i < hops; ++i) {
-        Frame trial(current);
+        Frame trial(snapshots.current);
         const auto* fixed =
             masked ? trial.span(internal::kAtomFixed).data() : nullptr;
         for (auto axis :
@@ -113,13 +119,10 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops) {
         // quench starts with fresh history and its own line-search callback.
         local_.run(trial, max_iter_);
         acceptance_.converged = local_.converged();
-        if (decide_outcome_(trial, i, context) == Outcome::Commit) {
-            current = std::move(trial);
-            if (acceptance_.improved)
-                best = current;
-        }
+        if (decide_outcome_(trial, i, context) == Outcome::Commit)
+            snapshots.promote(std::move(trial), acceptance_.improved);
     }
-    frame = std::move(best);
+    frame = std::move(snapshots.best);
     return accepted();
 }
 } // namespace ATV::cpu::minimizer

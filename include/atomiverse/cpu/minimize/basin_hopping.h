@@ -6,6 +6,15 @@
 namespace ATV::cpu::minimizer {
 class Minimize;
 
+namespace internal {
+struct BasinSnapshots {
+    Frame current;
+    Frame best{current};
+
+    void promote(Frame&& trial, bool improved);
+};
+} // namespace internal
+
 /// @brief Fixed-cell, single-rank Metropolis search over local minima.
 class BasinHopping final : private Driver<ATV::sampling::Phase> {
   public:

@@ -37,6 +37,21 @@ TEST(BasinHopping, RunRejectsIncompleteSourcesBeforeInitialQuench) {
     }
 }
 
+TEST(BasinSnapshots, PromoteKeepsIndependentLowestSnapshot) {
+    internal::BasinSnapshots snapshots{Frame{1}};
+    Frame trial(1);
+    trial.span(kAtom_x)[0] = 3;
+    trial.meta.get(kEnergy) = -1;
+    snapshots.promote(std::move(trial), true);
+
+    ASSERT_EQ(snapshots.current.span(kAtom_x)[0], 3);
+    ASSERT_EQ(snapshots.current.meta.get(kEnergy), -1);
+    snapshots.current.span(kAtom_x)[0] = 4;
+    snapshots.current.meta.get(kEnergy) = 0;
+    EXPECT_EQ(snapshots.best.span(kAtom_x)[0], 3);
+    EXPECT_EQ(snapshots.best.meta.get(kEnergy), -1);
+}
+
 class BasinAcceptance : public ::testing::Test {
   protected:
     Frame frame{1};
