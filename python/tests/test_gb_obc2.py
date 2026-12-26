@@ -68,13 +68,13 @@ def test_run_inclusive_cutoff_with_zero_skin(mode):
     gb = GbObc2([1.5], [0.8], mode, 5)
     driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(5, 0))
     with pytest.raises(ValueError, match="positive neighbor skin"):
-        driver.set_evaluator(gb).run(_frame(distance=5, charge=0))
+        driver.set_evaluator(gb).run(_frame(distance=5, charge=0.0))
 
     # Neutral atoms still screen one another at the cutoff.
     full = GbObc2([1.5], [0.8])
-    av.Evaluate(units="real").set_evaluator(full).run(_frame(distance=5, charge=0))
+    av.Evaluate(units="real").set_evaluator(full).run(_frame(distance=5, charge=0.0))
     wider = av.Evaluate(units="real").set_neighbor(av.NeighborList(5.5, 0))
-    wider.set_evaluator(gb).run(_frame(distance=5, charge=0))
+    wider.set_evaluator(gb).run(_frame(distance=5, charge=0.0))
     assert gb.ace_energy == pytest.approx(full.ace_energy, abs=1e-12)
 
 
