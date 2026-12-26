@@ -207,3 +207,16 @@ the density used to build the potential. The resident force path keeps
 that input intact and stores the final projector separately. The canonical
 solve already forms both the occupied columns and P, so this takes one
 additional n × n buffer and no extra diagonalization.
+
+### Reproducible single-grid Γ integration
+
+The adjoint of compact density accumulation is
+Vᵤᵥ = Σₐ w V(a) χᵤ(a) χᵥ(a). As in CPU `integrate_potential`, split
+the active grid into fixed contiguous chunks. One block accumulates the
+upper triangle for each chunk in point order and another kernel folds
+the chunks in order and mirrors the result. This keeps the reduction
+order independent of block scheduling when nearly dependent residuals
+make DIIS sensitive to rounding. With kₐ active functions at point a
+and q chunks the cost is O(Σₐ kₐ² + q n²), with q n² scratch doubles
+allocated at setup. The CPU chunk policy caps scratch at 64 MiB or one
+matrix, whichever is larger.

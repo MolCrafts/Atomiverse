@@ -54,6 +54,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 
 #include "atomiverse/core/gpw/internal/diis_gate.h"
+#include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
@@ -417,27 +418,6 @@ struct DeviceKsBuffers {
     }
     ~DeviceKsBuffers() { free_grids(); }
 };
-
-// Adjoint of compact_density on the same screened AO support. One thread
-// accumulates a grid point's weighted outer product into the AO potential.
-__global__ void compact_potential(internal::DeviceCbgView grid, int nb,
-                                  double weight, const double* potential,
-                                  double* matrix) {
-    const int a = blockIdx.x * blockDim.x + threadIdx.x;
-    if (a >= grid.n_active)
-        return;
-    const double vw = potential[grid.gidx[a]] * weight;
-    for (auto i = grid.off[a]; i < grid.off[a + 1]; ++i) {
-        const auto u = static_cast<size_t>(grid.fu[i]);
-        for (auto j = i; j < grid.off[a + 1]; ++j) {
-            const auto v = static_cast<size_t>(grid.fu[j]);
-            const double value = vw * grid.fv[i] * grid.fv[j];
-            atomicAdd(matrix + u * nb + v, value);
-            if (u != v)
-                atomicAdd(matrix + v * nb + u, value);
-        }
-    }
-}
 
 /// RAII device buffer (move-only; typed via as<T>()).
 struct DeviceBuf {
@@ -2164,15 +2144,19 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         d_Pb = pb_buf.as<double>();
     }
 
+    // Match the fixed point partition of CPU integrate_potential for both
+    // spins. One partial AO matrix per chunk, reused for each Hamiltonian.
+    const cpu::device::ChunkedRange range(
+        compact.n_active, cpu::device::block_reduce_chunks(mat_bytes));
+    DeviceBuf parts;
+    if (range.chunks())
+        check_cuda(
+            ATV::cuda::device_malloc(&parts.p, range.chunks() * mat_bytes),
+            "allocate compact potential partials");
     auto integrate_compact = [&](const double* potential) {
-        check_cuda(cudaMemsetAsync(wpack.d_V(), 0, mat_bytes, stream),
-                   "zero compact potential");
-        if (compact.n_active) {
-            compact_potential<<<(compact.n_active + 255) / 256, 256, 0,
-                                stream>>>(compact, nb, w_grid, potential,
-                                          wpack.d_V());
-            check_cuda(cudaGetLastError(), "integrate compact potential");
-        }
+        internal::compact_potential(compact, nb, w_grid, potential,
+                                    range.chunks(), parts.as<double>(),
+                                    wpack.d_V(), stream);
     };
 
     // Boundary-only V download (final payload / max_iter==0). Not mid-SCF.
