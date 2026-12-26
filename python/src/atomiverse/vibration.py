@@ -136,13 +136,13 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-This is MOLECULAR vibrational analysis — free-molecule translations and
-rotations are projected out. Periodic phonons are a different calculation
-and are not bound. Analytic (non-finite-difference) Hessians are likewise
-not on this surface.
+For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
+Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
+including translations. Assign unit reciprocal coordinates to
+``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
+path for a ``PhononDispersionResult`` in cm⁻¹.
 
-Vibrational analysis is CPU-only: there is no ``device=`` argument.
-Both names exist on an extension built with the ``vib`` module
+These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.
 """
@@ -165,4 +165,16 @@ Hessian = _cpp.Hessian
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
 
-__all__ = ["Hessian", "HessianResult"]
+Phonon = _cpp.Phonon
+PhononResult = _cpp.PhononResult
+PhononDispersion = _cpp.PhononDispersion
+PhononDispersionResult = _cpp.PhononDispersionResult
+
+__all__ = [
+    "Hessian",
+    "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
+]
