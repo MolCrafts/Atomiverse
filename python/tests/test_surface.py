@@ -179,6 +179,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MNDOResult",
         "PM3Result",
         "AM1BCCCharges",
+        "IPEA",
         "DFTB0",
         "DFTB2",
         "DftbBoundary",
