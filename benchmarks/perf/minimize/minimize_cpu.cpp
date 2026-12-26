@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/minimize/minimize_cpu.cpp
-/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE)
+/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
 ///
 /// Variant MODEL-STYLE. Models:
@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "../harness/perf.h"
+#include "../md/lj_liquid.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/stage.h"
@@ -47,6 +48,7 @@
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
@@ -295,6 +297,8 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style,
         opt.set_optimizer(cpu::minimizer::CG{});
     else if (style == "fire")
         opt.set_optimizer(cpu::minimizer::FIRE{});
+    else if (lj && style == "sd")
+        opt.set_optimizer(cpu::minimizer::SteepestDescent{0.001});
     else
         throw UsageError("unknown minimizer style " + std::string(style));
     if (lj) {
@@ -320,12 +324,64 @@ double lj_energy(cpu::Frame f) {
     return f.meta.get(kEnergy);
 }
 
+// Same displaced lattice and long-minus-short interval as minimize.lbfgs.
+ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
+                  Backend::cpu,
+                  Scope::difference,
+                  "CPU L-BFGS iterations on the displaced LJ liquid",
+                  {"lbfgs", "lbfgs-ls"},
+                  0.03,
+                  2e-5}) {
+    using namespace atv_perf::liquid;
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const int side = s.size(16);
+    if (side < 1 || side * std::cbrt(1.0 / 0.0177) < 2 * kCutoff)
+        throw UsageError("LJ box must span at least twice the cutoff");
+    Counts counts;
+    double final = 0;
+    Probe probe{counts, true};
+    auto minimize = [&](BigInt budget) {
+        auto frame = displaced(side);
+        cpu::minimizer::Minimize opt;
+        opt.set_units("metal");
+        if (s.threads() > 0)
+            opt.set_threads(s.threads());
+        opt.set_neighbor(cpu::md::NeighborList<>{kCutoff});
+        opt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
+        cpu::minimizer::LBFGS lbfgs{5, 0.01, 10};
+        using cpu::minimizer::LineSearchMode;
+        lbfgs.line_search(s.variant() == "lbfgs-ls" ? LineSearchMode::Armijo
+                                                    : LineSearchMode::Fixed,
+                          1e-4, 0.9, 0.1, 1e-6);
+        opt.set_optimizer(std::move(lbfgs));
+        counts = {};
+        opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
+        opt.build();
+        const auto moves = opt.run(frame, budget);
+        final = frame.meta.get(kEnergy);
+        return moves;
+    };
+    s.warmup([&] {
+        if (minimize(2) != 2)
+            throw std::runtime_error("CPU L-BFGS stopped during warmup");
+    });
+    if (minimize(0) != 0)
+        throw std::runtime_error("CPU L-BFGS moved at zero budget");
+    const double initial = final;
+    measure_lbfgs(s, side, minimize);
+    s.metric("force_evaluations",
+             counts.initial + counts.trials + counts.committed, "count");
+    s.metric("final_energy", final, "eV");
+    s.check_invariant("energy_increase", std::max(0.0, final - initial), 0.0,
+                      "eV", "L-BFGS descends from the displaced lattice");
+}
+
 ATV_PERF_CASE(s, {"minimize.cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
-                  {"lj-lbfgs", "lj-cg", "lj-fire", "rosen-lbfgs", "rosen-cg",
-                   "rosen-fire"},
+                  {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs",
+                   "rosen-cg", "rosen-fire"},
                   0.03,
                   1e-5}) {
     // The per-step [info] lines would time the console, not the optimizer.

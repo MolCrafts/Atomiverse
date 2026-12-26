@@ -9,6 +9,22 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::QEq
+
+::: ATV::cuda::md::QEq
+
+::: ATV::cpu::md::VirtualSites
+
+::: ATV::cpu::md::VirtualSites::Place
+
+::: ATV::cpu::md::VirtualSites::Redistribute
+
+::: ATV::cuda::md::VirtualSites
+
+::: ATV::cuda::md::VirtualSites::Place
+
+::: ATV::cuda::md::VirtualSites::Redistribute
+
 ::: ATV::cpu::md::FixFreeze
 
 ::: ATV::cuda::md::FixFreeze
@@ -79,9 +95,21 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cuda::Ewald2D
 
+::: ATV::cpu::md::FixWallLJ
+
+::: ATV::cpu::md::FixWallLJ93
+
+::: ATV::cpu::md::FixWallLJ126
+
 ::: ATV::cpu::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ1043
+
+::: ATV::cuda::md::FixWallLJ
+
+::: ATV::cuda::md::FixWallLJ93
+
+::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
 
@@ -101,6 +129,18 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cpu::minimizer::LBFGS
 
+Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
+Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
+for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
+
+::: ATV::cpu::minimizer::InternalCoordinates
+
+::: ATV::cpu::minimizer::InternalCoordinates::inner_iterations
+
+::: ATV::cuda::minimizer::InternalCoordinates
+
+::: ATV::cuda::minimizer::InternalCoordinates::inner_iterations
+
 `ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
 line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
@@ -110,10 +150,16 @@ Both formulas restart along the force if the direction fails to descend.
 
 ::: ATV::cpu::minimizer::CG
 
+::: ATV::cpu::minimizer::SteepestDescent
+
 `ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
 uses a fixed step and restarts along the force on a non-descent direction.
 Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
 `ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+
+::: ATV::cuda::minimizer::Minimize
+
+::: ATV::cuda::minimizer::LBFGS
 
 ::: ATV::cuda::minimizer::CG
 
@@ -181,6 +227,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cpu::AngleClass2
 
+::: ATV::cpu::DihedralCharmm
+
+::: ATV::cuda::DihedralCharmm
+
 ::: ATV::cpu::DihedralClass2
 
 ::: ATV::cpu::ImproperClass2
@@ -196,6 +246,14 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::ImproperClass2
 
 ::: ATV::cuda::PairLJClass2CoulLong
+
+## Stillinger–Weber
+
+::: ATV::cpu::SWPotential
+
+::: ATV::cpu::StillingerWeber
+
+::: ATV::cuda::StillingerWeber
 
 ## Single-type radial pairs
 
@@ -214,6 +272,8 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::PairLJSoft
 
 ::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::PairLJCutTip4pCut
 
 ::: ATV::cuda::CoulLong
 

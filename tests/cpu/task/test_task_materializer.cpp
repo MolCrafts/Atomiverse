@@ -886,6 +886,8 @@ cpu::Frame make_torsion_frame() {
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
     frame.add_bond(/*ti=*/0, /*tj=*/1, /*type=*/0);
+    frame.add_bond(1, 2, 0);
+    frame.add_bond(2, 3, 0);
     frame.add_dihedral(/*ti=*/0, /*tj=*/1, /*tk=*/2, /*tl=*/3, /*type=*/0);
     frame.add_improper(/*ti=*/0, /*tj=*/1, /*tk=*/2, /*tl=*/3, /*type=*/0);
     frame.build_special_list();
@@ -919,7 +921,9 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForFeneCharmmImproper) {
     entries.push_back(
         MDComponentEntry{DihedralCharmmParams{/*K=*/{kCharmmK},
                                               /*n=*/{kCharmmN},
-                                              /*delta=*/{kCharmmDelta}},
+                                              /*delta=*/{kCharmmDelta},
+                                              {0.5},
+                                              {{0, 0, 0.2, 1}}},
                          std::nullopt});
     entries.push_back(MDComponentEntry{
         ImproperHarmonicParams{/*K=*/{kImproperK}, /*chi0=*/{kImproperChi0}},
@@ -935,8 +939,8 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMdForFeneCharmmImproper) {
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.set_evaluator(cpu::BondFene{{kFeneK}, {kFeneR0}});
-    sim.set_evaluator(
-        cpu::DihedralCharmm{{kCharmmK}, {kCharmmN}, {kCharmmDelta}});
+    sim.set_evaluator(cpu::DihedralCharmm{
+        {kCharmmK}, {kCharmmN}, {kCharmmDelta}, {0.5}, {{0, 0, 0.2, 1}}});
     sim.set_evaluator(cpu::ImproperHarmonic{{kImproperK}, {kImproperChi0}});
     sim.build();
     sim.run(direct_frame, kCatalogueSteps);

@@ -11,6 +11,10 @@ SPEC = Method(id="rhf", rows=[
     row("RHF", "631gs.forces", "forces", "6-31G*", ["water"]),
     row("RHF", "def2svp.energy", "energy", "def2-SVP", ["water"]),
     row("RHF", "def2svp.forces", "forces", "def2-SVP", ["water"]),
+    row("RHF", "def2tzvppd.energy", "energy", "def2-TZVPPD", ["znh_plus", "znh2"]),
+    row("RHF", "def2tzvppd.forces", "forces", "def2-TZVPPD", ["znh_plus", "znh2"]),
+    row("RHF", "def2tzvppd.cartesian.energy", "energy", "def2-TZVPPD-Cartesian", ["znh2"]),
+    row("RHF", "def2tzvppd.cartesian.forces", "forces", "def2-TZVPPD-Cartesian", ["znh2"]),
     _chain,
 ])
 

@@ -12,6 +12,7 @@ namespace backend = ATV::cuda;
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 namespace backend = ATV::cpu;
 #endif
@@ -216,6 +217,7 @@ int main() {
 #else
         ok &= check(cpu::minimizer::CG{}, coupled);
         ok &= check(cpu::minimizer::LBFGS{}, coupled);
+        ok &= check(cpu::minimizer::SteepestDescent{9.0}, coupled);
 #endif
         ok &= check(backend::minimizer::FIRE{}, coupled);
     }

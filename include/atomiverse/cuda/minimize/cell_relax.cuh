@@ -7,6 +7,9 @@
 #include <stdexcept>
 
 namespace ATV::cuda {
+namespace minimizer {
+class Minimize;
+}
 /// @brief Require the configurational pressure to reach a target in a cell run.
 class PressureConverged final : public Criterion {
   public:

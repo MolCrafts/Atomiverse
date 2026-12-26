@@ -195,7 +195,7 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
     built_ = true;
 }
 
-void RhfScfCycle::begin(void* stream) {
+void RhfScfCycle::begin(void* stream, double gradient_limit) {
     if (!built_) {
         throw std::runtime_error(
             "cuda::scf::RHF: RhfScfCycle::begin before build()");
@@ -213,7 +213,7 @@ void RhfScfCycle::begin(void* stream) {
                         cu_stream);
     if (diis_)
         diis_->reset();
-    convergence_->reset(stream);
+    convergence_->reset(stream, gradient_limit);
 }
 
 void RhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
@@ -289,6 +289,21 @@ void RhfScfCycle::finish(void* stream) {
         deshift_virtuals_kernel<<<blocks, cuda::kDefaultBlock, 0, cu_stream>>>(
             scf.eig, static_cast<cuda::prec_t>(level_shift_), scf.n_occ, scf.n);
     }
+}
+
+void RhfScfCycle::detach_reference(SCFWorkspace& reference) {
+    reference.n = workspace_.n;
+    reference.n_occ = workspace_.n_occ;
+    reference.n_shells = workspace_.n_shells;
+    std::swap(reference.C, workspace_.C);
+    std::swap(reference.eig, workspace_.eig);
+    std::swap(reference.ERI, workspace_.ERI);
+    std::swap(reference.d_shell_alpha, workspace_.d_shell_alpha);
+    std::swap(reference.d_shell_coeff, workspace_.d_shell_coeff);
+    std::swap(reference.d_shell_center, workspace_.d_shell_center);
+    std::swap(reference.d_shell_L, workspace_.d_shell_L);
+    std::swap(reference.d_ao_shell, workspace_.d_ao_shell);
+    std::swap(reference.d_ao_cart, workspace_.d_ao_cart);
 }
 
 void RhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
