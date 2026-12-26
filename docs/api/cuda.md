@@ -37,6 +37,8 @@ up to 512 singles and returns roots above 0.001 Ha. The
 [UHF replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/uhf-tda.cpp)
 shows how to retrieve both spin blocks with `td.amplitudes()`.
 
+::: ATV::cuda::scf::KRHF
+
 ::: ATV::cuda::scf::KUHF
 
 ::: ATV::cuda::scf::UHF::delta_scf
@@ -64,6 +66,8 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 ::: ATV::cuda::scf::D3BJ
 
 ::: ATV::cuda::scf::SCF
+
+::: ATV::cuda::semiempirical::GasteigerCharges
 
 ::: ATV::cuda::Evaluate
 

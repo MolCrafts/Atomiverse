@@ -1,8 +1,11 @@
 /// @file src/cpu/path/pimd.cpp
 #include "atomiverse/cpu/path/pimd.h"
 
+#include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -106,42 +109,73 @@ Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_,
            std::uint64_t seed_, double k_external_)
     : n_beads(n_beads_), temperature(temperature_), dt(dt_),
       steps_per_block(steps_per_block_), seed(seed_), k_external(k_external_) {
+    validate_();
+}
+
+void Pimd::validate_() const {
     if (n_beads < 2)
         throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
-    if (!(temperature > 0.0))
+    if (!(temperature > 0.0) || !std::isfinite(temperature))
         throw std::invalid_argument("Pimd: temperature must be > 0");
-    if (!(dt > 0.0))
+    if (!(dt > 0.0) || !std::isfinite(dt))
         throw std::invalid_argument("Pimd: dt must be > 0");
     if (steps_per_block < 1)
         throw std::invalid_argument("Pimd: steps_per_block must be ≥ 1");
-    if (!(k_external >= 0.0))
+    if (!(k_external >= 0.0) || !std::isfinite(k_external))
         throw std::invalid_argument("Pimd: k_external must be ≥ 0");
-
-    std::vector<double> bead_ids(static_cast<std::size_t>(n_beads));
-    for (int i = 0; i < n_beads; ++i)
-        bead_ids[static_cast<std::size_t>(i)] = static_cast<double>(i);
-    expansion_ = std::make_unique<IdentityReplication>(std::move(bead_ids));
 }
 
 void Pimd::set_program_builder(ProgramBuilder builder, void* user) {
+    if (built_)
+        throw std::logic_error("Pimd: set the builder before run");
     builder_ = builder;
     builder_user_ = user;
 }
 
 void Pimd::ensure_built_(cpu::Frame& frame) {
-    if (built_)
+    validate_();
+    const auto n = frame.nlocal();
+    if (n <= 0)
+        throw std::invalid_argument("Pimd: supply at least one atom");
+    const auto masses = frame.span(kAtom_mass);
+    const double mass = masses[0];
+    for (int i = 0; i < n; ++i)
+        if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
+            throw std::invalid_argument(
+                "Pimd: supply equal finite positive atom masses");
+    const double spring = compute_k_spring_(temperature, n_beads, mass, units);
+    if (!(spring > 0) || !std::isfinite(spring))
+        throw std::invalid_argument("Pimd: spring must be finite and positive");
+    const auto tags = frame.span(kAtom_tag).data();
+    if (built_) {
+        const auto count =
+            modes_ ? mode_tags_.size() : band_->frame(0).nlocal();
+        const auto original =
+            modes_ ? mode_tags_.data() : band_->frame(0).span(kAtom_tag).data();
+        if (owner_ != &frame || static_cast<std::size_t>(n) != count
+            || n_beads != n_beads_count() || mass != mass_amu_
+            || spring != k_spring_ || k_external != trap_
+            || !std::equal(tags, tags + n, original))
+            throw std::invalid_argument("Pimd: continue with the same Frame, "
+                                        "atom order and parameters");
         return;
-
-    // Spring mass from first atom (uniform-mass skeleton).
-    double mass = 1.0;
-    if (frame.nlocal() > 0)
-        mass = static_cast<double>(frame.span(kAtom_mass)[0]);
-    if (!(mass > 0.0))
-        throw std::invalid_argument("Pimd: atom mass must be > 0 amu");
+    }
+    owner_ = &frame;
+    trap_ = k_external;
     mass_amu_ = mass;
-    k_spring_ = compute_k_spring_(temperature, n_beads, mass, units);
-
-    band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
+    k_spring_ = spring;
+    if (!builder_) {
+        mode_tags_.assign(tags, tags + n);
+        modes_ = std::make_unique<internal::PimdModes>(
+            frame, n_beads, units.kinetic_energy.scale() * mass,
+            units.thermal_energy(temperature), spring, k_external, seed);
+        built_ = true;
+        return;
+    }
+    std::vector<double> bead_ids(n_beads);
+    std::iota(bead_ids.begin(), bead_ids.end(), 0.);
+    IdentityReplication expansion(std::move(bead_ids));
+    band_ = std::make_unique<ReplicaSet>(frame, expansion);
     const int P = band_->size();
     programs_.clear();
     springs_.clear();
@@ -162,8 +196,7 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         // Spring after optional trap / user forces (borrow springs_[s]).
         md->on(ATV::md::Phase::force)
             .add_ref(*springs_[static_cast<std::size_t>(s)]);
-        if (builder_)
-            builder_(*md, s, builder_user_);
+        builder_(*md, s, builder_user_);
         // A replica run is one bead block: its end-of-run summary would print
         // once per replica per bead block. (The summary's reduction is over the
         // driver's domain communicator, so recording here would be safe.)
@@ -187,8 +220,35 @@ void Pimd::propagate_() {
 }
 
 void Pimd::collapse_centroid_(cpu::Frame& out) {
-    const int P = band_->size();
+    const int P = n_beads_count();
     const int n = out.nlocal();
+    if (modes_) {
+        // The orthonormal transform preserves the squared norm. Skip the
+        // centroid row before small displacements round away in bead space.
+        const auto& q = modes_->q;
+        // Only the constant column survives averaging over beads.
+        const double scale = modes_->basis(0, 0);
+        std::size_t offset = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto axis = out.span(key);
+            for (int i = 0; i < n; ++i)
+                axis[i] = scale * q[offset++];
+        }
+        // Sum the non-centroid modes in lanes (1e-9 relative tolerance
+        // for the squared radius of gyration in the harmonic regression).
+        using Batch = xsimd::batch<double>;
+        Batch squares(0.0);
+        for (; offset + Batch::size <= q.size(); offset += Batch::size) {
+            const auto values = Batch::load_unaligned(q.data() + offset);
+            squares += values * values;
+        }
+        double sum = xsimd::reduce_add(squares);
+        for (; offset < q.size(); ++offset)
+            sum += q[offset] * q[offset];
+        rg2_ = sum / (static_cast<double>(P) * n);
+        return;
+    }
+
     auto ox = out.span(kAtom_x);
     auto oy = out.span(kAtom_y);
     auto oz = out.span(kAtom_z);
@@ -215,9 +275,8 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
         oz[i] *= invP;
     }
 
-    // Diagnostic: mean squared bead–centroid displacement.
+    // Custom Verlet programs evolve the beads directly.
     double acc = 0;
-    long long count = 0;
     for (int s = 0; s < P; ++s) {
         const auto& f = band_->frame(s);
         const auto x = f.span(kAtom_x);
@@ -228,34 +287,32 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
             const double dy = y[i] - oy[i];
             const double dz = z[i] - oz[i];
             acc += dx * dx + dy * dy + dz * dz;
-            ++count;
         }
     }
-    mean_spread_ = (count > 0) ? acc / static_cast<double>(count) : 0.0;
-    // R_g² = (1/P) Σ_b |r_b − r_c|² for the (single) free particle case n=1;
-    // for multi-atom hosts average over atoms as well.
-    rg2_ = mean_spread_;
+    rg2_ = acc / (static_cast<double>(P) * n);
 }
 
 double Pimd::free_particle_rg2_analytic() const {
     // 3D free ring polymer (single particle):
-    // ⟨R_g²⟩ = (ℏ² β² / (4 m_eff)) (1 − 1/P²), run's units.
+    // ⟨R_g²⟩ = (ℏ² β / (4 m_eff)) (1 − 1/P²), run's units.
     // Ref: Tuckerman, Statistical Mechanics; Chandler & Wolynes (1981).
     const double hbar = units.planck_constant() / (2.0 * units::pi);
     const double kT = units.boltzmann_constant() * temperature;
     const double beta = 1.0 / kT;
     const double m_eff = units.kinetic_energy.scale() * mass_amu_;
     const double P = static_cast<double>(n_beads);
-    const double hb = hbar * beta;
-    return (hb * hb / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
+    return (hbar * hbar * beta / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
 }
 
 void Pimd::run(cpu::Frame& frame, int n_blocks) {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd::run: n_blocks must be ≥ 1");
     ensure_built_(frame);
-    for (int b = 0; b < n_blocks; ++b)
-        propagate_();
+    if (modes_)
+        modes_->advance(dt * steps_per_block * n_blocks);
+    else
+        for (int b = 0; b < n_blocks; ++b)
+            propagate_();
     collapse_centroid_(frame);
 }
 
