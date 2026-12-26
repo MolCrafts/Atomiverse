@@ -200,9 +200,6 @@ void PairLJCut::build(const BuildContext& ctx) {
     special_.s13 = s13_;
     special_.s14 = s14_;
     any_special_ = special_.active();
-    has_partial_special_ = (s12_ > 0.0 && s12_ < 1.0)
-                           || (s13_ > 0.0 && s13_ < 1.0)
-                           || (s14_ > 0.0 && s14_ < 1.0);
     special_.clear();
     if (!any_special_)
         return;
@@ -225,7 +222,6 @@ void PairLJCut::rebuild_filtered_list(const Frame& f,
     filtered_neighbors_.clear();
     filtered_scale_.clear();
     filtered_neighbors_.reserve(pairs.total_pairs);
-    filtered_scale_.reserve(pairs.total_pairs);
     const int* numneigh = pairs.numneigh.data();
     const int* firstneigh = pairs.firstneigh.data();
     const int* neighbors = pairs.neighbors.data();
@@ -242,8 +238,15 @@ void PairLJCut::rebuild_filtered_list(const Frame& f,
             const double sc = special_.scale_owner(i, tag[j]);
             if (sc == 0.0)
                 continue;
+            // Exclusions alone leave unit weights. Materialize the parallel
+            // array only at the first non-unit survivor, including its prefix.
+            if (sc != 1.0 && filtered_scale_.empty()) {
+                filtered_scale_.reserve(pairs.total_pairs);
+                filtered_scale_.resize(filtered_neighbors_.size(), 1.0);
+            }
+            if (sc != 1.0 || !filtered_scale_.empty())
+                filtered_scale_.push_back(sc);
             filtered_neighbors_.push_back(j);
-            filtered_scale_.push_back(sc);
             ++kept;
         }
         filtered_numneigh_[i] = kept;
@@ -729,7 +732,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                                                  filtered_numneigh_.data(),
                                                  filtered_firstneigh_.data(),
                                                  filtered_neighbors_.data(),
-                                                 &filtered_neighbors_,
+                                                 &pairs,
                                                  pairs.version}
                                   : md::PairRows::of(pairs);
 
@@ -739,7 +742,9 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     LJCutKernel base;
     base.type = k_type;
     base.tab = table_ ? table_->pairs().data() : nullptr;
-    base.scales = use_filtered ? filtered_scale_.data() : nullptr;
+    base.scales = use_filtered && !filtered_scale_.empty()
+                      ? filtered_scale_.data()
+                      : nullptr;
     base.ntypes = n_types_;
     base.rc_sq = cutoff_sq_;
     base.sig6 = sigma6_;
@@ -759,7 +764,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         simd.pz = f.span(kAtom_z);
         // Per-type coefficients, or partial special weights, vary per pair:
         // the gathered loop packs each lane's record next to its coordinates.
-        simd.gather = table_.has_value() || has_partial_special_;
+        simd.gather = table_.has_value() || base.scales != nullptr;
         sums = loop_.run(walk, rows, simd);
     }
     const double energy_total = sums.energy;
@@ -833,7 +838,6 @@ void PairLJCut::destroy(const DestroyContext& ctx) {
     loop_.reset();
     types_source_ = nullptr;
     any_special_ = false;
-    has_partial_special_ = false;
 }
 
 std::size_t PairLJCut::memory_bytes() const {

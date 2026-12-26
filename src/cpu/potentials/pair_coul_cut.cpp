@@ -91,7 +91,6 @@ void PairCoulCut::rebuild_filtered_list(const Frame& f,
     filtered_neighbors_.clear();
     filtered_scale_.clear();
     filtered_neighbors_.reserve(pairs.total_pairs);
-    filtered_scale_.reserve(pairs.total_pairs);
 
     const int* numneigh = pairs.numneigh.data();
     const int* firstneigh = pairs.firstneigh.data();
@@ -109,8 +108,15 @@ void PairCoulCut::rebuild_filtered_list(const Frame& f,
             const double sc = special_.scale_owner(i, tag[j]);
             if (sc == 0.0)
                 continue;
+            // Exclusions alone leave unit weights. Materialize the parallel
+            // array only at the first non-unit survivor, including its prefix.
+            if (sc != 1.0 && filtered_scale_.empty()) {
+                filtered_scale_.reserve(pairs.total_pairs);
+                filtered_scale_.resize(filtered_neighbors_.size(), 1.0);
+            }
+            if (sc != 1.0 || !filtered_scale_.empty())
+                filtered_scale_.push_back(sc);
             filtered_neighbors_.push_back(j);
-            filtered_scale_.push_back(sc);
             ++kept;
         }
         filtered_numneigh_[i] = kept;
@@ -318,7 +324,7 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
                                                  filtered_numneigh_.data(),
                                                  filtered_firstneigh_.data(),
                                                  filtered_neighbors_.data(),
-                                                 &filtered_neighbors_,
+                                                 &pairs,
                                                  pairs.version}
                                   : md::PairRows::of(pairs);
 
@@ -327,7 +333,9 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     kernel.py = f.span(kAtom_y);
     kernel.pz = f.span(kAtom_z);
     kernel.q = f.span(kAtom_charge);
-    kernel.scales = use_filtered ? filtered_scale_.data() : nullptr;
+    kernel.scales = use_filtered && !filtered_scale_.empty()
+                        ? filtered_scale_.data()
+                        : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
     const md::PairTotals sums = loop_.run(ctx, rows, kernel);

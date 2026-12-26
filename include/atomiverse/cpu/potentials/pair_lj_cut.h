@@ -232,10 +232,8 @@ class PairLJCut : public Pair {
     // unchanged. Default true to preserve behavior for pressure/NPT runs.
     bool compute_stress_ = true;
 
-    /// True when any of s12/s13/s14 != 1 — activates filtered CSR + scales.
+    /// True when any of s12/s13/s14 != 1 — activates filtered CSR.
     bool any_special_ = false;
-    /// True when any scale is in (0,1) — forces scalar path (scale × E,F).
-    bool has_partial_special_ = false;
     md::SpecialScaleTable special_;
 
     // Special-filtered neighbor CSR (+ per-pair scale parallel to neighbors).
