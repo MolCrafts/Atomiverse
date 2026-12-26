@@ -197,3 +197,12 @@ TEST(FixOscillatingEfield, ForceRevisionTracksAmplitudeAndClockEdits) {
     osc.period = 4.;
     check();
 }
+
+TEST(FixOscillatingEfield, ForceRevisionRejectsInvalidEditBeforeSetup) {
+    cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1.);
+    const auto current = osc.force_revision();
+    osc.period = 0.;
+    EXPECT_THROW(osc.force_revision(), std::invalid_argument);
+    osc.period = 4.;
+    EXPECT_EQ(current, osc.force_revision());
+}

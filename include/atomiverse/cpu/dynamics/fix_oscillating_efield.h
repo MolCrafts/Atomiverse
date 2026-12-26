@@ -2,6 +2,7 @@
 /// @brief CPU oscillating (AC) uniform external electric field — LAMMPS variable `fix efield`.
 #pragma once
 #include "atomiverse/core/internal/force_argument_revision.h"
+#include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/core/unit_system.h"
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
@@ -97,6 +98,8 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
     /// @brief Track schedule edits after the integrator publishes its timestep.
     /// @return Generation of the force at the completed step.
     std::uint64_t force_revision() const override {
+        // Reject invalid edits before setup clears the completed-step forces.
+        ATV::md::internal::validate_oscillating_field(*this);
         return amplitude_revision_.observe(Ex0, Ey0, Ez0)
                + clock_revision_.observe(period, dt, phase);
     }
