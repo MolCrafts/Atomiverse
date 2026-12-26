@@ -456,10 +456,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
-        // f∈[0,1] per (spin,k,band); M = N↑−N↓ is self-consistent.
+        // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
         const int n_bs = n_bands_eff;
-        std::vector<xt::xarray<std::complex<AccReal>>> wfc_sk(
-            static_cast<std::size_t>(2 * n_kpts));
+        auto& wfc_sk = ws.wfc_k;
+        wfc_sk.resize(static_cast<std::size_t>(2 * n_kpts));
         std::vector<std::vector<AccReal>> evals_sk(
             static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
@@ -1200,6 +1200,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     *forces_out = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0,
                                                  setup.mesh.gv_k,
                                                  setup.mesh.kb_proj_k, bands);
+    if (analytic_state)
+        *analytic_state = bands;
 }
 
 PWResult& PW::forces(Frame& frame) {
