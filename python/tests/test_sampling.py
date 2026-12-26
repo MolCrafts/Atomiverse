@@ -37,6 +37,22 @@ def frame():
     return f
 
 
+def _assert_unchanged(frame, before):
+    assert frame.meta.copy() == before.meta.copy()
+    for field in ("matrix", "origin", "pbc"):
+        np.testing.assert_array_equal(
+            getattr(frame.box, field), getattr(before.box, field)
+        )
+    blocks = before.keys()
+    assert frame.keys() == blocks
+    for block in blocks:
+        assert set(frame[block]) == set(before[block])
+        for key in before[block]:
+            np.testing.assert_array_equal(
+                frame[block][key], before[block][key], strict=True
+            )
+
+
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 
 
@@ -49,6 +65,7 @@ def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
         for k in (1.0, 0.5)
     )
     samples = [(0, frame)]
+    before = frame.copy()
     first, second = bidirectional_work(
         a, b, samples, samples, temperature=300, endpoint_a="hard", endpoint_b="soft"
     )
@@ -67,6 +84,7 @@ def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
     with pytest.raises(FrozenInstanceError):
         first.work = 1
     assert next(bidirectional_work(a, a, samples, [], temperature=300)).work == 0
+    _assert_unchanged(frame, before)
     assert frame.meta["energy"] == -99 and frame.meta["step"] == 17
     assert "fx" not in frame["atoms"]
     np.testing.assert_array_equal(frame["atoms"]["x"], [2, 4])
@@ -97,7 +115,8 @@ def test_bidirectional_work_invalid_input(frame):
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize(
-    "change", ["atom", "bond", "energy", "missing", "added", "incomplete"]
+    "change",
+    ["atom", "bond", "bond_type", "units", "energy", "missing", "added", "incomplete"],
 )
 def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     frame, device, change
@@ -115,6 +134,12 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     elif change == "bond":
         reverse["bonds"]["atomj"][0] = 0
         error = "topology"
+    elif change == "bond_type":
+        reverse["bonds"]["type_id"][0] = 0
+        error = "topology"
+    elif change == "units":
+        reverse.meta["units_style"] = "real"
+        error = "snapshot unit"
     elif change == "energy":
         reverse.meta["units_lj_energy_j"] *= 2
     elif change == "incomplete":
@@ -123,13 +148,15 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     else:
         annotate(reverse, "lj", reference=reference if change == "added" else None)
 
+    originals = frame.copy(), reverse.copy()
     records = bidirectional_work(a, a, [(0, frame)], [(0, reverse)], temperature=1)
     assert next(records).work == 0
     with patch.object(av.Evaluate, "run") as run:
         with pytest.raises(ValueError, match=error):
             next(records)
         run.assert_not_called()
-    for source in (frame, reverse):
+    for source, before in zip((frame, reverse), originals, strict=True):
+        _assert_unchanged(source, before)
         assert source.meta["energy"] == -99 and source.meta["step"] == 17
         assert "fx" not in source["atoms"]
         np.testing.assert_array_equal(source["atoms"]["x"], [2, 4])
