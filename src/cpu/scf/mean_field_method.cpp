@@ -21,6 +21,7 @@
 #endif
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/rhf_reflection.h"
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/core/xmath.hpp>
@@ -1297,8 +1298,17 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // corrector (opts.tol_override), else the method's own tol — restoring the
     // old corrector_loop's tolerance behavior without a second criterion.
     const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol;
-    const double eff_grad =
-        (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    double eff_grad = (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    if constexpr (std::is_same_v<D, RHF>) {
+        // Forces are first order in orbital error even when the energy is
+        // stationary. Cartesian g shells retain the trace components, and
+        // small forces can still drift at a 1e-10 DIIS residual (see the
+        // ZnH2 replay in regressions/scf/rhf/REFERENCE.md).
+        if (opts.forces && !ints.spherical()
+            && std::any_of(ints.shells.begin(), ints.shells.end(),
+                           [](const auto& shell) { return shell.l == 4; }))
+            eff_grad = std::min(eff_grad, 1e-11);
+    }
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
@@ -1498,6 +1508,20 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // the prologue view is stale for those; refs alone are not enough.
         last_grad_ =
             gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        if constexpr (std::is_same_v<D, RHF>) {
+            if (did_converge && !static_cast<const D*>(this)->periodic
+                && !field_active && point_charges.empty() && ghost_atoms.empty()
+                && solvent_eps_ == 0 && mom == MomStyle::Off) {
+                for (int d = 0; d < 3; ++d)
+                    ATV::scf::internal::project_rhf_reflection(
+                        static_cast<int>(ints_atoms_.size()), d,
+                        [&](int i) { return ints_atoms_[i].pos; },
+                        [&](int i) { return ints_atoms_[i].Z; },
+                        [&](int i) -> double& {
+                            return last_grad_.forces(i, d);
+                        });
+            }
+        }
         // Republish embedding-site forces for the public accessor.
         embed_site_forces_.clear();
         if (last_grad_.embedding_forces.size() > 0) {

@@ -989,15 +989,16 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     }
     const double schwarz_tol = 1e-13;
 
-    // Per-thread gradient accumulators (avoid atomics on `grad`).
+    // Same-center terms can dwarf the net gradient. Keep guard digits through
+    // cancellation and assign shell-pair rows cyclically for repeatable sums.
     const int nT =
 #ifdef _OPENMP
         omp_get_max_threads();
 #else
         1;
 #endif
-    std::vector<xt::xtensor<double, 2>> grad_local(
-        nT, xt::zeros<double>(
+    std::vector<xt::xtensor<long double, 2>> grad_local(
+        nT, xt::zeros<long double>(
                 {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
 
     const auto t_two_e = LogClock::now();
@@ -1006,7 +1007,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
               natm, n, bpl.blocks.size(), n_bpairs);
 
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(static, 1)
 #endif
     for (int left = 0; left < n_bpairs; ++left) {
         const int tid =
@@ -1151,9 +1152,14 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         }
     }
 
-    // Reduce thread-local force accumulators.
-    for (const auto& Gl : grad_local)
-        grad += Gl;
+    // Round once after combining the extended-precision partial gradients.
+    for (int atom = 0; atom < natm; ++atom)
+        for (int axis = 0; axis < 3; ++axis) {
+            long double sum = grad(atom, axis);
+            for (const auto& Gl : grad_local)
+                sum += Gl(atom, axis);
+            grad(atom, axis) = static_cast<double>(sum);
+        }
 
     ATV_DEBUG("[gradient] two_e block-deriv done ms={:.1f}",
               elapsed_ms(t_two_e));
