@@ -3,10 +3,10 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cstring>
 #include <gtest/gtest.h>
-
 namespace {
 using namespace ATV::cuda::minimizer::internal;
 using ATV::cuda::Box;
@@ -443,3 +443,35 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection) {
     EXPECT_EQ(data.host.meta.get(kStress)[3], 6);
 }
 } // namespace
+
+TEST(InternalCoordinates, ConstructorRequiresFinitePositiveScales) {
+    using ATV::cuda::minimizer::InternalCoordinates;
+    for (double bad : {0., -1., double(NAN), double(INFINITY)}) {
+        EXPECT_THROW(InternalCoordinates{bad}, std::invalid_argument);
+        EXPECT_THROW(InternalCoordinates(1, bad), std::invalid_argument);
+    }
+    InternalCoordinates original(0.8);
+    InternalCoordinates moved(std::move(original));
+    EXPECT_EQ(moved.inner_iterations(), 0);
+}
+
+TEST(WilsonTrials, ProposeGatesForceReplayAndPreservesTerminalState) {
+    TrialFrame data(true);
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    thrust::device_vector<State> batch(1);
+    trials.direction(data.box, 1, 1, nullptr, batch.data().get());
+    trials.propose(data.box, 1, nullptr);
+    State result = batch[0];
+    EXPECT_EQ(result.enabled, 0);
+    trials.propose(data.box, 1, nullptr);
+    result = batch[0];
+    EXPECT_EQ(result.enabled, 1);
+    result.decision.stopped = true;
+    result.enabled = 0;
+    batch[0] = result;
+    trials.restore(nullptr);
+    trials.direction(data.box, 1, 1, nullptr, batch.data().get());
+    EXPECT_TRUE(data.read(trials).evaluate);
+    ATV::cuda::to_cpu(data.frame, data.host);
+    EXPECT_EQ(data.host.span(ATV::kAtom_x)[1], 0.5);
+}

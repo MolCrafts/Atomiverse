@@ -1,4 +1,7 @@
+#include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/minimize/conv_check.cuh"
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
 #include "internal_coordinates.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
@@ -35,9 +38,18 @@ struct View {
     Frame::Atoms a;
     SystemScalars* scalars;
     ForceFault* fault;
+    mixed_t* previous;
+    int count;
+    State* batch = nullptr;
+
+    __device__ bool stopped() const {
+        return batch && batch->decision.result() != Verdict::Continue;
+    }
 };
 
 __global__ void capture(View v) {
+    if (v.stopped())
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i == 0) {
         v.state->origin = *v.scalars;
@@ -76,6 +88,8 @@ __global__ void capture(View v) {
 }
 
 __global__ void directions(View v, Box box, const Summary* gradient) {
+    if (v.stopped())
+        return;
     if (gradient->invalid || gradient->peak == 0)
         return;
     auto s = v.work.view(v.fragments[blockIdx.x]);
@@ -87,6 +101,8 @@ __global__ void directions(View v, Box box, const Summary* gradient) {
 
 __global__ void begin_search(View v, const Summary* sum, double inverse,
                              double cap) {
+    if (v.stopped())
+        return;
     auto& t = *v.state;
     t.iterations += sum->iterations;
     t.invalid = sum->invalid || !isfinite(t.origin.energy)
@@ -98,6 +114,8 @@ __global__ void begin_search(View v, const Summary* sum, double inverse,
 
 template <bool Endpoint>
 __global__ void slopes(View v, Box box, double cap) {
+    if (v.stopped())
+        return;
     const auto& t = *v.state;
     if (Endpoint ? !t.evaluate : !t.search.active())
         return;
@@ -132,17 +150,25 @@ __global__ void slopes(View v, Box box, double cap) {
 }
 
 __global__ void decide(View v, const Summary* sum) {
+    if (v.stopped())
+        return;
     auto& t = *v.state;
     t.evaluate = false;
+    if (v.batch)
+        v.batch->enabled = 0;
     if (!t.search.active())
         return;
     t.iterations += sum->iterations;
     t.slope = sum->slope;
     t.evaluate = t.search.needs_force(!sum->invalid, t.slope, sum->peak);
+    if (v.batch)
+        v.batch->enabled = t.evaluate;
 }
 
 template <bool Restore>
 __global__ void publish(View v, Box box) {
+    if (v.stopped())
+        return;
     const auto& t = *v.state;
     if (Restore ? t.search.accepted : !t.evaluate)
         return;
@@ -168,18 +194,29 @@ __global__ void publish(View v, Box box) {
                 if constexpr (kPositionCorrection)
                     corr[d][row] = saved.correction[d];
                 force[d][row] = saved.force[d];
+                v.previous[d * v.count + row] = s.origin[3 * j + d];
             }
         } else {
             auto* x = s.x + 3 * j;
             mixed_t p[] = {mixed_t(x[0]), mixed_t(x[1]), mixed_t(x[2])};
             box.wrap_position(p[0], p[1], p[2], image);
-            for (int d = 0; d < 3; ++d)
+            // Express the origin in the trial image, even for moves
+            // longer than half a cell. Rollback resets it above.
+            for (int d = 0; d < 3; ++d) {
                 store_position(pos[d], corr[d], row, p[d]);
+                double origin = s.origin[3 * j + d];
+                for (int k = 0; k < 3; ++k)
+                    origin -= box.cell[3 * d + k]
+                              * (double(image[k]) - saved.image[k]);
+                v.previous[d * v.count + row] = origin;
+            }
         }
     }
 }
 
 __global__ void accept(View v, const Summary* sum) {
+    if (v.stopped())
+        return;
     auto& t = *v.state;
     if (!t.evaluate)
         return;
@@ -191,6 +228,13 @@ __global__ void accept(View v, const Summary* sum) {
     }
     t.search.judge(v.scalars->energy, t.slope, sum->slope);
 }
+__global__ void finish(State* batch, const TrialState* t) {
+    if (batch->decision.result() != Verdict::Continue)
+        return;
+    batch->enabled = 1;
+    batch->internal_invalid = t->invalid;
+    batch->internal_exhausted = !t->search.accepted && t->search.attempt == 24;
+}
 } // namespace
 
 struct WilsonTrials::Storage {
@@ -198,6 +242,7 @@ struct WilsonTrials::Storage {
     thrust::device_vector<WilsonRow> rows;
     thrust::device_vector<int> atoms, offsets, incidence;
     thrust::device_vector<double> jacobian, scratch, cartesian, primitive;
+    thrust::device_vector<mixed_t> previous;
     thrust::device_vector<SavedAtom> saved;
     thrust::device_vector<TrialState> state;
     thrust::device_vector<Summary> partial, total;
@@ -212,7 +257,8 @@ struct WilsonTrials::Storage {
           offsets(layout.offsets), incidence(layout.incidence),
           jacobian(12 * rows.size()), scratch(layout.workspace),
           cartesian(15 * atoms.size()), primitive(4 * rows.size()),
-          saved(atoms.size()), state(1), partial(fragments.size()), total(1),
+          previous(3 * atoms.size()), saved(atoms.size()), state(1),
+          partial(fragments.size()), total(1),
           view{{rows.data().get(), offsets.data().get(), incidence.data().get(),
                 jacobian.data().get(), scratch.data().get(),
                 cartesian.data().get(), primitive.data().get()},
@@ -224,7 +270,9 @@ struct WilsonTrials::Storage {
                partial.data().get(),
                f.atoms,
                f.scalars,
-               f.force_fault} {
+               f.force_fault,
+               previous.data().get(),
+               f.n_atoms()} {
         if (!layout.rows.empty())
             ATV_CUDA_CHECK(cudaMemcpy(rows.data().get(), layout.rows.data(),
                                       layout.rows.size() * sizeof(WilsonRow),
@@ -262,9 +310,11 @@ WilsonTrials::WilsonTrials(const Frame& f, const int* fixed,
 WilsonTrials::~WilsonTrials() = default;
 TrialState* WilsonTrials::device() const { return storage->view.state; }
 
+const mixed_t* WilsonTrials::previous() const { return storage->view.previous; }
 void WilsonTrials::direction(Box box, double inverse, double cap,
-                             cudaStream_t stream) {
+                             cudaStream_t stream, State* batch) {
     auto& s = *storage;
+    s.view.batch = batch;
     const int count = s.fragments.size();
     capture<<<count, WilsonBlock::threads, 0, stream>>>(s.view);
     s.reduce(stream);
@@ -295,3 +345,104 @@ void WilsonTrials::restore(cudaStream_t stream) {
         s.view, Box{});
 }
 } // namespace ATV::cuda::minimizer::internal
+
+namespace ATV::cuda::minimizer {
+using ATV::minimizer::Phase;
+
+struct InternalCoordinates::State {
+    internal::WilsonTrials trials;
+    ConvCheck conv;
+    std::vector<ATV::minimizer::OptRecord> trace;
+
+    explicit State(const BuildContext& ctx)
+        : trials(ctx.frame, ctx.runtime.opt.fixed,
+                 static_cast<cudaStream_t>(ctx.runtime.stream)) {
+        conv.build(ctx.frame.n_atoms());
+        conv.image_aligned_ = true;
+    }
+    ~State() { conv.destroy(); }
+};
+
+InternalCoordinates::InternalCoordinates(double inverse, double cap)
+    : inverse_(inverse), cap_(cap) {
+    if (!(inverse > 0 && cap > 0 && std::isfinite(inverse)
+          && std::isfinite(cap)))
+        throw std::invalid_argument(
+            "Use finite positive inverse curvature and step bound");
+}
+InternalCoordinates::~InternalCoordinates() = default;
+InternalCoordinates::InternalCoordinates(InternalCoordinates&&) noexcept =
+    default;
+
+std::vector<DefaultBinding> InternalCoordinates::default_bindings() const {
+    return {make_binding(Phase::search_direction, 0),
+            make_binding(Phase::line_search, 0),
+            make_binding(Phase::convergence_check, 0)};
+}
+
+void InternalCoordinates::build(const BuildContext& ctx) {
+    iterations_ = 0;
+    state_ = std::make_unique<State>(ctx);
+}
+
+void InternalCoordinates::launch(const LaunchContext& ctx) {
+    auto& trials = state_->trials;
+    auto& opt = ctx.runtime.opt;
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* batch = opt.batch ? opt.batch->device : nullptr;
+    if (ctx.at(Phase::search_direction)) {
+        trials.direction(ctx.runtime.host_box, inverse_, cap_, stream, batch);
+        return;
+    }
+    if (ctx.at(Phase::convergence_check)) {
+        state_->conv.measure(ctx, trials.previous(), ctx.step + 1,
+                             state_->trace);
+        return;
+    }
+
+    // Keep the force graph's predicate address stable across retries.
+    // Only a host-only plan needs to inspect the candidate before dispatch.
+    internal::TrialState host;
+    for (int i = 0; i < 24; ++i) {
+        trials.propose(ctx.runtime.host_box, cap_, stream);
+        if (!batch) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&host, trials.device(), sizeof(host),
+                                           cudaMemcpyDeviceToHost, stream));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            if (!host.evaluate) {
+                if (host.search.accepted || !host.search.step)
+                    break;
+                continue;
+            }
+        }
+        opt.reeval_forces();
+        trials.judge(stream);
+    }
+    trials.restore(stream);
+    if (batch) {
+        internal::finish<<<1, 1, 0, stream>>>(batch, trials.device());
+    } else {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&host, trials.device(), sizeof(host),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        if (host.invalid)
+            throw std::runtime_error(
+                "Invalid internal geometry or unresolved Wilson gradient");
+        if (!host.search.accepted && host.search.attempt == 24) {
+            ctx.runtime.loop.status->stop_requested = true;
+            ctx.runtime.loop.status->reason = "internal_line_search_failed";
+        }
+    }
+}
+
+void InternalCoordinates::destroy(const DestroyContext&) {
+    if (!state_)
+        return;
+    ATV_CUDA_CHECK(cudaMemcpy(&iterations_,
+                              &state_->trials.device()->iterations,
+                              sizeof(iterations_), cudaMemcpyDeviceToHost));
+    state_.reset();
+}
+
+BigInt InternalCoordinates::inner_iterations() const { return iterations_; }
+} // namespace ATV::cuda::minimizer

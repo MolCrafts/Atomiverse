@@ -4,12 +4,15 @@
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 
 namespace ATV::cuda::minimizer {
 namespace {
@@ -20,6 +23,7 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
     if (!state->enabled)
         return;
     driver::internal::DeviceVerdict decision;
+    decision.stopped = state->internal_invalid || state->internal_exhausted;
     for (std::size_t i = 0; i < count; ++i)
         decision.add(i, votes[i], required[i]);
     if (fault && fault->kinds) {
@@ -86,7 +90,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     internal::Batch batch;
     State result{};
     try {
-        setup_pass(frame);
+        // Wilson incidence omits fixed columns when components build.
+        if (!backend_)
+            backend_ = std::make_unique<cuda::Backend>();
         auto& context = backend_->context();
         auto& opt = context.opt;
         if (mobile && *mobile != frame.nlocal()) {
@@ -100,6 +106,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         }
         opt.fixed = mask.get();
         opt.mobile = mobile.value_or(frame.nlocal());
+        setup_pass(frame);
         const auto stream = static_cast<cudaStream_t>(context.stream);
         std::vector<Criterion::DevicePolicy> policies;
         bool resident = max_iter > 0;
@@ -114,7 +121,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             if (t != typeid(ZeroForces) && t != typeid(ZeroEnergy)
                 && t != typeid(ZeroStress) && t != typeid(BondHarmonic)
                 && t != typeid(PairLJCut) && t != typeid(NeighborList)
-                && !traced && t != typeid(FIRE)
+                && t != typeid(AngleHarmonic) && t != typeid(DihedralFourier)
+                && t != typeid(InternalCoordinates) && !traced
+                && t != typeid(FIRE)
                 && !dynamic_cast<const internal::PredicatedForce*>(&component)
                 && !dynamic_cast<const Criterion*>(&component)
                 && !dynamic_cast<const AsyncConsumer*>(&component))
@@ -203,6 +212,11 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 if (result.fault.kinds)
                     cuda::throw_if_force_fault(backend_->frame());
             }
+            if (result.internal_invalid)
+                throw std::runtime_error(
+                    "Invalid internal geometry or unresolved Wilson gradient");
+            if (result.internal_exhausted)
+                mutable_outer_status().reason = "internal_line_search_failed";
             stopped = publish_verdict_(result.decision) != Verdict::Continue;
             opt.enabled = nullptr;
 

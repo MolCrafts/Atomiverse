@@ -39,7 +39,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
     const int* __restrict__ aj, const int* __restrict__ ak,
     const int* __restrict__ at, const force_t* __restrict__ K,
     const force_t* __restrict__ theta0, cuda::Box box_arg, int n_angles,
-    const int* __restrict__ live) {
+    const int* __restrict__ live, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -194,7 +196,8 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.angles.atomi,
         f.angles.atomj, f.angles.atomk, f.angles.type, state_->d_K,
-        state_->d_theta0, ctx.runtime.host_box, na, f.angles.n_angles);
+        state_->d_theta0, ctx.runtime.host_box, na, f.angles.n_angles,
+        ctx.runtime.opt.enabled);
 }
 
 void AngleHarmonic::destroy(const DestroyContext& /*ctx*/) {

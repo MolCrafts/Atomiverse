@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include <algorithm>
 #include <cfloat>
 #include <memory>
@@ -462,7 +463,9 @@ struct TrialState {
 struct WilsonTrials {
     WilsonTrials(const Frame&, const int* fixed, cudaStream_t);
     ~WilsonTrials();
-    void direction(Box, double inverse, double cap, cudaStream_t);
+    void direction(Box, double inverse, double cap, cudaStream_t,
+                   State* batch = nullptr);
+    const mixed_t* previous() const;
     void propose(Box, double cap, cudaStream_t);
     void judge(cudaStream_t);
     void restore(cudaStream_t);
