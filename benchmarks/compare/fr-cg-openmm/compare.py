@@ -4,13 +4,12 @@ import json
 import os
 from time import perf_counter
 
+import atomiverse as av
 import molpy
 import numpy as np
 import openmm as mm
-from openmm import unit
-
-import atomiverse as av
 from atomiverse.potentials.bond import Harmonic
+from openmm import unit
 
 conversion = 96.48533212331002
 threads = int(os.environ["OMP_NUM_THREADS"])
@@ -23,15 +22,15 @@ kinds = np.arange(count, dtype=np.uint32) % 3
 offset = np.eye(3)[kinds] * (4.5 + np.arange(count)[:, None] % 5 / 8)
 xyz = np.vstack((centers - offset, centers + offset))
 k = spring / 4
-settings = dict(
-    atoms=len(xyz),
-    threads=threads,
-    alpha_A2_eV=alpha,
-    iterations=steps,
-    stopping="fixed budget, all thresholds zero",
-    atomiverse=av.__version__,
-    openmm=mm.version.full_version,
-)
+settings = {
+    "atoms": len(xyz),
+    "threads": threads,
+    "alpha_A2_eV": alpha,
+    "iterations": steps,
+    "stopping": "fixed budget, all thresholds zero",
+    "atomiverse": av.__version__,
+    "openmm": mm.version.full_version,
+}
 
 start = perf_counter()
 opt = av.Minimize(

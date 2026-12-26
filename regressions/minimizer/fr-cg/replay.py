@@ -5,7 +5,6 @@ from pathlib import Path
 
 import molpy
 import numpy as np
-
 from atomiverse.minimizer import CG, Minimize
 from atomiverse.potentials.bond import Harmonic
 
@@ -26,6 +25,7 @@ for case in deck["cases"]:
     opt.set_evaluator(
         Harmonic((np.array(case["spring_eV_A2"]) / 4).tolist(), [8.0] * 3)
     )
+    previous = positions[0] - center
     for budget, expected in enumerate(positions):
         frame = molpy.Frame()
         frame.meta["units_style"] = "metal"
