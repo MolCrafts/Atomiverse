@@ -11,7 +11,8 @@
 namespace ATV::cpu {
 /// @brief Single-rank OBC-II generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
-/// Finite cutoffs require a half list. Nonperiodic coordinates must remain
+/// Finite cutoffs include the boundary. Use a half list with cutoff plus
+/// skin strictly greater than the OBC-II cutoff. Keep nonperiodic coordinates
 /// inside the simulation box. Results persist until the next evaluation.
 class GbObc2 final : public Potential, public NeighborConsumer {
   public:

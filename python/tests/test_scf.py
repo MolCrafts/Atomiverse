@@ -524,11 +524,19 @@ class TestScfFailsLoud:
         with pytest.raises(ValueError, match="STO-3G"):
             RHF(basis="6-311++G(3df,3pd)")
 
-    def test_unknown_functional_raises(self) -> None:
-        """An unsupported functional name fails at construction and lists the
-        supported functionals."""
-        with pytest.raises(ValueError, match="B3LYP"):
-            RKS(basis="STO-3G", xc="M06-2X")
+    @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE"])
+    def test_xc_roundtrip(self, method, args, name):
+        solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
+        assert solver.xc == name
+        with pytest.raises(AttributeError):
+            solver.xc = "LSDA"
+
+    @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
+    @pytest.mark.parametrize("name", ["WB97M-V", "WB97M_D3BJ", "WB79M", "M06-2X"])
+    def test_unknown_functional_raises(self, method, args, name):
+        with pytest.raises(ValueError, match="supported: .*B3LYP.*WB97M"):
+            method("STO-3G", *args, xc=name, charge=int(method is UKS))
 
     def test_bad_occupation_raises_at_run(self, n2_frame: "molpy.Frame") -> None:
         """An α/β split that does not sum to the electron count is only
