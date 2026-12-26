@@ -9,11 +9,14 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
@@ -644,6 +647,8 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     const int n_sh = sh0[static_cast<std::size_t>(n_at)];
     if (n_ao < 1)
         throw std::runtime_error("GFN2: no basis functions");
+    if (n_elec > 2.0 * n_ao)
+        throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
     if (n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
         || static_cast<int>(std::lround(n_elec)) % 2 != 0)
         throw std::runtime_error(
@@ -1031,9 +1036,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     std::vector<int> Z(nat);
     for (int a = 0; a < n_at; ++a)
         Z[U(a)] = type[a];
-    auto d4_of = [&](const Moments& m, std::vector<double>& dEdq) {
+    std::vector<double> dEdq_d4;
+    auto d4_of = [&](const Moments& m, double s9) {
         return scf::dftd4_fixed_charges(Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
-                                        kGfn2D4A1, kGfn2D4A2, kGfn2D4S9, dEdq);
+                                        kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
     };
 
     // Shell potential ∂E/∂Δn_l of the isotropic terms.
@@ -1107,9 +1113,8 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     };
 
     internal::ChargeMixer mixer(mix_beta, 6);
-    linalg::RealMatrix P = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix Cmat = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealVector eps_mo = xt::zeros<double>({n_ao});
+    linalg::RealMatrix P, Cmat;
+    linalg::RealVector eps_mo;
     std::vector<double> dn_in(U(n_sh), 0.0), dn(U(n_sh), 0.0), vsh;
     Moments mom_in, mom;
     std::vector<double> vq;
@@ -1128,8 +1133,9 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         [&] {
             unpack(x_in, dn_in, mom_in);
             aes_eval(mom_in, vq, vmu, vth);
-            std::vector<double> dEdq_d4;
-            d4_of(mom_in, dEdq_d4);
+            // The neutral-reference ATM term has no charge derivative.
+            // Include its energy and geometry derivative only after SCC.
+            d4_of(mom_in, 0.0);
             for (int a = 0; a < n_at; ++a)
                 vq[U(a)] += dEdq_d4[U(a)];
             shell_potential(dn_in, vq, vsh);
@@ -1137,13 +1143,9 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         },
         [&] {
             auto sol = linalg::diagonalize_fock_generalized(H, S);
-            eps_mo = sol.first;
-            Cmat = sol.second;
-            P = xt::zeros<double>({n_ao, n_ao});
-            for (int o = 0; o < n_occ; ++o)
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu)
-                        P(mu, nu) += 2.0 * Cmat(mu, o) * Cmat(nu, o);
+            eps_mo = std::move(sol.first);
+            Cmat = std::move(sol.second);
+            P = linalg::build_density_matrix(Cmat, n_occ, n_ao, 2.0);
             moments_of(P, dn, mom);
             x_out = pack(dn, mom);
         },
@@ -1165,8 +1167,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     // Energy and potentials of the converged density.
     const double e_aes = aes_eval(mom, vq, vmu, vth);
-    std::vector<double> dEdq_d4;
-    const scf::D4Result d4 = d4_of(mom, dEdq_d4);
+    const scf::D4Result d4 = d4_of(mom, kGfn2D4S9);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn, vq, vsh);
@@ -1196,13 +1197,13 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     // Nuclear gradient. The SCC energy is stationary in P (F = ∂E/∂P),
     // so dE/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ 2 ε_i c_i c_iᵀ.
     // ---------------------------------------------------------------
-    linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
-    for (int o = 0; o < n_occ; ++o) {
-        const double wfac = 2.0 * eps_mo(o);
+    // Reuse the last Fock buffer for the energy-weighted occupied columns.
+    for (int o = 0; o < n_occ; ++o)
         for (int mu = 0; mu < n_ao; ++mu)
-            for (int nu = 0; nu < n_ao; ++nu)
-                W(mu, nu) += wfac * Cmat(mu, o) * Cmat(nu, o);
-    }
+            H(mu, o) = eps_mo(o) * Cmat(mu, o);
+    linalg::RealMatrix W = linalg::RealMatrix::from_shape({U(n_ao), U(n_ao)});
+    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0, H.data(), n_ao,
+                           Cmat.data(), n_ao, 0.0, W.data(), n_ao);
 
     std::vector<Grad3> g(nat, Grad3{0, 0, 0});
     std::vector<double> dEdcn(nat, 0.0);

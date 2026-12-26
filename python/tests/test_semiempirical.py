@@ -805,3 +805,39 @@ class TestAM1BCCCharges:
         with pytest.raises(ValueError, match="no bonds"):
             molecule = molpy.Atomistic.from_frame(_make_acetate_frame(with_bonds=False))
             av.AM1BCCCharges(method=av.AM1(charge=-1)).assign(molecule)
+
+
+def test_gfn2_single_point_publishes_in_frame_order():
+    xyz = np.array([[0., 0., 0.], [1.10, 0., 0.], [-0.24, 0.93, 0.]])
+    method = av.GFN2(charge=0)
+    assert not method.with_forces
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    assert frame.meta["energy"] == pytest.approx(method.last_energy)
+    assert 0 < method.last_scc_iterations <= method.max_scc
+    assert 0 <= method.last_scc_residual < method.scc_tol
+    charges = method.last_mulliken_dq
+    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-7)
+    for axis in "xyz":
+        assert not np.any(frame["atoms"]["f" + axis])
+    method.with_forces = True
+    frame = _make_water_frame(xyz[[0, 2, 1]], _BOX_FORCE)
+    av.single_point(frame, method)
+    np.testing.assert_allclose(frame["atoms"]["charge"], np.array(charges)[[0, 2, 1]], atol=1e-7)
+    assert frame["atoms"]["fx"][2] < -1
+    with pytest.raises(AttributeError):
+        method.last_energy = 0
+
+
+def test_gfn2_single_point_rejects_invalid_occupations(ch4_frame):
+    with pytest.raises(RuntimeError, match="odd"):
+        av.single_point(ch4_frame, av.GFN2(charge=1))
+    with pytest.raises(ValueError, match="orbital capacity"):
+        av.single_point(ch4_frame, av.GFN2(charge=-10))
+
+
+def test_gfn2_single_point_reports_exhausted_scc(ch4_frame):
+    method = av.GFN2()
+    method.max_scc = 1
+    with pytest.raises(RuntimeError, match="SCC did not converge"):
+        av.single_point(ch4_frame, method)
