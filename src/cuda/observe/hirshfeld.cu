@@ -16,7 +16,7 @@ constexpr int threads = 128;
 constexpr int batch_size = 65536;
 
 struct Point {
-    double x, y, z, peak, scale;
+    double x, y, z;
 
     __device__ double log_density(const Atom& a) const {
         const double dx = x - a.x, dy = y - a.y, dz = z - a.z;
@@ -41,10 +41,37 @@ struct Combine {
     }
 };
 
-__global__ void normalize(HirshfeldGrid::Geometry grid, const Atom* atoms,
-                          int n, const double* rho, std::size_t offset,
-                          int count, Point* points, Partition* parts,
-                          unsigned* invalid) {
+// Both passes read consecutive samples across a warp. Keep each field
+// contiguous so atom tiles can reuse the same prepared coordinates.
+struct PointTile {
+    double x[threads], y[threads], z[threads], peak[threads], scale[threads];
+
+    __device__ Point point(int i) const { return {x[i], y[i], z[i]}; }
+};
+
+__global__ void prepare_points(HirshfeldGrid::Geometry grid, const double* rho,
+                               std::size_t offset, int count, PointTile* points,
+                               unsigned* invalid) {
+    const int lane = threadIdx.x;
+    const int i = blockIdx.x * threads + lane;
+    if (i >= count)
+        return;
+    auto& tile = points[blockIdx.x];
+    const auto index = offset + i;
+    const auto row = index / grid.nz;
+    tile.x[lane] = grid.origin[0] + (row / grid.ny) * grid.step[0];
+    tile.y[lane] = grid.origin[1] + (row % grid.ny) * grid.step[1];
+    tile.z[lane] = grid.origin[2] + (index % grid.nz) * grid.step[2];
+    double density = rho[index];
+    if (!isfinite(density) || density < 0) {
+        atomicOr(invalid, 1u);
+        density = 0;
+    }
+    tile.scale[lane] = density * grid.volume;
+}
+
+__global__ void normalize(const Atom* atoms, int n, int count,
+                          PointTile* points, Partition* parts) {
     __shared__ Atom tile[atom_tile];
     const int base = blockIdx.x * atom_tile;
     const int width = min(atom_tile, n - base);
@@ -54,36 +81,25 @@ __global__ void normalize(HirshfeldGrid::Geometry grid, const Atom* atoms,
     const int i = blockIdx.y * threads + threadIdx.x;
     if (i >= count)
         return;
-    Point p{};
-    const auto index = offset + i;
-    const auto row = index / grid.nz;
-    p.x = grid.origin[0] + (row / grid.ny) * grid.step[0];
-    p.y = grid.origin[1] + (row % grid.ny) * grid.step[1];
-    p.z = grid.origin[2] + (index % grid.nz) * grid.step[2];
-    double density = rho[index];
-    if (!isfinite(density) || density < 0) {
-        atomicOr(invalid, 1u);
-        density = 0;
-    }
+    auto& samples = points[blockIdx.y];
+    const auto p = samples.point(threadIdx.x);
     Partition part{};
-    if (density > 0) {
+    if (samples.scale[threadIdx.x] != 0) {
         for (int j = 0; j < width; ++j) {
             const double w = p.log_density(tile[j]);
             part = Combine{}(part, {w, 1});
         }
     }
-    if (gridDim.x > 1)
+    if (gridDim.x > 1) {
         parts[std::size_t(i) * gridDim.x + blockIdx.x] = part;
-    if (blockIdx.x == 0) {
-        p.peak = part.peak;
-        p.scale = density * grid.volume;
-        if (gridDim.x == 1 && density > 0)
-            p.scale /= part.sum;
-        points[i] = p;
+    } else if (part.sum > 0) {
+        samples.peak[threadIdx.x] = part.peak;
+        samples.scale[threadIdx.x] /= part.sum;
     }
 }
 
-__global__ void merge_tiles(Point* points, const Partition* parts, int tiles) {
+__global__ void merge_tiles(PointTile* points, const Partition* parts,
+                            int tiles) {
     using Merge = cub::BlockReduce<Partition, 32>;
     __shared__ Merge::TempStorage storage;
     const auto i = blockIdx.x;
@@ -92,21 +108,26 @@ __global__ void merge_tiles(Point* points, const Partition* parts, int tiles) {
         local = Combine{}(local, parts[std::size_t(i) * tiles + t]);
     const Partition total = Merge(storage).Reduce(local, Combine{});
     if (threadIdx.x == 0 && total.sum > 0) {
-        points[i].peak = total.peak;
-        points[i].scale /= total.sum;
+        points[i / threads].peak[i % threads] = total.peak;
+        points[i / threads].scale[i % threads] /= total.sum;
     }
 }
 
 using Reduce = cub::BlockReduce<double, threads>;
-__global__ void populations(const Atom* atoms, const Point* points, int count,
-                            double* partial) {
+__global__ void populations(const Atom* atoms, const PointTile* points,
+                            int count, double* partial) {
     __shared__ Reduce::TempStorage storage;
     const int i = blockIdx.y * threads + threadIdx.x;
     double value = 0;
     if (i < count) {
-        const auto p = points[i];
-        if (p.scale != 0)
-            value = exp(p.log_density(atoms[blockIdx.x]) - p.peak) * p.scale;
+        const auto& samples = points[blockIdx.y];
+        const double scale = samples.scale[threadIdx.x];
+        if (scale != 0) {
+            const auto p = samples.point(threadIdx.x);
+            value = exp(p.log_density(atoms[blockIdx.x])
+                        - samples.peak[threadIdx.x])
+                    * scale;
+        }
     }
     const double sum = Reduce(storage).Sum(value);
     if (threadIdx.x == 0)
@@ -149,8 +170,9 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
         buffer<Partition>(tiles_per_point > 1 ? capacity * tiles_per_point : 0);
     auto atoms = buffer<Atom>(n);
     auto density = buffer<double>(size);
-    auto points = buffer<Point>(capacity);
-    auto partial = buffer<double>(n * ((capacity + threads - 1) / threads));
+    const auto point_tiles = (capacity + threads - 1) / threads;
+    auto points = buffer<PointTile>(point_tiles);
+    auto partial = buffer<double>(n * point_tiles);
     auto totals = buffer<double>(n);
     auto invalid = buffer<unsigned>(1);
     double* result = nullptr;
@@ -170,9 +192,11 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
     for (std::size_t offset = 0; offset < size; offset += capacity) {
         const int count = std::min(capacity, size - offset);
         const int tiles = (count + threads - 1) / threads;
+        prepare_points<<<tiles, threads>>>(host.geometry, density.get(), offset,
+                                           count, points.get(), invalid.get());
+        ATV_CUDA_CHECK(cudaGetLastError());
         normalize<<<dim3(tiles_per_point, tiles), threads>>>(
-            host.geometry, atoms.get(), n, density.get(), offset, count,
-            points.get(), parts.get(), invalid.get());
+            atoms.get(), n, count, points.get(), parts.get());
         ATV_CUDA_CHECK(cudaGetLastError());
         if (tiles_per_point > 1) {
             merge_tiles<<<count, 32>>>(points.get(), parts.get(),
