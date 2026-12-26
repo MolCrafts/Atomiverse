@@ -491,6 +491,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
 
         reset_built_driver_();
+        // The independent kinetic/atomic pool depends on geometry and k,
+        // not spin. Keep the Ritz vectors separate for each spin channel.
+        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
+        const bool can_predict = criteria_.empty() && pending_.empty();
+        bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             update_spin_potential,
@@ -509,7 +514,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        davidson_->step(band_ws);
+                        davidson_->step(band_ws, &seeds[ik], trial_only);
                         evals_sk[sk].assign(band_ws.eigenvalues.begin(),
                                             band_ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
@@ -656,7 +661,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 terms.total += e_ent_ha;
                 const auto residual =
                     density_->mix_spin(ws, rho_out[0], rho_out[1]);
-                loop_converged_ = convergence.step(residual);
+                // A warm subspace can miss a band crossing even at zero
+                // residual. Confirm convergence with independent seeds and
+                // always include them on the last allowed sweep.
+                const bool converged = convergence.step(residual);
+                loop_converged_ = converged && !trial_only;
+                trial_only =
+                    can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
