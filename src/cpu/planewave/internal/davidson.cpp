@@ -272,7 +272,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     // Bound the subspace: once another expansion would exceed this many
     // columns, restart from the current Ritz block and its cached images.
-    const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
     H_sub_vectors.reserve(sub_vectors.capacity());
@@ -286,6 +286,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
 
+    AccReal initial_worst = 0;
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
         const auto offset = static_cast<std::size_t>(computed) * ng;
@@ -388,11 +389,24 @@ void DavidsonSolver::step(PWWorkspace& ws,
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
+        if (idavid == 0)
+            initial_worst = worst;
         // Capacity restart: replace the basis by the Ritz block. Its images
         // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
         const int unconverged = static_cast<int>(
             std::count_if(residual_norm2.begin(), residual_norm2.end(),
                           [&](AccReal r2) { return r2 > tolerance2; }));
+        // A thin restart can repeatedly discard the nearby roots needed
+        // to resolve a cluster. If progress lags the geometric path to tol,
+        // defer that restart by one residual block. The basis remains
+        // bounded by the sphere and the original sweep budget.
+        if (adaptive_restart_ && idavid < max_david - 1 && capacity < ng
+            && n_sub + unconverged > capacity) {
+            const AccReal fraction = AccReal(idavid) / (max_david - 1);
+            if (worst >= initial_worst
+                             * std::pow(tolerance2 / initial_worst, fraction))
+                capacity = std::min(ng, n_sub + unconverged);
+        }
         if (idavid < max_david - 1 && capacity < ng
             && n_sub + unconverged > capacity) {
             ATV_DEBUG("[pw] Davidson restart unconverged={}", unconverged);

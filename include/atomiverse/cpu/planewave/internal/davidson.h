@@ -38,8 +38,12 @@ class DavidsonSolver {
     ///                 callers pass `band_residual_target(tol)` or a
     ///                 `BandTolerance` value (convergence.h).
     /// @param max_iter Maximum Davidson expansion sweeps.
-    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
-        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
+    /// @param adaptive_restart Retain the full Ritz space when a frozen
+    /// solve falls behind the geometric residual reduction needed to finish.
+    DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50,
+                   bool adaptive_restart = false)
+        : n_bands_(n_bands), tol_(tol), max_iter_(max_iter),
+          adaptive_restart_(adaptive_restart) {}
 
     /// @brief Size the FFT work buffer to the workspace grid (idempotent).
     void prepare(const PWWorkspace& ws);
@@ -62,6 +66,7 @@ class DavidsonSolver {
     int n_bands_;
     AccReal tol_;
     int max_iter_ = 50;
+    bool adaptive_restart_;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
 };
