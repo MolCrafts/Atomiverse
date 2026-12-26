@@ -67,3 +67,37 @@ TEST(XcFunctional, EvaluateXcPw86PbeMatchesLibxcAtFiniteGradient) {
         }
     }
 }
+
+TEST(BuiltinXc, EvaluateBatchPw86PbeMatchesLibxcAcrossQeMask) {
+    using namespace ATV::electronic;
+    const ATV::cpu::xc::BuiltinXc functional(XCType::PW86PBE);
+    for (auto spin : {XcSpin::Restricted, XcSpin::Collinear}) {
+        const bool restricted = spin == XcSpin::Restricted;
+        const std::array a{0.3, 0.4, 5e-11, 2e-10};
+        const std::array b{0.2, 0.1, 8e-11, 3e-10};
+        const std::array aa{0.0, 0.11, 2e-20, 5e-21};
+        const std::array ab{0.0, -0.03, 1e-20, 2e-21};
+        const std::array bb{0.0, 0.08, 4e-20, 3e-21};
+        XcBatch in{spin,
+                   a,
+                   restricted ? a : b,
+                   aa,
+                   restricted ? aa : ab,
+                   restricted ? aa : bb};
+        std::array<double, 4> e{}, va{}, vb{}, sa{}, sab{}, sb{}, energy{};
+        XcOutput out{e, va, vb, sa, sab, sb};
+        functional.evaluate(in, XcOrder::First, out);
+        XcOutput only{energy};
+        functional.evaluate(in, XcOrder::Energy, only);
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            SCOPED_TRACE(i);
+            const auto oracle =
+                evaluate_pbe(a[i], in.rho_beta[i], aa[i], in.sigma_ab[i],
+                             in.sigma_bb[i], true);
+            parity::compare_gga({e[i], va[i], vb[i], sa[i], sab[i], sb[i]},
+                                oracle, restricted ? "restricted" : "collinear",
+                                a[i] + in.rho_beta[i]);
+            EXPECT_DOUBLE_EQ(energy[i], e[i]);
+        }
+    }
+}

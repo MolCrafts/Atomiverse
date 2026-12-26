@@ -185,6 +185,8 @@ struct XCOutput {
 /// Returns f_xc per volume, E_xc = integral f_xc dr, and derivatives
 /// of that same energy density for V_xc construction.
 ///
+/// PW86PBE uses the QE gradient mask here. Molecular BuiltinXc batches
+/// retain the analytic PW86 derivative even at zero gradient.
 /// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
 ///
 /// @param type  Functional type (LSDA, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
@@ -203,7 +205,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
 class BuiltinXc final : public ATV::electronic::XcFunctional {
   public:
     /// @brief Select a built-in functional's semi-local part.
-    /// @param type Molecular functional identity. Custom and PW86PBE reject.
+    /// @param type Molecular functional identity. Custom is invalid.
     explicit BuiltinXc(XCType type);
     /// @brief Built-in identity, including its separately applied exact exchange.
     /// @return Selected built-in functional.

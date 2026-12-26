@@ -589,8 +589,9 @@ void bind_scf(nb::module_& m) {
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis,
               const std::string& xc, int charge, double tol, int max_iter) {
-               new (self) MethodHandle<RKS>(basis_from_name(basis),
-                                            xc_from_name(xc), charge);
+               new (self) MethodHandle<RKS>(
+                   basis_from_name(basis),
+                   xc_from_name(xc, XcScope::MolecularCpu), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -604,7 +605,7 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "xc",
             [](const MethodHandle<RKS>& self) {
-                return xc_name(self.method.xc);
+                return xc_name(self.method.xc, XcScope::MolecularCpu);
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
@@ -636,8 +637,9 @@ void bind_scf(nb::module_& m) {
            [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha,
               int n_beta, const std::string& xc, int charge, double tol,
               int max_iter) {
-               new (self) MethodHandle<UKS>(basis_from_name(basis), n_alpha,
-                                            n_beta, xc_from_name(xc), charge);
+               new (self) MethodHandle<UKS>(
+                   basis_from_name(basis), n_alpha, n_beta,
+                   xc_from_name(xc, XcScope::MolecularCpu), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -661,7 +663,7 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "xc",
             [](const MethodHandle<UKS>& self) {
-                return xc_name(self.method.xc);
+                return xc_name(self.method.xc, XcScope::MolecularCpu);
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");

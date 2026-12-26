@@ -915,8 +915,10 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb) {
+template <bool qe_mask>
+static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
+                               double sigma_aa, double sigma_ab,
+                               double sigma_bb) {
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument(
             "XC: select a built-in kernel or supply an XcFunctional");
@@ -976,8 +978,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         const DensityPowers density(ra_pbe, rb_pbe);
         double ex_pbe_a, vrho_x_a, vsig_x_aa;
         double ex_pbe_b, vrho_x_b, vsig_x_bb;
-        gga_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
-                          vsig_x_aa, params);
+        gga_exchange_spin<qe_mask>(ra_pbe, density.alpha13, sa, ex_pbe_a,
+                                   vrho_x_a, vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa) {
             // Identical point inputs have identical exchange outputs. Both
             // spin channels and the joint correlation remain represented.
@@ -985,8 +987,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
             vrho_x_b = vrho_x_a;
             vsig_x_bb = vsig_x_aa;
         } else {
-            gga_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
-                              vsig_x_bb, params);
+            gga_exchange_spin<qe_mask>(rb_pbe, density.beta13, sb, ex_pbe_b,
+                                       vrho_x_b, vsig_x_bb, params);
         }
 
         double fc_pbe, vc_pbe_a, vc_pbe_b;
@@ -1023,9 +1025,13 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
     return out;
 }
 
+XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
+                     double sigma_ab, double sigma_bb) {
+    return evaluate_point<true>(type, rho_a, rho_b, sigma_aa, sigma_ab,
+                                sigma_bb);
+}
+
 BuiltinXc::BuiltinXc(XCType type) : type_(type) {
-    if (type == XCType::PW86PBE)
-        throw std::invalid_argument("BuiltinXc: PW86PBE requires the PW grid");
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
 }
@@ -1096,7 +1102,7 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
     }
     const bool gga = is_gga(type_);
     for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
-        const auto point = evaluate_xc(
+        const auto point = evaluate_point<false>(
             type_, in.rho_alpha[i], in.rho_beta[i], gga ? in.sigma_aa[i] : 0,
             gga ? in.sigma_ab[i] : 0, gga ? in.sigma_bb[i] : 0);
         out.energy_density[i] = point.energy_density;
