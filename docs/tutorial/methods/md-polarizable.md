@@ -51,7 +51,10 @@ Case: `ctest -R '^md/polarizable$'` — sources and oracle record in [`regressio
 ### Evaluate an induced dipole pair
 
 Use a single device with a cluster neighbor list covering the real-space
-cutoff. This CUDA C++20 example sets a Tang–Toennies range of 1.5 Å⁻¹
+cutoff. Keep the atom count fixed throughout a CUDA run. If the count
+changes, start a new run to rebuild the solver and neighbor list.
+
+This CUDA C++20 example sets a Tang–Toennies range of 1.5 Å⁻¹
 and Thole parameter 0.39. Type zero is unused. The two polarizabilities
 are 1 and 1.5 Å³. The result is about −0.05083657 eV.
 
@@ -131,9 +134,15 @@ form from `tt_b`), and it is always Ewald-periodic (no truncated-Coulomb mode).
 MetalWalls-comparable configurations therefore use `thole_a = 0`, `tt_b = 0`
 and an isolated-limit extrapolation.
 
+**Cost per SCC iteration.** The CPU solver scans all atom pairs, so the
+work grows as \(O(N^2)\) even with a cutoff. The CUDA solver visits the
+cluster pairs in the neighbor list. At fixed density and cutoff, the
+average number of neighboring clusters stays bounded, so the expected
+work grows as \(O(N)\).
+
 **Shared PIM limitations.** Bulk only (no electrode charge solve or joint
-dipole⊕electrode coupling, E5 `dipole-electrode-joint`); all-pairs \(O(N^2)\)
-SCC (no NeighborConsumer path); isotropic \(\alpha\) by type (no Drude
+dipole⊕electrode coupling, E5 `dipole-electrode-joint`);
+isotropic \(\alpha\) by type (no Drude
 oscillators, no permanent multipoles beyond Frame charges); real-space cutoff
 only — there is no long-range path for the induced-dipole field (pairing with
 `CoulLong`/PME extends only the permanent charge–charge term).
@@ -480,7 +489,14 @@ the SCF twin.
 
 `solver()` reaches the owned SCC solver (`thole_a`, `tt_b`, `pol_tol`, …);
 `propagator()` the Niklasson propagator; `reset()` drops the auxiliary history
-at a geometry discontinuity (atom-count changes reset automatically).
+at a geometry discontinuity. If the local atom count changes, XL automatically
+discards its history on the next regular MD step and uses a cold start.
+
+Resetting XL history does not resize the SCC workspace. At build time,
+`cpu::PimInducedDipole` reserves space for `max(64, frame.capacity())`
+atoms, including when used inside `cpu::PimXlDipole`. If the local atom
+count will exceed that limit, start a new run with the larger Frame so
+the driver rebuilds the workspace.
 
 ```cpp
 cpu::PimXlDipole xl(/*cutoff [Å]=*/10.0,
