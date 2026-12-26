@@ -102,17 +102,17 @@ def main():
     ]
     print(
         json.dumps(
-            dict(
-                openmm=mm.version.full_version,
-                atoms=n,
-                threads=threads,
-                steps=steps,
-                tolerance=0,
-                initial_energy=energy,
-                initial_force_norm=force_norm,
-                oracle_setup_s=setup,
-                load_before=os.getloadavg(),
-            )
+            {
+                "openmm": mm.version.full_version,
+                "atoms": n,
+                "threads": threads,
+                "steps": steps,
+                "tolerance": 0,
+                "initial_energy": energy,
+                "initial_force_norm": force_norm,
+                "oracle_setup_s": setup,
+                "load_before": os.getloadavg(),
+            }
         ),
         flush=True,
     )
@@ -149,7 +149,7 @@ def main():
             ),
             flush=True,
         )
-    print(json.dumps(dict(load_after=os.getloadavg())))
+    print(json.dumps({"load_after": os.getloadavg()}))
 
 
 if __name__ == "__main__":
