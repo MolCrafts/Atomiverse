@@ -29,10 +29,10 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
-| `hf.rhf.energy` | RHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rhf.gradient` | RHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.energy` | UHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.gradient` | UHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
+| `hf.rhf.energy` | RHF molecular energy | ⚡ | ◐ | [CPU qualified with PySCF 2.15.1](../../regressions/scf/hf-clean/REFERENCE.md). CUDA numerical pass, official source/build qualification incomplete, CUDA-only trace qualification incomplete |
+| `hf.rhf.gradient` | RHF analytic gradient | ⚡ | ◐ | [CPU qualified with PySCF 2.15.1](../../regressions/scf/hf-clean/REFERENCE.md). CUDA numerical pass, official source/build qualification incomplete, CUDA-only trace qualification incomplete |
+| `hf.uhf.energy` | UHF molecular energy | ⚡ | ◐ | [CPU qualified with PySCF 2.15.1](../../regressions/scf/hf-clean/REFERENCE.md). CUDA numerical pass, official source/build qualification incomplete, CUDA-only trace qualification incomplete |
+| `hf.uhf.gradient` | UHF analytic gradient | ⚡ | ◐ | [CPU qualified with PySCF 2.15.1](../../regressions/scf/hf-clean/REFERENCE.md). CUDA numerical pass, official source/build qualification incomplete, CUDA-only trace qualification incomplete |
 | `hf.rohf.energy` | ROHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.rohf.gradient` | ROHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
