@@ -30,3 +30,17 @@ is 1e-8 relative with 1e-12 absolute for exact zero forces. A separate
 cutoff at each step. Entering the LAMMPS switch at 2.999999 invalidates
 the comparison with the sharp cutoff. See the [weighted replay](../../../regressions/forcefield/charmm-weighted-14/REFERENCE.md)
 for component energies, extensive virials and negative controls.
+
+For the same liquid on one CUDA device, build with `ATV_BUILD_CUDA=ON`
+and `ATV_CUDA_PREC_MODE=double`, then run
+
+```sh
+OMP_NUM_THREADS=8 "$BUILD/bin/atv_perf" run --case md.charmm-cuda \
+  --variant liquid --size 36 --steps 20 --warmup 1 --repeats 5 --json cuda.json
+```
+
+Both cases request potential energy and pressure every step so the CUDA
+driver computes the virial throughout the timed interval. Compare the
+minimum sample in seconds with the CPU case on the same host. Weighted
+endpoints need the complete topology on one device and zero ordinary
+1–4 scales. The 1e-9 relative CPU comparison applies to FP64.

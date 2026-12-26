@@ -54,6 +54,8 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu"
     if (s.threads() > 0)
         sim.set_threads(s.threads());
 #endif
+    // Match the LAMMPS deck even when MD gates virials on demand.
+    sim.set_thermo(1, {"pe", "press"});
     s.instrument(sim);
     const auto start = std::chrono::steady_clock::now();
     sim.build();
