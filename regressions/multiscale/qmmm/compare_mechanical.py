@@ -17,26 +17,26 @@ HA = 27.211386245988
 AU = HA * 1.8897261245650618
 
 
-def evaluate(row, lj, charged):
+def evaluate(row, lj, charged, deck=DECK):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     for axis, values in zip("xyz", np.array(row["xyz_A"]).T):
         atoms.insert(axis, values.copy())
-    atoms.insert("atomic_number", np.array(DECK["atomic_number"], np.uint64))
-    atoms.insert("type_id", np.array(DECK["types"], np.uint64))
+    atoms.insert("atomic_number", np.array(deck["atomic_number"], np.uint64))
+    atoms.insert("type_id", np.array(deck["types"], np.uint64))
     atoms.insert(
-        "qm", (np.arange(len(DECK["types"])) < row["qm_count"]).astype(np.uint64)
+        "qm", (np.arange(len(deck["types"])) < row["qm_count"]).astype(np.uint64)
     )
-    atoms.insert("charge", np.array(DECK["charges_e"]) * charged)
+    atoms.insert("charge", np.array(deck["charges_e"]) * charged)
     frame["atoms"] = atoms
     if row["scale"]:
         bonds = molpy.Block()
         for key, value in dict(atomi=0, atomj=2, type_id=1).items():
             bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
-    coeffs = [av.LJTypeCoeff(*p) for p in DECK["lj_eV_A"]] if lj else []
-    coupling = av.QmmmMechanical(coeffs, DECK["cutoff_A"])
+    coeffs = [av.LJTypeCoeff(*p) for p in deck["lj_eV_A"]] if lj else []
+    coupling = av.QmmmMechanical(coeffs, deck["cutoff_A"])
     if row["scale"]:
         coupling.link_scale = row["scale"]
     rhf = av.RHF("STO-3G", tol=1e-12)
@@ -50,7 +50,7 @@ def evaluate(row, lj, charged):
     return coupling, forces, frame.meta["energy"], elapsed, rhf.iterations()
 
 
-for row in map(json.loads, (HERE / "mechanical.jsonl").read_text().splitlines()):
+def check(row):
     vacuum, f0, *_ = evaluate(row, False, False)
     neutral, fl, *_ = evaluate(row, True, False)
     full, f, total, elapsed, it = evaluate(row, True, True)
@@ -109,3 +109,8 @@ for row in map(json.loads, (HERE / "mechanical.jsonl").read_text().splitlines())
             )
         )
     )
+
+
+if __name__ == "__main__":
+    for row in map(json.loads, (HERE / "mechanical.jsonl").read_text().splitlines()):
+        check(row)

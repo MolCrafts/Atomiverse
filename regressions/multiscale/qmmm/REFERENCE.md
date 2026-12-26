@@ -79,6 +79,34 @@ measurements excluding setup and RHF. OpenMM CPU uses a combined
 `CustomNonbondedForce` interaction group. The correctness pins use
 OpenMM Reference for double precision.
 
+### Reflection symmetry on a solvent lattice
+
+Run `python regressions/multiscale/qmmm/compare_lattice.py` with OpenMM
+Reference and the same Python build. Water sits inside a 32³ lattice at
+3.1 Å spacing. Type and charge depend only on the z index. Reflection in
+x therefore pairs equal and opposite x forces on all three QM sites at
+x = 0. The same argument applies in y to oxygen at y = 0.
+
+In grid order OpenMM 8.6.1.dev-b399af4 reported O x/y and H x forces of
+3.682128257857959e-17, −3.682128257857959e-17, 2.356562085029094e-16 and
+−2.595900421789861e-16 eV/Å. The literal comparison failed on these four
+components because Atomiverse returned zero. Reversing the corresponding
+axis in the site order reversed the sign of each residual.
+
+Keep Atomiverse in grid order. Enumerate the same OpenMM particles in
+quartets (x,y), (−x,y), (x,−y), (−x,−y) at fixed z, permuting parameters
+with coordinates. Each x pair cancels immediately. Oxygen's y terms
+accumulate as a, a, −a, −a. Undo the permutation on the raw Reference
+forces and require all four zeros exactly. Compare all 98,313 components
+and the cross energy at 1e-8 relative with zero absolute tolerance.
+The Reference QM rows in eV/Å were
+
+```text
+O   0   0                   1.1306347315009195
+H   0  -5.31997540427795    6.692946500082438
+H   0   5.3101129459105225  6.614690062457819
+```
+
 ## qmmm_es_h2o_pyscf
 
 ### System
