@@ -91,9 +91,14 @@ void replay(bool tilted, bool split, int pair_site) {
     else
         sim.set_evaluator(
             backend::BondHarmonic{{.7, 1.1, .9, 1.2}, {1.4, 1.3, 1.6, 1.1}});
+#ifdef __CUDACC__
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
     sim.on(md::Phase::post_force).add(Sites::Redistribute(sites), 50);
+#else
+    sim.set_observer_ref(place);
+    sim.set_observer(Sites::Redistribute(sites));
+#endif
     sim.build();
     if (pair_site >= 0) {
         sim.run(f, 0);
