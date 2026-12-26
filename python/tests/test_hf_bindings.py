@@ -384,7 +384,7 @@ def test_mp2_hessian_rejects_frozen_and_failed_reference():
     saved = [np.asarray(frame["atoms"][key]).copy() for key in "xyz"]
     with pytest.raises(ValueError, match="frozen"):
         scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G"), frozen=1)).run(frame)
-    with pytest.raises(RuntimeError, match="converge"):
+    with pytest.raises(ValueError, match="converge"):
         scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G", max_iter=1))).run(frame)
     for key, values in zip("xyz", saved):
         np.testing.assert_array_equal(frame["atoms"][key], values)
