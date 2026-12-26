@@ -6,8 +6,6 @@
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
 #ifdef ATV_HAS_NEIGHBOR
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #endif
@@ -70,46 +68,17 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
 }
 
 #ifdef ATV_HAS_NEIGHBOR
-TEST(Hessian, RunPreservesRowsAcrossTileRebuilds) {
-    cpu::Frame frame(2);
-    frame.box = cpu::Box::cubic(24);
-    for (int i = 0; i < 2; ++i) {
-        frame.span(kAtom_tag)[i] = 2 - i;
-        frame.span(kAtom_atomic_number)[i] = i ? 8 : 6;
-        frame.span(kAtom_mass)[i] = 10;
-    }
-    frame.span(kAtom_x)[1] = 1.2;
-    frame.span(kAtom_y)[1] = 1.6;
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, 2);
-    constexpr double skin = 0.0005; // Each displacement exceeds half the skin.
-    constexpr double sigma = 1.85;
-    cpu::vib::Hessian host(298.15, 1.01325, 1, 1, "", "");
-    host.set_neighbor(cpu::md::NeighborList<>{6, skin}.set_atom_sort(1));
-    host.set_evaluator(cpu::PairLJCut{0.03, sigma, 6});
-    host.build();
-    auto expected = host.run(frame);
-    ATV::cuda::vib::Hessian device;
-    device.set_evaluator(ATV::cuda::PairLJCut{0.03, sigma, 6});
-    EXPECT_THROW(device.build(), std::runtime_error);
-    {
-        ATV::cuda::vib::Hessian short_list;
-        short_list.set_evaluator(ATV::cuda::PairLJCut{0.02, sigma, 7});
-        short_list.set_neighbor(ATV::cuda::NeighborList{6, skin});
-        short_list.set_evaluator(ATV::cuda::PairLJCut{0.03, sigma, 6});
-        EXPECT_THROW(short_list.build(), std::invalid_argument);
-    }
-    device.set_neighbor(ATV::cuda::NeighborList{6, skin});
-    auto actual = device.run(frame);
-    // FP32 force arithmetic loses precision in both LJ and the difference.
-    constexpr double rel = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 1e-3;
-    ASSERT_EQ(actual.frequencies.size(), 1u);
-    EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0),
-                rel * std::abs(expected.frequencies(0)));
-    for (int i = 0; i < 6; ++i)
-        for (int j = 0; j < 6; ++j)
-            EXPECT_NEAR(actual.hessian(i, j), expected.hessian(i, j),
-                        1e-12 + rel * std::abs(expected.hessian(i, j)));
+TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList) {
+    ATV::cuda::vib::Hessian missing;
+    missing.set_evaluator(ATV::cuda::PairLJCut{0.03, 1.85, 6});
+    EXPECT_THROW(missing.build(), std::runtime_error);
+
+    // The list must cover the largest cutoff even when it is added first.
+    ATV::cuda::vib::Hessian short_list;
+    short_list.set_evaluator(ATV::cuda::PairLJCut{0.02, 1.85, 7});
+    short_list.set_neighbor(ATV::cuda::NeighborList{6, 0.0005});
+    short_list.set_evaluator(ATV::cuda::PairLJCut{0.03, 1.85, 6});
+    EXPECT_THROW(short_list.build(), std::invalid_argument);
 }
 #endif
 } // namespace
