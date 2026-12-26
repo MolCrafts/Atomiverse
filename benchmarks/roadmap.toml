@@ -996,6 +996,16 @@ cuda = "implemented"
 reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
 
 [[capabilities]]
+id = "optimization.basin-hopping"
+chapter = "optimization.md"
+label = "Basin / minima hopping"
+scope = "Single-rank fixed-cell Metropolis basin hopping with a borrowed Minimize."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic double-well replay in regressions/minimizer/basin-hopping. No live benchmark row."
+
+[[capabilities]]
 id = "optimization.steepest-descent"
 chapter = "optimization.md"
 label = "Mass-weighted steepest descent"

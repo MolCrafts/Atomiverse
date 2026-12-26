@@ -23,3 +23,12 @@ def test_run_retains_local_and_rejects_negative_budget(argon_frame):
         search.run(argon_frame, -1)
     with pytest.raises(AttributeError):
         search.attempts = 1
+
+
+def test_run_rejects_cell_optimizer(argon_frame):
+    local = av.Minimize()
+    local.set_optimizer(av.IsotropicCellRelax(P_target=0.0))
+    local.set_neighbor(av.NeighborList(8.5, 0.3))
+    local.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
+    with pytest.raises(ValueError, match="fixed-cell"):
+        BasinHopping(local, 1, 1, 42, 50).run(argon_frame, 0)

@@ -23,3 +23,22 @@ have unit probability. Use absolute tolerances of 1e-8 Å for separation,
 
 Run `python3 -B regressions/minimizer/basin-hopping/pin.py` for the
 independent Decimal values.
+
+Python 3.12.16 printed the following values (rounded here).
+
+| r (Å) | E (eV) | T (K) | Uphill | Downhill | Equal |
+| --- | --- | --- | --- | --- | --- |
+| 1 | -0.5526520394549912408 | 9252.379273311378 | 0.5 | 1 | 1 |
+| 2 | 0 | 4626.189636655689 | 0.25 | 1 | 1 |
+
+Run `python -B regressions/minimizer/basin-hopping/replay.py` with the
+built Python package. It uses a 20 Å cube, displacements up to 0.85 Å
+per axis, and L-BFGS with a 250-iteration budget per quench. Starting
+from 1.01 Å, seed 42 tests rejection and the next move, and seed 23 tests
+uphill acceptance followed by an equal-energy move from the outer well.
+Starting from 1.98 Å, seed 3 tests downhill replacement. These seeds
+use libstdc++ uniform draws. Each prefix repeats from the same input.
+
+One initial minimization and one per proposal dominate cost. Cartesian
+moves cost O(N) per proposal. Only current, trial and best Frames are
+needed, independent of the number of attempts.

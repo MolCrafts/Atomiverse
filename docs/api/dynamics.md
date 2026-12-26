@@ -150,6 +150,8 @@ eval.run(f);
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::minimizer::BasinHopping
+
 ### Variable-cell minimization
 
 Use the C++ cell optimizers with a periodic Frame, a positive volume and

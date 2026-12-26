@@ -44,4 +44,4 @@ triclinic cell updates require an evaluator with triclinic support.
 | IRC | ✓ | ○ | |
 | Eigenvector-following TS | ○ | ○ | |
 | MECP / conical intersection | ○ | ○ | |
-| Basin / minima hopping | ○ | ○ | |
+| Basin / minima hopping | ◐ | ○ | Single-rank fixed-cell Metropolis basin hopping in C++ and Python. MD escape trajectories for minima hopping remain open. Analytic double well in regressions/minimizer/basin-hopping. [evidence](../../regressions/minimizer/basin-hopping) |
