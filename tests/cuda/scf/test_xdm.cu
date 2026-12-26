@@ -39,7 +39,7 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital) {
             match(a.population, b.population);
             for (int k = 0; k < 3; ++k)
                 match(device.forces()[i][k], host.forces()[i][k]);
-            for (int j = 0; j <= 12 * (i / 2) + i % 2; ++j) {
+            for (int j = 0; j <= i; ++j) {
                 const auto p = device.pair(i, j), q = host.pair(i, j);
                 match(p.c6, q.c6);
                 match(p.c8, q.c8);
