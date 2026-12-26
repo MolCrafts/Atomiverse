@@ -17,7 +17,8 @@ struct SCFWorkspace;
 /// @brief Cartesian position operators from normalized device shells.
 /// @param moments Three consecutive symmetric AO matrices [Bohr].
 /// @param ws Live shell and AO maps.
-/// @param offsets Primitive offsets with a final end sentinel [device].
+/// @param offsets Primitive offsets with an end sentinel [device], or nullptr
+/// for a uniform ws.n_prim primitives per shell.
 /// @param stream Execution stream.
 void launch_position_integrals(double* moments, const SCFWorkspace& ws,
                                const int* offsets, void* stream);
