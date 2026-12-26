@@ -7,6 +7,7 @@
 #ifdef ATV_HAS_HF
 
 #include <array>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -31,6 +32,15 @@ TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance) {
     EXPECT_EQ(krhf.k_mesh[2], 1);
     EXPECT_EQ(krhf.charge, 0);
     EXPECT_DOUBLE_EQ(krhf.tol, 1e-9);
+    EXPECT_EQ(krhf.sigma_ha, 0);
+}
+
+TEST(KRHF, ConstructorRejectsInvalidWidth) {
+    for (double width : {-0.1, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, {1, 1, 1}, 0,
+                                    1e-9, 40, width),
+                     std::invalid_argument);
 }
 
 TEST(KRHF, ProvidesEnergyIsTrue) {
