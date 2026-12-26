@@ -162,23 +162,16 @@ build_compact_basis_grid(const UniformGrid& grid,
     const double dx0 = grid.L[0] / n0, dx1 = grid.L[1] / n1,
                  dx2 = grid.L[2] / n2;
 
-    struct Triple {
+    // The owning bucket supplies the basis index during the CSR scatter.
+    struct Entry {
         long g;
-        int u;
         double v;
     };
-    // One bucket PER BASIS FUNCTION, not per thread. A per-thread bucket makes
-    // the concatenated triple order — and therefore the summation order of every
-    // downstream density/KS contraction over this CSR — a function of which
-    // thread happened to take which `u` chunk, which a dynamic schedule varies
-    // between two runs of the same binary. Bucketing by the loop index and
-    // concatenating in ascending `u` gives one canonical layout at any thread
-    // count. (Each iteration owns its bucket, so there is still no sharing.)
-    std::vector<std::vector<Triple>> per_u(static_cast<std::size_t>(nb));
+    std::vector<std::vector<Entry>> per_u(static_cast<std::size_t>(nb));
 
 #pragma omp parallel for schedule(dynamic, 8)
     for (int u = 0; u < nb; ++u) {
-        std::vector<Triple>& out = per_u[static_cast<std::size_t>(u)];
+        auto& out = per_u[static_cast<std::size_t>(u)];
         const double rc = basis_function_radius(basis[u], eps);
         const double c[3] = {basis[u][0].center[0], basis[u][0].center[1],
                              basis[u][0].center[2]};
@@ -188,7 +181,7 @@ build_compact_basis_grid(const UniformGrid& grid,
         // image offset is carried by the raw displacement — then wrap the
         // storage index into [0,n). When the window is wider than the box
         // (2·rc ≥ L, e.g. a thin cell) multiple unwrapped cells map to the
-        // same grid point; the duplicate (g,u) triples sum correctly in the
+        // same grid point; the duplicate (g,u) entries sum correctly in the
         // density/integration double loop, giving the multi-image χ_u.
         const long n[3] = {n0, n1, n2};
         const double dx[3] = {dx0, dx1, dx2};
@@ -223,56 +216,68 @@ build_compact_basis_grid(const UniformGrid& grid,
                     const double val =
                         eval_basis_function(basis[u], r, grid.L, false);
                     if (std::fabs(val) > eps)
-                        out.push_back({g, u, val});
+                        out.push_back({g, val});
                 }
             }
         }
     }
 
-    // Concatenate in ascending `u`, then bucket by grid point via counting sort
-    // (O(nnz+ngrid), no comparison sort) into the CSR-by-point layout. The
-    // counting sort is stable, so each point's entry list comes out ordered by
-    // `u` — the canonical order, identical at every thread count.
-    std::size_t total = 0;
-    for (const auto& v : per_u)
-        total += v.size();
-    std::vector<Triple> all;
-    all.reserve(total);
-    for (auto& v : per_u) {
-        all.insert(all.end(), v.begin(), v.end());
-        std::vector<Triple>().swap(v);
-    }
-
+    // Count directly from contiguous groups of basis buckets. Bound the
+    // extra cursor storage by both the grid scratch budget and the number
+    // of entries, so sparse grids need only one full row of counts.
     const long ng = grid.npts();
-    std::vector<long> cnt(static_cast<std::size_t>(ng), 0);
-    for (const auto& t : all)
-        ++cnt[static_cast<std::size_t>(t.g)];
+    std::size_t total = 0;
+    for (const auto& bucket : per_u)
+        total += bucket.size();
+    long groups = device::block_reduce_chunks(ng * sizeof(std::size_t));
+#ifdef _OPENMP
+    groups = std::min<long>(groups, omp_get_max_threads());
+#else
+    groups = 1;
+#endif
+    if (ng > 0)
+        groups = std::min<long>(groups, 1 + total / ng);
+    const device::ChunkedRange ranges(nb, groups);
+    std::vector<std::vector<std::size_t>> cursor(ranges.chunks());
+#pragma omp parallel for
+    for (long c = 0; c < ranges.chunks(); ++c) {
+        auto& counts = cursor[c];
+        counts.resize(ng);
+        for (long u = ranges.begin(c); u < ranges.end(c); ++u)
+            for (const auto& entry : per_u[u])
+                ++counts[entry.g];
+    }
 
     CompactBasisGrid cbg;
     cbg.npts = ng;
     cbg.weight = grid.weight();
-    // Active points = grid points with >=1 nonzero; assign each an index and its
-    // CSR offset (prefix sum of counts over active points only).
-    std::vector<long> g2a(static_cast<std::size_t>(ng), -1);
     cbg.off.push_back(0);
     std::size_t run = 0;
     for (long g = 0; g < ng; ++g) {
-        if (cnt[static_cast<std::size_t>(g)] == 0)
-            continue;
-        g2a[static_cast<std::size_t>(g)] = static_cast<long>(cbg.gidx.size());
-        cbg.gidx.push_back(g);
-        run += static_cast<std::size_t>(cnt[static_cast<std::size_t>(g)]);
-        cbg.off.push_back(run);
+        // Prefix the group counts in place. Each group now owns a disjoint
+        // span of this point's row, in ascending basis order.
+        for (auto& counts : cursor) {
+            const auto count = counts[g];
+            counts[g] = run;
+            run += count;
+        }
+        if (run != cbg.off.back()) {
+            cbg.gidx.push_back(g);
+            cbg.off.push_back(run);
+        }
     }
-    cbg.fu.resize(run);
-    cbg.fv.resize(run);
-    std::vector<std::size_t> cur(cbg.gidx.size(), 0);
-    for (const auto& t : all) {
-        const long a = g2a[static_cast<std::size_t>(t.g)];
-        const std::size_t pos = cbg.off[static_cast<std::size_t>(a)]
-                                + cur[static_cast<std::size_t>(a)]++;
-        cbg.fu[pos] = t.u;
-        cbg.fv[pos] = t.v;
+    cbg.fu.resize(total);
+    cbg.fv.resize(total);
+#pragma omp parallel for
+    for (long c = 0; c < ranges.chunks(); ++c) {
+        auto& next = cursor[c];
+        for (long u = ranges.begin(c); u < ranges.end(c); ++u) {
+            for (const auto& entry : per_u[u]) {
+                const auto pos = next[entry.g]++;
+                cbg.fu[pos] = static_cast<int>(u);
+                cbg.fv[pos] = entry.v;
+            }
+        }
     }
     // Coalesce duplicate (g, u) entries. A window wider than the box maps
     // several unwrapped cells of the same function onto one grid point, and
