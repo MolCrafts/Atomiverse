@@ -27,11 +27,11 @@ from atomiverse._binding import _cpp, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,
+    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
     bind_evaluator as _bind_evaluator,
 )
 from atomiverse._units import resolve as _resolve_units
-from atomiverse._units import set_units, units_style
+from atomiverse._units import set_units as set_units, units_style as units_style
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
