@@ -445,22 +445,12 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
                     }
                 }
 
-                // Assign to atom_i (derivative w.r.t. center of shell i)
+                // Distinct atoms imply i != j. Each pair owns both entries.
                 for (int d = 0; d < 3; ++d) {
-                    dS(atom_i, d, i, j) += static_cast<double>(dS_total[d]);
-                    dT(atom_i, d, i, j) += static_cast<double>(dT_total[d]);
-                    // Translational invariance: d/dB = -d/dA for S and T
-                    dS(atom_j, d, i, j) += static_cast<double>(-dS_total[d]);
-                    dT(atom_j, d, i, j) += static_cast<double>(-dT_total[d]);
-                    // Symmetry: S(i,j) = S(j,i)
-                    if (i != j) {
-                        dS(atom_i, d, j, i) += static_cast<double>(dS_total[d]);
-                        dT(atom_i, d, j, i) += static_cast<double>(dT_total[d]);
-                        dS(atom_j, d, j, i) +=
-                            static_cast<double>(-dS_total[d]);
-                        dT(atom_j, d, j, i) +=
-                            static_cast<double>(-dT_total[d]);
-                    }
+                    dS(atom_i, d, i, j) = dS(atom_i, d, j, i) = dS_total[d];
+                    dT(atom_i, d, i, j) = dT(atom_i, d, j, i) = dT_total[d];
+                    dS(atom_j, d, i, j) = dS(atom_j, d, j, i) = -dS_total[d];
+                    dT(atom_j, d, i, j) = dT(atom_j, d, j, i) = -dT_total[d];
                 }
             }
 
@@ -1009,13 +999,19 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 
             // For a 3+1 quartet only the lone shell needs differentiation.
             // The other atom receives its negative by translation invariance.
-            const int lone = atom_i == atom_j   ? (atom_i == atom_k   ? 3
-                                                   : atom_i == atom_l ? 2
-                                                                      : -1)
-                             : atom_k == atom_l ? (atom_k == atom_i   ? 1
-                                                   : atom_k == atom_j ? 0
-                                                                      : -1)
-                                                : -1;
+            const int atoms[] = {atom_i, atom_j, atom_k, atom_l};
+            int lone = -1;
+            if (atom_i == atom_j) {
+                if (atom_k == atom_i)
+                    lone = 3;
+                else if (atom_l == atom_i)
+                    lone = 2;
+            } else if (atom_k == atom_l) {
+                if (atom_i == atom_k)
+                    lone = 1;
+                else if (atom_j == atom_k)
+                    lone = 0;
+            }
             const int stride = 3 * block_n;
             const int count = lone >= 0 ? 1 : 3;
             auto& buf = scratch[tid];
@@ -1105,12 +1101,11 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                 const int idx = axis * block_n + ao_idx;
                                 const double dA = deriv_A[idx];
                                 if (lone >= 0) {
-                                    const int atoms[] = {atom_i, atom_j, atom_k,
-                                                         atom_l};
                                     double term = factor * dA;
                                     if (beta_lr != 0.0)
                                         term += factor_lr * lr_A[idx];
                                     Gl(atoms[lone], axis) += term;
+                                    // The partner shell lies on the other atom.
                                     Gl(atoms[lone ^ 1], axis) -= term;
                                     continue;
                                 }
