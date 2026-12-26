@@ -303,7 +303,42 @@ void CasscfCycle::gradient() {
         have_step = true;
         return;
     }
+    std::size_t unstable = m;
     if (previous_gradient.empty()) {
+        // Compare the strongest first-order coupling in the augmented
+        // Hessian with negative core-active curvature at the RHF seed.
+        // Symmetry can make the derivative of a downhill rotation zero.
+        double lowest = -gmax;
+        const auto& g = g_mo;
+        for (int i = 0; i < ncore; ++i) {
+            double bii = h_mo(i, i);
+            for (int j = 0; j < ncore; ++j)
+                bii += 2 * g(i, i, j, j) - g(i, j, i, j);
+            for (int t = 0; t < ncas; ++t) {
+                const int q = ncore + t;
+                // Half the fixed-CI second derivative of the energy under
+                // C_i' = C_q, C_q' = -C_i, from differentiating F_qi-F_iq.
+                double d = -F(i, i) - F(q, q) + 2 * h_mo(q, q)
+                           + act1(t, t) * bii
+                           + 2 * (3 * g(i, q, i, q) - g(i, i, q, q));
+                for (int j = 0; j < ncore; ++j)
+                    d += 4 * g(q, q, j, j) - 2 * g(q, j, q, j);
+                for (int u = 0; u < ncas; ++u) {
+                    const int U = ncore + u;
+                    d -= 2 * act1(t, u) * (3 * g(i, q, i, U) - g(i, i, q, U));
+                    for (int v = 0; v < ncas; ++v) {
+                        const int V = ncore + v;
+                        d += act1(u, v) * (2 * g(q, q, U, V) - g(q, U, q, V))
+                             + act2(t, t, u, v) * g(i, i, U, V)
+                             + 2 * act2(t, u, t, v) * g(i, U, i, V);
+                    }
+                }
+                if (2 * d < lowest) {
+                    lowest = 2 * d;
+                    unstable = i * ncas + t;
+                }
+            }
+        }
         inverse_hessian = xt::zeros<double>({m, m});
         for (std::size_t k = 0; k < m; ++k) {
             const auto [p, q] = pairs[k];
@@ -346,7 +381,12 @@ void CasscfCycle::gradient() {
         K(q, p) = kap;
         K(p, q) = -kap;
     }
-    if (largest > 0.5)
+    if (unstable != m) {
+        const auto [i, q] = pairs[unstable];
+        K.fill(0);
+        K(q, i) = std::copysign(0.5, grad[unstable]);
+        K(i, q) = -K(q, i);
+    } else if (largest > 0.5)
         K *= 0.5 / largest;
     accepted_C = C;
     accepted_energy = e_cas;
