@@ -15,10 +15,13 @@ namespace internal {
 using Points = std::vector<std::array<double, 3>>;
 
 // One request lives across RHF setup, iteration and final retrieval.
+struct EspPrimitive;
+struct EspGrid;
 class EspFit {
   public:
     EspFit(const cpu::Frame& frame, Points grid,
            std::optional<units::Unit> grid_unit);
+    EspFit(const cpu::Frame& frame, EspGrid& grid);
     ~EspFit();
     EspFit(const EspFit&) = delete;
     EspFit& operator=(const EspFit&) = delete;
@@ -45,10 +48,17 @@ class EspFit {
            *cart_ = nullptr, *temp_ = nullptr, *host_ = nullptr;
     int* info_ = nullptr;
     int lwork_ = 0;
+    void prepare_pairs(const SCFWorkspace& ws);
+    void electronic_potential(const SCFWorkspace& ws, double* density);
+    EspPrimitive* pairs_ = nullptr;
+    double* descriptors_ = nullptr;
+    int counts_[9] = {};
+    void* charge_scratch_ = nullptr;
+    size_t charge_bytes_ = 0;
+    void* reduction_ = nullptr;
+    size_t bytes_ = 0;
+    double* partial_ = nullptr;
+    int *offsets_ = nullptr, stride_ = 0, batch_ = 0;
 };
-
-void electronic_potential(const SCFWorkspace& ws, const double* density,
-                          const double* grid, int points, double* values,
-                          cudaStream_t stream);
 } // namespace internal
 } // namespace ATV::cuda::scf

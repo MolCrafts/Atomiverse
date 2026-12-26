@@ -43,3 +43,17 @@ TEST(ChelpgCharges, FitPotentialConvertsDeclaredUnits) {
 TEST(ChelpgCharges, FitPotentialRejectsMismatchedSamples) {
     check_mismatch(ChelpgCharges{});
 }
+
+TEST(MKCharges, GridMatchesCpuForRepeatedSamplingPatterns) {
+    auto f = h2o_frame();
+    const MKCharges model{{1.25, 1.75, 1.25}, 1.7};
+    const ATV::cpu::MKCharges host{model.shell_scales, model.density_per_ang2};
+    EXPECT_EQ(model.grid(f), host.grid(f));
+}
+
+TEST(ChelpgCharges, GridMatchesCpuAtInclusiveEndpoint) {
+    auto f = h2o_frame();
+    const ChelpgCharges model{0.4, 2.4};
+    const ATV::cpu::ChelpgCharges host{model.spacing_ang, model.band_ang};
+    EXPECT_EQ(model.grid(f), host.grid(f));
+}

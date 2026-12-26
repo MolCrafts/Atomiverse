@@ -161,6 +161,11 @@ int main() {
 }
 ```
 
+On CUDA, `grid(frame)` returns the ordered probes in Frame length units.
+The molecular fit generates and filters probes on the device and keeps
+them there. Its dense design matrix requires eight bytes per retained
+probe per atom, in addition to the RHF and solver workspaces.
+
 Use `ATV::cuda::ChelpgCharges` for a Cartesian probe grid. Both CUDA fits
 require restricted HF. In addition to the configured convergence criteria,
 the orbital gradient norm must reach `1e-11` or less within the iteration budget.

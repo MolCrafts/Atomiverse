@@ -2,13 +2,13 @@
 #include "esp_samples.h"
 #endif
 #include "../scf/internal/esp_fit.cuh"
-#include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/internal/esp_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/observe/esp_charges.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "esp_grid.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -42,15 +42,10 @@ __global__ void design_matrix(const double* grid, const double* sites,
     }
 }
 
-__global__ void molecular_values(const double* design, const int* Z, int points,
-                                 int atoms, double* potential) {
-    const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    if (k >= points)
-        return;
-    double nuclear = 0;
-    for (int a = 0; a < atoms; ++a)
-        nuclear += Z[a] * design[k + size_t(a) * points];
-    potential[k] = nuclear - potential[k];
+__global__ void nuclear_charges(const int* Z, int atoms, double* charges) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < atoms)
+        charges[i] = Z[i];
 }
 
 __global__ void constrain(double* matrix, double* rhs, int atoms,
@@ -75,32 +70,22 @@ __global__ void invert_modes(double* projected, const double* eigen, int n) {
 // Complete b - Kx from Dᵀ(V - Dq), the multiplier and the charge defect.
 __global__ void correction_rhs(double* correction, const double* solution,
                                int atoms, double total) {
-    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ Reduce::TempStorage storage;
-    double sum = 0;
-    for (int i = threadIdx.x; i < atoms; i += blockDim.x) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < atoms)
         correction[i] -= solution[atoms];
-        sum += solution[i];
-    }
-    const double charge = Reduce(storage).Sum(sum);
-    if (threadIdx.x == 0)
-        correction[atoms] = total - charge;
+    if (i == atoms)
+        correction[i] = total - correction[i];
 }
 
-// Append the RHF energy, solver code and finite check to the solution
-// so the entire result crosses the device boundary once.
+// An invalid eigenmode or charge sets a sticky flag beside solver info.
 __global__ void finish(double* rhs, int n, const int* info,
                        const double* energy, const double* eigen) {
-    using Reduce = cub::BlockReduce<int, kDefaultBlock>;
-    __shared__ Reduce::TempStorage storage;
-    int bad = 0;
-    for (int i = threadIdx.x; i < n; i += blockDim.x)
-        bad |= !isfinite(rhs[i]) || !isfinite(eigen[i]);
-    const int invalid = Reduce(storage).Sum(bad);
-    if (threadIdx.x == 0) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n && (!isfinite(rhs[i]) || !isfinite(eigen[i])))
+        atomicExch(rhs + n + 2, 1.);
+    if (i == 0) {
         rhs[n] = energy ? *energy : 0;
         rhs[n + 1] = *info;
-        rhs[n + 2] = invalid;
     }
 }
 } // namespace
@@ -126,12 +111,36 @@ EspFit::EspFit(const cpu::Frame& frame, Points grid,
     charges_.resize(atoms_);
 }
 
+EspFit::EspFit(const cpu::Frame& frame, EspGrid& grid)
+    : frame_(frame), source_(cpu::internal::esp_data_units(frame)),
+      charge_(source_.charge(),
+              units::PhysicalUnits::from_style("electronic").charge()),
+      atoms_(frame.nlocal()), points_(grid.size), charges_(atoms_),
+      grid_d_(grid.coords.data().get()) {
+    if (!points_)
+        throw std::invalid_argument("ESP requires nonempty sites and probes");
+}
 EspFit::~EspFit() {
+    if (!grid_.empty() && grid_d_)
+        cudaFree(grid_d_);
+    if (pairs_)
+        cudaFree(pairs_);
+    if (descriptors_)
+        cudaFree(descriptors_);
+    if (partial_)
+        cudaFree(partial_);
+    if (offsets_)
+        cudaFree(offsets_);
+    if (reduction_)
+        cudaFree(reduction_);
+    if (charge_scratch_)
+        cudaFree(charge_scratch_);
+
     if (solver_)
         cusolverDnDestroy(solver_);
     if (blas_)
         cublasDestroy(blas_);
-    for (auto* p : {grid_d_, sites_, design_, potential_, matrix_, rhs_, eigen_,
+    for (auto* p : {sites_, design_, potential_, matrix_, rhs_, eigen_,
                     projection_, work_, cart_, temp_})
         if (p)
             cudaFree(p);
@@ -151,7 +160,8 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
     auto alloc = [](double*& ptr, size_t count) {
         ATV_CUDA_CHECK(device_malloc(&ptr, count * sizeof(double)));
     };
-    alloc(grid_d_, 3ull * points_);
+    if (!ws)
+        alloc(grid_d_, 3ull * points_);
     alloc(design_, size_t(points_) * atoms_);
     alloc(potential_, points_);
     alloc(matrix_, size_t(n) * n);
@@ -172,11 +182,21 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
         alloc(temp_, size_t(ws->n_cart) * ws->n);
         alloc(cart_, size_t(ws->n_cart) * ws->n_cart);
     }
-    if (!ws)
+    if (ws) {
+        to_bohr<<<grid_size(points_), kDefaultBlock, 0, stream>>>(grid_d_,
+                                                                  points_);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        prepare_pairs(*ws);
+    } else {
         alloc(sites_, 3ull * atoms_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(grid_d_, grid_.data(),
-                                   3ull * points_ * sizeof(double),
-                                   cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(grid_d_, grid_.data(),
+                                       3ull * points_ * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    }
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, charge_bytes_, rhs_,
+                                          work_ + atoms_, atoms_, stream));
+    ATV_CUDA_CHECK(device_malloc(&charge_scratch_, charge_bytes_));
+    ATV_CUDA_CHECK(cudaMemsetAsync(rhs_ + n + 2, 0, sizeof(double), stream));
 }
 
 std::vector<double> EspFit::molecular(RHF& method) {
@@ -229,10 +249,12 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy) {
             checked(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_T, c, c, s, &one,
                                 temp_, c, ws->d_c2s, c, &zero, cart_, c));
         }
-        electronic_potential(*ws, cart_ ? cart_ : ws->P, grid_d_, points_,
-                             potential_, stream_);
-        molecular_values<<<blocks, kDefaultBlock, 0, stream_>>>(
-            design_, ws->d_atom_Z, points_, atoms_, potential_);
+        electronic_potential(*ws, cart_ ? cart_ : ws->P);
+        nuclear_charges<<<grid_size(atoms_), kDefaultBlock, 0, stream_>>>(
+            ws->d_atom_Z, atoms_, projection_);
+        const double negative = -1;
+        checked(cublasDgemv(blas_, CUBLAS_OP_N, points_, atoms_, &one, design_,
+                            points_, projection_, 1, &negative, potential_, 1));
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     checked(cublasDsyrk(blas_, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T, atoms_,
@@ -264,11 +286,14 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy) {
                         design_, points_, rhs_, 1, &one, grid_d_, 1));
     checked(cublasDgemv(blas_, CUBLAS_OP_T, points_, atoms_, &one, design_,
                         points_, grid_d_, 1, &zero, work_, 1));
-    correction_rhs<<<1, kDefaultBlock, 0, stream_>>>(work_, rhs_, atoms_,
-                                                     total_);
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(charge_scratch_, charge_bytes_, rhs_,
+                                          work_ + atoms_, atoms_, stream_));
+    correction_rhs<<<grid_size(n), kDefaultBlock, 0, stream_>>>(work_, rhs_,
+                                                                atoms_, total_);
     ATV_CUDA_CHECK(cudaGetLastError());
     apply_inverse(work_, &one);
-    finish<<<1, kDefaultBlock, 0, stream_>>>(rhs_, n, info_, energy, eigen_);
+    finish<<<grid_size(n), kDefaultBlock, 0, stream_>>>(rhs_, n, info_, energy,
+                                                        eigen_);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, rhs_, (n + 3) * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));
@@ -292,11 +317,12 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy) {
 namespace ATV::cuda {
 
 scf::internal::Points MKCharges::grid(const cpu::Frame& frame) const {
-    return cpu::MKCharges{shell_scales, density_per_ang2}.grid(frame);
+    return scf::internal::EspGrid(frame, *this).retrieve(frame);
 }
 std::vector<double> MKCharges::fit(scf::RHF& method,
                                    const cpu::Frame& frame) const {
-    return scf::internal::EspFit(frame, grid(frame), {}).molecular(method);
+    scf::internal::EspGrid probes(frame, *this);
+    return scf::internal::EspFit(frame, probes).molecular(method);
 }
 std::vector<double>
 MKCharges::fit_potential(const std::vector<double>& V,
@@ -309,11 +335,12 @@ MKCharges::fit_potential(const std::vector<double>& V,
 }
 
 scf::internal::Points ChelpgCharges::grid(const cpu::Frame& frame) const {
-    return cpu::ChelpgCharges{spacing_ang, band_ang}.grid(frame);
+    return scf::internal::EspGrid(frame, *this).retrieve(frame);
 }
 std::vector<double> ChelpgCharges::fit(scf::RHF& method,
                                        const cpu::Frame& frame) const {
-    return scf::internal::EspFit(frame, grid(frame), {}).molecular(method);
+    scf::internal::EspGrid probes(frame, *this);
+    return scf::internal::EspFit(frame, probes).molecular(method);
 }
 std::vector<double>
 ChelpgCharges::fit_potential(const std::vector<double>& V,

@@ -1,7 +1,7 @@
 #ifdef ATV_ESP_REPLAY
 #include "esp_samples.h"
 #endif
-#include "atomiverse/cpu/observe/internal/esp_units.h"
+#include "atomiverse/cpu/observe/internal/esp_grid.h"
 /// @file cpu/observe/esp_charges.cpp
 /// @brief MK / CHELPG ESP-fitted charges implementation. @see esp_charges.h
 
@@ -26,71 +26,13 @@ using scf::MeanFieldOutputs;
 using scf::RealMatrix;
 using scf::RealVector;
 
-constexpr double kPi = 3.14159265358979323846;
-
-/// @brief Bondi vdW radius [Å] (Bondi, J. Phys. Chem. 68, 441 (1964)).
-/// @param Z Atomic number. @return Radius [Å].
-/// @throws std::invalid_argument for elements outside the table (no
-///         fallback values).
-double bondi_radius(int Z) {
-    switch (Z) {
-    case 1:
-        return 1.20;
-    case 2:
-        return 1.40;
-    case 6:
-        return 1.70;
-    case 7:
-        return 1.55;
-    case 8:
-        return 1.52;
-    case 9:
-        return 1.47;
-    case 10:
-        return 1.54;
-    case 15:
-        return 1.80;
-    case 16:
-        return 1.80;
-    case 17:
-        return 1.75;
-    case 35:
-        return 1.85;
-    default:
-        throw std::invalid_argument(
-            "esp_charges: no Bondi vdW radius tabulated for Z="
-            + std::to_string(Z));
-    }
-}
-
+using internal::bondi_radius;
 using internal::esp_data_units;
-
-struct Sites {
-    std::vector<std::array<double, 3>> pos_ang;
-    std::vector<int> z;
-
-    explicit Sites(const Frame& frame) {
-        const auto source = esp_data_units(frame);
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion length(source.length(), native.length());
-        const int natm = frame.nlocal();
-        const auto x = frame.span(kAtom_x);
-        const auto y = frame.span(kAtom_y);
-        const auto zc = frame.span(kAtom_z);
-        const auto type = frame.span(kAtom_atomic_number);
-        pos_ang.resize(static_cast<std::size_t>(natm));
-        z.resize(static_cast<std::size_t>(natm));
-        for (int i = 0; i < natm; ++i) {
-            pos_ang[static_cast<std::size_t>(i)] = {length(x[i]), length(y[i]),
-                                                    length(zc[i])};
-            z[static_cast<std::size_t>(i)] = static_cast<int>(type[i]);
-        }
-    }
-};
+using Sites = internal::EspSites;
 
 double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
     const double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-    return std::sqrt(dx * dx + dy * dy + dz * dz);
+    return std::sqrt(std::fma(dz, dz, std::fma(dy, dy, dx * dx)));
 }
 
 /// @brief QM ESP V_k = Σ_A Z_A/|R_A−r_k| − Tr(P·⟨1/|r−r_k|⟩) [Hartree/e]
@@ -247,23 +189,20 @@ std::vector<double> fit_supplied(std::vector<double> values,
 std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
     const Sites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
-    const double golden = kPi * (3.0 - std::sqrt(5.0));
 
     std::vector<std::array<double, 3>> pts;
     for (int a = 0; a < natm; ++a) {
         for (const double s : shell_scales) {
             const double r =
                 s * bondi_radius(sites.z[static_cast<std::size_t>(a)]);
-            const int n = static_cast<int>(
-                std::ceil(density_per_ang2 * 4.0 * kPi * r * r));
+            const int n = internal::mk_count(density_per_ang2, r);
             for (int k = 0; k < n; ++k) {
-                const double z = 1.0 - 2.0 * (k + 0.5) / n;
-                const double phi = k * golden;
-                const double rho = std::sqrt(std::max(0.0, 1.0 - z * z));
-                const auto& c = sites.pos_ang[static_cast<std::size_t>(a)];
-                const std::array<double, 3> p = {c[0] + r * rho * std::cos(phi),
-                                                 c[1] + r * rho * std::sin(phi),
-                                                 c[2] + r * z};
+                const auto dir = internal::mk_direction(k, n);
+                const auto& c = sites.pos_ang[a];
+                const std::array<double, 3> p = {
+                    std::fma(r * dir.rho, dir.cosine, c[0]),
+                    std::fma(r * dir.rho, dir.sine, c[1]),
+                    std::fma(r, dir.z, c[2])};
                 bool keep = true;
                 for (int b = 0; b < natm && keep; ++b) {
                     if (b == a)
@@ -307,14 +246,7 @@ ChelpgCharges::grid(const Frame& frame) const {
     const Sites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
-    if (sites.pos_ang.empty())
-        throw std::invalid_argument("CHELPG grid requires at least one atom");
-    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0
-        || !std::isfinite(band_ang) || band_ang < 0.0)
-        throw std::invalid_argument(
-            "CHELPG grid requires finite positive spacing and finite "
-            "nonnegative padding");
-
+    internal::check_chelpg(natm, spacing_ang, band_ang);
     std::array<double, 3> lo = sites.pos_ang[0];
     std::array<double, 3> hi = sites.pos_ang[0];
     for (int a = 1; a < natm; ++a)
@@ -340,7 +272,7 @@ ChelpgCharges::grid(const Frame& frame) const {
         const double start = lo[static_cast<std::size_t>(d)] - band_ang;
         const double stop = hi[static_cast<std::size_t>(d)] + band_ang;
         for (int i = 0;; ++i) {
-            const double c = start + i * spacing_ang;
+            const double c = std::fma(double(i), spacing_ang, start);
             if (c > stop + 1e-9)
                 break;
             axes[static_cast<std::size_t>(d)].push_back(c);

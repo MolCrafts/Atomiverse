@@ -399,3 +399,22 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+### CUDA evaluation of the molecular potential
+
+A stable flagged selection retains the Cartesian lattice order or the
+atom, shell and spiral order of the MK surface. Sites and radii are in Å.
+Only the retained probes enter the Bohr-space design matrix.
+
+For primitive product exponent \(p\) and center \(P\), contract each
+Hermite coefficient with \(P_{ij}+P_{ji}\) for distinct Cartesian AOs
+and \(P_{ii}\) on the diagonal, including the Gaussian prefactor.
+Each lane evaluates a probe \(C\) starting from
+\(R^m_{000}=(-2p)^m F_m(p|P-C|^2)\). Descending degree keeps the
+lower-degree terms of layer \(m+1\) live until their last use.
+A segmented sum combines the tiles before subtracting the electronic
+term from \(DZ\). This is the same density trace as the CPU calculation.
+For fixed angular order the work scales with primitive pairs times
+probes. Probe batches bound the partial sums to 64 MiB or one probe's
+tiles, whichever is larger. The dense design still uses one double per
+probe and site.
