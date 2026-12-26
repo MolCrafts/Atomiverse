@@ -928,7 +928,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | PW D3 zero / BJ (+ATM) | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/periodic-dispersion][pw-d3], QE 7.6 pins for H and O; other elements are rejected |
 | PW D2 | — | — | ✓ | CPU and CUDA PW E/F/σ: [pw/d2-dispersion][pw-d2], QE 7.6 pins for skew H₂O and displaced SiC; Grimme 2006 table for Z = 1..86, any functional (s6 is explicit) |
 | D4 | ✓ | ✓ | ◐ | CPU and CUDA isolated PBE-D4 E/F with EEQ and ATM off/on (dftd4 4.3.1): [scf/dispersion][scf-disp]. CPU GPW E/F/σ + ATM: [gpw/d4][gpw-d4], dftd4 pins |
-| TS | ◐ | ✓ | ◐ | [Molecular TS][mol-ts] on isolated RHF/STO-3G H, C, O densities with moving-grid Hirshfeld and relaxed CPHF forces, tested against PySCF, HORTON and libMBD. [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete CUDA covers the isolated molecular calculation. |
+| TS | ◐ | ✓ | ◐ | [Molecular TS][mol-ts] on CPU and CUDA for isolated RHF/STO-3G H, C, O densities with moving-grid Hirshfeld and relaxed CPHF forces, tested against PySCF, HORTON and libMBD. [gpw/tkatchenko-scheffler][gpw-ts], [gpw/hirshfeld][gpw-hirshfeld]; free-atom periodic E pinned to libMBD; force/stress public-consumer coverage incomplete. |
 | MBD@rsSCS | ○ | ✓ | ○ | [gpw/mbd][gpw-mbd], [gpw/hirshfeld][gpw-hirshfeld]; libMBD E pins; force/stress public-consumer coverage incomplete |
 | XDM | ○ | ◐ | ○ | [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
 | vdW-DF / rVV10 | ○ | ✓ | ○ | [gpw/vdw-df][gpw-vdw]: SC nonlocal potential + F/σ in the recorded envelope |

@@ -3,7 +3,7 @@
 External bounds fixed before measuring are 1e-7 absolute per volume ratio,
 1e-7 relative per scaled coefficient, 1e-8 Ha correction and 1e-6 Ha/Bohr
 per relaxed force component. Require both four-point stencils to agree to
-1e-8 Ha/Bohr. Future FP64 device comparisons require 1e-9 relative with
+1e-8 Ha/Bohr. FP64 device comparisons require 1e-9 relative with
 64 double epsilons absolute at numerical zero in atomic units.
 
 Use neutral singlets, STO-3G RHF, PySCF level 3 signed quadrature,
