@@ -487,7 +487,9 @@ class TestEcp:
         assert method.converged()
         assert method.electron_count == count
         assert method.energy() == pytest.approx(total, abs=1e-8)
-        assert frame.meta["energy"] == pytest.approx(method.energy() * _HARTREE_IN_EV, abs=1e-10)
+        assert frame.meta["energy"] == pytest.approx(
+            method.energy() * _HARTREE_IN_EV, abs=1e-10
+        )
 
     def test_run_rejects_missing_orbital_data(self):
         method = RHF("STO-3G")

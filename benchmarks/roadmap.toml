@@ -516,11 +516,11 @@ reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF 
 id = "hf.ecp"
 chapter = "hartree-fock.md"
 label = "Effective core potentials"
-scope = "ECP model and semi-numerical force scope not migrated."
+scope = "Python RHF with explicit def2-ECP, spherical def2-SVP, total energy and valence electron count."
 rows = []
-cpu = "pending_migration"
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "ECP model and semi-numerical force scope not migrated."
+reason = "Public CPU RHF energies and electron counts for I₂ and AuH checked against PySCF 2.15.1 in regressions/scf/relativistic. Live campaign and force qualification remain pending."
 
 [[capabilities]]
 id = "hf.x2c"
