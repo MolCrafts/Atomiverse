@@ -455,6 +455,9 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     for (int a = 0; a < n_at; ++a)
         R[static_cast<std::size_t>(a)] = xyz[static_cast<std::size_t>(a)];
 
+    // Each AO pair owns both symmetric entries. Distribute the triangular
+    // rows cyclically to balance the number of overlap integrals.
+#pragma omp parallel for schedule(static, 1) if (nao > 64)
     for (int mu = 0; mu < nao; ++mu) {
         const auto& u = aos[static_cast<std::size_t>(mu)];
         const double hii = se[static_cast<std::size_t>(u.atom)]
@@ -515,9 +518,18 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao,
                            C.data(), nao, 0.0, W.data(), nao);
 
-    std::vector<double> dHdcn(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> dHdq(static_cast<std::size_t>(n_at) + 1, 0.0);
-
+    // Each pair contributes to both atoms. Reduce the Cartesian, CN and
+    // charge derivatives together before the single EEQ adjoint solve.
+    std::vector<double> gradient(3 * static_cast<std::size_t>(n_at));
+    std::vector<double> cn_gradient(static_cast<std::size_t>(n_at));
+    std::vector<double> lambda(static_cast<std::size_t>(n_at) + 1);
+    double* direct = gradient.data();
+    double* dHdcn = cn_gradient.data();
+    double* dHdq = lambda.data();
+#if defined(_OPENMP) && _OPENMP >= 201511
+#pragma omp parallel for schedule(static, 1) if (nao > 64)                     \
+    reduction(+ : direct[ : 3 * n_at], dHdcn[ : n_at], dHdq[ : n_at])
+#endif
     for (int mu = 0; mu < nao; ++mu) {
         const auto& u = aos[static_cast<std::size_t>(mu)];
         const int iat = u.atom;
@@ -564,10 +576,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             for (int k = 0; k < 3; ++k)
                 gxyz[k] = stmp * ds[k] + H0sr * dsh[k];
             for (int k = 0; k < 3; ++k) {
-                g[static_cast<std::size_t>(iat)][static_cast<std::size_t>(k)] +=
-                    gxyz[k];
-                g[static_cast<std::size_t>(jat)][static_cast<std::size_t>(k)] -=
-                    gxyz[k];
+                direct[3 * iat + k] += gxyz[k];
+                direct[3 * jat + k] -= gxyz[k];
             }
             const double HPkm = km * shpoly * Pij * sij;
             dHdcn[static_cast<std::size_t>(iat)] +=
@@ -591,12 +601,14 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     // J q = x, so dE/dq · dq = -lambda^T (dJ q - dx). The constraint
     // multiplier has zero energy sensitivity. Reuse the charge solve's LU.
     const int ndim = n_at + 1;
-    auto& lambda = dHdq;
     if (cxxlapack::getrs('T', ndim, 1, response.lu.data(), ndim,
                          response.pivots.data(), lambda.data(), ndim)
         != 0)
         throw std::runtime_error("GFN0: EEQ adjoint solve failed");
     for (int moved = 0; moved < n_at; ++moved) {
+        for (int k = 0; k < 3; ++k)
+            g[static_cast<std::size_t>(moved)][static_cast<std::size_t>(k)] +=
+                direct[3 * moved + k];
         for (int a = 0; a < n_at; ++a) {
             const auto& dcn = dcndr[static_cast<std::size_t>(moved * n_at + a)];
             const auto& dr =
