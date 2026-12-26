@@ -10,11 +10,11 @@ _row.model.update(
     conv_tol=1e-10,
     davidson_tol=1e-13,
     residual_tol=1e-7,
-    max_space=80,
-    max_davidson=500,
 )
 _row.participants = [p for p in _row.participants if p.backend == "cpu"]
 for _participant in _row.participants:
+    if _participant.role == "oracle":
+        _participant.options.update(max_space=160, max_davidson=1000)
     _participant.entrypoint = (
         f"benchmarks.scf.bench_rhf_stability:{_participant.engine}_adapter"
     )
@@ -121,7 +121,9 @@ def pyscf_adapter(row, system, participant, threads):
     mf.kernel()
     if not mf.converged:
         raise hf.NotConverged("PySCF RHF did not converge")
-    meta["resolved_settings"] = dict(model, iterations=mf.cycles, energy=mf.e_tot)
+    meta["resolved_settings"] = dict(
+        model, **participant.options, iterations=mf.cycles, energy=mf.e_tot
+    )
 
     def run():
         _ = limits
@@ -151,8 +153,8 @@ def pyscf_adapter(row, system, participant, threads):
                 nroots=1,
                 tol=model["davidson_tol"] * scale,
                 tol_residual=model["residual_tol"] * scale,
-                max_cycle=model["max_davidson"],
-                max_space=model["max_space"],
+                max_cycle=participant.options["max_davidson"],
+                max_space=participant.options["max_space"],
                 verbose=0,
             )
             raw, mode = roots[0], modes[0]

@@ -171,17 +171,9 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply) {
         for (int r = 0; r < n; ++r)
             tn += t(r) * t(r);
         tn = std::sqrt(tn);
-        if (tn < 1e-12) {
-            // No new direction exists at working precision — the Ritz pair
-            // is converged to the representable limit.
-            double xn = 0.0;
-            for (int r = 0; r < n; ++r)
-                xn += x(r) * x(r);
-            xn = std::sqrt(xn);
-            for (int r = 0; r < n; ++r)
-                x(r) /= xn;
-            return {theta, x};
-        }
+        if (tn < 1e-12)
+            throw std::runtime_error("StabilityAnalysis: Davidson correction "
+                                     "vanished before convergence");
         for (int r = 0; r < n; ++r)
             t(r) /= tn;
         V.push_back(t);

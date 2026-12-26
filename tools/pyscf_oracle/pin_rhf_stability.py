@@ -9,6 +9,7 @@ import numpy as np
 import pyscf
 from pyscf import gto, lib, scf
 from pyscf.scf import stability
+from pyscf.tdscf.rhf import get_ab
 from scipy.linalg import eigh
 
 
@@ -59,6 +60,13 @@ def pin(basis, xyz):
         _, (alpha, _), internal, external = stability.rhf_stability(
             mf, internal=True, external=True, return_status=True, nroots=1, tol=1e-12
         )
+    # Cross-check the factor of four against PySCF's native TDHF blocks.
+    a, b = get_ab(mf)
+    size = a.shape[0] * a.shape[1]
+    singlet = eigh((a + b).reshape(size, size), eigvals_only=True)
+    np.testing.assert_allclose(
+        channels["internal"]["spectrum"], singlet, atol=1e-7, rtol=0
+    )
     for name, stable in (("internal", internal), ("external", external)):
         root = channels[name]["hartree"]
         if abs(root) <= 1e-5 or bool(stable) != (root > 0):

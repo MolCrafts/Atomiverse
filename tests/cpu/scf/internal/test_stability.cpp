@@ -248,3 +248,24 @@ TEST(StabilityResponse, SigmaPlusMatchesBothDenseChannels) {
             EXPECT_NEAR(sigma(i), expected(i), 1e-12);
     }
 }
+
+TEST(StabilityResponse, LowestPairFindsDisconnectedLowerMode) {
+    // The smallest gap is isolated. Coupling the two larger gaps produces
+    // a lower eigenvalue that a single-coordinate start cannot see.
+    RealMatrix c = xt::eye<double>(4);
+    RealVector eps = {0., 1., 2., 2.};
+    RealVector f = {1., 0., 0., 0.};
+    SlaterDeterminant det{c, eps, f, 1};
+    IntegralWorkspace ints;
+    ints.n_basis = 4;
+    ints.ERI = xt::zeros<double>({4, 4, 4, 4});
+    ints.ERI(0, 0, 2, 3) = ints.ERI(0, 0, 3, 2) = 1.5;
+    ints.ERI(2, 3, 0, 0) = ints.ERI(3, 2, 0, 0) = 1.5;
+    cpu::scf::internal::ExactJK jk;
+    jk.prepare(ints.view());
+    cpu::scf::internal::StabilityResponse response{det, jk};
+    const auto [value, mode] = response.lowest_pair(Channel::triplet);
+    EXPECT_NEAR(value, 0.5, 1e-12);
+    EXPECT_NEAR(mode(0), 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(mode(1) + mode(2)), std::sqrt(2.), 1e-12);
+}
