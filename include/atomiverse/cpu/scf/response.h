@@ -37,7 +37,8 @@ struct SCFInitialGuess;
 /// `central_difference_nuclear_hessian` — PySCF has no `hessian.ROHF`, and
 /// the KS closed form is not this path.
 /// For `MP2<RHF>`, central differences of all-electron Cartesian MP2
-/// forces use a fresh reference at each displacement (±1e-4 Bohr).
+/// forces use a fresh vacuum reference at each displacement (±1e-4 Bohr).
+/// Active continuum solvation is rejected before the reference SCF.
 /// The bound method retains the undisplaced solution and publishes its
 /// correlated energy in Frame units. No mass weighting is applied.
 /// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, or `MP2<RHF>`.

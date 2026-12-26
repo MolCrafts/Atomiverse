@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/scf/solvent.h"
 
 using namespace ATV;
 
@@ -37,6 +38,16 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF) {
     rhf.ri = RI::None;
     rhf.periodic = true;
     EXPECT_THROW(h.run(frame), std::invalid_argument);
+
+    WithSolvent<RHF> solvated{RHF{BasisSet::STO3G}, SolventModel::CPCM, 78.4};
+    MP2 mp_pcm{solvated.mf};
+    try {
+        Hessian{mp_pcm}.run(frame);
+        FAIL() << "Expected rejection before SCF";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(),
+                     "MP2 Hessian does not support continuum solvation");
+    }
 }
 
 #endif // ATV_HAS_HF

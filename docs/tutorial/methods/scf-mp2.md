@@ -65,6 +65,8 @@ undisplaced correlated total in Frame units. The C++ equivalent is
 Use a Cartesian basis and ordinary molecular RHF with all electrons
 correlated. Frozen cores, spin scaling, density fitting, external fields,
 embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+The displaced calculations run in vacuum, so the Hessian rejects active
+continuum solvation (`WithSolvent<RHF>::mf` with `eps > 0`) before SCF.
 Allow for one reference solve and 6N fresh analytic force calculations
 at displacements of ±0.0001 Bohr. Tight SCF tolerances limit noise in
 the difference. Failure to converge raises an exception.

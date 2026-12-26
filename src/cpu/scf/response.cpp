@@ -527,6 +527,9 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
             return run(native, guess);
         });
     const auto& ref = *mf_->mf_;
+    if (ref.solvent_eps_ > 0.0)
+        throw std::invalid_argument(
+            "MP2 Hessian does not support continuum solvation");
     if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1
         || ref.ri != RI::None || ref.coulomb != Coulomb::Direct
         || angular_convention(ref.basis)
