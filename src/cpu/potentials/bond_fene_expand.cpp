@@ -1,0 +1,187 @@
+/// @file cpu/potentials/bond_fene_expand.cpp
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
+#include <spdlog/spdlog.h>
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace ATV {
+namespace cpu {
+
+BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0,
+                               std::vector<double> epsilon,
+                               std::vector<double> sigma,
+                               std::vector<double> delta) {
+    const auto n = K.size();
+    if (!n || R0.size() != n || epsilon.size() != n || sigma.size() != n
+        || delta.size() != n)
+        throw std::invalid_argument(
+            "BondFeneExpand: provide equal nonempty vectors by bond type");
+    coeffs_.reserve(n);
+    for (std::size_t t = 0; t < n; ++t) {
+        if (!(K[t] > 0 && R0[t] > 0 && epsilon[t] >= 0 && sigma[t] > 0)
+            || !std::isfinite(K[t]) || !std::isfinite(R0[t])
+            || !std::isfinite(epsilon[t]) || !std::isfinite(sigma[t])
+            || !std::isfinite(delta[t]))
+            throw std::invalid_argument(
+                "BondFeneExpand: require finite coefficients, K, R0, sigma > 0 "
+                "and epsilon >= 0");
+        const double r02 = R0[t] * R0[t], sigma2 = sigma[t] * sigma[t];
+        coeffs_.push_back({K[t], 1 / r02, -0.5 * K[t] * r02, sigma2,
+                           std::cbrt(2.0) * sigma2, 4 * epsilon[t], delta[t]});
+    }
+}
+
+void BondFeneExpand::build(const BuildContext& ctx) {
+    cache_.flat.reserve(3 * static_cast<std::size_t>(ctx.frame.capacity())
+                        * ctx.frame.meta.get(kBondPerAtom));
+    int n_threads = 1;
+#ifdef _OPENMP
+    n_threads = omp_get_max_threads();
+#endif
+    if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
+        arena->reserve(n_threads, ctx.frame.capacity());
+}
+
+void BondFeneExpand::compute(const LaunchContext& ctx) {
+    auto& f = ctx.frame;
+    const auto num_bond = f.span(kAtom_num_bond);
+    const auto bond_atom = f.span(kAtom_bond_atom);
+    const auto bond_type = f.span(kAtom_bond_type);
+
+    const md::ResolveView rv(ctx);
+    const int nlocal = rv.n_local();
+
+    if (cache_.stale(ctx)) {
+        cache_.flat.clear();
+        cache_.rows = 0;
+        cache_.dropped_at_build = 0;
+        for (int i = 0; i < nlocal; ++i) {
+            const int nb = num_bond[i];
+            for (int m = 0; m < nb; ++m) {
+                const int j = rv.resolve(bond_atom(i, m));
+                if (j < 0) {
+                    ++cache_.dropped_at_build;
+                    continue;
+                }
+                const int type = bond_type(i, m);
+                if (type < 0
+                    || static_cast<std::size_t>(type) >= coeffs_.size())
+                    throw std::runtime_error(
+                        "BondFeneExpand: bond type out of range");
+                cache_.rows = std::max(cache_.rows, 1 + std::max(i, j));
+                cache_.flat.push_back(i);
+                cache_.flat.push_back(j);
+                cache_.flat.push_back(type);
+            }
+        }
+        cache_.mark_built(ctx);
+    }
+    cache_.require_complete(ctx, "BondFeneExpand");
+    const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
+    if (n_tuples == 0)
+        return;
+    const int* __restrict tup = cache_.flat.data();
+
+    std::atomic<bool> invalid{false}, overstretched{false}, clamped{false};
+
+    const StorageReal* __restrict x_ptr = f.span(kAtom_x);
+    const StorageReal* __restrict y_ptr = f.span(kAtom_y);
+    const StorageReal* __restrict z_ptr = f.span(kAtom_z);
+
+    // Each chunk keeps its own energy and virial and stores them once;
+    // ForcePass sums the chunks in order (deterministic per thread count).
+    md::ForcePass forces(ctx);
+    forces.for_each_chunk(
+        n_tuples, cache_.rows, md::ForcePass::kMinTermsPerThread,
+        [&](int, int) { return std::pair{0, cache_.rows}; },
+        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+            double energy_total = 0;
+            md::Voigt6 vir_local;
+
+            for (int t = t_begin; t < t_end; ++t) {
+                const int i = tup[3 * t + 0];
+                const int j = tup[3 * t + 1];
+                const int type = tup[3 * t + 2];
+                const auto& a = coeffs_[type];
+                double dx = x_ptr[i] - x_ptr[j];
+                double dy = y_ptr[i] - y_ptr[j];
+                double dz = z_ptr[i] - z_ptr[j];
+                f.box.min_image(dx, dy, dz);
+
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                const double r = std::sqrt(r2);
+                const double s = r - a.delta;
+                if (!std::isfinite(r) || r == 0 || s == 0) {
+                    invalid.store(true, std::memory_order_relaxed);
+                    continue;
+                }
+                const double s2 = s * s;
+                double q = 1 - s2 * a.inv_r02;
+                if (q < 0.1) {
+                    if (q <= -3) {
+                        overstretched.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    clamped.store(true, std::memory_order_relaxed);
+                    q = 0.1;
+                }
+                energy_total += a.spring * std::log(q);
+                double radial = -a.k * s / q;
+                if (a.four_eps != 0 && s2 < a.cutoff2) {
+                    const double ratio = a.sigma2 / s2;
+                    const double b = ratio * ratio * ratio;
+                    energy_total += a.four_eps * (b * (b - 1) + 0.25);
+                    radial += 12 * a.four_eps * b * (b - 0.5) / s;
+                }
+                // The signed radial derivative projects onto the physical bond.
+                const double fpair = radial / r;
+
+                const double fx_val = fpair * dx;
+                const double fy_val = fpair * dy;
+                const double fz_val = fpair * dz;
+
+                if (ctx.forces_requested) {
+                    tf.fx[i] += fx_val;
+                    tf.fx[j] -= fx_val;
+                    tf.fy[i] += fy_val;
+                    tf.fy[j] -= fy_val;
+                    tf.fz[i] += fz_val;
+                    tf.fz[j] -= fz_val;
+                }
+
+                if (ctx.stress_requested)
+                    vir_local.add_pair(dx, dy, dz, fx_val, fy_val, fz_val);
+            }
+            forces.store(c, energy_total, vir_local);
+        });
+    const double energy_total = forces.energy();
+    const md::Voigt6 vir = forces.virial();
+
+    if (invalid)
+        throw std::runtime_error(
+            "BondFeneExpand: require finite r > 0 and r != delta");
+    if (overstretched)
+        throw std::runtime_error(
+            "BondFeneExpand: overstretched bond (q <= -3)");
+    if (clamped)
+        spdlog::warn("BondFeneExpand: stretched bond, clamping q to 0.1");
+
+    f.meta.get(kEnergy) += energy_total;
+    f.meta.get(kEnergyBond) += energy_total;
+    if (ctx.stress_requested)
+        vir.flush_to(f.meta.get(kStress));
+}
+
+void BondFeneExpand::destroy(const DestroyContext&) { cache_.clear(); }
+
+} // namespace cpu
+} // namespace ATV

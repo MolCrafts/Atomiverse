@@ -62,6 +62,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
 ``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
 ``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
+``potentials.bond.FeneExpand``        ``BondFeneExpand``          ``cpu::BondFeneExpand``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
@@ -299,6 +300,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
+    "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
@@ -463,6 +465,7 @@ _PUBLIC: tuple[str, ...] = (
     "NeighborList",
     "BondHarmonic",
     "BondFene",
+    "BondFeneExpand",
     "AngleHarmonic",
     "AngleCosine",
     "FixEfield",

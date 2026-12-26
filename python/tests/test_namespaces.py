@@ -117,6 +117,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("PairWCA", "atomiverse.potentials.pair", "WCA"),
     ("PairDpd", "atomiverse.potentials.pair", "Dpd"),
     ("BondFene", "atomiverse.potentials.bond", "Fene"),
+    ("BondFeneExpand", "atomiverse.potentials.bond", "FeneExpand"),
     ("DihedralCharmm", "atomiverse.potentials.dihedral", "Charmm"),
     ("DihedralFourier", "atomiverse.potentials.dihedral", "Fourier"),
     ("TorsionTerm", "atomiverse.potentials.dihedral", "TorsionTerm"),

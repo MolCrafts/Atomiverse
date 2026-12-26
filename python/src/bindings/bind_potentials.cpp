@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -586,6 +587,18 @@ void bind_potentials(nb::module_& m) {
             "Use run units for a [force], gamma [energy*time/length^2], "
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
+
+    nb::class_<cpu::BondFeneExpand, cpu::Component>(
+        m, "BondFeneExpand",
+        "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
+        "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
+        "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("delta"));
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",

@@ -1,0 +1,36 @@
+"""Public expanded FENE constructor and signed force."""
+
+import math
+
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
+
+from atomiverse.driver import Evaluate
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.bond import FeneExpand
+from test_pair_mirrors import _frame
+
+
+def test_constructor_requires_matching_types():
+    with pytest.raises(ValueError, match="equal nonempty"):
+        FeneExpand([30], [1.5], [1], [1], [])
+
+
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+def test_run_uses_signed_shift(driver):
+    frame = _frame([(0, 0, 0), (0.5, 0, 0)], [0, 0], None, bonds=[(0, 1)])
+    sim = driver(device="cpu", units="lj")
+    sim.set_neighbor(NeighborList(3.0, 0.3))
+    sim.set_evaluator(FeneExpand([30], [1.5], [1], [1], [1.5]))
+    if driver is MD:
+        sim.set_integrator(VelocityVerlet(1e-5))
+        sim.run(frame, 0)
+    else:
+        sim.run(frame)
+    assert frame.meta["energy"] == pytest.approx(1 - 33.75 * math.log(5 / 9), rel=1e-12)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [-30, 30], rtol=1e-12)

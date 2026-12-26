@@ -214,7 +214,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "ConjugateGradient",
         "BandCholesky",
         # Force-field catalogue growth (spec py-pair-styles): six pair
-        # styles and three bonded styles, all unconditional — they are
+        # styles and four bonded styles, all unconditional — they are
         # plain `cpu/potentials/` components with no build flag of their
         # own, exactly like PairLJCut / BondHarmonic beside them.
         "PairMorse",
@@ -224,6 +224,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairWCA",
         "PairDpd",
         "BondFene",
+        "BondFeneExpand",
         "DihedralCharmm",
         "DihedralFourier",
         "TorsionTerm",
@@ -261,6 +262,7 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "BondFene",
+    "BondFeneExpand",
     "DihedralCharmm",
     "ImproperHarmonic",
 )
@@ -378,7 +380,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 130
+        assert len(_CANONICAL_ALL) == 131
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -710,7 +712,7 @@ class TestMinimizerSurface:
 
 @needs("ATV_BUILD_POTENTIALS")
 class TestPairStyleSurface:
-    """The six pair styles and three bonded styles are static names.
+    """The six pair styles and four bonded styles are static names.
 
     No capability probe and no build-flag ``AttributeError`` path: a
     real-space style is part of ``ATV_BUILD_POTENTIALS``
