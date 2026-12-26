@@ -19,10 +19,8 @@ namespace ATV {
 namespace cpu {
 namespace path {
 
-Remd::Remd(std::vector<double> temperatures_, double dt_,
-           int steps_per_exchange_, std::uint64_t seed_)
-    : temperatures(std::move(temperatures_)), dt(dt_),
-      steps_per_exchange(steps_per_exchange_), seed(seed_) {
+void internal::validate_ladder(const std::vector<double>& temperatures,
+                               double dt, int steps_per_exchange) {
     if (temperatures.size() < 2)
         throw std::invalid_argument("Remd: need ≥ 2 temperatures");
     for (std::size_t i = 1; i < temperatures.size(); ++i) {
@@ -37,6 +35,19 @@ Remd::Remd(std::vector<double> temperatures_, double dt_,
         throw std::invalid_argument("Remd: steps_per_exchange must be ≥ 1");
     if (!std::isfinite(dt) || dt <= 0)
         throw std::invalid_argument("Remd: dt must be finite and positive");
+}
+
+void internal::validate_thermostat_tau(double thermostat_tau) {
+    if (!std::isfinite(thermostat_tau) || !(thermostat_tau > 0.0))
+        throw std::invalid_argument(
+            "Remd: thermostat_tau must be finite and positive");
+}
+
+Remd::Remd(std::vector<double> temperatures_, double dt_,
+           int steps_per_exchange_, std::uint64_t seed_)
+    : temperatures(std::move(temperatures_)), dt(dt_),
+      steps_per_exchange(steps_per_exchange_), seed(seed_) {
+    internal::validate_ladder(temperatures, dt, steps_per_exchange);
     expansion_ = std::make_unique<IdentityReplication>(temperatures);
     exchange_rng_.seed(seed);
 }
@@ -63,9 +74,7 @@ void Remd::ensure_built_(cpu::Frame& frame) {
     const int n = band_->size();
     programs_.clear();
     programs_.reserve(static_cast<std::size_t>(n));
-    if (!std::isfinite(thermostat_tau) || !(thermostat_tau > 0.0))
-        throw std::invalid_argument(
-            "Remd: thermostat_tau must be finite and positive");
+    internal::validate_thermostat_tau(thermostat_tau);
     for (int i = 0; i < n; ++i) {
         const double t_i = temperatures[static_cast<std::size_t>(i)];
         auto md = std::make_unique<cpu::md::MD>();

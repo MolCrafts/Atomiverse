@@ -6,6 +6,7 @@
 #include <nanobind/stl/vector.h>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include "atomiverse/cpu/path/remd.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -14,27 +15,31 @@ using namespace ATV;
 
 namespace {
 struct RemdHandle {
-    cpu::path::Remd ladder;
+    const std::vector<double> temperatures;
+    const double dt;
+    const int steps;
+    const std::uint64_t seed;
+    const double tau;
+    const units::UnitSystem system;
     std::optional<cpu::task::BondHarmonicParams> spring;
     int attempts = 0, accepts = 0;
 
-    RemdHandle(std::vector<double> temperatures, double dt, int steps,
-               std::uint64_t seed, double tau,
+    RemdHandle(std::vector<double> temperatures_, double dt_, int steps_,
+               std::uint64_t seed_, double tau_,
                const std::optional<std::string>& style)
-        : ladder(std::move(temperatures), dt, steps, seed) {
-        if (!std::isfinite(tau) || tau <= 0)
-            throw std::invalid_argument(
-                "Remd: thermostat_tau must be finite and positive");
-        ladder.thermostat_tau = tau;
-        ladder.units = units::from_style(python::resolve_units(style));
-    }
+        : temperatures(std::move(temperatures_)), dt(dt_), steps(steps_),
+          seed(seed_), tau(tau_), system([&] {
+              cpu::path::internal::validate_ladder(temperatures, dt, steps);
+              cpu::path::internal::validate_thermostat_tau(tau);
+              return units::from_style(python::resolve_units(style));
+          }()) {}
 
     void run(nb::object obj, int rounds) {
         if (!spring)
             throw std::invalid_argument(
                 "Remd: call set_evaluator(BondHarmonic(...)) before run");
         auto frame = borrow_molpy_frame(obj);
-        auto work = cpu::from_molpy_for_run(*frame, ladder.units.name());
+        auto work = cpu::from_molpy_for_run(*frame, system.name());
         // BondHarmonic indexes both tables directly by raw type.
         bool found = false;
         if (work.has_bonded()) {
@@ -70,10 +75,9 @@ struct RemdHandle {
                 "Remd: supply a nonempty Frame bonds block");
 
         // A built native driver retains its band. Each Python call starts fresh.
-        cpu::path::Remd driver(ladder.temperatures, ladder.dt,
-                               ladder.steps_per_exchange, ladder.seed);
-        driver.units = ladder.units;
-        driver.thermostat_tau = ladder.thermostat_tau;
+        cpu::path::Remd driver(temperatures, dt, steps, seed);
+        driver.units = system;
+        driver.thermostat_tau = tau;
         auto params = *spring;
         driver.set_program_builder(
             [](cpu::md::MD& md, double, void* user) {
