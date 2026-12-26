@@ -295,6 +295,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::ImproperHarmonic
 
+## Morse bonds
+
+::: ATV::cpu::BondMorse
+
 ## Class2 coefficients
 
 ::: ATV::BondClass2Coeff
