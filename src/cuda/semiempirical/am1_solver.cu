@@ -314,7 +314,8 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         params.conditional.type = cudaGraphCondTypeWhile;
         params.conditional.size = 1;
         cudaGraphNode_t node;
-        ATV_CUDA_CHECK(cudaGraphAddNode(&node, scf.graph, nullptr, 0, &params));
+        ATV_CUDA_CHECK(
+            cudaGraphAddNode(&node, scf.graph, nullptr, nullptr, 0, &params));
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
             stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
             cudaStreamCaptureModeThreadLocal));
