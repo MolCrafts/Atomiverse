@@ -24,7 +24,9 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 
@@ -275,6 +277,14 @@ struct LJCutKernel {
                     : 0};
     }
 
+    md::PairTerm uniform_term(double r2, double sc) const {
+        const double r2inv = 1.0 / r2;
+        const double r6inv = r2inv * r2inv * r2inv * sig6;
+        const double fpair = sc * eps24 * r2inv * (2.0 * r6inv * r6inv - r6inv);
+        const double epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
+        return {fpair, epair};
+    }
+
     md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
         const double sc = (scales != nullptr) ? scales[entry] : double(1);
         double fpair, epair;
@@ -303,10 +313,7 @@ struct LJCutKernel {
             fpair *= sc;
             epair *= sc;
         } else {
-            const double r2inv = double(1) / r2;
-            const double r6inv = r2inv * r2inv * r2inv * sig6;
-            fpair = sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv);
-            epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
+            return uniform_term(r2, sc);
         }
         return {fpair, epair};
     }
@@ -356,6 +363,18 @@ struct LJCutSimdKernel : LJCutKernel {
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (gather)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces,
+                            do_virial);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces,
+                             do_virial);
+    }
+
+    template <bool Gather>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces,
+                   bool do_virial) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -385,7 +404,7 @@ struct LJCutSimdKernel : LJCutKernel {
 
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
-            const Row ri = row(i);
+            const Row ri = Gather ? row(i) : Row{};
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
             const int* __restrict nb = L.neighbors + entry0;
@@ -410,9 +429,8 @@ struct LJCutSimdKernel : LJCutKernel {
 
             int jj = 0;
             // ── SIMD ket loop: W neighbors per iteration ────────────
-            // Skipped wholesale under a per-type table: the coefficients vary per pair,
-            // so nothing hoists and the scalar tail below handles every neighbour.
-            for (; !gather && jj + static_cast<int>(W) <= jnum;
+            // Per-type coefficients and partial weights use the gathered loop below.
+            for (; !Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
                 // Manual gather: pack the next W neighbor coords into the
                 // aligned stack buffers. j-indices are non-contiguous (NL
@@ -441,8 +459,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 batch_t v_r2 = (v_dxsq + v_dysq) + v_dzsq;
 
                 // Cutoff mask. Lanes outside the cutoff get fpair=0 so
-                // they contribute nothing to forces / energy / virial; the
-                // scalar code reaches those lanes via its `continue`.
+                // they contribute nothing to forces / energy / virial.
                 auto mask = v_r2 < v_rc_sq;
                 // Guard against r2 == 0 (would-be NaN from 1/r2). All
                 // lanes inside the cutoff are guaranteed > 0 (no atom
@@ -531,7 +548,7 @@ struct LJCutSimdKernel : LJCutKernel {
             // its weight read from the filtered list (contiguous). Lanes
             // outside their pair's cutoff are masked to 0.
             const std::size_t g_row = ri.ti_base;
-            for (; gather && jj + static_cast<int>(W) <= jnum;
+            for (; Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
                 for (std::size_t lane = 0; lane < W; ++lane) {
                     const int j = nb[jj + static_cast<int>(lane)];
@@ -638,9 +655,22 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double dy = yi - y[j];
                 const double dz = zi - z[j];
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= rc_sq)
-                    continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                md::PairTerm t;
+                if constexpr (Gather) {
+                    if (r2 >= rc_sq)
+                        continue;
+                    t = term(ri, j, entry0 + jj, r2);
+                } else {
+                    // Short rows can spend the entire walk in the tail.
+                    // Mask the uniform term as in the vector loop to avoid
+                    // a hard-to-predict cutoff branch for every neighbor.
+                    t = uniform_term(r2, 1.0);
+                    const auto mask = -std::uint64_t(r2 < rc_sq);
+                    t.fpair = std::bit_cast<double>(
+                        std::bit_cast<std::uint64_t>(t.fpair) & mask);
+                    t.energy = std::bit_cast<double>(
+                        std::bit_cast<std::uint64_t>(t.energy) & mask);
+                }
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
                 const double fzp = t.fpair * dz;
