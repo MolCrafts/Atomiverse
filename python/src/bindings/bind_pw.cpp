@@ -62,6 +62,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -468,6 +469,74 @@ void bind_pw(nb::module_& m) {
             "converged "
             "False, iterations 0).");
 
+    using ATV::cpu::pw::DfptPhonon;
+    using ATV::cpu::pw::DfptPhononResult;
+    nb::class_<DfptPhononResult>(
+        m, "DfptPhononResult",
+        "Gamma phonons. Each array access returns an independent NumPy copy.")
+        .def_ro("n_atoms", &DfptPhononResult::n_atoms)
+        .def_ro("scf_converged", &DfptPhononResult::scf_converged)
+        .def_ro("response_converged", &DfptPhononResult::response_converged,
+                "True if all 3N perturbations converged.")
+        .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
+                "Maximum half-difference from the transpose before "
+                "symmetrization [eV/Å²].")
+        .def_prop_ro(
+            "frequencies",
+            [](const DfptPhononResult& r) {
+                return to_vector_array(
+                    {r.frequencies.data(), r.frequencies.size()});
+            },
+            "Ascending 3N frequencies [cm⁻¹]. Negative values denote imaginary "
+            "modes.")
+        .def_prop_ro(
+            "force_constants",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            "Cartesian Hessian [eV/Å²], both axes indexed by 3*atom + axis.")
+        .def_prop_ro(
+            "force_constants_imag",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants_imag;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
+
+    nb::class_<DfptPhonon>(
+        m, "DfptPhonon",
+        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+        .def(nb::init<>())
+        .def_rw("response_tol", &DfptPhonon::response_tol,
+                "Volume-weighted response density L2 tolerance.")
+        .def_rw("response_max_iter", &DfptPhonon::response_max_iter,
+                "Response iteration limit per perturbation.")
+        .def_rw("cg_tol", &DfptPhonon::cg_tol,
+                "Relative CG residual tolerance.")
+        .def_rw("cg_max_iter", &DfptPhonon::cg_max_iter, "CG iteration limit.")
+        .def_rw("mix_beta", &DfptPhonon::mix_beta,
+                "Response density mixing fraction in (0, 1].")
+        .def(
+            "compute",
+            [](const DfptPhonon& phonon, const PW& method,
+               nb::object frame_obj) {
+                if (method.smearing != Smearing::none
+                    && method.smearing != Smearing::methfessel_paxton)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT requires fixed occupations "
+                        "(smearing='none')");
+                auto fref = borrow_molpy_frame(frame_obj);
+                const auto work = periodic_frame(*fref);
+                nb::gil_scoped_release release;
+                return phonon.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run ground-state SCF and all Gamma responses without modifying "
+            "the periodic Frame. "
+            "No acoustic sum rule is imposed. Check both convergence flags.");
 #else
     (void)m;
 #endif

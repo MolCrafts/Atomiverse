@@ -367,6 +367,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
+    "DfptPhonon": ("atomiverse.pw", "DfptPhonon"),
+    "DfptPhononResult": ("atomiverse.pw", "DfptPhononResult"),
     "PW": ("atomiverse.pw", "PW"),
     "PWResult": ("atomiverse.pw", "PWResult"),
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
