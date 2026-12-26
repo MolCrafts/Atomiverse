@@ -10,6 +10,9 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rpa.h"
 
+#ifdef RPA_CUDA
+#include "atomiverse/cuda/scf/rpa.cuh"
+#endif
 namespace {
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -20,9 +23,10 @@ void check(const char* label, double value, double pin, double tol = 1e-6) {
         throw std::runtime_error(label);
 }
 
-void replay(cpu::Frame& frame, double reference, const DirectRPAResult& pin) {
-    RHF hf{BasisSet::STO3G, 0, 1e-12, 100};
-    const DirectRPA<RHF> rpa{hf};
+template <class Method, class Response>
+DirectRPAResult solve(Method& hf, const Response& rpa, cpu::Frame& frame,
+                      double reference, const DirectRPAResult& pin) {
+    DirectRPAResult last;
     auto require_missing = [&] {
         try {
             rpa.run();
@@ -36,7 +40,8 @@ void replay(cpu::Frame& frame, double reference, const DirectRPAResult& pin) {
     if (!hf.converged())
         throw std::runtime_error("RHF did not converge");
     for (int repeat = 0; repeat < 2; ++repeat) {
-        const auto result = rpa.run();
+        last = rpa.run();
+        const auto& result = last;
         const auto& roots = result.omega_ha;
         check("RHF", hf.energy(), reference);
         check("Ec", result.e_corr, pin.e_corr);
@@ -60,9 +65,32 @@ void replay(cpu::Frame& frame, double reference, const DirectRPAResult& pin) {
         hf.run(invalid);
     } catch (const std::exception&) {
         require_missing();
-        return;
+        return last;
     }
     throw std::runtime_error("RHF accepted isolated neutral H");
+}
+
+void replay(cpu::Frame& frame, double reference, const DirectRPAResult& pin) {
+    RHF hf{BasisSet::STO3G, 0, 1e-12, 100};
+    hf.conv_tol_grad = 1e-13;
+    const auto cpu_result =
+        solve(hf, DirectRPA<RHF>{hf}, frame, reference, pin);
+#ifdef RPA_CUDA
+    namespace gpu = ATV::cuda::scf;
+    gpu::RHF device{BasisSet::STO3G, 0, 1e-12, 100, 0., false};
+    const auto result =
+        solve(device, gpu::DirectRPA<gpu::RHF>{device}, frame, reference, pin);
+    auto parity = [](const char* label, double value, double cpu_value) {
+        check(label, value, cpu_value, 1e-9 * std::abs(cpu_value));
+    };
+    parity("RHF parity", result.e_tot - result.e_corr,
+           cpu_result.e_tot - cpu_result.e_corr);
+    parity("Ec parity", result.e_corr, cpu_result.e_corr);
+    parity("Etot parity", result.e_tot, cpu_result.e_tot);
+    parity("trace parity", result.tr_A, cpu_result.tr_A);
+    for (size_t i = 0; i < result.omega_ha.size(); ++i)
+        parity("root parity", result.omega_ha[i], cpu_result.omega_ha[i]);
+#endif
 }
 } // namespace
 
