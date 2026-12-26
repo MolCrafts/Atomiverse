@@ -22,7 +22,12 @@ TEST(Gasteiger, EqualizePreservesRingSymmetryAcrossScratchSizes) {
     }
 }
 
-TEST(Gasteiger, EqualizeRejectsUnparameterizedTypesAndInvalidEndpoints) {
+TEST(Gasteiger, EqualizeRejectsInvalidTypesAndGraphs) {
     EXPECT_THROW(equalize({"DU", "h"}, {0}, {1}), std::invalid_argument);
     EXPECT_THROW(equalize({"c3", "h"}, {0}, {2}), std::invalid_argument);
+    EXPECT_THROW(equalize({"h", "h"}, {0}, {0}), std::invalid_argument);
+    EXPECT_THROW(equalize({"h", "h"}, {0, 1}, {1, 0}), std::invalid_argument);
+    EXPECT_THROW(equalize({"h", "h", "h", "h"}, {0, 2}, {1, 3}),
+                 std::invalid_argument);
+    EXPECT_THROW(equalize({"h", "h", "h"}, {0}, {1}), std::invalid_argument);
 }

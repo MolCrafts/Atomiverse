@@ -2,6 +2,8 @@
 #include <atomiverse/cuda/semiempirical/internal/gasteiger.cuh>
 #include <cooperative_groups.h>
 #include <cub/block/block_reduce.cuh>
+#include <cub/device/device_radix_sort.cuh>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/semiempirical/internal/gasteiger.h"
@@ -9,12 +11,143 @@
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 
 namespace ATV::cuda::semiempirical {
-using ATV::semiempirical::internal::GasGraph;
+
 namespace {
 
 __constant__ ATV::semiempirical::internal::GasTable parameters =
     ATV::semiempirical::internal::gas;
 constexpr int threads = 128;
+
+using Key = unsigned long long;
+enum Error { disconnected = 1, duplicate, endpoint, type_id };
+
+template <class Id>
+__global__ void initialize_graph(unsigned n, const Id* ids,
+                                 unsigned char* types, unsigned* parent,
+                                 int* error) {
+    const unsigned i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    parent[i] = i;
+    if (static_cast<unsigned>(ids[i])
+        >= sizeof(parameters.rows) / sizeof(parameters.rows[0]))
+        atomicMax(error, type_id);
+    else
+        types[i] = ids[i];
+}
+
+// Always link the higher root downwards. A concurrent link can invalidate
+// a root, in which case retry from its new parent. Cycles are impossible.
+__device__ unsigned root(unsigned* parent, unsigned i) {
+    for (;;) {
+        const unsigned next = atomicAdd(parent + i, 0u);
+        if (next == i)
+            return i;
+        const unsigned grandparent = atomicAdd(parent + next, 0u);
+        atomicMin(parent + i, grandparent);
+        i = grandparent;
+    }
+}
+
+template <class Index>
+__global__ void connect(unsigned n, std::size_t m, const Index* first,
+                        const Index* second, Key* keys, unsigned* parent,
+                        int* error) {
+    const auto k = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (k >= m)
+        return;
+    if (static_cast<std::size_t>(first[k]) >= n
+        || static_cast<std::size_t>(second[k]) >= n || first[k] == second[k]) {
+        atomicMax(error, endpoint);
+        keys[2 * k] = keys[2 * k + 1] = 0;
+        return;
+    }
+    unsigned a = first[k], b = second[k];
+    keys[2 * k] = (Key(a) << 32) | b;
+    keys[2 * k + 1] = (Key(b) << 32) | a;
+    for (;;) {
+        a = root(parent, a);
+        b = root(parent, b);
+        if (a == b)
+            return;
+        const unsigned hi = max(a, b);
+        if (atomicCAS(parent + hi, hi, min(a, b)) == hi)
+            return;
+    }
+}
+
+__global__ void unpack(unsigned n, std::size_t count, const Key* sorted,
+                       const unsigned* parent, std::size_t* offsets,
+                       std::size_t* neighbors, int* error) {
+    const auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    // Zero must be the only remaining root, including isolated vertices.
+    if (i && i < n && parent[i] == i)
+        atomicMax(error, disconnected);
+    if (i == 0)
+        offsets[n] = count;
+    if (i >= count)
+        return;
+    const Key key = sorted[i];
+    if (i && key == sorted[i - 1])
+        atomicMax(error, duplicate);
+    if (!i || key >> 32 != sorted[i - 1] >> 32)
+        offsets[key >> 32] = i;
+    neighbors[i] = static_cast<unsigned>(key);
+}
+
+template <class Id, class Index>
+void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m,
+             const Index* first, const Index* second,
+             thrust::device_vector<unsigned char>& types,
+             thrust::device_vector<std::size_t>& offsets,
+             thrust::device_vector<std::size_t>& neighbors) {
+    if (!n || !m)
+        throw std::invalid_argument(
+            "Gasteiger requires atoms and explicit bonds");
+    if (n > std::numeric_limits<unsigned>::max()
+        || m > std::numeric_limits<int>::max() / 2)
+        throw std::length_error("Gasteiger graph exceeds CUDA index range");
+
+    types.resize(n);
+    offsets.resize(n + 1);
+    neighbors.resize(2 * m);
+    thrust::device_vector<unsigned> parent(n);
+    thrust::device_vector<int> status(1, 0);
+    thrust::device_vector<Key> keys(2 * m), sorted(2 * m);
+    auto* error = status.data().get();
+    const int count = 2 * m;
+    std::size_t bytes = 0;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(
+        nullptr, bytes, keys.data().get(), sorted.data().get(), count, 0, 64,
+        stream));
+    thrust::device_vector<unsigned char> temp(bytes);
+    initialize_graph<<<(n + threads - 1) / threads, threads, 0, stream>>>(
+        n, ids, types.data().get(), parent.data().get(), error);
+    connect<<<(m + threads - 1) / threads, threads, 0, stream>>>(
+        n, m, first, second, keys.data().get(), parent.data().get(), error);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(
+        temp.data().get(), bytes, keys.data().get(), sorted.data().get(), count,
+        0, 64, stream));
+    unpack<<<(std::max(n, 2 * m) + threads - 1) / threads, threads, 0,
+             stream>>>(n, count, sorted.data().get(), parent.data().get(),
+                       offsets.data().get(), neighbors.data().get(), error);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    int result;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, error, sizeof(result),
+                                   cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    switch (result) {
+    case type_id:
+        throw std::invalid_argument("Invalid GAS type_id");
+    case endpoint:
+        throw std::invalid_argument("Invalid GAS bond endpoint");
+    case duplicate:
+        throw std::invalid_argument("Duplicate GAS bond");
+    case disconnected:
+        throw std::invalid_argument("Gasteiger requires one connected graph");
+    }
+}
 
 template <class Output>
 __global__ void peoe(std::size_t n, const unsigned char* types,
@@ -27,7 +160,12 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
     const auto stride = grid.size();
     double* q = workspace;
     double* chi = q + n;
-    double* sums = chi + n;
+    double* sum = chi + n;
+    double* done = sum + 1;
+    if (rank == 0) {
+        *sum = 0;
+        *done = 0;
+    }
     for (auto i = rank; i < n; i += stride)
         q[i] = parameters.rows[types[i]].seed;
 
@@ -41,10 +179,6 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
                           __dmul_rn(__dmul_rn(row.c, q[i]), q[i]));
             chi[i] = value == 0.0 ? 1e-10 : value;
         }
-        // Alternate slots so reset cannot race the previous convergence read.
-        auto* sum = sums + (sweep & 1);
-        if (rank == 0)
-            *sum = 0;
         grid.sync();
 
         double squared = 0;
@@ -66,7 +200,13 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
         if (threadIdx.x == 0)
             atomicAdd(sum, partial);
         grid.sync();
-        if (sqrt(*sum / n) <= 1e-5)
+        if (rank == 0) {
+            if (sqrt(*sum / n) <= 1e-5)
+                *done = 1;
+            *sum = 0;
+        }
+        grid.sync();
+        if (*done)
             break;
     }
     for (auto i = rank; i < n; i += stride) {
@@ -77,15 +217,23 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
     }
 }
 
-// All blocks must be resident together for the two grid barriers per sweep.
+// All blocks must be resident together for the grid barriers per sweep.
 template <class Output>
 int resident_blocks(std::size_t n) {
-    int device, sms, per_sm;
+    int device, sms, per_sm, cooperative;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+        &cooperative, cudaDevAttrCooperativeLaunch, device));
+    if (!cooperative)
+        throw std::runtime_error(
+            "CUDA Gasteiger requires cooperative launch support");
     ATV_CUDA_CHECK(
         cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
         &per_sm, peoe<Output>, threads, 0));
+    if (!per_sm)
+        throw std::runtime_error(
+            "No resident CUDA blocks available for Gasteiger");
     return std::min<std::size_t>((n + threads - 1) / threads, sms * per_sm);
 }
 
@@ -106,19 +254,9 @@ void GasteigerCharges::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "Gasteiger requires GAS type_id and explicit bonds");
     const auto n = static_cast<std::size_t>(f.n_atoms());
-    std::vector<int> ids(n), first(f.n_bonds()), second(f.n_bonds());
-    ATV_CUDA_CHECK(cudaMemcpy(ids.data(), f.atoms.type, n * sizeof(int),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(first.data(), f.bonds.atomi,
-                              first.size() * sizeof(int),
-                              cudaMemcpyDeviceToHost));
-    ATV_CUDA_CHECK(cudaMemcpy(second.data(), f.bonds.atomj,
-                              second.size() * sizeof(int),
-                              cudaMemcpyDeviceToHost));
-    const GasGraph graph(ids, first, second);
-    types_ = graph.types;
-    offsets_ = graph.offsets;
-    neighbors_ = graph.neighbors;
+    prepare(static_cast<cudaStream_t>(ctx.runtime.stream), n, f.atoms.type,
+            f.n_bonds(), f.bonds.atomi, f.bonds.atomj, types_, offsets_,
+            neighbors_);
     // The force column rounds to FP32 in mixed and single modes. Retain
     // unrounded charges for retrieval, reusing q after the final sweep.
     constexpr bool narrow = std::is_same_v<force_t, float>;
@@ -151,13 +289,21 @@ std::vector<double> equalize(const std::vector<std::string>& labels,
                              const std::vector<std::size_t>& second) {
     const auto n = labels.size();
 
-    std::vector<int> ids;
+    if (first.size() != second.size())
+        throw std::invalid_argument(
+            "Gasteiger requires atoms and explicit bonds");
+    std::vector<unsigned char> ids;
+    ids.reserve(n);
     for (const auto& label : labels)
         ids.push_back(ATV::semiempirical::internal::gas_type(label));
-    const GasGraph graph(ids, first, second);
-    thrust::device_vector<unsigned char> types(graph.types);
-    thrust::device_vector<std::size_t> starts(graph.offsets),
-        edges(graph.neighbors);
+    thrust::device_vector<unsigned char> types;
+    thrust::device_vector<std::size_t> starts, edges;
+    {
+        thrust::device_vector<unsigned char> input(ids);
+        thrust::device_vector<std::size_t> a(first), b(second);
+        prepare(nullptr, n, input.data().get(), first.size(), a.data().get(),
+                b.data().get(), types, starts, edges);
+    }
     thrust::device_vector<double> work(2 * n + 2);
     equalize_rows(resident_blocks<double>(n), nullptr, n, types.data().get(),
                   starts.data().get(), edges.data().get(), work.data().get(),

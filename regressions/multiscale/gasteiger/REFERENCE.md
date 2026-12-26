@@ -53,16 +53,22 @@ format and publish charges in Frame row order. Only the validated
 charge column returns to the input Frame.
 
 CUDA builds the adjacency and allocates scratch during setup.
-A cooperative grid owns the molecule. A stable CSR scatter lists each bond at
-both ends in input order. Each row gathers only its own signed transfer
+Each device thread validates a bond and emits both directed keys
+`(source << 32) | destination`. Concurrent union operations link larger
+roots to smaller roots with atomic compare-and-swap and shorten paths.
+A remaining nonzero root identifies a disconnected fragment. CUB radix
+sorting groups each source into a CSR row and makes duplicate bonds
+adjacent. Only a validation status returns to the host at setup.
+A cooperative grid owns the molecule during equalization. Each row gathers only its own signed transfer
 from the frozen χ values, so the two visits update different atoms and
 need no atomics. For a bond (i, j), the contribution to i is
 `(χ_j − χ_i) × 2^−(k+1) / d_lower`. Reversing the indices preserves
 the divisor and negates the numerator. Ties transfer zero. This gives
 the same two updates as the unordered AmberTools pair traversal. Each
 sweep uses a grid barrier after freezing χ and another after CUB block
-reductions atomically accumulate squared changes. Alternating two sums
-lets every thread read the same RMS before that slot is reused. The grid
+reductions atomically accumulate squared changes. One thread checks
+the RMS and clears the sum. A third barrier publishes the stop flag to
+the entire grid. The grid
 scales to the occupancy limit and strides over larger molecules. Work per
 sweep and storage are linear in atoms plus bonds. When force storage is FP32, the component also
 retains the FP64 result for Frame retrieval, so molecular charge checks
