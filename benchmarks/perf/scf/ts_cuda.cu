@@ -18,7 +18,11 @@ ATV_PERF_CASE(s, {"scf.ts-cuda",
     cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, water_chain::kScfTol,
                       water_chain::kMaxIterations);
     cuda::scf::TkatchenkoScheffler ts(hf, .94, 20);
-    auto run = [&] { ts.run(frame); };
+    auto run = [&] {
+        // TS reuses the bare gradient at unchanged coordinates.
+        hf.forces(frame);
+        ts.run(frame);
+    };
     s.warmup(run);
     s.measure(1, "call", run);
     if (!std::isfinite(ts.correction.energy))

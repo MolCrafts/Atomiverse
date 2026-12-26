@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/gpw/basis_data/ts_tables.h"
+#include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/ts_grid.cuh"
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
@@ -262,7 +262,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
         views.push_back(view);
         data.insert(data.end(), ref.samples.begin(), ref.samples.end());
         slopes.insert(slopes.end(), ref.tangents.begin(), ref.tangents.end());
-        auto& row = cpu::gpw::kTsFreeAtom[z[i] - 1];
+        auto& row = ATV::dispersion::internal::kTsFreeAtom[z[i] - 1];
         free[i] = {row[0], row[1], row[2]};
         if (std::none_of(atoms.begin(), atoms.end(),
                          [&](auto& a) { return a.Z == z[i]; })) {

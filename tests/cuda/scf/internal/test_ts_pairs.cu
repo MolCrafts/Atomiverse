@@ -1,4 +1,4 @@
-#include "atomiverse/cpu/gpw/basis_data/ts_tables.h"
+#include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/scf/internal/ts_pairs.cuh"
 #include <cmath>
@@ -24,7 +24,8 @@ TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles) {
         double energy = 0;
         for (int i = 0; i < n; ++i) {
             const int z[] = {1, 6, 8};
-            const auto& row = ATV::cpu::gpw::kTsFreeAtom[z[i % 3] - 1];
+            const auto& row =
+                ATV::dispersion::internal::kTsFreeAtom[z[i % 3] - 1];
             atoms[i] = {row[0], row[1], row[2]};
             v[i] = 0.5 + 0.03 * (i % 21);
             xyz[3 * i] = 2.3 * (i % 5);

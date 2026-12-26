@@ -1,6 +1,6 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/core/dispersion/internal/ts.h"
-#include "atomiverse/cpu/gpw/basis_data/ts_tables.h"
+#include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
@@ -17,7 +17,8 @@ constexpr std::array species{1, 6, 8};
 constexpr auto free_atoms = [] {
     std::array<TsAtom, species.size()> result{};
     for (size_t i = 0; i < species.size(); ++i) {
-        const auto& row = gpw::kTsFreeAtom[species[i] - 1];
+        const auto& row =
+            ATV::dispersion::internal::kTsFreeAtom[species[i] - 1];
         result[i] = {row[0], row[1], row[2]};
     }
     return result;
