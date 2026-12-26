@@ -200,13 +200,13 @@ columns and catalog gaps.
 ## Molecular density-functional theory
 
 `rks` and `uks` use the public Python KS methods and a live PySCF reference.
-Inputs live in [`../systems/dft.json`](../systems/dft.json).
+Inputs live in [the DFT fixtures](../systems/dft.json) and [shared HF fixtures](../systems/hf.json).
 Run the complete declared acceptance matrix on a CPU compute allocation:
 
 ```sh
 python -m benchmarks run --method rks --method uks --tier acceptance \
   --threads 1 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
-  --out /path/to/fresh/dft-acceptance
+  --out dft-acceptance
 ```
 
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
@@ -225,11 +225,45 @@ response, and every force component is compared at 1e-6 Ha/Bohr, alongside
 the 1e-8 Ha energy gate. Spherical def2-SVP PBE/PBE0/CAM rows cover the Cartesian
 XC-density transformation needed by analytic gradients.
 
-The PBEsol, revPBE and RPBE rows cover only the declared STO-3G molecules.
+PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
+For each functional, def2-SVP adds RKS energies on water and forces on water
+and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
+spin) and triplet O₂ (both spins populated). Each force calculation also
+checks the energy.
+
+To compare just these 21 def2-SVP calculations with the
+[archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
+run the following from the repository root with the HF-enabled Python package
+and benchmark dependencies installed.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python - <<'PY'
+import json
+from pathlib import Path
+
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+from benchmarks.scf.dft import atv_adapter
+
+rows = {r.id: r for r in rks.rows + uks.rows}
+pins = Path("regressions/scf/gga-family-def2svp/pyscf.jsonl")
+for line in pins.read_text().splitlines():
+    pin = json.loads(line)
+    row = rows[pin["row"]]
+    system = next(s for s in row.systems if s.id == pin["system"]["id"])
+    cpu = next(p for p in row.participants if p.id == "atv.cpu")
+    values = atv_adapter(row, system, cpu, threads=1)()["observables"]
+    for check in row.checks:
+        key = check.observable
+        result = compare_values(values[key], pin[key], check.atol, check.rtol)
+        assert result["pass"], (row.id, system.id, key, result)
+PY
+```
 
 Each observation constructs and releases a fresh solver, molecule and grid.
-Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
-have different representations and require their own validation. This command
+The Gaussian CUDA participant covers only the LSDA/STO-3G energy row.
+The full acceptance command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
 
