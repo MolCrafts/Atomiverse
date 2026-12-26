@@ -101,17 +101,23 @@ error means a nonzero CUDA result for a zero CPU reference. Compare the
 off, wrapped_off and water_off rows with a D2-disabled solver before
 attributing a discrepancy to dispersion.
 
-CUDA reads the same padded CellList as the CPU. Each center block loads
-candidate indices, reconstructs the displacement from wrapped positions
-and translations, and tests the physical cutoff on the device. One thread
-evaluates each accepted positive image and updates the opposite force
-atomically, omitting both forces for self images. A block reduction combines
-the center force, energy and six virial components before atomic addition
-to the result. This avoids packing reverse edges or storing per-center
-tensor partials. Work and storage after image search are O(N + M) at fixed
-species count. Retrieval checks finiteness after the solve, before Frame
-unit conversion. Mounted execution rejects D2 because the candidate list
-uses host geometry.
+CUDA uses the same wrapped positions, positive translations and species
+parameters. On the solver stream a histogram, CUB exclusive scan and
+scatter group the primary sites into bins at least one cutoff wide.
+For each center i and positive translation T (including zero), tiles query
+the 27 bins around rᵢ − T. This visits exactly the candidate sites j for
+rⱼ + T without storing translated copies. For T = 0 only j > i contributes.
+Each accepted pair is evaluated once. Its opposite force is added atomically
+and the center force, energy and six virial entries use a CUB block sum
+followed by atomic additions. Self images contribute no force. This fuses
+both directed contributions without an edge list or a second cutoff test.
+
+For N atoms, S translations and M candidates, work at fixed density and
+cutoff is O(NS + M) and storage is O(N + S) at fixed species count.
+The bin count and the number of center, translation and tile combinations
+must each fit a signed 32-bit index. Retrieval checks finiteness after
+the solve, before Frame unit conversion. D2 requires standalone execution
+with a fixed orthorhombic geometry for each solve.
 
 ### Reproducible electronic contributions
 

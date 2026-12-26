@@ -7,27 +7,31 @@ using namespace ATV;
 using ATV::cuda::gpw::internal::PeriodicD2;
 
 TEST(PeriodicD2, RetrieveMatchesGpwCpuForDirectedPeriodicImages) {
-    cpu::Frame frame(3);
-    frame.box = cpu::Box::orthorhombic(5, 6, 7);
-    for (int i = 0; i < 3; ++i) {
-        frame.span(kAtom_atomic_number)[i] = i == 1 ? 8 : 1;
-        frame.span(kAtom_x)[i] = 4.7 + i * 2.2;
-        frame.span(kAtom_y)[i] = -1.3 * i;
-        frame.span(kAtom_z)[i] = 1.8 * i + 0.13 * i * i;
+    for (const auto [n, cutoff] :
+         {std::pair{3, 38.0}, std::pair{137, 14.0}, std::pair{137, 3.2}}) {
+        SCOPED_TRACE(cutoff);
+        cpu::Frame frame(n);
+        frame.box = cpu::Box::orthorhombic(5, 6, 7);
+        for (int i = 0; i < n; ++i) {
+            frame.span(kAtom_atomic_number)[i] = i == 1 ? 8 : 1;
+            frame.span(kAtom_x)[i] = 4.7 + i * 2.2 + 0.00017 * i * i;
+            frame.span(kAtom_y)[i] = -1.3 * i + 0.00031 * i * i;
+            frame.span(kAtom_z)[i] = 1.8 * i + 0.13 * i * i;
+        }
+        const pw::D2 model{0.75, cutoff, {{1, {5, 1.9}}, {8, {24, 2.5}}}};
+        const auto expected = cpu::gpw::internal::periodic_d2(frame, model);
+        const auto actual = PeriodicD2(frame, model, nullptr).retrieve();
+        EXPECT_NEAR(actual.energy_ha, expected.energy_ha,
+                    1e-9 * std::abs(expected.energy_ha));
+        for (int i = 0; i < n; ++i)
+            for (int a = 0; a < 3; ++a)
+                EXPECT_NEAR(actual.forces_ha_bohr[i][a],
+                            expected.forces_ha_bohr[i][a],
+                            1e-9 * std::abs(expected.forces_ha_bohr[i][a]));
+        for (int a = 0; a < 6; ++a)
+            EXPECT_NEAR(actual.virial_ha[a], expected.virial_ha[a],
+                        1e-9 * std::abs(expected.virial_ha[a]));
     }
-    const pw::D2 model{0.75, 38, {{1, {5, 1.9}}, {8, {24, 2.5}}}};
-    const auto expected = cpu::gpw::internal::periodic_d2(frame, model);
-    const auto actual = PeriodicD2(frame, model, nullptr).retrieve();
-    EXPECT_NEAR(actual.energy_ha, expected.energy_ha,
-                1e-9 * std::abs(expected.energy_ha));
-    for (int i = 0; i < 3; ++i)
-        for (int a = 0; a < 3; ++a)
-            EXPECT_NEAR(actual.forces_ha_bohr[i][a],
-                        expected.forces_ha_bohr[i][a],
-                        1e-9 * std::abs(expected.forces_ha_bohr[i][a]));
-    for (int a = 0; a < 6; ++a)
-        EXPECT_NEAR(actual.virial_ha[a], expected.virial_ha[a],
-                    1e-9 * std::abs(expected.virial_ha[a]));
 }
 
 TEST(PeriodicD2, RetrieveOmitsSelfForceAtInclusiveBoundary) {
