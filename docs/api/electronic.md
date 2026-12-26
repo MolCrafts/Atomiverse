@@ -5,7 +5,21 @@ Mean-field methods, their results, the plane-wave and GPW solvers, the semiempir
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
+::: ATV::cpu::scf::BasisSet
+
 ::: ATV::cpu::scf::RHF
+
+::: ATV::cpu::scf::SelectedCI
+
+::: ATV::cpu::scf::SelectedCIResult
+
+::: ATV::cuda::scf::SelectedCI
+
+::: ATV::cpu::scf::ADC
+
+::: ATV::cuda::scf::ADC
+
+::: ATV::cpu::scf::IPADC2Result
 
 ::: ATV::cpu::scf::UHF
 
@@ -18,6 +32,10 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::cpu::scf::KUHF
 
 ::: ATV::cpu::scf::RKS
+
+::: ATV::cpu::scf::RKS::grid_electrons
+
+::: ATV::cpu::scf::RKS::grid_xc_energy
 
 ::: ATV::cpu::scf::D3Zero
 
@@ -75,7 +93,13 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::semiempirical::RM1
 
+::: ATV::cpu::semiempirical::DFTB0
+
+::: ATV::cuda::semiempirical::DFTB0
+
 ::: ATV::cpu::semiempirical::DFTB2
+
+::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1
 

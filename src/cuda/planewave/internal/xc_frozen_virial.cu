@@ -138,8 +138,8 @@ void evaluate_lsda_frozen_virial(FFTPlan3D& quadrature, const int* h,
                              quadrature.nx(), quadrature.ny(), quadrature.nz(),
                              stream);
     quadrature.c2r(scratch.half, scratch.rho);
-    ATV::cuda::xc::xc_lsda_grid(scratch.rho, scratch.v, scratch.epsilon,
-                                quadrature.nr(), stream);
+    ATV::cuda::xc::internal::xc_lsda_pw_grid(
+        scratch.rho, scratch.v, scratch.epsilon, quadrature.nr(), stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     const double dV = omega / quadrature.nr();
     ATV::cuda::xc::xc_energy(scratch.rho, scratch.epsilon, quadrature.nr(), dV,
