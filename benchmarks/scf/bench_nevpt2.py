@@ -2,15 +2,14 @@
 from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.hf import row
 
-_rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["h2", "water"])
 SPEC = Method(id="nevpt2", rows=[Row(
-    id="nevpt2.sto3g.energy",
-    label="SC-NEVPT2/CAS(2,2)/STO-3G",
+    id=f"nevpt2.{key}.energy",
+    label=f"SC-NEVPT2/CAS(2,2)/{basis}",
     capability="post-hf.nevpt2.energy",
     task="energy",
-    model={**_rhf.model, "correlation": "NEVPT2", "ncas": 2, "nelecas": 2},
-    systems=_rhf.systems,
-    participants=[p for p in _rhf.participants if p.backend == "cpu"],
+    model={**reference.model, "correlation": "NEVPT2", "ncas": 2, "nelecas": 2},
+    systems=reference.systems,
+    participants=[p for p in reference.participants if p.backend == "cpu"],
     reference="pyscf.cpu",
     checks=[
         Check(observable=name, unit="Ha", atol=1e-8,
@@ -18,7 +17,10 @@ SPEC = Method(id="nevpt2", rows=[Row(
         for name in ("energy_hartree", "hf_energy_hartree", "correlation_energy_hartree",
                      "casscf_correlation_hartree", "pt2_hartree")
     ],
-)])
+) for key, basis, names in [
+    ("sto3g", "STO-3G", ["h2", "water"]),
+    ("def2tzvppd", "def2-TZVPPD", ["h2"]),
+] for reference in [row("RHF", f"{key}.energy", "energy", basis, names)]])
 
 if __name__ == "__main__":
     from benchmarks.__main__ import method_main

@@ -21,6 +21,7 @@
 /// whether the residual met `orb_tol` for the NEVPT2 integral entry.
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -50,7 +52,8 @@ void embed_rdms(int n_mo, int ncore, int ncas,
                 xt::xtensor<double, 4>& g2) {
     const std::size_t n = static_cast<std::size_t>(n_mo);
     g1 = xt::zeros<double>({n, n});
-    g2 = xt::zeros<double>({n, n, n, n});
+    const auto m = static_cast<std::size_t>(ncore + ncas);
+    g2 = xt::zeros<double>({m, m, m, m});
 
     // Core: γ_ii = 2.
     for (int i = 0; i < ncore; ++i)
@@ -97,14 +100,15 @@ xt::xtensor<double, 2> generalized_fock(const xt::xtensor<double, 2>& h,
     const int n = static_cast<int>(h.shape(0));
     xt::xtensor<double, 2> F = xt::zeros<double>(
         {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    const int m = static_cast<int>(rdm2.shape(0));
     for (int p = 0; p < n; ++p) {
-        for (int q = 0; q < n; ++q) {
+        for (int q = 0; q < m; ++q) {
             double f = 0.0;
-            for (int r = 0; r < n; ++r)
+            for (int r = 0; r < m; ++r)
                 f += h(p, r) * rdm1(r, q);
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s)
-                    for (int t = 0; t < n; ++t)
+            for (int r = 0; r < m; ++r)
+                for (int s = 0; s < m; ++s)
+                    for (int t = 0; t < m; ++t)
                         f += g(p, r, s, t) * rdm2(r, q, s, t);
             F(p, q) = f;
         }
@@ -239,7 +243,35 @@ void CasscfCycle::rotate() {
 void CasscfCycle::casci() {
     const auto start = LogClock::now();
     h_mo = mo_hcore(ints.Hcore, C, n_mo);
-    g_mo = ao2mo_full(ints.ERI, C, n_mo);
+    // The CI and generalized Fock use (pk|ij) with only p unrestricted.
+    // Contract three leading AO indices into the core + active block,
+    // then leave the full MO index contiguous for the last product.
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(C.shape(0)), m = ncore + ncas;
+    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n)
+        throw std::overflow_error("CASSCF: AO dimensions exceed BLAS range");
+    const int cube = n * n * n;
+    std::vector<double> first(static_cast<std::size_t>(m) * cube);
+    std::vector<double> second(static_cast<std::size_t>(m) * n * n);
+    std::vector<double> third(static_cast<std::size_t>(m) * m * m * n);
+    gemm('N', 'T', cube, m, n, 1, ints.ERI.data(), cube, C.data(), n_mo, 0,
+         first.data(), cube);
+    for (int i = 0; i < m; ++i) {
+        gemm('N', 'T', n * n, m, n, 1,
+             first.data() + static_cast<std::size_t>(i) * cube, n * n, C.data(),
+             n_mo, 0, second.data(), n * n);
+        for (int j = 0; j < m; ++j)
+            gemm('N', 'T', n, m, n, 1, second.data() + j * n * n, n, C.data(),
+                 n_mo, 0,
+                 third.data() + (static_cast<std::size_t>(i) * m + j) * m * n,
+                 n);
+    }
+    auto ijkp = xt::xtensor<double, 4>::from_shape(
+        {static_cast<std::size_t>(m), static_cast<std::size_t>(m),
+         static_cast<std::size_t>(m), static_cast<std::size_t>(n_mo)});
+    gemm('N', 'N', n_mo, m * m * m, n, 1, C.data(), n_mo, third.data(), n, 0,
+         ijkp.data(), n_mo);
+    g_mo = xt::transpose(ijkp, {3, 2, 0, 1});
     const auto transformed = LogClock::now();
 
     // Frozen-core energy (closed-shell).

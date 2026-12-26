@@ -3,7 +3,8 @@ from benchmarks.scf.bench_nevpt2 import SPEC
 
 
 def test_nevpt2_compares_pt2_independently_of_casscf():
-    row, = SPEC.rows
+    row, large = SPEC.rows
+    assert large.model["basis"] == "def2-TZVPPD" and not large.model["cartesian"]
     assert row.model["ncas"] == row.model["nelecas"] == 2
     assert row.model["cartesian"] and row.model["correlation"] == "NEVPT2"
     assert [s.id for s in row.systems] == ["h2", "water"]

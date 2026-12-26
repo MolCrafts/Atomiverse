@@ -63,7 +63,8 @@ struct CasscfCycle {
     xt::xtensor<double, 2> C;
     xt::xtensor<double, 2> K;
     xt::xtensor<double, 2> h_mo;
-    xt::xtensor<double, 4> g_mo;
+    xt::xtensor<double, 4>
+        g_mo; ///< (pk|ij), k,i,j in core or active during CASCI.
     CiSolution ci;
     std::vector<std::pair<int, int>> pairs;
     std::vector<double>

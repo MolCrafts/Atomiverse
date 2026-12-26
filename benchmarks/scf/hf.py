@@ -506,6 +506,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 mc.fcisolver.conv_tol = 1e-14
                 mc.max_cycle_macro = 50
                 mc.chkfile = None
+                macros = []
+                mc.callback = lambda env: macros.append(env["imacro"])
                 mc.kernel()
                 if not mc.converged:
                     raise NotConverged("PySCF CASSCF orbital optimization failed")
@@ -600,7 +602,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if mrpt is not None:
                 settings.update(correlation="pyscf.mrpt.NEVPT", ncas=mc.ncas, nelecas=sum(mc.nelecas),
                                 ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
-                                orbital_tol=mc.conv_tol_grad, checkpoint=False)
+                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0), checkpoint=False)
             elif fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)
