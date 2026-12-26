@@ -279,6 +279,15 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
 
 } // namespace
 
+xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
+                                       const xt::xtensor<double, 2>& Co,
+                                       const xt::xtensor<double, 2>& Cv,
+                                       const xt::xtensor<double, 2>& left,
+                                       const xt::xtensor<double, 2>& right) {
+    return finish_ovov(cached_half(cache, Co, Cv), Co.shape(1), Cv.shape(1),
+                       left, right, true);
+}
+
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,
                                   const xt::xtensor<double, 2>& C, int n_occ,
                                   int n_mo) {
@@ -437,8 +446,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
                 xt::view(C, xt::all(), xt::range(n_active, n_active + n_vir));
             const auto start = LogClock::now();
             const auto result =
-                evaluate(finish_ovov(cached_half(*cached_jk, Co, Cv),
-                                     Co.shape(1), Cv.shape(1), Co, Cv, true));
+                evaluate(ao2mo_cached_ov(*cached_jk, Co, Cv, Co, Cv));
 
             // Bound the Frobenius norm of the omitted Cartesian AO tensor by
             // n_cart² * schwarz, and propagate through each coefficient block.

@@ -80,6 +80,9 @@ class ExactJK {
     /// no bare Coulomb cache to read. Cached rows use the working AO basis.
     [[nodiscard]] std::optional<double> coulomb_cache_screening_bound() const;
 
+    /// Frobenius bound on discarded Cartesian integrals of a bare cache.
+    [[nodiscard]] std::optional<double> coulomb_cache_frobenius_bound() const;
+
     /// Expand one canonical AO pair's row into an n × n working-basis matrix.
     /// Requires an admitted bare Coulomb cache and space for n² doubles.
     void unpack_coulomb_cache_row(std::size_t pair, double* ao) const;
