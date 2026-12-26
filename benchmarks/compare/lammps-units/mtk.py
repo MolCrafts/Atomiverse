@@ -129,28 +129,31 @@ def replay(device):
                 del sim
                 with MrecReader(path) as reader:
                     assert list(reader.step) == list(range(previous + 1))
-            if (mt, mp) == (3, 3) and len(steps) > 1:
-                for t, p in ((1, 3), (3, 1)):
-                    wrong = next(
-                        r
-                        for r in rows
-                        if (r["axes"], r["mt"], r["mp"], r["step"]) == (axes, t, p, 20)
-                    )
-                    miss = errors(frame, wrong)["force"]
-                    assert miss > 1e-8
-                    print(
-                        json.dumps(
-                            dict(
-                                version=20250722,
-                                axes=axes,
-                                step=20,
-                                reference=[t, p],
-                                actual=[mt, mp],
-                                rejected_force_error=miss,
-                            )
+            if (mt, mp) in ((1, 3), (3, 1)) and len(steps) > 1:
+                # Hold the (3,3) oracle fixed and change just one client chain.
+                reference = next(
+                    r
+                    for r in rows
+                    if (r["axes"], r["mt"], r["mp"], r["step"]) == (axes, 3, 3, 20)
+                )
+                miss = errors(frame, reference)["force"]
+                assert miss > 1e-8
+                print(
+                    json.dumps(
+                        dict(
+                            version=20250722,
+                            axes=axes,
+                            step=20,
+                            reference=[3, 3],
+                            actual=[mt, mp],
+                            rejected_force_error=miss,
                         )
-                    )
-    print(json.dumps(dict(version=20250722, samples=len(rows), maximum=worst)))
+                    ),
+                    flush=True,
+                )
+    print(
+        json.dumps(dict(version=20250722, samples=len(rows), maximum=worst)), flush=True
+    )
 
 
 def metal(device):
@@ -185,19 +188,23 @@ def metal(device):
     dx = xyz - (dump[:, 2:5] - lo)
     lengths = np.asarray(frame.box.lengths)
     dx -= lengths * np.rint(dx / lengths)
-    state_error = max(
-        np.max(abs(dx)),
-        np.max(abs(v - dump[:, 5:8])) / np.max(abs(dump[:, 5:8])),
-        np.max(abs(f - dump[:, 8:])) / np.max(abs(dump[:, 8:])),
+    state_error = np.max(
+        [
+            np.max(abs(dx)),
+            np.max(abs(v - dump[:, 5:8])) / np.max(abs(dump[:, 5:8])),
+            np.max(abs(f - dump[:, 8:])) / np.max(abs(dump[:, 8:])),
+        ]
     )
     scale = abs(last["PotEng"]) + abs(last["KinEng"])
-    energy = max(
-        abs(frame.meta[k] - last[name]) / scale
-        for k, name in (
-            ("energy", "PotEng"),
-            ("kinetic", "KinEng"),
-            ("conserved", "Econserve"),
-        )
+    energy = np.max(
+        [
+            abs(frame.meta[k] - last[name]) / scale
+            for k, name in (
+                ("energy", "PotEng"),
+                ("kinetic", "KinEng"),
+                ("conserved", "Econserve"),
+            )
+        ]
     )
     press = abs(np.mean(pressure(frame)[:3]) * 1.602176634e6 - last["Press"]) / max(
         abs(th["Press"])
@@ -223,33 +230,43 @@ def metal(device):
 def bulk(device):
     from lammps import lammps
 
+    if os.environ.get("OMP_NUM_THREADS") != "1":
+        raise ValueError("Set OMP_NUM_THREADS=1 for single-rank LAMMPS timing")
     sim = lammps(cmdargs=["-log", "none", "-screen", "none"])
     assert sim.version() == 20250722
     print(
         json.dumps(
             dict(
                 load_before=os.getloadavg(),
-                threads=os.environ["OMP_NUM_THREADS"],
+                threads=1,
+                equilibration=500,
+                density=0.8,
+                temperature=1.5,
+                pressure=3.0,
+                dt=0.005,
+                tau_T=0.2,
+                tau_P=2.0,
                 lammps=sim.version(),
                 atomiverse=av.__version__,
             )
         ),
         flush=True,
     )
-    sim.commands_string("""
+    forces = """mass 1 1
+pair_style lj/cut 2.5
+pair_coeff 1 1 1 1
+pair_modify shift no
+neighbor 0.3 bin
+neigh_modify every 1 delay 0 check yes
+timestep 0.005"""
+    sim.commands_string(f"""
 units lj
 atom_style atomic
 lattice fcc 0.8
 region cell block 0 23 0 23 0 23
 create_box 1 cell
 create_atoms 1 box
-mass 1 1
-pair_style lj/cut 2.5
-pair_coeff 1 1 1 1
-pair_modify shift no
-neighbor 0.3 bin
-neigh_modify every 1 delay 0 check yes
-timestep 0.005
+{forces}
 velocity all create 1.5 45131 mom yes
 fix eq all nvt temp 1.5 1.5 0.2
 thermo 0
@@ -257,6 +274,7 @@ run 500 post no
 unfix eq
 """)
     n = sim.get_natoms()
+    assert n == 4 * 23**3
     length = sim.extract_box()[1][0]
     x, v = (sim.gather_atoms(key, 1, 3) for key in ("x", "v"))
     cpu, oracle = [], []
@@ -279,15 +297,10 @@ atom_style atomic
 region cell block 0 {length} 0 {length} 0 {length}
 create_box 1 cell
 """)
-        assert sim.create_atoms(n, None, [1] * n, x, v) == n
-        sim.commands_string("""
-mass 1 1
-pair_style lj/cut 2.5
-pair_coeff 1 1 1 1
-pair_modify shift no
-neighbor 0.3 bin
-neigh_modify every 1 delay 0 check yes
-timestep 0.005
+        created = sim.create_atoms(n, None, [1] * n, x, v)
+        assert created == n
+        sim.commands_string(f"""
+{forces}
 fix nh all npt temp 1.5 1.5 0.2 iso 3 3 2 tchain 3 pchain 3 fixedpoint 0 0 0 mtk yes
 thermo_style custom step temp pe ke press vol
 thermo_modify norm no
@@ -298,8 +311,13 @@ run 10 post no
         sim.command("run 50 pre no post no")
         oracle.append(perf_counter() - start)
         np.testing.assert_allclose(
-            [frame.meta["energy"], frame.meta["kinetic"], frame.box.volume()],
-            [sim.get_thermo(k) for k in ("pe", "ke", "vol")],
+            [
+                frame.meta["energy"],
+                frame.meta["kinetic"],
+                frame.box.volume(),
+                pressure(frame)[:3].mean(),
+            ],
+            [sim.get_thermo(k) for k in ("pe", "ke", "vol", "press")],
             rtol=1e-8,
             atol=0,
         )
