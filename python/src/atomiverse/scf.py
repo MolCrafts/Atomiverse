@@ -187,6 +187,11 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
 
+if hasattr(_cpp, "CASCI") and hasattr(_cpp, "CASCIResult"):
+    CASCI = _cpp.CASCI
+    CASCIResult = _cpp.CASCIResult
+    __all__ += ["CASCI", "CASCIResult"]
+
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result

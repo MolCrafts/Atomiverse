@@ -386,6 +386,43 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
+    using ATV::cpu::scf::CASCIResult;
+    using RestrictedCASCI = ATV::cpu::scf::CASCI<RHF>;
+    nb::class_<CASCIResult>(
+        m, "CASCIResult",
+        "Closed-shell CASCI energies in Hartree and orbital counts.")
+        .def_ro("e_casci", &CASCIResult::e_casci,
+                "Total energy including nuclei and core [Ha].")
+        .def_ro("e_corr", &CASCIResult::e_corr, "Total minus RHF energy [Ha].")
+        .def_ro("ncas", &CASCIResult::ncas)
+        .def_ro("nelecas", &CASCIResult::nelecas)
+        .def_ro("ncore", &CASCIResult::ncore);
+    nb::class_<RestrictedCASCI>(m, "CASCI",
+                                "Dense active-space CI on fixed RHF orbitals.")
+        .def(
+            "__init__",
+            [](RestrictedCASCI* self, MethodHandle<RHF>& rhf) {
+                new (self) RestrictedCASCI(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](RestrictedCASCI& self, nb::object frame, int ncas, int nelecas) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                const auto result = [&] {
+                    nb::gil_scoped_release release;
+                    return self.run(work, ncas, nelecas);
+                }();
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
+            "Converge RHF and solve for an even active electron count in up to "
+            "14 spatial orbitals and 2000 determinants. Return energies in "
+            "Hartree "
+            "and leave the RHF energy in frame.meta['energy'] in Frame units.");
+
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
         "Unrestricted Hartree-Fock (UHF): the same exact-exchange mean-field "

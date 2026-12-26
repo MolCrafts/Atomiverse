@@ -1,5 +1,9 @@
+#include <limits>
+#include <utility>
+
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 
 namespace {
@@ -26,5 +30,42 @@ TEST(Fci, FciHamiltonianRejectsMissingEriAndUnsupportedReferences) {
     const SlaterDeterminant open{c, {0.0}, {1.0}, 1, c, {0.0}, {0.0}, 0};
     EXPECT_THROW(fci_hamiltonian(ints, open), std::invalid_argument);
     EXPECT_THROW(fci_energy(ints, open, 0.), std::invalid_argument);
+}
+
+TEST(Fci, CasciEnergyIncludesFrozenCoreAndMatchesFullSpace) {
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-3., 0.}, {0., -1.}};
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    ints.ERI(0, 0, 0, 0) = 1.;
+    ints.ERI(1, 1, 1, 1) = 0.5;
+    ints.V_nuc = 2.;
+    const RealMatrix c{{1., 0.}, {0., 1.}};
+    const SlaterDeterminant det{c, {-3., -1.}, {1., 1.}, 2};
+    // Frozen shift = 2 - 6 + 1 = -3 Ha. Active pair = -2 + 0.5.
+    const auto result = casci_energy(ints, det, -4.5, 1, 2);
+    EXPECT_EQ(result.ncore, 1);
+    EXPECT_EQ(result.e_casci, -4.5);
+    EXPECT_EQ(result.e_corr, 0.);
+    EXPECT_NEAR(casci_energy(ints, det, -4.5, 2, 4).e_casci,
+                fci_energy(ints, det, -4.5).e_fci, 1e-12);
+    const SlaterDeterminant pair{c, {-3., -1.}, {1., 0.}, 1};
+    EXPECT_EQ(casci_energy(ints, pair, -3., 1, 0).e_casci, -3.);
+}
+
+TEST(Fci, CasciEnergyRejectsInvalidActiveSpaces) {
+    internal::IntegralWorkspace ints;
+    ints.ERI = {{{{1.}}}};
+    const SlaterDeterminant det{RealMatrix{{1.}}, {0.}, {1.}, 1};
+    for (auto [orbitals, electrons] : {std::pair{0, 2},
+                                       {-1, 2},
+                                       {1, -2},
+                                       {1, 1},
+                                       {1, 4},
+                                       {2, 4},
+                                       {2, 2},
+                                       {std::numeric_limits<int>::max(), 0}}) {
+        EXPECT_THROW(casci_energy(ints, det, 0., orbitals, electrons),
+                     std::invalid_argument);
+    }
 }
 } // namespace

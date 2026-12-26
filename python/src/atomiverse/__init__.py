@@ -91,6 +91,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
 ``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
+``scf.CASCI``                         ``CASCI``                   ``cpu::scf::CASCI<RHF>``
+``scf.CASCIResult``                   ``CASCIResult``             ``cpu::scf::CASCIResult``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
@@ -376,6 +378,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "GHF": ("atomiverse.scf", "GHF"),
     "MP2": ("atomiverse.scf", "MP2"),
     "MP2Result": ("atomiverse.scf", "MP2Result"),
+    "CASCI": ("atomiverse.scf", "CASCI"),
+    "CASCIResult": ("atomiverse.scf", "CASCIResult"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
@@ -526,6 +530,8 @@ _PUBLIC: tuple[str, ...] = (
     "GHF",
     "MP2",
     "MP2Result",
+    "CASCI",
+    "CASCIResult",
     "MP3",
     "MP3Result",
     "RKS",

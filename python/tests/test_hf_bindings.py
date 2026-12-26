@@ -309,3 +309,28 @@ def test_cuda_rks_restricted_grid_contract():
         limited.run(frame)
     assert not limited.converged() and limited.iterations() == 0
     assert frame.meta["energy"] == -314.15
+
+
+def test_casci_keeps_reference_alive_and_preserves_rhf_frame_energy():
+    import atomiverse as av
+
+    assert av.CASCI is scf.CASCI and av.CASCIResult is scf.CASCIResult
+    method = av.CASCI(av.RHF(basis="STO-3G", tol=1e-12))
+    gc.collect()
+    frame = h2_frame()
+    result = method.run(frame, ncas=2, nelecas=2)
+    assert isinstance(result, scf.CASCIResult)
+    assert (result.ncore, result.ncas, result.nelecas) == (0, 2, 2)
+    assert result.e_corr < 0
+    assert frame.meta["energy"] == pytest.approx(
+        (result.e_casci - result.e_corr) * 27.211386245988, abs=1e-8
+    )
+    with pytest.raises(AttributeError):
+        result.e_casci = 0.0
+
+
+def test_casci_rejects_odd_active_electron_count_without_frame_write():
+    frame = h2_frame()
+    with pytest.raises(ValueError, match="even nelecas"):
+        scf.CASCI(scf.RHF(basis="STO-3G")).run(frame, 2, 1)
+    assert frame.meta["energy"] == -314.15

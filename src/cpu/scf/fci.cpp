@@ -148,15 +148,18 @@ CASCIResult casci_energy(const internal::IntegralView& ints,
             "casci_energy: ncore=" + std::to_string(ncore)
             + " is negative (nelecas too large for the reference occupation)");
     }
-    if (ncore + ncas > n_mo) {
-        throw std::invalid_argument("casci_energy: ncore+ncas="
-                                    + std::to_string(ncore + ncas)
-                                    + " exceeds n_mo=" + std::to_string(n_mo));
+    if (ncas > n_mo - ncore) {
+        throw std::invalid_argument(
+            "casci_energy: ncore+ncas="
+            + std::to_string(static_cast<long long>(ncore) + ncas)
+            + " exceeds n_mo=" + std::to_string(n_mo));
     }
 
-    // Full MO integrals; active block is the contiguous window [ncore, ncore+ncas).
-    const xt::xtensor<double, 2> h_full = mo_hcore(ints.Hcore, C, n_mo);
-    const xt::xtensor<double, 4> g_full = ao2mo_full(ints.ERI, C, n_mo);
+    ci_dimension(ncas, n_act_a, n_act_b);
+    // Only the core and active orbitals enter the Hamiltonian.
+    const int retained = ncore + ncas;
+    const auto h_full = mo_hcore(ints.Hcore, C, retained);
+    const auto g_full = ao2mo_full(ints.ERI, C, retained);
 
     // Frozen-core energy (closed-shell): E_c = Σ_i 2 h_ii + Σ_ij [2 (ii|jj) − (ij|ji)].
     double e_core = ints.V_nuc;
