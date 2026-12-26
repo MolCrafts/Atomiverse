@@ -454,6 +454,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
     } clear_callbacks{*loop_};
+    // Keep the accepted result and its stress through input validation.
+    cached_stress_.reset();
     result_ = PWResult{};
     const int n_elec = prob.ions.n_elec;
     const bool use_smear = smearing != ATV::electronic::Smearing::none;
@@ -950,8 +952,6 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry,
         *stress_out = cached_stress_->sigma;
         return result_;
     }
-    result_ = PWResult{};
-    cached_stress_.reset();
     validate_members();
     if (stress_out && !(geometry.box.volume() > 0))
         throw std::invalid_argument(
@@ -1033,8 +1033,6 @@ void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) {
-    result_ = PWResult{};
-    cached_stress_.reset();
     validate_members();
     if (!this->borrowed_backend_ || ctx.exec.backend != this->borrowed_backend_
         || this->borrowed_frame_ != &device)

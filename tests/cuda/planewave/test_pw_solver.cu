@@ -159,6 +159,15 @@ TEST(PW, LastResultIsEmptyBeforeFirstRun) {
     EXPECT_FALSE(pw.last_result().converged);
 }
 
+TEST(PW, RunRejectsMissingSpeciesBeforeEnergyPublication) {
+    auto method = make_supported();
+    auto frame = make_h2_cubic(6);
+    frame.span(kAtom_atomic_number)[1] = 8;
+    frame.meta.get(kEnergy) = 123;
+    EXPECT_THROW(method.run(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), 123);
+}
+
 TEST(PW, RunRejectsUnsupportedXc) {
     auto frame = make_h_atom();
     // BLYP has no device kernel — LSDA and the PBE family do. The gate must throw
