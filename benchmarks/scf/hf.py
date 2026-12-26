@@ -156,6 +156,22 @@ def _correlation_observables(hf, total, correlation, **components):
     return values
 
 
+def _cis_observables(channel, count, energy, strength, moments):
+    """Remove phase and degenerate-subspace rotations before componentwise comparison."""
+    np = importlib.import_module("numpy")
+    if (energy.shape != (count,) or strength.shape != (count,) or moments.shape != (count, 3)
+            or not all(np.isfinite(x).all() for x in (energy, strength, moments))
+            or np.any(energy <= 0) or np.any(np.diff(energy) < 0) or np.any(strength < 0)):
+        raise ScientificFailure(f"Invalid {channel} CIS spectrum")
+    if channel == "triplet" and (moments.any() or strength.any()):
+        raise ScientificFailure("RHF triplets must be exactly dark")
+    starts = np.r_[0, np.flatnonzero(np.diff(energy) > 1e-6) + 1]
+    products = moments[:, :, None] * moments[:, None, :]
+    return {f"{channel}_energy_ev": energy.tolist(),
+            f"{channel}_strength": np.add.reduceat(strength, starts).tolist(),
+            f"{channel}_gram": np.add.reduceat(products, starts).tolist()}
+
+
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
     if not participant.available:
         raise CapabilityUnavailable(participant.unavailable_reason or "Declared native capability unavailable")
@@ -194,7 +210,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 2: 4.003, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -248,7 +264,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             observables = {"energy_hartree": energy}
             if correlation_method == "FCI":
                 observables = _correlation_observables(hf_energy, result.e_fci, result.e_corr)
-            elif correlation_method == "MP2":
+            if row.task == "cis":
+                count = row.model["n_states"]
+                tda = scf.TDA(solver)
+                for channel in scf.ExcitationChannel:
+                    spectrum = tda.run(count, channel)
+                    observables.update(_cis_observables(
+                        channel.name, count, spectrum.energy_ev, spectrum.oscillator_strength,
+                        spectrum.transition_dipole_au))
+            if correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     opposite_spin_energy_hartree=result.e_corr_os, same_spin_energy_hartree=result.e_corr_ss)
@@ -272,7 +296,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_mixing_norm"] = norm
             observed = dict(iterations=int(solver.iterations()), converged=True,
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
-                            solver_type=type(solver).__name__, energy_only=row.task != "forces",
+                            solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation_method == "FCI":
@@ -314,6 +338,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     if cls is None:
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
+    tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
@@ -372,7 +397,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
         correlation = None
-        if correlation_method is not None:
+        if correlation_method is not None or tdscf is not None:
             mf.chkfile = None
         try:
             dm0 = None
@@ -405,6 +430,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if not correlation.converged or ci.shape != shape:
                     raise ScientificFailure("PySCF FCI failed to converge in the complete sector")
                 observables = _correlation_observables(energy, total, total - energy)
+            if tdscf is not None:
+                count = row.model["n_states"]
+                for channel in ("singlet", "triplet"):
+                    td = tdscf.TDA(mf)
+                    td.singlet = channel == "singlet"
+                    td.nstates = count
+                    td.conv_tol = row.model["td_conv_tol"]
+                    td.max_cycle = row.model["td_max_cycle"]
+                    td.kernel()
+                    if len(td.converged) != count or not all(td.converged):
+                        raise NotConverged(f"PySCF {channel} CIS roots did not converge")
+                    observables.update(_cis_observables(
+                        channel, count, td.e * HARTREE_IN_EV, td.oscillator_strength(),
+                        td.transition_dipole()))
             elif mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)

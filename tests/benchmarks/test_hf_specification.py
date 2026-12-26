@@ -12,6 +12,7 @@ import pytest
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
 from benchmarks.scf.bench_rhf import SPEC as RHF
+from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
@@ -289,3 +290,25 @@ def test_declared_unavailable_ghf_cuda_has_explicit_status_before_engine_import(
     with pytest.raises(hf.CapabilityUnavailable) as failure:
         hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
     assert failure.value.benchmark_status == "not_implemented"
+
+
+def test_cis_tiers_keep_only_methane_in_smoke():
+    methane, formaldehyde, water = RHF_CIS.rows
+    assert methane.systems[0].tiers == ["smoke", "acceptance", "performance"]
+    assert formaldehyde.systems[0].tiers == water.systems[0].tiers == ["acceptance", "performance"]
+
+
+def test_cis_observables_group_degenerate_roots_and_preserve_cartesian_products():
+    energy = np.array([2.0, 2.0000005, 2.1])
+    strength = np.array([0.2, 0.3, 0.4])
+    moments = np.array([[1., 0., 0.], [0., 2., 0.], [1., -1., 0.]])
+    result = hf._cis_observables("singlet", 3, energy, strength, moments)
+    assert result["singlet_energy_ev"] == energy.tolist()
+    assert result["singlet_strength"] == [0.5, 0.4]
+    np.testing.assert_array_equal(result["singlet_gram"], [
+        np.diag([1., 4., 0.]), [[1., -1., 0.], [-1., 1., 0.], [0., 0., 0.]]])
+
+
+def test_cis_observables_reject_even_a_faint_triplet():
+    with pytest.raises(hf.ScientificFailure, match="exactly dark"):
+        hf._cis_observables("triplet", 1, np.ones(1), np.zeros(1), np.full((1, 3), 1e-16))

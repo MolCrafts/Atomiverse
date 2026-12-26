@@ -31,6 +31,10 @@ Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
+::: ATV::cpu::scf::ExcitationChannel
+
+::: ATV::cpu::scf::ExcitedStatesResult
+
 ::: ATV::cpu::scf::TDA
 
 ::: ATV::cpu::scf::KUHF

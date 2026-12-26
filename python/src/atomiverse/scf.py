@@ -74,6 +74,11 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    After ``rhf.run(frame)``, request the lowest CIS roots. The returned
+    ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
+    and dimensionless strengths. Triplet moments and strengths vanish.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -172,6 +177,9 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
+TDA = _cpp.TDA
+ExcitationChannel = _cpp.ExcitationChannel
+ExcitedStatesResult = _cpp.ExcitedStatesResult
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 UKS = _cpp.UKS
@@ -179,6 +187,7 @@ ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
