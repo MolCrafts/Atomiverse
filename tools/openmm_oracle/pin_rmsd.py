@@ -41,7 +41,13 @@ def pin(case, platform):
     energy = state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
     forces = state.getForces().value_in_unit(unit.kilojoule_per_mole / unit.angstrom)
     result = {
-        "version": mm.__version__,
+        "version": mm.version.full_version,
+        "units": {
+            "rmsd": "angstrom",
+            "energy": "eV",
+            "forces": "eV/angstrom",
+            "virial": "eV",
+        },
         "platform": platform.getName(),
         "case": case["case"],
         "tags": tags,
@@ -51,6 +57,41 @@ def pin(case, platform):
     }
     if result["rmsd"] < 0 or energy < 0 or len(forces) != len(tags):
         raise ValueError("Invalid RMSD restraint output")
+    components = ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
+    origin = positions[selected[0]]
+    result["virial"] = [
+        sum((r[a] - origin[a]) * f[b] for r, f in zip(positions, result["forces"]))
+        for a, b in components
+    ]
+    if case.get("strain"):
+
+        def displaced_energy(a, b, eps):
+            points = [list(row) for row in positions]
+            for row in points:
+                row[b] += eps * (row[a] - origin[a])
+            context.setPositions(points * unit.angstrom)
+            state = context.getState(getEnergy=True)
+            return (
+                state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+                / KJ_MOL_PER_EV
+            )
+
+        result["strain_eV"] = {}
+        previous = result["virial"]
+        for h in (2e-4, 1e-4):
+            strain = [
+                sum(
+                    weight * displaced_energy(a, b, m * h)
+                    for m, weight in ((-2, -1), (-1, 8), (1, -8), (2, 1))
+                )
+                / (12 * h)
+                for a, b in components
+            ]
+            for w, old, new in zip(result["virial"], previous, strain):
+                if max(abs(w - new), abs(old - new)) > 1e-8:
+                    raise ValueError(f"Strain check failed for {case['case']} at {h}")
+            result["strain_eV"][str(h)] = strain
+            previous = strain
     print(json.dumps(result, allow_nan=False))
 
 
