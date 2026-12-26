@@ -270,6 +270,34 @@ cpu::scf::DirectRPAResult rpa = cpu::scf::DirectRPA<cpu::scf::RHF>{rhf}.run();
 // rpa.e_corr, rpa.e_tot [Hartree]; rpa.omega_ha; rpa.tr_A
 ```
 
+For a standalone CUDA calculation, compile this example as a CUDA C++20
+translation unit and link the HF-enabled Atomiverse library. Keep the RHF
+object alive for every response call. A failed RHF run invalidates its
+previous orbitals. The full spectrum requires dense storage for the AO
+integrals and the occupied–virtual response matrix.
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/scf/rpa.cuh"
+#include <cstdio>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame h2(2);
+    h2.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 2; ++i) {
+        h2.span(kAtom_atomic_number)[i] = 1;
+        h2.span(kAtom_x)[i] = h2.span(kAtom_y)[i] = 0.;
+        h2.span(kAtom_z)[i] = 0.74 * i;
+    }
+    ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+    hf.with_gradient(false).run(h2);
+    const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
+    const auto result = response.run();
+    std::printf("Ec = %.12f Ha\n", result.e_corr);
+}
+```
+
 ### Pins
 
 Twin: exact MO-ERI plasmon rebuild on PySCF RHF orbitals (not stock DF +

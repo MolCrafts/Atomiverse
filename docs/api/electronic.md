@@ -9,6 +9,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::scf::DirectRPA
+
+::: ATV::cpu::scf::DirectRPAResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult

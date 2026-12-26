@@ -47,6 +47,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::TDA
 
+::: ATV::cuda::scf::DirectRPA
+
 ::: ATV::cuda::scf::FCI
 
 ::: ATV::cuda::scf::D3Zero

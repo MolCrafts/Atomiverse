@@ -522,6 +522,34 @@ reference and checks rejection before RHF and after a failed solve.
 }
 ```
 
+### Dense CUDA replay
+
+Compile `direct-rpa.cpp` as CUDA C++20 with `RPA_CUDA` defined and link
+`atomiverse` with HF and CUDA enabled. The client repeats both public
+responses and checks missing and invalidated references. In FP64 it checks
+RHF, correlation and total energy, trace and each ordered root to relative
+error 1e-9 between backends, in addition to the absolute gates above.
+
+PySCF 2.15.1 `tdscf/rks.py` (`dRPA`, `TDDFTNoHybrid.gen_vind`) supplies
+the singlet Coulomb response. For the complete spectrum, write
+\(D_{ia}=\epsilon_a-\epsilon_i\) and \(K_{ia,jb}=(ia|jb)\).
+Four dense contractions alternate two buffers, contracting the smaller
+orbital space first on each AO pair. This costs \(O(n^5)\) work for
+\(n\) AOs and \(O(n^4)\) storage. With \(m=ov\) pairs, the lower triangle of
+\(M=\sqrt D(D+4K)\sqrt D\) gives all squared roots in \(O(m^3)\) work.
+Two parallel sums supply the plasmon energy from the roots and the diagonal
+of \(A=D+2K\). The stability floors match the CPU at 1e-10 Ha for gaps
+and 1e-10 Ha² for squared roots.
+
+For the exact factor \(K=LL^T\) used by the independent
+`gw/rpa.py:RPA.kernel` pin, \(\chi=-4L^TD(\omega^2 I+D^2)^{-1}L\).
+The determinant identity gives
+\(\det(I-\chi)=\det(\omega^2 I+M)/\det(\omega^2 I+D^2)\).
+Integrating the log term with measure \(d\omega/(2\pi)\) over positive
+frequencies gives \((\sum_s\Omega_s-\mathrm{Tr}\,D)/2\).
+The integrated trace contributes \(-\mathrm{Tr}\,K\), recovering the
+same correlation energy.
+
 ### Historical H₂ comparison (PySCF 2.14.0)
 
 The original comparison reconstructed the response on PySCF orbitals.
