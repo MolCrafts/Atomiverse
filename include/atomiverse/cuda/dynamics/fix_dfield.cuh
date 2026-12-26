@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/core/internal/dfield.h"
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/potential.cuh"
@@ -7,12 +8,6 @@
 #include <cstdint>
 
 namespace ATV::cuda::md {
-namespace internal {
-struct DfieldSample {
-    double pz, ez, reported_ez, energy;
-};
-} // namespace internal
-
 /// @brief Displacement field on owned charges in an orthorhombic cell.
 /// Vacuum coupling is -D·μ. With feedback the z term becomes the
 /// Zhang–Sprik electric enthalpy. Neither contributes to the virial.
@@ -74,6 +69,6 @@ class FixDfield : public cuda::Potential {
 
   private:
     mutable ATV::internal::ForceArgumentRevision revision_;
-    internal::Polarization<internal::DfieldSample> moments_;
+    internal::Polarization<ATV::internal::DfieldSample> moments_;
 };
 } // namespace ATV::cuda::md
