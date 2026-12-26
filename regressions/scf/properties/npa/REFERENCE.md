@@ -28,8 +28,7 @@ and seed the total density X diag(f) Xᵀ using neutral atomic occupations f.
 This costs O(n³) once and avoids repeated Fock builds from a poor core
 guess. Hermite shells and elements without MINAO data retain the core start.
 During setup the uniform s/p path groups unordered AO pairs by Cartesian
-component and an estimate of Gaussian attenuation from the most diffuse primitives.
-Pairs predicted to underflow share one group regardless of component.
+component and an estimate of Gaussian attenuation from the first primitives.
 Sorting O(n²) pairs groups similar recurrences within warps. Each pair of
 pairs still uses the original symmetry representative and fills all eight
 images, with no change to the O(n⁴) integral or its screening. Before forming
