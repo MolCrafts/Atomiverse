@@ -53,7 +53,7 @@ class ConvergenceCheck {
     ///
     /// The error matrices are the pre-extrapolation CDIIS commutators
     /// X^T(FPS-SPF)X. Energy must change by less than tol [Hartree], the
-    /// combined error norm by less than sqrt(tol), matching the CPU default,
+    /// combined error norm by less than sqrt(tol) or the tighter RHF limit,
     /// and the density change must also remain below the CUDA density tol.
     /// All measurements/history remain on device.
     void step_hf(const SolverContext& ctx, SCFWorkspace& ws,
@@ -62,7 +62,8 @@ class ConvergenceCheck {
                  const prec_t* old_density_beta = nullptr);
 
     /// @brief Reset device energy history before an independent HF solve.
-    void reset(void* stream);
+    /// @param gradient_limit Optional RHF occupied–virtual gradient limit [Ha].
+    void reset(void* stream, double gradient_limit = 0);
 
     /// @brief Free cuBLAS handle.
     /// @param ctx Destroy context (CUDA stream + device frame).
@@ -71,6 +72,7 @@ class ConvergenceCheck {
 
   private:
     double tol_;                    ///< Convergence tolerance (Frobenius norm).
+    double orbital_limit_ = 0;      ///< Physical commutator norm limit [Ha].
     bool compute_energy_;           ///< Whether to compute and write energy.
     void* cublas_handle_ = nullptr; ///< cuBLAS handle.
     prec_t* d_difference_ = nullptr; ///< Reused alpha/beta density difference.

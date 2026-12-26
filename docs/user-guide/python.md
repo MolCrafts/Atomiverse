@@ -73,7 +73,7 @@ source tree and compatible ABI. `install` replaces the installed molpy wheel
 with the one built from that checkout. No molpy release is pinned yet.
 
 **Modules** are positional on `config` only: `md`, `minimize`, `mc`, `evaluate`,
-`vib`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
+`vib`, `fem`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
 `neighbor`. The wheel contains **exactly** the modules listed (plus their
 closure) — every other product module is set OFF. Enabling `md` / `mc` /
 `minimize` auto-enables `potentials` + `neighbor`; `path` pulls in
@@ -178,6 +178,10 @@ Current surface:
   registered force source) and `HessianResult` (wavenumbers, normal modes,
   RRHO thermochemistry). Present when the `vib` module is built
   (`python -m atomiverse config md vib …`).
+- **Static finite elements** — `StaticProblem` over tetrahedral meshes, with
+  `Elasticity` or `Conduction` as the weak form. Present when the `fem` module
+  is built (`python -m atomiverse config fem …`); see
+  [Finite elements](finite-elements.md).
 - **Monte Carlo** — the `MC` driver for NVT, NPT and μVT sampling,
   with `TranslateMove`, `VolumeMove`,
   `InsertDeleteMove` and `MoveSelector`. Present when the `mc` module is
@@ -379,7 +383,7 @@ from atomiverse import forcefield as avff
 mol = mp.io.smiles.read_smiles("C[N+](C)(C)CCBr").to_atomistic()
 mol, _ = mp.conformer.Conformer(seed=1).generate(mol)
 typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-gaff = mp.ff.typifier.GaffTypifier(parameter_set="gaff2")
+gaff = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
 typed = gaff.typify(typed)
 ff = gaff.forcefield()                       # pair lj/cut + pair coul/cut, ...
 
@@ -704,16 +708,14 @@ read one dispatch table — so a bonded force field, an Ewald split
 (`CoulLong` + `KSpacePME` at the same `alpha`), `AM1` or
 `PW` all drive an optimization.
 
-One iteration is free, whichever optimizer you choose: the minimizer phase
-order runs `search_direction` before `force`, so iteration 0 has no force
-evaluation of its own and steps from whatever the frame arrived with — zero on
-a freshly built frame, i.e. no move at all. Budget the extra iteration rather
-than reading a 1-iteration run as a no-op.
+`Minimize` evaluates the starting geometry before the first step. A zero
+iteration budget evaluates the initial forces without moving the atoms.
 
 ### Variable-cell relaxation
 
-The four relaxers move the periodic **box** rather than the atoms within it,
-reading the virial the evaluators wrote to the frame:
+The cell relaxers use the evaluator's virial to update the periodic box.
+They remap positions with the box so fractional coordinates stay fixed
+during scaling. Joint relaxation also moves atoms before scaling.
 
 | Relaxer | Degrees of freedom |
 | --- | --- |
@@ -722,17 +724,19 @@ reading the virial the evaluators wrote to the frame:
 | `TriclinicCellRelax(alpha0, max_strain, bulk_mod)` | full symmetric strain, so the cell may shear |
 | `JointIsotropicRelax(P_target, atom_step, …)` | volume **and** a steepest-descent atom step |
 
-Match the criterion to the algorithm: a cell relaxer can sit at zero force
-while far from the target pressure, so `ForceConverged` would declare victory
-on an unrelaxed cell — and it fails quietly, because the relaxer publishes its
-pressure residual into the very metric slot `ForceConverged` reads as a force.
-Use `PressureConverged` (the isotropic mean) or, per axis, `StressConverged` —
-and if you masked an axis on `AnisotropicCellRelax`, mask the same axis on
-`StressConverged`, or that direction's reaction stress blocks convergence
-forever. Both criteria read the same `stress` entry and divide by the same
-volume; they differ only in judging the mean versus each diagonal component.
+Use `PressureConverged` for the mean pressure or `StressConverged` for
+individual diagonal pressures. Match its axis mask to the active edges of
+`AnisotropicCellRelax` so stress on a fixed edge cannot block convergence.
+For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
+Both must pass on the same step. The force test uses atomic forces,
+displacements and energy change. The pressure test uses the virial and
+current volume.
 
-Two more gates the API cannot check for you.
+On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
+`JointIsotropicRelax` require finite coordinates, energy and virial
+components and a finite, positive volume. If a cell step encounters invalid
+state, `run()` raises an exception. Check all atom
+coordinates, including those of atoms that contribute no force.
 
 **The evaluator must write the virial.** Every classical style does by
 default — the pair styles (`PairLJCut`, `PairCoulCut`, `CoulLong` +
@@ -745,12 +749,6 @@ A mounted `PW` computes its analytic virial whenever the plan consumes stress
 zero virial the cell never moves and `PressureConverged(P_target=0.0, …)`
 reports success on the untouched cell. (`PW.stress(frame)` standalone returns
 the plane-wave cell stress as a Voigt 6-vector in eV/Å³.)
-
-**And the first iteration is free.** The step uses the stress the previous
-iteration's force pass left behind, and iteration 0 has none of its own — it
-reads whatever the frame arrived with, zero on a freshly built one, so at
-`P_target = 0` its scale factor is exactly 1 and the cell starts moving on
-iteration 1.
 
 ```python
 opt = av.Minimize()
@@ -1247,6 +1245,66 @@ own.
 | `Thermo(freq)` | end_of_step | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Weighted CHARMM torsions
+
+Use `DihedralCharmm(K, n, delta, weights, lj14)` with `Evaluate` or `MD` to
+include an unswitched LJ and Coulomb interaction between the first and last
+atoms of each torsion. The three-argument form computes just the angle.
+The optional arguments belong together. Each dihedral type has one weight
+in [0, 1]. It scales the pair energy and forces even when K is zero.
+The angular energy is independent of the weight.
+
+This four-site chain uses reduced LJ units on a single GPU. Keep the entire
+chain in one frame. For CPU execution, set `device="cpu"`. The distance
+between the ends is √3, so the half-weight Coulomb contribution is −1/(2√3).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 1., 1., 1.]))
+atoms.insert("y", np.array([0., 0., 1., 1.]))
+atoms.insert("z", np.array([0., 0., 0., 1.]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("charge", np.array([1., 0., 0., -1.]))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["atoms"] = atoms
+for name, ends, count in [("bonds", "ij", 3), ("dihedrals", "ijkl", 1)]:
+    block = molpy.Block()
+    for offset, end in enumerate(ends):
+        block.insert("atom" + end, np.arange(offset, offset + count, dtype=np.uint32))
+    block.insert("type_id", np.zeros(count, dtype=np.uint32))
+    frame[name] = block
+
+sim = av.Evaluate(device="cuda", units="lj")
+lj14 = [av.LJTypeCoeff(0, 0, 0.25, 1.0)]
+sim.set_evaluator(av.DihedralCharmm([0.0], [1], [0.0], [0.5], lj14))
+sim.run(frame)
+print(frame.meta["energy_pair"], frame.meta["energy_dihedral"])
+```
+
+Index K (run energy), n (positive integer), phase (radians) and weight by
+raw dihedral type. Give each unordered atom-type pair at most one
+`LJTypeCoeff(i, j, epsilon, sigma)` in run energy and length units, without
+a cutoff. Missing cross rows mix diagonal epsilon geometrically and sigma
+arithmetically. To inherit ordinary LJ values, pass those rows explicitly.
+
+Positive weights require a complete frame with unique atom identities,
+charges, atom types and bonds. The torsion must follow a shortest three-bond
+path. Each registration counts toward the same limit of one per endpoint
+pair, even if you register the same evaluator twice or reverse the atom
+order. Split the weight across equivalent paths or give
+extra Fourier terms zero weight. For ordinary nonbonded interactions use
+`PairLJCut` and/or `PairCoulCut` with `s14=0`, the run Coulomb constant
+and the same rRESPA level as the torsion. Setup rejects other pair styles
+whose exclusions it cannot verify. The force-field compiler still rejects
+CHARMM weights. Register the evaluator directly as above.
 
 #### Trajectories: MrecRecorder
 

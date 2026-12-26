@@ -69,6 +69,9 @@ template <typename Entry>
 bool is_coulomb_entry(const Entry& entry) {
     return std::visit(
         [](const auto& p) {
+            if constexpr (std::is_same_v<std::decay_t<decltype(p)>,
+                                         ATV::cpu::task::DihedralCharmmParams>)
+                return p.weighted();
             return is_coulomb_params_v<std::decay_t<decltype(p)>>;
         },
         entry.params);
