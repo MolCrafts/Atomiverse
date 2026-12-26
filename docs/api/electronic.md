@@ -58,6 +58,8 @@ Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 
 ::: ATV::cpu::scf::TDDFT
 
+::: ATV::cpu::scf::KRHF
+
 ::: ATV::cpu::scf::KUHF
 
 ::: ATV::cpu::scf::RKS

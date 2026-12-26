@@ -104,6 +104,11 @@ class PhononDispersion {
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
     ///
     /// Sums home-cell rows over all partner images with exp(+2πi q·R).
+    /// Between supercell grid points, R is the signed lattice translation
+    /// giving the shortest basis-pair separation. Tied images share the
+    /// block equally. Interactions with more distant periodic copies
+    /// cannot be resolved from a finite supercell. Increase its size
+    /// until the interpolated bands converge.
     /// No mass weighting or Hermitian projection is applied to this matrix.
     /// @param hessian_sc Cartesian IFCs [eV/Å²], shape [3N_sc,3N_sc].
     /// @param unit Primitive unit-cell Frame (not mutated).
