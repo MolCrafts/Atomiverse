@@ -706,20 +706,20 @@ class TestSpectra:
         method = _si2_method("LSDA")
         method.spin_polarized = spin
         method.smearing = "fermi_dirac"
-        method.extra_bands = 2
+        method.extra_bands = 4
         frame = _si2_frame(0)
         bands = Bands()
         bands.set_diamond_path(4)
         assert len(bands.kfrac) == 16
         bands.kfrac = [[0, 0, 0]]
-        bands.n_bands = 6
+        bands.n_bands = 8
         path = bands.compute(method, frame)
         assert isinstance(path, BandsResult)
         assert path.scf_converged
-        assert len(path.eigenvalues_ry[0]) == 6
+        assert len(path.eigenvalues_ry[0]) == 8
         dos = Dos()
         dos.k_mesh = 1
-        dos.n_bands = 8
+        dos.n_bands = 9
         result = dos.compute(method, frame)
         assert isinstance(result, DosResult)
         assert result.scf_converged
