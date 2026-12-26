@@ -72,6 +72,19 @@ void b88_exchange_spin(double rho_s, double sigma_ss, double& ex_s,
                        double& vrho_s, double& vsigma_ss, double beta = 0.0042,
                        double gamma = 6.0);
 
+/// @brief Normalize summed B88 or ITYH spin energies to physical density.
+/// @param a Alpha density [Bohr^-3].
+/// @param b Beta density [Bohr^-3].
+/// @param exchange Summed exchange energy per volume [Ha/Bohr^3].
+/// @return Physical density times LibXC exc [Ha/Bohr^3].
+double b88_energy_density(double a, double b, double exchange);
+
+/// @brief Apply ITYH to an already evaluated B88 spin energy and derivatives.
+/// Inputs and outputs follow b88_exchange_spin in atomic units, mu in Bohr^-1.
+void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho,
+                        double vsigma, double& ex_s, double& vrho_s,
+                        double& vsigma_ss);
+
 /// @brief Iikura short-range B88 exchange for one spin channel.
 /// The erf partition uses a = mu/(2 k_GGA), with the B88 enhancement in
 /// k_GGA. Returns energy per volume and analytic rho/sigma derivatives.

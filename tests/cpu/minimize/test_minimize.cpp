@@ -418,6 +418,50 @@ TEST(Minimize, RunStopsAfterTheIterationThatConverges) {
     EXPECT_EQ(converge.launch_count, 4);
 }
 
+TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse) {
+    struct Guard : cpu::Criterion {
+        BigInt polls = 0;
+        void launch(const cpu::LaunchContext&) override {}
+        std::string name() const override { return "cancel"; }
+        Verdict verdict(const cpu::LoopState& state) override {
+            EXPECT_EQ(state.iteration, polls);
+            ++polls;
+            return state.metrics.max_force == 0 ? Verdict::Stop
+                                                : Verdict::Continue;
+        }
+    } guard;
+    StubOptimizer optimizer;
+    StubEnergyEvaluator energy;
+    ConvergeAtStep converge{1};
+    cpu::minimizer::Minimize opt;
+    opt.on(ATV::minimizer::Phase::search_direction).add_ref(optimizer);
+    opt.on(ATV::minimizer::Phase::force).add_ref(energy);
+    opt.on(ATV::minimizer::Phase::convergence_check).add_ref(converge);
+    opt.add_criterion(cpu::ForceConverged{});
+    opt.add_criterion_ref(guard);
+    opt.build();
+
+    auto frame = make_trivial_frame();
+    // The guard and the convergence requirement vote on the same move.
+    EXPECT_EQ(opt.run(frame, BigInt{1} << 40), 2);
+    EXPECT_EQ(guard.polls, 2);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_EQ(opt.stop_reason(), "cancel");
+
+    guard.polls = 0;
+    EXPECT_EQ(opt.run(frame, 0), 0);
+    EXPECT_EQ(guard.polls, 0);
+    EXPECT_EQ(optimizer.step_count, 2);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_TRUE(opt.stop_reason().empty());
+
+    EXPECT_EQ(opt.run(frame, 1), 1);
+    EXPECT_EQ(guard.polls, 1);
+    EXPECT_EQ(optimizer.step_count, 3);
+    EXPECT_FALSE(opt.converged());
+    EXPECT_TRUE(opt.stop_reason().empty());
+}
+
 TEST(Minimize, RunSpendsFullBudgetWhenNeverConverged) {
     cpu::minimizer::Minimize opt;
     StubOptimizer optimizer;
