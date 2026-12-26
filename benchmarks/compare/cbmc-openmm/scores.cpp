@@ -30,13 +30,15 @@ struct Replay : cpu::Mover {
         txn.record_touch(f, 2);
         const auto start = std::chrono::steady_clock::now();
         for (std::size_t j = 0; j < trials.size(); ++j) {
-            f.begin_resolution_window(kResolveBudgetPerLaunch);
+            const auto saved = f.resolution_window();
+            f.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
             for (int i = 0; i < 2; ++i) {
                 f.span(kAtom_x)[i + 1] = trials[j][3 * i];
                 f.span(kAtom_y)[i + 1] = trials[j][3 * i + 1];
                 f.span(kAtom_z)[i + 1] = trials[j][3 * i + 2];
             }
             f.end_resolution_window("trial replay");
+            f.restore_resolution_window(saved);
             energies[j] = (*ctx.runtime.mc.evaluate_trial)();
         }
         seconds = std::chrono::duration<double>(std::chrono::steady_clock::now()
