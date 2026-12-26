@@ -268,6 +268,8 @@ class TestSpinSquare:
         assert solver.spin_square() == pytest.approx(1.026228586227, abs=1e-6)
         assert solver.spin_contamination() == solver.spin_square()
 
+        # A reused solver can warm-start from the excited density.
+        solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
         solver.run(frame)
         assert solver.spin_square() == pytest.approx(0.0, abs=1e-6)
         with pytest.raises(ValueError):
