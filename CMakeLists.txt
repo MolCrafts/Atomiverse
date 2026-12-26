@@ -371,6 +371,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1_solver.cpp
         src/cpu/semiempirical/mndo_solver.cpp
         src/cpu/semiempirical/pm3_solver.cpp
@@ -542,6 +543,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
         src/cpu/path/string_method.cpp
@@ -641,6 +643,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+        endif()
     endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
@@ -693,6 +698,9 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             src/cuda/semiempirical/nddo_fock.cu
@@ -775,6 +783,7 @@ if(ATV_BUILD_HF)
         src/cpu/observe/lowdin.cpp
         src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
+        src/cpu/observe/resp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
         src/cpu/scf/internal/hueckel_guess.cpp
@@ -1514,6 +1523,9 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_MD)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_md.cpp)
+        if(ATV_BUILD_PATH)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+        endif()
     endif()
     if(ATV_BUILD_MC)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_mc.cpp)

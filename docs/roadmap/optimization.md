@@ -13,7 +13,7 @@ flag. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
-| Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` |
+| Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` including the local CPU Python replay with `CG(fixed_fletcher_reeves=True)`. |
 | FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
 | Steepest descent | ✓ | ✓ | Mass-weighted, fixed-step C++ optimizer. CPU also accepts a per-atom displacement bound. Analytic steps and OpenMM forces in `regressions/minimizer/sd/`. |
 | Device convergence and Armijo decisions | — | ✓ | Bounded submission with BondHarmonic and PairLJCut. Host-only criteria and components without device predicates keep synchronous dispatch. See `regressions/minimizer/fire-quadratic/`. |
@@ -39,7 +39,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | ---------- | :-: | :--: | ----- |
 | Replica storage and expansion | ✓ | ✓ | Linear and identity bands preserve global tags, stop collectively and collapse to one image. CUDA replay supports harmonic bonds and graph-capturable band operations only. Analytic case in `regressions/path/replica-storage/` |
 | CI-NEB | ✓ | ○ | [evidence](../../regressions/path/chain-of-states) |
-| Dimer | ✓ | ○ | |
+| Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in `regressions/path/saddle-search`. |
 | Growing string | ✓ | ○ | |
 | IRC | ✓ | ○ | |
 | Eigenvector-following TS | ○ | ○ | |
