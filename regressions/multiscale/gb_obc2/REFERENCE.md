@@ -127,3 +127,36 @@ energy and virial receive half weight. Self and surface energies occur once.
 Block reductions collect the two energy channels and six virial components.
 For M directed cluster entries, work is O(N + 32² M) with O(N) scratch
 beyond the list and type table. Without a cutoff M = ⌈N/32⌉².
+
+## Repeated evaluations on molpy frames
+
+With the Python extension and molpy installed, run from the repository root
+
+```sh
+python regressions/multiscale/gb_obc2/repeated_evaluate.py
+```
+
+The script uses the same OpenMM deck, pins, dielectric calibration and
+real units as the C++ client. Each pin is checked on a fresh frame and
+twice in shuffled order on one frame. For the 31, 32 and 33 atom clusters,
+the first pass changes one charge and moves its atom by 1 Å. The script
+restores both by tag before the two comparisons. Each cluster must show
+a nonidentity internal permutation through `radius_tags`.
+
+OpenMM particle indices are persistent. Particle i has tag 17 + 7i in
+this replay. For each input row the engine finds the owned row with the
+same tag and gathers migrating fields before writing results. This costs
+one linear tag scan for unchanged order and an expected linear lookup
+and gather for a permutation. The original type, species, mass and bond
+endpoints keep their meaning. The replay checks identity exactly after
+each call and verifies that swapping two different types at fixed tags
+fails the check.
+
+Total, polar and ACE energies, Born radii, every Cartesian force and all
+six virial components must be finite and agree to 1e-8 relative, with
+1e-10 absolute only for zero references. Multiply kcal/mol by 4.184 and
+kcal/mol/Å by 41.84. Divide radii in Å by ten. The bulk timing client
+in `benchmarks/compare/gb-obc2/compare.py` uses the OpenMM CPU platform
+with float GBSA buffers. Its wrapped force moments measure reduction
+work only. The periodic virial check uses the image-consistent Reference
+pins above.

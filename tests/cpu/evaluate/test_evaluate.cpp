@@ -371,4 +371,32 @@ TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort) {
             molrs::frame_column_f64(*frame, "atoms", "x"), xyz));
     }
 }
+
+TEST(Evaluate, RunRejectsChangedMolpyIdentityBeforeWriteback) {
+    struct Retag final : cpu::Potential {
+        std::string name() const override { return "retag"; }
+        void launch(const cpu::LaunchContext& ctx) override {
+            ctx.frame.span(kAtom_tag)[0] = 42;
+        }
+    };
+    const double xyz[]{1, 2};
+    const std::int32_t tags[]{17, 42};
+    cpu::Evaluate eval;
+    eval.set_units("real");
+    eval.set_evaluator(Retag{});
+    eval.build();
+    for (std::size_t count : {1, 2}) {
+        auto frame = molrs::frame_new();
+        molrs::KeyedMetaValue units{};
+        units.key = "units_style";
+        units.dtype = molrs::MetaType::String;
+        units.string_value = "real";
+        molrs::frame_set_meta(*frame, std::move(units));
+        for (auto axis : {"x", "y", "z"})
+            molrs::frame_set_column_f64(*frame, "atoms", axis, {xyz, count});
+        molrs::frame_set_column_i32(*frame, "atoms", "tag", {tags, count});
+        EXPECT_THROW(eval.run(*frame), std::runtime_error);
+        EXPECT_EQ(molrs::frame_column_i32(*frame, "atoms", "tag")[0], 17);
+    }
+}
 #endif
