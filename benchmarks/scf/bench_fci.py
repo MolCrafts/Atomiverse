@@ -1,11 +1,10 @@
 """Closed-shell full CI in the complete Cartesian STO-3G orbital space."""
-from benchmarks.framework.specification import Check, Method, Row, System
+from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.hf import row
 
-_rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["h2", "water"])
+_rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["he", "h2", "water"])
 _cpu, _, _oracle, _ = _rhf.participants
-_he = System(id="he", label="Helium", atomic_numbers=[2], positions_angstrom=[[0, 0, 0]])
-_dication = _rhf.systems[1].model_copy(update={
+_dication = _rhf.systems[-1].model_copy(update={
     "id": "water_dication", "label": "Water dication", "charge": 2,
 })
 
@@ -15,7 +14,7 @@ SPEC = Method(id="fci", rows=[Row(
     capability="post-hf.fci.energy",
     task="energy",
     model={**_rhf.model, "correlation": "FCI"},
-    systems=[_he, *_rhf.systems, _dication],
+    systems=[*_rhf.systems, _dication],
     participants=[_cpu, _oracle],
     reference=_oracle.id,
     checks=[

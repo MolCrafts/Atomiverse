@@ -151,7 +151,7 @@ def _correlation_observables(hf, total, correlation, **components):
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
                    - values["correlation_energy_hartree"]) > 1e-10
             or (components and abs(values["correlation_energy_hartree"]
-                   - sum(values[name] for name in components)) > 1e-10)):
+                                   - sum(values[name] for name in components)) > 1e-10)):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
 
@@ -240,6 +240,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             hf_energy = float(solver.energy())
             if not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
+            # Full CI leaves the reference energy on the Frame.
             energy = hf_energy if correlation_method in (None, "FCI") else float(result.e_tot)
             frame_energy = float(frame.meta["energy"])
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:

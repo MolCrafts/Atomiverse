@@ -517,6 +517,17 @@ identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
 
+For the CPU Python replay use
+`python -m benchmarks run --method fci --tier acceptance --threads 1 --repeats 1 --warmup 0 --out build/fci`.
+The row calls `scf.FCI(rhf).run(frame)` and PySCF's
+`fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
+Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
+and 1e-8 for the orbital gradient. PySCF uses all D determinants in
+`pspace`. Compare RHF, total and correlation energies at **1e-8 Ha**
+absolute tolerance and verify the Frame energy against RHF in eV.
+The separate pin above checks normalization within 1e-10 and also
+exercises the iterative H₂ solve.
+
 ### CUDA full-space replay
 
 With CUDA enabled the same client runs both public methods. Compare each
