@@ -10,6 +10,8 @@
 
 #include <xtensor/generators/xbuilder.hpp>
 
+#include "atomiverse/cpu/finite_element/assembly.h"
+
 namespace ATV::cpu::fem {
 
 namespace {
@@ -115,78 +117,33 @@ StaticProblem::System
 StaticProblem::assemble_(const Frame& frame,
                          const std::vector<int>& equation) const {
     const auto unknowns = weak_form_->unknowns();
-    const int width = static_cast<int>(unknowns.size());
-    const int nodes = frame.block("nodes").rows();
+    const std::size_t width = unknowns.size();
+    std::vector<double> value(equation.size()), load(equation.size());
+    for (std::size_t i = 0; i < width; ++i) {
+        const auto values = frame.span(unknowns[i].value);
+        const auto loads = frame.span(unknowns[i].load);
+        for (std::size_t n = 0; n < equation.size() / width; ++n) {
+            value[n * width + i] = values[n];
+            load[n * width + i] = loads[n];
+        }
+    }
+    const SparseMatrix whole = stiffness(frame, *element_, *weak_form_);
     const std::size_t equations = std::count_if(
         equation.begin(), equation.end(), [](int row) { return row >= 0; });
     std::vector<std::map<int, double>> rows(equations);
     linalg::RealVector f = xt::zeros<double>({equations});
-    std::vector<double> value(equation.size());
-    for (int i = 0; i < width; ++i) {
-        const auto values = frame.span(unknowns[i].value);
-        const auto loads = frame.span(unknowns[i].load);
-        for (int n = 0; n < nodes; ++n) {
-            value[n * width + i] = values[n];
-            if (const int row = equation[n * width + i]; row >= 0)
-                f(row) = loads[n];
-        }
+    for (int r = 0; r < whole.size(); ++r) {
+        const int row = equation[r];
+        if (row < 0)
+            continue;
+        f(row) = load[r];
+        whole.for_row(r, [&](int c, double entry) {
+            if (const int column = equation[c]; column >= 0)
+                rows[row][column] = entry;
+            else
+                f(row) -= entry * value[c];
+        });
     }
-
-    const auto x = frame.span(kNodePosition[0]);
-    const auto y = frame.span(kNodePosition[1]);
-    const auto z = frame.span(kNodePosition[2]);
-    const auto element_nodes = frame.span(kElementNodes);
-    const int element_size = static_cast<int>(element_->nodes().size());
-    if (element_nodes.cols() != element_size)
-        throw std::invalid_argument("StaticProblem: the mesh has "
-                                    + std::to_string(element_nodes.cols())
-                                    + " nodes per element, but the element has "
-                                    + std::to_string(element_size));
-    const int size = element_size * width;
-    std::vector<double> matrix(size * size);
-    std::vector<Vec3> position(element_size);
-    std::vector<bool> used(nodes, false);
-    for (int e = 0; e < frame.block("elements").rows(); ++e) {
-        const std::string where = "StaticProblem: element " + std::to_string(e);
-        for (int a = 0; a < element_size; ++a) {
-            const int n = element_nodes(e, a);
-            if (n < 0 || n >= nodes)
-                throw std::invalid_argument(
-                    where + " names node " + std::to_string(n)
-                    + ", but the mesh has " + std::to_string(nodes) + " nodes");
-            position[a] = {x[n], y[n], z[n]};
-            used[n] = true;
-        }
-        std::fill(matrix.begin(), matrix.end(), 0.0);
-        if (!integrate(*element_, position,
-                       [&](std::span<const Vec3> gradient, double volume) {
-                           weak_form_->add(gradient, volume, matrix);
-                       }))
-            throw std::invalid_argument(
-                where
-                + " is flat or inverted; order its nodes so that its volume "
-                  "is positive");
-        const auto global = [&](int local) {
-            return element_nodes(e, local / width) * width + local % width;
-        };
-        for (int r = 0; r < size; ++r) {
-            const int row = equation[global(r)];
-            if (row < 0)
-                continue;
-            for (int c = 0; c < size; ++c) {
-                const double entry = matrix[r * size + c];
-                if (const int column = equation[global(c)]; column >= 0)
-                    rows[row][column] += entry;
-                else
-                    f(row) -= entry * value[global(c)];
-            }
-        }
-    }
-    for (int n = 0; n < nodes; ++n)
-        if (!used[n])
-            throw std::invalid_argument("StaticProblem: node "
-                                        + std::to_string(n)
-                                        + " belongs to no element");
     return {SparseMatrix(rows), std::move(f)};
 }
 

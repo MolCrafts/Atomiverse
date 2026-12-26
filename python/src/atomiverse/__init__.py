@@ -110,8 +110,11 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``vibration.Hessian``                 ``Hessian``                 ``cpu::vib::Hessian``
 ``vibration.HessianResult``           ``HessianResult``           ``cpu::vib::HessianResult``
 ``finite_element.StaticProblem``      ``StaticProblem``           ``cpu::fem::StaticProblem``
+``finite_element.LinearSegment``      ``LinearSegment``           ``cpu::fem::LinearSegment``
 ``finite_element.LinearTetrahedron``  ``LinearTetrahedron``       ``cpu::fem::LinearTetrahedron``
 ``finite_element.QuadraticTetrahedron``   ``QuadraticTetrahedron`` ``cpu::fem::QuadraticTetrahedron``
+``finite_element.LinearHexahedron``   ``LinearHexahedron``        ``cpu::fem::LinearHexahedron``
+``finite_element.AxialBar``           ``AxialBar``                ``cpu::fem::AxialBar``
 ``finite_element.Elasticity``         ``Elasticity``              ``cpu::fem::Elasticity``
 ``finite_element.Conduction``         ``Conduction``              ``cpu::fem::Conduction``
 ``finite_element.ConjugateGradient``  ``ConjugateGradient``       ``cpu::fem::ConjugateGradient``
@@ -357,8 +360,11 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
     "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
+    "LinearSegment": ("atomiverse.finite_element", "LinearSegment"),
     "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
+    "LinearHexahedron": ("atomiverse.finite_element", "LinearHexahedron"),
+    "AxialBar": ("atomiverse.finite_element", "AxialBar"),
     "Elasticity": ("atomiverse.finite_element", "Elasticity"),
     "Conduction": ("atomiverse.finite_element", "Conduction"),
     "ConjugateGradient": ("atomiverse.finite_element", "ConjugateGradient"),
@@ -512,8 +518,11 @@ _PUBLIC: tuple[str, ...] = (
     "Hessian",
     "HessianResult",
     "StaticProblem",
+    "LinearSegment",
     "LinearTetrahedron",
     "QuadraticTetrahedron",
+    "LinearHexahedron",
+    "AxialBar",
     "Elasticity",
     "Conduction",
     "ConjugateGradient",

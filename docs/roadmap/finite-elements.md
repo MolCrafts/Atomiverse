@@ -15,7 +15,7 @@ CPU-only and serial. Legend: [Roadmap index](index.md).
 | Several materials in one mesh | ○ | ○ | |
 | Body forces, thermal strain | ○ | ○ | Node loads only |
 | Plasticity, large strain, contact | ○ | ○ | |
-| Dynamics, vibration modes | ○ | ○ | |
+| Dynamics, vibration modes | ◐ | ○ | Verlet with lumped masses inside `ElasticSolid` only; no modes |
 | Stress and flux output | ○ | ○ | Only the unknowns are written back |
 
 ## 2. Elements
@@ -24,7 +24,9 @@ CPU-only and serial. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Quadratic tetrahedron (10 nodes) | ✓ | ○ | |
 | Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
-| Hexahedra, shells, beams | ○ | ○ | |
+| Linear segment (2 nodes) | ✓ | ○ | With `AxialBar`; stretch only [evidence](../../examples/cpp/12_continuum_1d.cpp) |
+| Linear hexahedron (8 nodes) | ◐ | ○ | Exact for uniform strain; not measured in bending |
+| Shells, beams | ○ | ○ | |
 
 ## 3. Linear solvers
 

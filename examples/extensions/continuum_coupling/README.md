@@ -1,9 +1,11 @@
 # Three-dimensional atomistic–continuum coupling
 
 Exchange three-component motion and reactions with an external solid
-solver while Atomiverse advances a persistent MD trajectory. Build this
-standalone example against a double-precision CPU MD installation.
-Python 3 and its standard library suffice for the reference partners.
+solver while Atomiverse advances a persistent MD trajectory. If the finite
+elements of Atomiverse will do, use `ElasticSolid` instead, without a second
+process ([guide](../../../docs/user-guide/finite-elements.md#tie-atoms-to-a-moving-solid)).
+Build this standalone example against a double-precision CPU installation with
+MD and FEM. Python 3 and its standard library suffice for the reference partners.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/install
@@ -52,11 +54,11 @@ reply. Invalid records return exit code 1. Inputs are trusted local data.
 
 ### Mechanics and limits
 
-`coupling_interface.h` provides a reusable, example-local C++20 map.
-`Interface::interpolate` applies H to vectors. `Interface::reactions`
-applies its transpose to site forces. The map accepts different row sizes
-and noncoplanar nodes. Rows must sum to one. With boundary atom positions
-x and positive scalar stiffness k the chosen contact law is
+The springs are `cpu::ContinuumTie`, whose rows in the block `ties` are the rows
+of H above. `SolidMotion` sets the nodes before each force evaluation and
+`SolidReply` sends the forces on them after each step. Rows may differ in size
+and nodes need not be coplanar. Rows must sum to one. With boundary atom
+positions x and positive scalar stiffness k the contact law is
 
     gap = x - H X
     U = k/2 sum |gap|²
@@ -64,7 +66,7 @@ x and positive scalar stiffness k the chosen contact law is
 
 This preserves virtual work, total force and torque. Coincident reference
 sites give zero initial spring forces. Weights are fixed throughout the
-run. The mapping can be reused with other force laws. The executable uses
+run. The executable uses
 harmonic bonds with unit stiffness and rest length, a finite cluster in a
 64-unit box, and atom coordinates strictly inside (−15,15) to keep short
 bonds away from periodic images. Use distinct bonded positions, positive
@@ -82,46 +84,9 @@ cluster and the tetrahedron without using any endpoint replies. Halving the step
 convergence. `check_interface.py` exercises a second topology, virtual
 work, resultant, torque and malformed input.
 
-## One-dimensional regression
+## In one dimension
 
-The driven-chain endpoint retains its own scalar protocol. The reference
-partner is one clamped bar element with unit stiffness and lumped end mass
-1/2. It checks the response against a monolithic Verlet update.
-
-Try a prescribed displacement directly.
-
-```sh
-OMP_NUM_THREADS=1 ./build/driven-chain <<'INPUT'
-ATV-FEA-COUPLING 1 lj 1
-2 2 0.25
-0 0
-0
-0.01
-0
-INPUT
-```
-
-### Scalar exchange
-
-Use reduced units throughout. The first line is the versioned handshake
-`ATV-FEA-COUPLING 1 lj 1`. The next line contains the atom count, number of
-steps and time step, followed by one initial axial velocity per atom in tag
-order. Atomiverse replies with `ATV-FEA-COUPLING-READY 1 lj 1` before sending
-frames. At equilibrium the atoms are one unit apart. The free left end has
-half mass and all other atoms have unit mass. Internal bonds
-and the link from the last atom to the external face have unit stiffness.
-
-For each step from zero through the final step, send one face displacement
-and read one line of output. The first two fields are the step index and
-the signed force **on the face**, equal to the last atom's displacement
-minus the face displacement. The rest are displacement and velocity pairs
-in tag order for diagnostics. Flush each request before reading.
-
-At time zero the program reports the initial state. At each subsequent
-exchange it completes the preceding velocity Verlet step with the new
-boundary force before reporting the state. The chain receives the opposite
-force. A partner using the same scheme can predict its new displacement
-from the previous force, then complete its velocity update on receipt of
-the new force. The displacement sequence above moves the boundary to the
-right for a single sample. The middle response has force -0.01 on the
-face and velocity +0.00125 on the terminal atom.
+`elastic_bar.py` speaks the same protocol with one node on the x axis. Its solid
+is one clamped bar element with unit stiffness and lumped end mass 1/2, tied to
+the last atom of a two-atom chain. The free atom has half mass. It checks every
+step against a monolithic Verlet update and the work done at the interface.

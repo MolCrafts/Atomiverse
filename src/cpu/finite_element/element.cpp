@@ -1,101 +1,270 @@
 #include "atomiverse/cpu/finite_element/element.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace ATV::cpu::fem {
 
 namespace {
 
-/// Gradients of the barycentric coordinates L0 … L3.
-const std::array<Vec3, 4> kCornerGradient{
-    {{-1, -1, -1}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-
-/// Corners of the edges, in the order of the quadratic nodes 4 … 9.
-constexpr std::array<std::array<int, 2>, 6> kEdge{
-    {{0, 1}, {1, 2}, {0, 2}, {0, 3}, {1, 3}, {2, 3}}};
-
 constexpr double kThird = 1.0 / 3;
+
+/// Slack of a reference coordinate, for points on a shared face.
+constexpr double kEdgeSlack = 1e-9;
+
+/// at^power for the small powers of a monomial.
+double power(double at, int exponent) {
+    double out = 1;
+    for (; exponent > 0; --exponent)
+        out *= at;
+    return out;
+}
+
+double monomial(const std::array<int, 3>& exponent, const Vec3& at) {
+    return power(at.x(), exponent[0]) * power(at.y(), exponent[1])
+           * power(at.z(), exponent[2]);
+}
+
+/// Invert a row-major square matrix by Gauss-Jordan elimination.
+std::vector<double> inverse(std::vector<double> matrix, std::size_t size) {
+    constexpr double kSingular = 1e-10;
+    std::vector<double> out(size * size, 0.0);
+    for (std::size_t i = 0; i < size; ++i)
+        out[i * size + i] = 1;
+    for (std::size_t c = 0; c < size; ++c) {
+        std::size_t pivot = c;
+        for (std::size_t r = c; r < size; ++r)
+            if (std::abs(matrix[r * size + c])
+                > std::abs(matrix[pivot * size + c]))
+                pivot = r;
+        const double scale = matrix[pivot * size + c];
+        if (std::abs(scale) < kSingular)
+            throw std::invalid_argument(
+                "Element: the monomials do not determine one shape function "
+                "per node");
+        for (auto* m : {&matrix, &out})
+            for (std::size_t k = 0; k < size; ++k) {
+                std::swap((*m)[pivot * size + k], (*m)[c * size + k]);
+                (*m)[c * size + k] /= scale;
+            }
+        for (std::size_t r = 0; r < size; ++r) {
+            const double factor = matrix[r * size + c];
+            if (r == c || factor == 0)
+                continue;
+            for (auto* m : {&matrix, &out})
+                for (std::size_t k = 0; k < size; ++k)
+                    (*m)[r * size + k] -= factor * (*m)[c * size + k];
+        }
+    }
+    return out;
+}
+
+/// A function, since a static element may be built before the statics here.
+std::vector<Side> tetrahedron_sides() {
+    return {{{1, 0, 0}, 0}, {{0, 1, 0}, 0}, {{0, 0, 1}, 0}, {{-1, -1, -1}, 1}};
+}
+
+/// The map from the reference element to space, linearized at one point.
+struct Jacobian {
+    std::array<Vec3, 3> dual; ///< gradient of each reference coordinate
+    double measure = 0; ///< volume or length per reference unit; 0 = unusable
+};
+
+Jacobian jacobian(int dimension, std::span<const Vec3> position,
+                  std::span<const Vec3> local) {
+    std::array<Vec3, 3> tangent; // tangent[r] = dx / d(reference r)
+    for (std::size_t a = 0; a < position.size(); ++a)
+        for (int r = 0; r < dimension; ++r)
+            tangent[r] = tangent[r] + position[a] * local[a][r];
+    Jacobian out;
+    if (dimension == 1) {
+        const double squared = tangent[0].norm_squared();
+        if (squared > 0) {
+            out.measure = std::sqrt(squared);
+            out.dual[0] = tangent[0] / squared;
+        }
+        return out;
+    }
+    const std::array<Vec3, 3> cross{tangent[1].cross(tangent[2]),
+                                    tangent[2].cross(tangent[0]),
+                                    tangent[0].cross(tangent[1])};
+    const double det = tangent[0].dot(cross[0]);
+    if (det > 0) {
+        out.measure = det;
+        for (int r = 0; r < 3; ++r)
+            out.dual[r] = cross[r] / det;
+    }
+    return out;
+}
 
 } // namespace
 
-std::span<const Vec3> LinearTetrahedron::nodes() const {
-    static const std::array<Vec3, 4> nodes{
-        {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-    return nodes;
+Element::Element(ElementTable table) : table_(std::move(table)) {
+    const std::size_t size = table_.nodes.size();
+    if (table_.dimension != 1 && table_.dimension != 3)
+        throw std::invalid_argument("Element: the dimension must be 1 or 3");
+    if (size == 0 || table_.monomials.size() != size)
+        throw std::invalid_argument("Element: give as many monomials as nodes");
+    if (table_.points.empty() || table_.sides.empty())
+        throw std::invalid_argument(
+            "Element: give the quadrature points and the sides");
+    std::vector<double> at_node(size * size);
+    for (std::size_t n = 0; n < size; ++n)
+        for (std::size_t m = 0; m < size; ++m)
+            at_node[n * size + m] =
+                monomial(table_.monomials[m], table_.nodes[n]);
+    coefficient_ = inverse(std::move(at_node), size);
 }
 
-std::span<const QuadraturePoint> LinearTetrahedron::points() const {
-    static const std::array<QuadraturePoint, 1> points{
-        {{{0.25, 0.25, 0.25}, 1.0 / 6}}};
-    return points;
+bool Element::contains(const Vec3& at) const {
+    return std::ranges::all_of(table_.sides, [&](const Side& side) {
+        return side.normal.dot(at) + side.offset >= -kEdgeSlack;
+    });
 }
 
-std::span<const Face> LinearTetrahedron::faces() const {
-    static constexpr std::array<FaceNode, 3> nodes[4] = {
-        {{{1, kThird}, {2, kThird}, {3, kThird}}},
-        {{{0, kThird}, {2, kThird}, {3, kThird}}},
-        {{{0, kThird}, {1, kThird}, {3, kThird}}},
-        {{{0, kThird}, {1, kThird}, {2, kThird}}}};
-    static constexpr std::array<Face, 4> faces{nodes[0], nodes[1], nodes[2],
-                                               nodes[3]};
-    return faces;
-}
-
-void LinearTetrahedron::gradients(const Vec3&, std::span<Vec3> out) const {
-    for (int a = 0; a < 4; ++a)
-        out[a] = kCornerGradient[a];
-}
-
-std::span<const Vec3> QuadraticTetrahedron::nodes() const {
-    static const std::array<Vec3, 10> nodes{{{0, 0, 0},
-                                             {1, 0, 0},
-                                             {0, 1, 0},
-                                             {0, 0, 1},
-                                             {0.5, 0, 0},
-                                             {0.5, 0.5, 0},
-                                             {0, 0.5, 0},
-                                             {0, 0, 0.5},
-                                             {0.5, 0, 0.5},
-                                             {0, 0.5, 0.5}}};
-    return nodes;
-}
-
-std::span<const QuadraturePoint> QuadraticTetrahedron::points() const {
-    // Four-point rule of degree 2: a = (5 - sqrt 5) / 20.
-    constexpr double a = 0.1381966011250105, b = 1 - 3 * a;
-    static const std::array<QuadraturePoint, 4> points{{{{a, a, a}, 1.0 / 24},
-                                                        {{b, a, a}, 1.0 / 24},
-                                                        {{a, b, a}, 1.0 / 24},
-                                                        {{a, a, b}, 1.0 / 24}}};
-    return points;
-}
-
-std::span<const Face> QuadraticTetrahedron::faces() const {
-    // A uniform flux loads the edge middles only.
-    static constexpr std::array<FaceNode, 6> nodes[4] = {
-        {{{1, 0}, {2, 0}, {3, 0}, {5, kThird}, {8, kThird}, {9, kThird}}},
-        {{{0, 0}, {2, 0}, {3, 0}, {6, kThird}, {7, kThird}, {9, kThird}}},
-        {{{0, 0}, {1, 0}, {3, 0}, {4, kThird}, {7, kThird}, {8, kThird}}},
-        {{{0, 0}, {1, 0}, {2, 0}, {4, kThird}, {5, kThird}, {6, kThird}}}};
-    static constexpr std::array<Face, 4> faces{nodes[0], nodes[1], nodes[2],
-                                               nodes[3]};
-    return faces;
-}
-
-void QuadraticTetrahedron::gradients(const Vec3& at,
-                                     std::span<Vec3> out) const {
-    // N = L (2 L - 1) at a corner and 4 Li Lj on an edge.
-    const std::array<double, 4> l{1 - at.x() - at.y() - at.z(), at.x(), at.y(),
-                                  at.z()};
-    for (int a = 0; a < 4; ++a)
-        out[a] = kCornerGradient[a] * (4 * l[a] - 1);
-    for (int e = 0; e < 6; ++e) {
-        const auto [i, j] = kEdge[e];
-        out[4 + e] =
-            (kCornerGradient[j] * l[i] + kCornerGradient[i] * l[j]) * 4;
+void Element::values(const Vec3& at, std::span<double> out) const {
+    const std::size_t size = table_.nodes.size();
+    std::ranges::fill(out, 0.0);
+    for (std::size_t m = 0; m < size; ++m) {
+        const double value = monomial(table_.monomials[m], at);
+        for (std::size_t a = 0; a < size; ++a)
+            out[a] += coefficient_[m * size + a] * value;
     }
 }
+
+void Element::gradients(const Vec3& at, std::span<Vec3> out) const {
+    const std::size_t size = table_.nodes.size();
+    std::ranges::fill(out, Vec3{});
+    for (std::size_t m = 0; m < size; ++m) {
+        const auto& exponent = table_.monomials[m];
+        for (int d = 0; d < 3; ++d) {
+            if (exponent[d] == 0)
+                continue;
+            auto lower = exponent;
+            --lower[d];
+            const double slope = exponent[d] * monomial(lower, at);
+            for (std::size_t a = 0; a < size; ++a)
+                out[a][d] += coefficient_[m * size + a] * slope;
+        }
+    }
+}
+
+LinearSegment::LinearSegment()
+    : Element({.dimension = 1,
+               .order = 1,
+               .nodes = {{0, 0, 0}, {1, 0, 0}},
+               .monomials = {{0, 0, 0}, {1, 0, 0}},
+               .points = {{{0.5, 0, 0}, 1.0}},
+               .faces = {{{0, 1}}, {{1, 1}}},
+               .sides = {{{1, 0, 0}, 0}, {{-1, 0, 0}, 1}}}) {}
+
+LinearTetrahedron::LinearTetrahedron()
+    : Element({.dimension = 3,
+               .order = 1,
+               .nodes = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+               .monomials = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+               .points = {{{0.25, 0.25, 0.25}, 1.0 / 6}},
+               .faces = {{{1, kThird}, {2, kThird}, {3, kThird}},
+                         {{0, kThird}, {2, kThird}, {3, kThird}},
+                         {{0, kThird}, {1, kThird}, {3, kThird}},
+                         {{0, kThird}, {1, kThird}, {2, kThird}}},
+               .sides = tetrahedron_sides()}) {}
+
+namespace {
+
+// Four-point rule of degree 2 on the tetrahedron: a = (5 - sqrt 5) / 20.
+constexpr double kNear = 0.1381966011250105, kFar = 1 - 3 * kNear;
+
+// Two-point Gauss rule on [0, 1]: (1 -+ 1 / sqrt 3) / 2.
+constexpr double kLow = 0.21132486540518713, kHigh = 1 - kLow;
+
+} // namespace
+
+QuadraticTetrahedron::QuadraticTetrahedron()
+    : Element(
+          {.dimension = 3,
+           .order = 2,
+           .nodes = {{0, 0, 0},
+                     {1, 0, 0},
+                     {0, 1, 0},
+                     {0, 0, 1},
+                     {0.5, 0, 0},
+                     {0.5, 0.5, 0},
+                     {0, 0.5, 0},
+                     {0, 0, 0.5},
+                     {0.5, 0, 0.5},
+                     {0, 0.5, 0.5}},
+           .monomials = {{0, 0, 0},
+                         {1, 0, 0},
+                         {0, 1, 0},
+                         {0, 0, 1},
+                         {2, 0, 0},
+                         {0, 2, 0},
+                         {0, 0, 2},
+                         {1, 1, 0},
+                         {0, 1, 1},
+                         {1, 0, 1}},
+           .points = {{{kNear, kNear, kNear}, 1.0 / 24},
+                      {{kFar, kNear, kNear}, 1.0 / 24},
+                      {{kNear, kFar, kNear}, 1.0 / 24},
+                      {{kNear, kNear, kFar}, 1.0 / 24}},
+           // A uniform flux loads the edge middles only.
+           .faces =
+               {{{1, 0}, {2, 0}, {3, 0}, {5, kThird}, {8, kThird}, {9, kThird}},
+                {{0, 0}, {2, 0}, {3, 0}, {6, kThird}, {7, kThird}, {9, kThird}},
+                {{0, 0}, {1, 0}, {3, 0}, {4, kThird}, {7, kThird}, {8, kThird}},
+                {{0, 0},
+                 {1, 0},
+                 {2, 0},
+                 {4, kThird},
+                 {5, kThird},
+                 {6, kThird}}},
+           .sides = tetrahedron_sides()}) {}
+
+LinearHexahedron::LinearHexahedron()
+    : Element({.dimension = 3,
+               .order = 1,
+               .nodes = {{0, 0, 0},
+                         {1, 0, 0},
+                         {1, 1, 0},
+                         {0, 1, 0},
+                         {0, 0, 1},
+                         {1, 0, 1},
+                         {1, 1, 1},
+                         {0, 1, 1}},
+               .monomials = {{0, 0, 0},
+                             {1, 0, 0},
+                             {0, 1, 0},
+                             {0, 0, 1},
+                             {1, 1, 0},
+                             {0, 1, 1},
+                             {1, 0, 1},
+                             {1, 1, 1}},
+               .points = {{{kLow, kLow, kLow}, 0.125},
+                          {{kHigh, kLow, kLow}, 0.125},
+                          {{kLow, kHigh, kLow}, 0.125},
+                          {{kHigh, kHigh, kLow}, 0.125},
+                          {{kLow, kLow, kHigh}, 0.125},
+                          {{kHigh, kLow, kHigh}, 0.125},
+                          {{kLow, kHigh, kHigh}, 0.125},
+                          {{kHigh, kHigh, kHigh}, 0.125}},
+               .faces = {{{0, 0.25}, {3, 0.25}, {4, 0.25}, {7, 0.25}},
+                         {{1, 0.25}, {2, 0.25}, {5, 0.25}, {6, 0.25}},
+                         {{0, 0.25}, {1, 0.25}, {4, 0.25}, {5, 0.25}},
+                         {{2, 0.25}, {3, 0.25}, {6, 0.25}, {7, 0.25}},
+                         {{0, 0.25}, {1, 0.25}, {2, 0.25}, {3, 0.25}},
+                         {{4, 0.25}, {5, 0.25}, {6, 0.25}, {7, 0.25}}},
+               .sides = {{{1, 0, 0}, 0},
+                         {{0, 1, 0}, 0},
+                         {{0, 0, 1}, 0},
+                         {{-1, 0, 0}, 1},
+                         {{0, -1, 0}, 1},
+                         {{0, 0, -1}, 1}}}) {}
 
 bool integrate(
     const Element& element, std::span<const Vec3> position,
@@ -104,23 +273,50 @@ bool integrate(
     std::vector<Vec3> local(size), gradient(size);
     for (const QuadraturePoint& point : element.points()) {
         element.gradients(point.at, local);
-        std::array<Vec3, 3> tangent; // tangent[r] = dx / d(reference r)
-        for (std::size_t a = 0; a < size; ++a)
-            for (int r = 0; r < 3; ++r)
-                tangent[r] = tangent[r] + position[a] * local[a][r];
-        const std::array<Vec3, 3> dual{tangent[1].cross(tangent[2]),
-                                       tangent[2].cross(tangent[0]),
-                                       tangent[0].cross(tangent[1])};
-        const double det = tangent[0].dot(dual[0]);
-        if (!(det > 0))
+        const auto [dual, measure] =
+            jacobian(element.dimension(), position, local);
+        if (!(measure > 0))
             return false;
         for (std::size_t a = 0; a < size; ++a)
-            gradient[a] = (dual[0] * local[a][0] + dual[1] * local[a][1]
-                           + dual[2] * local[a][2])
-                          / det;
-        visit(gradient, point.weight * det);
+            gradient[a] = dual[0] * local[a][0] + dual[1] * local[a][1]
+                          + dual[2] * local[a][2];
+        visit(gradient, point.weight * measure);
     }
     return true;
+}
+
+std::optional<Vec3> locate(const Element& element,
+                           std::span<const Vec3> position, const Vec3& point) {
+    constexpr int kSteps = 30; // one is enough where the edges are straight
+    constexpr double kConverged = 1e-13;
+    const std::size_t size = position.size();
+    std::vector<Vec3> local(size);
+    std::vector<double> value(size);
+    Vec3 at;
+    for (const Vec3& corner : element.nodes())
+        at = at + corner / static_cast<double>(size);
+    for (int step = 0; step < kSteps; ++step) {
+        element.values(at, value);
+        element.gradients(at, local);
+        Vec3 gap = point;
+        for (std::size_t a = 0; a < size; ++a)
+            gap = gap - position[a] * value[a];
+        const auto [dual, measure] =
+            jacobian(element.dimension(), position, local);
+        if (!(measure > 0))
+            return std::nullopt;
+        const Vec3 move(dual[0].dot(gap), dual[1].dot(gap), dual[2].dot(gap));
+        at = at + move;
+        if (move.norm() > kConverged)
+            continue;
+        // A line can only follow the point along itself.
+        const bool beside =
+            element.dimension() == 1 && gap.norm() > kEdgeSlack * measure;
+        if (beside || !element.contains(at))
+            return std::nullopt;
+        return at;
+    }
+    return std::nullopt;
 }
 
 } // namespace ATV::cpu::fem

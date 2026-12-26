@@ -27,11 +27,29 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::Element::faces
 
+::: ATV::cpu::fem::ElementTable
+
+::: ATV::cpu::fem::Side
+
+::: ATV::cpu::fem::Element::dimension
+
+::: ATV::cpu::fem::Element::contains
+
+::: ATV::cpu::fem::Element::values
+
 ::: ATV::cpu::fem::Element::gradients
+
+::: ATV::cpu::fem::integrate
+
+::: ATV::cpu::fem::locate
+
+::: ATV::cpu::fem::LinearSegment
 
 ::: ATV::cpu::fem::LinearTetrahedron
 
 ::: ATV::cpu::fem::QuadraticTetrahedron
+
+::: ATV::cpu::fem::LinearHexahedron
 
 ::: ATV::cpu::fem::QuadraturePoint
 
@@ -44,6 +62,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::WeakForm::add
 
 ::: ATV::cpu::fem::Elasticity
+
+::: ATV::cpu::fem::AxialBar
 
 ::: ATV::cpu::fem::Conduction
 
@@ -59,6 +79,40 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::SparseMatrix
 
+::: ATV::cpu::fem::for_each_element
+
+::: ATV::cpu::fem::stiffness
+
+::: ATV::cpu::fem::lumped_mass
+
 ::: ATV::cpu::fem::from_molpy
 
 ::: ATV::cpu::fem::to_molpy
+
+## Atoms tied to a solid
+
+::: ATV::cpu::ContinuumTie
+
+::: ATV::cpu::ContinuumTie::last_energy
+
+::: ATV::cpu::add_ties
+
+::: ATV::cpu::ElasticSolid
+
+::: ATV::cpu::ElasticSolid::set_element
+
+::: ATV::cpu::ElasticSolid::set_weak_form
+
+::: ATV::cpu::ElasticSolid::last_energy
+
+::: ATV::cpu::ElasticSolid::last_kinetic_energy
+
+::: ATV::cpu::kNodeVelocity
+
+::: ATV::cpu::kTieAtom
+
+::: ATV::cpu::kTieNodes
+
+::: ATV::cpu::kTieWeights
+
+::: ATV::cpu::kNodeTieForce

@@ -10,8 +10,9 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearTetrahedron``, ``QuadraticTetrahedron``
-``set_weak_form``     ``Elasticity``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
+                      ``QuadraticTetrahedron``, ``LinearHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -30,7 +31,8 @@ block         column        dtype    content
                                      ``element.nodes()``
 ============  ============  =======  =======================================
 
-``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity`` and
+``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity``, only
+``ux`` for ``AxialBar`` (a bar of ``LinearSegment`` along x), and
 ``temperature`` [K] with a heat flow [W] for ``Conduction``. Every column of
 the chosen weak form is required. Any consistent unit system works.
 
@@ -54,10 +56,13 @@ require_domain(__name__, "fem")
 StaticProblem = _cpp.StaticProblem
 
 #: Elements — ``cpu::fem::Element``.
+LinearSegment = _cpp.LinearSegment
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+LinearHexahedron = _cpp.LinearHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
+AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
 Conduction = _cpp.Conduction
 
@@ -67,8 +72,11 @@ BandCholesky = _cpp.BandCholesky
 
 __all__ = [
     "StaticProblem",
+    "LinearSegment",
     "LinearTetrahedron",
     "QuadraticTetrahedron",
+    "LinearHexahedron",
+    "AxialBar",
     "Elasticity",
     "Conduction",
     "ConjugateGradient",

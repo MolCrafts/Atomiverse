@@ -23,7 +23,8 @@ class WeakForm {
     /// @brief Add the contribution of one quadrature point to the element
     ///        matrix.
     /// @param gradient Shape-function gradient of each element node [1/m].
-    /// @param volume   Volume the point stands for [m³].
+    /// @param volume   Volume the point stands for [m³]; a length [m] on a
+    ///                 segment.
     /// @param matrix   Row-major square matrix of size nodes × unknowns;
     ///                 unknown i of node a is row `a * unknowns + i`.
     virtual void add(std::span<const Vec3> gradient, double volume,
@@ -54,6 +55,26 @@ class Elasticity final : public WeakForm {
 
   private:
     double lambda_, mu_;
+};
+
+/// @brief A straight bar along x that only stretches, for `LinearSegment`. The
+///        unknown is the displacement `ux` [m]; its load is a force [N].
+class AxialBar final : public WeakForm {
+  public:
+    static constexpr std::array<Unknown, 1> kUnknowns{Elasticity::kUnknowns[0]};
+
+    /// @param axial_stiffness Young's modulus times cross-section [N],
+    ///                        positive.
+    /// @throws std::invalid_argument if it is not positive.
+    explicit AxialBar(double axial_stiffness);
+
+    std::span<const Unknown> unknowns() const override { return kUnknowns; }
+    /// K_ab = ∫ EA ∂xNa ∂xNb
+    void add(std::span<const Vec3> gradient, double volume,
+             std::span<double> matrix) const override;
+
+  private:
+    double axial_stiffness_;
 };
 
 /// @brief Steady heat conduction. The unknown is the `temperature` [K]; its
