@@ -41,6 +41,7 @@ PYSCF_XC = {
     "B3LYP": "0.20*HF + 0.08*LDA_X + 0.72*GGA_X_B88,0.19*LDA_C_VWN_RPA + 0.81*GGA_C_LYP",
     # Standard libxc CAM includes attenuated B88 exchange and VWN5.
     # A custom B3LYP + long-range-HF composition is a different model.
+    "WB97M": "wb97m-v",
     "CAMB3LYP": "HYB_GGA_XC_CAM_B3LYP",
 }
 
@@ -86,6 +87,8 @@ def row(
         "diis_space": 8,
         "diis_start_cycle": 1,
     }
+    if xc == "WB97M":
+        model.update(nlc=0, disp=None, alignment=1, sort_grids=False)
     checks = [
         Check(
             observable="energy_hartree",
@@ -283,6 +286,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Asymmetric water requires nine nonzero force components"
                     )
+                if row.model["xc"] == "WB97M" and np.max(np.abs(forces.sum(axis=0))) > 1e-9:
+                    raise ScientificFailure("WB97M raw force sum exceeds 1e-9 Ha/Bohr")
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             resolved = {
                 field: getattr(solver, field)
@@ -383,6 +388,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             solver.diis_start_cycle = row.model["diis_start_cycle"]
             solver.damp = row.model["damping"]
             solver.init_guess = row.model["init_guess"]
+            if row.model["xc"] == "WB97M":
+                solver.nlc = row.model["nlc"]
+                solver.disp = row.model["disp"]
+                if solver.do_nlc():
+                    raise ScientificFailure("WB97M requires VV10 disabled")
+                solver.grids.alignment = row.model["alignment"]
+                solver.grids.build(sort_grids=row.model["sort_grids"])
             energy = float(solver.kernel())
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
@@ -416,6 +428,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             resolved = {
                 "xc": solver.xc,
                 "grid_level": solver.grids.level,
+                "alignment": solver.grids.alignment,
+                "do_nlc": solver.do_nlc(),
+                "disp": solver.disp,
                 "grid_points": len(solver.grids.weights),
                 "radial": "treutler_ahlrichs",
                 "pruning": "nwchem_prune",
