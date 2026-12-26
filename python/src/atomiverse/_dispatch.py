@@ -15,6 +15,8 @@ from atomiverse._binding import _cpp, has_domain
 EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "set_evaluator_pair_lj_cut",
     _cpp.PairLJCutCoulLong: "set_evaluator_pair_lj_cut_coul_long",
+    _cpp.PairCoulDSF: "set_evaluator_pair_coul_dsf",
+    _cpp.PairCoulWolf: "set_evaluator_pair_coul_wolf",
     _cpp.PairCoulCut: "set_evaluator_pair_coul_cut",
     _cpp.CoulLong: "set_evaluator_coul_long",
     # Direct reciprocal Ewald needs no FFT: unconditional, beside the task
