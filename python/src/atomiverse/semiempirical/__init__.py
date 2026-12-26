@@ -47,6 +47,7 @@ Use ``device="cuda"`` for the supported native CUDA molecular subset.
 """
 
 from atomiverse._binding import _cpp, require_domain, backend_type
+from .gasteiger import GasteigerCharges
 
 require_domain(__name__, "am1")
 
@@ -167,6 +168,7 @@ __all__ = [
     "MNDO",
     "PM3",
     "AM1BCCCharges",
+    "GasteigerCharges",
     "AM1Result",
     "RM1Result",
     "MNDOResult",
