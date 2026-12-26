@@ -56,6 +56,12 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
+    /// @brief Validate finite, nonnegative masses. Zero denotes a construction row.
+    /// @param ctx Bound frame and runtime.
+    void build(const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange, const BuildContext& ctx) override {
+        build(ctx);
+    }
     void launch(const cpu::LaunchContext& ctx) override;
 
   private:
