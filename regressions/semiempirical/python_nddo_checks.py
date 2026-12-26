@@ -108,6 +108,7 @@ def boundaries(pin, device):
         near(result.forces_ev_a, twin.forces_ev_a, 1e-7)
         print(json.dumps({
             "method": pin["method"], "elements": pin["elements"],
+            "density_tol": 1e-10,
             "heat_difference": result.heat_of_formation_kcal_mol - twin.heat_of_formation_kcal_mol,
             "charge_difference": (np.asarray(result.mulliken_charges) - twin.mulliken_charges).tolist(),
             "energy_difference": result.total_energy_ev - twin.total_energy_ev,
@@ -115,7 +116,27 @@ def boundaries(pin, device):
         }))
         np.testing.assert_allclose(result.total_energy_ev, twin.total_energy_ev,
                                    rtol=1e-9, atol=0, equal_nan=False)
-        np.testing.assert_allclose(result.forces_ev_a, twin.forces_ev_a,
+
+        # Forces are first order in the remaining density error. Use fresh
+        # solves so neither backend inherits the earlier stopping density.
+        precise = []
+        for backend in ("cpu", "cuda"):
+            solver = method_for(pin, backend)
+            solver.density_tol = 1e-14
+            fresh = frame_for(pin)
+            solver.forces(fresh)
+            check_pin(solver, fresh, pin)
+            precise.append(solver.last_result())
+        reference, actual = precise
+        print(json.dumps({
+            "method": pin["method"], "elements": pin["elements"],
+            "density_tol": 1e-14,
+            "energy_difference": actual.total_energy_ev - reference.total_energy_ev,
+            "force_difference": (np.asarray(actual.forces_ev_a) - reference.forces_ev_a).tolist(),
+        }))
+        np.testing.assert_allclose(actual.total_energy_ev, reference.total_energy_ev,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+        np.testing.assert_allclose(actual.forces_ev_a, reference.forces_ev_a,
                                    rtol=1e-9, atol=0, equal_nan=False)
     preserved = np.array(force, copy=True)
     assert method.run(frame) is None

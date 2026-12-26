@@ -385,8 +385,16 @@ On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
 The Python comparison uses the absolute CPU twin limits from
 `nddo_mopac_cuda.cuh` of 1e-8 eV for energy, 1e-6 kcal/mol for heat of
 formation, 1e-8 e for each charge and 1e-7 eV/Å per force component.
-The Python gate also requires FP64 energy and each force component to
-agree within 1e-9 relative to CPU, with exact agreement at zero.
+The first-stop replay also requires FP64 energy agreement within 1e-9
+relative to CPU. Forces depend to first order on the remaining density
+error. At the 1e-10 stopping threshold, the water and ammonia fixtures
+for all four methods missed 1e-9 relative on at least one force component
+on both the original and graph paths. The largest miss was about 8.04e-7
+relative on PM3 ammonia. The replay prints those differences and keeps
+all absolute checks. A separate cold replay tightens the density threshold
+to 1e-14 on both backends, retains the 1e-12 eV energy threshold and
+requires 1e-9 relative agreement on energy and every force component,
+including exact agreement at zero. It also repeats the external checks.
 These isolated molecular methods do not provide system stress.
 
 MOPAC's printed gradient is a fixed-density pair finite difference, not an
