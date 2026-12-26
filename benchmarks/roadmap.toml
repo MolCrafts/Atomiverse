@@ -940,6 +940,16 @@ cuda = "implemented"
 reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
 
 [[capabilities]]
+id = "semiempirical.gfn2"
+chapter = "semiempirical.md"
+label = "GFN2-xTB energy and analytic forces with self-consistent AES and D4"
+scope = "Python single_point on isolated closed-shell H/C/N/O molecules with integer occupations."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Four xtb 6.8.0 full-vector pins in regressions/semiempirical/gfn2-xtb/public.py. No live benchmark row."
+
+[[capabilities]]
 id = "optimization.steepest-descent"
 chapter = "optimization.md"
 label = "Mass-weighted steepest descent"

@@ -1,7 +1,78 @@
 # semiempirical/gfn2-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn2-xtb` and keeps its own oracle record.
+## Complete GFN2 gradient from Python
 
+Run `python regressions/semiempirical/gfn2-xtb/public.py` from the repository
+root with the matching extension. The archived C++ sections below preserve
+the original component, finite difference and Hessian checks.
+
+The external pins in [xtb.jsonl](xtb.jsonl) contain the printed `TOTAL ENERGY`
+in Eh, all coordinates in Bohr and all signed gradients from `$grad` in
+Eh/Bohr, in XYZ order. Regenerate with xtb 6.8.0 (103e542) on PATH and
+XTBPATH pointing to its parameter directory.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+x=tools/tb_oracle/inputs/xtb
+python tools/tb_oracle/pin_gfn2.py "$x/h2o_gfn2" "$x/h2o_gfn2_offeq_grad" \
+    "$x/h2o_gfn2_rotated_grad" "$x/formamide_gfn2_grad"
+```
+
+Each directory supplies `mol.xyz` for a fresh
+`xtb mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 0.01 --grad --norestart --json`.
+Require convergence and occupations of 0 or 2. Compare every component
+including zeros using F = −gradient × 27.211386245988 × 1.8897261245650618.
+The absolute limit is 0.001 eV/Å per component. The energy limit is
+0.0005 eV except for the original stretched deck (0.01 eV).
+
+| Deck | xtb 6.8.0 TOTAL ENERGY (Eh) | Absolute energy error (eV) | Largest force error (eV/Å) |
+| --- | ---: | ---: | ---: |
+| h2o_gfn2 | −5.070383097897 | 1.151e-5 | 2.475e-7 |
+| h2o_gfn2_offeq_grad | −5.058625060526 | 1.097e-5 | 1.0113e-5 |
+| h2o_gfn2_rotated_grad | −5.058625060526 | 1.097e-5 | 7.657e-6 |
+| formamide_gfn2_grad | −10.639349255772 | 1.895e-4 | 1.551e-4 |
+
+### Orientation and independent derivatives
+
+On axial stretched water the archived xtb **6.7.1** O-y and H1-y gradients
+−0.017310256877367 and +0.015529339054184 Eh/Bohr both fail by about
+0.79 eV/Å against the original CPU implementation. The raw nine entries
+remain in `tools/tb_oracle/inputs/xtb/h2o_gfn2_offeq_grad/gradient.txt`.
+With **6.8.0**, `--acc 1.0` gives −0.0019408068369116 and +0.00016167007778439.
+At 0.01 the corresponding values are −0.001942795840545 and +0.00016201172720969.
+The new gate uses the direct axial result without substitutions.
+
+The second stretched deck uses the rotation with rows (1,2,2), (2,1,−2),
+(−2,2,−1) divided by 3 and translation (1.25,−0.50,0.75) Å. Applying its
+transpose to the gradient recovers every axial entry within 1.1e-15 Eh/Bohr.
+Across all four decks the largest absolute component of the summed
+gradient is below 6e-16 Eh/Bohr and of the torque below 1.2e-8 Eh.
+
+For each Cartesian coordinate, displace both ways in independent clean
+directories and difference xtb 6.8.0 total energies at the same accuracy
+without `--grad`. Compare with the printed analytic gradient. Independently
+run tblite 0.8.0 GFN2-xTB at accuracy 0.01 on the printed Bohr coordinates.
+The table gives maximum absolute component differences in eV/Å.
+
+| Geometry | Central step 0.001 Å | Central step 0.0005 Å | tblite |
+| --- | ---: | ---: | ---: |
+| Water | 6.39e-5 | 1.60e-5 | 2.46e-7 |
+| Stretched | 5.16e-5 | 1.19e-5 | 2.28e-6 |
+| Rotated | 2.60e-5 | 5.75e-6 | 2.13e-6 |
+| Formamide | 8.54e-5 | 2.13e-5 | 1.18e-7 |
+
+### Stationary gradient
+
+As in xtb 6.8.0 `src/scc_core.f90` (scc and dmat), the occupied columns C
+give P = 2 C Cᵀ and W = 2 C diag(ε) Cᵀ. Each BLAS product costs
+O(number of AOs squared × occupied orbitals). W reuses the last Fock
+workspace for weighted columns. The gradient is the fixed-density derivative
+minus Tr(W dS). The AES potentials and two-body D4 charge response already
+enter the Fock matrix. The neutral-reference three-body ATM energy has zero
+charge derivative. Omitting it during SCC removes a triple sum per cycle.
+The final call retains s9 = 5 for energy, explicit forces and coordination
+derivatives, as in `src/disp/dftd4.F90` (d4_full_gradient_latp).
+The comparisons above exercise their combined derivative.
 
 ## H2O GFN2-xTB energy
 

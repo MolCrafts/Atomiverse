@@ -103,6 +103,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
 ``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
+``semiempirical.GFN2``                ``GFN2``                    ``cpu::semiempirical::GFN2``
 ``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
 ``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
 ``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
