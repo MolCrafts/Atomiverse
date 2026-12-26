@@ -1,7 +1,7 @@
-# On commit: the staged files. On push: the pushed files, then the checks of
+# On commit and on merge: the staged files. On push: the pushed files, then the checks of
 # .github/ci.toml that the push affects. master tests everything.
-default_install_hook_types: [pre-commit, pre-push]
-default_stages: [pre-commit, pre-push]
+default_install_hook_types: [pre-commit, pre-merge-commit, pre-push]
+default_stages: [pre-commit, pre-merge-commit, pre-push]
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -27,6 +27,14 @@ repos:
       - id: clang-format
         types_or: [c, c++, cuda]
         exclude: 'basis_data/.*tables\.h$'
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339
+    hooks:
+      # Syntax errors, undefined names, unused imports and variables.
+      - id: ruff-check
+        args: [--isolated, --select, "E9,F"]
+        exclude: *raw-evidence
 
   - repo: local
     hooks:
