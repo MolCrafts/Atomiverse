@@ -53,6 +53,18 @@ TEST(Batch, NextChunkStopsAfterTerminalEvenIfLaterPublicationIsEnabled) {
     EXPECT_EQ(batch.next_chunk(BigInt{1} << 40), 0);
 }
 
+TEST(Batch, NextChunkLimitsHostComponentsToOneLaunch) {
+    control::Batch batch;
+    batch.single_step = true;
+    batch.prepare(false, nullptr);
+    constexpr BigInt wide = BigInt{1} << 40;
+    ASSERT_EQ(batch.next_chunk(wide), 1);
+    ATV_CUDA_CHECK(cudaMemset(batch.device, 0, sizeof(control::State)));
+    batch.publish(nullptr);
+    EXPECT_EQ(batch.next_chunk(wide), 0);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+}
+
 TEST(Batch, PublishRetiresFailedDeliveryAndPreservesError) {
     control::Batch batch;
     batch.prepare(true, nullptr);
