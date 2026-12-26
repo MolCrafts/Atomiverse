@@ -83,12 +83,10 @@ class PimInducedDipole : public Potential {
     const std::vector<double>& last_mu() const { return last_mu_; }
 
   private:
-    double alpha_of(int type) const;
-
     double e_pol_ = 0;
     int last_pol_iters_ = 0;
     bool last_pol_converged_ = false;
-    std::vector<double> last_mu_;
+    std::vector<double> alpha_, inv_root_, e_perm_, next_mu_, last_mu_;
 };
 
 } // namespace cpu
