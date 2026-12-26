@@ -95,7 +95,9 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     ///                it folds to `T_start`, a constant-T thermostat.
     /// @param damp    Damping time constant [fs] (LAMMPS `damp`).
     ///                Effective friction γ = 1 / damp.
-    /// @param dt      Timestep [fs].
+    /// @param dt      Timestep in run time units if no component publishes one.
+    ///                The integrator's published timestep overrides dt for the
+    ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed; reproducible across rank counts.
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed);

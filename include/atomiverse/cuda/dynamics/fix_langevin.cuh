@@ -64,7 +64,9 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @param T_stop  Ramp end temperature [K]. `< 0` ⇒ no ramp,
     ///                folds to `T_start`.
     /// @param damp    Damping time constant [fs]. γ = 1/damp.
-    /// @param dt      Timestep [fs].
+    /// @param dt      Timestep in run time units if no component publishes one.
+    ///                The integrator's published timestep overrides dt for the
+    ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed (reproducible across rank counts).
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed)

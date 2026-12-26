@@ -849,9 +849,10 @@ void bind_md(nb::module_& m) {
             nb::arg("T_start"), nb::arg("T_stop"), nb::arg("damp"),
             nb::arg("dt"), nb::arg("seed"),
             "Construct with ramp temperatures T_start/T_stop [temperature], "
-            "damping "
-            "time damp [time] (LAMMPS `damp`), timestep dt [time], and RNG "
-            "seed.");
+            "damping time damp [time] (LAMMPS `damp`), timestep dt [time], "
+            "and RNG seed. On CPU and CUDA, the random force uses the "
+            "integrator's published timestep (full VelocityVerlet step or "
+            "outer rRESPA step). dt applies only if no timestep is published.");
 
     nb::class_<cpu::task::FixCsvrParams>(
         m, "CSVR",

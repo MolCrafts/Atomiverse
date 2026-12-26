@@ -322,8 +322,11 @@ class MD:
         set on one driver (LAMMPS one ``fix temp/csvr`` per group with
         ``fix_modify temp`` a ``compute temp/com``). A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
-        On both devices ``NoseHoover`` and ``CSVR`` take the integrator's
-        timestep in place of their own ``dt``.
+
+        On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
+        timestep published by the integrator. Langevin scales its random
+        force with the full ``VelocityVerlet`` step or the outer rRESPA step.
+        Its constructor ``dt`` applies only if no component publishes a timestep.
         """
         if getattr(self, "_nvt_sllod", False):
             raise ValueError(
