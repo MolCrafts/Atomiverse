@@ -321,9 +321,9 @@ See [Chapter 12](../tutorial/ch12-geometry-optimization.md).
 
 ## Monte Carlo
 
-NVT Metropolis sampling. The MC driver reuses the MD force pipeline for trial
-energies, so a system you can run with MD you can also sample with MC — you only
-add a **Mover**.
+For NVT Metropolis sampling, choose a mover to propose trial configurations
+and an evaluator to score them. The trial budget counts both accepted and
+rejected moves.
 
 ```cpp
 #include "atomiverse/cpu/montecarlo/mc.h"
@@ -340,6 +340,52 @@ mc.build();
 mc.run(frame, 100000);                    // 100k trial moves
 double e = mc.current_energy();            // (eV); mc.acceptance_ratio() in [0,1]
 ```
+
+### Single-device translations
+
+This CUDA C++ example starts two atoms in a periodic box in reduced LJ
+units. Compile it as a `.cu` file with C++20 and link against `atomiverse`
+with CUDA and MC enabled. The neighbor cutoff must cover the pair cutoff
+before adding the skin.
+
+```cpp
+#include <cstdio>
+#include "atomiverse/cuda/montecarlo/mc.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12.0);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1.0;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_x)[i] = 1.25 - i;
+        frame.span(kAtom_y)[i] = 4.0 + 0.5 * i;
+        frame.span(kAtom_z)[i] = 4.0 + 0.25 * i;
+    }
+
+    ATV::cuda::mc::MC chain(0.5, 17);
+    chain.set_units("lj");
+    chain.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    chain.set_neighbor(ATV::cuda::NeighborList{3.0, 0.3});
+    chain.set_evaluator(ATV::cuda::PairLJCut{1.0, 1.0, 3.0});
+    chain.build();
+    chain.run(frame, 1000);
+    std::printf("acceptance=%g energy=%g\n", chain.acceptance_ratio(),
+                chain.current_energy());
+}
+```
+
+Use one translation mover and one shifted LJ evaluator on a local Frame
+without ghost atoms. Each attempt displaces one atom by up to 0.1 along
+each axis. A rejection restores the previous coordinates, periodic image,
+energy, forces and virial. Calling `run` again continues the Philox stream
+and accumulates the acceptance counts. Equal seeds give different native
+CPU and CUDA streams. See the [sampling roadmap](../roadmap/sampling.md)
+for coverage.
 
 ## Semiempirical and tight binding
 

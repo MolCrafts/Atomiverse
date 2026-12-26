@@ -9,6 +9,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::FixLincs
+
+::: ATV::cuda::md::FixLincs
+
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq
@@ -86,8 +90,39 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cuda::GbObc2
 
+For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
+force) or `PairCoulWolf` (separate energy and force shifts). Both take
+nonnegative damping in inverse length units and a positive cutoff. Supply
+Frame charges and a neighbor list covering the cutoff. Pairs at the cutoff
+are excluded. Each charge contributes self energy even when isolated.
+Special weights subtract a fraction of the bare Coulomb interaction, so
+a zero weight can leave a screened contribution. Build the Frame special
+list before using nonunit weights.
+
+The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.cpp)
+uses this setup with a charged Frame named `f`:
+
+```cpp
+ATV::cuda::Evaluate eval;
+eval.set_units("lj");
+eval.set_neighbor(ATV::cuda::NeighborList{7, 0.5});
+eval.set_evaluator(ATV::cuda::PairCoulDSF{0.32, 7});
+eval.build();
+eval.run(f);
+```
+
+::: ATV::cpu::PairCoulDSF
+
+::: ATV::cpu::PairCoulWolf
+
+::: ATV::cuda::PairCoulDSF
+
+::: ATV::cuda::PairCoulWolf
+
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
+::: ATV::cpu::PimInducedDipole
+::: ATV::cuda::PimInducedDipole
 
 ::: ATV::cpu::PairDpd
 

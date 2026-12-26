@@ -60,9 +60,15 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 
 ::: ATV::cuda::scf::D3Zero
 
+::: ATV::cuda::scf::D3BJ
+
 ::: ATV::cuda::scf::SCF
 
 ::: ATV::cuda::Evaluate
+
+::: ATV::cuda::mc::MC
+
+::: ATV::cuda::mc::TranslateMove
 
 ::: ATV::cuda::PathDriver
 
