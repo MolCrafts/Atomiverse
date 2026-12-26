@@ -287,7 +287,9 @@ Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 `dt` and `D` properties retain those units. Keep atom tags distinct and
 stable. The seed, tag and absolute step determine each noise draw, so
-reordering atoms preserves their draws.
+reordering atoms preserves their draws. The seed is now mixed before the
+first draw to prevent seeds two apart from sharing noise across coordinates.
+Replaying a seed from before this fix gives a different trajectory.
 
 ## Namespaces: canonical deep paths + top-level convenience
 

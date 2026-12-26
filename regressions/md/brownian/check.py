@@ -39,6 +39,14 @@ def displacement(field, seed, steps):
     return np.column_stack([result[k] for k in "xyz"])[order] - START
 
 
+# For independent Gaussian samples the null variance of Pearson r is 1/(N-1).
+for steps in (1, 10):
+    a = displacement(FIELD * 0, 1, steps)
+    b = displacement(FIELD * 0, 3, steps)
+    cross = np.corrcoef(a.T, b.T)[:3, 3:]
+    print(json.dumps(dict(steps=steps, max_abs_correlation=float(abs(cross).max()))))
+    np.testing.assert_array_less(abs(cross), 5 / np.sqrt(N - 1))
+
 pins = [json.loads(line) for line in PINS.read_text().splitlines()]
 assert len(pins) == 6 and all(p["version"] == 20250722 for p in pins)
 for steps in (1, 100):

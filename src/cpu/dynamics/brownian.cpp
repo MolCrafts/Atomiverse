@@ -56,8 +56,10 @@ void Brownian::launch(const cpu::LaunchContext& ctx) {
     const double mobility_dt =
         D_ * dt_ / (ctx.runtime.units.boltzmann_constant() * temperature_);
     const double noise = std::sqrt(2.0 * D_ * dt_);
+    // Mix the seed before indexing by step and tag. Scaling by the stream
+    // increment would make seed + 2 start at the second Box-Muller pair.
     const std::uint64_t base =
-        seed_ * 0x9E3779B97F4A7C15ULL
+        internal::GaussStream{seed_}.next_u64()
         + static_cast<std::uint64_t>(ctx.step) * 0xBF58476D1CE4E5B9ULL;
 #pragma omp parallel for schedule(static) if (n >= 1024)
     for (int i = 0; i < n; ++i) {
