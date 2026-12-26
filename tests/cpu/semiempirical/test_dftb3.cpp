@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -97,15 +98,13 @@ TEST(DFTB3, LaunchChecksSkSetBeforeHubbardDerivatives) {
         {"sk_set", "DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}"});
 }
 
-TEST(DFTB3, LaunchRejectsThreeObSkSet) {
+TEST(DFTB3, RunRejectsNonfiniteThreeObDerivative) {
     auto f = qm::make_h2();
-    cpu::Context ctx;
     DFTB3 d3{DftbSkSet::ThreeOb};
     d3.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
-    d3.with_forces = false;
-    d3.build({ctx, f});
-    qm::expect_throw_has<std::runtime_error>([&] { d3.launch({ctx, f, 0, 0}); },
-                                             {"dftb-gamma-h-damping"});
+    d3.hubbard_du_ha[1] = std::numeric_limits<double>::infinity();
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.run(f); },
+                                                {"hubbard_du_ha"});
 }
 
 TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy) {

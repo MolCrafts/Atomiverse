@@ -650,7 +650,24 @@ void DFTB3::launch(const LaunchContext& ctx) {
         return;
     }
 
-    auto& f = ctx.frame;
+    evaluate(ctx.frame, with_forces && ctx.forces_requested, true,
+             ctx.runtime.exec.runtime);
+}
+
+void DFTB3::run(Frame& frame) { evaluate(frame, false, false, nullptr); }
+void DFTB3::forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
+
+void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
+                     Runtime* host) {
+    if (units::needs_conversion(f, "electronic")) {
+        units::evaluate_in(f, "electronic", [&](Frame& native) {
+            evaluate(native, want_forces, accumulate, host);
+        });
+        return;
+    }
+    if (max_scc < 1 || !std::isfinite(scc_tol) || scc_tol <= 0)
+        throw std::invalid_argument(
+            "DFTB3: require positive max_scc and finite positive scc_tol");
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("DFTB3: empty frame");
@@ -662,9 +679,6 @@ void DFTB3::launch(const LaunchContext& ctx) {
         throw std::invalid_argument(
             std::string("DFTB3::launch: sk_set is unset — ") + kDftbSkSetHowto);
     case DftbSkSet::ThreeOb:
-        throw std::runtime_error(
-            "DFTB3::launch: sk_set = ThreeOb is not implemented — "
-            "dftb-gamma-h-damping");
     case DftbSkSet::MioSketch:
         break;
     }
@@ -685,7 +699,19 @@ void DFTB3::launch(const LaunchContext& ctx) {
             hubbard_du_ha[static_cast<std::size_t>(z)] * units::kHartreeInEv;
     }
 
-    if (sk_set == DftbSkSet::MioSketch && !warned_mixed_set_) {
+    auto publish_energy = [&] {
+        auto& energy = f.meta.get(kEnergy);
+        auto& electronic = f.meta.get(kEnergyElectronic);
+        energy = (accumulate ? energy : 0) + energy_;
+        electronic = (accumulate ? electronic : 0) + energy_;
+    };
+    if (sk_set == DftbSkSet::ThreeOb) {
+        molecular(f, want_forces, accumulate, host);
+        publish_energy();
+        return;
+    }
+
+    if (!warned_mixed_set_) {
         ATV_WARN("[dftb3] 3ob-3-1 README: 3ob supersedes the MIO parameter "
                  "set; MioSketch SK + 3ob HubbardDerivs is a mixed-set pairing "
                  "and must not be labelled oracle: dftb+");
@@ -700,7 +726,6 @@ void DFTB3::launch(const LaunchContext& ctx) {
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
-    double& energy_meta = f.meta.get(kEnergy);
 
     std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
     std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
@@ -723,7 +748,7 @@ void DFTB3::launch(const LaunchContext& ctx) {
 
     const SccSolution sol =
         solve_scc(f, type.data(), x, y, z, el, hubbard_du_ev, ao0, n_at, n_ao,
-                  n_occ, scc_tol, max_scc, mix_beta, ctx.runtime.exec.runtime);
+                  n_occ, scc_tol, max_scc, mix_beta, host);
     e2_ = sol.e2;
     e3_ = sol.e3;
     scc_residual_ = sol.residual;
@@ -733,9 +758,15 @@ void DFTB3::launch(const LaunchContext& ctx) {
     // population, so subtracting a double-counting built from Δq alone
     // leaves a spurious Σ_A V_A q⁰_A that is linear in Δq.
     energy_ = sol.energy();
-    energy_meta += energy_;
+    publish_energy();
+    auto charge = f.span(kAtom_charge);
+    for (int a = 0; a < n_at; ++a)
+        charge[a] = -sol.dq[a];
+    if (want_forces && !accumulate)
+        for (auto col : {fx, fy, fz})
+            std::fill_n(col, n_at, 0.);
 
-    if (with_forces && ctx.forces_requested)
+    if (want_forces)
         analytic_forces(n_at, n_ao, el, hubbard_du_ev, ao0, type.data(), x, y,
                         z, f.box, sol, fx, fy, fz);
 }

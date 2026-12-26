@@ -53,6 +53,11 @@ class Dftb3Scc {
 
     /// @brief Number of atoms this kernel was built for (dimensionless).
     /// @return Atom count n.
+    // Standard molecular 3ob uses atomic units throughout.
+    Dftb3Scc(std::vector<double> u_ha, std::vector<double> du_ha,
+             std::vector<double> distance_bohr,
+             const std::vector<int>& species);
+
     int size() const { return n_; }
 
     /// @brief Charge-charge kernel \f$\gamma_{AB}\f$ [eV]; on-site \f$U_A\f$.
@@ -145,6 +150,10 @@ class Dftb3Scc {
     std::vector<double> u_;
     std::vector<double> ud_;
     std::vector<double> r_;
+    struct Pair {
+        double gamma, radial, directed, mixed;
+    };
+    std::vector<Pair> pairs_;
     int n_ = 0;
 };
 

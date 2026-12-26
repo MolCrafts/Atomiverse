@@ -21,7 +21,7 @@ namespace semiempirical {
 /// Elstner DFTB2 skeleton: electronic tight-binding + second-order SCC +
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
-/// static mio-style tables in `basis_data/dftb_mio_tables.h` (no runtime
+/// static 3ob-3-1 or mio-style tables (no runtime
 /// `.skf` parser, no public factory). Third-order Hubbard derivatives
 /// \(U^{\mathrm d}=dU/dq\) are **not** in that table — they are explicit
 /// `hubbard_du_ha` input
@@ -47,7 +47,7 @@ namespace semiempirical {
 /// `regressions/semiempirical/dftb3/`. This is **not** a
 /// finite-difference path: one SCC solve per force evaluation, not \f$6N+1\f$.
 ///
-/// **PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
+/// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
 /// no cell stress, no dispersion.
 ///
@@ -83,7 +83,7 @@ class DFTB3 : public cpu::Semiempirical {
     ///        one. `launch()` throws `std::invalid_argument` if left `Unset`.
     ///        Declare `DftbSkSet::MioSketch` (mixed-set warning: 3ob
     ///        \(U^{\mathrm d}\) on mio SK must not be labelled `oracle: dftb+`)
-    ///        or `ThreeOb` (`std::runtime_error` until `dftb-gamma-h-damping`).
+    ///        or `ThreeOb` (molecular, DampXH exponent 4).
     const DftbSkSet sk_set;
 
     /// @brief Per-Z DFTB3 Hubbard derivatives \(U^{\mathrm d}=dU/dq\)
@@ -103,6 +103,15 @@ class DFTB3 : public cpu::Semiempirical {
     /// @brief Component name token `"dftb3"` (dimensionless).
     std::string name() const override { return "dftb3"; }
 
+    /// @brief Replace the energy and gross charges, preserving forces.
+    /// @param frame Atomic numbers and positions in Frame units.
+    /// @return Results on frame in its unit style.
+    void run(Frame& frame);
+    /// @brief Replace energy, gross charges and nuclear forces.
+    /// @param frame Atomic numbers and positions in Frame units.
+    /// @return Results on frame in its unit style.
+    void forces(Frame& frame);
+
     /// @brief No-op; DFTB3 allocates no per-run workspace in `build`.
     /// @param ctx Driver build context (unused).
     void build(const BuildContext& ctx) override;
@@ -115,7 +124,7 @@ class DFTB3 : public cpu::Semiempirical {
     /// @throws std::invalid_argument when `sk_set` is `Unset`, when
     ///         `hubbard_du_ha` is unset for a present \(Z\), when the Frame
     ///         is empty, or when `mix_beta` is out of range.
-    /// @throws std::runtime_error when `sk_set` is `ThreeOb`.
+    /// @throws std::runtime_error on SCC nonconvergence.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Last electronic+repulsive energy [eV].
@@ -135,6 +144,8 @@ class DFTB3 : public cpu::Semiempirical {
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    void evaluate(Frame&, bool, bool, Runtime*);
+    void molecular(Frame&, bool, bool, Runtime*);
     double energy_ = 0;
     double e2_ = 0;
     double e3_ = 0;

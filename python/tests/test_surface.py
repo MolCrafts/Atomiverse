@@ -183,6 +183,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "GasteigerCharges",
         "DFTB0",
         "DFTB2",
+        "DFTB3",
+        "k3obHubbardDerivsHa",
         "DftbBoundary",
         "DftbSkSet",
         "DftbSpinConstant",

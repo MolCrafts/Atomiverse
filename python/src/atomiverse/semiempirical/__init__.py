@@ -139,6 +139,11 @@ DFTB0 = _cpp.DFTB0
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
 
+#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+DFTB3 = _cpp.DFTB3
+#: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
+k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
+
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
@@ -173,6 +178,8 @@ __all__ = [
     "PM3Result",
     "DFTB0",
     "DFTB2",
+    "DFTB3",
+    "k3obHubbardDerivsHa",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

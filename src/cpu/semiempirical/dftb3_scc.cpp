@@ -2,6 +2,7 @@
 /// DFTB3 second-/third-order SCC energy + atomic potential (private workspace).
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 
+#include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -38,6 +39,30 @@ Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u,
     n_ = static_cast<int>(u_.size());
 }
 
+Dftb3Scc::Dftb3Scc(std::vector<double> u, std::vector<double> du,
+                   std::vector<double> distance,
+                   const std::vector<int>& species)
+    : Dftb3Scc(std::move(u), std::move(du), std::move(distance)) {
+    if (species.size() != u_.size())
+        throw std::invalid_argument("DFTB3: species count mismatch");
+    pairs_.resize(r_.size());
+    for (int a = 0; a < n_; ++a) {
+        for (int b = 0; b < n_; ++b) {
+            const auto i = a * u_.size() + b;
+            if (a == b) {
+                pairs_[i] = {u_[a], 0, 0.5 * ud_[a], 0};
+                continue;
+            }
+            if (!(r_[i] > dftb_gamma::kTolSameDist) || !std::isfinite(r_[i]))
+                throw std::invalid_argument(
+                    "DFTB3: invalid interatomic distance");
+            const DampedGamma g(r_[i], u_[a], u_[b],
+                                species[a] == 1 || species[b] == 1);
+            pairs_[i] = {g.value, g.radial, g.u * ud_[a], g.ur * ud_[a]};
+        }
+    }
+}
+
 void Dftb3Scc::require_size(const std::vector<double>& dq) const {
     if (dq.size() != u_.size())
         throw std::invalid_argument(
@@ -46,6 +71,8 @@ void Dftb3Scc::require_size(const std::vector<double>& dq) const {
 }
 
 double Dftb3Scc::gamma(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * u_.size() + b].gamma;
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
     if (a == b)
@@ -55,6 +82,8 @@ double Dftb3Scc::gamma(int a, int b) const {
 }
 
 double Dftb3Scc::gamma_charge_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * u_.size() + b].directed;
     const std::size_t ia = static_cast<std::size_t>(a);
     const std::size_t ib = static_cast<std::size_t>(b);
     if (a == b)
@@ -64,6 +93,8 @@ double Dftb3Scc::gamma_charge_derivative(int a, int b) const {
 }
 
 double Dftb3Scc::gamma_distance_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * u_.size() + b].radial;
     if (a == b)
         return 0.0; // γ_AA = U_A carries no geometry
     const std::size_t ia = static_cast<std::size_t>(a);
@@ -72,6 +103,8 @@ double Dftb3Scc::gamma_distance_derivative(int a, int b) const {
 }
 
 double Dftb3Scc::gamma_charge_distance_derivative(int a, int b) const {
+    if (!pairs_.empty())
+        return pairs_[a * u_.size() + b].mixed;
     if (a == b)
         return 0.0; // Γ_AA = U^d_A carries no geometry
     const std::size_t ia = static_cast<std::size_t>(a);
