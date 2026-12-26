@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/post_hf.h"
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 using namespace ATV;
@@ -38,6 +39,29 @@ int main() {
         UHF mf{BasisSet::STO3G, c.na, c.nb, 0, 1e-12};
         mf.init_guess = InitGuess::MINAO;
         mf.conv_tol_grad = 1e-8;
+        if (c.z2 == 8) {
+            for (const bool fail_reference : {true, false}) {
+                UHF reference{BasisSet::STO3G,         c.na, c.nb, 0, 1e-12,
+                              fail_reference ? 1 : 100};
+                reference.init_guess = InitGuess::MINAO;
+                frame.meta.get(kEnergy) = 42.;
+                frame.meta.get(kEnergyElectronic) = 17.;
+                try {
+                    CCSD{reference, true, 0, 1e-10, fail_reference ? 100 : 1}
+                        .run(frame);
+                    return 4;
+                } catch (const std::invalid_argument& error) {
+                    const char* expected =
+                        fail_reference ? "SCF reference did not converge"
+                                       : "amplitudes did not converge";
+                    if (!std::strstr(error.what(), expected)
+                        || frame.meta.get(kEnergy) != 42.
+                        || frame.meta.get(kEnergyElectronic) != 17.)
+                        throw;
+                    std::printf("%s, energies preserved\n", expected);
+                }
+            }
+        }
         CCSD method{mf};
         frame.meta.get(kEnergy) = 42.;
         const cpu::Frame& input = frame;

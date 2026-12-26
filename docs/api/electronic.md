@@ -27,6 +27,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+## UCCSD ground-state energy
+
 For the all-electron UCCSD ground state, pass a UHF reference with explicit
 alpha and beta populations. Keep it alive through the solve. This example
 uses a MINAO guess for triplet oxygen at 1.2075 Å.
@@ -59,6 +61,8 @@ largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
 previous energy intact. Use `frozen=0`. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
+
+## Coupled cluster
 
 ::: ATV::cpu::scf::CCSD
 

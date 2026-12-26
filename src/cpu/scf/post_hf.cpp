@@ -64,8 +64,8 @@ void write_gradient(Frame& frame, const GradientResult& gr) {
     frame.meta.get(kEnergy) = gr.energy;
 }
 
-template <typename Method>
-void drive_converged(Method& mf, Frame& frame, const SCFInitialGuess* guess,
+template <typename Method, typename Input>
+void drive_converged(Method& mf, Input& frame, const SCFInitialGuess* guess,
                      const char* entry) {
     mf.run(frame, guess);
     if (!mf.converged())
@@ -925,7 +925,11 @@ CCSDResult CCSD<Method>::run(Frame& frame) {
     if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
         throw std::invalid_argument("CCSD::run: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::run");
+    // Only the completed UCCSD solve may publish an energy.
+    using ReferenceFrame =
+        std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
+    drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr,
+                    "CCSD::run");
     mf.materialize_eri_();
     return solve_amplitudes(frame, Write::Overwrite, prior, max_iter, nullptr);
 }
@@ -1008,7 +1012,11 @@ int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
     if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
         throw std::invalid_argument("CCSD::run: requires RHF or UHF");
     const PriorEnergy prior = capture(frame);
-    drive_converged(mf, frame, nullptr, "CCSD::run");
+    // Only the completed UCCSD solve may publish an energy.
+    using ReferenceFrame =
+        std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
+    drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr,
+                    "CCSD::run");
     mf.materialize_eri_();
     const int cap = budget > 0 ? budget : max_iter;
     solve_amplitudes(frame, Write::Accumulate, prior, cap, &ctx);
