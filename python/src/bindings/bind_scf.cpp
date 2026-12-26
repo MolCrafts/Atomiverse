@@ -72,6 +72,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/tdhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -667,6 +668,42 @@ void bind_scf(nb::module_& m) {
             "(read-only).");
     bind_single_point(uks);
     bind_ks_grid(uks);
+
+    using ATV::cpu::scf::ExcitedStatesResult;
+    nb::class_<ExcitedStatesResult>(
+        m, "ExcitedStatesResult",
+        "Owned excitation energies (eV), oscillator strengths and transition "
+        "dipoles (atomic units).")
+        .def_ro("energy_ev", &ExcitedStatesResult::energy_ev)
+        .def_ro("oscillator_strength",
+                &ExcitedStatesResult::oscillator_strength)
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const ExcitedStatesResult& result) {
+                const auto& mu = result.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()}, mu.shape()[0],
+                                       mu.shape()[1]);
+            },
+            "Copy of the length-gauge transition dipoles, shape (n_states, 3).")
+        .def_ro("tda", &ExcitedStatesResult::tda)
+        .def_ro("alda", &ExcitedStatesResult::alda);
+
+    using UKSTDA = ATV::cpu::scf::TDA<UKS>;
+    nb::class_<UKSTDA>(
+        m, "UKSTDA",
+        "Spin-conserving Tamm-Dancoff response of a UKS/LSDA reference.")
+        .def(
+            "__init__",
+            [](UKSTDA* self, const MethodHandle<UKS>& mf) {
+                new (self) UKSTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const UKSTDA& self, int n_states) { return self.run(n_states); },
+            nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states roots after UKS convergence. Dense "
+            "limit of 512 singles.");
 #else
     (void)m;
 #endif
