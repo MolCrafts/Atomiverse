@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/projected_gradient.cuh"
 #include <limits>
 #include <numeric>
@@ -33,7 +34,6 @@ struct Row {
 struct Search {
     SystemScalars saved;
     double slope, maximum, residual, alpha;
-    BigInt iterations;
     int invalid;
     bool accepted, done, failed, error;
 };
@@ -313,7 +313,6 @@ __global__ void begin_measure(Workspace w, SystemScalars* scalars,
         return;
     if (s.failed || state_frozen(fault)) {
         s.done = true;
-        ++s.iterations;
         return;
     }
     s.slope = s.maximum = 0;
@@ -381,7 +380,7 @@ __global__ void restore_terminal(Workspace w, Frame::Atoms a) {
     a.fz[i] = r.physical[2];
 }
 __global__ void commit_measure(Workspace w, SystemScalars* scalars,
-                               double scale, double cap, bool initial) {
+                               double scale, double cap) {
     auto& s = *w.search;
     if (s.done)
         return;
@@ -392,15 +391,12 @@ __global__ void commit_measure(Workspace w, SystemScalars* scalars,
     s.saved = *scalars;
     s.alpha = s.maximum > 0 ? fmin(scale, cap / s.maximum) : 0;
     s.accepted = s.maximum == 0;
-    if (!initial)
-        ++s.iterations;
 }
 } // namespace
 
 struct ProjectedGradient::State {
     Workspace w{};
     int singles = 0, groups = 0;
-    double force_tol = 0, length_tol = 0;
     ~State() {
         cudaFree(w.rows);
         cudaFree(w.edges);
@@ -432,9 +428,22 @@ Verdict DistanceConverged::verdict(const LoopState& s) {
                ? Verdict::Converged
                : Verdict::Continue;
 }
-__global__ void distance_verdict(Search* s, double force, double tolerance) {
-    if (s->maximum <= force && s->residual <= tolerance)
-        s->done = true;
+__global__ void distance_verdict(const ConvergenceMetrics* metrics,
+                                 double force, double tolerance,
+                                 const int* enabled, Verdict* vote) {
+    if (*enabled)
+        *vote = metrics->max_force <= force && metrics->residual <= tolerance
+                    ? Verdict::Converged
+                    : Verdict::Continue;
+}
+
+Criterion::DevicePolicy DistanceConverged::device_policy() const {
+    return [force = force_, tolerance = tol_](const ConvergenceMetrics* metrics,
+                                              BigInt, const int* enabled,
+                                              Verdict* vote, void* stream) {
+        distance_verdict<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            metrics, force, tolerance, enabled, vote);
+    };
 }
 
 ProjectedGradient::ProjectedGradient(std::map<int, double> targets,
@@ -450,11 +459,10 @@ ProjectedGradient::~ProjectedGradient() = default;
 ProjectedGradient::ProjectedGradient(ProjectedGradient&&) noexcept = default;
 std::vector<DefaultBinding> ProjectedGradient::default_bindings() const {
     return {make_binding(Phase::line_search, 0),
-            make_binding(Phase::force, 100)};
+            make_binding(Phase::convergence_check, 0)};
 }
 
-void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx,
-                                const DistanceConverged& policy) {
+void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx) {
     state_ = std::make_unique<State>();
     auto& state = *state_;
     auto& w = state.w;
@@ -462,8 +470,6 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx,
     w.fixed = ctx.runtime.opt.fixed;
     w.tolerance = tol_;
     w.projections = projections_;
-    state.force_tol = policy.force_;
-    state.length_tol = policy.tol_;
     std::vector<int> mobile, ends;
     std::vector<Vec3> coords;
     std::vector<Edge> edges;
@@ -532,6 +538,28 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx,
     place<<<grid, block, 0, stream>>>(w, ctx.frame.atoms, false);
 }
 
+// Trial force kernels share the driver predicate. Restore it before
+// the committed force pass, without reviving a terminal outer iteration.
+__global__ void gate_distance(Search* search, internal::State* batch,
+                              bool committed) {
+    if (batch->decision.result() != Verdict::Continue) {
+        search->done = true;
+        return;
+    }
+    batch->enabled = committed || !(search->accepted || search->done);
+}
+
+__global__ void publish_distance(const Search* s, internal::State* batch,
+                                 int mobile) {
+    if (!batch->enabled)
+        return;
+    batch->distance_failed = s->error || s->failed;
+    batch->metrics.energy = s->saved.energy;
+    batch->metrics.max_force = s->maximum;
+    batch->metrics.rms_force = sqrt(s->slope / mobile);
+    batch->metrics.residual = s->residual;
+}
+
 void ProjectedGradient::launch(const LaunchContext& ctx) {
     if (ctx.trial_evaluation)
         return;
@@ -547,16 +575,32 @@ void ProjectedGradient::launch(const LaunchContext& ctx) {
         } restore{ctx.runtime.exec.trial_evaluation};
         restore.trial = true;
         for (int k = 0; k < trials_; ++k) {
+            gate_distance<<<1, 1, 0, stream>>>(
+                w.search, ctx.runtime.opt.batch->device, false);
             propose<<<grid, block, 0, stream>>>(w);
             state.project(ctx.runtime.host_box, false, stream);
             place<<<grid, block, 0, stream>>>(w, f.atoms, false);
-            ctx.runtime.opt.reeval_forces(true);
+            ctx.runtime.opt.reeval_forces();
             judge<<<1, 1, 0, stream>>>(w, f.scalars, f.force_fault,
                                        k + 1 == trials_);
         }
+        gate_distance<<<1, 1, 0, stream>>>(w.search,
+                                           ctx.runtime.opt.batch->device, true);
         place<<<grid, block, 0, stream>>>(w, f.atoms, true);
         return;
     }
+    setup_output(ctx);
+    publish_distance<<<1, 1, 0, stream>>>(w.search,
+                                          ctx.runtime.opt.batch->device,
+                                          std::max(1, ctx.runtime.opt.mobile));
+}
+
+void ProjectedGradient::setup_output(const LaunchContext& ctx) {
+    auto& state = *state_;
+    auto w = state.w;
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto& f = ctx.frame;
+    int grid = grid_size(w.n, block);
     begin_measure<<<1, 1, 0, stream>>>(w, f.scalars, f.force_fault);
     load_rows<<<grid, block, 0, stream>>>(w, f.atoms, f.force_fault, ctx.step,
                                           false);
@@ -564,13 +608,9 @@ void ProjectedGradient::launch(const LaunchContext& ctx) {
     measure<<<grid_size(std::max(w.n, w.m), block), block, 0, stream>>>(
         w, f.scalars);
     restore_terminal<<<grid, block, 0, stream>>>(w, f.atoms);
-    commit_measure<<<1, 1, 0, stream>>>(w, f.scalars, scale_, cap_,
-                                        ctx.initializing_forces);
-    if (!ctx.initializing_forces)
-        distance_verdict<<<1, 1, 0, stream>>>(w.search, state.force_tol,
-                                              state.length_tol);
+    commit_measure<<<1, 1, 0, stream>>>(w, f.scalars, scale_, cap_);
 }
-BigInt ProjectedGradient::finish(cpu::Frame& host, const BuildContext& ctx) {
+void ProjectedGradient::finish(cpu::Frame& host, const BuildContext& ctx) {
     auto w = state_->w;
     Search s;
     ATV_CUDA_CHECK(
@@ -600,7 +640,6 @@ BigInt ProjectedGradient::finish(cpu::Frame& host, const BuildContext& ctx) {
             reaction(i, d) = rows[i].reaction[d];
             gradient(i, d) = -rows[i].step[d];
         }
-    return s.iterations;
 }
 void ProjectedGradient::destroy(const DestroyContext&) { state_.reset(); }
 } // namespace ATV::cuda::minimizer

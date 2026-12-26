@@ -24,7 +24,8 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
     if (!state->enabled)
         return;
     driver::internal::DeviceVerdict decision;
-    decision.stopped = state->internal_invalid || state->internal_exhausted;
+    decision.stopped = state->internal_invalid || state->internal_exhausted
+                       || state->distance_failed;
     for (std::size_t i = 0; i < count; ++i)
         decision.add(i, votes[i], required[i]);
     if (fault && fault->kinds) {
@@ -58,8 +59,12 @@ void internal::Batch::prepare(bool retain_trace, cudaStream_t stream) {
 
 BigInt internal::Batch::next_chunk(BigInt remaining) {
     std::unique_lock lock(mutex);
-    space.wait(lock, [this] { return terminal || outstanding < window; });
-    return terminal ? 0 : std::min(remaining, TraceBlock::capacity);
+    space.wait(lock, [this] {
+        return terminal || outstanding < (speculative ? window : 1);
+    });
+    return terminal
+               ? 0
+               : (speculative ? std::min(remaining, TraceBlock::capacity) : 1);
 }
 
 void internal::Batch::publish(cudaStream_t stream) {
@@ -156,7 +161,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 && t != typeid(PairLJCut) && t != typeid(NeighborList)
                 && t != typeid(AngleHarmonic) && t != typeid(DihedralFourier)
                 && t != typeid(InternalCoordinates) && !traced
-                && t != typeid(FIRE)
+                && t != typeid(FIRE) && t != typeid(ProjectedGradient)
                 && !dynamic_cast<const internal::PredicatedForce*>(&component)
                 && !dynamic_cast<const Criterion*>(&component)
                 && !dynamic_cast<const AsyncConsumer*>(&component))
@@ -168,24 +173,6 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 policies.push_back(criterion->device_policy());
                 resident &= bool(policies.back());
             }
-        }
-        if (resident) {
-            batch.prepare(retain_trace, stream);
-            const auto count = criteria_.size();
-            auto required = std::make_unique<bool[]>(count);
-            for (std::size_t i = 0; i < count; ++i)
-                required[i] = criteria_[i]->contributes_to_convergence();
-            ATV_CUDA_CHECK(
-                device_malloc(&batch.votes, count * sizeof(Verdict)));
-            ATV_CUDA_CHECK(
-                device_malloc(&batch.requirements, count * sizeof(bool)));
-            ATV_CUDA_CHECK(cudaMemcpy(batch.device, &result, sizeof(State),
-                                      cudaMemcpyHostToDevice));
-            ATV_CUDA_CHECK(cudaMemcpy(batch.requirements, required.get(),
-                                      count * sizeof(bool),
-                                      cudaMemcpyHostToDevice));
-            opt.batch = &batch;
-            opt.enabled = &batch.device->enabled;
         }
         ProjectedGradient* projected = nullptr;
         for (auto* component : this->plan_.components())
@@ -204,12 +191,31 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                     if (op.component->changes_box(slot.phase))
                         throw std::invalid_argument(
                             "ProjectedGradient requires a fixed cell");
-            projected->prepare(
-                frame, {this->backend_->context(), this->backend_->frame()},
-                *distance);
+            // Unpredicated extensions must see exactly the committed steps.
+            batch.speculative = resident;
+            resident = max_iter > 0;
+            projected->prepare(frame, {context, backend_->frame()});
         } else if (distance)
             throw std::invalid_argument(
                 "Use DistanceConverged with CUDA ProjectedGradient");
+        if (resident) {
+            batch.prepare(retain_trace, stream);
+            const auto count = criteria_.size();
+            auto required = std::make_unique<bool[]>(count);
+            for (std::size_t i = 0; i < count; ++i)
+                required[i] = criteria_[i]->contributes_to_convergence();
+            ATV_CUDA_CHECK(
+                device_malloc(&batch.votes, count * sizeof(Verdict)));
+            ATV_CUDA_CHECK(
+                device_malloc(&batch.requirements, count * sizeof(bool)));
+            ATV_CUDA_CHECK(cudaMemcpy(batch.device, &result, sizeof(State),
+                                      cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(cudaMemcpy(batch.requirements, required.get(),
+                                      count * sizeof(bool),
+                                      cudaMemcpyHostToDevice));
+            opt.batch = &batch;
+            opt.enabled = &batch.device->enabled;
+        }
         this->backend_->prepare_run();
         // Enqueue only: the caller (the L-BFGS line search) judges the
         // trial on the device, the force fault included.
@@ -267,8 +273,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             iters = result.completed;
             if (!result.decision.invalid) {
                 metrics_ = result.metrics;
-                batch.check->last_energy_ = metrics_.energy;
-                batch.check->max_force_ = metrics_.max_force;
+                if (batch.check) {
+                    batch.check->last_energy_ = metrics_.energy;
+                    batch.check->max_force_ = metrics_.max_force;
+                }
                 if (result.fault.kinds)
                     cuda::throw_if_force_fault(backend_->frame());
             }
@@ -284,7 +292,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 context.capture->drain(true);
         }
         if (projected)
-            iters = projected->finish(frame, {context, backend_->frame()});
+            projected->finish(frame, {context, backend_->frame()});
         this->backend_->set_report_step(-1);
         // LAMMPS Min::run: a stop before MAXITER forces output of the
         // final state (dumps and thermo, each unless already written).

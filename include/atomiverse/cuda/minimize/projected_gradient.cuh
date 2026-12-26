@@ -26,7 +26,7 @@ class DistanceConverged final : public Criterion {
     Verdict verdict(const LoopState& state) override;
 
   private:
-    friend class ProjectedGradient;
+    DevicePolicy device_policy() const override;
     double force_, tol_;
 };
 
@@ -66,7 +66,8 @@ class ProjectedGradient final : public Optimizer {
     std::map<int, double> targets_;
     double scale_, cap_, tol_;
     int projections_, trials_;
-    void prepare(cpu::Frame&, const BuildContext&, const DistanceConverged&);
-    BigInt finish(cpu::Frame&, const BuildContext&);
+    void setup_output(const LaunchContext&) override;
+    void prepare(cpu::Frame&, const BuildContext&);
+    void finish(cpu::Frame&, const BuildContext&);
 };
 } // namespace ATV::cuda::minimizer

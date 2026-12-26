@@ -22,6 +22,7 @@ struct State {
     int enabled = 1;
     int failure = 0;
     bool internal_invalid = false, internal_exhausted = false;
+    bool distance_failed = false;
     ForceFault fault;
     BigInt completed = 0;
     driver::internal::DeviceVerdict decision;
@@ -40,6 +41,7 @@ struct Batch {
     TraceBlock* pinned = nullptr;
     std::exception_ptr delivery_error;
     void prepare(bool retain_trace, cudaStream_t stream);
+    bool speculative = true;
     BigInt next_chunk(BigInt remaining);
     void publish(cudaStream_t stream);
     Verdict* votes = nullptr;
