@@ -53,6 +53,12 @@ class EigenSolver {
 
     /// Enqueue on the build stream. The caller owns two device status words.
     void launch(const SolverContext& ctx, SCFWorkspace& ws, int* status);
+    /// @brief Size a resident cooperative grid at setup for a Gram order above 32.
+    static int gram_blocks(int n);
+    /// @brief Enqueue unsorted Gram eigenpairs with n*n + 3 + 4*ceil(n/2)
+    /// doubles of scratch and two device status words.
+    static void launch_gram(const SolverContext& ctx, SCFWorkspace& ws,
+                            int blocks, double* work, int* status);
     static constexpr int jacobi_limit = 215;
 
     /// @brief Free cuSOLVER handle and workspace.

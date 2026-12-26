@@ -270,7 +270,10 @@ void NpaDevice::build(const Basis& basis) {
         ws.H = scratch_ + 5 * nn;
         ws.C = scratch_ + 6 * nn;
         ws.eig = scratch_ + 9 * nn;
-        gram_[i].build(ctx_, ws);
+        if (ws.n > 32)
+            gram_blocks_[i] = EigenSolver::gram_blocks(ws.n);
+        else
+            gram_[i].build(ctx_, ws);
     }
 }
 
@@ -346,7 +349,13 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
                               s, n));
         }
         check(cublasDgemm(blas_, T, N, m, m, n, &one, a, n, s, n, &zero, p, m));
-        const int* status = gram_[i].enqueue(ctx_, space);
+        const int* status = info_;
+        if (gram_blocks_[i]) {
+            // tmp and v are both dead until scaling starts.
+            EigenSolver::launch_gram(ctx_, space, gram_blocks_[i], tmp, info_);
+        } else {
+            status = gram_[i].enqueue(ctx_, space);
+        }
         scale<<<(m * m + threads - 1) / threads, threads, 0, stream>>>(
             u, tmp, eig, m, m * m, status, error, true);
         check(

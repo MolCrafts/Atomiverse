@@ -42,6 +42,7 @@ class NpaDevice {
     cublasHandle_t blas_ = nullptr;
     cusolverDnHandle_t solver_ = nullptr;
     syevjInfo_t params_ = nullptr;
+    std::array<int, 3> gram_blocks_{};
     std::array<EigenSolver, 3> gram_;
     std::array<SCFWorkspace, 3> spaces_{};
 };

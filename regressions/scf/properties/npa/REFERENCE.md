@@ -63,7 +63,11 @@ batched Jacobi solves. If S̄ = U diag(s) Uᵀ, set R = U diag(s⁻¹ᐟ²).
 Diagonalize RᵀP̄R = V diag(ε) Vᵀ. Then RV solves the generalized problem
 because RᵀS̄R = I. Scatter RV in descending ε order with the valence
 weights. Each Gram inverse square root uses the resident SCF eigensolver
-and scales its eigenvectors in parallel over matrix elements. For the
+and scales its eigenvectors in parallel over matrix elements. Above order
+32 a cooperative grid distributes disjoint pairs in each cyclic Jacobi
+round. All blocks use the same rotations for A ← JᵀAJ and U ← UJ and
+reduce the off-diagonal norm on device. Eigenpair order cancels in
+U diag(λ⁻¹ᐟ²) Uᵀ, so this path omits sorting. For the
 final check, threads square the entries of CᵀSC − I in place and CUB
 sums the entire matrix using the radial solver workspace. The square
 root of this sum must be below 1e-9. Each block sums squared projections

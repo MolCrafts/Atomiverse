@@ -82,6 +82,14 @@ TEST(NpaDevice, EvaluateRejectsNonorthogonalityBeyondFirstTile) {
         EXPECT_NEAR(populations[i][0], 1., 1e-12);
         EXPECT_NEAR(populations[i][1], i < n - 1 ? 1. : 0., 1e-12);
     }
+    // Couple the first and last columns across tiles. For C = I the
+    // weighted Gram matrix is a scalar multiple of S. Each population
+    // is the squared row norm of sqrt(S), hence S_ii = 1.
+    data[n - 1] = data[n * (n - 1)] = 0.4;
+    evaluate();
+    for (const auto& atom : property.result())
+        EXPECT_NEAR(atom[0], 1., 1e-12);
+    data[n - 1] = data[n * (n - 1)] = 0.;
     // An asymmetric final pair cannot be whitened by a symmetric solve.
     data[n * n - 2] = 1e-5;
     evaluate();

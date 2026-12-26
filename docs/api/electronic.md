@@ -24,7 +24,9 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::scf::UHF
 
 Natural population analysis runs the borrowed molecular RHF or UHF
-reference and writes one row per atom. Use an all-electron basis.
+reference and writes one row per atom. Use an all-electron basis
+without ghost centers. NPA accepts only s, p, d and f shells. A basis
+containing g or higher shells is excluded even when HF supports it.
 Population and alpha minus beta spin are in electrons. Charge uses the
 Frame charge unit. A deficient overlap or an ambiguous shell partition
 raises an exception. See the [tested bases and references](../roadmap/multiscale.md#1-atomic-charges).

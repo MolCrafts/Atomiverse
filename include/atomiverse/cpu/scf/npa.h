@@ -21,6 +21,8 @@ class RHF;
 class UHF;
 
 /// @brief Molecular natural populations from all-electron RHF or UHF.
+/// Requires an all-electron basis through f without ghost centers.
+/// HF references with g or higher shells are unsupported.
 template <class Method>
 class NPA {
     static_assert(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
