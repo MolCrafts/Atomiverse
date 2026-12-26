@@ -124,6 +124,15 @@ struct Shell {
     double zeta = 0;
     double alpha[4]{};
     double coeff[4]{};
+    double min_alpha = 0;
+
+    // Every integral and its gradient contain exp(-ab R²/(a+b)).
+    // The most diffuse pair minimizes ab/(a+b). Beyond 746 even
+    // its exponential rounds to zero in binary64 (1075 ln 2 < 746).
+    bool vanishes_with(const Shell& other, double r2) const {
+        return min_alpha * other.min_alpha * r2
+               > 746.0 * (min_alpha + other.min_alpha);
+    }
 };
 
 void primitive_ss(double a, double b, const double A[3], const double B[3],
@@ -678,6 +687,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             sh.ao0 = iao;
             sh.zeta = e.zeta[s];
             sto_ng(sh.n_prim, e.pqn[s], sh.l, sh.zeta, sh.alpha, sh.coeff);
+            sh.min_alpha = *std::min_element(sh.alpha, sh.alpha + sh.n_prim);
             shells[static_cast<std::size_t>(ish)] = sh;
             const int nao = 2 * sh.l + 1;
             for (int u = 0; u < nao; ++u) {
@@ -754,6 +764,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 const double d = Ai[k] - Aj[k];
                 r2 += d * d;
             }
+            if (si.vanishes_with(sj, r2))
+                continue;
             const double r = std::sqrt(r2);
             // Π(R) = Π_l (1 + k_poly,l (R / (R_A + R_B))^{1/2}).
             const double rr =
@@ -1272,6 +1284,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 for (int sb = 0; sb < eb.n_shell; ++sb) {
                     const int jsh = js0 + sb;
                     const Shell& sj = shells[U(jsh)];
+                    if (si.vanishes_with(sj, r2))
+                        continue;
                     const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
                     const double shpj = 1.0 + kpj * rr;
                     const double shpoly = shpi * shpj;
