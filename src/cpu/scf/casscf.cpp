@@ -44,14 +44,16 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
-                                             const xt::xtensor<double, 4>& g,
-                                             const xt::xtensor<double, 2>& one,
-                                             const xt::xtensor<double, 4>& two,
-                                             int core) {
+void internal::casscf_fock(const xt::xtensor<double, 2>& h,
+                           const xt::xtensor<double, 4>& g,
+                           const xt::xtensor<double, 2>& one,
+                           const xt::xtensor<double, 4>& two, int core,
+                           std::span<double> integrals,
+                           std::span<double> density,
+                           xt::xtensor<double, 2>& F) {
     const int n = static_cast<int>(h.shape(0));
     const int a = static_cast<int>(one.shape(0));
-    xt::xtensor<double, 2> F = xt::zeros<double>(h.shape());
+    F.fill(0.0);
 
     // External columns vanish. Core columns need only Coulomb and exchange.
     for (int p = 0; p < n; ++p) {
@@ -72,8 +74,7 @@ xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
 
     // Pack [h_eff(p,u), (pu|xy)] and [gamma(u,v), Gamma(u,v,x,y)]
     // into rows indexed by p and v. The CI solver bounds a by 14.
-    const int width = a + a * a * a;
-    std::vector<double> integrals(n * width), density(a * width);
+    const int width = casscf_row_width(a);
     for (int v = 0; v < a; ++v) {
         auto* d = density.data() + v * width;
         for (int u = 0; u < a; ++u) {
@@ -111,16 +112,16 @@ xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
         F(V, V) =
             std::inner_product(d, d + width, integrals.data() + V * width, 0.0);
     }
-    return F;
 }
 
-xt::xtensor<double, 2> internal::casscf_core_active_curvature(
-    const xt::xtensor<double, 2>& h_mo, const xt::xtensor<double, 4>& g,
-    const xt::xtensor<double, 2>& act1, const xt::xtensor<double, 4>& act2,
-    const xt::xtensor<double, 2>& F, int ncore) {
+void internal::casscf_core_active_curvature(const xt::xtensor<double, 2>& h_mo,
+                                            const xt::xtensor<double, 4>& g,
+                                            const xt::xtensor<double, 2>& act1,
+                                            const xt::xtensor<double, 4>& act2,
+                                            const xt::xtensor<double, 2>& F,
+                                            int ncore,
+                                            xt::xtensor<double, 2>& curvature) {
     const int ncas = static_cast<int>(act1.shape(0));
-    auto curvature = xt::xtensor<double, 2>::from_shape(
-        {static_cast<std::size_t>(ncore), act1.shape(0)});
     for (int i = 0; i < ncore; ++i) {
         double bii = h_mo(i, i);
         for (int j = 0; j < ncore; ++j)
@@ -147,7 +148,6 @@ xt::xtensor<double, 2> internal::casscf_core_active_curvature(
             curvature(i, t) = 2 * d;
         }
     }
-    return curvature;
 }
 
 namespace {
@@ -210,12 +210,11 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             + std::to_string(nelecas) + ")");
     }
 
-    C = det.coefficients(Spin::alpha);
-    n_mo = static_cast<int>(C.shape(1));
+    const auto& coefficients = det.coefficients(Spin::alpha);
+    n_mo = static_cast<int>(coefficients.shape(1));
     const int n_alpha = det.n_electrons(Spin::alpha);
     n_act = nelecas / 2;
     ncore = n_alpha - n_act;
-    const int nvirt = n_mo - ncore - ncas;
 
     if (n_act > ncas) {
         throw std::invalid_argument("casscf_energy: nelecas/2="
@@ -227,15 +226,19 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             "casscf_energy: ncore=" + std::to_string(ncore)
             + " is negative (nelecas too large for the reference occupation)");
     }
-    if (ncore + ncas > n_mo) {
-        throw std::invalid_argument("casscf_energy: ncore+ncas="
-                                    + std::to_string(ncore + ncas)
-                                    + " exceeds n_mo=" + std::to_string(n_mo));
+    if (ncas > n_mo - ncore) {
+        throw std::invalid_argument(
+            "casscf_energy: ncas=" + std::to_string(ncas)
+            + " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
+    ci_dimension(ncas, n_act, n_act);
+    C = coefficients;
+    const int nvirt = n_mo - ncore - ncas;
+    const auto a = static_cast<std::size_t>(ncas);
+    const auto core = static_cast<std::size_t>(ncore);
 
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
-    pairs.reserve(
-        static_cast<std::size_t>(ncore * ncas + ncas * nvirt + ncore * nvirt));
+    pairs.reserve(core * a + (a + core) * nvirt);
     for (int i = 0; i < ncore; ++i)
         for (int u = 0; u < ncas; ++u)
             pairs.emplace_back(i, ncore + u);
@@ -248,6 +251,24 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
 
     const auto n = static_cast<std::size_t>(n_mo);
     K = xt::zeros<double>({n, n});
+    if (pairs.empty())
+        return;
+
+    const auto m = pairs.size();
+    const auto width = internal::casscf_row_width(ncas);
+    act1.resize({a, a});
+    act2.resize({a, a, a, a});
+    F.resize({n, n});
+    curvature.resize({core, a});
+    integrals.resize(n * width);
+    density.resize(a * width);
+    accepted_C.resize(C.shape());
+    inverse_hessian = xt::zeros<double>({m, m});
+    grad.resize(m);
+    previous_gradient.resize(m);
+    step.resize(m);
+    y.resize(m);
+    by.resize(m);
 }
 
 void CasscfCycle::rotate() {
@@ -304,11 +325,9 @@ void CasscfCycle::gradient() {
         return;
     }
 
-    xt::xtensor<double, 2> act1;
-    xt::xtensor<double, 4> act2;
     make_rdm12(ci, ncas, act1, act2);
 
-    const auto F = internal::casscf_fock(h_mo, g_mo, act1, act2, ncore);
+    internal::casscf_fock(h_mo, g_mo, act1, act2, ncore, integrals, density, F);
     const auto occupation = [&](int p) {
         if (p < ncore)
             return 2.0;
@@ -316,7 +335,6 @@ void CasscfCycle::gradient() {
     };
 
     gmax = 0.0;
-    std::vector<double> grad(pairs.size());
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
@@ -330,7 +348,7 @@ void CasscfCycle::gradient() {
     // visible to the driver's macroiteration budget. Ignore energy changes
     // at roundoff, where only the gradient resolves progress.
     const auto m = pairs.size();
-    if (!previous_gradient.empty()
+    if (have_accepted
         && e_cas > accepted_energy
                        + 64 * std::numeric_limits<double>::epsilon()
                              * std::max(1.0, std::abs(accepted_energy))) {
@@ -339,20 +357,19 @@ void CasscfCycle::gradient() {
         return;
     }
     std::size_t unstable = m;
-    if (previous_gradient.empty()) {
+    if (!have_accepted) {
         // Compare the strongest first-order coupling in the augmented
         // Hessian with negative core-active curvature at the RHF seed.
         // Symmetry can make the derivative of a downhill rotation zero.
         double lowest = -gmax;
-        const auto curvature = internal::casscf_core_active_curvature(
-            h_mo, g_mo, act1, act2, F, ncore);
+        internal::casscf_core_active_curvature(h_mo, g_mo, act1, act2, F, ncore,
+                                               curvature);
         for (std::size_t k = 0; k < curvature.size(); ++k) {
             if (curvature.data()[k] < lowest) {
                 lowest = curvature.data()[k];
                 unstable = k;
             }
         }
-        inverse_hessian = xt::zeros<double>({m, m});
         for (std::size_t k = 0; k < m; ++k) {
             const auto [p, q] = pairs[k];
             const double h =
@@ -362,7 +379,6 @@ void CasscfCycle::gradient() {
     } else {
         // Inverse BFGS in the moving MO basis. Positive secant curvature
         // preserves a descent direction even for nearly filled active MOs.
-        std::vector<double> step(m), y(m), by(m);
         for (std::size_t k = 0; k < m; ++k) {
             const auto [p, q] = pairs[k];
             step[k] = K(q, p);
@@ -405,9 +421,10 @@ void CasscfCycle::gradient() {
         K(i, q) = -K(q, i);
     } else if (largest > 0.5)
         K *= 0.5 / largest;
-    accepted_C = C;
+    std::copy_n(C.data(), C.size(), accepted_C.data());
     accepted_energy = e_cas;
-    previous_gradient = std::move(grad);
+    previous_gradient.swap(grad);
+    have_accepted = true;
     have_step = true;
 }
 

@@ -78,7 +78,11 @@ struct CasscfCycle {
     int n_mo = 0;
     int n_act = 0;
     xt::xtensor<double, 2> inverse_hessian, accepted_C;
-    std::vector<double> previous_gradient;
+    xt::xtensor<double, 2> act1, F, curvature;
+    xt::xtensor<double, 4> act2;
+    std::vector<double> integrals, density;
+    std::vector<double> grad, previous_gradient, step, y, by;
+    bool have_accepted = false;
     double accepted_energy = 0.0;
     bool have_step = false;
 };

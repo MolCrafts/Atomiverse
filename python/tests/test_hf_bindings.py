@@ -231,6 +231,9 @@ def test_cpu_casscf_rejects_invalid_reference_and_active_space():
         scf.CASSCF(rhf, 2, 2, orb_tol=0, max_macro=1)
     with pytest.raises(ValueError, match="exceeds n_mo"):
         scf.CASSCF(rhf, 3, 2).run(h2_frame())
+    # A nonzero core makes ncore + INT_MAX overflow a signed int.
+    with pytest.raises(ValueError, match="exceeds n_mo"):
+        scf.CASSCF(rhf, np.iinfo(np.intc).max, 0).run(h2_frame())
 
 
 def test_cpu_casscf_exhausted_macroiterations_preserve_frame():

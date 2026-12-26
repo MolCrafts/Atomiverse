@@ -34,8 +34,11 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
             for (std::size_t i = 0; i < g.size(); ++i)
                 g.data()[i] = std::sin(i + 1.0);
 
-            const auto F =
-                ATV::cpu::scf::internal::casscf_fock(h, g, one, two, core);
+            auto F = xt::xtensor<double, 2>::from_shape({m, m});
+            F.fill(1.0);
+            constexpr auto width = internal::casscf_row_width(2);
+            std::vector<double> integrals(m * width), density(2 * width);
+            internal::casscf_fock(h, g, one, two, core, integrals, density, F);
             auto space = [core](int p) {
                 return (p >= core) + (p >= core + 2);
             };
@@ -72,18 +75,21 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
                 for (int t = 0; t < 4; ++t)
                     g(p, q, r, t) =
                         std::cos((p + 1) * (q + 1) + (r + 1) * (t + 1));
-    const auto F = internal::casscf_fock(h, g, one, two, 1);
-    const auto curvature =
-        internal::casscf_core_active_curvature(h, g, one, two, F, 1);
+    auto F = xt::xtensor<double, 2>::from_shape({4, 4});
+    auto curvature = xt::xtensor<double, 2>::from_shape({1, 3});
+    constexpr auto width = internal::casscf_row_width(3);
+    std::vector<double> integrals(4 * width), density(3 * width);
+    internal::casscf_fock(h, g, one, two, 1, integrals, density, F);
+    internal::casscf_core_active_curvature(h, g, one, two, F, 1, curvature);
     for (int q = 1; q < 4; ++q) {
         auto slope = [&](double theta) {
             xt::xtensor<double, 2> U = xt::eye<double>(4);
             U(0, 0) = U(q, q) = std::cos(theta);
             U(q, 0) = std::sin(theta);
             U(0, q) = -U(q, 0);
-            const auto f =
-                internal::casscf_fock(h, ao2mo_full(g, U, 4), one, two, 1);
-            return 2 * (f(q, 0) - f(0, q));
+            internal::casscf_fock(h, ao2mo_full(g, U, 4), one, two, 1,
+                                  integrals, density, F);
+            return 2 * (F(q, 0) - F(0, q));
         };
         constexpr double delta = 1e-5;
         EXPECT_NEAR(curvature(0, q - 1),

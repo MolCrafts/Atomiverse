@@ -94,7 +94,9 @@ total in its own units. Only energies are available.
 Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
 fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
-determinants. A full space such as H₂/STO-3G with two active electrons
+determinants. After RHF, `run(frame)` raises `ValueError` if the space exceeds
+the available orbitals or either dense CI limit, before allocating orbital
+optimization buffers. A full space such as H₂/STO-3G with two active electrons
 and both orbitals needs just one CI pass.
 
 The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and

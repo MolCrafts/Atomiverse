@@ -244,6 +244,12 @@ TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
         xt::xtensor<double, 2> one;
         xt::xtensor<double, 4> two;
         scf::make_rdm12(sol, 3, one, two);
+        const auto* one_data = one.data();
+        const auto* two_data = two.data();
+        scf::make_rdm12(sol, 3, one, two);
+        EXPECT_EQ(one_data, one.data());
+        EXPECT_EQ(two_data, two.data());
+        EXPECT_NEAR(one(2, 1), 0.48, 1e-14);
         EXPECT_NEAR(two(2, 1, 0, 0), 0.48, 1e-14);
         EXPECT_NEAR(two(0, 0, 2, 1), 0.48, 1e-14);
         EXPECT_NEAR(two(2, 0, 0, 1), -0.48, 1e-14);

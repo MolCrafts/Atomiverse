@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <xtensor/containers/xstorage.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV {
@@ -44,7 +45,7 @@ std::vector<std::uint64_t> enumerate_strings(int n_mo, int n_elec);
 /// @brief Occupied spatial-orbital indices in a bitstring, ascending.
 /// @param s Occupation bitstring (dimensionless).
 /// @return Occupied spatial-orbital indices (dimensionless), ascending.
-std::vector<int> occ_list(std::uint64_t s);
+xt::svector<int, 64> occ_list(std::uint64_t s);
 
 /// @brief Jordan–Wigner parity sign for moving one electron p->q within a
 ///        single spin string. Counts occupied orbitals strictly between p, q.

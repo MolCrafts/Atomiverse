@@ -49,8 +49,8 @@ std::vector<std::uint64_t> enumerate_strings(int n_mo, int n_elec) {
     return out;
 }
 
-std::vector<int> occ_list(std::uint64_t s) {
-    std::vector<int> v;
+xt::svector<int, 64> occ_list(std::uint64_t s) {
+    xt::svector<int, 64> v;
     while (s) {
         v.push_back(__builtin_ctzll(s));
         s &= s - 1;
@@ -70,8 +70,8 @@ int jw_single_sign(std::uint64_t s, int p, int q) {
 double diagonal_element(std::uint64_t a, std::uint64_t b,
                         const xt::xtensor<double, 2>& h,
                         const xt::xtensor<double, 4>& g, double v_nuc) {
-    const std::vector<int> occ_a = occ_list(a);
-    const std::vector<int> occ_b = occ_list(b);
+    const auto occ_a = occ_list(a);
+    const auto occ_b = occ_list(b);
 
     double e = v_nuc;
     for (int i : occ_a)
@@ -120,8 +120,8 @@ double single_element(std::uint64_t same_i, std::uint64_t same_j,
 double same_spin_double_element(std::uint64_t s_from, std::uint64_t hole_mask,
                                 std::uint64_t part_mask,
                                 const xt::xtensor<double, 4>& g) {
-    const std::vector<int> holes = occ_list(hole_mask); // [p, q], p < q
-    const std::vector<int> parts = occ_list(part_mask); // [r, t], r < t
+    const auto holes = occ_list(hole_mask); // [p, q], p < q
+    const auto parts = occ_list(part_mask); // [r, t], r < t
     const int p = holes[0], q = holes[1];
     const int r = parts[0], t = parts[1];
 
@@ -260,8 +260,10 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
 void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 xt::xtensor<double, 4>& rdm2) {
     const std::size_t na = static_cast<std::size_t>(ncas);
-    rdm1 = xt::zeros<double>({na, na});
-    rdm2 = xt::zeros<double>({na, na, na, na});
+    rdm1.resize({na, na});
+    rdm2.resize({na, na, na, na});
+    rdm1.fill(0.0);
+    rdm2.fill(0.0);
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
 
@@ -282,8 +284,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 continue;
             const std::uint64_t Aa = sol.alphas[ia];
             const std::uint64_t Bb = sol.betas[ib];
-            const std::vector<int> oa = occ_list(Aa);
-            const std::vector<int> ob = occ_list(Bb);
+            const auto oa = occ_list(Aa);
+            const auto ob = occ_list(Bb);
 
             // Diagonal 1-RDM contributions.
             for (int p : oa)
@@ -379,8 +381,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
 
             // αα double: p,r occupied → q,s virtual (p < r, q < s for unique).
             {
-                const std::vector<int> oa = occ_list(Aa);
-                std::vector<int> va;
+                const auto oa = occ_list(Aa);
+                xt::svector<int, 64> va;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Aa & (std::uint64_t(1) << q)))
                         va.push_back(q);
@@ -425,8 +427,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // ββ double (same structure).
             {
-                const std::vector<int> ob = occ_list(Bb);
-                std::vector<int> vb;
+                const auto ob = occ_list(Bb);
+                xt::svector<int, 64> vb;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Bb & (std::uint64_t(1) << q)))
                         vb.push_back(q);
@@ -466,8 +468,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // αβ double: p→q (α) and r→s (β).
             {
-                const std::vector<int> oa = occ_list(Aa);
-                const std::vector<int> ob = occ_list(Bb);
+                const auto oa = occ_list(Aa);
+                const auto ob = occ_list(Bb);
                 for (int p : oa) {
                     for (int q = 0; q < ncas; ++q) {
                         if (Aa & (std::uint64_t(1) << q))
