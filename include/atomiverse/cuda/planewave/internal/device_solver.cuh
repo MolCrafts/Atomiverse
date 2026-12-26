@@ -358,8 +358,9 @@ class DeviceBandSolver {
     int n_proj_ = 0;   ///< KB projector columns (Σ_atoms Σ_proj (2l+1)).
     int n_sub0_ = 0;   ///< Initial subspace vectors of the bound k-point.
     int bound_k_ = -1; ///< k-point index bound by bind_kpoint(), −1 = none.
-    int cap_sub_ = 0;  ///< Allocated subspace capacity (vectors).
-    int ng_cap_ = 0;   ///< Allocated per-vector length (G-sphere size).
+    int projection_blocks_ = 0; ///< Resident cooperative Jacobi grid limit.
+    int cap_sub_ = 0;           ///< Allocated subspace capacity (vectors).
+    int ng_cap_ = 0; ///< Allocated per-vector length (G-sphere size).
 
     cudaStream_t stream_ = nullptr; ///< Non-default; see owns_stream_.
     bool owns_stream_ = false;      ///< True iff ctor created stream_.

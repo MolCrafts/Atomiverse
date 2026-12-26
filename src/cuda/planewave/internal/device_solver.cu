@@ -20,6 +20,11 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
+#ifdef ATV_GPU_HIP
+#include <hip/hip_cooperative_groups.h>
+#else
+#include <cooperative_groups.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -173,6 +178,7 @@ struct DavidsonState {
     // (columns seeds..seeds+guesses) until the first capacity restart.
     double tolerance;
     int seeds, guesses;
+    int last_rotation = 0;
 };
 
 // Keep the projected matrix a fixed size without reading rank back to the
@@ -328,8 +334,6 @@ __device__ void rotate_pair(cuDoubleComplex& left, cuDoubleComplex& right,
             cosine * left.y - sine * phased.y};
 }
 
-constexpr int kSmallWidth = 48;
-
 /// Davidson panel width: the seeds or eight blocks of bands, whichever is
 /// larger. A problem at most twice that size keeps its whole space, so a
 /// small subspace never restarts and converges like dev's growing panel.
@@ -338,197 +342,142 @@ inline int panel_capacity(int ng, int seeds, int bands) {
     return ng <= 2 * base ? ng : base;
 }
 
-__device__ void parallel_jacobi(const cuDoubleComplex* matrix, int width,
-                                cuDoubleComplex* vectors, double* roots,
-                                DavidsonState* state) {
-    constexpr int stride = kSmallWidth + 1;
-    __shared__ cuDoubleComplex tile[kSmallWidth * stride];
-    const int active = state->active;
-    const int lane = threadIdx.x % 32, pair = threadIdx.x / 32;
-    for (int index = threadIdx.x; index < active * active;
-         index += blockDim.x) {
-        const int row = index % active, col = index / active;
-        tile[col * stride + row] = matrix[col * width + row];
-    }
-    __syncthreads();
-    const int ring = active - 1 + (active % 2);
-    for (int sweep = 0; sweep < 48; ++sweep) {
-        bool changed = false;
-        for (int round = 0; round < ring; ++round) {
-            const int first = (round + pair) % ring;
-            const int second = pair ? (round + ring - pair) % ring : ring;
-            const bool valid = pair <= ring / 2 && second < active;
-            double cosine = 1, sine = 0;
-            cuDoubleComplex phase{};
-            if (valid) {
-                const auto entry = tile[second * stride + first];
-                const double magnitude = hypot(entry.x, entry.y);
-                const double low = tile[first * stride + first].x;
-                const double high = tile[second * stride + second].x;
-                if (!isfinite(magnitude)) {
-                    if (!lane)
-                        atomicExch(&state->failure, -1);
-                } else if (magnitude >= 1e-14) {
-                    changed = true;
-                    const double gap = .5 * (high - low);
-                    const double tangent =
-                        magnitude
-                        / (gap + copysign(hypot(gap, magnitude), gap));
-                    cosine = rsqrt(1 + tangent * tangent);
-                    sine = tangent * cosine;
-                    phase = {entry.x / magnitude, -entry.y / magnitude};
-                    __syncwarp();
-                    if (!lane) {
-                        tile[first * stride + first] = {
-                            low - tangent * magnitude, 0};
-                        tile[second * stride + second] = {
-                            high + tangent * magnitude, 0};
-                        tile[second * stride + first] =
-                            tile[first * stride + second] = {0, 0};
-                    }
-                    for (int row = lane; row < active; row += 32) {
-                        rotate_pair(vectors[first * width + row],
-                                    vectors[second * width + row], phase,
-                                    cosine, sine);
-                        if (row != first && row != second)
-                            rotate_pair(tile[first * stride + row],
-                                        tile[second * stride + row], phase,
-                                        cosine, sine);
-                    }
-                }
-            }
-            __syncthreads();
-            if (sine != 0) {
-                for (int col = lane; col < active; col += 32)
-                    if (col != first && col != second)
-                        rotate_pair(tile[col * stride + first],
-                                    tile[col * stride + second],
-                                    {phase.x, -phase.y}, cosine, sine);
-            }
-            __syncthreads();
-        }
-        if (!__syncthreads_or(changed))
-            break;
-        if (sweep == 47 && !threadIdx.x && !state->failure)
-            state->failure = -2;
-    }
-    if (threadIdx.x < active)
-        roots[threadIdx.x] = tile[threadIdx.x * (stride + 1)].x;
-}
-
-__device__ void serial_jacobi(cuDoubleComplex* matrix, int width,
-                              cuDoubleComplex* vectors, double* roots,
-                              DavidsonState* state) {
-    const int active = state->active;
-    const int lane = threadIdx.x;
-    __shared__ double cosine, sine;
-    __shared__ cuDoubleComplex phase;
-    __shared__ int changed, rotate;
-    for (int sweep = 0; sweep < 48; ++sweep) {
-        if (!lane)
-            changed = 0;
-        __syncthreads();
-        for (int first = 0; first < active - 1; ++first) {
-            for (int second = first + 1; second < active; ++second) {
-                if (!lane) {
-                    const auto entry = matrix[second * width + first];
-                    const double magnitude = hypot(entry.x, entry.y);
-                    rotate = magnitude >= 1e-14;
-                    if (!isfinite(magnitude))
-                        state->failure = -1;
-                    if (rotate) {
-                        changed = 1;
-                        phase = {entry.x / magnitude, -entry.y / magnitude};
-                        auto& low = matrix[first * width + first].x;
-                        auto& high = matrix[second * width + second].x;
-                        const double angle =
-                            .5 * atan2(2 * magnitude, high - low);
-                        cosine = cos(angle);
-                        sine = sin(angle);
-                        const double cross = 2 * cosine * sine * magnitude;
-                        const double next =
-                            cosine * cosine * low + sine * sine * high - cross;
-                        high =
-                            sine * sine * low + cosine * cosine * high + cross;
-                        low = next;
-                        matrix[second * width + first] = {0, 0};
-                        matrix[first * width + second] = {0, 0};
-                    }
-                }
-                __syncthreads();
-                if (rotate) {
-                    for (int row = lane; row < active; row += blockDim.x) {
-                        rotate_pair(vectors[first * width + row],
-                                    vectors[second * width + row], phase,
-                                    cosine, sine);
-                        if (row == first || row == second)
-                            continue;
-                        auto& left = matrix[first * width + row];
-                        auto& right = matrix[second * width + row];
-                        rotate_pair(left, right, phase, cosine, sine);
-                        matrix[row * width + first] = {left.x, -left.y};
-                        matrix[row * width + second] = {right.x, -right.y};
-                    }
-                }
-                __syncthreads();
-            }
-        }
-        if (!changed)
-            break;
-        __syncthreads();
-    }
-    if (!lane && changed && !state->failure)
-        state->failure = -2;
-    for (int col = lane; col < active; col += blockDim.x)
-        roots[col] = matrix[col * width + col].x;
-}
-
-template <bool Small>
-__global__ __launch_bounds__(Small ? 768 : 128) void diagonalize_projection(
-    cuDoubleComplex* matrix, int width, cuDoubleComplex* vectors, double* roots,
-    int bands, DavidsonState* state) {
+// Each round pairs disjoint columns, then applies the conjugate rotations
+// to disjoint rows. The grid barriers separate these two sides of U^H H U.
+// One warp owns a pair, striding over pairs beyond the resident grid.
+constexpr int kPairThreads = 32;
+__global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
+                                       cuDoubleComplex* vectors,
+                                       cuDoubleComplex* phases,
+                                       cuDoubleComplex* angles,
+                                       DavidsonState* state) {
     if (state->frozen || state->failure)
         return;
+    auto grid = cooperative_groups::this_grid();
     const int active = state->active;
     const int lane = threadIdx.x;
-    for (int index = lane; index < width * width; index += blockDim.x) {
-        const int row = index % width, col = index / width;
-        vectors[index] = {double(row == col && row < active), 0};
+    if (!grid.thread_rank())
+        state->last_rotation = 0;
+    for (int index = grid.thread_rank(); index < active * active;
+         index += grid.size()) {
+        const int row = index % active, col = index / active;
+        vectors[col * width + row] = {double(row == col), 0};
         if (row > col) {
             const auto upper = matrix[row * width + col];
-            matrix[index] = {upper.x, -upper.y};
-        } else if (row == col) {
-            matrix[index].y = 0;
-        }
+            matrix[col * width + row] = {upper.x, -upper.y};
+        } else if (row == col)
+            matrix[col * width + row].y = 0;
     }
-    __syncthreads();
-    if constexpr (Small)
-        parallel_jacobi(matrix, width, vectors, roots, state);
-    else
-        serial_jacobi(matrix, width, vectors, roots, state);
-    __shared__ int selected;
-    __syncthreads();
-    for (int band = 0; band < bands; ++band) {
-        if (!lane) {
-            selected = band;
-            for (int col = band; col < active; ++col) {
-                if (!isfinite(roots[col]) && !state->failure)
-                    state->failure = -3;
-                if (roots[col] < roots[selected])
-                    selected = col;
+    grid.sync();
+    const int ring = active - 1 + (active % 2);
+    for (int sweep = 1; sweep <= 48; ++sweep) {
+        bool changed = false;
+        for (int round = 0; round < ring; ++round) {
+            for (int pair = blockIdx.x + active % 2; pair <= ring / 2;
+                 pair += gridDim.x) {
+                const int first = (round + pair) % ring;
+                const int second = pair ? (round + ring - pair) % ring : ring;
+                const auto entry = matrix[second * width + first];
+                const double magnitude = hypot(entry.x, entry.y);
+                const double low = matrix[first * width + first].x;
+                const double high = matrix[second * width + second].x;
+                __syncthreads();
+                if (!isfinite(magnitude) || magnitude < 1e-14) {
+                    if (!lane) {
+                        angles[pair] = {1, 0};
+                        if (!isfinite(magnitude))
+                            atomicExch(&state->failure, -1);
+                    }
+                    continue;
+                }
+                changed = true;
+                const double gap = .5 * (high - low);
+                const double tangent =
+                    magnitude / (gap + copysign(hypot(gap, magnitude), gap));
+                const double cosine = rsqrt(1 + tangent * tangent);
+                const double sine = tangent * cosine;
+                const cuDoubleComplex phase{entry.x / magnitude,
+                                            -entry.y / magnitude};
+                if (!lane) {
+                    phases[pair] = {phase.x, -phase.y};
+                    angles[pair] = {cosine, sine};
+                    matrix[first * width + first] = {low - tangent * magnitude,
+                                                     0};
+                    matrix[second * width + second] = {
+                        high + tangent * magnitude, 0};
+                    matrix[second * width + first] =
+                        matrix[first * width + second] = {0, 0};
+                }
+                for (int row = lane; row < active; row += blockDim.x) {
+                    rotate_pair(vectors[first * width + row],
+                                vectors[second * width + row], phase, cosine,
+                                sine);
+                    if (row != first && row != second)
+                        rotate_pair(matrix[first * width + row],
+                                    matrix[second * width + row], phase, cosine,
+                                    sine);
+                }
             }
-            const double value = roots[selected];
-            roots[selected] = roots[band];
-            roots[band] = value;
+            grid.sync();
+            for (int pair = blockIdx.x + active % 2; pair <= ring / 2;
+                 pair += gridDim.x) {
+                const auto angle = angles[pair];
+                if (!angle.y)
+                    continue;
+                const int first = (round + pair) % ring;
+                const int second = pair ? (round + ring - pair) % ring : ring;
+                for (int col = lane; col < active; col += blockDim.x)
+                    if (col != first && col != second)
+                        rotate_pair(matrix[col * width + first],
+                                    matrix[col * width + second], phases[pair],
+                                    angle.x, angle.y);
+            }
+            grid.sync();
         }
-        __syncthreads();
-        for (int row = lane; row < active; row += blockDim.x) {
-            const auto value = vectors[selected * width + row];
-            vectors[selected * width + row] = vectors[band * width + row];
-            vectors[band * width + row] = value;
-        }
-        __syncthreads();
+        if (!lane && changed)
+            atomicExch(&state->last_rotation, sweep);
+        grid.sync();
+        if (state->last_rotation != sweep)
+            break;
+        if (sweep == 48 && !grid.thread_rank() && !state->failure)
+            state->failure = -2;
     }
+    for (int col = grid.thread_rank(); col < active; col += grid.size())
+        angles[col] = matrix[col * width + col];
+}
+
+// Rank the active roots in parallel, breaking ties by column. Reuse Hs for
+// the selected Ritz coefficients, zeroing the inactive rows read by GEMM.
+__global__ void select_roots(const cuDoubleComplex* diagonal, int width,
+                             const cuDoubleComplex* vectors, int bands,
+                             cuDoubleComplex* selected, double* roots,
+                             DavidsonState* state) {
+    const int col = blockIdx.x, active = state->active;
+    if (col >= active || state->frozen)
+        return;
+    const double value = diagonal[col].x;
+    if (!isfinite(value)) {
+        if (!threadIdx.x)
+            atomicExch(&state->failure, -3);
+        return;
+    }
+    int less = 0;
+    for (int i = threadIdx.x; i < active; i += blockDim.x)
+        less += diagonal[i].x < value || (diagonal[i].x == value && i < col);
+    using Reduction = cub::BlockReduce<int, kBlock>;
+    __shared__ Reduction::TempStorage storage;
+    __shared__ int rank;
+    const int count = Reduction(storage).Sum(less);
+    if (!threadIdx.x)
+        rank = count;
+    __syncthreads();
+    if (rank >= bands)
+        return;
+    if (!threadIdx.x)
+        roots[rank] = value;
+    for (int row = threadIdx.x; row < width; row += blockDim.x)
+        selected[rank * width + row] =
+            row < active ? vectors[col * width + row] : cuDoubleComplex{};
 }
 
 __global__ void commit_ritz(const DavidsonState* state, int ng, int bands,
@@ -1068,6 +1017,13 @@ void DeviceBandSolver::build_kpoints(
         d_proj_c_ =
             device_alloc<cufftDoubleComplex>(size_t(max_ncol) * n_bands_);
     }
+    int device, sms, per_sm;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        &per_sm, diagonalize_projection, kPairThreads, 0));
+    projection_blocks_ = sms * per_sm;
     sweeps_.resize(n_k);
     if (veff_r_) {
         for (int point = 0; point < n_k; ++point) {
@@ -1529,28 +1485,34 @@ void DeviceBandSolver::enqueue_sweep() {
     exclude_dependent<<<n_blocks(nb), kBlock, 0, stream_>>>(state, d_hs_, n_sub,
                                                             d_nrm_ + 3);
     ATV_CUDA_CHECK(cudaGetLastError());
-    if (n_sub <= kSmallWidth)
-        diagonalize_projection<true><<<1, 32 * ((n_sub + 1) / 2), 0, stream_>>>(
-            d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
-    else
-        diagonalize_projection<false><<<1, 128, 0, stream_>>>(
-            d_hs_, n_sub, d_evd_work_, d_eig_, nb, state);
+    // The residual and overlap scratch are idle until after the Ritz step.
+    int width = n_sub;
+    void* args[] = {&d_hs_, &width, &d_evd_work_, &d_work_, &d_ovlp_, &state};
+    const int blocks = std::min(projection_blocks_, std::max(1, width / 2));
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+        reinterpret_cast<const void*>(diagonalize_projection), blocks,
+        kPairThreads, args, 0, stream_));
+#else
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(diagonalize_projection, blocks,
+                                               kPairThreads, args, 0, stream_));
+#endif
+    select_roots<<<n_sub, kBlock, 0, stream_>>>(d_ovlp_, n_sub, d_evd_work_, nb,
+                                                d_hs_, d_eig_, state);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     // ritz = V·X ; H·ritz = (HV)·X (H is linear, so no re-apply needed)
     check_cublas(
         cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                     reinterpret_cast<const cuDoubleComplex*>(d_sub_), ng,
-                    reinterpret_cast<const cuDoubleComplex*>(d_evd_work_),
-                    n_sub, &c_zero,
-                    reinterpret_cast<cuDoubleComplex*>(d_trial_), ng),
+                    reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
+                    &c_zero, reinterpret_cast<cuDoubleComplex*>(d_trial_), ng),
         "Zgemm ritz");
     check_cublas(
         cublasZgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, ng, nb, n_sub, &c_one,
                     reinterpret_cast<const cuDoubleComplex*>(d_hsub_), ng,
-                    reinterpret_cast<const cuDoubleComplex*>(d_evd_work_),
-                    n_sub, &c_zero,
-                    reinterpret_cast<cuDoubleComplex*>(d_hritz_), ng),
+                    reinterpret_cast<const cuDoubleComplex*>(d_hs_), n_sub,
+                    &c_zero, reinterpret_cast<cuDoubleComplex*>(d_hritz_), ng),
         "Zgemm Hritz");
 
     commit_ritz<<<n_blocks(ng * nb), kBlock, 0, stream_>>>(

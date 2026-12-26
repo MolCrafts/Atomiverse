@@ -121,6 +121,17 @@ update costs O(G log G + M + N² L³). Cached saturated shells cost O(N²)
 each on later sweeps. Geometry storage is O(G + M + N² L) for L cached shells.
 
 
+## Device projection
+
+For an active Davidson panel of width m, a round-robin schedule visits each
+unordered column pair once per Jacobi sweep. Disjoint rotations commute.
+The cooperative grid applies the right rotations to H and the Ritz vectors,
+then the conjugate left rotations to H, giving H′ = U† H U. An odd panel
+leaves one column idle per round. A sweep costs O(m³) work in O(m) rounds
+and reuses the residual and overlap buffers for O(m) rotation parameters.
+Ranking diagonal entries by value and column index costs O(m²) work and
+selects the lowest bands without sorting the inactive padding.
+
 ## Device replay
 
 Link [cuda.cu](cuda.cu) as a CUDA C++20 executable named `ts_cuda` against
