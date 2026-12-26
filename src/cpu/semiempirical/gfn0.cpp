@@ -158,7 +158,7 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el,
 struct EeqResponse {
     linalg::RealMatrix lu;
     std::vector<int> pivots;
-    std::vector<std::vector<Grad3>> residual_derivative;
+    std::vector<Grad3> residual_derivative;
 };
 
 void eeq_charges(const std::vector<const Gfn0Element*>& el,
@@ -218,11 +218,10 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     if (!want_grad)
         return;
 
-    // djdr[moved][col][xyz]; col in 0..ndim-1 (Lagrange unused).
+    // Same [moved * n_at + atom] layout as dcndr. The charge constraint
+    // is independent of geometry, so it needs no derivative column.
     auto& djdr = response.residual_derivative;
-    djdr.assign(
-        static_cast<std::size_t>(n_at),
-        std::vector<Grad3>(static_cast<std::size_t>(ndim), Grad3{0, 0, 0}));
+    djdr.resize(dcndr.size());
     std::vector<Grad3> djdtr(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
     for (int i = 0; i < n_at; ++i) {
         const auto& ei = *el[static_cast<std::size_t>(i)];
@@ -248,9 +247,9 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
             const double qi = q(i);
             const double qj = q(j);
             for (int k = 0; k < 3; ++k) {
-                djdr[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]
+                djdr[static_cast<std::size_t>(i * n_at + j)]
                     [static_cast<std::size_t>(k)] -= dG[k] * qi;
-                djdr[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)]
+                djdr[static_cast<std::size_t>(j * n_at + i)]
                     [static_cast<std::size_t>(k)] += dG[k] * qj;
                 djdtr[static_cast<std::size_t>(j)]
                      [static_cast<std::size_t>(k)] += dG[k] * qi;
@@ -262,29 +261,21 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el,
     for (int iat = 0; iat < n_at; ++iat) {
         const double dx = dxdcn[static_cast<std::size_t>(iat)];
         for (int moved = 0; moved < n_at; ++moved) {
-            const auto& dcn =
-                dcndr[static_cast<std::size_t>(moved * n_at + iat)];
-            for (int k = 0; k < 3; ++k)
-                djdr[static_cast<std::size_t>(moved)][static_cast<std::size_t>(
-                    iat)][static_cast<std::size_t>(k)] -=
-                    dx * dcn[static_cast<std::size_t>(k)];
+            const auto index = static_cast<std::size_t>(moved * n_at + iat);
+            for (std::size_t k = 0; k < 3; ++k)
+                djdr[index][k] -= dx * dcndr[index][k];
         }
     }
     for (int moved = 0; moved < n_at; ++moved) {
-        for (int col = 0; col < ndim; ++col) {
-            const double qc = q(col);
-            for (int k = 0; k < 3; ++k)
-                g[static_cast<std::size_t>(moved)]
-                 [static_cast<std::size_t>(k)] +=
-                    djdr[static_cast<std::size_t>(moved)]
-                        [static_cast<std::size_t>(col)]
-                        [static_cast<std::size_t>(k)]
-                    * qc;
+        for (int col = 0; col < n_at; ++col) {
+            const auto& dr = djdr[static_cast<std::size_t>(moved * n_at + col)];
+            for (std::size_t k = 0; k < 3; ++k)
+                g[static_cast<std::size_t>(moved)][k] += dr[k] * q(col);
         }
     }
     for (int iat = 0; iat < n_at; ++iat) {
         for (int k = 0; k < 3; ++k)
-            djdr[static_cast<std::size_t>(iat)][static_cast<std::size_t>(iat)]
+            djdr[static_cast<std::size_t>(iat * n_at + iat)]
                 [static_cast<std::size_t>(k)] +=
                 djdtr[static_cast<std::size_t>(iat)]
                      [static_cast<std::size_t>(k)];
@@ -451,10 +442,6 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     const int nao = static_cast<int>(aos.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
     linalg::RealMatrix S = xt::zeros<double>({nao, nao});
-    std::vector<Grad3> R(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a)
-        R[static_cast<std::size_t>(a)] = xyz[static_cast<std::size_t>(a)];
-
     // Each AO pair owns both symmetric entries. Distribute the triangular
     // rows cyclically to balance the number of overlap integrals.
 #pragma omp parallel for schedule(static, 1) if (nao > 64)
@@ -470,8 +457,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(u.atom)];
             const auto& ej = *el[static_cast<std::size_t>(v.atom)];
-            const double* Ri = R[static_cast<std::size_t>(u.atom)].data();
-            const double* Rj = R[static_cast<std::size_t>(v.atom)].data();
+            const double* Ri = xyz[static_cast<std::size_t>(u.atom)].data();
+            const double* Rj = xyz[static_cast<std::size_t>(v.atom)].data();
             double r2 = 0;
             for (int k = 0; k < 3; ++k) {
                 const double d = Ri[k] - Rj[k];
@@ -551,8 +538,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(iat)];
             const auto& ej = *el[static_cast<std::size_t>(jat)];
-            const double* Ri = R[static_cast<std::size_t>(iat)].data();
-            const double* Rj = R[static_cast<std::size_t>(jat)].data();
+            const double* Ri = xyz[static_cast<std::size_t>(iat)].data();
+            const double* Rj = xyz[static_cast<std::size_t>(jat)].data();
             const double km =
                 internal::hamiltonian_scale(u, v, ei.en_ham - ej.en_ham);
             const double hjj = se[static_cast<std::size_t>(jat)]
@@ -572,12 +559,10 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             const double stmp = 2.0 * (HPij - W(nu, mu));
             // Differentiate the polynomial directly, including at its zeros.
             const double H0sr = 2.0 * hav * Pij * sij;
-            double gxyz[3];
-            for (int k = 0; k < 3; ++k)
-                gxyz[k] = stmp * ds[k] + H0sr * dsh[k];
             for (int k = 0; k < 3; ++k) {
-                direct[3 * iat + k] += gxyz[k];
-                direct[3 * jat + k] -= gxyz[k];
+                const double component = stmp * ds[k] + H0sr * dsh[k];
+                direct[3 * iat + k] += component;
+                direct[3 * jat + k] -= component;
             }
             const double HPkm = km * shpoly * Pij * sij;
             dHdcn[static_cast<std::size_t>(iat)] +=
@@ -610,18 +595,12 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             g[static_cast<std::size_t>(moved)][static_cast<std::size_t>(k)] +=
                 direct[3 * moved + k];
         for (int a = 0; a < n_at; ++a) {
-            const auto& dcn = dcndr[static_cast<std::size_t>(moved * n_at + a)];
-            const auto& dr =
-                response.residual_derivative[static_cast<std::size_t>(moved)]
-                                            [static_cast<std::size_t>(a)];
-            const double dcnE = dHdcn[static_cast<std::size_t>(a)];
-            for (int k = 0; k < 3; ++k) {
-                g[static_cast<std::size_t>(moved)]
-                 [static_cast<std::size_t>(k)] +=
-                    dcn[static_cast<std::size_t>(k)] * dcnE
-                    - dr[static_cast<std::size_t>(k)]
-                          * lambda[static_cast<std::size_t>(a)];
-            }
+            const auto index = static_cast<std::size_t>(moved * n_at + a);
+            const auto& dr = response.residual_derivative[index];
+            for (std::size_t k = 0; k < 3; ++k)
+                g[static_cast<std::size_t>(moved)][k] +=
+                    dcndr[index][k] * dHdcn[a]
+                    - dr[k] * lambda[static_cast<std::size_t>(a)];
         }
     }
     return e_ha;
