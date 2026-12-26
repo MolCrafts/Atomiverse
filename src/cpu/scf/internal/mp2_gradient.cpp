@@ -85,7 +85,7 @@ GradientResult mp2_analytic_forces(const Frame& frame,
     const RealMatrix Cv = xt::view(C, xt::all(), xt::range(nocc, n_mo));
 
     // t2[i,j,a,b] = (ia|jb) / (ε_i + ε_j − ε_a − ε_b)
-    const xt::xtensor<double, 4> ovov = ao2mo_ovov(eri, C, nocc, n_mo);
+    const xt::xtensor<double, 4> ovov = scf::ao2mo_ovov(eri, C, nocc, n_mo);
     xt::xtensor<double, 4> t2 = xt::zeros<double>({nocc, nocc, nvir, nvir});
     for (int i = 0; i < nocc; ++i)
         for (int j = 0; j < nocc; ++j)

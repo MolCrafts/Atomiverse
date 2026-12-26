@@ -101,9 +101,9 @@ DirectRPAResult DirectRPA<Method>::run() const {
         constexpr double eps = std::numeric_limits<double>::epsilon();
         pairs.prepare(pack, std::numeric_limits<double>::max(), false, 0.0,
                       eps * eps);
-        return ao2mo_ovov(pairs,
-                          xt::view(ordered, xt::all(), xt::range(0, split)),
-                          xt::view(ordered, xt::all(), xt::range(split, n_mo)));
+        return internal::ao2mo_ovov(
+            pairs, xt::view(ordered, xt::all(), xt::range(0, split)),
+            xt::view(ordered, xt::all(), xt::range(split, n_mo)));
     }();
     // A-B = D is diagonal. Replace the lower triangle of K in place by
     // sqrt(D) (D + 4K) sqrt(D). No exchange block or amplitudes are needed.
