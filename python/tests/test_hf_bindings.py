@@ -96,6 +96,37 @@ def test_ghf_density_requires_converged_result():
         method.spin_density_block()
 
 
+def test_rhf_fit_selectors_reject_unknown_names():
+    rhf = scf.RHF("def2-SVP")
+    assert rhf.ri == "none"
+    assert rhf.aux_basis == "def2-universal-jkfit"
+    with pytest.raises(ValueError, match="ri must"):
+        rhf.ri = "K"
+    with pytest.raises(ValueError, match="aux_basis"):
+        rhf.aux_basis = "def2-SVP"
+
+
+def test_mp2_rebuilds_reference_fit_for_each_run():
+    rhf = scf.RHF("def2-SVP", tol=1e-12)
+    rhf.set_threads(1)
+    rhf.aux_basis = "def2-universal-jkfit"
+    mp = scf.MP2(rhf)
+    for mode, distance in (("JK", 0.74), ("JK", 0.82), ("J", 0.82), ("none", 0.82)):
+        rhf.ri = mode
+        frame = h2_frame(distance)
+        result = mp.run(frame)
+        fresh = scf.RHF("def2-SVP", tol=1e-12)
+        fresh.ri = mode
+        assert result.e_tot == pytest.approx(scf.MP2(fresh).run(h2_frame(distance)).e_tot, abs=1e-11)
+        assert result.ri == (mode != "none")
+        assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-12)
+        assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+        assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
+    rhf.ri = "JK"
+    empty = scf.MP2(rhf, frozen=1).run(h2_frame())
+    assert empty.ri and empty.frozen == 1 and empty.e_corr == 0
+
+
 _HAS_CUDA = "CudaRHF" in scf.__all__
 
 

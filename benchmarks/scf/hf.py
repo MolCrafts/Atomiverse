@@ -218,9 +218,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
             if post_hf_cls is not None:
+                if "ri" in row.model:
+                    solver.ri = row.model["ri"]
+                    solver.aux_basis = row.model["aux_basis"]
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
-                if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
+                if result.frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
@@ -306,7 +309,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     if cls is None:
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
-    mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
+    ri = row.model.get("ri")
+    mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     if mp3 is not None and (gpu or row.model["frozen"] != 0):
         raise CapabilityUnavailable("The PySCF and NumPy MP3 oracle requires all-electron CPU RHF")
@@ -352,6 +356,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
+        if ri:
+            mf = mf.density_fit(auxbasis=row.model["aux_basis"], only_dfj=ri == "J")
         if gpu and not type(mf).__module__.startswith("gpu4pyscf"):
             raise ScientificFailure("GPU oracle returned a non-GPU solver")
         mf.conv_tol = row.model["conv_tol"]
@@ -385,7 +391,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
             if mp2 is not None:
-                correlation = mp2.MP2(mf, frozen=row.model["frozen"])
+                method = mp2.DFRMP2 if ri else mp2.MP2
+                correlation = method(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
                     energy, correlation.e_tot, correlation.e_corr,
@@ -427,7 +434,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
             if correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
-                                frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
+                                frozen=correlation.frozen, ri=bool(ri), with_t2=False, checkpoint=False)
+                if ri:
+                    settings.update(naux=mf.with_df.get_naoaux(), aux_basis=mf.with_df.auxbasis)
             elif mp3 is not None:
                 settings.update(correlation=mp3.__name__ + ".rmp3_corrections",
                                 frozen=0, ri=False, checkpoint=False)
