@@ -62,7 +62,9 @@ void force(const auto& method, const cpu::Frame& frame) {
                 method.last_result().energy_ha,
                 method.last_result().iterations);
 }
-auto check_stress(auto& method, cpu::Frame& frame) {
+auto check_derivatives(auto& method, cpu::Frame& frame) {
+    method.forces(frame);
+    force(method, frame);
     const auto stress = method.stress(frame);
     energy(method, frame);
     const auto& virial = frame.meta.get(kStress);
@@ -169,7 +171,7 @@ int main(int argc, char** argv) {
         const std::weak_ptr<const nc_example::PublishedSi> identity = provider;
         PW method({provider}, 12, 1, cpu::xc::XCType::PBE);
         controls(method);
-        if (method.potentials.front().get() != identity.lock().get())
+        if (method.potentials.front() != provider)
             throw std::runtime_error(
                 "PW replaced the external physics instance");
         auto frame = reference;
@@ -181,11 +183,6 @@ int main(int argc, char** argv) {
             // Density convergence must resolve relative errors in derivatives.
             method.tol = device.tol = 1e-12;
             auto gpu = reference;
-            auto check_derivatives = [](auto& solver, cpu::Frame& input) {
-                solver.forces(input);
-                force(solver, input);
-                return check_stress(solver, input);
-            };
             const auto cpu_stress = check_derivatives(method, frame);
             const auto gpu_stress = check_derivatives(device, gpu);
             auto compare = [](double actual, double expected,
@@ -225,9 +222,7 @@ int main(int argc, char** argv) {
             nc_example::near(method.last_result().energy_ha,
                              nc_example::energy_ha, nc_example::energy_tol_ha,
                              "QE const-Frame energy [Ha]");
-            method.forces(frame);
-            force(method, frame);
-            check_stress(method, frame);
+            check_derivatives(method, frame);
             // The same method (and provider pointer), nested in the existing
             // one-pass workflow. Repeated evaluation must not double forces.
             {
@@ -362,7 +357,7 @@ int main(int argc, char** argv) {
             method.forces(frame);
             force(method, frame);
         }
-        if (method.potentials.front().get() != identity.lock().get())
+        if (method.potentials.front() != identity.lock())
             throw std::runtime_error(
                 "workflow replaced physical provider identity");
         const double wall = std::chrono::duration<double>(
