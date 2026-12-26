@@ -85,6 +85,49 @@ TEST_F(ProjectedGradient, BuildRespectsFixedEndpointsAndRejectsInconsistency) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], -8);
 }
 
+TEST_F(ProjectedGradient,
+       BuildAllowsCollinearTriangleOnlyForSatisfiedFixedRows) {
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    auto fixed = f.span(minimizer::kAtomFixed);
+    fixed[0] = fixed[1] = fixed[2] = 1;
+    f.add_bond(4, 7, 1);
+    f.add_bond(1, 7, 2);
+    cpu::minimizer::ProjectedGradient triangle{{{1, 3}, {2, 6}}};
+    EXPECT_NO_THROW(triangle.build({ctx, f}));
+    f.span(kAtom_x)[1] += 0.01;
+    EXPECT_THROW(triangle.build({ctx, f}), std::invalid_argument);
+    f.span(kAtom_x)[1] = 4;
+    fixed[2] = 0;
+    EXPECT_THROW(triangle.build({ctx, f}), std::invalid_argument);
+}
+
+TEST_F(ProjectedGradient, LaunchMeasuresCommittedMotionAcrossPeriodicBoundary) {
+    ConvergenceMetrics metrics;
+    ctx.loop.metrics = &metrics;
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[3] = 1;
+    opt.build({ctx, f});
+    const cpu::LaunchContext pass{
+        ctx, f, slot_of(minimizer::Phase::convergence_check), 0};
+    f.meta.get(kEnergy) = 3;
+    opt.launch(pass);
+    EXPECT_FALSE(metrics.has_displacement);
+    f.span(kAtom_y)[2] = 19.75;
+    f.span(kAtom_image)(2, 1) = -1;
+    f.meta.get(kEnergy) = 2.5;
+    opt.launch(pass);
+    EXPECT_TRUE(metrics.has_displacement);
+    EXPECT_DOUBLE_EQ(metrics.energy_change, 0.5);
+    EXPECT_DOUBLE_EQ(metrics.max_displacement, 0.25);
+    EXPECT_DOUBLE_EQ(metrics.rms_displacement, 0.25 / 3);
+    opt.launch(pass);
+    EXPECT_DOUBLE_EQ(metrics.energy_change, 0);
+    EXPECT_DOUBLE_EQ(metrics.max_displacement, 0);
+    EXPECT_DOUBLE_EQ(metrics.rms_displacement, 0);
+}
+
 TEST_F(ProjectedGradient, LaunchSolvesSharedEndpointAndLongTreeTangents) {
     for (int n : {3, 32}) {
         cpu::Frame chain(n);

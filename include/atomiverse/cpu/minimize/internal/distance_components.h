@@ -102,7 +102,8 @@ void distance_components(Frame& f, const std::map<int, double>& targets,
                 if (i >= j)
                     continue;
                 for (auto [l, a] : adj[j]) {
-                    if (l <= j || !adj[i].contains(l))
+                    if (l <= j || !adj[i].contains(l)
+                        || (!mobile[i] && !mobile[j] && !mobile[l]))
                         continue;
                     double b = adj[i].at(l);
                     if (d + a <= b || d + b <= a || a + b <= d)

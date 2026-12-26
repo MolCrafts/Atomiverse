@@ -46,6 +46,7 @@ void ProjectedGradient::build(const BuildContext& ctx) {
     auto& f = ctx.frame;
     if (ctx.runtime.mpi_size != 1)
         throw std::invalid_argument("ProjectedGradient requires a single rank");
+    previous_energy_.reset();
     revision_ = f.box.revision();
     internal::distance_components(f, targets_, tol_, mobile_, x_, edges_, ends_,
                                   fixed_residual_);
@@ -253,10 +254,28 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx) {
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite constrained energy");
+    const auto image = f.span(kAtom_image);
+    double sum_d2 = 0, max_d = 0;
     int mobile = 0;
     for (int i = 0; i < f.nlocal(); ++i) {
         mobile += mobile_[i];
-        origin_[i] = x_[i] = {x[i], y[i], z[i]};
+        x_[i] = {x[i], y[i], z[i]};
+        if (previous_energy_ && mobile_[i]) {
+            // Compare committed positions in the same periodic image.
+            auto delta = x_[i] - origin_[i];
+            for (int j = 0; j < 3; ++j) {
+                const double shift = double(image(i, j)) - images_[i][j];
+                if (shift != 0)
+                    for (int a = 0; a < 3; ++a)
+                        delta[a] += f.box.cell()(a, j) * shift;
+            }
+            sum_d2 += delta.norm_squared();
+            for (int a = 0; a < 3; ++a)
+                max_d = std::max(max_d, std::abs(delta[a]));
+        }
+        origin_[i] = x_[i];
+        for (int j = 0; j < 3; ++j)
+            images_[i][j] = image(i, j);
         force_[i] = {fx[i], fy[i], fz[i]};
         if (!std::isfinite(force_[i].norm_squared()))
             throw std::runtime_error("Nonfinite physical force");
@@ -291,10 +310,16 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx) {
         throw std::runtime_error("Nonfinite tangent force");
     if (auto* m = ctx.runtime.loop.metrics) {
         m->energy = energy;
+        m->energy_change =
+            previous_energy_ ? std::abs(energy - *previous_energy_) : 1e30;
+        m->has_displacement = previous_energy_.has_value();
+        m->max_displacement = max_d;
+        m->rms_displacement = std::sqrt(sum_d2 / (3. * std::max(1, mobile)));
         m->residual = residual;
         m->max_force = max_force_;
         m->rms_force = std::sqrt(slope_ / std::max(1, mobile));
     }
+    previous_energy_ = energy;
 }
 
 void ProjectedGradient::search(const LaunchContext& ctx) {
@@ -306,10 +331,6 @@ void ProjectedGradient::search(const LaunchContext& ctx) {
         throw std::logic_error("Use ProjectedGradient with Minimize");
     const double base = f.meta.get(kEnergy);
     const auto stress = f.meta.get(kStress);
-    const auto image = f.span(kAtom_image);
-    for (int i = 0; i < f.nlocal(); ++i)
-        for (int d = 0; d < 3; ++d)
-            images_[i][d] = image(i, d);
     auto place = [&](const std::vector<Vec3>& coords) {
         const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                    z = f.span(kAtom_z);

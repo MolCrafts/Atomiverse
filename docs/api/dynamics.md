@@ -248,10 +248,16 @@ opt.run(frame, 500);
 Each selected pair must occur once. Use unambiguous minimum images.
 Components with up to 24 active bonds need independent constraint rows.
 Larger components must be trees with at most one fixed atom. A bond
-between two fixed atoms must already have its target length.
+between two fixed atoms must already have its target length within the
+specified relative tolerance. Three fixed atoms may be collinear when
+all three distances satisfy that check.
 Even a zero-step run projects the starting geometry and evaluates forces.
 The criterion checks maximum relative length error and maximum projected
-atomic force together.
+atomic force together. If you also register `ATV::cpu::ForceConverged`,
+it checks the absolute energy change and the maximum absolute and RMS
+Cartesian displacement components of mobile atoms between consecutive
+accepted geometries. The initial projected geometry supplies the baseline.
+Periodic wrapping does not count as motion.
 
 For CUDA use the same constructors in `ATV::cuda::minimizer` with
 `DistanceConverged` as the sole criterion. Choose a distance tolerance

@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include <array>
 #include <map>
+#include <optional>
 #include <span>
 
 namespace ATV::cpu::minimizer {
@@ -54,6 +55,7 @@ class ProjectedGradient final : public Optimizer {
     std::vector<int> ends_, mobile_;
     std::vector<Vec3> x_, origin_, force_, step_, reaction_, work_;
     std::vector<std::array<ImageInt, 3>> images_;
+    std::optional<double> previous_energy_;
     double max_force_ = 0, slope_ = 0, fixed_residual_ = 0;
     bool project(const Box& box, bool tangent);
     bool solve(std::span<Edge> edges);
