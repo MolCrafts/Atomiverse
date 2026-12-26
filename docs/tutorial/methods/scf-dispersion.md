@@ -216,6 +216,11 @@ int main() {
 
 For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
 and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
+To isolate the dispersion force by subtraction on CUDA, call
+`auto bare = hf.forces(frame);` immediately before `ts.run(frame)`.
+For unchanged species and coordinates the correction uses the same
+RHF density and bare forces. Changing the geometry triggers a new solve.
+
 The returned total and `correction` use eV and eV/Å. The Frame receives
 the total in run units. The relaxed force includes changes in the moving
 quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled

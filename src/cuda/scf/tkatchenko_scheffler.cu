@@ -18,12 +18,10 @@ cpu::scf::GradientResult TkatchenkoScheffler::run(cpu::Frame& frame) {
         || !hf_.point_charges.empty())
         throw std::invalid_argument("TS requires isolated vacuum STO-3G RHF");
     internal::TsGrid grid(frame, sr_, damping_);
-    struct Reset {
-        internal::TsGrid*& slot;
-        ~Reset() { slot = nullptr; }
-    } reset{hf_.ts_};
-    hf_.ts_ = &grid;
-    auto result = hf_.forces(frame);
+    auto result = hf_.ts_reference_(frame);
+    const auto& reference = hf_.reference_();
+    grid.prepare(reference, nullptr);
+    grid.evaluate(reference);
     grid.retrieve(*this);
     result.energy += correction.energy;
     result.forces += correction.forces;

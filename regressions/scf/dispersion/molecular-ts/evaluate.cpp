@@ -54,6 +54,13 @@ int main() {
         for (int i = 0; i < n; ++i)
             if (frame.span(key)[i] != total.forces(i, axis))
                 return 4;
+#ifdef TS_CUDA
+        // The corrected total must use the very same bare reference.
+        for (int i = 0; i < n; ++i)
+            if (total.forces(i, axis)
+                != bare.forces(i, axis) + ts.correction.forces(i, axis))
+                return 5;
+#endif
         ++axis;
     }
     std::cout << std::setprecision(17)

@@ -4,7 +4,7 @@ External bounds fixed before measuring are 1e-7 absolute per volume ratio,
 1e-7 relative per scaled coefficient, 1e-8 Ha correction and 1e-6 Ha/Bohr
 per relaxed force component. Require both four-point stencils to agree to
 1e-8 Ha/Bohr. FP64 device comparisons require 1e-9 relative with
-64 double epsilons absolute at numerical zero in atomic units.
+64 double epsilons absolute only for an exactly zero CPU value in atomic units.
 
 Use neutral singlets, STO-3G RHF, PySCF level 3 signed quadrature,
 HORTON fine neutral atoms and libMBD Fermi damping with sR=0.94 and d=20.
@@ -110,7 +110,11 @@ of the density and orbital response.
 
 Compile the same client as CUDA with `-DTS_CUDA` and link to the CUDA
 HF target. Compare all printed values with the CPU replay using the
-FP64 bound above. The replay uses a 1e-13 Ha energy threshold and a
+FP64 bound above. Subtract the same bare RHF force used to form the
+total. Independent parallel reductions of the bare gradient can differ
+by several ulps of that gradient, which is much larger than the TS term.
+The retained reference uses O(K² + N) additional storage for density,
+geometry and bare forces. The replay uses a 1e-13 Ha energy threshold and a
 1e-12 CPU orbital residual threshold because energy is stationary in
 the orbitals while the volumes are first order in density error. CUDA
 RHF also checks the density change at 1e-13. Both sweeps use the signed parent volumes. The reverse

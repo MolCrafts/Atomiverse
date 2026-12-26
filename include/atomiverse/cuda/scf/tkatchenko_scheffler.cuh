@@ -10,7 +10,7 @@ class TkatchenkoScheffler {
     /// @param sr Dimensionless radius scale.
     /// @param damping Dimensionless Fermi steepness.
     TkatchenkoScheffler(RHF& hf, double sr, double damping);
-    /// @brief Solve RHF and publish the corrected energy and forces.
+    /// @brief Publish corrected energy and forces, reusing a matching RHF force result.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].
     cpu::scf::GradientResult run(cpu::Frame& frame);

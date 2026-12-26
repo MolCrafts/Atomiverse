@@ -60,7 +60,6 @@ class SelectedCI;
 class ADC;
 namespace internal {
 class EspFit;
-class TsGrid;
 struct IpRequest;
 } // namespace internal
 template <class Method>
@@ -220,7 +219,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
   private:
     friend class TkatchenkoScheffler;
-    internal::TsGrid* ts_ = nullptr;
+    cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
     friend class internal::EspFit;
     friend class SelectedCI;
