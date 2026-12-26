@@ -360,11 +360,50 @@ E_{\mathrm{NEVPT2}}
 `e_corr` is the PT2 correction **vs CASSCF** (PySCF `mrpt.NEVPT.e_corr`), not
 vs HF. Result: `NEVPT2Result{e_nevpt2, e_corr, e_casscf, ncas, nelecas,
 ncore, nvirt, converged}` (`nevpt2.h`; private pack `internal/nevpt2_pack.h`;
-class contributions in `src/cpu/scf/nevpt2.cpp`). Twin:
+class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Twin:
 `pyscf.mrpt.NEVPT(mc).kernel()` (SC default) on
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`. Strongly
 contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2; no CASPT2
 product path (no stock PySCF oracle; OpenMolcas / external).
+
+### Water with a nonempty external space
+
+Choose two active orbitals and two active electrons. Four doubly occupied
+orbitals remain below the active space and one virtual orbital above it.
+The PT2 correction is about −0.032717 Ha.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = scf.RHF("STO-3G", tol=1e-12)
+result = scf.NEVPT2(rhf).run(frame, ncas=2, nelecas=2)
+print(result.ncore, result.nvirt)
+print(result.e_casscf, result.e_corr, result.e_nevpt2)
+```
+
+Each call starts a fresh RHF calculation. Read all three energies in Hartree
+from the result. The Frame retains the RHF energy in its run units (eV here).
+Subtract `rhf.energy()` from `result.e_nevpt2` for the total correlation.
+
+Use an even active electron count. The initial active block starts after
+`N_electrons / 2 - nelecas / 2` core orbitals. Orbital optimization can reach
+different stationary states for different starting orbitals. The method
+raises if the maximum orbital gradient fails to fall below
+`max(rhf.tol, 1e-8)` Ha in 50 macroiterations. Dense CI limits each required
+spin sector to 2000 determinants and the active space to 14 orbitals.
+Determinant strings allow up to 64 spatial orbitals in total.
 
 ### Full-valence identity
 

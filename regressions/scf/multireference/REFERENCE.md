@@ -285,7 +285,7 @@ H₂/STO-3G is startup-dominated; ATV is faster than PySCF on this foothold
 
 Closed-shell **strongly contracted NEVPT2** on a full-valence CASSCF(2,2)
 reference for H₂ / STO-3G. Product API:
-`RHF::nevpt2(frame, /*ncas=*/2, /*nelecas=*/2)` (drives RHF → CASSCF → SC-NEVPT2).
+`NEVPT2<RHF>{rhf}.run(frame, /*ncas=*/2, /*nelecas=*/2)` (drives RHF → CASSCF → SC-NEVPT2).
 
 Literature / theory:
 
@@ -571,3 +571,57 @@ visits every pair once in O(D³) work. A sweep without a pivot exceeding
 1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
 The minimum diagonal selects the column of V for the independent residual
 and population checks above. No determinant is discarded.
+
+## SC-NEVPT2 through Python with and without external orbitals
+
+External oracle PySCF 2.15.1, neutral singlets, Cartesian STO-3G, CAS(2,2).
+The input geometries in Å are `h2` and `water` in
+`tools/pyscf_oracle/pin_scf.py` and `benchmarks/systems/hf.json`.
+[nevpt2.jsonl](nevpt2.jsonl) contains both complete output records.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for geom in h2 water; do
+    python tools/pyscf_oracle/pin_scf.py nevpt2 --geom "$geom" --basis sto-3g --cart --ncas 2 --nelecas 2 --conv-tol 1e-12
+done
+PYTHONPATH=. python regressions/scf/multireference/nevpt2.py
+```
+
+The last command uses the installed Python package and the public
+`scf.NEVPT2(rhf).run(frame, 2, 2)` benchmark participant. Require absolute
+errors below 1e-8 Ha independently for the PT2 correction and total.
+H₂ has exactly zero correction and the identity with CASSCF holds within
+1e-10 Ha. Water has four core orbitals and one external virtual. PySCF
+prints −0.03271671780405728 Ha for PT2 and −74.99699348841582 Ha for the
+total. The earlier water CASSCF correlation measures a different difference.
+
+### Determinant evaluation of the eight classes
+
+PySCF `pyscf/mrpt/nevpt2.py` uses `NEVPT.kernel`, `_ERIS`, `_contract4pdm`
+and `_norm_to_energy`. The dense determinant implementation evaluates the
+same projectors directly. The orbital loop uses a BFGS inverse Hessian
+update on the independent rotations, with a maximum rotation of 0.2 rad
+per pair. Only the leading index of (pk|ij) needs virtuals in the gradient,
+so three AO indices contract into the core and active space first. An RHF
+Coulomb cache is used only if it contains every pair and its smallest
+Schwarz product passes the quartet screen.
+
+After convergence, diagonalize the inactive and external Fock blocks
+separately using the spin-summed CAS density. A complete active space is
+invariant under rotations within it, so keep its orbitals and CI vector
+together. For each spatial multiset of holes and particles form
+\(v=P H\Psi_{CAS}\) with Slater–Condon elements. For each external spin
+assignment the remaining active populations fix a dense CI sector.
+Keeping all core orbitals occupied in that sector's Hamiltonian supplies
+the core potential and constant. Sum \(N=v^T v\) and
+\(M=v^T(H_{CAS}-E_{CAS})v\) across spin assignments before division.
+The energy is \(-N/(\sum_r\epsilon_r-\sum_i\epsilon_i+M/N)\)
+for \(N>10^{-14}\). These projectors cover Sr, Si, Sij, Srs, Sir, Sijr
+and Srsi. Sijrs preserves the active state, so its ordered pair sum uses
+\((ir|js)[2(ir|js)-(is|jr)]\) over the negative external gap.
+
+For D reference determinants and d determinants in a target sector,
+the couplings and Dyall products take O(Dd + d²) matrix elements per
+spin assignment. Batches share the d² Hamiltonian. The full MO transform
+costs O(n⁵) time and O(n⁴) storage for n orbitals. No four-particle
+density is materialized.

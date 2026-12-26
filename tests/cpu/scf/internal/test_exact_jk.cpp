@@ -125,6 +125,26 @@ void expect_close(const RealMatrix& a, const RealMatrix& b, double tol) {
 // A positive budget caches the packed pair-of-pairs triangle, a zero budget
 // streams; re-preparing switches back. Compact and screened (separated)
 // water, Cartesian and spherical.
+TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G, 0, true);
+    auto reference = std::move(ints.ERI);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000);
+    ASSERT_TRUE(engine.expand_unscreened_coulomb(ints.ERI));
+    ASSERT_EQ(reference.shape(), ints.ERI.shape());
+    EXPECT_LT(xt::amax(xt::abs(reference - ints.ERI))(), 1e-12);
+}
+
+TEST(ExactJK, ExpandUnscreenedCoulombRejectsOmittedPairs) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000);
+    EXPECT_FALSE(engine.expand_unscreened_coulomb(ints.ERI));
+    EXPECT_EQ(ints.ERI.size(), 0u);
+}
+
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
     for (BasisSet basis : {BasisSet::STO3G, BasisSet::Def2SVP})
         for (bool separated : {false, true}) {

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
@@ -733,7 +734,9 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
             "NEVPT2::run: closed-shell RHF reference only — UHF NEVPT2 is not "
             "implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "NEVPT2::run");
-    mf.materialize_eri_();
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache || !cache->expand_unscreened_coulomb(mf.ints_ERI_))
+        mf.materialize_eri_();
     return nevpt2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                          ncas, nelecas, /*orb_tol=*/std::max(mf.tol, 1e-8),
                          /*max_macro=*/50);

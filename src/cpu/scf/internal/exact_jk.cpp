@@ -314,6 +314,31 @@ std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
     return pairs_.threshold * max_schwarz;
 }
 
+bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri) const {
+    const auto blocks = pairs_.blocks.size();
+    if (!cached() || omega_ != 0
+        || pairs_.pairs.size() != blocks * (blocks + 1) / 2)
+        return false;
+    // visit_quartets uses unit density bounds when filling the cache.
+    // The smallest product is the smallest retained pair bound squared.
+    for (const auto& pair : pairs_.pairs)
+        if (pair.schwarz * pair.schwarz < pairs_.threshold)
+            return false;
+    const auto n = static_cast<std::size_t>(n_);
+    eri.resize({n, n, n, n});
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int i = 0; i < n_; ++i)
+        for (int j = 0; j <= i; ++j) {
+            auto* row = &eri(i, j, 0, 0);
+            unpack_coulomb_cache_row(pair_index(i, j), row);
+            if (i != j)
+                std::copy_n(row, n * n, &eri(j, i, 0, 0));
+        }
+    return true;
+}
+
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const {
     const auto n = static_cast<std::size_t>(n_);
     std::size_t other = 0;

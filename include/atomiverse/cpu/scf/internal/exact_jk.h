@@ -73,6 +73,11 @@ class ExactJK {
     /// no bare Coulomb cache to read. Cached rows use the working AO basis.
     [[nodiscard]] std::optional<double> coulomb_cache_screening_bound() const;
 
+    /// Expand a complete bare Coulomb cache into working-basis ERIs [Ha].
+    /// Return false and leave the destination untouched if any shell pair
+    /// or quartet was screened, or the cache is absent or attenuated.
+    bool expand_unscreened_coulomb(xt::xtensor<double, 4>& eri) const;
+
     /// Expand one canonical AO pair's row into an n × n working-basis matrix.
     /// Requires an admitted bare Coulomb cache and space for n² doubles.
     void unpack_coulomb_cache_row(std::size_t pair, double* ao) const;
