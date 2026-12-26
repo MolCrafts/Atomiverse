@@ -55,34 +55,44 @@ class GasteigerCharges:
             raise ValueError(f"GAS atom type assignment failed: {error}") from error
         return typed.to_frame()
 
-    @staticmethod
-    def _checked(values, count, expected):
-        charges = np.array(values, dtype=np.float64, copy=True)
-        if charges.shape != (count,) or not np.isfinite(charges).all():
-            raise ValueError("GasteigerCharges requires one finite charge per atom")
-        total = math.fsum(charges)
-        if abs(total - expected) > 1e-10:
-            raise ValueError(f"GAS charges sum to {total:g} e, expected {expected} e")
-        return charges
-
     def _evaluate(self, driver, frame):
         """Use a private GAS type namespace and publish only validated charges."""
         from atomiverse.units import _reference
 
         molecule = molpy.Atomistic.from_frame(frame)
-        if self._equalize is not None:
-            charges = self._cuda_charges(molecule, driver.run_gasteiger)
-        else:
-            charges = self._driver_charges(driver, molecule)
+        charges = self._charges(molecule, driver)
         if "units_style" in frame.meta:
             reference = _reference(frame)
             args = reference._args() if reference else (None, "")
             charges *= require_cpp()._unit_scales("real", frame.meta["units_style"], *args)[2]
         frame["atoms"]["charge"] = charges
 
-    def _driver_charges(self, driver, molecule):
+    def _charges(self, molecule, driver=None):
         expected = self._expected_charge(molecule)
-        typed = self._typed_frame(molecule)
+        if self._equalize is not None:
+            typed = self._typed_frame(molecule)
+            bonds = typed["bonds"]
+            equalize = self._equalize if driver is None else driver.run_gasteiger
+            values = equalize(
+                list(map(str, typed["atoms"]["type"])),
+                list(map(int, bonds["atomi"])),
+                list(map(int, bonds["atomj"])),
+            )
+        elif driver is None:
+            values = self._model.assign(molecule)
+        else:
+            values = self._driver_charges(driver, self._typed_frame(molecule))
+
+        charges = np.array(values, dtype=np.float64, copy=True)
+        if charges.shape != (molecule.n_atoms,) or not np.isfinite(charges).all():
+            raise ValueError("GasteigerCharges requires one finite charge per atom")
+        total = math.fsum(charges)
+        if abs(total - expected) > 1e-10:
+            raise ValueError(f"GAS charges sum to {total:g} e, expected {expected} e")
+        return charges
+
+    @staticmethod
+    def _driver_charges(driver, typed):
         atoms, bonds = typed["atoms"], typed["bonds"]
         gas_id = require_cpp()._gas_type_id
         work = molpy.Frame()
@@ -95,27 +105,13 @@ class GasteigerCharges:
         }
         work["bonds"] = {
             **{key: np.asarray(bonds[key], dtype=np.uint64) for key in ("atomi", "atomj")},
-            "type_id": np.zeros(molecule.n_bonds, dtype=np.uint64),
+            "type_id": np.zeros(len(bonds["atomi"]), dtype=np.uint64),
         }
         driver.run(work)
-        return self._checked(work["atoms"]["charge"], molecule.n_atoms, expected)
-
-    def _cuda_charges(self, molecule, equalize):
-        expected = self._expected_charge(molecule)
-        frame = self._typed_frame(molecule)
-        bonds = frame["bonds"]
-        values = equalize(
-            list(map(str, frame["atoms"]["type"])),
-            list(map(int, bonds["atomi"])),
-            list(map(int, bonds["atomj"])),
-        )
-        return self._checked(values, molecule.n_atoms, expected)
+        return work["atoms"]["charge"]
 
     def assign(self, molecule: molpy.Atomistic) -> np.ndarray:
         """Return owned float64 charges in e, preserving graph order and annotations."""
         if not isinstance(molecule, molpy.Atomistic):
             raise TypeError("GasteigerCharges.assign expects a molpy.Atomistic graph")
-        if self._equalize is not None:
-            return self._cuda_charges(molecule, self._equalize)
-        expected = self._expected_charge(molecule)
-        return self._checked(self._model.assign(molecule), molecule.n_atoms, expected)
+        return self._charges(molecule)
