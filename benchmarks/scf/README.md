@@ -233,6 +233,36 @@ have different representations and require their own validation. This command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
 
+### Molecular PBE0
+
+Select `xc="PBE0"` on `atomiverse.scf.RKS` or `UKS`. The following example
+runs the eight [archived PBE0 rows](../../regressions/scf/pbe0/REFERENCE.md)
+from a clean checkout with a configured HF and Python build. Set `BUILD`
+to its CMake directory and put the matching Python package and extension
+on the import path. Use a fresh output directory for each run.
+
+```sh
+python -m benchmarks attest-build --build-dir "$BUILD" --out build/pbe0-receipt.json
+python - <<'PY'
+from pathlib import Path
+from benchmarks.framework.execution import run_campaign
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+
+methods = [m.model_copy(update={"rows": [r for r in m.rows if r.model["xc"] == "PBE0"]})
+           for m in (rks, uks)]
+result = run_campaign(methods, tier="acceptance", repeats=1, warmup=0,
+                      threads=1, timeout=300, root=Path.cwd(), out=Path("build/pbe0"),
+                      build_receipt=Path("build/pbe0-receipt.json"))
+native = [c for c in result.cells if c.participant_id == "atv.cpu"]
+assert len(native) == 14 and all(c.numerical == "pass" for c in native)
+PY
+```
+
+Each energy observation calls `run(frame)`. Each force observation calls
+`forces(frame)` on a fresh solver and converts eV/Å to Ha/Bohr. These
+checks cover the two declared bases and geometries only.
+
 ## RHF CIS
 
 The smoke tier runs only methane. Acceptance and performance also run
