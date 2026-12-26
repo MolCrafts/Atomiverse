@@ -22,6 +22,46 @@ archived comparisons and build requirements.
 See [GPW net Mulliken DFT+U and SHAKE drift](gpw-u-and-shake.md) for the
 CP2K and LAMMPS comparisons on the landed revisions.
 
+## Closed-shell full CI (fci-python)
+
+Use the product checkout containing merge `e890499e6`. Read CPU and CUDA
+states and row coverage under `post-hf.fci.energy` in the
+[product catalogue](../../../../benchmarks/roadmap.toml) on dev. The
+verification checkout predates the Python row.
+
+- CPU Python uses `from atomiverse import scf` and
+  `result = scf.FCI(scf.RHF("STO-3G", tol=1e-12)).run(frame)`.
+  Read `result.e_fci` and `result.e_corr` in Ha. Frame energy remains RHF
+  in eV. The [four-system replay](../../../../regressions/scf/multireference/REFERENCE.md#closed-shell-full-ci)
+  compares He, H₂, water and its dication with PySCF 2.15.1. The confirmed
+  replay at `962f31d7e` had a maximum error of 1.56e-13 Ha.
+  See the successful retry in `fci-python/final/962f31d7.jsonl` under
+  the capability evidence root.
+- CUDA evidence is the [native replay](../../../../regressions/scf/multireference/REFERENCE.md#cuda-full-space-replay)
+  in `fci-sto3g.cpp`. The CPU Python row provides no CUDA Python evidence.
+
+In a testbox job from the product root, set `T` to the item's scratch
+directory. Stage the Python package at `$T/check/src` with the matching
+`_atomiverse` extension built with HF and Python enabled. Run the archived
+`fci.sto3g.energy` adapters directly. Unrelated plane-wave catalogue
+validation blocked the global CLI during verification. PySCF needs the
+oracle shared libraries as well as its Python modules.
+
+```bash
+set -euo pipefail
+R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+O=$R/.tack/oracles/electronic
+P=/opt/atv-venv/bin/python
+export PYTHONPATH="$T/check/src:$R/.tack/deps/python:$PWD:$O/lib/python3.12/site-packages"
+export LD_LIBRARY_PATH="$O/lib:$R/.tack/deps/rust/lib:${LD_LIBRARY_PATH:-}"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+"$P" -B -c 'import atomiverse, pyscf; print(atomiverse.__file__, pyscf.__version__)'
+replay=$(sed -n '/^Replay the CPU Python row/,/^```$/p' regressions/scf/multireference/REFERENCE.md |
+  sed '1,/^```python$/d;$d')
+test -n "$replay"
+"$P" -B - <<< "$replay"
+```
+
 ## Python lint (lint-python)
 
 Commit `2c2832e86` added the Ruff hook and `c967c263f` merged it into dev.
