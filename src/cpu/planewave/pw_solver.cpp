@@ -426,9 +426,33 @@ PWResult& PW::run(const cpu::Frame& frame) {
             ? internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k)
             : ws;
     internal::DensityBuilder compact_density;
-    if (spin_polarized && compact.fft)
+    const bool compact_spin = spin_polarized && compact.fft;
+    if (compact_spin)
         compact_density.prepare(compact);
-    auto& spin_density = compact.fft ? compact_density : *density_;
+    auto& spin_density = compact_spin ? compact_density : *density_;
+
+    const auto update_spin_potential = [&]() {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
+        poisson_->step(ws);
+        xc_->step_spin(ws, xc);
+    };
+    const auto transform_spin_potential = [&](int s) {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
+        veff_->step(ws, &band_ws);
+    };
+    const auto extract_spin_density =
+        [&](xt::xarray<std::complex<AccReal>>& rho) {
+#ifdef ATV_HAS_MPI
+            if (layout.active) {
+                MPI_Allreduce(MPI_IN_PLACE, spin_density.accumulation(),
+                              band_ws.nr, mpi_real_type(), MPI_SUM,
+                              MPI_COMM_WORLD);
+            }
+#endif
+            spin_density.extract(band_ws, rho);
+        };
     davidson_->prepare(band_ws);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
@@ -468,21 +492,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
         reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
-            [&]() {
-                for (int ig = 0; ig < ws.n_g; ++ig)
-                    ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-                poisson_->step(ws);
-                xc_->step_spin(ws, xc);
-            },
+            update_spin_potential,
             /*diag=*/
             [&]() {
                 const auto saved_point = band_ws.point();
                 for (int s = 0; s < 2; ++s) {
                     // V_xc_σ / V_eff_σ live on the density G-sphere.
                     band_ws.bind(saved_point);
-                    for (int ig = 0; ig < ws.n_g; ++ig)
-                        ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-                    veff_->step(ws, &band_ws);
+                    transform_spin_potential(s);
 
                     for (int ik = layout.rank; ik < n_kpts;
                          ik += layout.nprocs) {
@@ -620,14 +637,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     }
                     band_ws.bind(saved_point);
 
-#ifdef ATV_HAS_MPI
-                    if (layout.active) {
-                        MPI_Allreduce(MPI_IN_PLACE, spin_density.accumulation(),
-                                      band_ws.nr, mpi_real_type(), MPI_SUM,
-                                      MPI_COMM_WORLD);
-                    }
-#endif
-                    spin_density.extract(band_ws, rho_out[s]);
+                    extract_spin_density(rho_out[s]);
                 }
 
 #ifdef ATV_HAS_MPI
@@ -824,12 +834,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         reset_built_driver_();
         ensure_driver_built_(
             /*veff=*/
-            [&]() {
-                for (int ig = 0; ig < ws.n_g; ++ig)
-                    ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-                poisson_->step(ws);
-                xc_->step_spin(ws, xc);
-            },
+            update_spin_potential,
             /*diag=*/
             [&]() {
                 const auto saved_point = band_ws.point();
@@ -844,9 +849,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                                   std::complex<AccReal>(0, 0));
                         continue;
                     }
-                    for (int ig = 0; ig < ws.n_g; ++ig)
-                        ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-                    veff_->step(ws, &band_ws);
+                    transform_spin_potential(s);
 
                     spin_density.begin(band_ws);
                     for (int ik = layout.rank; ik < n_kpts;
@@ -865,14 +868,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         band_ws.bind(saved_point);
                     }
 
-#ifdef ATV_HAS_MPI
-                    if (layout.active) {
-                        MPI_Allreduce(MPI_IN_PLACE, spin_density.accumulation(),
-                                      band_ws.nr, mpi_real_type(), MPI_SUM,
-                                      MPI_COMM_WORLD);
-                    }
-#endif
-                    spin_density.extract(band_ws, rho_out[s]);
+                    extract_spin_density(rho_out[s]);
                 }
 
 #ifdef ATV_HAS_MPI
