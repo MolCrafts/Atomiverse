@@ -46,7 +46,11 @@ print(result.p_ion_frac[2], result.p_el_frac[2], result.p_frac[2])
 only the axes marked in `computed`. Omitted phases, electronic components and
 totals are zero. The ionic sum always includes all axes.
 
-Use fixed occupations. On the selected strings, `compute` compares the
+Use fixed occupations. Restricted calculations raise `ValueError` before
+SCF if the cell has an odd number of valence electrons. For an insulating
+doublet, set `method.spin_polarized = True` and `method.multiplicity = 2`.
+
+On the selected strings, `compute` compares the
 lowest empty level with the highest occupied level across all k-points
 and spin channels. It raises `ValueError` if the gap is at most twice the
 band residual target (0.1 × `method.tol` Ha per level). A coarse mesh can

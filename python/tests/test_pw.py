@@ -703,6 +703,11 @@ class TestPwBomd:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestBerryPolarization:
+    def test_compute_rejects_odd_electron_restricted_cell(self):
+        method = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY, k_mesh=_K_MESH)
+        with pytest.raises(ValueError, match="not closed-shell"):
+            BerryPolarization().compute(method, _h_atom_frame())
+
     def test_compute_owns_selected_results_and_preserves_frame(self):
         frame = _si2_frame(0., a3=.02)
         frame.meta["energy"] = 42.
