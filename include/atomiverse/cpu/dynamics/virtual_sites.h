@@ -146,7 +146,7 @@ class VirtualSites {
         VirtualSites* table_ = nullptr;
     };
 
-    /// @brief Component: force partition (MD: post_force).
+    /// @brief Component: partition after external loads and before constraints.
     class Redistribute final : public Component {
       public:
         /// @param table Owning site table (must outlive this component).
@@ -160,7 +160,7 @@ class VirtualSites {
         bool requires_tag_index() const override { return true; }
 
         std::vector<DefaultBinding> default_bindings() const override {
-            return {ATV::make_binding(ATV::md::Phase::post_force, +50)};
+            return {ATV::make_binding(ATV::md::Phase::post_force, +110)};
         }
 
         bool supports_input_changes(InputChange) const override { return true; }

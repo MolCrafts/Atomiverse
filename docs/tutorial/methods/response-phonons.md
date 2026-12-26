@@ -1,7 +1,5 @@
 # Finite-displacement crystal phonons
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Finite-displacement (FD) crystal phonons assemble Cartesian interatomic force
 constants (IFCs) \(\Phi\) on a periodic supercell by central differences of
 forces, mass-weight them into a dynamical matrix, and diagonalize it to
@@ -25,9 +23,68 @@ engine on diamond Si on the CPU backend: the Γ spectrum of a 64-atom supercell
 `REFERENCE.md`. Analytic Γ and finite-\(q\) DFPT live on
 [response-dfpt.md](response-dfpt.md#dfpt-phonon-si).
 
-Case: `ctest -R '^response/phonons$'` — sources and oracle record in [`regressions/response/phonons/`](../../../regressions/response/phonons/). One section of the case per `##` heading below: `atv_regressions --case response/phonons --section <name>`.
-The SW sections need `ATV_BUILD_REGRESSIONS=ON` with the VIB and MD modules
-(standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
+## Crystal phonons in Python
+
+Build with VIB, POTENTIALS and NEIGHBOR enabled. This example uses one
+Lennard-Jones interaction for carbon and silicon in an alternating chain.
+The large spacing keeps the finite displacement small compared with the bond.
+The transverse box edges and four repeats along x keep the interaction
+range below half the shortest supercell edge.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut
+
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.ortho([128.0, 256.0, 256.0])
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 64.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
+atoms.insert("mass", np.array([12.011, 28.085]))
+unit["atoms"] = atoms
+
+driver = av.Phonon(na=4, nb=1, nc=1)
+driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
+driver.set_neighbor(NeighborList(96.0, 0.3))
+result = driver.run(unit)
+
+path = av.PhononDispersion()
+path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
+bands = path.compute(result, unit)
+print(bands.frequencies_cm)
+```
+
+Configure the driver before the first run. Repeats default to one on each
+axis. The Python force source is `LJCut` (ε in eV, σ and cutoff in Å).
+Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
+The input frame stays unchanged. Pass the same unit cell and atom order to
+`compute` each time you reuse the force constants.
+
+For n atoms per unit cell and N atoms after replication, `PhononResult`
+holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
+`normal_modes` as columns, both of shape `(3*N, 3*N)`. Translations remain
+in the spectrum. `PhononDispersionResult` holds `qfrac` of shape `(Q, 3)`
+and `frequencies_cm` of shape `(Q, 3*n)`. Arrays are independent copies.
+The example prints six branches per point, including three near-zero
+translations at Γ. Assign a new `qfrac` to change the path, or use
+`path.set_diamond_path(4)` for Γ–X–W–L–Γ–K, the default for an empty path.
+
+Each q is fractional in the unit reciprocal lattice. Between supercell grid
+points, the Fourier phase uses the signed lattice translation giving the
+shortest separation between the two basis sites. Equally short images
+share the force constant equally. A finite supercell cannot distinguish
+more distant copies, so check convergence by increasing the repeats.
+
+The archived Si cases and the analytic chain derivation are in
+`regressions/response/phonons/REFERENCE.md`. Run
+`python regressions/response/phonons/analytic_chain.py` to print the
+independent chain spectra.
 
 ## Common setup
 
@@ -79,10 +136,8 @@ Forces on Frame remain eV/Å during the FD loop.
 
 Fractional diamond sites are tiled over \(2^3\) conventional 8-atom cells;
 `expand_supercell` is unit-tested in
-`tests/cpu/vibration/test_phonon_dispersion.cpp`
-(`PhononDispersion.SupercellReplicatesColumnsOfNonSymmetricCell`: lattice
-columns and atom enumeration order); the acoustic sum and the missing-force
-reject have no unit test in the tree.
+`tests/cpu/vibration/test_supercell.cpp` for lattice columns, basis order,
+translated coordinates, identities, masses and tags.
 
 Shared FD sequence (both sections):
 
