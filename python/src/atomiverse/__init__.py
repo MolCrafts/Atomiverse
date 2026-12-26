@@ -163,6 +163,10 @@ it diagonalizes into. Translations and rotations are projected out, so
 ``frequencies`` holds exactly ``3N-6`` entries (``3N-5`` when linear, none
 at all for a lone atom) in cm⁻¹, and the thermochemistry is reported in
 Hartree relative to an electronic energy of zero.
+For crystals, ``Phonon.run(unit)`` returns the unprojected supercell
+spectrum and force constants in a ``PhononResult``. Reuse them with
+``PhononDispersion.compute(result, unit)`` to obtain a
+``PhononDispersionResult`` along a fractional reciprocal path.
 ``help(atomiverse.vibration)`` gives the frame contract (masses come from
 the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
@@ -385,6 +389,10 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
+    "Phonon": ("atomiverse.vibration", "Phonon"),
+    "PhononResult": ("atomiverse.vibration", "PhononResult"),
+    "PhononDispersion": ("atomiverse.vibration", "PhononDispersion"),
+    "PhononDispersionResult": ("atomiverse.vibration", "PhononDispersionResult"),
     "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
     "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
@@ -562,6 +570,10 @@ _PUBLIC: tuple[str, ...] = (
     "kDftbSpinConstantsLdaHa",
     "Hessian",
     "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
     "StaticProblem",
     "LinearTetrahedron",
     "QuadraticTetrahedron",

@@ -401,3 +401,13 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
+
+## Crystal phonons
+
+::: ATV::cpu::vib::Phonon
+
+::: ATV::cpu::vib::PhononResult
+
+::: ATV::cpu::vib::PhononDispersion
+
+::: ATV::cpu::vib::PhononDispersionResult

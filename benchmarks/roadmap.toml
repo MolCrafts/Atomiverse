@@ -882,6 +882,16 @@ cuda = "implemented"
 reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."
 
 [[capabilities]]
+id = "fd-phonons"
+chapter = "dft.md"
+label = "FD phonons / ω(q)"
+scope = "Periodic LJCut supercells and interpolated unit-cell spectra through Python."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic carbon and alternating carbon-silicon chains in regressions/response/phonons. No live benchmark row."
+
+[[capabilities]]
 id = "normal-modes"
 chapter = "molecular-dynamics.md"
 label = "Projected molecular normal modes"
