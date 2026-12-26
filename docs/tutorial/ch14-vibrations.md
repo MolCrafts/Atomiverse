@@ -239,6 +239,11 @@ built as `fd_gpu`. It calls `ATV::cuda::vib::Hessian(350, 2.5, 3, 2)` for
 triplet oxygen at 350 K and 2.5 bar. The two sites are 1.25 Å apart.
 The zero-rest-length spring has curvature 4 eV/Å².
 
+The CUDA Hessian accepts `BondHarmonic` in metal units and uses a displacement
+of 0.001 Å. Dense matrix indexing limits the input to 1 through 15,446 atoms.
+Available device memory can lower that limit because matrix storage grows
+quadratically with the atom count.
+
 ```bash
 ./fd_gpu --rrho <<'EOF'
 2 1 4 0
