@@ -41,13 +41,18 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/cell_relax.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
+#include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "cell_lj.h"
 
 namespace {
 
@@ -219,33 +224,6 @@ cpu::Frame rosen_frame(int n) {
         f.span(kAtom_z)[i] = 0.9 + 0.3 * std::sin(3.1 * i);
     }
     f.box = cpu::Box::cubic(1000.0);
-    return f;
-}
-
-constexpr double kLjCutoff = 2.5, kLjSkin = 0.3;
-const double kFccA = std::cbrt(4.0 / 0.8); // fcc at reduced density 0.8
-constexpr double kFccBasis[4][3] = {
-    {0, 0, 0}, {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0}};
-
-cpu::Frame lj_frame(int side) {
-    const int n = 4 * side * side * side;
-    cpu::Frame f(n);
-    f.box = cpu::Box::cubic(side * kFccA);
-    for (int i = 0; i < n; ++i) {
-        const int cell = i / 4, b = i % 4;
-        f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_type)[i] = 1;
-        f.span(kAtom_mass)[i] = 1.0;
-        f.span(kAtom_x)[i] = (cell / (side * side) + kFccBasis[b][0] + 0.25
-                              + 0.04 * std::sin(i * 1.7))
-                             * kFccA;
-        f.span(kAtom_y)[i] = ((cell / side) % side + kFccBasis[b][1] + 0.25
-                              + 0.04 * std::sin(i * 2.3))
-                             * kFccA;
-        f.span(kAtom_z)[i] =
-            (cell % side + kFccBasis[b][2] + 0.25 + 0.04 * std::sin(i * 3.1))
-            * kFccA;
-    }
     return f;
 }
 
@@ -463,6 +441,54 @@ ATV_PERF_CASE(s, {"minimize.cpu",
                        "(positive definite verified); |F| < 1e-8 bounds "
                        "f - f_min far below 1e-10");
     }
+}
+
+// Same perturbed FCC liquid density as minimize.cpu. Count every force
+// evaluation, including setup, and report time per complete run so early
+// termination cannot be mistaken for a faster iteration.
+ATV_PERF_CASE(s,
+              {"minimize.cell-cpu",
+               Backend::cpu,
+               Scope::warm_e2e,
+               "Variable-cell relaxation of periodic LJ at reduced density 0.8",
+               {"iso", "aniso", "joint"},
+               0.03,
+               1e-5}) {
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const BigInt budget = s.steps(10);
+    Counts counts;
+    Probe probe{counts, true};
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    if (s.threads() > 0)
+        opt.set_threads(s.threads());
+    constexpr double gain = 0.001;
+    if (s.variant() == "aniso") {
+        opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{0, gain});
+        opt.add_criterion(cpu::StressConverged{0, 1e-10});
+    } else {
+        if (s.variant() == "joint") {
+            cpu::minimizer::JointIsotropicRelax joint(0, 0.002);
+            joint.alpha0 = gain;
+            opt.set_optimizer(std::move(joint));
+            opt.add_criterion(cpu::ForceConverged{});
+        } else {
+            opt.set_optimizer(cpu::minimizer::IsotropicCellRelax{0, gain});
+        }
+        opt.add_criterion(cpu::PressureConverged{0, 1e-10});
+    }
+    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff}.set_energy_shift(false));
+    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
+    opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
+    opt.build();
+    const auto done = measure_cell(s, [&](cpu::Frame& frame) {
+        counts = {};
+        return opt.run(frame, budget);
+    });
+    const auto calls = counts.initial + counts.trials + counts.committed;
+    s.metric("force_evaluations", calls, "count");
+    s.check_invariant("extra_evaluations", calls - done - 1, 0, "count",
+                      "one initial force evaluation plus one per cell update");
 }
 
 } // namespace
