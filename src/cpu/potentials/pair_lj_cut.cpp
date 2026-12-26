@@ -612,21 +612,24 @@ struct LJCutSimdKernel : LJCutKernel {
                 }
             }
 
-            // Horizontal-reduce the batch accumulators into the per-atom /
-            // per-thread scalars before the scalar tail adds to them.
-            fi_x += xsimd::reduce_add(acc_fix);
-            fi_y += xsimd::reduce_add(acc_fiy);
-            fi_z += xsimd::reduce_add(acc_fiz);
+            // A row shorter than one batch goes straight to the scalar
+            // tail. Neither SIMD loop has contributed anything to reduce.
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
-                a_xx = xsimd::reduce_add(acc_vxx);
-                a_yy = xsimd::reduce_add(acc_vyy);
-                a_zz = xsimd::reduce_add(acc_vzz);
-                a_xy = xsimd::reduce_add(acc_vxy);
-                a_xz = xsimd::reduce_add(acc_vxz);
-                a_yz = xsimd::reduce_add(acc_vyz);
+            double e_i = 0;
+            if (jj != 0) {
+                fi_x = xsimd::reduce_add(acc_fix);
+                fi_y = xsimd::reduce_add(acc_fiy);
+                fi_z = xsimd::reduce_add(acc_fiz);
+                e_i = xsimd::reduce_add(acc_e);
+                if (do_virial) {
+                    a_xx = xsimd::reduce_add(acc_vxx);
+                    a_yy = xsimd::reduce_add(acc_vyy);
+                    a_zz = xsimd::reduce_add(acc_vzz);
+                    a_xy = xsimd::reduce_add(acc_vxy);
+                    a_xz = xsimd::reduce_add(acc_vxz);
+                    a_yz = xsimd::reduce_add(acc_vyz);
+                }
             }
-            double e_i = xsimd::reduce_add(acc_e);
 
             // ── Scalar tail (last jnum % W neighbors) ──────────────
             for (; jj < jnum; ++jj) {
