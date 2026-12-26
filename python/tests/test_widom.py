@@ -1,0 +1,102 @@
+"""Standalone Widom insertions on molpy snapshots."""
+
+import math
+
+import molpy
+import numpy as np
+import pytest
+
+import atomiverse as av
+
+
+def _host(count=1, units="lj"):
+    frame = molpy.Frame()
+    if units is not None:
+        frame.meta["units_style"] = units
+    atoms = molpy.Block()
+    for axis in "xyz":
+        atoms.insert(axis, np.zeros(count, dtype=np.float64))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(12.0)
+    return frame
+
+
+def test_lj_empty_host():
+    w = av.Widom(temperature=1.0, epsilon=0.5, sigma=1.0, cutoff=2.5)
+    w.sample(_host(0))
+    assert w.n_insertions == 1000
+    assert w.boltzmann_avg == 1.0
+    assert w.mu_ex == 0.0
+    for name in ("n_insertions", "boltzmann_avg", "mu_ex"):
+        with pytest.raises(AttributeError):
+            setattr(w, name, 1)
+
+
+def test_hard_sphere_free_volume_and_seeded_reset():
+    frame = _host()
+    w = av.Widom(
+        temperature=298.15,
+        diameter=2.0,
+        n_trials=500_000,
+        seed=20260723,
+        potential=av.WidomPotential.hard_sphere,
+    )
+    w.sample(frame)
+    first = w.boltzmann_avg
+    p = 1 - 4 * math.pi * 2**3 / (3 * 12**3)
+    assert w.n_insertions == 500_000
+    assert abs(first - p) <= 5 * math.sqrt(p * (1 - p) / 500_000)
+    assert abs(w.mu_ex + 298.15 * math.log(p)) < 0.002 * 298.15
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"][axis], [0.0])
+    assert frame.meta["units_style"] == "lj"
+
+    w.sample(_host(0))
+    assert w.n_insertions == 1_000_000
+    assert w.boltzmann_avg == pytest.approx((1 + first) / 2, abs=1e-15)
+    w.reset()
+    assert w.n_insertions == 0
+    assert w.boltzmann_avg == 0
+    assert math.isnan(w.mu_ex)
+    w.sample(frame)
+    assert w.boltzmann_avg == first
+
+
+def test_all_overlaps_count():
+    w = av.Widom(1.0, 12.0, 100, 42, av.WidomPotential.hard_sphere)
+    w.sample(_host())
+    assert w.n_insertions == 100
+    assert w.boltzmann_avg == 0
+    assert math.isnan(w.mu_ex)
+
+
+@pytest.mark.parametrize("units", [None, "metal"])
+def test_units_required(units):
+    w = av.Widom(1.0, 1.0, 1.0, 2.5)
+    with pytest.raises(ValueError, match="units"):
+        w.sample(_host(units=units))
+    assert w.n_insertions == 0
+
+
+def test_tilted_cell_rejected():
+    frame = _host()
+    frame.box = molpy.Box(molpy.core.Cell.matrix([[12, 1, 0], [0, 12, 0], [0, 0, 12]]))
+    w = av.Widom(1.0, 1.0, 1.0, 2.5)
+    with pytest.raises(ValueError, match="orthorhombic"):
+        w.sample(frame)
+    assert w.n_insertions == 0
+
+
+@pytest.mark.parametrize(
+    "field", ["temperature", "epsilon", "sigma", "cutoff", "n_trials"]
+)
+def test_invalid_lj_parameters(field):
+    args = dict(temperature=1.0, epsilon=1.0, sigma=1.0, cutoff=2.5, n_trials=5)
+    args[field] = 0
+    with pytest.raises(ValueError, match=field):
+        av.Widom(**args)
+
+
+def test_invalid_hard_sphere_tag():
+    with pytest.raises(ValueError, match="hard_sphere"):
+        av.Widom(1.0, 2.0, 5, 1, av.WidomPotential.lj_cut)

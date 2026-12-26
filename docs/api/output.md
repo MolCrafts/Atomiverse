@@ -24,3 +24,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::mulliken_charge
 
 ::: ATV::cpu::DensityGrid
+
+::: ATV::cpu::WidomPotential
+
+::: ATV::cpu::Widom
