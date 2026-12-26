@@ -107,7 +107,7 @@ void spring(cpu::md::MD& md, double k, void*) {
         std::make_unique<cpu::bias::DistanceCV>(73, 11), k, 4.0});
 }
 
-double spring_energy(const cpu::Frame& f, double k, void*) {
+double spring_energy(const cpu::Frame& f, double k, void* = nullptr) {
     cpu::bias::DistanceCV distance(73, 11);
     distance.build(f);
     const double d = distance.evaluate(f, nullptr) - 4.0;

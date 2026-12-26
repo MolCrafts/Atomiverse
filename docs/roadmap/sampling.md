@@ -35,7 +35,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | |
-| H-REMD (λ ladder) | ✓ | ○ | |
+| H-REMD (λ ladder) | ✓ | ○ | [evidence](../../regressions/path/replica-exchange) |
 | Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
 
 ## 3. Free energy
