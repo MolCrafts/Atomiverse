@@ -20,7 +20,6 @@ class PolarResponse {
                     cudaStream_t stream);
     std::vector<double> positions_bohr;
     std::vector<int> offsets;
-    double origin[3]{};
     void prepare_moments(const SCFWorkspace& ws, cudaStream_t stream);
     double* tensor() const;
 

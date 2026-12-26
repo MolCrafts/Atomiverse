@@ -193,11 +193,6 @@ void PolarResponse::prepare_moments(const SCFWorkspace& ws,
             blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, n, nc, &one, first_, n, n * nc,
             ws.d_c2s, nc, 0, &zero, dipoles, n, n * n, 3));
     }
-    for (int d = 0; d < 3; ++d) {
-        const double shift = -origin[d];
-        check_blas(cublasDaxpy(blas_, ws.n * ws.n, &shift, ws.S, 1,
-                               dipoles + d * ws.n * ws.n, 1));
-    }
 }
 
 double* PolarResponse::tensor() const { return host_->tensor; }

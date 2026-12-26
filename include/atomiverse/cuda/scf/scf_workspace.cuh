@@ -101,6 +101,8 @@ struct SCFWorkspace {
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
+    /// Keep the physical AO Fock intact and mix in the orthonormal basis.
+    bool compensated_fock = false;
     std::shared_ptr<internal::HermiteIntegrals> hermite;
 };
 

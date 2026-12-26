@@ -726,6 +726,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         scf.d_converged = static_cast<int*>(d_ptr);
     }
     scf.device_sp_shells = !ragged_;
+    // Response needs a stable occupied subspace even for uniform s/p shells.
+    scf.compensated_fock = ragged_ || response != nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
@@ -840,7 +842,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    if (ragged_) {
+    if (scf.compensated_fock) {
         // The setup T and V buffers are dead once Hcore is assembled.
         build_G_kernel<true><<<blocks, threads, 0, stream>>>(
             scf.work, scf.P, scf.ERI, n, scf.Hcore, d_T_);

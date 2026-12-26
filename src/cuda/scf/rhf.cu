@@ -630,13 +630,17 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
         total += z;
     int axis = 0;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+        // Center before evaluating integrals. Subtracting origin * S from
+        // large first moments afterwards loses small transition dipoles.
         const auto column = frame.span(key);
-        for (std::size_t i = 0; i < frame.nlocal(); ++i) {
-            const double x = column[i] * units::kAngstromInBohr;
-            response.positions_bohr[3 * i + axis] = x;
-            response.origin[axis] += host_Z_[i] * x;
-        }
-        response.origin[axis++] /= total;
+        double origin = 0;
+        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+            origin += host_Z_[i] * column[i];
+        origin /= total;
+        for (std::size_t i = 0; i < frame.nlocal(); ++i)
+            response.positions_bohr[3 * i + axis] =
+                (column[i] - origin) * units::kAngstromInBohr;
+        ++axis;
     }
     xt::xtensor<double, 2> result = xt::empty<double>({3, 3});
     try {
