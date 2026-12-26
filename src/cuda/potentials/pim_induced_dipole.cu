@@ -94,7 +94,14 @@ __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
             const int jr = t.index[j];
             const double bx = jr >= 0 ? t.x[j] : 0, by = jr >= 0 ? t.y[j] : 0,
                          bz = jr >= 0 ? t.z[j] : 0;
+            // Only induced fields can skip nonpolarizable sources. Vote
+            // before broadcasting so all lanes still join every shuffle.
+            auto sources = warp::kFullSubgroup;
+            if constexpr (pass == Pass::Update)
+                sources = warp::ballot(w.root[j] != 0);
             for (int l = 0; l < width; ++l) {
+                if (!(sources & warp::lane_bit(l)))
+                    continue;
                 const int row = shuffle_converged(jr, l);
                 double dx = x - shuffle_converged(bx, l),
                        dy = y - shuffle_converged(by, l),
@@ -106,8 +113,7 @@ __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
                     for (int c = 0; c < 3; ++c)
                         mj[c] = shuffle_converged(w.mu[source][c][j], l);
                 if (i < 0 || row < 0 || i == row
-                    || (ai == 0 && (pass != Pass::Force || root == 0))
-                    || (pass == Pass::Update && root == 0))
+                    || (ai == 0 && (pass != Pass::Force || root == 0)))
                     continue;
                 box.min_image(dx, dy, dz);
                 const double r2 = dx * dx + dy * dy + dz * dz;
