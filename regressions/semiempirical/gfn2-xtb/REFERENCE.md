@@ -79,9 +79,15 @@ exchange of the two real basis functions. Compute one triangle, mirror
 it and then shift each ordered pair to its own bra origin in place.
 Store each pair’s components together. In the symmetric Fock matrix
 both origin contributions enter each entry, so only one triangle needs
-the contraction. The generalized eigensolver retains its LAPACK buffers
-across iterations. These changes keep the quadratic pair storage and
-cubic dense eigensolve without screening any integrals.
+the contraction.
+
+For each geometry factor S = L Lᵀ once and retain L⁻¹ over the SCC cycles.
+In each cycle reduce L⁻¹ H L⁻ᵀ = Q T Qᵀ with LAPACK DSYTRD and diagonalize
+the tridiagonal T with DSTEDC. Only occupied eigenvectors Z enter P and W,
+so apply Q and L⁻ᵀ only to those columns. The resulting C = L⁻ᵀ Q Z satisfies
+H C = S C diag(ε) and Cᵀ S C = I. The backtransform costs O(number of AOs
+squared × occupied orbitals). The full solve remains cubic with quadratic
+workspace, allocated at build and reused across iterations.
 
 ## H2O GFN2-xTB energy
 

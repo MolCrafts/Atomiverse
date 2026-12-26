@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,6 +22,21 @@
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+
+extern "C" {
+void dpotrf_(const char*, const int*, double*, const int*, int*);
+void dtrtri_(const char*, const char*, const int*, double*, const int*, int*);
+void dtrmm_(const char*, const char*, const char*, const char*, const int*,
+            const int*, const double*, const double*, const int*, double*,
+            const int*);
+void dsytrd_(const char*, const int*, double*, const int*, double*, double*,
+             double*, double*, const int*, int*);
+void dstedc_(const char*, const int*, double*, double*, double*, const int*,
+             double*, const int*, int*, const int*, int*);
+void dormtr_(const char*, const char*, const char*, const int*, const int*,
+             const double*, const int*, const double*, double*, const int*,
+             double*, const int*, int*);
+}
 
 namespace ATV {
 namespace cpu {
@@ -655,7 +672,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     }
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     const int n_sh = sh0[static_cast<std::size_t>(n_at)];
-    if (!eigen_ || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
+    if (work_.empty() || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
         throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
@@ -1129,9 +1146,57 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     };
 
     internal::ChargeMixer mixer(mix_beta, 6);
-    auto& eigen = *eigen_;
-    const auto& Cmat = eigen.eigenvectors();
-    const auto& eps_mo = eigen.eigenvalues();
+    // S = L L^T stays fixed throughout this SCC solve. Refresh it on each
+    // launch because the geometry can change even at fixed basis size.
+    const auto check = [](int info, const char* routine) {
+        if (info != 0)
+            throw std::runtime_error(std::string("GFN2: ") + routine
+                                     + " failed, info=" + std::to_string(info));
+    };
+    const auto finite = [](double x) { return std::isfinite(x); };
+    if (!std::all_of(S.data(), S.data() + S.size(), finite))
+        throw std::invalid_argument("GFN2: non-finite overlap");
+    auto* inverse = inverse_cholesky_.data();
+    std::copy_n(S.data(), S.size(), inverse);
+    int info = 0;
+    dpotrf_("L", &n_ao, inverse, &n_ao, &info);
+    check(info, "dpotrf");
+    dtrtri_("L", "N", &n_ao, inverse, &n_ao, &info);
+    check(info, "dtrtri");
+
+    auto& Cmat = orbitals_;
+    auto& eps_mo = energies_;
+    const int lwork = static_cast<int>(work_.size());
+    const int liwork = static_cast<int>(iwork_.size());
+    const double one = 1.0;
+    auto solve_occupied = [&] {
+        if (!std::all_of(H.data(), H.data() + H.size(), finite))
+            throw std::invalid_argument("GFN2: non-finite Fock matrix");
+        // Reduce L^-1 H L^-T = Q T Q^T in place. build_fock overwrites H.
+        dtrmm_("L", "L", "N", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(),
+               &n_ao);
+        dtrmm_("R", "L", "T", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(),
+               &n_ao);
+        dsytrd_("L", &n_ao, H.data(), &n_ao, eps_mo.data(),
+                off_diagonal_.data(), reflectors_.data(), work_.data(), &lwork,
+                &info);
+        check(info, "dsytrd");
+        dstedc_("I", &n_ao, eps_mo.data(), off_diagonal_.data(), Cmat.data(),
+                &n_ao, work_.data(), &lwork, iwork_.data(), &liwork, &info);
+        check(info, "dstedc");
+        if (!std::all_of(eps_mo.begin(), eps_mo.end(), finite))
+            throw std::runtime_error("GFN2: non-finite eigenvalue");
+        // Only occupied columns enter the density and its energy-weighted
+        // counterpart. Backtransform those columns as C = L^-T Q Z_occ.
+        if (n_occ == 0)
+            return;
+        dormtr_("L", "L", "N", &n_ao, &n_occ, H.data(), &n_ao,
+                reflectors_.data(), Cmat.data(), &n_ao, work_.data(), &lwork,
+                &info);
+        check(info, "dormtr");
+        dtrmm_("L", "L", "T", "N", &n_ao, &n_occ, &one, inverse, &n_ao,
+               Cmat.data(), &n_ao);
+    };
     auto& P = density_;
     unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
     std::vector<double> x_in(nmix, 0.0);
@@ -1154,7 +1219,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             build_fock();
         },
         [&] {
-            eigen.solve(H, S);
+            solve_occupied();
             // P = 2 C_occ C_occ^T. BLAS overwrites both triangles even
             // for zero occupied orbitals (k = 0, beta = 0).
             linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0,
@@ -1451,8 +1516,20 @@ void GFN2::build(const BuildContext& ctx) {
     int n_ao = 0;
     for (int a = 0; a < n; ++a)
         n_ao += n_ao_of(element_row(type[a]));
-    eigen_.emplace(n_ao);
-    const auto& shape = eigen_->eigenvectors().shape();
+    // Explicit DSTEDC('I') workspace plus room for blocked SYTRD/ORMTR.
+    const auto nbf = static_cast<std::size_t>(n_ao);
+    if (nbf == 0
+        || 1.0 + 6.0 * n_ao + 2.0 * n_ao * n_ao
+               > std::numeric_limits<int>::max())
+        throw std::invalid_argument("GFN2: invalid basis dimension");
+    const std::array<std::size_t, 2> shape{nbf, nbf};
+    inverse_cholesky_.resize(shape);
+    orbitals_.resize(shape);
+    energies_.resize({nbf});
+    off_diagonal_.resize(nbf);
+    reflectors_.resize(nbf);
+    work_.resize(std::max(1 + 4 * nbf + nbf * nbf, 64 * nbf));
+    iwork_.resize(3 + 5 * nbf);
     overlap_.resize(shape);
     core_.resize(shape);
     fock_.resize(shape);
