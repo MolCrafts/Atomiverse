@@ -1014,26 +1014,62 @@ __global__ void __launch_bounds__(256, 2)
                        static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
         work_t result = 0;
-        for (int p = 0; p < n_prim; ++p) {
-            work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
-            work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
-            for (int qq = 0; qq < n_prim; ++qq) {
-                work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
-                work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
-                for (int r = 0; r < n_prim; ++r) {
-                    work_t ar =
-                        static_cast<work_t>(shell_alpha[sc * n_prim + r]);
-                    work_t cr =
-                        static_cast<work_t>(shell_coeff[sc * n_prim + r]);
-                    for (int s = 0; s < n_prim; ++s) {
-                        work_t as =
-                            static_cast<work_t>(shell_alpha[sd * n_prim + s]);
-                        work_t cs =
-                            static_cast<work_t>(shell_coeff[sd * n_prim + s]);
-                        result +=
-                            cp * cq * cr * cs
-                            * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
-                                                 A, aq, B, ar, C, as, D);
+        // A Gaussian pair factor exp(-ab R²/(a+b)) rounds to zero
+        // beyond 750 in FP64. The reduced exponent increases with either
+        // exponent, so the most diffuse pair bounds the whole contraction.
+        // Stay inside eri_prim_md_device's finite domain (centres and
+        // inverse widths below 1e16), including finite coefficient products.
+        bool bounded = true;
+        work_t diffuse[4];
+        const int shells[] = {sa, sb, sc, sd};
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const int shell = shells[k];
+            for (int d = 0; d < 3; ++d)
+                bounded = bounded && fabs(shell_centers[3 * shell + d]) <= 1e12;
+            diffuse[k] = 1e12;
+            for (int p = 0; p < n_prim; ++p) {
+                const int i = shell * n_prim + p;
+                const work_t a = shell_alpha[i];
+                bounded = bounded && a >= 1e-12 && a <= 1e12
+                          && fabs(shell_coeff[i]) <= 1e12;
+                diffuse[k] = fmin(diffuse[k], a);
+            }
+        }
+        const auto vanishes = [bounded](work_t a, work_t b, work_t r2) {
+            return bounded && a * b * r2 > 750 * (a + b);
+        };
+        const auto ab = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+        const auto cd = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
+        if (!vanishes(diffuse[0], diffuse[1], ab)
+            && !vanishes(diffuse[2], diffuse[3], cd)) {
+            for (int p = 0; p < n_prim; ++p) {
+                work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
+                work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
+                for (int qq = 0; qq < n_prim; ++qq) {
+                    work_t aq =
+                        static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
+                    work_t cq =
+                        static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
+                    if (vanishes(ap, aq, ab))
+                        continue;
+                    for (int r = 0; r < n_prim; ++r) {
+                        work_t ar =
+                            static_cast<work_t>(shell_alpha[sc * n_prim + r]);
+                        work_t cr =
+                            static_cast<work_t>(shell_coeff[sc * n_prim + r]);
+                        for (int s = 0; s < n_prim; ++s) {
+                            work_t as = static_cast<work_t>(
+                                shell_alpha[sd * n_prim + s]);
+                            work_t cs = static_cast<work_t>(
+                                shell_coeff[sd * n_prim + s]);
+                            if (vanishes(ar, as, cd))
+                                continue;
+                            result += cp * cq * cr * cs
+                                      * eri_prim_md_device(a_ang, b_ang, c_ang,
+                                                           d_ang, ap, A, aq, B,
+                                                           ar, C, as, D);
+                        }
                     }
                 }
             }
