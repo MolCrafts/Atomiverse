@@ -833,21 +833,109 @@ std::vector<DefaultBinding> AtomIdentityExchangeMove::default_bindings() const {
     return proposal_binding();
 }
 
+void AtomIdentityExchangeMove::build(const BuildContext& ctx) {
+    auto& frame = ctx.frame;
+    const auto& index = frame.meta.get(kTagIndex);
+    if (index.empty())
+        frame.rebuild_tag_index(0, frame.nlocal());
+    if (index.size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error(
+            "Polymer moves require unique owned atom tags");
+    for (const auto& pair : pairs_)
+        for (const auto tag : pair)
+            if (!index.contains(tag))
+                throw std::invalid_argument(
+                    "Polymer move references an unknown atom tag");
+}
+
 void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
     require_mc(ctx);
     auto& frame = ctx.frame;
     auto& txn = *ctx.runtime.mc.proposal;
-    const Topology topology(frame);
     const auto& tags = pairs_[pick(*ctx.runtime.mc.rng, pairs_.size())];
-    const int a = topology.row_for(tags[0]);
-    const int b = topology.row_for(tags[1]);
-    if (!topology.neighbors[a].empty() || !topology.neighbors[b].empty())
+    const auto owned = frame.span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    const int n = frame.nlocal();
+    const auto row_for = [&](TagInt tag) {
+        const auto it = index.find(tag);
+        if (it != index.end() && it->second >= 0 && it->second < n
+            && owned[it->second] == tag)
+            return it->second;
+        // A population move can compact the owned rows between proposals.
+        int row = -1;
+        for (int i = 0; i < n; ++i) {
+            if (owned[i] != tag)
+                continue;
+            if (row >= 0)
+                throw std::runtime_error(
+                    "Polymer moves require unique owned atom tags");
+            row = i;
+        }
+        return row;
+    };
+    const int a = row_for(tags[0]);
+    const int b = row_for(tags[1]);
+    if (a < 0 || b < 0)
         throw std::invalid_argument(
-            "AtomIdentityExchangeMove requires two unbonded atoms");
+            "Polymer move references an unknown atom tag");
 
-    txn.begin(Transaction::Verb::Displace, frame);
+    if (frame.has_bonded()) {
+        const auto selected = [&](TagInt tag) {
+            return tag == tags[0] || tag == tags[1];
+        };
+        const auto count = frame.span(kAtom_num_bond);
+        const auto partners = frame.span(kAtom_bond_atom);
+        const auto types = frame.span(kAtom_bond_type);
+        // A bond is stored once, on either endpoint. Compare the two
+        // optional (center, type) records, including the both-empty case.
+        std::optional<std::pair<TagInt, int>> left, right;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < count[i]; ++j) {
+                const auto partner = partners(i, j);
+                if (row_for(partner) < 0)
+                    throw std::runtime_error(
+                        "Polymer moves require all bonded atoms on one rank");
+                const bool owner = i == a || i == b;
+                if (!owner && !selected(partner))
+                    continue;
+                const auto center = owner ? partner : owned[i];
+                auto& edge =
+                    (owner ? owned[i] : partner) == tags[0] ? left : right;
+                if (edge || selected(center))
+                    throw std::invalid_argument(
+                        "AtomIdentityExchangeMove requires distinct terminal "
+                        "sites");
+                edge.emplace(center, types(i, j));
+            }
+        }
+        if (left != right)
+            throw std::invalid_argument(
+                "AtomIdentityExchangeMove requires two unbonded atoms or "
+                "matching terminal bonds to one center");
+
+        const auto involves_pair = [&](auto counts, auto atoms, int width) {
+            if (counts[a] || counts[b])
+                return true;
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < width * counts[i]; ++j)
+                    if (selected(atoms(i, j)))
+                        return true;
+            return false;
+        };
+        if (involves_pair(frame.span(kAtom_num_angle),
+                          frame.span(kAtom_angle_atom), 2)
+            || involves_pair(frame.span(kAtom_num_dihedral),
+                             frame.span(kAtom_dihedral_atom), 3)
+            || involves_pair(frame.span(kAtom_num_improper),
+                             frame.span(kAtom_improper_atom), 3))
+            throw std::invalid_argument(
+                "AtomIdentityExchangeMove sites cannot participate in angles, "
+                "dihedrals or impropers");
+    }
+
+    txn.begin(Transaction::Verb::Displace, frame, 2);
     txn.record_touch(frame, a);
     txn.record_touch(frame, b);
     txn.log_proposal_ratio = 0;

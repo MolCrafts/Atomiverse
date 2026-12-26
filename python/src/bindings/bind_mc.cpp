@@ -602,7 +602,10 @@ void bind_mc(nb::module_& m) {
              nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
-        "Exchange the locations of two unbonded atoms.")
+        "Draw uniformly from fixed tag pairs and swap positions and images. "
+        "Both atoms must be unbonded or have a single bond of the same type "
+        "to a common third atom. Neither may occur in an angle, dihedral or "
+        "improper. Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
     nb::class_<cpu::mc::ReptationMove, cpu::Mover>(
         m, "ReptationMove",
