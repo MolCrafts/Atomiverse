@@ -19,8 +19,10 @@ namespace atv_reg_semiempirical_td_dftb_h2 {
 
 using namespace ATV;
 
-// Additional gap drift guard only. The response uses analytic identities.
+// Archived drift guards at half coupling, independent of transition charges.
 static constexpr double kH2GapEv = 15.44081455;
+static constexpr double kH2SingletEv = 16.39162450;
+static constexpr double kH2TripletEv = 13.67637744;
 static constexpr double kTwoLevelTolEv = 1.0e-6;
 
 // Structural tolerances (see REFERENCE.md).
@@ -170,6 +172,20 @@ int run() {
         || std::fabs(s.energy_ev[0] - root(u - gamma)) > kTwoLevelTolEv
         || std::fabs(t.energy_ev[0] - root(-0.072)) > kTwoLevelTolEv) {
         std::printf("FAIL H2 two-level response\n");
+        return 1;
+    }
+
+    // Half of the full 4K term reproduces the archived 2K response.
+    using cpu::semiempirical::TdDftbChannel;
+    const auto half_s =
+        dftb.td_casida(h2, 1, TdDftbChannel::singlet, 0, 0, 0.5);
+    const auto half_t =
+        dftb.td_casida(h2, 1, TdDftbChannel::triplet, 0, 0, 0.5);
+    std::printf("  H2 lambda=0.5: S1=%.8f  T1=%.8f eV\n",
+                half_s.energy_ev.at(0), half_t.energy_ev.at(0));
+    if (!(std::fabs(half_s.energy_ev[0] - kH2SingletEv) <= kTwoLevelTolEv)
+        || !(std::fabs(half_t.energy_ev[0] - kH2TripletEv) <= kTwoLevelTolEv)) {
+        std::printf("FAIL H2 half-coupling excitation drift\n");
         return 1;
     }
 

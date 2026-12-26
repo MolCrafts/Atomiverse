@@ -104,8 +104,11 @@ the equal-exponent Slater interaction is
 γ₁₂ = [1 − exp(−x)(1 + 11x/16 + 3x²/16 + x³/48)]/R.
 Thus ω² = Δ(Δ + 8q²g), with g = U−γ₁₂ or W and all energies in
 consistent units. Check both roots to 1e-6 eV, triplet below the gap,
-singlet above it, and singlet red shift at 1.20 Å. The archived C++ gap
-snapshot is only an additional drift check.
+singlet above it, and singlet red shift at 1.20 Å. The C++ case also checks
+the archived gap (15.44081455 eV) and both excitation snapshots (singlet
+16.39162450 eV, triplet 13.67637744 eV) within 1e-6 eV. Setting
+`coupling_scale=0.5` reproduces the archived 2K term from the full 4K
+response. These drift checks are independent of the calculated charges.
 
 The public client also replays the archived distorted water geometry
 (1.05, 0, 0) and (−0.26, 1, 0) Å relative to oxygen. Require uncoupled
