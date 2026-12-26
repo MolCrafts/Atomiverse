@@ -1,5 +1,8 @@
 """Frame and result ownership at the periodic GPW boundary."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import molpy
 import numpy as np
 import pytest
@@ -142,3 +145,29 @@ def test_forces_nonconvergence_does_not_publish(h):
     assert frame.meta["energy"] == 42.0
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
+
+
+def test_concurrent_run_and_forces_match_serial(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE", max_iter=20)
+    method.build(frame)
+    expected = method.forces(frame)
+    energy = method.last_result.e_total
+    start = Barrier(6, timeout=5)
+
+    def solve(with_forces):
+        frame = hydrogen()
+        method = GpwDft([h], 80, "PBE", max_iter=20)
+        method.build(frame)
+        start.wait()
+        if with_forces:
+            forces = method.forces(frame)
+            np.testing.assert_allclose(forces, expected, rtol=1e-12, atol=1e-12)
+            result = method.last_result
+        else:
+            result = method.run(frame)
+        assert result.converged
+        assert result.e_total == pytest.approx(energy, abs=1e-12)
+
+    with ThreadPoolExecutor(max_workers=start.parties) as pool:
+        list(pool.map(solve, [False, True] * 9))
