@@ -1,4 +1,8 @@
 // Standalone public Minimize replay. Offsets come from pin.py (REFERENCE.md).
+#include "atomiverse/cpu/driver/criteria.h"
+#include "atomiverse/cpu/minimize/cg.h"
+#include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #ifdef FIRE_CUDA
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
@@ -6,12 +10,8 @@
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 namespace backend = ATV::cuda;
 #else
-#include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
-#include "atomiverse/cpu/minimize/minimize.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
 namespace backend = ATV::cpu;
 #endif
 
@@ -158,8 +158,8 @@ void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
     else
         opt.set_optimizer_ref(fire);
     opt.set_evaluator(backend::BondHarmonic{{1, 4}, {4, 4}});
+    const double threshold = cg_stop ? 2 * (path[steps - 1][0] + final[0]) : 0;
     if (cg_stop) {
-        const double threshold = 2 * (path[steps - 1][0] + final[0]);
         opt.add_criterion(backend::ForceConverged{threshold, 10, 10, 10, 10});
     } else
         opt.add_criterion(early ? backend::ForceConverged{2, 1, 1, 1, 2}
@@ -243,6 +243,45 @@ void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
             check("step", rec.step, t);
             check_metrics(t, rec);
         }
+#ifdef FIRE_CUDA
+        // The CUDA FIRE case above has no trace. Compare every CG prefix
+        // directly with fixed-step CPU CG as well as the analytic solution.
+        auto reference = initial;
+        cpu::minimizer::CG fixed{1. / 128};
+        fixed.line_search(cpu::minimizer::LineSearchMode::Fixed);
+        cpu::minimizer::Minimize host;
+        host.set_units("metal");
+        host.set_optimizer_ref(fixed);
+        host.set_evaluator(cpu::BondHarmonic{{1, 4}, {4, 4}});
+        host.add_criterion(cpu::ForceConverged{threshold, 10, 10, 10, 10});
+        host.build();
+        if (host.run(reference, budget) != done
+            || host.stop_reason() != opt.stop_reason()
+            || host.converged() != opt.converged()
+            || fixed.trace().size() != trace->size())
+            throw std::runtime_error("CPU and CUDA CG termination differ");
+        check("energy", frame.meta.get(kEnergy), reference.meta.get(kEnergy));
+        for (auto key :
+             {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+            for (int i = 0; i < n; ++i)
+                check("state", frame.span(key)[i], reference.span(key)[i]);
+        for (int c = 0; c < 6; ++c)
+            check("virial", frame.meta.get(kStress)[c],
+                  reference.meta.get(kStress)[c]);
+        for (size_t t = 0; t < trace->size(); ++t) {
+            const auto& gpu = trace->at(t);
+            const auto& cpu_row = fixed.trace().at(t);
+            check("step", gpu.step, cpu_row.step);
+            check("energy", gpu.energy, cpu_row.energy);
+            check("max force", gpu.max_force, cpu_row.max_force);
+            check("rms force", gpu.rms_force, cpu_row.rms_force);
+            check("max displacement", gpu.max_displacement,
+                  cpu_row.max_displacement);
+            check("rms displacement", gpu.rms_displacement,
+                  cpu_row.rms_displacement);
+            check("energy change", gpu.energy_change, cpu_row.energy_change);
+        }
+#endif
     }
 }
 } // namespace

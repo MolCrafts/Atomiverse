@@ -130,7 +130,10 @@ Python 3.12.16 CG 65 ftol 0.5161433778839956 q 0.1269876564635227 E 0.0645034595
 ```
 
 Run the same `replay.cpp` clients with budgets j, 100 and 2^40 twice
-on fresh frames with the same driver. Compile `control.cu` as a standalone
+on fresh frames with the same driver. The CUDA replay also runs fixed-step
+CPU CG from each initial frame and compares termination, coordinates, forces,
+energy, all six virial components and every trace field directly at the same
+FP64 tolerance. Compile `control.cu` as a standalone
 CUDA C++20 client linked to `atomiverse` and run without arguments.
 It checks explicit Stop independently of convergence, including partial
 tails, precedence, host overrides, capture cadence and forced final output.
