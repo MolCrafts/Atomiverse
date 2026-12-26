@@ -10,7 +10,9 @@ Harmonic = _cpp.AngleHarmonic
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
-__all__ = ["Harmonic", "Cosine"]
+Charmm = _cpp.AngleCharmm
+
+__all__ = ["Harmonic", "Cosine", "Charmm"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2

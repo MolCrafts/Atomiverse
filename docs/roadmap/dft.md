@@ -1043,8 +1043,8 @@ fixed-H optimizers remain internal numerical kernels. Keep
 
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
-| Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. [GPW RKS](../tutorial/methods/gpw-rks.md) |
-| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU. [GPW UKS](../tutorial/methods/gpw-uks.md) |
+| Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. The [single-grid CPU and CUDA replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/pbe-family/REFERENCE.md#single-grid-γ-rks-derivative-check) passed CP2K 2026.2. The three H₂ cases and the PBEsol water dimer passed 1e−9 relative for energy, each force component and all three diagonal stresses. CUDA contracts forces on device. Strain runs on the host after retrieval. Shear is unsupported. [GPW RKS](../tutorial/methods/gpw-rks.md) |
+| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU for these quantities. Both backends match CP2K 2026.2 for the signed α HOMO, β HOMO and β LUMO within 1e−5 Ha. All eight empty-β H₂ spin levels agree between backends within 1e−9 relative at default screening. SCF control and UKS force assembly still use the host. [GPW UKS](../tutorial/methods/gpw-uks.md) |
 | Two-k-point RKS energy, forces and diagonal stress | ◐ | Displaced periodic Si₄ PBE passed with one and three grid levels. [Three-grid Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) |
 | Two-k-point UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE passed against CP2K and the same-node CPU. Three-grid H₃ remains open on CUDA. [Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp) |
 | Full method parity with CPU | ○ | Table stays ◐ until production depth + external pins |
@@ -1056,7 +1056,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW frozen analytic forces at Γ (fixed/FD RKS, fixed-spin UKS) and on multi-k restricted Fermi–Dirac meshes ([pw/nc-upf-v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md) 2³); quantity limits in §4 |
 | Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors plus CUDA multi-k restricted Fermi–Dirac LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
 | DFPT | ✓ | ○ | [response/dfpt][dfpt], PW only |
-| FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes |
+| FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [evidence](../../regressions/response/phonons) |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin |
 | MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin |
 

@@ -162,12 +162,13 @@ build_compact_basis_grid(const UniformGrid& grid,
     const double dx0 = grid.L[0] / n0, dx1 = grid.L[1] / n1,
                  dx2 = grid.L[2] / n2;
 
-    // The owning bucket supplies the basis index during the CSR scatter.
-    struct Entry {
+    // The bucket index identifies the basis function. Scatter buckets in
+    // ascending order so images of the same function remain adjacent.
+    struct Sample {
         long g;
         double v;
     };
-    std::vector<std::vector<Entry>> per_u(static_cast<std::size_t>(nb));
+    std::vector<std::vector<Sample>> per_u(static_cast<std::size_t>(nb));
 
 #pragma omp parallel for schedule(dynamic, 8)
     for (int u = 0; u < nb; ++u) {
@@ -181,8 +182,8 @@ build_compact_basis_grid(const UniformGrid& grid,
         // image offset is carried by the raw displacement — then wrap the
         // storage index into [0,n). When the window is wider than the box
         // (2·rc ≥ L, e.g. a thin cell) multiple unwrapped cells map to the
-        // same grid point; the duplicate (g,u) entries sum correctly in the
-        // density/integration double loop, giving the multi-image χ_u.
+        // same grid point; the duplicate samples are coalesced below to
+        // give the multi-image χ_u.
         const long n[3] = {n0, n1, n2};
         const double dx[3] = {dx0, dx1, dx2};
         long lo[3], hi[3];

@@ -16,8 +16,13 @@
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #endif
 
+#include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <climits>
 #include <stdexcept>
 #include <string>
 
@@ -170,7 +175,274 @@ GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
     return g;
 }
 
+// A warp shares a compact point. Lanes contract distinct AO rows, with
+// both spin channels reading the same coalesced basis values.
+constexpr int spin_warps = kBlock / 32;
+__global__ void spin_density(DeviceCbgView grid, int nb, const double* pa,
+                             const double* pb, double* ra, double* rb) {
+    using Reduce = cub::WarpReduce<double, 32>;
+    __shared__ typename Reduce::TempStorage scratch[2][spin_warps];
+    const int a = blockIdx.x * spin_warps + threadIdx.y;
+    if (a >= grid.n_active)
+        return;
+    double alpha = 0, beta = 0;
+    const auto end = grid.off[a + 1];
+    for (auto i = grid.off[a] + threadIdx.x; i < end; i += 32) {
+        const auto row = static_cast<std::size_t>(grid.fu[i]) * nb;
+        double upper_a = 0, upper_b = 0;
+        for (auto j = i + 1; j < end; ++j) {
+            const auto uv = row + grid.fu[j];
+            upper_a += pa[uv] * grid.fv[j];
+            upper_b += pb[uv] * grid.fv[j];
+        }
+        const double chi = grid.fv[i];
+        alpha += chi * (chi * pa[row + grid.fu[i]] + 2 * upper_a);
+        beta += chi * (chi * pb[row + grid.fu[i]] + 2 * upper_b);
+    }
+    alpha = Reduce(scratch[0][threadIdx.y]).Sum(alpha);
+    beta = Reduce(scratch[1][threadIdx.y]).Sum(beta);
+    if (threadIdx.x == 0) {
+        ra[grid.gidx[a]] = alpha;
+        rb[grid.gidx[a]] = beta;
+    }
+}
+
+// Each chunk has one slot per four AOs. A bit denotes a point where at
+// least one of those AOs is present. Only intersecting slots form tiles.
+constexpr int chunk = 512, width = 4;
+struct SpinSupport {
+    unsigned bits[chunk / 32];
+};
+struct SpinTile {
+    int left, right;
+    unsigned slices;
+};
+
+__global__ void index_spin_rows(DeviceCbgView grid, int groups,
+                                SpinSupport* support, int* occupied,
+                                const int* offsets, double* basis) {
+    const int a = blockIdx.x * spin_warps + threadIdx.y;
+    if (a >= grid.n_active)
+        return;
+    const int point = a % chunk;
+    for (auto i = grid.off[a] + threadIdx.x; i < grid.off[a + 1]; i += 32) {
+        const int u = grid.fu[i], slot = (a / chunk) * groups + u / width;
+        if (basis) {
+            const size_t row = size_t(offsets[slot]) * width + u % width;
+            basis[row * chunk + point] = grid.fv[i];
+        } else {
+            atomicOr(&support[slot].bits[point / 32], 1u << (point % 32));
+            atomicExch(occupied + slot, 1);
+        }
+    }
+}
+
+__global__ void index_spin_tiles(int groups, int slots,
+                                 const SpinSupport* support,
+                                 const int* occupied, int* counts,
+                                 const int* offsets, SpinTile* tiles) {
+    const int left = blockIdx.x * blockDim.x + threadIdx.x;
+    if (left >= slots || !occupied[left])
+        return;
+    int count = 0;
+    for (int right = left; right < (left / groups + 1) * groups; ++right) {
+        if (!occupied[right])
+            continue;
+        unsigned slices = 0;
+        for (int i = 0; i < chunk / 32; ++i)
+            if (support[left].bits[i] & support[right].bits[i])
+                slices |= 1u << i;
+        if (!slices)
+            continue;
+        if (tiles)
+            tiles[offsets[left] + count] = {left, right, slices};
+        ++count;
+    }
+    if (!tiles)
+        counts[left] = count;
+}
+
+// One warp per upper-triangle pair. Reduce both spins before combining
+// chunks so contention scales with occupied chunks, not grid points.
+__global__ void spin_integrate(DeviceCbgView grid, int nb, int groups,
+                               const SpinTile* tiles, const int* offsets,
+                               const double* basis, double weight,
+                               const double* va, const double* vb,
+                               double* alpha, double* beta) {
+    using Reduce = cub::WarpReduce<double, 32>;
+    __shared__ typename Reduce::TempStorage scratch[2][width * width];
+    const SpinTile tile = tiles[blockIdx.x];
+    const int pair = threadIdx.y, lane = threadIdx.x;
+    const int u = tile.left % groups * width + pair / width;
+    const int v = tile.right % groups * width + pair % width;
+    if (u > v || v >= nb)
+        return;
+    const size_t x = size_t(offsets[tile.left]) * width + pair / width;
+    const size_t y = size_t(offsets[tile.right]) * width + pair % width;
+    const int first = tile.left / groups * chunk;
+    double sa = 0, sb = 0;
+    for (unsigned mask = tile.slices; mask; mask &= mask - 1) {
+        const int point = (__ffs(mask) - 1) * 32 + lane;
+        if (first + point >= grid.n_active)
+            continue;
+        const auto g = grid.gidx[first + point];
+        const double product =
+            basis[x * chunk + point] * basis[y * chunk + point];
+        sa += va[g] * product;
+        sb += vb[g] * product;
+    }
+    sa = Reduce(scratch[0][pair]).Sum(sa);
+    sb = Reduce(scratch[1][pair]).Sum(sb);
+    if (!lane) {
+        const auto uv = size_t(u) * nb + v;
+        atomicAdd(alpha + uv, weight * sa);
+        atomicAdd(beta + uv, weight * sb);
+    }
+}
+
+__global__ void spin_mirror(int nb, double* va, double* vb) {
+    const auto uv = static_cast<std::size_t>(blockIdx.x) * kBlock + threadIdx.x;
+    const auto u = uv / nb, v = uv % nb;
+    if (u < v) {
+        va[v * nb + u] = va[uv];
+        vb[v * nb + u] = vb[uv];
+    }
+}
+
 } // namespace
+
+struct KsChainDevice::CompactSpin {
+    int nb;
+    cpu::xc::XCType xc;
+    thrust::device_vector<long> gidx;
+    thrust::device_vector<std::size_t> off;
+    thrust::device_vector<int> fu;
+    thrust::device_vector<double> fv;
+    int groups;
+    thrust::device_vector<int> offsets;
+    thrust::device_vector<double> basis;
+    thrust::device_vector<SpinTile> tiles;
+
+    DeviceCbgView view(long npts) const {
+        return {gidx.data().get(),
+                off.data().get(),
+                fu.data().get(),
+                fv.data().get(),
+                nullptr,
+                static_cast<int>(gidx.size()),
+                npts};
+    }
+};
+
+void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid,
+                                        int nb, cpu::xc::XCType xc) {
+    if (nb <= 0 || grid.npts != ntot_ || grid.gidx.size() > INT_MAX
+        || grid.off.size() != grid.gidx.size() + 1
+        || grid.fu.size() != grid.fv.size()
+        || grid.off.back() != grid.fu.size())
+        throw std::invalid_argument("invalid compact UKS grid");
+    prepare_uks(xc);
+    auto state = std::make_unique<CompactSpin>();
+    state->nb = nb;
+    state->xc = xc;
+    state->gidx = grid.gidx;
+    state->off = grid.off;
+    state->fu = grid.fu;
+    state->fv = grid.fv;
+    state->groups = (nb - 1) / width + 1;
+    if (!grid.fu.empty()) {
+        const size_t n = grid.gidx.size();
+        const size_t rows = ((n + chunk - 1) / chunk) * state->groups;
+        if (rows >= INT_MAX || rows * (state->groups + 1ull) / 2 > INT_MAX)
+            throw std::overflow_error("compact UKS tile index range");
+        const int slots = static_cast<int>(rows);
+        const auto view = state->view(ntot_);
+        thrust::device_vector<SpinSupport> support(rows);
+        thrust::device_vector<int> occupied(rows + 1), counts(rows + 1),
+            starts(rows + 1);
+        state->offsets.resize(rows + 1);
+        const dim3 threads(32, spin_warps);
+        const int blocks = (n - 1) / spin_warps + 1;
+        index_spin_rows<<<blocks, threads, 0, stream_>>>(
+            view, state->groups, support.data().get(), occupied.data().get(),
+            nullptr, nullptr);
+        check_cuda(cudaGetLastError(), "index spin support");
+        auto index_tiles = [&](SpinTile* out) {
+            index_spin_tiles<<<(slots - 1) / kBlock + 1, kBlock, 0, stream_>>>(
+                state->groups, slots, support.data().get(),
+                occupied.data().get(), counts.data().get(), starts.data().get(),
+                out);
+            check_cuda(cudaGetLastError(), "index spin tiles");
+        };
+        index_tiles(nullptr);
+        size_t bytes = 0;
+        check_cuda(cub::DeviceScan::ExclusiveSum(
+                       nullptr, bytes, counts.data().get(), starts.data().get(),
+                       slots + 1, stream_),
+                   "spin scan storage");
+        thrust::device_vector<unsigned char> scratch(bytes);
+        auto scan = [&](const int* input, int* output, int& total) {
+            check_cuda(cub::DeviceScan::ExclusiveSum(scratch.data().get(),
+                                                     bytes, input, output,
+                                                     slots + 1, stream_),
+                       "spin scan");
+            check_cuda(cudaMemcpyAsync(&total, output + slots, sizeof(int),
+                                       cudaMemcpyDeviceToHost, stream_),
+                       "spin index size");
+        };
+        int groups_used, tiles_used;
+        scan(occupied.data().get(), state->offsets.data().get(), groups_used);
+        scan(counts.data().get(), starts.data().get(), tiles_used);
+        check_cuda(cudaStreamSynchronize(stream_), "size compact spin storage");
+        state->basis.resize(size_t(groups_used) * width * chunk);
+        state->tiles.resize(tiles_used);
+        index_spin_rows<<<blocks, threads, 0, stream_>>>(
+            view, state->groups, nullptr, nullptr, state->offsets.data().get(),
+            state->basis.data().get());
+        check_cuda(cudaGetLastError(), "pack spin basis");
+        index_tiles(state->tiles.data().get());
+        check_cuda(cudaStreamSynchronize(stream_), "finish spin index setup");
+    }
+    compact_ = std::move(state);
+}
+
+KsChainEnergies KsChainDevice::run_compact_uks(const double* pa,
+                                               const double* pb,
+                                               const double* ions,
+                                               const double* local, double* va,
+                                               double* vb) {
+    if (!compact_)
+        throw std::logic_error("compact UKS grid was not prepared");
+    auto& s = *compact_;
+    const auto grid = s.view(ntot_);
+    const auto bytes = ntot_ * sizeof(double);
+    check_cuda(cudaMemsetAsync(d_rho_a_, 0, bytes, stream_),
+               "zero alpha density");
+    check_cuda(cudaMemsetAsync(d_rho_b_, 0, bytes, stream_),
+               "zero beta density");
+    if (grid.n_active) {
+        spin_density<<<(grid.n_active - 1) / spin_warps + 1,
+                       dim3(32, spin_warps), 0, stream_>>>(grid, s.nb, pa, pb,
+                                                           d_rho_a_, d_rho_b_);
+        check_cuda(cudaGetLastError(), "compact spin density");
+    }
+    build_uks_fields_(ions, local, s.xc);
+    const auto matrix_bytes = sizeof(double) * s.nb * s.nb;
+    check_cuda(cudaMemsetAsync(va, 0, matrix_bytes, stream_),
+               "zero alpha potential");
+    check_cuda(cudaMemsetAsync(vb, 0, matrix_bytes, stream_),
+               "zero beta potential");
+    if (!s.tiles.empty()) {
+        spin_integrate<<<s.tiles.size(), dim3(32, width * width), 0, stream_>>>(
+            grid, s.nb, s.groups, s.tiles.data().get(), s.offsets.data().get(),
+            s.basis.data().get(), weight_, d_veff_, d_veff_b_, va, vb);
+        check_cuda(cudaGetLastError(), "compact spin integration");
+        spin_mirror<<<(matrix_bytes / sizeof(double) - 1) / kBlock + 1, kBlock,
+                      0, stream_>>>(s.nb, va, vb);
+        check_cuda(cudaGetLastError(), "compact spin mirror");
+    }
+    return read_uks_energies_(local != nullptr);
+}
 
 KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     : coll_grid_(coll), poisson_grid_(to_poisson_grid(coll)),
