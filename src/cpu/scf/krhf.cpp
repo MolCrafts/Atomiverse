@@ -5,7 +5,7 @@
 /// PySCF 2.14.0 `pyscf/pbc/scf/khf.py` (`KRHF`, `KSCF.get_fock`,
 /// `energy_elec`, `eig`, `make_rdm1`) and `pyscf/scf/hf.py` `kernel`.
 /// DIIS stays off (`get_fock` diis=None), so the mix stage is the identity
-/// and the only residual is |ΔE|.
+/// and finite-temperature convergence checks |ΔA| and occupation change.
 
 #include "atomiverse/cpu/scf/krhf.h"
 
@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
+#include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 #include <stdexcept>
 #include <string>
@@ -78,6 +79,8 @@ class Stage : public cpu::Component {
                 "cpu::scf::KRHF: check stage has no ConvergenceMetrics");
         const double ha = internal::krhf_cycle_energy(cycle);
         const double dha = internal::krhf_cycle_delta(cycle);
+        ctx.runtime.loop.metrics->residual =
+            internal::krhf_cycle_residual(cycle);
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
     }
@@ -103,8 +106,7 @@ class Stage : public cpu::Component {
     Kind kind_ = Kind::Fock;
 };
 
-/// @brief |ΔE| only. ScfConverged also demands a DIIS residual this kernel
-///        does not build.
+/// @brief Require stable occupations even when the free energy is flat.
 class EnergyDelta : public cpu::Criterion {
   public:
     explicit EnergyDelta(double tol_ha)
@@ -117,7 +119,7 @@ class EnergyDelta : public cpu::Criterion {
     void launch(const cpu::LaunchContext&) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& s) override {
-        if (s.metrics.energy_change < tol_ev_)
+        if (s.metrics.energy_change < tol_ev_ && s.metrics.residual < 1e-10)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -136,6 +138,7 @@ void require_controls(double tol, int max_iter) {
 
 struct KRHF::Loop {
     internal::KrhfCycleOwner cycle{nullptr, &internal::krhf_cycle_delete};
+    internal::KrhfFilling filling;
     Stage fock;
     Stage mix;
     Stage diag;
@@ -151,9 +154,11 @@ struct KRHF::Loop {
 };
 
 KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in,
-           double tol_in, int max_iter_in)
+           double tol_in, int max_iter_in, double sigma_ha_in)
     : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in),
-      max_iter(max_iter_in), loop_(std::make_unique<Loop>(tol)) {
+      max_iter(max_iter_in), sigma_ha(sigma_ha_in),
+      loop_(std::make_unique<Loop>(tol)) {
+    internal::require_krhf_width(sigma_ha);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -174,8 +179,19 @@ KRHF::~KRHF() {
 KRHF::KRHF(KRHF&& other) noexcept
     : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)),
       basis(other.basis), k_mesh(other.k_mesh), charge(other.charge),
-      tol(other.tol), max_iter(other.max_iter), loop_(std::move(other.loop_)),
-      energy_ha_(other.energy_ha_), iterations_(other.iterations_) {}
+      tol(other.tol), max_iter(other.max_iter), sigma_ha(other.sigma_ha),
+      loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_),
+      iterations_(other.iterations_) {}
+
+const std::vector<std::vector<double>>& KRHF::occupations() const {
+    return loop_->filling.occupations;
+}
+
+std::optional<double> KRHF::chemical_potential() const {
+    return loop_->filling.mu;
+}
+double KRHF::electron_count() const { return loop_->filling.electrons; }
+double KRHF::entropy() const { return loop_->filling.entropy; }
 
 void KRHF::destroy_on(cpu::Runtime& rt) {
     if (loop_)
@@ -191,6 +207,7 @@ void KRHF::commit(Frame& frame, int executed, int cap, Write write) {
             + " iterations (last |energy| = " + std::to_string(last) + " Ha)");
     }
     energy_ha_ = internal::krhf_cycle_energy(*loop_->cycle);
+    loop_->filling = internal::krhf_cycle_filling(*loop_->cycle);
     iterations_ = executed;
     if (write == Write::None)
         return;
@@ -213,8 +230,8 @@ void KRHF::solve(Frame& frame, Write write) {
     require_controls(tol, max_iter);
     this->setup_pass(frame);
     try {
-        const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-        loop_->cycle = internal::krhf_cycle_open(frame, basis, mesh, charge);
+        loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(),
+                                                 charge, sigma_ha);
         struct Release {
             Loop* loop = nullptr;
             ~Release() {
@@ -258,8 +275,8 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
     require_controls(tol, max_iter);
-    const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-    loop_->cycle = internal::krhf_cycle_open(frame, basis, mesh, charge);
+    loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(),
+                                             charge, sigma_ha);
     struct Release {
         Loop* loop = nullptr;
         ~Release() {
