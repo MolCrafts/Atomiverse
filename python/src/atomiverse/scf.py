@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF`` and ``CudaUHF``.
+``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -48,7 +48,8 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock.
+    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
@@ -73,12 +74,14 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``MP2(rhf, frozen=0)``
-    Canonical CPU MP2 on an ``RHF`` reference. Each ``run(frame)`` performs
-    fresh RHF followed by MP2. It returns an ``MP2Result`` with total,
-    correlation, opposite-spin and same-spin energies in Hartree and writes
-    the correlated total in eV to ``frame.meta["energy"]``. ``rhf.energy()``
-    gives the RHF reference energy in Hartree. ``frozen`` excludes that many
+``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
+    ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
+    ``run(frame)`` performs fresh RHF followed by MP2.
+    The total, correlation, opposite-spin and same-spin energies in
+    ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
+    ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
+    units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
 ``MP3(rhf, frozen=0)``
@@ -104,7 +107,8 @@ explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD``, ``aug-cc-pVDZ``, ``cc-pVDZ``;
+``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
@@ -169,7 +173,17 @@ backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
-    MP2 = _cpp.MP2
+    if hasattr(_cpp, "CudaRHF"):
+        class MP2(_cpp.MP2):
+            """Canonical MP2 on the backend of the supplied RHF reference."""
+
+            def __new__(cls, rhf, frozen=0):
+                if isinstance(rhf, CudaRHF):
+                    return CudaMP2(rhf, frozen=frozen)
+                return super().__new__(cls)
+    else:
+        MP2 = _cpp.MP2
+
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
 
@@ -179,8 +193,10 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     __all__ += ["MP3", "MP3Result"]
 
 if hasattr(_cpp, "CudaRHF"):
+    CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
+    CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]

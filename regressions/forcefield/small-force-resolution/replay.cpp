@@ -83,4 +83,15 @@ int main() {
     measure(frame, "gaff_fourier_cvff", "real",
             backend::DihedralFourier(ff.dihedral_fourier),
             backend::ImproperCvff(ff.improper_K, ff.improper_d, ff.improper_n));
+
+    const std::string controls =
+        "tools/lammps_oracle/inputs/small_force_resolution/";
+    for (const char* name : {"cvff-plane", "cvff-chains"}) {
+        const auto path = controls + name;
+        auto control = cpu::load_lammps_data(path + ".data", "real");
+        const auto coeffs = cpu::load_lammps_coeffs(path + ".ff");
+        measure(control, name, "real",
+                backend::ImproperCvff(coeffs.improper_K, coeffs.improper_d,
+                                      coeffs.improper_n));
+    }
 }

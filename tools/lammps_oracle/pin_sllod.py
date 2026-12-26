@@ -1,5 +1,6 @@
 """Print uninterrupted single-rank SLLOD trajectories from LAMMPS."""
 
+import argparse
 import json
 from importlib.metadata import version
 from pathlib import Path
@@ -11,13 +12,25 @@ DECK = (Path(__file__).parent / "inputs/sllod/in.flip").read_text()
 
 
 if __name__ == "__main__":
-    for shifted in (False, True):
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--deferred", action="store_true", help="enable displacement checks"
+    )
+    mode.add_argument(
+        "--adjacent", action="store_true", help="pin only the step-3 crossing"
+    )
+    args = parser.parse_args()
+    for shifted in (True,) if args.deferred else (False, True):
         for name, xy, dt, rate, length, x, y in [
             ("forward", 4.955, 0.002, 1, 1, 8.55, 8.998),
             ("reverse", -4.955, 0.002, -1, 3, -1.36, 8.998),
             ("tie", 5 - 18 / 512, 1 / 512, 1, 3, 8.55, 8.998),
             ("coincident", 4.955, 0.002, 1, 1, 8.55, 8.996),
+            ("adjacent", 4.955, 0.002, 1, 1, 8.55, 8.997),
         ]:
+            if not args.deferred and (name == "adjacent") != args.adjacent:
+                continue
             with TemporaryDirectory() as tmp:
                 screen, dump = Path(tmp) / "screen", Path(tmp) / "atoms"
                 with lammps(cmdargs=["-log", "none", "-screen", str(screen)]) as sim:
@@ -25,6 +38,7 @@ if __name__ == "__main__":
                     chain = " ".join(f"f_bath[{i + 1}]" for i in range(2 * length))
                     sim.commands_string(
                         DECK.format(
+                            check="yes" if args.deferred else "no",
                             xy=xy,
                             x=x,
                             y=y,

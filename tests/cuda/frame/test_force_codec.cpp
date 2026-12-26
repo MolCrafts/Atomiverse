@@ -11,13 +11,32 @@
 namespace {
 using namespace ATV::cuda;
 
+template <typename Word>
+concept Encodable = requires(Word word) { encode_force(1.0, word); };
+
+template <typename Word>
+concept Decodable = requires(Word word) { decode_force<double>(word); };
+
+static_assert(Encodable<ForceWords> && Decodable<ForceWords>);
+static_assert(Encodable<long long> && Decodable<long long>);
+static_assert(!Encodable<int> && !Decodable<int>);
+
+TEST(ForceCodec, DecodeForceByScalePreservesUnitForceExactly) {
+    ForceWords word{};
+    ASSERT_TRUE(encode_force(1.0, word));
+    EXPECT_EQ((decode_force<double, true>(word)), 1.0);
+}
+
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
-    for (double x :
-         {0., 0.25 * kForceFixedResolution, -0.25 * kForceFixedResolution,
-          -1.3262031161120555e-5, 1.3262031161120555e-5}) {
+    for (double x : {0., -1e-15, 1e-15, 0.25 * kForceFixedResolution,
+                     -0.25 * kForceFixedResolution, -1.3262031161120555e-5,
+                     1.3262031161120555e-5}) {
         ForceWords word{};
         ASSERT_TRUE(encode_force(x, word));
+        EXPECT_LT(std::abs(word.residual), kResidualScale);
         EXPECT_EQ(word.coarse, static_cast<long long>(x * kForceFixedScale));
+        if (x != 0.)
+            EXPECT_NEAR(decode_force<double>(word), x, 1e-9 * std::abs(x));
         EXPECT_NEAR(decode_force<double>(word), x,
                     kForceFixedResolution / kResidualScale
                         + std::abs(x) * std::numeric_limits<double>::epsilon());
@@ -61,6 +80,30 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder) {
     } while (std::next_permutation(values.begin(), values.end()));
 }
 
+TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces) {
+    for (int sign : {-1, 1}) {
+        ForceWords large{}, opposing{};
+        ASSERT_TRUE(encode_force(sign * 1200001., large));
+        ASSERT_TRUE(encode_force(sign * -1200000., opposing));
+        // For sign +1 both scaled products round down. Carry whole ticks
+        // before summing or each pair leaves 677 extra ticks in the residual.
+        EXPECT_EQ(large.coarse, sign * 4972820296173237672LL);
+        EXPECT_EQ(large.residual, sign * 431 * kResidualScale / 2048);
+        EXPECT_EQ(opposing.coarse, sign * -4972816152159777540LL);
+        EXPECT_EQ(opposing.residual, sign * 15 * kResidualScale / 16);
+        for (bool reverse : {false, true}) {
+            ForceWords total{};
+            const auto first = reverse ? opposing : large;
+            const auto second = reverse ? large : opposing;
+            for (int i = 0; i < 50000; ++i) {
+                ASSERT_TRUE(force_codec::sum_fixed(total, first, total));
+                ASSERT_TRUE(force_codec::sum_fixed(total, second, total));
+            }
+            EXPECT_DOUBLE_EQ(decode_force<double>(total), sign * 50000.);
+        }
+    }
+}
+
 TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
     long long single;
     EXPECT_FALSE(force_codec::sum_fixed(LLONG_MIN + 1, -1, single));
@@ -84,7 +127,8 @@ TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries) {
 }
 
 TEST(ForceCodec, DecodeForceCancelsIntegerCarryBeforeConversion) {
-    const long long ticks = 1LL << 38;
+    // Cancel at bit 62 of the residual word, retaining just its low bit.
+    constexpr long long ticks = (1LL << 62) / kResidualScale;
     const ForceWords word{ticks, 1 - ticks * kResidualScale};
     EXPECT_EQ(decode_force<double>(word),
               kForceFixedResolution / kResidualScale);

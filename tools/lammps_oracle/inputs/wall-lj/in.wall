@@ -1,0 +1,15 @@
+clear
+units metal
+atom_style atomic
+boundary f f f
+region box block 0 32 0 32 0 32
+create_box 1 box
+mass 1 39.948
+{atoms}
+pair_style zero 10.0
+pair_coeff * *
+fix surface all wall/{style} {walls} units box
+fix_modify surface energy yes virial yes
+compute tensor all pressure NULL fix
+thermo_style custom step pe vol c_tensor[1] c_tensor[2] c_tensor[3] c_tensor[4] c_tensor[5] c_tensor[6]
+{run}

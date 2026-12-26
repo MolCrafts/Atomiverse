@@ -11,6 +11,7 @@
 /// converted: [energy] is kcal/mol in real and eV in metal, [time] fs / ps,
 /// [temperature] K, [pressure] atm / bar, [length] Å.
 #pragma once
+#include <algorithm>
 
 #include <array>
 #include <cstddef>
@@ -158,7 +159,7 @@ struct PairLJCutCoulLongParams {
     /// LAMMPS `pair_modify tail yes` (`set_tail_correction`).
     bool tail = false;
     double switch_inner =
-        0; ///< Start of the CPU force switch [Å], zero disables it.
+        0; ///< Start of the LJ force switch [Å], zero disables it.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a,
                        const PairLJCutCoulLongParams& b) {
@@ -504,9 +505,6 @@ inline bool operator==(const PairCoulCutParams& a, const PairCoulCutParams& b) {
 /// half fails loudly there instead of running half an electrostatic model.
 ///
 /// Charges are Frame data: the per-atom `charge` column [e] of the Frame.
-///
-/// Not mirrored: `set_special_bonds` (real-space 1-2 / 1-3 / 1-4 weights);
-/// the C++ defaults apply on the launcher path.
 struct CoulLongParams {
     /// Ewald splitting parameter α [1/Å]. Larger α screens the real-space
     /// term harder, moving work out of the neighbor-list sum into the
@@ -517,10 +515,11 @@ struct CoulLongParams {
     /// Real-space cutoff [length]. The neighbor list must be built with a cutoff
     /// ≥ this value.
     double cutoff;
+    /// Dimensionless Coulomb weights by shortest bond distance.
+    double s12 = 1.0, s13 = 1.0, s14 = 1.0;
+
+    bool operator==(const CoulLongParams&) const = default;
 };
-inline bool operator==(const CoulLongParams& a, const CoulLongParams& b) {
-    return a.alpha == b.alpha && a.cutoff == b.cutoff;
-}
 
 /// @brief Wire mirror of `cpu::KSpacePME(alpha, grid_spacing, order)` — the
 ///        reciprocal-space half of the same Ewald/PME split.
@@ -968,8 +967,7 @@ inline bool operator==(const BondFeneParams& a, const BondFeneParams& b) {
 /// @brief Wire mirror of `cpu::DihedralCharmm(K, n, delta)`.
 ///
 /// Periodic Fourier torsion \(V = K\,(1 + \cos(n\varphi - \delta))\)
-/// (LAMMPS `dihedral_style charmm` without the 1-4 pair weights, which stay
-/// on the pair styles via `special_bonds`).
+/// with optional cutoff-free 1–4 terms.
 ///
 /// The FIRST payload on the wire carrying a variable-length INTEGER vector:
 /// the multiplicity `n` is an `int` in the C++ constructor and is checked
@@ -992,10 +990,17 @@ struct DihedralCharmmParams {
     std::vector<int> n;
     /// @brief Phase shifts per type δ [rad] — where those minima sit.
     std::vector<double> delta;
+    std::vector<double> weights{};   ///< Endpoint fractions by type.
+    std::vector<LJTypeCoeff> lj14{}; ///< Cutoff-free LJ rows.
+    bool weighted() const {
+        return std::any_of(weights.begin(), weights.end(),
+                           [](double w) { return w > 0; });
+    }
 };
 inline bool operator==(const DihedralCharmmParams& a,
                        const DihedralCharmmParams& b) {
-    return a.K == b.K && a.n == b.n && a.delta == b.delta;
+    return a.K == b.K && a.n == b.n && a.delta == b.delta
+           && a.weights == b.weights && detail::same_rows(a.lj14, b.lj14);
 }
 
 /// @brief Wire mirror of `cpu::ImproperHarmonic(K, chi0)`.

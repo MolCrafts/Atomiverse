@@ -128,3 +128,8 @@ TEST(JointIsotropicRelax, LaunchRejectsNonfiniteParameterBeforeGeometryChange) {
         EXPECT_EQ(frame.box.volume(), 1000);
     }
 }
+
+TEST(JointIsotropicRelax, BuildRejectsFixedCartesianAtoms) {
+    atv_test::minimize::expect_cell_rejects_fixed<
+        cpu::minimizer::JointIsotropicRelax>();
+}

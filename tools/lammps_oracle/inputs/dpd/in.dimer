@@ -1,0 +1,19 @@
+clear
+units lj
+newton on
+region box block 0 12 0 12 0 12
+create_box 2 box
+create_atoms 1 single {x} 4 4
+create_atoms {kind} single {end}
+mass * 1
+group first id 1
+velocity first set 0.25 -0.125 0.5
+comm_modify vel yes
+timestep 0.005
+pair_style dpd {temperature} 2.5 37291
+pair_coeff * * 25 {gamma}
+pair_coeff 1 2 17 {gamma}
+compute pv all pressure NULL virial
+thermo_style custom step pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+run 0 post no

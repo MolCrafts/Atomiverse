@@ -75,3 +75,27 @@ TEST(AngleCV, EvaluateGradientMatchesFiniteDifference) {
         }
     }
 }
+
+TEST(AngleCV, EvaluateTracksVertexWithoutPublishedIndex) {
+    auto f = right_angle_trimer();
+    cpu::bias::AngleCV cv(1, 2, 3);
+    cv.build(f);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.clear_tag_index();
+    EXPECT_NEAR(cv.evaluate(f, nullptr), units::pi / 4, 1e-12);
+}
+
+TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg) {
+    auto f = right_angle_trimer();
+    cpu::bias::AngleCV cv(1, 2, 3);
+    cv.build(f);
+    f.span(kAtom_y)[2] = 0;
+    f.span(kAtom_x)[2] = -1;
+    double grad[9];
+    std::fill_n(grad, 9, 42.);
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    for (double v : grad)
+        EXPECT_EQ(v, 0);
+    f.span(kAtom_x)[2] = 0;
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
+}

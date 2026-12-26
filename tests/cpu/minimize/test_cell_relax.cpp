@@ -16,6 +16,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/cell_relax.h"
 
+#include "cpu/minimize/optimizer_test_helpers.h"
+
 using namespace ATV;
 
 TEST(IsotropicCellRelax,
@@ -106,4 +108,9 @@ TEST(IsotropicCellRelax,
     EXPECT_NEAR(metrics.rms_displacement, std::sqrt(0.0325 / 3), 1e-14);
     EXPECT_TRUE(metrics.has_displacement);
     EXPECT_NEAR(cell.pressure(), 1000 / frame.box.volume(), 1e-14);
+}
+
+TEST(IsotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
+    atv_test::minimize::expect_cell_rejects_fixed<
+        cpu::minimizer::IsotropicCellRelax>();
 }

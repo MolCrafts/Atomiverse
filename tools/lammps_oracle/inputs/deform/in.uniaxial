@@ -1,0 +1,20 @@
+clear
+units lj
+atom_style atomic
+boundary p p p
+region cell prism 0 12 0 14 0 16 1.4 0.8 1.6 units box
+create_box 1 cell
+create_atoms 1 single 3 4 5 units box
+create_atoms 1 single {second} units box
+mass 1 1
+pair_style lj/cut 2.5
+pair_coeff * * 1 1
+pair_modify shift yes
+timestep 0.01
+compute pv all pressure NULL virial
+thermo_style custom step pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+fix strain all deform 1 {axis} {mode} {rate} {tilts} remap x units box
+run 4 post no
+unfix strain
+run 0 post no
