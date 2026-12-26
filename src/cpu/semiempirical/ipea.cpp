@@ -15,8 +15,10 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
@@ -305,8 +307,8 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                                   pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
-            S(mu, nu) += scale * sij;
-            H(mu, nu) += scale * sij * hij;
+            S(nu, mu) = S(mu, nu) = scale * sij;
+            H(nu, mu) = H(mu, nu) = scale * sij * hij;
         }
     }
 }
@@ -319,7 +321,7 @@ double gamma_ko(double r, double eta_a, double eta_b) {
 }
 
 double d3_cn(double r, double rcovab) {
-    if (r < 1e-14)
+    if (r < 1e-14 || r > 25)
         return 0;
     const double ee = std::exp(-kIpeaD3k1 * (rcovab / r - 1.0));
     return 1.0 / (1.0 + ee);
@@ -330,7 +332,6 @@ struct IpeaSystem {
     int n_ao = 0;
     int n_sh = 0;
     int n_elec = 0;
-    int n_occ = 0;
     std::vector<const IpeaElement*> el;
     std::vector<std::array<double, 3>> xyz; // Bohr
     std::vector<double> cn;
@@ -362,7 +363,6 @@ IpeaSystem build_system(const StorageReal* x, const StorageReal* y,
         throw std::runtime_error(
             "IPEA: non-integer valence electron count not supported");
     sys.n_elec = static_cast<int>(std::lround(n_elec));
-    sys.n_occ = sys.n_elec / 2;
 
     sys.cn.assign(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a) {
@@ -437,10 +437,13 @@ IpeaSystem build_system(const StorageReal* x, const StorageReal* y,
 
     sys.S = xt::zeros<double>({sys.n_ao, sys.n_ao});
     sys.H0 = xt::zeros<double>({sys.n_ao, sys.n_ao});
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if (sys.n_sh > 64)
+#endif
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const double* Ai = sys.xyz[static_cast<std::size_t>(si.atom)].data();
-        for (int j = 0; j < sys.n_sh; ++j) {
+        for (int j = 0; j <= i; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double* Bj =
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
@@ -505,20 +508,6 @@ double repulsive_e(const IpeaSystem& sys) {
     return e;
 }
 
-double dispersion_e(const IpeaSystem& sys, const int* type) {
-    std::vector<int> Z(static_cast<std::size_t>(sys.n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(sys.n_at));
-    for (int a = 0; a < sys.n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2);
-    return d3.energy;
-}
-
 /// Aufbau (kT=0) or degenerate-shell sharing (ionized ΔSCC).
 ///
 /// xtb `--vip` Fermi-smears the CH4 cation t2 hole to 5/3 each at 300 K
@@ -527,9 +516,9 @@ double dispersion_e(const IpeaSystem& sys, const int* type) {
 /// E(N-1) by ~0.1 eV. Sharing remaining electrons equally across MOs
 /// within `deg_tol` (0.05 Eh, between intra-t2 noise and the ~0.23 Eh
 /// a1–t2 gap) recovers xtb's 1.6667 occupations.
-std::vector<double> occupations(const linalg::RealVector& eps, int n_ao,
-                                int n_elec, double kT_ha) {
-    std::vector<double> n(static_cast<std::size_t>(n_ao), 0.0);
+void occupations(const linalg::RealVector& eps, int n_ao, int n_elec,
+                 double kT_ha, std::vector<double>& n) {
+    std::fill(n.begin(), n.end(), 0.);
     if (n_elec < 0 || n_elec > 2 * n_ao)
         throw std::runtime_error(
             "IPEA: n_elec out of range for the AO basis (n_elec="
@@ -541,7 +530,7 @@ std::vector<double> occupations(const linalg::RealVector& eps, int n_ao,
             n[static_cast<std::size_t>(i)] = 2.0;
         if (rem)
             n[static_cast<std::size_t>(nd)] = 1.0;
-        return n;
+        return;
     }
     constexpr double deg_tol = 0.05; // Hartree
     int remaining = n_elec;
@@ -560,29 +549,6 @@ std::vector<double> occupations(const linalg::RealVector& eps, int n_ao,
         remaining -= take;
         i = j;
     }
-    return n;
-}
-
-void accumulate_density(const linalg::RealVector& eps,
-                        const linalg::RealMatrix& C, int n_ao, int n_elec,
-                        double kT_ha, linalg::RealMatrix& P,
-                        linalg::RealMatrix* W) {
-    const std::vector<double> nocc = occupations(eps, n_ao, n_elec, kT_ha);
-    P = xt::zeros<double>({n_ao, n_ao});
-    if (W)
-        *W = xt::zeros<double>({n_ao, n_ao});
-    for (int o = 0; o < n_ao; ++o) {
-        const double ni = nocc[static_cast<std::size_t>(o)];
-        if (ni < 1e-16)
-            continue;
-        for (int mu = 0; mu < n_ao; ++mu)
-            for (int nu = 0; nu < n_ao; ++nu) {
-                const double cc = C(mu, o) * C(nu, o);
-                P(mu, nu) += ni * cc;
-                if (W)
-                    (*W)(mu, nu) += ni * eps(o) * cc;
-            }
-    }
 }
 
 struct SccOut {
@@ -596,35 +562,36 @@ struct SccOut {
 };
 
 SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
-                  double mix_beta, double kT_ha, Runtime* host = nullptr) {
-    std::vector<double> q(static_cast<std::size_t>(sys.n_sh), 0.0);
+                  double mix_beta, double kT_ha, bool want_grad,
+                  Runtime* host) {
+    const int n = sys.n_ao;
+    std::vector<double> q(sys.n_sh), q_at(sys.n_at), q_out(sys.n_sh), occ(n);
     internal::ChargeMixer mixer(mix_beta, 6);
     SccOut out;
+    out.V.resize(sys.n_sh);
+    auto& V = out.V;
+    auto update_potential = [&] {
+        std::fill(q_at.begin(), q_at.end(), 0.);
+        for (int i = 0; i < sys.n_sh; ++i)
+            q_at[sys.sh[i].atom] += q[i];
+        for (int i = 0; i < sys.n_sh; ++i) {
+            const auto& shell = sys.sh[i];
+            double v =
+                internal::IpeaCubic{shell.gam3}.potential(q_at[shell.atom]);
+            for (int j = 0; j < sys.n_sh; ++j)
+                v += sys.gamma[i * sys.n_sh + j] * q[j];
+            V[i] = v;
+        }
+    };
     linalg::RealMatrix H = sys.H0;
-    std::pair<linalg::RealVector, linalg::RealMatrix> sol;
-    linalg::RealMatrix P_it;
-    std::vector<double> q_out;
+    out.P.resize(H.shape());
+    linalg::GeneralizedEigenSolver solver(n);
+    int occupied = 0;
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
         host, max_scc, scc_tol,
         [&] {
-            std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
-            for (int i = 0; i < sys.n_sh; ++i)
-                q_at[static_cast<std::size_t>(
-                    sys.sh[static_cast<std::size_t>(i)].atom)] +=
-                    q[static_cast<std::size_t>(i)];
-            std::vector<double> V(static_cast<std::size_t>(sys.n_sh), 0.0);
-            for (int i = 0; i < sys.n_sh; ++i) {
-                double v = 0;
-                for (int j = 0; j < sys.n_sh; ++j)
-                    v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                         * q[static_cast<std::size_t>(j)];
-                const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
-                v += sys.sh[static_cast<std::size_t>(i)].gam3
-                     * q_at[static_cast<std::size_t>(ia)]
-                     * q_at[static_cast<std::size_t>(ia)];
-                V[static_cast<std::size_t>(i)] = v;
-            }
+            update_potential();
             H = sys.H0;
             for (int i = 0; i < sys.n_sh; ++i) {
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
@@ -641,18 +608,30 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
             }
         },
         [&] {
-            sol = linalg::diagonalize_fock_generalized(H, sys.S);
-            accumulate_density(sol.first, sol.second, sys.n_ao, sys.n_elec,
-                               kT_ha, P_it, nullptr);
+            solver.solve(H, sys.S);
+            occupations(solver.eigenvalues(), n, sys.n_elec, kT_ha, occ);
+            // Column-major C. Reuse the spent Hamiltonian for C sqrt(occ).
+            const auto& C = solver.eigenvectors();
+            occupied = 0;
+            while (occupied < n && occ[occupied] > 0) {
+                const double weight = std::sqrt(occ[occupied]);
+                for (int i = 0; i < n; ++i)
+                    H(i, occupied) = C(i, occupied) * weight;
+                ++occupied;
+            }
+            linalg::internal::syrk_lower('N', n, occupied, 1., H.data(), n, 0.,
+                                         out.P.data(), n);
+            for (int j = 0; j < n; ++j)
+                for (int i = j + 1; i < n; ++i)
+                    out.P(j, i) = out.P(i, j);
         },
         [&] {
-            q_out.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
             for (int i = 0; i < sys.n_sh; ++i) {
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                 double pop = 0;
                 for (int ia = 0; ia < si.nao; ++ia)
                     for (int nu = 0; nu < sys.n_ao; ++nu)
-                        pop += P_it(si.ao0 + ia, nu) * sys.S(si.ao0 + ia, nu);
+                        pop += out.P(nu, si.ao0 + ia) * sys.S(nu, si.ao0 + ia);
                 q_out[static_cast<std::size_t>(i)] = pop - si.n0;
             }
             out.residual = 0;
@@ -672,10 +651,17 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
             + " e > scc_tol " + std::to_string(scc_tol)
             + "); raise max_scc or lower mix_beta");
 
-    const auto& C = sol.second;
-    accumulate_density(sol.first, C, sys.n_ao, sys.n_elec, kT_ha, out.P,
-                       &out.W);
-
+    if (want_grad) {
+        out.W.resize(H.shape());
+        for (int j = 0; j < occupied; ++j)
+            for (int i = 0; i < n; ++i)
+                H(i, j) = solver.eigenvectors()(i, j) * occ[j]
+                          * solver.eigenvalues()(j);
+        linalg::internal::gemm('N', 'T', n, n, occupied, 1., H.data(), n,
+                               solver.eigenvectors().data(), n, 0.,
+                               out.W.data(), n);
+    }
+    update_potential();
     double e_h0 = 0;
     for (int mu = 0; mu < sys.n_ao; ++mu)
         for (int nu = 0; nu < sys.n_ao; ++nu)
@@ -686,32 +672,11 @@ SccOut scc_energy(const IpeaSystem& sys, double scc_tol, int max_scc,
             e2 += 0.5 * q[static_cast<std::size_t>(i)]
                   * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
                   * q[static_cast<std::size_t>(j)];
-    std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
-    for (int i = 0; i < sys.n_sh; ++i)
-        q_at[static_cast<std::size_t>(
-            sys.sh[static_cast<std::size_t>(i)].atom)] +=
-            q[static_cast<std::size_t>(i)];
     double e3 = 0;
-    for (int a = 0; a < sys.n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const double qa = q_at[static_cast<std::size_t>(a)];
-        e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa
-              * qa;
-    }
+    for (int a = 0; a < sys.n_at; ++a)
+        e3 += internal::IpeaCubic{sys.sh[sys.atom_sh0[a]].gam3}.energy(q_at[a]);
     out.energy_eh = e_h0 + e2 + e3;
-    out.q = q;
-    out.V.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
-    for (int i = 0; i < sys.n_sh; ++i) {
-        double v = 0;
-        for (int j = 0; j < sys.n_sh; ++j)
-            v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                 * q[static_cast<std::size_t>(j)];
-        const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
-        v += sys.sh[static_cast<std::size_t>(i)].gam3
-             * q_at[static_cast<std::size_t>(ia)]
-             * q_at[static_cast<std::size_t>(ia)];
-        out.V[static_cast<std::size_t>(i)] = v;
-    }
+    out.q = std::move(q);
     return out;
 }
 
@@ -908,50 +873,6 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
             }
         }
     }
-
-    std::vector<int> Z(static_cast<std::size_t>(n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2);
-    for (int a = 0; a < n_at; ++a) {
-        g[static_cast<std::size_t>(a)][0] -=
-            d3.forces[static_cast<std::size_t>(a)][0];
-        g[static_cast<std::size_t>(a)][1] -=
-            d3.forces[static_cast<std::size_t>(a)][1];
-        g[static_cast<std::size_t>(a)][2] -=
-            d3.forces[static_cast<std::size_t>(a)][2];
-    }
-}
-
-struct TotalOut {
-    double energy_ev = 0;
-    double residual = 0;
-    int iterations = 0;
-    std::vector<std::array<double, 3>> grad_ha_bohr;
-};
-
-TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
-                         const StorageReal* z, const int* type, int n_at,
-                         int charge, double scc_tol, int max_scc,
-                         double mix_beta, bool want_grad, double kT_ha,
-                         Runtime* host = nullptr) {
-    const IpeaSystem sys = build_system(x, y, z, type, n_at, charge);
-    const SccOut scc = scc_energy(sys, scc_tol, max_scc, mix_beta, kT_ha, host);
-    const double e_rep = repulsive_e(sys);
-    const double e_disp = dispersion_e(sys, type);
-    TotalOut out;
-    out.energy_ev = (scc.energy_eh + e_rep + e_disp) * kHa2eV;
-    out.residual = scc.residual;
-    out.iterations = scc.iterations;
-    if (want_grad)
-        nuclear_gradient(sys, scc, type, out.grad_ha_bohr);
-    return out;
 }
 
 } // namespace
@@ -990,10 +911,24 @@ void IPEA::launch(const LaunchContext& ctx) {
     AccReal* fz = f.span(kAtom_fz);
 
     const bool do_f = with_forces && ctx.forces_requested;
-    const TotalOut out =
-        total_energy_eV(x, y, z, type, n_at, charge, scc_tol, max_scc, mix_beta,
-                        do_f, 0.0, ctx.runtime.exec.runtime);
-    energy_ = out.energy_ev;
+    auto sys = build_system(x, y, z, type, n_at, charge);
+    if (sys.n_elec % 2)
+        throw std::runtime_error(
+            "IPEA: closed-shell ground state requires an even valence count");
+    const auto solve = [&](double kt, bool grad) {
+        return scc_energy(sys, scc_tol, max_scc, mix_beta, kt, grad,
+                          ctx.runtime.exec.runtime);
+    };
+    const auto out = solve(0., do_f);
+    gpw::D3MolecularWorkspace d3;
+    d3.resize(n_at);
+    d3.z.assign(type, type + n_at);
+    d3.pos = sys.xyz;
+    double dispersion = 0;
+    std::vector<std::array<double, 3>> forces(n_at);
+    d3.evaluate(gpw::d3_molecular_reference(), kIpeaD3s6, kIpeaD3s8, kIpeaD3a1,
+                kIpeaD3a2, 25., 50., dispersion, forces);
+    energy_ = (out.energy_eh + repulsive_e(sys) + dispersion) * kHa2eV;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
     vip_ = 0;
@@ -1002,37 +937,32 @@ void IPEA::launch(const LaunchContext& ctx) {
     f.meta.get(kEnergyElectronic) += energy_;
 
     if (compute_vip || compute_vea) {
-        // N-electron must be even; ionized ΔSCC shares degenerate shells.
-        const IpeaSystem sys0 = build_system(x, y, z, type, n_at, charge);
-        if (sys0.n_elec % 2 != 0)
-            throw std::runtime_error(
-                "IPEA: VIP/VEA require a closed-shell N-electron state "
-                "(even valence count); odd ground state is spin-gfn-xtb");
-        const double kT_ha =
-            units::kB_ev_per_k * kIpeaEtempK / units::kHartreeInEv;
+        // Geometry-only repulsion and D3 cancel in both vertical differences.
+        const double kt = units::kB_ev_per_k * kIpeaEtempK / kHa2eV;
+        const int neutral = sys.n_elec;
         if (compute_vip) {
-            const TotalOut cat = total_energy_eV(
-                x, y, z, type, n_at, charge + 1, scc_tol, max_scc, mix_beta,
-                false, kT_ha, ctx.runtime.exec.runtime);
-            vip_ = (cat.energy_ev - energy_) - kIpeaShiftEv;
+            sys.n_elec = neutral - 1;
+            vip_ = (solve(kt, false).energy_eh - out.energy_eh) * kHa2eV
+                   - kIpeaShiftEv;
         }
         if (compute_vea) {
-            const TotalOut an = total_energy_eV(
-                x, y, z, type, n_at, charge - 1, scc_tol, max_scc, mix_beta,
-                false, kT_ha, ctx.runtime.exec.runtime);
-            vea_ = (energy_ - an.energy_ev) - kIpeaShiftEv;
+            sys.n_elec = neutral + 1;
+            vea_ = (out.energy_eh - solve(kt, false).energy_eh) * kHa2eV
+                   - kIpeaShiftEv;
         }
+        sys.n_elec = neutral;
     }
-
     if (do_f) {
+        std::vector<std::array<double, 3>> gradient;
+        nuclear_gradient(sys, out, type, gradient);
         const double fac = units::kHartreePerBohrInEvPerAngstrom;
         for (int a = 0; a < n_at; ++a) {
-            fx[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][0] * fac);
-            fy[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][1] * fac);
-            fz[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][2] * fac);
+            fx[a] +=
+                static_cast<AccReal>((forces[a][0] - gradient[a][0]) * fac);
+            fy[a] +=
+                static_cast<AccReal>((forces[a][1] - gradient[a][1]) * fac);
+            fz[a] +=
+                static_cast<AccReal>((forces[a][2] - gradient[a][2]) * fac);
         }
     }
 }

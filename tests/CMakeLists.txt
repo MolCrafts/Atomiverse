@@ -765,6 +765,7 @@ atv_unit_test(cpu/semiempirical/basis_data/test_gfn1_tables.cpp REQUIRES SEMIEMP
 atv_unit_test(cpu/semiempirical/basis_data/test_gfn2_xtb_tables.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/basis_data/test_ipea_tables.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_scc.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_ipea_cubic.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb_gamma_lattice.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb_spin.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_derivative.cpp REQUIRES SEMIEMPIRICAL)
