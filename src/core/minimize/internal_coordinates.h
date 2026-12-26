@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../bias/geometry.h"
+#include "wilson_fragments.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -87,9 +88,7 @@ class WilsonMatrix {
                 if (!fixed[a])
                     incidence_[next[a]++] = {i, j};
             }
-        // u and residual have b's length, v, w and normal have x's.
-        auto n = 3 * fixed.size(), m = rows.size();
-        workspace_.resize(2 * (n + m) + std::max(n, m));
+        workspace_.resize(wilson_workspace(3 * fixed.size(), rows.size()));
     }
 
     template <class Image>

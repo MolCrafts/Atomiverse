@@ -239,9 +239,7 @@ __global__ void process(View v, int first, int end, Box box, double cap,
             slopes<stage == Stage::endpoint>(v, index, s, box, cap);
         else
             publish<stage == Stage::restore>(v, index, s, box);
-        if constexpr (!Grid)
-            break;
-        else
+        if constexpr (Grid)
             s.matrix.sync();
     }
 }
@@ -304,6 +302,14 @@ struct WilsonTrials::Storage {
     int small = 0, blocks = 0;
     thrust::device_vector<WilsonTeam> teams;
     GraphRing proposal, endpoint;
+
+    bool launch_trial(GraphRing& ring, cudaStream_t stream) {
+        if (!view.batch || !ring.ready() || !stream
+            || graph_capture::active(stream))
+            return false;
+        ATV_CUDA_CHECK(ring.launch(stream));
+        return true;
+    }
 
     template <Stage stage>
     void enqueue(cudaStream_t stream, Box box = {}, double cap = 0) {
@@ -451,11 +457,8 @@ void WilsonTrials::direction(Box box, double inverse, double cap,
 }
 void WilsonTrials::propose(Box box, double cap, cudaStream_t stream) {
     auto& s = *storage;
-    if (s.view.batch && s.proposal.ready() && stream
-        && !graph_capture::active(stream)) {
-        ATV_CUDA_CHECK(s.proposal.launch(stream));
+    if (s.launch_trial(s.proposal, stream))
         return;
-    }
     s.enqueue<Stage::proposal>(stream, box, cap);
     s.reduce(stream);
     decide<<<1, 1, 0, stream>>>(s.view, s.total.data().get());
@@ -463,11 +466,8 @@ void WilsonTrials::propose(Box box, double cap, cudaStream_t stream) {
 }
 void WilsonTrials::judge(cudaStream_t stream) {
     auto& s = *storage;
-    if (s.view.batch && s.endpoint.ready() && stream
-        && !graph_capture::active(stream)) {
-        ATV_CUDA_CHECK(s.endpoint.launch(stream));
+    if (s.launch_trial(s.endpoint, stream))
         return;
-    }
     s.enqueue<Stage::endpoint>(stream);
     s.reduce(stream);
     accept<<<1, 1, 0, stream>>>(s.view, s.total.data().get());

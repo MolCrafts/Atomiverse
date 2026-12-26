@@ -100,7 +100,8 @@ struct WilsonLayout {
             a += f.atoms;
             m += f.rows;
             f.scratch = workspace;
-            workspace += 5 * size_t(std::max(3 * f.atoms, f.rows));
+            workspace += ATV::minimizer::internal::wilson_workspace(
+                3 * size_t(f.atoms), f.rows);
         }
         atoms.resize(n);
         for (int i = 0; i < n; ++i)
@@ -302,9 +303,9 @@ struct WilsonBlock {
     // Paige and Saunders LSQR, zero start and explicit normal residual as
     // in the CPU WilsonMatrix. A small pivot alone is not convergence.
     __device__ bool solve(bool transpose, const double* b, double* x) {
-        int p = transpose ? n : m, l = transpose ? m : n, stride = max(n, m);
-        double *u = scratch, *v = u + stride, *w = v + stride, *r = w + stride,
-               *normal = r + stride;
+        int p = transpose ? n : m, l = transpose ? m : n;
+        double *u = scratch, *r = u + p, *v = r + p, *w = v + l,
+               *normal = w + l;
         for (int i = rank(); i < l; i += width())
             x[i] = 0;
         double beta = norm(b, p);
