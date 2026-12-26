@@ -19,7 +19,7 @@ factory. Forces accumulate on `kAtom_f*`, energies on `kEnergy`.
 - `cpu::md::FixDfield(Dx, Dy, Dz)` with `polarization_feedback = true` — the
   Zhang–Sprik constant-\(D\) ensemble.
 
-All sections run on CPU only. The case also registers the section
+See the [MD roadmap](../../roadmap/molecular-dynamics.md) for backend coverage. The archive also includes
 `displacement-dfield-md` (the vacuum `FixDfield` foothold, \(\mathbf{E}\equiv
 \mathbf{D}\); `REQUIRES KSPACE MD`), which has no section on this page.
 
@@ -151,9 +151,9 @@ Time-dependent uniform field on classical point charges: an AC cosine envelope
 \(\mathbf{E}(t)=\mathbf{E}_0\cos(2\pi t/T+\varphi)\) with forces
 \(\mathbf{F}_i=q_i\mathbf{E}(t)\) and constant-path potential energy at frozen
 \(E(t)\), via `cpu::md::FixOscillatingEfield`. Offline pin and fair wall use
-LAMMPS variable `fix efield` (equal-style `v_Ez`). Atomiverse public time is
-**fs** (metal-unit twin: \(T=1\) ps, \(\Delta t=0.001\) ps \(\Leftrightarrow\)
-\(T=1000\) fs, \(\Delta t=1\) fs). Fair ratio
+LAMMPS variable `fix efield` (equal-style `v_Ez`). Time follows the run style.
+In `metal`, use \(T=1\) ps and \(\Delta t=0.001\) ps for the historical
+1000 fs period and 1 fs step. Fair ratio
 \(r=T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\approx\mathbf{2.12}\) (≤ 10×).
 
 ### Method
@@ -184,7 +184,7 @@ F_{z,i}(t) = q_i E_z(t).
 Offline pin table (LAMMPS `run 0` at selected steps; full table in the pin
 notes):
 
-| step \(n\) | \(t\) (metal ps / ATV fs) | \(E_z\) [V/Å] | \(U\) [eV] | \(F_{z,1}\) | \(F_{z,2}\) | \(F_{z,3}\) |
+| step \(n\) | \(t\) (ps / fs) | \(E_z\) [V/Å] | \(U\) [eV] | \(F_{z,1}\) | \(F_{z,2}\) | \(F_{z,3}\) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 0 | **0.2** | **−0.8** | 0.2 | −0.2 | 0.1 |
 | 125 | 0.125 / 125 | **0.14142135623731000** | **−0.5656854249492400** | \(q_i E_z\) | … | … |
@@ -214,24 +214,64 @@ frame.span(kAtom_z)[0] = 10.0;
 // … fill atoms 2–3; tags/types/mass as needed
 frame.box = cpu::Box::cubic(20.0);
 
-// Amplitudes [V/Å], period and dt [fs], phase [rad] (default 0).
-const double phi = 2.0 * std::acos(-1.0) * step * dt / period;
-cpu::md::FixOscillatingEfield osc(/*Ex0=*/0.0, /*Ey0=*/0.0, /*Ez0=*/0.2,
-                                  /*period [fs]=*/1000.0, /*dt [fs]=*/1.0, phi);
+// Metal units. Evaluate samples step zero, so fold the sample time into phase.
+const double phase = 2.0 * std::acos(-1.0) * 125 * 0.001 / 1.0;
+cpu::md::FixOscillatingEfield osc(0.0, 0.0, 0.2, 1.0, 0.001, phase);
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator_ref(osc);
 eval.build();
 eval.run(frame);
-// osc.last_Ez() → 0.2 [V/Å] at step 0; frame.meta.get(kEnergy) → −0.8 [eV]
-// Fz[i] → q[i] * Ez
+// osc.last_Ez() is about 0.141421 V/Å at the selected time.
 ```
 
-On `cpu::md::MD` the Component binds at `post_force` +100 and forms
-\(t=n\cdot\Delta t\) from the step index; the caller must pass a `dt`
-consistent with the integrator timestep. Public members: `Ex0`/`Ey0`/`Ez0`,
-`period`, `dt`, `phase`. Files: `fix_oscillating_efield.h`,
-`src/cpu/dynamics/fix_oscillating_efield.cpp`; unit tests in
-`tests/cpu/dynamics/test_fix_oscillating_efield.cpp`.
+### Changing the field between runs
+
+Keep the field and the original Frame. Change any of `Ex0`, `Ey0`, `Ez0`,
+`period` or `phase` between calls to `run`. At completed step \(n\), MD
+recomputes the force with the edited schedule before the first Verlet
+half-kick. After drift it samples step \(n+1\). No intervening zero-step
+call is needed. In C++, borrow the field with `sim.set_evaluator_ref(osc)`
+or `sim.on(md::Phase::post_force).add_ref(osc, 100)`.
+
+This local Python example changes the phase at step 3. The two ions have
+explicit charges in elementary charge units and start at rest.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList
+from atomiverse.md import MD, FixOscillatingEfield
+
+atoms = molpy.Block()
+atoms.insert("x", np.array([5., 12.]))
+for key in ("y", "z"):
+    atoms.insert(key, np.full(2, 8.))
+atoms.insert("mass", np.full(2, 40.))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("charge", np.array([1., -1.]))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.)
+frame["atoms"] = atoms
+
+field = FixOscillatingEfield(0.1, -0.05, 0.2, period=0.008, dt=0.001, phase=0.37)
+sim = MD(dt=0.001, units="metal")
+sim.set_neighbor(NeighborList(3., 0.5))
+sim.set_evaluator(field)
+sim.run(frame, 3)
+field.phase = -0.21
+sim.run(frame, 1)
+print(np.asarray(frame["atoms"]["fx"]))
+```
+
+Use finite amplitudes (V/Å in `metal`), phase in radians and positive finite
+period and timestep (ps in `metal`). The integrator publishes the effective
+`field.dt` at each run boundary. The constructor value or
+`field.set_timestep(h)` applies only without a published clock. Python
+copies the Verlet specification at registration. In C++, replacing a
+borrowed `VelocityVerlet` at the same address changes both kicks and sets
+the field clock to \(n h\) with the new step length \(h\).
 
 ### Validation (oracle: LAMMPS)
 
@@ -269,11 +309,8 @@ case>` prints PIN lines (step, time, Ez, Ufield from fix scalar + potential
 - **Uniform AC cosine only.** No atom-style \(E(\mathbf{r})\), no region mask,
   no arbitrary equal-style expression beyond
   \(\mathbf{E}_0\cos(2\pi t/T+\varphi)\).
-- **Caller supplies `dt`.** The Component does not read the integrator's
-  timestep — `period`/`dt` must stay consistent with the MD schedule for
-  \(t=n\Delta t\) to match the pin.
-- **No pair / electrolyte in the pin.** The gate is the pure field on frozen
-  charges; production MD composes with real potentials.
+- Use an orthorhombic cell. Energy uses unwrapped positions.
+- The MPI launcher cannot carry a borrowed Python field.
 
 ## finite-field-single-electrode — Finite field with a single electrode (Dufils) {#finite-field-single-electrode}
 
