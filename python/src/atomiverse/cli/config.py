@@ -23,6 +23,7 @@ MODULE_TO_DEFINE: Dict[str, str] = {
     "mc": "ATV_BUILD_MC",
     "evaluate": "ATV_BUILD_EVALUATE",
     "vib": "ATV_BUILD_VIB",
+    "fem": "ATV_BUILD_FEM",
     "path": "ATV_BUILD_PATH",
     "hf": "ATV_BUILD_HF",
     "pw": "ATV_BUILD_PW",

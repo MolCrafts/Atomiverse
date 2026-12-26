@@ -339,6 +339,102 @@ digits; ⟨S²⟩ − 2 ≈ 3.410858×10⁻³ (same contamination).
   (`posthf-eri-block-mp2`, `frozen-core-mp2-h2o`); slug = queue id `ump2-o2-sto3g`.
 
 
+## Open-shell UMP2 spin channels
+
+[Standalone C++ case](ump2-open-shell.cpp), linked against `atomiverse` with HF
+enabled. The reference is PySCF 2.15.1, Cartesian STO-3G, all electrons
+correlated, unscaled. All three UHF calculations printed `converged: true`.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py ump2 --geom o2 --basis sto-3g --charge 0 --spin 2 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom oh --basis sto-3g --charge 0 --spin 1 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ump2 --geom water --basis sto-3g --charge 1 --spin 1 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.6339467854502 | -74.3626332768421 | -74.65589871362084 |
+| `e_corr_ss_ha` | -0.045877590878761185 | 0.0 | -0.0016351229571212123 |
+| `e_corr_os_ha` | -0.050515553251017656 | -0.015799144730521106 | -0.026030203117600275 |
+| `e_corr_ha` | -0.09639314412977884 | -0.015799144730521106 | -0.027665326074721486 |
+| `e_tot_mp2_ha` | -147.73033992958 | -74.37843242157263 | -74.68356403969557 |
+
+PySCF's `pyscf/mp/ump2.py` (`_make_eris`, `kernel`) transforms the αα, αβ
+and ββ occupied–virtual blocks. With \(G=(ia|jb)\), \(X=(ib|ja)\) and
+\(\Delta=\epsilon_i+\epsilon_j-\epsilon_a-\epsilon_b\), the opposite-spin sum
+uses \(G^2/\Delta\) once. For each same-spin block the CPU sums
+\((G-X)^2/(4\Delta)\). Swapping the two virtual indices preserves the
+denominator, so this equals the summed PySCF expression
+\(G(G-X)/(2\Delta)\). The dense four-step transform costs \(O(N^5)\)
+time and \(O(N^4)\) storage.
+
+The client seeds O₂ with converged ROHF densities to select the same UHF
+root. For OH it prepares a common π density with CPU UHF (energy tolerance
+1e-12 Ha, gradient tolerance 1e-13, 200 iterations). H₂O⁺ uses the default
+guess. Only the initial spin densities are shared. Each backend solves UHF
+independently and uses its own orbitals and energies for MP2.
+The client requires UHF convergence and absolute error below 1e-8 Ha on
+`uhf.energy()` before comparing the two channels, correlation and total
+at 1e-6 Ha each against the original records. CPU and FP64 CUDA also require
+all five energies to agree with the tight records below to 1e-9 relative,
+without a floor for nonzero values. A zero pin always uses 1e-12 Ha
+absolute. Channel and total additivity and the Frame total converted
+from eV must agree within 1e-12 Ha. OH has two β virtuals, so the ββ space
+is nonempty even though its same-spin pin vanishes by symmetry.
+
+With HF and CUDA enabled, compile the same client as CUDA C++20 and link
+against `atomiverse`. It passes identical geometries, occupations and initial
+guesses to `MP2<UHF>{uhf}.run(frame, guess)` and
+`cuda::scf::MP2{cuda_uhf}.run(frame, guess)`. Both use an SCF tolerance of
+1e-12 and a 200-iteration cap. CPU UHF also uses the tight PySCF orbital
+gradient threshold of 1e-11. Both must match the PySCF pins above. The
+five energies must also agree between backends to 1e-9 relative in FP64.
+For the symmetry zero in OH, use 1e-12 Ha absolute. In single mode the
+Frame stores coordinates in FP32 without a correction column. Round the
+input coordinates once to FP32 before both solves so both Hamiltonians
+use the same geometry. Keep the original PySCF pins and tolerances.
+
+For a convergence diagnostic, repeat the OH input with PySCF 2.15.1,
+setting `mf.conv_tol_grad = 1e-11`, `mf.diis_space = 12` and
+`mf.max_cycle = 200` before `mf.kernel()`. At unchanged `conv_tol = 1e-12`
+this gives `e_corr_ha = -0.015799144746820207`. The orbital-gradient norm
+drops from 1.818e-9 to 6.598e-12. The two PySCF correlation energies differ
+by 1.032e-9 relative. The original OH OS and correlation
+errors were 1.061e-9 relative on CPU and 1.037e-9 on CUDA.
+
+### Tight UHF orbital gradients
+
+All three PySCF 2.15.1 runs printed `converged: true` with the same Cartesian
+basis, occupations and geometries as above.
+
+```bash
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+common=(tools/pyscf_oracle/pin_scf.py ump2 --basis sto-3g --cart --conv-tol 1e-12 --conv-tol-grad 1e-11 --max-cycle 200 --diis-space 12)
+python "${common[@]}" --geom o2 --charge 0 --spin 2
+python "${common[@]}" --geom oh --charge 0 --spin 1
+python "${common[@]}" --geom water --charge 1 --spin 1
+```
+
+| PySCF 2.15.1 field (Ha) | O₂ (9α, 7β) | OH (5α, 4β) | H₂O⁺ (5α, 4β) |
+|---|---:|---:|---:|
+| `e_hf_ha` | -147.63394678545026 | -74.3626332768421 | -74.65589871362087 |
+| `e_corr_ss_ha` | -0.045877590878163024 | 0.0 | -0.0016351229574226352 |
+| `e_corr_os_ha` | -0.05051555324335851 | -0.01579914474682017 | -0.02603020312376542 |
+| `e_corr_ha` | -0.09639314412152153 | -0.01579914474682017 | -0.027665326081188053 |
+| `e_tot_mp2_ha` | -147.73033992957178 | -74.37843242158893 | -74.68356403970206 |
+
+The device transform keeps the UHF AO integrals and spin orbitals resident.
+For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
+contracts the four AO indices in order with \(C^s_i,C^s_v,C^t_o,C^t_v\).
+The third contraction batches over the last AO index. This leaves one
+tile \(G_{ajb}\) at offset \(a+v_s(j+o_t b)\), where \(o_t\) and \(v_s\)
+are occupied and virtual counts. CUB reduces the same expressions as the
+CPU, reading \(G_{bja}\) only for equal spins. Thus the rectangular αβ
+block needs no exchange tile. Transform work is \(O(N^5)\), with
+\(O(N^3)\) additional storage beyond the shared dense AO tensor. The
+device combines the two reduced channels with the requested scale factors
+and writes the correlated total to the Frame in eV.
+
 ## Reference — O₂ UMP2/STO-3G analytic nuclear gradient
 
 Oracle protocol: offline PySCF pin (`tools/pyscf_oracle/pin_scf.py`); numbers
