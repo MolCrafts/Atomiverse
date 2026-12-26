@@ -354,17 +354,23 @@ void bind_scf(nb::module_& m) {
     rhf.def(
         "__init__",
         [](MethodHandle<RHF>* self, const std::string& basis, int charge,
-           double tol, int max_iter) {
+           double tol, int max_iter, bool x2c) {
             new (self) MethodHandle<RHF>(basis_from_name(basis), charge, tol,
                                          max_iter);
+            self->method.x2c = x2c;
         },
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-9,
-        nb::arg("max_iter") = 100,
+        nb::arg("max_iter") = 100, nb::arg("x2c") = false,
         "Construct with basis-set name (the fixed set of Gaussian functions "
         "the orbitals are expanded in — a bigger set is more accurate and "
         "more expensive), molecular charge [e], SCF tolerance on the "
         "energy change per iteration [Hartree], and the iteration cap. "
+        "Set x2c=True for contracted spin-free X2C-1e energies and analytic "
+        "forces on all-electron systems. "
         "An unknown basis name raises ValueError listing the supported ones.");
+    rhf.def_prop_ro(
+        "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
+        "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
