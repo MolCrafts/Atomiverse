@@ -43,7 +43,9 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu"
     sim.set_neighbor(ChainList{3, .3});
     sim.set_integrator(backend::md::VelocityVerlet{1e-5});
     sim.set_evaluator(backend::BondHarmonic{{30}, {spacing}});
-    sim.set_evaluator(backend::PairLJCut(1, 1, 3).set_special_bonds(0, 0, 0));
+    sim.set_evaluator(
+        backend::PairLJCut(1, 1, 3).set_energy_shift(false).set_special_bonds(
+            0, 0, 0));
     sim.set_evaluator(backend::PairCoulCut(3).set_special_bonds(0, 0, 0));
     sim.set_evaluator(
         backend::DihedralCharmm({.1}, {3}, {.2}, {1}, {{0, 0, .5, 1}}));
