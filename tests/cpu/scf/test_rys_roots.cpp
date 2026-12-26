@@ -1,18 +1,7 @@
 /// @file tests/cpu/scf/test_rys_roots.cpp
 /// @brief Validation of native::rys_roots across the domain used by CPU SCF.
 ///
-/// The native ERI engine delegates Boys->roots conversion to a ported copy
-/// of libcint's closed-form rys_root1..5 (nroots <= 5) and an iterative
-/// Jacobi/Schmidt root finder (nroots 6, 7 — f-shell support). This test
-/// asserts:
-///   - nroots in {1..5}: element-wise match vs libcint's CINTrys_roots
-///     at floating-point precision (any drift implies an incomplete port).
-///   - nroots in {6, 7}: the iterative root finder reproduces an
-///     independent reference (libcint CINTrys_roots, which itself uses
-///     the iterative scheme) to <= 1e-10, AND satisfies the Rys
-///     quadrature moment identity sum_i w_i t_i^{2m} = F_m(x) for
-///     m = 0..2N-1 — a libcint-independent mathematical check that holds
-///     as a libcint-independent mathematical check.
+/// Check iterative orders 6 through 9 against the Boys moment identity.
 
 #if defined(ATV_HAS_HF)
 
@@ -48,20 +37,15 @@ const std::vector<double> kSampleX = {
 };
 
 // x values that exercise the iterative root finder's regimes for
-// nroots 6/7: small-x (below SMALLX_LIMIT), the intermediate-T regime
+// nroots 6 through 9: small-x (below SMALLX_LIMIT), the intermediate-T regime
 // where closed-form Chebyshev fits degrade (the motivation for the
 // iterative scheme), the libcint segment_solve breakpoint at x=11,
 // and large-x (above the 35+5N analytic cutoff).
 const std::vector<double> kIterX = {
-    1e-10,  1e-8,   5e-7, // small-x.
-    1e-3,   0.05,   0.5,    1.0,
-    2.5, // low intermediate-T.
-    5.0,    8.0,    10.0,   10.999,
-    11.001, // straddling the x=11 segment split.
-    13.0,   18.0,   25.0,   33.0,
-    44.0,                          // upper intermediate-T.
-    55.0,   64.999, 65.001,        // straddling 35+5*6 large-x cutoff (n=6).
-    69.999, 70.001, 90.0,   150.0, // straddling 35+5*7 large-x cutoff (n=7).
+    0.,  1e-10,  1e-8,   3e-7,   3.001e-7, 5e-7,   1e-3,   .05, .5,     1.,
+    2.5, 5.,     8.,     10.,    10.999,   11.,    11.001, 13., 18.,    25.,
+    33., 44.,    55.,    64.999, 65.,      65.001, 69.999, 70., 70.001, 74.999,
+    75., 75.001, 79.999, 80.,    80.001,   90.,    150.,
 };
 
 constexpr double kTol = 2e-14; // element-wise absolute tolerance vs libcint.
@@ -105,24 +89,17 @@ double boys_ref(int m, double x) {
 //     sum_i w[i] * t_i^{2m} = F_m(x)
 // where t_i^2 = u[i] / (1 + u[i]) is the squared raw Rys root and F_m is
 // the Boys function. In exact arithmetic an N-point Rys quadrature is
-// exact up to m = 2N-1, but the identity is only numerically meaningful
-// for the lower moments: t^{2m} underflows for small roots and the Boys
-// upward recurrence amplifies rounding, so the m ~ 2N-1 moments are
-// ill-conditioned even for libcint's own (ground-truth) roots — at
-// nroots=7, x=1, libcint itself misses the m=13 moment by ~1e-7. The
-// check is therefore applied to m <= 2N-4, the range where the identity
-// holds to ~1e-10 for any correct root set. This is a mathematical
-// correctness check independent of any external integral library.
+// exact up to m = 2N-1. Use the stable series above near zero.
 TEST(RysRoots, RysRootsSatisfiesMomentIdentityForIterativeOrders) {
     constexpr double kMomentTol = 1e-10;
-    for (int nroots = 6; nroots <= 7; ++nroots) {
+    for (int nroots = 6; nroots <= 9; ++nroots) {
         for (double x : kIterX) {
-            double u[8] = {};
-            double w[8] = {};
+            double u[9] = {};
+            double w[9] = {};
             ATV::cpu::scf::native::rys_roots(nroots, x, u, w);
 
             // Numerically well-conditioned moment range.
-            const int m_max = 2 * nroots - 4;
+            const int m_max = 2 * nroots - 1;
             for (int m = 0; m <= m_max; ++m) {
                 double quad = 0.0;
                 for (int i = 0; i < nroots; ++i) {
@@ -139,28 +116,15 @@ TEST(RysRoots, RysRootsSatisfiesMomentIdentityForIterativeOrders) {
     }
 }
 
-// ── Unsupported nroots -> catchable exception, not abort (item 14) ─────
-//
-// nroots > 7 (reachable through g/h shells) and nroots < 1 are outside
-// the supported 1..7 domain. The production contract *after*
-// scf-review-05-api-hygiene is a catchable std::invalid_argument whose
-// message names `nroots` — NOT the pre-fix std::fprintf + std::abort(),
-// which terminates the process uncatchably and is unit-untestable.
-//
-// x = 1.0 is benign: it sits in the intermediate regime
-// (SMALLX_LIMIT < x < 35 + 5*nroots), so the call reaches the domain
-// switch/default branch instead of the small-x or large-x fast paths —
-// which is exactly the branch that must now throw.
-//
-// These tests are placed LAST in the file deliberately: while the pre-fix
-// abort() is still in place they terminate the whole test binary (RED),
-// and every test above has already run by then.
 TEST(RysRoots, RysRootsRejectsUnsupportedNrootsNamingNroots) {
-    double u[8] = {};
-    double w[8] = {};
+    double u[9] = {};
+    double w[9] = {};
+    for (double x : {0., 100.})
+        EXPECT_THROW(ATV::cpu::scf::native::rys_roots(10, x, u, w),
+                     std::invalid_argument);
     try {
-        ATV::cpu::scf::native::rys_roots(8, 1.0, u, w);
-        ADD_FAILURE() << "expected rys_roots(8, 1.0, ...) to throw";
+        ATV::cpu::scf::native::rys_roots(10, 1.0, u, w);
+        ADD_FAILURE() << "expected rys_roots(10, 1.0, ...) to throw";
     } catch (const std::invalid_argument& e) {
         EXPECT_NE(std::string(e.what()).find("nroots"), std::string::npos)
             << "exception message must name nroots, got: " << e.what();
@@ -168,8 +132,8 @@ TEST(RysRoots, RysRootsRejectsUnsupportedNrootsNamingNroots) {
 }
 
 TEST(RysRoots, RysRootsRejectsNonPositiveNroots) {
-    double u[8] = {};
-    double w[8] = {};
+    double u[9] = {};
+    double w[9] = {};
     EXPECT_THROW(ATV::cpu::scf::native::rys_roots(0, 1.0, u, w),
                  std::invalid_argument);
     EXPECT_THROW(ATV::cpu::scf::native::rys_roots(-1, 1.0, u, w),
