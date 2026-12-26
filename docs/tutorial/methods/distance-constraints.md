@@ -79,10 +79,33 @@ sim.set_observer(constraint)  # device="cpu"
 ```
 
 The expansion converges only while the spectral radius of \(A\) is below
-one. Bond constraints satisfy that; coupled angle constraints converge slowly
+one. Strongly coupled bonds or angles can converge slowly
 (a rigid water triangle) or not at all, and `FixRattle` or `FixSettle` is the
 solver for those. A higher `order` costs more per sweep and needs fewer sweeps.
-LINCS runs on the CPU only.
+
+For single-GPU C++, add the observer to a CUDA MD driver before calling
+`build()`. This example constrains bond type 1 and the endpoint distance
+of angle type 2. Use the integrator timestep in the same run units.
+
+```cpp
+#include "atomiverse/cuda/dynamics/fix_lincs.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include <utility>
+
+void constrain(ATV::cuda::md::MD& sim, double dt) {
+    ATV::cuda::md::FixLincs fix{dt, 1e-8, 500, 4};
+    fix.constrain_bond(1, 1.0969);
+    fix.constrain_angle(2, 1.78);
+    sim.set_observer(std::move(fix));
+}
+```
+
+Use a positive order. The GPU tolerance has a floor of 64 times the
+integration precision’s machine epsilon. A failed projection raises a
+constraint error when the driver retrieves the result. For a complete
+force-free example with input, see
+[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/dynamics/lincs)
+and the replay instructions in its `REFERENCE.md`.
 
 ## Scope
 

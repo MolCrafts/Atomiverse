@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
 
+#include "atomiverse/cuda/device/compat/cooperative_groups.h"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -35,17 +36,30 @@ struct Direction {
         return x * b.x + y * b.y + z * b.z;
     }
 };
+enum class Projection { Position, Velocity, Reaction };
 struct Lincs {
     int *row = nullptr, *neighbor = nullptr;
     mixed_t *factor = nullptr, *coef = nullptr, *s = nullptr;
     Direction* direction = nullptr;
     mixed_t *rhs = nullptr, *tmp = nullptr, *solution = nullptr;
     std::size_t edges = 0;
+    int blocks = 0, count = 0;
+    int *cluster = nullptr, *active = nullptr, *atoms = nullptr,
+        *start = nullptr, *entries = nullptr;
+    __device__ void power(int k, const mixed_t* current, mixed_t* next) const {
+        mixed_t sum = 0;
+        for (int e = row[k]; e < row[k + 1]; ++e)
+            sum += coef[e] * current[neighbor[e]];
+        next[k] = sum;
+        solution[k] += sum;
+    }
 };
 } // namespace
 
 struct DistanceConstraints::State {
     Lincs lincs;
+    void project(const LaunchContext&, Projection, int, int, mixed_t,
+                 double) const;
     int n_constraints = 0;
     int n_clusters = 0;
     int n_atoms = 0;
@@ -92,6 +106,173 @@ __device__ __forceinline__ void add_position(pos_t* primary, pos_t* correction,
                    load_position(primary, correction, i) + delta);
 }
 
+__device__ Direction bond_vector(Positions p, int2 ij, const cuda::Box& box) {
+    const auto [i, j] = ij;
+    Direction r{load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j),
+                load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j),
+                load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j)};
+    box.min_image(r.x, r.y, r.z);
+    return r;
+}
+// A cooperative grid owns the table when any component exceeds a warp.
+// A sweep has one writer per constraint, then one per constrained atom.
+// The final flag slot is the grid-wide OR of the component flags.
+
+struct GridProjection {
+    Positions p;
+    mixed_t *vx, *vy, *vz;
+    const int2* pair;
+    const mixed_t *d2, *imi, *imj, *ref;
+    mixed_t *lambda, *acc;
+    const fixed_t *fx, *fy, *fz;
+    Lincs l;
+    int n, clusters, order, limit;
+    mixed_t tol;
+    double scale;
+    cuda::Box box;
+    ForceFault* fault;
+    Projection stage;
+};
+
+__global__ void project_grid(GridProjection g) {
+    auto grid = cooperative_groups::this_grid();
+    const int lane = blockIdx.x * blockDim.x + threadIdx.x;
+    const int stride = gridDim.x * blockDim.x;
+    const auto& l = g.l;
+    const bool position = g.stage == Projection::Position;
+    const bool reaction = g.stage == Projection::Reaction;
+    if (state_frozen(g.fault))
+        return;
+    grid.sync();
+    g.box = g.box.current();
+    for (int k = lane; k < g.n; k += stride) {
+        Direction r =
+            g.stage == Projection::Velocity
+                ? bond_vector(g.p, g.pair[k], g.box)
+                : Direction{g.ref[3 * k], g.ref[3 * k + 1], g.ref[3 * k + 2]};
+        mixed_t len = sqrt(r.dot(r));
+        if (!(len > 0) || !isfinite(len))
+            raise_force_fault(g.fault, ForceFault::kConstraint, g.pair[k].x);
+        l.direction[k] = {r.x / len, r.y / len, r.z / len};
+        if (!position && !reaction)
+            g.lambda[k] = len;
+    }
+    if (reaction)
+        for (int a = lane; a < l.count; a += stride) {
+            int i = l.atoms[a], k = l.entries[l.start[a]];
+            mixed_t im = g.pair[k].x == i ? g.imi[k] : g.imj[k];
+            g.acc[3 * i] = decode_force<mixed_t>(g.fx[i]) * im;
+            g.acc[3 * i + 1] = decode_force<mixed_t>(g.fy[i]) * im;
+            g.acc[3 * i + 2] = decode_force<mixed_t>(g.fz[i]) * im;
+        }
+    grid.sync();
+    for (int k = lane; k < g.n; k += stride)
+        for (int e = l.row[k]; e < l.row[k + 1]; ++e)
+            l.coef[e] =
+                l.factor[e] * l.direction[k].dot(l.direction[l.neighbor[e]]);
+    for (int sweep = position ? -1 : 0;; ++sweep) {
+        for (int c = lane; c <= g.clusters; c += stride)
+            l.active[c] = 0;
+        grid.sync();
+        bool needs = false;
+        for (int k = lane; k < g.n; k += stride) {
+            auto ij = g.pair[k];
+            int i = ij.x, j = ij.y;
+            Direction b = l.direction[k];
+            mixed_t error, residual;
+            if (position) {
+                auto r = bond_vector(g.p, ij, g.box);
+                mixed_t d2 = g.d2[k], len2 = r.dot(r), p2 = 2 * d2 - len2;
+                residual = fabs(len2 - d2) / d2;
+                error = sweep < 0 ? b.dot(r) - sqrt(d2)
+                                  : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
+            } else {
+                Direction dv{g.vx[i] - g.vx[j], g.vy[i] - g.vy[j],
+                             g.vz[i] - g.vz[j]};
+                if (reaction) {
+                    // r·(a_i-a_j) + |v_i-v_j|² / ftm2v = 0.
+                    Direction r{g.ref[3 * k], g.ref[3 * k + 1],
+                                g.ref[3 * k + 2]};
+                    Direction da{g.acc[3 * i] - g.acc[3 * j],
+                                 g.acc[3 * i + 1] - g.acc[3 * j + 1],
+                                 g.acc[3 * i + 2] - g.acc[3 * j + 2]};
+                    double target = dv.dot(dv) / g.scale;
+                    double eq = r.dot(da) + target;
+                    residual = fabs(eq) / fmax(1., fabs(target));
+                    error = eq / sqrt(r.dot(r));
+                } else {
+                    error = b.dot(dv);
+                    residual = fabs(error) * g.lambda[k] / g.d2[k];
+                }
+            }
+            if (!isfinite(residual) || (residual > g.tol && sweep >= g.limit))
+                raise_force_fault(g.fault, ForceFault::kConstraint, i);
+            if (sweep < 0 || residual > g.tol) {
+                atomicExch(l.active + l.cluster[k], 1);
+                needs = true;
+            }
+            l.solution[k] = l.rhs[k] = l.s[k] * error;
+        }
+        if (__syncthreads_or(needs) && threadIdx.x == 0)
+            atomicExch(l.active + g.clusters, 1);
+        grid.sync();
+        if (state_frozen(g.fault))
+            return;
+        if (!l.active[g.clusters])
+            break;
+        auto current = l.rhs, next = l.tmp;
+        for (int term = 0; term < g.order; ++term) {
+            for (int k = lane; k < g.n; k += stride) {
+                if (!l.active[l.cluster[k]])
+                    continue;
+                l.power(k, current, next);
+            }
+            grid.sync();
+            auto old = current;
+            current = next;
+            next = old;
+        }
+        if (position || reaction)
+            for (int k = lane; k < g.n; k += stride)
+                if (l.active[l.cluster[k]])
+                    g.lambda[k] += l.s[k] * l.solution[k];
+        for (int a = lane; a < l.count; a += stride) {
+            int i = l.atoms[a];
+            if (!l.active[l.cluster[l.entries[l.start[a]]]])
+                continue;
+            Direction delta{};
+            for (int e = l.start[a]; e < l.start[a + 1]; ++e) {
+                int k = l.entries[e];
+                mixed_t weight = l.s[k] * l.solution[k]
+                                 * (g.pair[k].x == i ? -g.imi[k] : g.imj[k]);
+                delta.x += weight * l.direction[k].x;
+                delta.y += weight * l.direction[k].y;
+                delta.z += weight * l.direction[k].z;
+            }
+            if (reaction) {
+                g.acc[3 * i] += delta.x;
+                g.acc[3 * i + 1] += delta.y;
+                g.acc[3 * i + 2] += delta.z;
+            } else {
+                if (position) {
+                    add_position(g.p.x, g.p.xc, i, delta.x);
+                    add_position(g.p.y, g.p.yc, i, delta.y);
+                    add_position(g.p.z, g.p.zc, i, delta.z);
+                }
+                g.vx[i] += delta.x * g.scale;
+                g.vy[i] += delta.y * g.scale;
+                g.vz[i] += delta.z * g.scale;
+            }
+        }
+        grid.sync();
+    }
+    if (position || reaction)
+        for (int k = lane; k < g.n; k += stride) {
+            Direction r{g.ref[3 * k], g.ref[3 * k + 1], g.ref[3 * k + 2]};
+            g.lambda[k] = -g.lambda[k] / sqrt(r.dot(r));
+        }
+}
+
 // One thread owns a disjoint CSR slice and its endpoints. Fuse projection,
 // sparse series and refinement so each cluster can stop independently.
 template <bool Position>
@@ -107,20 +288,12 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
         return;
     box = box.current();
     const int first = offset[c], end = offset[c + 1];
-    auto bond = [&](int k) {
-        const auto [i, j] = pair[k];
-        Direction r{load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j),
-                    load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j),
-                    load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j)};
-        box.min_image(r.x, r.y, r.z);
-        return r;
-    };
     for (int k = first; k < end; ++k) {
         Direction r;
         if constexpr (Position)
             r = {ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]};
         else
-            r = bond(k);
+            r = bond_vector(p, pair[k], box);
         const mixed_t len = sqrt(r.dot(r));
         if (!(len > 0) || !isfinite(len)) {
             raise_force_fault(fault, ForceFault::kConstraint, pair[k].x);
@@ -145,7 +318,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
             const mixed_t d2 = d2_table[k];
             mixed_t error, residual;
             if constexpr (Position) {
-                const auto r = bond(k);
+                const auto r = bond_vector(p, pair[k], box);
                 const mixed_t len2 = r.dot(r);
                 residual = fabs(len2 - d2) / d2;
                 const mixed_t p2 = 2 * d2 - len2;
@@ -175,11 +348,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
         mixed_t* next = l.tmp;
         for (int term = 0; term < order && end - first > 1; ++term) {
             for (int k = first; k < end; ++k) {
-                mixed_t sum = 0;
-                for (int e = l.row[k]; e < l.row[k + 1]; ++e)
-                    sum += l.coef[e] * current[l.neighbor[e]];
-                next[k] = sum;
-                l.solution[k] += sum;
+                l.power(k, current, next);
             }
             auto* previous = current;
             current = next;
@@ -791,6 +960,44 @@ void DistanceConstraints::build(const BuildContext& ctx) {
         row.push_back(static_cast<int>(neighbor.size()));
     }
     auto& l = state_->lincs;
+    // Keep only bounded molecular groups on the fused thread path.
+    for (int c = 0; c < n_clusters; ++c) {
+        if (offset[c + 1] - offset[c] <= 32)
+            continue;
+        int device, sms, resident;
+        ATV_CUDA_CHECK(cudaGetDevice(&device));
+        ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+            &sms, cudaDevAttrMultiProcessorCount, device));
+        ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+            &resident, project_grid, cuda::kDefaultBlock, 0));
+        l.blocks =
+            std::min(sms * resident, cuda::grid_size(n, cuda::kDefaultBlock));
+        if (!l.blocks)
+            throw std::runtime_error(
+                "LINCS cooperative grid cannot reside on this device");
+        if (n > std::numeric_limits<int>::max() / 2)
+            throw std::overflow_error(
+                "LINCS incidence exceeds CSR index range");
+        std::vector<int> atoms, start{0}, entries, cluster(n);
+        for (int i = 0; i < n_atoms; ++i) {
+            if (incidence[i].empty())
+                continue;
+            atoms.push_back(i);
+            entries.insert(entries.end(), incidence[i].begin(),
+                           incidence[i].end());
+            start.push_back(static_cast<int>(entries.size()));
+        }
+        for (int id = 0; id < n_clusters; ++id)
+            std::fill(cluster.begin() + offset[id],
+                      cluster.begin() + offset[id + 1], id);
+        l.count = static_cast<int>(atoms.size());
+        l.atoms = upload(atoms);
+        l.start = upload(start);
+        l.entries = upload(entries);
+        l.cluster = upload(cluster);
+        l.active = upload(std::vector<int>(n_clusters + 1));
+        break;
+    }
     l.row = upload(row);
     l.s = upload(scale);
     l.edges = neighbor.size();
@@ -803,6 +1010,47 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(device_malloc(&l.rhs, 3 * table.size() * sizeof(mixed_t)));
     l.tmp = l.rhs + n;
     l.solution = l.tmp + n;
+}
+
+void DistanceConstraints::State::project(const LaunchContext& ctx,
+                                         Projection stage, int order, int limit,
+                                         mixed_t tol, double scale) const {
+    auto& f = ctx.frame;
+    const auto& a = f.atoms;
+    GridProjection args{{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr},
+                        a.vx,
+                        a.vy,
+                        a.vz,
+                        pair,
+                        d2,
+                        imi,
+                        imj,
+                        ref,
+                        lambda,
+                        acceleration,
+                        a.fx,
+                        a.fy,
+                        a.fz,
+                        lincs,
+                        n_constraints,
+                        n_clusters,
+                        order,
+                        limit,
+                        tol,
+                        scale,
+                        ctx.runtime.host_box,
+                        f.force_fault,
+                        stage};
+    void* params[] = {&args};
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+        reinterpret_cast<void*>(project_grid), lincs.blocks,
+        cuda::kDefaultBlock, params, 0, stream));
+#else
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
+        project_grid, lincs.blocks, cuda::kDefaultBlock, params, 0, stream));
+#endif
 }
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
@@ -826,6 +1074,12 @@ void DistanceConstraints::launch(const LaunchContext& ctx) {
                           stream>>>(pos, s.pair, s.ref, s.lambda,
                                     s.n_constraints, ctx.runtime.host_box,
                                     f.force_fault);
+    else if (s.lincs.blocks && ctx.at(ATV::md::Phase::post_integrate))
+        s.project(ctx, Projection::Position, expansion_order_, max_iter_, tol_,
+                  1. / dt_);
+    else if (s.lincs.blocks && ctx.at(ATV::md::Phase::final_integrate))
+        s.project(ctx, Projection::Velocity, expansion_order_, max_iter_, tol_,
+                  1.);
     else if (expansion_order_ && ctx.at(ATV::md::Phase::post_integrate))
         lincs_project<true>
             <<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
@@ -920,12 +1174,16 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx) {
     rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0,
                       stream>>>(pos, s.pair, s.ref, s.lambda, s.n_constraints,
                                 ctx.runtime.host_box, f.force_fault);
-    initial_reactions<<<cuda::grid_size(s.n_clusters, block), block, 0,
-                        stream>>>(s.offset, s.pair, s.imi, s.imj, s.ref,
-                                  s.lambda, s.acceleration, a.fx, a.fy, a.fz,
-                                  a.vx, a.vy, a.vz, s.n_clusters,
-                                  ctx.runtime.units.velocity_impulse.scale(),
-                                  tol_, max_iter_, f.force_fault);
+    if (s.lincs.blocks)
+        s.project(ctx, Projection::Reaction, expansion_order_, max_iter_, tol_,
+                  ctx.runtime.units.velocity_impulse.scale());
+    else
+        initial_reactions<<<cuda::grid_size(s.n_clusters, block), block, 0,
+                            stream>>>(
+            s.offset, s.pair, s.imi, s.imj, s.ref, s.lambda, s.acceleration,
+            a.fx, a.fy, a.fz, a.vx, a.vy, a.vz, s.n_clusters,
+            ctx.runtime.units.velocity_impulse.scale(), tol_, max_iter_,
+            f.force_fault);
     constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0,
                         stream>>>(s.lambda, s.ref, s.n_constraints, 1.0,
                                   f.scalars->stress, f.force_fault);
@@ -943,6 +1201,11 @@ void DistanceConstraints::destroy(const DestroyContext& ctx) {
     cudaFree(state_->lambda);
     cudaFree(state_->acceleration);
     const auto& l = state_->lincs;
+    cudaFree(l.atoms);
+    cudaFree(l.start);
+    cudaFree(l.entries);
+    cudaFree(l.cluster);
+    cudaFree(l.active);
     cudaFree(l.row);
     cudaFree(l.neighbor);
     cudaFree(l.factor);
@@ -962,6 +1225,9 @@ std::size_t DistanceConstraints::memory_bytes() const {
                     + n * (sizeof(Direction) + 4 * sizeof(mixed_t))
               : 0;
     return extra
+           + (l.blocks
+                  ? (3 * n + 2 * l.count + state_->n_clusters + 2) * sizeof(int)
+                  : 0)
            + static_cast<std::size_t>(state_->n_clusters + 1) * sizeof(int)
            + static_cast<std::size_t>(state_->n_constraints)
                  * (sizeof(int2) + 7 * sizeof(mixed_t))

@@ -31,15 +31,24 @@ Compile `client.cpp` as C++20 linked to `atomiverse` for CPU. Compile the
 same file as CUDA C++20 for the single-GPU driver. Compare the two outputs
 component by component at the tolerances below.
 
-Each GPU thread owns one connected cluster. For unit bond directions B,
+For unit bond directions B,
 endpoint signs c and S = (1/mᵢ + 1/mⱼ)⁻¹ᐟ², the off-diagonal entry
 Aₖₘ sums −Sₖ Sₘ cₖ cₘ (Bₖ · Bₘ)/m over shared endpoints of mass m.
 With the diagonal normalized to one, the truncated inverse of I − A
 is the sum of Aⁿ from zero through the requested order. Each sweep costs
-O(order × (constraints + CSR entries)). Endpoint updates follow the CPU
+O(order × (constraints + CSR entries)). For clusters of at most 32 constraints, one GPU thread owns a cluster and follows CPU
 order. Position impulses accumulate along the old unit directions, so
 the multiplier for the unnormalized reference vector is −Σμ/|r| before
 the Verlet virial scale. Velocity projection uses the new directions.
+
+If any cluster exceeds 32 constraints, a cooperative grid projects the
+whole table. Each constraint computes one sparse row per power, then each
+atom gathers signed contributions from its incident constraints to apply
+−M⁻¹Bᵀμ once. Grid barriers separate powers and updates. Convergence flags
+stop each cluster independently. At step zero the same solve projects
+accelerations using r·Δa + |Δv|²/ftm2v = 0, the second derivative of the
+distance constraint in run units. The extra incidence storage is linear
+in constrained atoms and constraints.
 
 With LJ units choose
 one length unit = 1 nm, one time unit = 1 ps and one mass unit = 1 Da.
