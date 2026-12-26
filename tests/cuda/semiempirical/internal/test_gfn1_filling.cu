@@ -1,6 +1,7 @@
 /// @file tests/cuda/semiempirical/internal/test_gfn1_filling.cu
 /// @brief Restricted filling and density on fixed spectra.
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_filling.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
@@ -68,6 +69,30 @@ TEST_F(Gfn1Filling, FillConservesChargeAcrossDegenerateLevels) {
     for (int i = 0; i < 4; ++i)
         EXPECT_NEAR(h[i], 0.5, 1e-13);
 }
+TEST_F(Gfn1Filling, FillBalancesTailsAcrossBlocks) {
+    constexpr int n = 130;
+    double levels[n] = {};
+    const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree
+                     * std::log(3.);
+    for (int i = 0; i < n; ++i)
+        levels[i] = i < n / 2 ? -e : e;
+    double* buffer;
+    ATV_CUDA_CHECK(cudaMalloc(&buffer, (2 * n + 1) * sizeof(double)));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(buffer, levels, sizeof(levels), cudaMemcpyHostToDevice));
+    Filling fill(n, n / 2, 10000);
+    fill.fill(buffer, buffer + n, buffer + 2 * n, nullptr);
+    double result[n + 1];
+    ATV_CUDA_CHECK(
+        cudaMemcpy(result, buffer + n, sizeof(result), cudaMemcpyDeviceToHost));
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(result[i], i < n / 2 ? 1.5 : 0.5, 1e-13);
+    EXPECT_NEAR(result[n],
+                -2 * n * (0.75 * std::log(0.75) + 0.25 * std::log(0.25)),
+                1e-12);
+    ATV_CUDA_CHECK(cudaFree(buffer));
+}
+
 TEST_F(Gfn1Filling, DensityUsesSignedFractionalWeights) {
     const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree
                      * std::log(3.);

@@ -14,6 +14,33 @@ TEST(EigenSolver, BuildRejectsReadbackForResidentCalls) {
         std::invalid_argument);
 }
 
+TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
+    // S=diag(4,1), H={{8,2},{2,2}}, X=S^(-1/2). Check H C=S C e
+    // after the X backtransform, without assuming eigenvector signs.
+    double host[10] = {2, 1, 1, 2};
+    double* data;
+    int* info;
+    ATV_CUDA_CHECK(cudaMalloc(&data, sizeof(host)));
+    ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(data, host, sizeof(host), cudaMemcpyHostToDevice));
+    EigenSolver solver;
+    solver.build(2, data + 4, data + 8, nullptr);
+    solver.launch(2, data, data + 4, data + 8, nullptr, info);
+    ATV_CUDA_CHECK(
+        cudaMemcpy(host, data, sizeof(host), cudaMemcpyDeviceToHost));
+    for (int j = 0; j < 2; ++j) {
+        double x = 0.5 * host[4 + 2 * j], y = host[5 + 2 * j], e = host[8 + j];
+        EXPECT_NEAR(e, 1 + 2 * j, 1e-13);
+        EXPECT_NEAR(8 * x + 2 * y, 4 * x * e, 1e-13);
+        EXPECT_NEAR(2 * x + 2 * y, y * e, 1e-13);
+        EXPECT_NEAR(4 * x * x + y * y, 1, 1e-13);
+    }
+    EXPECT_NEAR(host[4] * host[6] + host[5] * host[7], 0, 1e-13);
+    ATV_CUDA_CHECK(cudaFree(data));
+    ATV_CUDA_CHECK(cudaFree(info));
+}
+
 TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun) {
     for (int n : {2, 33}) {
         EigenSolver solver;

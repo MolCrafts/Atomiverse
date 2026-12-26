@@ -42,6 +42,7 @@ struct State {
     cpu::semiempirical::internal::Gfn1Symmetry symmetry;
     unsigned rejected;
     int error, iterations, count, first;
+    bool more;
     double residual, entropy, trace, internal, energy, nuclear;
     double gram[depth][depth], coef[depth + 1];
 };
@@ -297,9 +298,9 @@ __global__ void decide(State* state, double tolerance, int budget,
         atomicCAS(&st.error, 0, -3);
     if (!st.error && st.residual > tolerance && st.iterations >= budget)
         st.error = -4;
-    bool more = !st.error && st.residual > tolerance;
-    cudaGraphSetConditional(again, more);
-    if (!more)
+    st.more = !st.error && st.residual > tolerance;
+    cudaGraphSetConditional(again, st.more);
+    if (!st.more)
         return;
     if (st.count == depth)
         st.first = (st.first + 1) % depth;
@@ -316,7 +317,7 @@ __global__ void decide(State* state, double tolerance, int budget,
 __global__ void mix(System s) {
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
     const auto& st = *s.state;
-    if (i >= m || st.error || st.residual != 0)
+    if (i >= m || !st.more)
         return;
     double q = 0;
     for (int j = 0; j < st.count; ++j)

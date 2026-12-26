@@ -6,6 +6,7 @@ namespace ATV::cpu::semiempirical::internal {
 // half turns and inversion. Each bit in the group denotes one operation.
 // Unlike project_rhf_reflection, each site can be checked independently.
 struct Gfn1Symmetry {
+    static constexpr double noise = 64 * std::numeric_limits<double>::epsilon();
     double center[3];
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
@@ -27,7 +28,7 @@ struct Gfn1Symmetry {
         void project(unsigned group, const double* x, double* gradient) const {
         // Preserve resolved gradients of symmetry-broken electronic states.
         // Same FP64 roundoff scale as core/rhf_reflection.h, here in Eh/Bohr.
-        constexpr double noise = 64 * std::numeric_limits<double>::epsilon();
+
         const unsigned fixed = group & matches(x, x);
         for (int k = 0; k < 3; ++k) {
             unsigned reversed = k == 0 ? 0xaa : k == 1 ? 0xcc : 0xf0;

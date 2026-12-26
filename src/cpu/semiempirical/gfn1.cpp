@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -322,7 +323,19 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
     mixer.reset(sys.n_sh, mix_beta);
     SccOut out;
     linalg::RealMatrix H = sys.H0;
-    std::pair<linalg::RealVector, linalg::RealMatrix> sol;
+    // Same lower-triangle syevd and symmetric orthogonalization as
+    // diagonalize_fock. Retain both GEMM destinations and the documented
+    // LAPACK workspace for this geometry across all charge iterations.
+    const int n = sys.n_ao;
+    if (1.0 + 6.0 * n + 2.0 * n * n
+        > std::numeric_limits<xt::blas_index_t>::max())
+        throw std::length_error(
+            "GFN1: eigensolver workspace exceeds LAPACK range");
+    linalg::RealMatrix transformed(H.shape()), coefficients(H.shape());
+    auto spectrum =
+        linalg::RealVector::from_shape({static_cast<std::size_t>(n)});
+    std::vector<double> work(1 + 6 * n + 2 * n * n);
+    std::vector<xt::blas_index_t> iwork(3 + 5 * n);
     internal::Gfn1Filling filling(sys.n_ao, sys.n_occ, kelvin);
     const auto X = linalg::build_orthogonalization_matrix(sys.S);
     std::vector<double> q_out(sys.n_sh);
@@ -366,9 +379,22 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
             }
         },
         [&] {
-            sol = linalg::diagonalize_fock(H, X);
-            filling.fill(sol.first);
-            filling.density(sol.second, out.P, false);
+            using linalg::internal::gemm;
+            gemm('N', 'N', n, n, n, 1., H.data(), n, X.data(), n, 0.,
+                 coefficients.data(), n);
+            gemm('T', 'N', n, n, n, 1., X.data(), n, coefficients.data(), n, 0.,
+                 transformed.data(), n);
+            const int info = cxxlapack::syevd<xt::blas_index_t>(
+                'V', 'L', n, transformed.data(), n, spectrum.data(),
+                work.data(), static_cast<xt::blas_index_t>(work.size()),
+                iwork.data(), static_cast<xt::blas_index_t>(iwork.size()));
+            if (info)
+                throw std::runtime_error("GFN1: syevd failed, info="
+                                         + std::to_string(info));
+            filling.fill(spectrum);
+            gemm('N', 'N', n, n, n, 1., X.data(), n, transformed.data(), n, 0.,
+                 coefficients.data(), n);
+            filling.density(coefficients, out.P, false);
         },
         [&] {
             out.electron_count = 0;
@@ -401,7 +427,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
 
     // At fixed N the occupation derivative cancels against -T dS.
     if (want_grad)
-        filling.density(sol.second, out.W, true);
+        filling.density(coefficients, out.W, true);
     out.entropy = filling.entropy;
     out.occupations = std::move(filling.occ);
 
