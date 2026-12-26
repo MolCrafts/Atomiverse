@@ -11,6 +11,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::RESPCharges
 
+::: ATV::cpu::scf::DirectRPA
+
+::: ATV::cpu::scf::DirectRPAResult
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
@@ -141,5 +145,7 @@ See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestr
 ::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1
+
+::: ATV::cpu::semiempirical::IPEA
 
 ::: ATV::electronic::XcFunctional
