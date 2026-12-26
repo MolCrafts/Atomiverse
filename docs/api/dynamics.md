@@ -251,6 +251,19 @@ Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
 
 ::: ATV::cuda::minimizer::FIRE
 
+## Harmonic umbrella windows
+
+See the [Python example](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window)
+for tag order, units and the signed torsion convention.
+
+::: ATV::cpu::bias::DistanceCV
+
+::: ATV::cpu::bias::AngleCV
+
+::: ATV::cpu::bias::DihedralCV
+
+::: ATV::cpu::bias::HarmonicBias
+
 ## Harmonic RMSD restraint
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

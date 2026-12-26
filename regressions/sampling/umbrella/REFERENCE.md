@@ -140,3 +140,21 @@ checks only the selected rows. A single lane evaluates the same imaged
 geometry, signed gradients and virtual work as the CPU in FP64. It adds
 forces through the Frame force codec and forms stress before quantization.
 Each restraint costs constant work between remaps and needs no reduction.
+
+### Python replay
+
+With the PATH, EVALUATE and MD bindings installed, run
+`python regressions/sampling/umbrella/umbrella_python.py` from the repository
+root. Each case runs through Evaluate and zero-step MD with both row orders.
+The JSON lines give the same output vector as the standalone client above.
+For centered windows the analytic energy, forces and virial vanish, including
+the distance case where OpenMM prints roundoff from unit conversion.
+Replacing either branch case energy by the energy of a displacement wrapped
+to (−π, π] must fail the comparison.
+
+The Python window copies the concrete CV once at construction. Its native
+component uses the same tag lookup, compact gradients and force moments as
+the C++ client. The OpenMM Reference comparators are the
+`ReferenceCalcCustom{Bond,Angle,Torsion}ForceKernel` implementations in
+`platforms/reference/src/ReferenceKernels.cpp` and their `calculateBondIxn`
+routines in `platforms/reference/src/SimTKReference/ReferenceCustom*Ixn.cpp`.

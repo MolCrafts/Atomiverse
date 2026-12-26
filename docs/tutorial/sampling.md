@@ -34,6 +34,55 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Restrain a coordinate with a harmonic window
+
+Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order
+that defines the coordinate. Each selected tag must occur exactly once
+among locally owned atoms. Use a single rank. Reordering rows preserves
+the selection.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 4, 81, 39], dtype=np.int32))
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("atomic_number", np.full(4, 6, dtype=np.uint64))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("x", np.array([2., 2., 3., 3.]))
+atoms.insert("y", np.array([3., 2., 2., 2.]))
+atoms.insert("z", np.array([2., 2., 2., 3.]))
+frame["atoms"] = atoms
+
+cv = av.DihedralCV(17, 4, 81, 39)
+window = av.HarmonicBias(cv, k=2.5, center=0.0)
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+```
+
+Use `av.DistanceCV(17, 4)` for a distance or `av.AngleCV(17, 4, 81)`
+for the angle at tag 4. Each bond uses the minimum image. Zero lengths
+and undefined torsion planes raise errors. A collinear angle has zero
+gradient. A planar torsion with two defined planes is valid.
+
+The window adds $k(ξ-ξ_0)^2/2$ to the energy. Use a positive `k` in run
+energy per squared coordinate unit. In metal units the coordinate and
+`center` use Å for distance or radians for angles and torsions. The signed
+torsion lies in (−π, π]. Its difference from the center is direct, so
+opposite sides of the cut can be nearly 2π apart.
+
+Each window copies its CV. Register multiple windows with repeated
+`set_evaluator` calls to add their energies, forces and virials. For dynamics
+use `md.set_evaluator(window)` on an `av.MD` driver with an integrator.
+After a run, `last_cv()` and `last_bias_energy()` describe the last
+evaluation of that window. The Frame reports the combined results.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
