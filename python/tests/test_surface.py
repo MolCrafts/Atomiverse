@@ -80,8 +80,12 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
 _SCF_METHODS: tuple[str, ...] = (
+    "Stability", "StabilityResult",
+    "TDA", "TDDFT", "ExcitationChannel", "ExcitedStatesResult",
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
+    "ADC", "IPADC2Result",
     "FCI", "FCIResult",
+    "SelectedCI", "SelectedCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
 
@@ -141,6 +145,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairLJClass2CoulLong",
         "LJTypeCoeff",
         "R4TypeCoeff",
+        "PairCoulDSF",
+        "PairCoulWolf",
         "PairCoulCut",
         "CoulLong",
         "NeighborList",
@@ -151,6 +157,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "XYZ",
         "MC",
         "KMC",
+        "Widom",
+        "WidomPotential",
         "NptMC",
         "GCMC",
         "TranslateMove",
@@ -190,6 +198,12 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "kDftbSpinConstantsLdaHa",
         "single_point",
         "Evaluate",
+        "TDA",
+        "TDDFT",
+        "ExcitationChannel",
+        "ExcitedStatesResult",
+        "Stability",
+        "StabilityResult",
         "RHF",
         "UHF",
         "ROHF",
@@ -198,8 +212,12 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MP2Result",
         "MP3",
         "MP3Result",
+        "ADC",
+        "IPADC2Result",
         "FCI",
         "FCIResult",
+        "SelectedCI",
+        "SelectedCIResult",
         "RKS",
         "UKS",
         "CudaMP2",
@@ -235,6 +253,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "NvtSllod",
         "AngleCosine",
         "FixEfield",
+        "ChargingWork",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
         "ImproperCvff",
         # Thermostatted NEMD of molten salts (spec nemd-thermostats, CPU):
@@ -271,6 +290,8 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
 _MC_NAMES: tuple[str, ...] = (
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",
@@ -380,7 +401,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 132
+        assert len(_CANONICAL_ALL) == 147
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -525,7 +546,7 @@ class TestScfSurface:
     def test_scf_module_exports_methods_and_backend_queries(self) -> None:
         """SCF exports the carried methods and their documented backend queries."""
         scf = importlib.import_module("atomiverse.scf")
-        expected = {*_SCF_METHODS, "backend_info"}
+        expected = {*_SCF_METHODS, "backend_info", "RESPCharges"}
         if _HAS_CUDA_HF:
             expected.update(
                 (*_CUDA_SCF_METHODS, "cuda_backend_info", "cuda_synchronize")
@@ -574,6 +595,8 @@ class TestCoulombSurface:
         from atomiverse.potentials.pair import CoulCut
 
         assert av.PairCoulCut is CoulCut
+        assert av.PairCoulDSF is av.potentials.pair.CoulDSF
+        assert av.PairCoulWolf is av.potentials.pair.CoulWolf
 
     def test_coul_long_is_identity_reexport(self) -> None:
         """``av.CoulLong`` IS ``longrange.CoulLong``."""
