@@ -931,6 +931,16 @@ cuda = "implemented"
 reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
 
 [[capabilities]]
+id = "resp"
+chapter = "multiscale.md"
+label = "Single-stage RESP from supplied potentials"
+scope = "Independent sites, one molecular charge constraint, optional hydrogen exemption."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python replay against AmberTools 26.0 in regressions/scf/properties/resp."
+
+[[capabilities]]
 id = "multiscale.point-charge"
 chapter = "multiscale.md"
 label = "Fixed point-charge embedding"

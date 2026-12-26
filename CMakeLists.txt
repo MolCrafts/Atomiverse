@@ -780,6 +780,7 @@ if(ATV_BUILD_HF)
         src/cpu/observe/lowdin.cpp
         src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
+        src/cpu/observe/resp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
         src/cpu/scf/internal/hueckel_guess.cpp

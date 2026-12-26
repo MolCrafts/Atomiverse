@@ -204,6 +204,7 @@ ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 Stability = _cpp.Stability
 StabilityResult = _cpp.StabilityResult
+RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 TDDFT = _cpp.TDDFT
@@ -215,6 +216,7 @@ __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
 __all__ += ["TDDFT"]
+__all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

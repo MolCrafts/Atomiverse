@@ -46,6 +46,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -66,6 +67,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ghf.h"
@@ -405,6 +407,30 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
+
+    nb::class_<ATV::cpu::RESPCharges>(
+        m, "RESPCharges",
+        "Single-stage RESP on one molecule. qwt is the Amber restraint "
+        "weight in atomic units. ihfree exempts hydrogen.")
+        .def(nb::init<double, bool>(), nb::arg("qwt") = 0.0005,
+             nb::arg("ihfree") = true)
+        .def(
+            "fit_potential",
+            [](const ATV::cpu::RESPCharges& fit,
+               const std::vector<double>& values,
+               const std::vector<std::array<double, 3>>& grid, nb::object frame,
+               double q_tot) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return fit.fit_potential(values, grid, work, q_tot);
+            },
+            nb::arg("values"), nb::arg("grid"), nb::arg("frame"),
+            nb::arg("q_tot"),
+            "Fit one charge per atom with total q_tot in Frame units. "
+            "Supply one potential per probe in Frame units (Hartree/e and "
+            "angstrom for unannotated frames). Returns charges in Frame "
+            "order.");
 
     nb::class_<MethodHandle<RHF>, ATV::cpu::DriverNode> rhf(
         m, "RHF",
