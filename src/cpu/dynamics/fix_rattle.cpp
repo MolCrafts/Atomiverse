@@ -371,7 +371,6 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         refresh_local_(setup);
         snapshot_(setup);
         solve_positions_(setup, /*drift=*/false);
-        constraint_virial_.fill(0.0);
         solve_velocities_(setup);
     }
     if (!velocity_projection_) {
@@ -563,12 +562,12 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx) {
 namespace {
 struct ProjectionRow {
     std::array<double, 3> r, direction;
+    double rhs, error, min_diagonal;
+
     double coefficient(const ProjectionRow& other) const {
         return r[0] * other.direction[0] + r[1] * other.direction[1]
                + r[2] * other.direction[2];
     }
-    double rhs, error;
-    double min_diagonal;
 };
 } // namespace
 
@@ -633,14 +632,13 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
     const int max_iter = max_iter_;
     const int n_clusters = static_cast<int>(local_offset_.size()) - 1;
     const double virial_factor =
-        (velocity_projection_ ? 2.0 : 1.0)
-        / ctx.runtime.units.velocity_impulse(dt_ * dt_);
+        drift ? 2.0 / ctx.runtime.units.velocity_impulse(dt_ * dt_) : 0.0;
     const int n_owned = f.nlocal();
     double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
     int most_iters = 0;
     double failed_residual = 0.0;
 
-#pragma omp parallel for schedule(dynamic, 64)                                 \
+#pragma omp parallel for schedule(static)                                      \
     reduction(max : most_iters, failed_residual)                               \
     reduction(+ : w0, w1, w2, w3, w4, w5)
     for (int c = 0; c < n_clusters; ++c) {
@@ -728,7 +726,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     int most_iters = 0;
     double failed_residual = 0.0;
 
-#pragma omp parallel for schedule(dynamic, 64)                                 \
+#pragma omp parallel for schedule(static)                                      \
     reduction(max : most_iters, failed_residual)
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];

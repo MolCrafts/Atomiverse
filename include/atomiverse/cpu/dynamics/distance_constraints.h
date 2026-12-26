@@ -326,10 +326,12 @@ class DistanceConstraints : public cpu::Constraint,
     /// @brief Snapshot each local constraint's reference bond vector.
     void snapshot_(const cpu::LaunchContext& ctx);
 
-    /// @brief SHAKE position stage, cluster by cluster.
+    /// @brief Apply one cluster correction and return its pre-update error.
     template <class Equation, class Apply>
     double project_sweep_(int begin, int end, Equation equation,
                           Apply apply) const;
+
+    /// @brief Project positions, with a half-step impulse only after drift.
     void solve_positions_(const cpu::LaunchContext& ctx, bool drift);
 
     /// @brief RATTLE velocity stage, cluster by cluster.
