@@ -107,7 +107,10 @@ atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 # vibration
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
-atv_perf_cases(SOURCES vibration/rrho.cu REQUIRES CUDA VIB POTENTIALS FP64)
+if(ATV_BUILD_CUDA)
+    set_source_files_properties(vibration/rrho.cpp PROPERTIES LANGUAGE CUDA)
+endif()
+atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)

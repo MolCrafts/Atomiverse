@@ -5,8 +5,10 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
+#endif
 
 #include <cmath>
 #include <stdexcept>
@@ -77,6 +79,7 @@ ATV_PERF_CASE(s, {"vibration.rrho.cpu",
     driver.set_threads(s.threads());
     measure(s, driver);
 }
+#ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s, {"vibration.rrho.cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
@@ -86,4 +89,5 @@ ATV_PERF_CASE(s, {"vibration.rrho.cuda",
     driver.set_evaluator(ATV::cuda::BondHarmonic{{2}, {0}});
     measure(s, driver);
 }
+#endif
 } // namespace
