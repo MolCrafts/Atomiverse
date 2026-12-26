@@ -98,7 +98,7 @@ TEST_F(ProjectedGradient,
     f.span(kAtom_x)[1] += 0.01;
     EXPECT_THROW(triangle.build({ctx, f}), std::invalid_argument);
     f.span(kAtom_x)[1] = 4;
-    fixed[2] = 0;
+    f.span(minimizer::kAtomFixed)[2] = 0;
     EXPECT_THROW(triangle.build({ctx, f}), std::invalid_argument);
 }
 
