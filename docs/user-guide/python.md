@@ -384,6 +384,46 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+### A slab periodic in x and y
+
+Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
+orthorhombic slab. Omit `CoulLong` and all reciprocal partners. The local
+driver needs a half neighbor list covering the real cutoff, which must be
+less than half each planar period. There are no bonded exclusions or
+neutralizing background.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.from_lengths_tilts([12, 10, 92], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([2.0, 2.0]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([1.0, 91.0]))
+frame["atoms"] = atoms
+
+sim = av.Evaluate(units="lj")
+sim.set_neighbor(av.NeighborList(4.7, 0.2))
+sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7))
+sim.run(frame)
+print(frame.meta["energy"])  # about 4.35828
+```
+
+The ions are 90 lengths apart along z. The dimensionless `accuracy`
+(default `1e-16`) controls the reciprocal tail. Choose `alpha` in inverse
+run lengths and `cutoff` in run lengths to suppress the real-space tail
+separately. For fixed-cell `MD` use the same registration with
+`VelocityVerlet`. Keep charges fixed and preserve the image column `iz`
+so the physical height remains `z + Lz * iz`. Rebuild before the occupied
+height range grows by more than `1 / alpha` from its initial value.
+
 ### Fixed Gaussian charges
 
 Use `av.PairGaussianCoul` (also `av.potentials.pair.GaussianCoul`) with
