@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -983,7 +984,11 @@ void Frame::build_special_list() {
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    std::vector<std::vector<int>> adjacency(static_cast<std::size_t>(n));
+    // Resolve each tag once. Store both directions in contiguous rows to
+    // avoid allocating a separate neighbor vector for every bonded atom.
+    std::vector<std::size_t> offsets(static_cast<std::size_t>(n) + 1);
+    std::vector<int> partners;
+    partners.reserve(std::accumulate(num_bond, num_bond + n, std::size_t{0}));
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
@@ -993,8 +998,21 @@ void Frame::build_special_list() {
                     + std::to_string(bonds(row, b))
                     + "; build shells on the complete graph before "
                       "distribution");
-            adjacency[static_cast<std::size_t>(row)].push_back(it->second);
-            adjacency[static_cast<std::size_t>(it->second)].push_back(row);
+            partners.push_back(it->second);
+            ++offsets[row];
+            ++offsets[it->second];
+        }
+    }
+    // Inclusive sums give row ends. Filling backwards leaves row starts
+    // and the final sentinel. Shells are sorted independently below.
+    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+    std::vector<int> adjacency(offsets.back());
+    std::size_t edge = 0;
+    for (int row = 0; row < n; ++row) {
+        for (int b = 0; b < num_bond[row]; ++b) {
+            const int other = partners[edge++];
+            adjacency[--offsets[row]] = other;
+            adjacency[--offsets[other]] = row;
         }
     }
 
@@ -1002,7 +1020,7 @@ void Frame::build_special_list() {
     // stamp avoids clearing n distances and scanning n rows for every shell.
     std::vector<int> seen(n, -1);
     std::vector<int> reached;
-    reached.reserve(n);
+    reached.reserve(n + adjacency.size());
     std::vector<std::array<int, 3>> counts(n);
     int widest = 0;
     for (int root = 0; root < n; ++root) {
@@ -1013,7 +1031,9 @@ void Frame::build_special_list() {
         for (int& count : counts[root]) {
             const auto end = reached.size();
             for (; begin < end; ++begin) {
-                for (int next : adjacency[reached[begin]]) {
+                const int row = reached[begin];
+                for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
+                    const int next = adjacency[j];
                     if (seen[next] == root)
                         continue;
                     seen[next] = root;

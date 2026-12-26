@@ -516,6 +516,10 @@ TEST(Frame, BuildSpecialListOrdersShortestShellsByRow) {
     frame.add_bond(30, 40, 0);
     frame.add_bond(70, 40, 0);
     frame.add_bond(40, 50, 0);
+    // Reciprocal records and self edges consume slots in both directions
+    // but must never duplicate a shell member or include the root.
+    frame.add_bond(50, 40, 0);
+    frame.add_bond(50, 50, 0);
     frame.build_special_list();
 
     const auto counts = frame.span(kAtom_nspecial);

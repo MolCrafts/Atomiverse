@@ -142,9 +142,7 @@ void copy_optional_f64(const molrs::FrameRef& src, const char* key,
         throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
-    T* out = destination.data();
-    for (int i = 0; i < n; ++i)
-        out[i] = static_cast<T>(values[i]);
+    std::copy_n(values.data(), n, destination.data());
 }
 
 int checked_int(std::uint64_t value, std::string_view field) {
@@ -199,12 +197,17 @@ std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
 
 template <typename T>
 void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
-    std::vector<double> values(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        values[static_cast<std::size_t>(i)] = static_cast<double>(source[i]);
-    molrs::frame_set_column_f64(
-        dst, "atoms", key,
-        ::rust::Slice<const double>(values.data(), values.size()));
+    const auto size = static_cast<std::size_t>(n);
+    if constexpr (std::is_same_v<T, double>) {
+        molrs::frame_set_column_f64(dst, "atoms", key,
+                                    ::rust::Slice<const double>(source, size));
+    } else {
+        std::vector<double> values(size);
+        std::copy_n(source, n, values.data());
+        molrs::frame_set_column_f64(
+            dst, "atoms", key,
+            ::rust::Slice<const double>(values.data(), size));
+    }
 }
 
 /// @brief The body of from_molpy; its molpy reads may raise `rust::Error`
@@ -220,14 +223,9 @@ Frame materialize(const molrs::FrameRef& src) {
             "cpu::from_molpy: required atom columns have inconsistent rows");
 
     Frame frame(n);
-    StorageReal* px = frame.span(kAtom_x).data();
-    StorageReal* py = frame.span(kAtom_y).data();
-    StorageReal* pz = frame.span(kAtom_z).data();
-    for (int i = 0; i < n; ++i) {
-        px[i] = static_cast<StorageReal>(x[i]);
-        py[i] = static_cast<StorageReal>(y[i]);
-        pz[i] = static_cast<StorageReal>(z[i]);
-    }
+    std::copy_n(x.data(), n, frame.span(kAtom_x).data());
+    std::copy_n(y.data(), n, frame.span(kAtom_y).data());
+    std::copy_n(z.data(), n, frame.span(kAtom_z).data());
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -260,9 +258,7 @@ Frame materialize(const molrs::FrameRef& src) {
             throw std::runtime_error(
                 "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
                 "dtype or row count");
-        TagInt* destination = frame.span(kAtom_tag).data();
-        for (int i = 0; i < n; ++i)
-            destination[i] = static_cast<TagInt>(tags[i]);
+        std::copy_n(tags.data(), n, frame.span(kAtom_tag).data());
     }
 
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
