@@ -1,0 +1,137 @@
+"""Warmed energy-only trial pools and separate public MC wall time.
+
+Run at repository root with the root on PYTHONPATH and the compiled scores
+client as argv[1]. Set OMP_NUM_THREADS and OPENMM_CPU_THREADS to the same value.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from time import perf_counter
+
+import numpy as np
+import openmm as mm
+from openmm import unit
+
+from regressions.mc.cbmc.replay import frame_for, sampler
+from tools.openmm_oracle.pin_cbmc import context
+
+threads = int(os.environ["OMP_NUM_THREADS"])
+assert threads == int(os.environ["OPENMM_CPU_THREADS"])
+deck = json.loads(Path("tools/openmm_oracle/inputs/cbmc.json").read_text())
+# Fill each 4 x 4 tile with a branched 16-mer. Use the same first seven
+# backbone and branch sites as the small deck, with nine extra leaves/links.
+tile = [(0, 1), (1, 1), (2, 1), (3, 1), (1, 2), (1, 3), (2, 0)]
+edges = deck["bonds"].copy()
+while len(tile) < 16:
+    x, y = next(
+        (x, y)
+        for x in range(4)
+        for y in range(4)
+        if (x, y) not in tile and any(abs(x - a) + abs(y - b) == 1 for a, b in tile)
+    )
+    parent = next(i for i, (a, b) in enumerate(tile) if abs(x - a) + abs(y - b) == 1)
+    edges.append((parent, len(tile)))
+    tile.append((x, y))
+spacing = 0.8 ** (-1 / 3)
+origins = np.indices((9, 9, 36)).reshape(3, -1).T * [4, 4, 1]
+sites = np.array([(x, y, 0) for x, y in tile])
+xyz = ((origins[:, None, :] + sites).reshape(-1, 3) + 0.5) * spacing
+bonds = (np.arange(len(origins))[:, None, None] * 16 + edges).reshape(-1, 2)
+case = deck["cases"]["bridge"]
+case["path"] = [0, 1, 2, 3]
+deck.update(
+    positions=xyz,
+    bonds=bonds.tolist(),
+    tags=list(range(len(xyz))),
+    box=36 * spacing,
+    r0=spacing,
+    K=20.0,
+    epsilon=1.0,
+    sigma=1.0,
+    bond_sigma=spacing / 2,
+)
+points = (
+    np.asarray(case["pools"]).reshape(-1, 2, 3) - [11.8, 5, 5]
+) * spacing / 0.6 + xyz[0]
+points %= deck["box"]
+ctx = context(deck, "CPU", False)
+print(
+    json.dumps(
+        dict(
+            n=len(xyz),
+            threads=threads,
+            load=os.getloadavg(),
+            version=mm.version.full_version,
+            scores=len(points),
+            cutoff=deck["cutoff"],
+            density=0.8,
+        )
+    )
+)
+with subprocess.Popen(
+    [sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+) as proc:
+    print(
+        len(xyz),
+        len(bonds),
+        deck["box"],
+        deck["K"],
+        spacing,
+        1,
+        1,
+        deck["cutoff"],
+        file=proc.stdin,
+    )
+    np.savetxt(proc.stdin, xyz)
+    np.savetxt(proc.stdin, bonds, fmt="%d")
+    np.savetxt(proc.stdin, points.reshape(-1, 6))
+    positions = xyz.copy()
+    for iteration in range(6):
+        if iteration:
+            print(iteration, file=proc.stdin)
+        proc.stdin.flush()
+        line = next(line for line in proc.stdout if line.startswith("scores "))
+        cpu, *energies = map(float, line.split()[1:])
+        values = []
+        start = perf_counter()
+        for moving in points:
+            positions[1:3] = moving
+            ctx.setPositions(positions)
+            values.append(
+                ctx.getState(getEnergy=True)
+                .getPotentialEnergy()
+                .value_in_unit(unit.kilojoule_per_mole)
+            )
+        elapsed = perf_counter() - start
+        error = max(abs(np.array(values) / energies - 1))
+        if iteration:
+            print(
+                json.dumps(
+                    dict(
+                        cpu=cpu,
+                        oracle=elapsed,
+                        openmm_cpu_relative_difference=error,
+                        version=mm.version.full_version,
+                    )
+                )
+            )
+    assert proc.wait() == 0
+print(json.dumps(dict(load_after=os.getloadavg())))
+for i in range(5):
+    frame = frame_for(deck, xyz)
+    driver = sampler(deck, "bridge", False, 1.0)
+    driver.run(frame, 0)
+    start = perf_counter()
+    driver.run(frame, 1)
+    print(
+        json.dumps(
+            dict(
+                mc=perf_counter() - start,
+                attempts=driver.attempts(),
+                accepts=driver.accepts(),
+            )
+        )
+    )
