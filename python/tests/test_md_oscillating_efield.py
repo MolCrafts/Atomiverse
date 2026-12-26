@@ -53,3 +53,24 @@ def test_live_schedule_and_integrator_clock(argon_frame, n_atoms):
         ftm2v = 1.602176634e-19 * 6.02214076e23 / 10
         impulse = 0.0005 * 0.03 * sum(waves) * ftm2v / 39.948
         np.testing.assert_allclose(np.asarray(atoms["vx"]) - before, impulse, rtol=0, atol=1e-12)
+
+
+def test_shared_field_uses_active_driver_units(argon_frame, n_atoms):
+    argon_frame["atoms"].insert("charge", np.ones(n_atoms))
+    argon_frame.meta["units_style"] = "metal"
+    real_frame = argon_frame.copy()
+    real_frame.meta["units_style"] = "real"
+    field = FixOscillatingEfield(1, 0, 0, period=1, dt=0.001)
+    metal = MD(dt=0.001, units="metal")
+    real = MD(dt=0.001, units="real")
+    for sim, frame in ((metal, argon_frame), (real, real_frame)):
+        sim.set_neighbor(NeighborList(2.0, 0.5))
+        sim.set_evaluator(field)
+        sim.run(frame, 0)
+
+    # A unit charge in 1 V/angstrom sees 1 eV/angstrom, converted to kcal/mol/angstrom.
+    kcal_per_mol = 1.602176634e-19 * 6.02214076e23 / 4184
+    np.testing.assert_allclose(real_frame["atoms"]["fx"], kcal_per_mol, rtol=0, atol=1e-12)
+    field.Ex0 = 2
+    metal.run(argon_frame, 0)
+    np.testing.assert_allclose(argon_frame["atoms"]["fx"], 2, rtol=0, atol=1e-12)

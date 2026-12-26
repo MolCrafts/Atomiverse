@@ -3,7 +3,6 @@
 #pragma once
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/oscillating_efield.h"
-#include "atomiverse/core/unit_system.h"
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <cmath>
@@ -38,7 +37,7 @@ namespace md {
 ///
 /// Field amplitudes, period, timestep, charge, force and energy follow the
 /// run's unit profile; the phase \(\varphi\) is in rad. `qe2f` is the run's
-/// `units.electric_field` conversion, prepared in `build()`. Unwrapped
+/// `units.electric_field` conversion at each force evaluation. Unwrapped
 /// coordinates use orthorhombic image flags (triclinic throws).
 ///
 /// Instantaneous energy uses the constant-path formula with \(\mathbf{E}\)
@@ -92,9 +91,6 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
-    }
     /// @brief Track schedule edits after the integrator publishes its timestep.
     /// @return Generation of the force at the completed step.
     std::uint64_t force_revision() const override {
@@ -130,7 +126,6 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
   private:
     mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
     mutable ATV::internal::ForceArgumentRevision clock_revision_;
-    units::Conversion field_units_;
     /// \(2\pi t/T + \varphi\) with \(t = n\cdot\Delta t\).
     double omega_t(BigInt step) const noexcept {
         const double t = static_cast<double>(step) * dt;

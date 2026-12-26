@@ -233,6 +233,8 @@ recomputes the force with the edited schedule before the first Verlet
 half-kick. After drift it samples step \(n+1\). No intervening zero-step
 call is needed. In C++, borrow the field with `sim.set_evaluator_ref(osc)`
 or `sim.on(md::Phase::post_force).add_ref(osc, 100)`.
+If two drivers borrow the same field and run in turn, each uses its own
+unit style to convert the shared amplitudes into forces and energy.
 
 This local Python example changes the phase at step 3. The two ions have
 explicit charges in elementary charge units and start at rest.
