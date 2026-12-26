@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/gb_obc2.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -71,6 +72,9 @@ void bind_potentials(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
+#ifdef ATV_HAS_PATH
+void bind_pimd(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_MC
 void bind_mc(nb::module_& m);
@@ -267,6 +271,15 @@ NB_MODULE(_atomiverse, m) {
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
+#ifdef ATV_HAS_POTENTIALS
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+#endif
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
@@ -432,6 +445,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+#ifdef ATV_HAS_PATH
+    bind_pimd(m);
+#endif
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {

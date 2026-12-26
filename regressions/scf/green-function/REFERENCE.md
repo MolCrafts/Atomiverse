@@ -351,7 +351,7 @@ Recorded 2026-07-23 (median of 5; `OMP_NUM_THREADS=1`):
 - PySCF BSE module: `pyscf.gw.bse` (DF production path; exact-ERI twin above).
 
 
-## H₂ RHF/STO-3G direct RPA correlation energy — reference values
+## H₂ and water RHF/STO-3G direct RPA correlation energy and spectrum
 
 ### Method
 
@@ -404,21 +404,176 @@ H₂, r(H–H) = **0.74 Å**, gas-phase.
   (`n_states = n_occ · n_vir = 1` on H₂/STO-3G)
 - Correlation: plasmon formula (exact; no frequency quadrature, no DF)
 
-### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
+### Independent PySCF 2.15.1 pins
 
-Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
-
-#### Exact command (pin helper)
+The standalone public consumer `direct-rpa.cpp` uses neutral singlets and all
+electrons. Water coordinates in Å are O (0, 0, 0.1173) and H (0, ±0.7572,
+−0.4692). H₂ has one occupied–virtual pair and water has ten (5 × 2).
 
 ```bash
-~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py direct-rpa \
-  --geom h2 --basis sto-3g --conv-tol 1e-12
+python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom h2 --basis sto-3g --cart --conv-tol 1e-12
+python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom water --basis sto-3g --cart --conv-tol 1e-12
 ```
 
-(`direct-rpa` rebuilds the Furche plasmon formula on **PySCF RHF orbitals +
-exact MO ERIs** — the same non-DF target Atomiverse implements. Stock
-`gw.rpa.RPA` (DF + `nw=40` Legendre) is also reported under `e_corr_df_rpa_ha`
-for comparison.)
+PySCF `tdscf/rks.py:dRPA` retains the RHF orbitals through
+`to_rks(xc="HF")` and removes exchange from the response. All roots must
+converge. `get_ab()` supplies the trace. Independently, `ao2mo.general`
+gives the exact occupied–virtual Coulomb matrix K. Its full Cholesky
+factor L must reconstruct K within 1e−12 Ha. Passing L as `ovL` through
+`mp/dfmp2.py:DFMP2.ao2mo` lets `gw/rpa.py:RPA.kernel` integrate without
+auxiliary-basis error. Use the original RHF energy for the total.
+Require successive doubled grids to agree within 1e−10 Ha after at least
+160 points and the final integral to match the plasmon energy within 1e−9 Ha.
+
+For diagonal gaps D, A = D + 2K and B = 2K. The CPU reduction uses D
+directly on the diagonal of A−B to avoid cancellation at the 1e−10 Ha
+stability floor. The determinant lemma converts the dielectric determinant
+into det(ω²I + D½(D + 4K)D½) / det(ω²I + D²). Integrating the log ratio
+gives half the difference between the sums of roots and gaps. The trace
+term subtracts Tr K, yielding the plasmon identity above. The dense solve
+costs O(m³) time and O(m²) storage for m occupied–virtual pairs.
+
+The replay checks RHF, correlation and total energies, Tr A and every
+ordered root within 1e−6 Ha, both energy identities within 1e−12 Ha,
+and H₂ correlation below −0.013 Ha. It repeats the response on the same
+reference and checks rejection before RHF and after a failed solve.
+
+```json
+{
+  "basis": "sto-3g",
+  "cart": true,
+  "charge": 0,
+  "conv_tol": 1e-12,
+  "converged": true,
+  "e_corr_ha": -0.02063307374892477,
+  "e_rhf_ha": -1.1167593073964255,
+  "e_tot_ha": -1.1373923811453504,
+  "geom": "h2",
+  "method": "direct-rpa",
+  "nao": 2,
+  "natm": 2,
+  "ok": true,
+  "omega_ha": [
+    1.5708521282783123
+  ],
+  "plasmon_ha": -0.020633073748931197,
+  "pyscf": "2.15.1",
+  "quadrature_ha": {
+    "40": -0.02063307374893999,
+    "80": -0.020633073748996183,
+    "160": -0.02063307374892477
+  },
+  "roots_converged": [
+    true
+  ],
+  "spin": 0,
+  "tr_A_ha": 1.6121182757761747
+}
+```
+
+```json
+{
+  "basis": "sto-3g",
+  "cart": true,
+  "charge": 0,
+  "conv_tol": 1e-12,
+  "converged": true,
+  "e_corr_ha": -0.05232304225749882,
+  "e_rhf_ha": -74.96302313846286,
+  "e_tot_ha": -75.01534618072036,
+  "geom": "water",
+  "method": "direct-rpa",
+  "nao": 7,
+  "natm": 3,
+  "ok": true,
+  "omega_ha": [
+    1.070810651266245,
+    1.136906216347578,
+    1.1805315744990097,
+    1.2504626151728777,
+    1.419211429140376,
+    1.6106752160548765,
+    2.114956630597913,
+    2.134717379513242,
+    20.90956259172864,
+    21.026213964928612
+  ],
+  "plasmon_ha": -0.05232304225852147,
+  "pyscf": "2.15.1",
+  "quadrature_ha": {
+    "40": -0.05232304218630833,
+    "80": -0.0523230422583824,
+    "160": -0.05232304225749882
+  },
+  "roots_converged": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "spin": 0,
+  "tr_A_ha": 53.95869435376642
+}
+```
+
+### CPU integral transform
+
+For shell inputs the response rebuilds the bare Coulomb integrals with
+eightfold symmetry. The Schwarz cutoff is squared FP64 machine epsilon
+for both shell pairs and quartets, well below the RHF screening threshold.
+For each canonical AO pair \(p\), unpack the symmetric matrix \(G_p\)
+and compute \(C_1^T G_p C_2\) for the two orbital blocks. Transpose this
+half transform and repeat on the other AO pair to obtain \(K\).
+Interchanging the blocks on both pairs merely permutes the gaps and
+response. For \(n\) AOs this takes \(O(n^5)\) work and stores
+\(P(P+1)/2\) AO integrals with \(P=n(n+1)/2\). Supplied dense
+integrals are contracted directly.
+
+### Dense CUDA replay
+
+Compile `direct-rpa.cpp` as CUDA C++20 with `RPA_CUDA` defined and link
+`atomiverse` with HF and CUDA enabled. The client repeats both public
+responses and checks missing and invalidated references. In FP64 it checks
+RHF, correlation and total energy, trace and each ordered root to relative
+error 1e-9 between backends, in addition to the absolute gates above.
+
+PySCF 2.15.1 `tdscf/rks.py` (`dRPA`, `TDDFTNoHybrid.gen_vind`) supplies
+the singlet Coulomb response. For the complete spectrum, write
+\(D_{ia}=\epsilon_a-\epsilon_i\) and \(K_{ia,jb}=(ia|jb)\).
+Four dense contractions use the smaller orbital space first on each AO
+pair. For occupied-first contraction the pair index is \(i+oa\). When
+\(v<o\), ERI symmetry permits the permutation \(a+vi\) on both axes and
+the gap vector, preserving the trace and spectrum. The first three
+contractions batch slabs of the last AO axis, then a single GEMM combines
+all slabs into the first buffer. This costs \(O(n^5)\) work for
+\(n\) AOs and \(O(n^4)\) storage. With \(m=ov\) pairs, the lower triangle of
+\(M=\sqrt D(D+4K)\sqrt D\) gives all squared roots in \(O(m^3)\) work.
+Two parallel sums supply the plasmon energy from the roots and the diagonal
+of \(A=D+2K\). Each CUB reduction combines partial sums with TwoSum,
+carrying the rounding remainder to the final scalar. An extended-precision
+sum of the returned roots supplies the benchmark check at 1e-12 Ha.
+The stability floors match the CPU at 1e-10 Ha for gaps
+and 1e-10 Ha² for squared roots.
+
+For the exact factor \(K=LL^T\) used by the independent
+`gw/rpa.py:RPA.kernel` pin, \(\chi=-4L^TD(\omega^2 I+D^2)^{-1}L\).
+The determinant identity gives
+\(\det(I-\chi)=\det(\omega^2 I+M)/\det(\omega^2 I+D^2)\).
+Integrating the log term with measure \(d\omega/(2\pi)\) over positive
+frequencies gives \((\sum_s\Omega_s-\mathrm{Tr}\,D)/2\).
+The integrated trace contributes \(-\mathrm{Tr}\,K\), recovering the
+same correlation energy.
+
+### Historical H₂ comparison (PySCF 2.14.0)
+
+The original comparison reconstructed the response on PySCF orbitals.
+The current pin commands above use PySCF solvers for both observables.
 
 #### Verbatim twin (plasmon on PySCF orbitals)
 

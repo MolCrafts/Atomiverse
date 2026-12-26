@@ -38,6 +38,26 @@ TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
         EXPECT_NEAR(bv[i], (p[i] - m[i]) / 2e-6, 1e-8);
 }
 
+TEST(WilsonMatrix, ApplySubtractsPreviousInPlaceWithFixedAndIsolatedSites) {
+    WilsonMatrix b;
+    b.rows = {{2, {0, 1}}, {2, {1, 2}}, {2, {0, 1}}};
+    b.prepare(std::array{1, 0, 0, 0});
+    Vector q(3);
+    ASSERT_TRUE(b.update(chain, open, q));
+    Vector x = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    Vector y = {1, 2, 3};
+    b.apply(false, x, y, y, 2);
+    EXPECT_EQ(y, (Vector{-7, -1, -11}));
+    b.apply(true, y, x, x, 2);
+    EXPECT_EQ(x,
+              (Vector{-2, -4, -6, -7, 8, -12, -15, -16, -18, -20, -22, -24}));
+
+    b.prepare(std::array{0, 1, 1, 1});
+    ASSERT_TRUE(b.update(chain, open, q));
+    b.apply(true, y, x);
+    EXPECT_EQ(x, (Vector{0, -18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}));
+}
+
 TEST(WilsonMatrix, SolveMatchesRankSixDenseSvd) {
     WilsonMatrix b;
     b.rows = {{2, {0, 1}},    {2, {1, 2}},       {2, {2, 3}}, {3, {0, 1, 2}},
