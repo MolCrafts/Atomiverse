@@ -49,43 +49,39 @@ std::vector<double> local_pp_grid(const UniformGrid& grid,
         }
     }
 
-    // Both fields use the same minimum-image Gaussian. Own a contiguous z
-    // line per iteration so the transverse displacement is computed once.
-    const long nz = grid.n[2];
 #pragma omp parallel for schedule(static)
-    for (long base = 0; base < grid.npts(); base += nz) {
+    for (long g = 0; g < grid.npts(); ++g) {
         double r[3];
-        grid.point(base, r);
+        grid.point(g, r);
+        double s = 0.0, density = 0.0;
         for (std::size_t i = 0; i < atoms.size(); ++i) {
             const auto& a = atoms[i];
             if (!ionic && a.cloc.empty())
                 continue;
             double d[3];
             mic_disp(r, a.pos, grid.L, periodic, d);
-            const double xy = d[0] * d[0] + d[1] * d[1];
-            const double s2 = a.rloc * a.rloc;
-            // exp(-750) rounds to zero even with binary64 subnormals.
-            if (xy >= 1500.0 * s2)
+            const double t =
+                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (a.rloc * a.rloc);
+            // Both fields share this Gaussian. exp(-750) rounds to
+            // zero even with binary64 subnormals.
+            if (t >= 1500.0)
                 continue;
-            for (long k = 0; k < nz; ++k) {
-                double dz = grid.origin[2] + grid.L[2] * k / nz - a.pos[2];
-                if (periodic && grid.L[2] > 0.0)
-                    dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-                const double t = (xy + dz * dz) / s2;
-                const double gaussian = std::exp(-0.5 * t);
-                const auto g = static_cast<std::size_t>(base + k);
-                if (ionic)
-                    (*ionic)[g] += norm[i] * gaussian;
-                if (!grid_loc || a.cloc.empty())
-                    continue;
-                double poly = 0.0, tp = 1.0;
-                for (double c : a.cloc) {
-                    poly += c * tp;
-                    tp *= t;
-                }
-                v[g] += gaussian * poly;
+            const double gaussian = std::exp(-0.5 * t);
+            if (ionic)
+                density += norm[i] * gaussian;
+            if (!grid_loc || a.cloc.empty())
+                continue;
+            double poly = 0.0, tp = 1.0;
+            for (double c : a.cloc) {
+                poly += c * tp;
+                tp *= t;
             }
+            s += gaussian * poly;
         }
+        if (ionic)
+            (*ionic)[static_cast<std::size_t>(g)] = density;
+        if (grid_loc)
+            v[static_cast<std::size_t>(g)] = s;
     }
     return v;
 }
