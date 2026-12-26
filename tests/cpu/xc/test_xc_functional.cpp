@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -154,13 +155,6 @@ TEST(XcFunctional, HybridPt2FractionIsZeroForNonDoubleHybrids) {
     }
 }
 
-TEST(XcFunctional, RshExchangeParamsReturnsGlobalPbe0Exchange) {
-    const auto p = rsh_exchange_params(XCType::PBE0);
-    EXPECT_DOUBLE_EQ(p.alpha, 0.25);
-    EXPECT_DOUBLE_EQ(p.beta, 0.0);
-    EXPECT_DOUBLE_EQ(p.mu, 0.0);
-}
-
 TEST(XcFunctional, RshExchangeParamsReturnsYanaiSetForCamB3lyp) {
     const auto p = rsh_exchange_params(XCType::CAMB3LYP);
     EXPECT_DOUBLE_EQ(p.alpha, 0.19);
@@ -177,11 +171,15 @@ TEST(XcFunctional, RshExchangeParamsIsZeroForPureFunctionals) {
     }
 }
 
-TEST(XcFunctional, RshExchangeParamsKeepsB3lypGlobalHybrid) {
-    const auto p = rsh_exchange_params(XCType::B3LYP);
-    EXPECT_DOUBLE_EQ(p.alpha, 0.20);
-    EXPECT_DOUBLE_EQ(p.beta, 0.0);
-    EXPECT_DOUBLE_EQ(p.mu, 0.0);
+TEST(XcFunctional, RshExchangeParamsPreservesGlobalHybridExchange) {
+    for (const auto& [type, alpha] :
+         {std::pair{XCType::B3LYP, 0.20}, std::pair{XCType::PBE0, 0.25}}) {
+        SCOPED_TRACE(type);
+        const auto p = rsh_exchange_params(type);
+        EXPECT_DOUBLE_EQ(p.alpha, alpha);
+        EXPECT_DOUBLE_EQ(p.beta, 0.0);
+        EXPECT_DOUBLE_EQ(p.mu, 0.0);
+    }
 }
 
 TEST(XcFunctional, IsPbeFamilyRejectsOtherFunctionals) {
