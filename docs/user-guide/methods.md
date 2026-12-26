@@ -258,6 +258,9 @@ applies to lengths in run units and to angular increments in radians.
 Frame bonds, angles and signed proper torsions define the coordinates.
 Add evaluators for the physical energy terms you need. Use a fixed cell
 on one device with stable local atom rows and nonsingular geometry.
+For the CUDA example, use a device that supports cooperative launches
+when a fragment has more than 32 Cartesian components or internal
+coordinates. The solver distributes that fragment across resident blocks.
 Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
 Anchors retain their reactions and contribute to the virial. Only mobile
 atoms enter the Cartesian convergence test.
