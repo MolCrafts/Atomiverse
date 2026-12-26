@@ -44,6 +44,7 @@ example with `cmake --build build --target 01_rhf` and run
 
 ## Extensions (`extensions/`)
 
+- [`continuum_coupling/`](extensions/continuum_coupling/README.md) exchanges 3D motion and reactions with an external solid.
 - [`xc/`](extensions/xc/README.md): a user-defined exchange-correlation
   functional plugged into RKS/UKS.
 - [`nc/`](extensions/nc/README.md): a user-defined norm-conserving
