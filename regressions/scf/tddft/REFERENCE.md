@@ -1407,3 +1407,27 @@ degenerate eigenvectors. Check the length-gauge strength identity to 1e-12.
 H₂ transverse dipoles vanish by axial symmetry (1e-10 e·Bohr), longitudinal
 magnitudes agree within 1e-4 e·Bohr and triplets are exactly dark. The H₂
 singlets must stay at least 0.05 eV from the archived TDA roots.
+
+#### Dense restricted kernel
+
+As in PySCF's `tdscf/rhf.py:get_ab`, the semilocal contribution contracts
+orbital products with the spin-adapted XC kernel. For each grid point let
+\(u_s=(\rho_s,\nabla\rho_s)\) and \(v_\alpha=\partial f/\partial u_\alpha\).
+For a GGA its gradient component is
+\(2v_{\sigma_{aa}}\nabla\rho_\alpha+v_{\sigma_{ab}}\nabla\rho_\beta\).
+LDA uses only density. Atomiverse takes central differences of this local
+potential along \((e_d,\pm e_d)\) in the two spin channels to obtain column
+\(d\) of \(H\), with plus for singlets and minus for triplets. The step in
+atomic units is 1e-5 times the per-spin density above the vacuum threshold,
+so neither sample crosses the cutoff. Points at or below it contribute zero.
+
+A unit orbital rotation changes these fields by
+\(Q_{g,ai}=(\phi_i\phi_a,\nabla(\phi_i\phi_a))\). The chain rule gives
+\(K=\sum_g w_g Q_g^T\,\mathrm{sym}(H_g)\,Q_g\), ordered by
+\(a n_{\rm occ}+i\). Symmetrizing before contraction permits computing one
+triangle. After orbital projection, for G points and P pairs this costs
+O(G) local XC evaluations and O(G P²) contraction work. Each worker retains
+one P × P partial matrix and O(B P) pair data for a B-point grid block.
+The matrix-free solver still differences the integrated potential along
+the trial direction. The water unit test compares these independent ways
+of applying K in both spin channels.
