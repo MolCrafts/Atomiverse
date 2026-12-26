@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 
 namespace ATV {
 namespace cpu {
@@ -115,19 +117,31 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Four rounds, each transforming the (current) last axis and rotating it
-    // to the front: after transforming with C3, C2, C1, C0 the axis order is
-    // back to chemist [p, q, r, s]. Same reshape/dot pattern as the
-    // Cartesian→spherical ERI sandwich in integrals.cpp.
-    xt::xtensor<double, 4> cur = eri_ao;
-    const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round) {
-        const auto sh = cur.shape();
-        auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
+    // For row-major X[rows,n] and C[n,k], the next quarter needs
+    // (X C)^T[k,rows]. Column-major BLAS sees both inputs transposed
+    // and writes X C straight into that layout. Rotating the last axis
+    // to the front four times restores chemist order [p,q,r,s].
+    static_assert(xt::xtensor<double, 4>::static_layout
+                  == xt::layout_type::row_major);
+    static_assert(xt::xtensor<double, 2>::static_layout
+                  == xt::layout_type::row_major);
+    xt::xtensor<double, 4> cur;
+    const auto* input = &eri_ao;
+    for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
+        const auto& sh = input->shape();
+        const auto rows = sh[0] * sh[1] * sh[2];
+        if (rows > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "OrbitalHessian: quarter transform exceeds BLAS integer range");
+        const int m = static_cast<int>(rows);
+        const int n = static_cast<int>(sh[3]);
+        const int k = static_cast<int>(coeff->shape(1));
+        auto next = xt::xtensor<double, 4>::from_shape(
+            {coeff->shape(1), sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', m, k, n, 1.0, input->data(), n,
+                               coeff->data(), k, 0.0, next.data(), m);
+        cur = std::move(next);
+        input = &cur;
     }
     return cur;
 }
