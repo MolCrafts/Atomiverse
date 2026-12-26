@@ -133,6 +133,48 @@ void expect_fixed_rollback() {
 }
 
 template <class Optimizer>
+void expect_cell_energy_change() {
+    using namespace ATV;
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    cpu::Context ctx;
+    ConvergenceMetrics metrics;
+    ctx.loop.metrics = &metrics;
+    Optimizer optimizer;
+    optimizer.build({ctx, f});
+    const auto phase = slot_of(minimizer::Phase::convergence_check);
+    f.meta.get(kEnergy) = 3;
+    optimizer.launch({ctx, f, phase, 0});
+    EXPECT_EQ(metrics.energy_change, 1e30);
+    f.meta.get(kEnergy) = -1;
+    optimizer.launch({ctx, f, phase, 1});
+    EXPECT_EQ(metrics.energy_change, 4);
+}
+
+template <class Optimizer>
+void expect_invalid_cell_state_rejected() {
+    using namespace ATV;
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    f.span(kAtom_x)[0] = 2;
+    f.meta.get(kStress)[0] = 300;
+    cpu::Context ctx;
+    Optimizer optimizer;
+    optimizer.build({ctx, f});
+    optimizer.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0});
+    for (bool bad_energy : {false, true}) {
+        const double bad = std::numeric_limits<double>::infinity();
+        f.meta.get(kEnergy) = bad_energy ? bad : 0;
+        f.span(kAtom_y)[1] = bad_energy ? 0 : bad;
+        EXPECT_THROW(optimizer.launch(
+                         {ctx, f, slot_of(minimizer::Phase::line_search), 0}),
+                     std::runtime_error);
+        EXPECT_EQ(f.span(kAtom_x)[0], 2);
+        EXPECT_EQ(f.box.volume(), 1000);
+    }
+}
+
+template <class Optimizer>
 void expect_cell_rejects_fixed() {
     using namespace ATV;
     cpu::Frame f(1);
@@ -152,6 +194,7 @@ void expect_nonfinite_force_rejected(Optimizer& optimizer) {
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1;
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 2;
     frame.span(kAtom_fx)[0] = std::numeric_limits<double>::quiet_NaN();
@@ -177,6 +220,7 @@ void expect_first_measurement_has_no_energy_difference(Optimizer& optimizer) {
     using namespace ATV;
     SCOPED_TRACE(optimizer.name());
     cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1;
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_fx)[0] = 1;
     cpu::Context context;

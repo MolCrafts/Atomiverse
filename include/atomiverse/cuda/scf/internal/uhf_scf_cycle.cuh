@@ -16,7 +16,7 @@
 ///   - `pyscf.scf.uhf.UHF.init_guess_by_minao` — dma = dmb = ½ P_MINAO
 ///     (open shell: `_break_dm_spin_symm` is a no-op). Hcore is the fallback
 ///     when an element has no MINAO table.
-///   - `pyscf.scf.diis.CDIIS.update` — device CDIIS, one Pulay system per spin
+///   - `pyscf.scf.diis.CDIIS.update` — one Pulay solve for both spin errors
 ///   - `pyscf.grad.uhf.grad_elec` / `get_veff` / `make_rdm1e` — forces
 ///
 /// Not this type: `pyscf.scf.dhf` (Dirac), `pyscf.pbc.scf.khf` (k-point),
@@ -34,6 +34,7 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
+class DeltaScf;
 class EigenSolver;
 class DIISMixer;
 class UHFFockDevice;
@@ -65,8 +66,11 @@ class UhfScfCycle {
                 int natm);
     ~UhfScfCycle();
 
-    void build(void* stream, cuda::Frame& frame);
+    void build(void* stream, cuda::Frame& frame,
+               const double* positions_bohr = nullptr);
     void begin(void* stream);
+    DeltaScf* delta = nullptr;
+    void promote(void* stream, int from, int to);
     void step_fock(void* stream, cuda::Frame& frame, int step);
     void step_mix(void* stream, cuda::Frame& frame, int step);
     void step_diagonalize(void* stream, cuda::Frame& frame, int step);

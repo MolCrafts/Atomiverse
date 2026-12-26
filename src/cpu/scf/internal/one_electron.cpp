@@ -22,8 +22,7 @@ namespace scf {
 
 namespace {
 
-/// Max buffer needed for a Cartesian (AB) block of 1e integrals: the
-/// orbital f shells need 10×10; kMaxNCart also accommodates auxiliary g.
+/// Largest Cartesian (AB) block for orbital and auxiliary shells.
 constexpr int kBlockBuf1e = kMaxNCart * kMaxNCart;
 
 /// @brief Scatter a block's result into a symmetric matrix.
@@ -529,12 +528,12 @@ MultipoleIntegrals::MultipoleIntegrals(const native::Shell* shells, int n_ao,
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int kResponseCart = 10; // orbital s/p/d/f
+constexpr int kResponseCart = kMaxNCartOrbital;
 struct ResponseShell {
     int l, owner, cart, sph;
     double center[3];
     std::vector<double> alpha, coeff;
-    std::array<double, 70> c2s{}; // 10 Cartesian x 7 spherical
+    std::array<double, kResponseCart * (2 * kMaxLOrbital + 1)> c2s{};
 };
 struct ResponsePair {
     int a, b;
@@ -547,8 +546,8 @@ struct ResponseLayout {
         fill_cart_comps(lb, angular_b);
     }
 };
-// One leg's moments: up to f+1 on each center (the +1 derivative spaces).
-constexpr int kResponseLeg = 5;
+// One leg's moments: up to g+1 on each center (the +1 derivative spaces).
+constexpr int kResponseLeg = kMaxLOrbital + 2;
 struct ResponseWorker {
     double g[3][kResponseLeg][kResponseLeg];
     double ket[kResponseCart * kResponseCart];
@@ -562,11 +561,9 @@ struct ResponseWorker {
 // x87 extended precision, which long double does not provide on arm64.)
 void response_leg(double pa, double pb, double inv2, double m0, int na, int nb,
                   double (*g)[kResponseLeg]) {
-    constexpr double binomial[kResponseLeg][kResponseLeg] = {{1, 0, 0, 0, 0},
-                                                             {1, 1, 0, 0, 0},
-                                                             {1, 2, 1, 0, 0},
-                                                             {1, 3, 3, 1, 0},
-                                                             {1, 4, 6, 4, 1}};
+    constexpr double binomial[kResponseLeg][kResponseLeg] = {
+        {1, 0, 0, 0, 0}, {1, 1, 0, 0, 0}, {1, 2, 1, 0, 0},
+        {1, 3, 3, 1, 0}, {1, 4, 6, 4, 1}, {1, 5, 10, 10, 5, 1}};
     double moment[2 * kResponseLeg - 1] = {}, powa[kResponseLeg],
                                      powb[kResponseLeg];
     moment[0] = m0;
@@ -687,10 +684,10 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
     int sloc = 0;
     for (int i = 0; i < p->nc;) {
         const auto& s = input[i];
-        if (s.l < 0 || s.l > 3 || s.cart != 0 || s.n_prim < 1 || !s.alpha
-            || !s.coeff)
+        if (s.l < 0 || s.l > kMaxLOrbital || s.cart != 0 || s.n_prim < 1
+            || !s.alpha || !s.coeff)
             throw std::invalid_argument(
-                "OverlapDerivatives requires complete s/p/d/f shells");
+                "OverlapDerivatives requires complete s/p/d/f/g shells");
         const int nc = n_cart_of(s.l), ns = 2 * s.l + 1, owner = owners[i];
         if (i + nc > p->nc || owner < 0 || owner >= p->natm
             || (p->spherical && sloc + ns > nout))
@@ -765,9 +762,9 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
                 sph_size +=
                     6 * (2 * p->shells[a].l + 1) * (2 * p->shells[b].l + 1);
         }
-    p->layouts.reserve(16);
-    for (int a = 0; a < 4; ++a)
-        for (int b = 0; b < 4; ++b)
+    p->layouts.reserve((kMaxLOrbital + 1) * (kMaxLOrbital + 1));
+    for (int a = 0; a <= kMaxLOrbital; ++a)
+        for (int b = 0; b <= kMaxLOrbital; ++b)
             p->layouts.emplace_back(a, b);
     // Account capacity, not just logical output lengths. No per-call allocation.
     p->bytes = sizeof(Impl) + p->shells.capacity() * sizeof(ResponseShell)
@@ -878,7 +875,8 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
             const auto& B = p.shells[ab.b];
             const int ca = n_cart_of(A.l), cb = n_cart_of(B.l), count = ca * cb;
             double* out = p.cart.data() + ab.cart;
-            response_pair(A, B, p.layouts[4 * A.l + B.l], scratch, out);
+            response_pair(A, B, p.layouts[(kMaxLOrbital + 1) * A.l + B.l],
+                          scratch, out);
             double* partial = p.partial.data() + 6 * pair;
             std::fill_n(partial, 6, 0.0);
             for (int i = 0; i < ca; ++i)

@@ -41,6 +41,8 @@ class PairCoulCut : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class Backend;
+    bool excludes_14() const;
     double constant_ = 0;
     struct State;
     std::unique_ptr<State> state_;

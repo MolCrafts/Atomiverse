@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
 namespace ATV {
@@ -11,21 +12,19 @@ namespace cpu {
 namespace md {
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
-    if (!(period > 0.0) || !(dt > 0.0)) {
-        throw std::runtime_error("FixOscillatingEfield: period and dt must be "
-                                 "> 0 in run time units");
-    }
-
+    ATV::md::internal::validate_oscillating_field(*this);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    last_Ex_ = field_x(ctx.step);
-    last_Ey_ = field_y(ctx.step);
-    last_Ez_ = field_z(ctx.step);
-    const double oscillation = std::cos(omega_t(ctx.step));
-    const double force_ex = field_units_(Ex0) * oscillation;
-    const double force_ey = field_units_(Ey0) * oscillation;
-    const double force_ez = field_units_(Ez0) * oscillation;
+    const bool advanced = ATV::md::internal::field_after_drift(
+        ctx.stage, ctx.runtime.exec.initializing_forces);
+    const double oscillation = std::cos(omega_t(ctx.step + advanced));
+    last_Ex_ = Ex0 * oscillation;
+    last_Ey_ = Ey0 * oscillation;
+    last_Ez_ = Ez0 * oscillation;
+    const double force_ex = field_units_(last_Ex_);
+    const double force_ey = field_units_(last_Ey_);
+    const double force_ez = field_units_(last_Ez_);
 
     // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
     if (!f.box.is_orthorhombic()) {

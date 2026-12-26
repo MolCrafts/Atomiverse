@@ -501,14 +501,8 @@ void bind_minimizer(nb::module_& m) {
         "MECHANICS (shared by all four relaxers). One iteration computes the "
         "scale factor s = 1 + alpha0 (P - P_target) / bulk_mod, clamped to "
         "|s - 1| <= max_scale, then applies it to the box and to every "
-        "coordinate. The pressure it uses is the one left on the frame by the "
-        "PREVIOUS iteration's force phase, because the minimizer phase order "
-        "is search_direction -> line_search -> force -> convergence_check. "
-        "Iteration 0 has had no force phase of its own, so it reads whatever "
-        "virial the frame arrived with — zero on a freshly built frame, which "
-        "with the default P_target = 0 makes that first scale exactly 1, so "
-        "the cell starts moving on iteration 1. Budget one extra iteration "
-        "accordingly.\n\n"
+        "coordinate. Minimize computes the initial virial before the first "
+        "step and evaluates the new geometry after each update.\n\n"
         "STRESS SOURCE (the honest gate). A relaxer can only follow a virial "
         "something actually wrote. The classical evaluators — PairLJCut, "
         "PairCoulCut, CoulLong/KSpacePME and the bonded styles — write it by "
@@ -517,11 +511,9 @@ void bind_minimizer(nb::module_& m) {
         "method with no cell), so it cannot drive a cell step: the virial "
         "stays zero, the scale stays 1, and a PressureConverged at "
         "P_target = 0 reports success on an untouched cell.\n\n"
-        "A variable-cell run does not terminate on forces: add "
-        "PressureConverged (or StressConverged), not ForceConverged. The "
-        "relaxer publishes its pressure residual [pressure] into the metric "
-        "slot ForceConverged reads as a force [force], so that pairing does "
-        "not fail loudly — it silently compares the wrong quantity.")
+        "Use PressureConverged or StressConverged to judge the cell. "
+        "ForceConverged measures atomic forces and displacements "
+        "independently.")
         .def(
             "__init__",
             [](cpu::task::IsotropicCellRelaxParams* p, double P_target,
@@ -549,8 +541,8 @@ void bind_minimizer(nb::module_& m) {
         "The three box edges scale independently from their own diagonal "
         "stress components W_dd / V, so the cell changes shape as well as "
         "volume. The tilt factors stay put — shear is TriclinicCellRelax. "
-        "Step mechanics, the iteration-0 zero-virial read and the stress-"
-        "source gate are IsotropicCellRelax's; read those first.\n\n"
+        "The initial virial and stress source follow "
+        "IsotropicCellRelax.\n\n"
         "The per-axis mask is the CP2K `CELL_OPT` / `CONSTRAINT` twin: a "
         "False axis is never scaled and never enters the residual. Mask the "
         "same axes on a StressConverged criterion, or a constrained "
@@ -585,8 +577,8 @@ void bind_minimizer(nb::module_& m) {
         "is the dimensionless relative deformation of the cell, so the cap is "
         "max_strain rather than the cubic relaxers' max_scale: the capped "
         "quantity is a strain component, not a length ratio. Step mechanics, "
-        "the iteration-0 zero-virial read and the stress-source gate are "
-        "IsotropicCellRelax's.\n\n"
+        "including the initial virial evaluation, follow "
+        "IsotropicCellRelax.\n\n"
         "There is no P_target — this relaxer drives the cell towards ZERO "
         "stress (the 0 K geometry), so its matching criterion is "
         "StressConverged.")
@@ -607,14 +599,11 @@ void bind_minimizer(nb::module_& m) {
         m, "JointIsotropicRelax",
         "Joint atom + isotropic cell steepest-descent optimizer.\n\n"
         "Each iteration does both halves of a variable-cell optimization: a "
-        "steepest-descent atom step along the unit force, then an isotropic "
-        "cell scale from the virial pressure. `atom_step` is what makes it "
-        "joint; the other four knobs — and the step mechanics, the "
-        "iteration-0 zero-virial read and the stress-source gate — are "
-        "IsotropicCellRelax's.\n\n"
-        "Terminating it honestly wants both a force and a pressure test, and "
-        "add_criterion is plural — the driver stops on the first criterion "
-        "that fires (severity Stop > Converged > Continue).")
+        "steepest-descent atom step normalized by the largest force norm, "
+        "then an isotropic cell scale from the virial pressure. The scale "
+        "applies to the displaced coordinates.\n\n"
+        "Add ForceConverged and PressureConverged to require both atomic "
+        "and cell convergence.")
         .def(
             "__init__",
             [](cpu::task::JointIsotropicRelaxParams* p, double P_target,
@@ -628,7 +617,7 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
             nb::arg("bulk_mod") = nb::none(),
             "Construct with the target pressure P_target [pressure], the atom "
-            "displacement atom_step [length] taken along the unit force each "
+            "step bound atom_step [length] before scaling on each "
             "iteration, the relative cell-scale gain alpha0, the per-step cap "
             "max_scale on |s-1| and the soft bulk modulus bulk_mod "
             "[pressure].");

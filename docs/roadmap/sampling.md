@@ -11,7 +11,8 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| NVT Metropolis | ✓ | ○ | Single rank; O(N) trial energy |
+| NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
+| Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
 | Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
@@ -30,7 +31,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
-| Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags, Cartesian coordinates. `RmsdCV` with `HarmonicBias` through C++ `Evaluate`, OpenMM 8.6.1 pins in `regressions/sampling/rmsd/`. |
+| Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | |
