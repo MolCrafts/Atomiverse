@@ -132,14 +132,17 @@ trailing newlines. Only capture the encoded JSON.
 
 ```bash
 set -euo pipefail
-command=$(jq -R -s -e -c '
+command=$(base64 -w0 | jq -Rsec '
+  @base64d |
   if length == 0 or index("\u0000") != null then error("empty or NUL-containing Bash script")
   elif length <= 4096 then {kind:"argv",argv:["bash","-c",.]}
   elif length <= 524288 then {kind:"script",text:.}
   else error("molq script exceeds schema limit") end')
 ```
 
-Molq counts Unicode characters. Its shell form has the same 4,096-character
+GNU base64 keeps multibyte characters intact across jq 1.7 raw input
+buffer boundaries. Decode before counting Unicode characters or checking
+for NUL. Molq’s shell form has the same 4,096-character
 limit as one argument. The inline script form still runs through Bash.
 The upper bound checks schema acceptance only. The execution host can
 impose a smaller argument limit on `bash -c`.
