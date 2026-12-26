@@ -13,8 +13,9 @@ The native C++ HF diagnostic (the `atv_perf` case `scf.hf-cpu` and
 
 Run from the repository root with Python 3.12 or later, NumPy, SciPy, PySCF,
 threadpoolctl, Pydantic and the Atomiverse native extension. Frame exchange needs
-a `molcrafts-molpy` wheel (`import molpy`) built from the same checkout as the
-C++ bridge selected by `ATV_MOLPY_PATH`. CI pins this revision in `.github/ci.toml`.
+the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`) to reproduce
+the benchmark snapshot. Build the extension with `ATV_MOLPY_PATH` pointing to
+the same molpy checkout that produced the wheel.
 An older extension missing the public controls is reported as a binding gap.
 
 CPU participants use `atomiverse.scf.RHF`, `UHF`, `ROHF` and `GHF` with the public
@@ -46,7 +47,7 @@ import importlib.metadata as metadata
 import molci
 from atomiverse import scf
 
-print(metadata.version("molcrafts-molpy"))
+assert metadata.version("molcrafts-molpy") == "0.20.0"
 assert "observation_id" in molci.Manifest.model_fields
 print(scf.backend_info())
 ```
@@ -239,7 +240,9 @@ Select `xc="PBE0"` on `atomiverse.scf.RKS` or `UKS`. The following example
 runs the eight [archived PBE0 rows](../../regressions/scf/pbe0/REFERENCE.md)
 from a clean checkout with a configured HF and Python build. Set `BUILD`
 to its CMake directory and put the matching Python package and extension
-on the import path. Use a fresh output directory for each run.
+on the import path. For this source replay, build the `molcrafts-molpy` wheel
+from the checkout selected by `ATV_MOLPY_PATH`. CI pins that checkout in
+`.github/ci.toml`. Use a fresh output directory for each run.
 
 ```sh
 python -m benchmarks attest-build --build-dir "$BUILD" --out build/pbe0-receipt.json
