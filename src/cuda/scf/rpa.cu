@@ -9,6 +9,7 @@
 #include <cusolverDn.h>
 #include <stdexcept>
 #include <string>
+#include <thrust/iterator/transform_iterator.h>
 
 namespace ATV::cuda::scf {
 cpu::scf::DirectRPAResult DirectRPA<RHF>::run() const {
@@ -18,6 +19,23 @@ cpu::scf::DirectRPAResult DirectRPA<RHF>::run() const {
 
 namespace internal {
 namespace {
+// Retain the low bits of the two extensive sums before their subtraction.
+// TwoSum works for either operand order in CUB's parallel reduction tree.
+struct Partial {
+    double hi, lo;
+};
+struct Lift {
+    __host__ __device__ Partial operator()(double x) const { return {x, 0}; }
+};
+struct Combine {
+    __host__ __device__ Partial operator()(Partial a, Partial b) const {
+        const double sum = a.hi + b.hi;
+        const double z = sum - a.hi;
+        const double remainder = (a.hi - (sum - z)) + (b.hi - z);
+        return {sum, (a.lo + b.lo) + remainder};
+    }
+};
+
 struct Scratch {
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
@@ -99,7 +117,7 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy) {
     check(cublasCreate(&s.blas), "cublasCreate");
     check(cusolverDnCreate(&s.solver), "cusolverDnCreate");
     const size_t first = size_t(x) * n3, second = size_t(m) * n2;
-    const size_t count = first + second + 3 * m + 2;
+    const size_t count = first + second + 3 * m + 4;
     size_t free, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     if (count * sizeof(double) > free)
@@ -107,7 +125,8 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy) {
     ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&s.status, 2 * sizeof(int)));
     double *a = s.data, *b = a + first, *d = b + second, *diag = d + m,
-           *w = diag + m, *sums = w + m;
+           *w = diag + m;
+    auto* sums = reinterpret_cast<Partial*>(w + m);
     int lwork = 0;
     constexpr auto mode = CUSOLVER_EIG_MODE_NOVECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
@@ -115,7 +134,12 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy) {
         cusolverDnDsyevd_bufferSize(s.solver, mode, lower, m, b, m, w, &lwork),
         "Dsyevd workspace");
     size_t bytes = 0;
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, diag, sums, m));
+    auto reduce = [&](void* temp, double* source, Partial* dest) {
+        ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
+            temp, bytes, thrust::make_transform_iterator(source, Lift{}), dest,
+            m, Combine{}, Partial{}));
+    };
+    reduce(nullptr, diag, sums);
     if (lwork < 1)
         throw std::length_error("Direct RPA invalid solver workspace");
     ATV_CUDA_CHECK(device_malloc(
@@ -146,20 +170,21 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy) {
           "Dsyevd");
     roots<<<(m + 255) / 256, 256>>>(w, m, s.status);
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(s.work, bytes, diag, sums, m));
-    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(s.work, bytes, w, sums + 1, m));
+    reduce(s.work, diag, sums);
+    reduce(s.work, w, sums + 1);
     int status[2];
     ATV_CUDA_CHECK(
         cudaMemcpy(status, s.status, sizeof(status), cudaMemcpyDeviceToHost));
     check(status[1], "Dsyevd info");
     if (status[0])
         throw std::runtime_error("Direct RPA nonfinite or unstable response");
-    double host[2];
+    Partial host[2];
     ATV_CUDA_CHECK(
         cudaMemcpy(host, sums, sizeof(host), cudaMemcpyDeviceToHost));
     cpu::scf::DirectRPAResult out;
-    out.tr_A = host[0];
-    out.e_corr = 0.5 * (host[1] - host[0]);
+    out.tr_A = host[0].hi + host[0].lo;
+    const double sum = host[1].hi + host[1].lo;
+    out.e_corr = 0.5 * (sum - out.tr_A);
     out.e_tot = energy + out.e_corr;
     if (!std::isfinite(out.e_tot))
         throw std::runtime_error("Direct RPA nonfinite energy");

@@ -14,7 +14,7 @@ Frame (`RHF::run(frame)`), mirroring its PySCF counterpart:
 `cpu::scf::GF2<RHF>{rhf}.run()` → `GF2Result` (`gf2.h`); implementations in
 `src/cpu/scf/{g0w0,bse,rpa,gf2}.cpp`. No `*Config` bag, no factory.
 
-The sections cover CPU only (CUDA ○) on H₂/STO-3G: the \(G_0W_0\) and GF2 QP
+The H₂/STO-3G examples cover the \(G_0W_0\) and GF2 QP
 gap / IP / EA, the BSE singlet S1 and the dRPA correlation energy.
 
 Case: `ctest -R '^scf/green-function$'` — sources and oracle record in [`regressions/scf/green-function/`](../../../regressions/scf/green-function/). One section of the case per `##` heading below: `atv_regressions --case scf/green-function --section <name>`.
@@ -92,12 +92,10 @@ There is no standing multi-system perf suite beyond these twins.
 ### Shared limitations
 
 - **Closed-shell RHF only** — no UHF/UKS/ROHF/GHF variants.
-- **CPU only** — CUDA ○.
 - H₂/STO-3G is a minimal system (1 occupied, 1 virtual); larger systems and
   basis sets, denser RPA / auxiliary spectra and their numerical robustness
   are open.
 - Roadmap: [excited-states.md](../../roadmap/excited-states.md)
-  (`docs/roadmap/excited-states.md`: G0W0, BSE@G0W0, Direct RPA, GF2 ✓ CPU).
 
 ### References
 
@@ -270,38 +268,13 @@ cpu::scf::DirectRPAResult rpa = cpu::scf::DirectRPA<cpu::scf::RHF>{rhf}.run();
 // rpa.e_corr, rpa.e_tot [Hartree]; rpa.omega_ha; rpa.tr_A
 ```
 
-For a standalone CUDA calculation, compile this example as a CUDA C++20
-translation unit and link the HF-enabled Atomiverse library. Keep the RHF
-object alive for every response call. A failed RHF run invalidates its
-previous orbitals. The full spectrum requires dense storage for the AO
-integrals and the occupied–virtual response matrix.
-
-```cpp
-#include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cuda/scf/rpa.cuh"
-#include <cstdio>
-
-int main() {
-    using namespace ATV;
-    cpu::Frame h2(2);
-    h2.box = cpu::Box::cubic(20.);
-    for (int i = 0; i < 2; ++i) {
-        h2.span(kAtom_atomic_number)[i] = 1;
-        h2.span(kAtom_x)[i] = h2.span(kAtom_y)[i] = 0.;
-        h2.span(kAtom_z)[i] = 0.74 * i;
-    }
-    ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
-    hf.with_gradient(false).run(h2);
-    const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
-    const auto result = response.run();
-    std::printf("Ec = %.12f Ha\n", result.e_corr);
-}
-```
+See the [standalone CUDA example](../electronic-excitations.md#direct-rpa-correlation-energy)
+for the same observable on H₂.
 
 ### Pins
 
-Twin: exact MO-ERI plasmon rebuild on PySCF RHF orbitals (not stock DF +
-Legendre `gw.rpa.RPA`).
+PySCF 2.15.1 supplies the singlet spectrum and an independent frequency
+integral using exact Coulomb factors for H₂ and water. The table gives H₂.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |

@@ -538,7 +538,10 @@ orbital space first on each AO pair. This costs \(O(n^5)\) work for
 \(n\) AOs and \(O(n^4)\) storage. With \(m=ov\) pairs, the lower triangle of
 \(M=\sqrt D(D+4K)\sqrt D\) gives all squared roots in \(O(m^3)\) work.
 Two parallel sums supply the plasmon energy from the roots and the diagonal
-of \(A=D+2K\). The stability floors match the CPU at 1e-10 Ha for gaps
+of \(A=D+2K\). Each CUB reduction combines partial sums with TwoSum,
+carrying the rounding remainder to the final scalar. An extended-precision
+sum of the returned roots supplies the benchmark check at 1e-12 Ha.
+The stability floors match the CPU at 1e-10 Ha for gaps
 and 1e-10 Ha² for squared roots.
 
 For the exact factor \(K=LL^T\) used by the independent

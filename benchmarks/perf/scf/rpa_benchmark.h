@@ -40,7 +40,8 @@ void measure_rpa(Session& s) {
         || !std::isfinite(last.e_tot)
         || !std::is_sorted(roots.begin(), roots.end()) || roots.front() <= 0)
         throw std::runtime_error("invalid direct RPA result");
-    const double sum = std::accumulate(roots.begin(), roots.end(), 0.);
+    // Avoid losing low bits in the reference sum of a large spectrum.
+    const double sum = std::accumulate(roots.begin(), roots.end(), 0.L);
     s.check_invariant("plasmon",
                       std::abs(last.e_corr - 0.5 * (sum - last.tr_A)), 1e-12,
                       "Ha", "Furche plasmon identity");

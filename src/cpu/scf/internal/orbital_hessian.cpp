@@ -333,7 +333,7 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
     out.omega = xt::zeros<double>({n});
     out.X = xt::zeros<double>({n, n});
     out.Y = xt::zeros<double>({n, n});
-    double sum_om = 0.0;
+    long double sum_om = 0.0L;
     for (std::size_t s = 0; s < n; ++s) {
         if (w2(s) < -kOmega2Tol)
             throw std::runtime_error(
@@ -362,7 +362,7 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const {
         }
     }
     // Furche plasmon formula (closed-shell spin-adapted singlet dRPA).
-    out.e_c = 0.5 * (sum_om - tr_A);
+    out.e_c = 0.5 * (static_cast<double>(sum_om) - tr_A);
     return out;
 }
 
