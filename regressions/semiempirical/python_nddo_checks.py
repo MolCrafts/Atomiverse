@@ -106,6 +106,17 @@ def boundaries(pin, device):
         near(result.heat_of_formation_kcal_mol, twin.heat_of_formation_kcal_mol, 1e-6)
         near(result.mulliken_charges, twin.mulliken_charges, 1e-8)
         near(result.forces_ev_a, twin.forces_ev_a, 1e-7)
+        print(json.dumps({
+            "method": pin["method"], "elements": pin["elements"],
+            "heat_difference": result.heat_of_formation_kcal_mol - twin.heat_of_formation_kcal_mol,
+            "charge_difference": (np.asarray(result.mulliken_charges) - twin.mulliken_charges).tolist(),
+            "energy_difference": result.total_energy_ev - twin.total_energy_ev,
+            "force_difference": (np.asarray(result.forces_ev_a) - twin.forces_ev_a).tolist(),
+        }))
+        np.testing.assert_allclose(result.total_energy_ev, twin.total_energy_ev,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+        np.testing.assert_allclose(result.forces_ev_a, twin.forces_ev_a,
+                                   rtol=1e-9, atol=0, equal_nan=False)
     preserved = np.array(force, copy=True)
     assert method.run(frame) is None
     check_pin(method, frame, pin, force=False)
