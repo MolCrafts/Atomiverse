@@ -1,219 +1,105 @@
-# semiempirical/td-dftb
+# Restricted TD-DFTB excitation energies
 
-One case; every section below is run by `atv_regressions --case semiempirical/td-dftb` and keeps its own oracle record.
+## External reference
 
+DFTB+ release 26.1 (conda build nompi 101), mio-1-1. The isolated, neutral
+H₄ rectangle (0.74 × 1.90 Å) and asymmetric water use restricted SCC at
+0 K, tolerance 1e-12 e, at most 120 iterations and no dispersion.
+The two lowest roots in each channel must each agree within **1e-4 eV**
+absolute. Oscillator strengths must agree within **1e-6** absolute.
+The requested states are resolved in both decks. Check each channel
+separately in ascending order, including the symmetry-dark first root.
 
-## Reference — linear-response TD-DFTB (Casida) on SCC-DFTB2
+From the repository root with the mio-1-1 directory in `SK`, DFTB+ on
+PATH and the Python package available, run
+
+```bash
+python tools/tb_oracle/pin_td_dftb.py --sk-dir "$SK" \
+  --case tools/tb_oracle/inputs/dftbplus/td_dftb_h4 \
+  --case tools/tb_oracle/inputs/dftbplus/td_dftb_h2o \
+  --channels singlet triplet --roots 2 |
+  python regressions/semiempirical/td-dftb/public.py
+```
+
+Each input directory contains `geo.gen` and the triplet `dftb_in.hsd`.
+For singlets the launcher removes the spin constants and changes the
+symmetry. The triplet kernel uses one constant per element, H −0.072 Ha
+and O −0.028 Ha. Full Casida response uses Stratmann with cached charges,
+without TDA or selection windows. The parser checks SCC and Stratmann
+convergence and the count and symmetry in `EXC.DAT`. That file rounds
+to three decimals. Use `results.tag` for the numerical comparison.
+
+DFTB+ 26.1 printed these `exc_energies_sqr :real:1:2` and
+`exc_oscillator :real:1:2` values. Take the positive square root of each
+squared energy and multiply by 27.211386245988 eV/Ha (CODATA 2018).
+
+| Deck | Spin | Squared energies (Ha²) | Energies (eV) | Strengths |
+| --- | --- | --- | --- | --- |
+| H₄ | singlet | 0.249696444327049, 0.318006038332905 | 13.597430443385, 15.345051492759 | 6.50903992022239e-30, 0.0491361681944047 |
+| H₄ | triplet | 0.152802418141750, 0.181169098181789 | 10.636917244502, 11.582244487174 | 0, 0 |
+| H₂O | singlet | 0.439483003228102, 0.535533497358530 | 18.039384219974, 19.913334423788 | 1.0787602235119e-31, 0.141578816341931 |
+| H₂O | triplet | 0.439483003228101, 0.504884529477993 | 18.039384219974, 19.335112287534 | 0, 0 |
+
+Ground-state DFTB+ 26.1 tags, common to both spin channels
 
 ```text
-oracle: literature
-oracle_version: Niehaus et al., Phys. Rev. B 63, 085108 (2001) — Casida
-  TD-DFTB. No citable H2/mio-1-1 TD-DFTB value exists (see below).
+H4 eigenvalues (Ha)
+-0.370943111696962 -0.303778597099936 0.177237394279954 0.283988896197999
+H4 gross_atomic_charges (e)
+-2.22044604925031e-16 8.88178419700125e-16 -8.88178419700125e-16 2.22044604925031e-16
+H2O eigenvalues (Ha)
+-0.850375851146254 -0.413991134560947 -0.317409157636672 -0.260060934499078 0.402874208051158 0.586727343760804
+H2O gross_atomic_charges (e)
+-0.589790032052458 0.294939883001061 0.294850149051396
 ```
 
-### Method
-
-Ground state: SCC-DFTB2 (Elstner et al., *Phys. Rev. B* **58**, 7260 (1998),
-DOI [10.1103/PhysRevB.58.7260](https://doi.org/10.1103/PhysRevB.58.7260)),
-restricted closed shell, Γ point, `MioSketch` Slater–Koster tables.
-
-Linear response: the tight-binding formulation of time-dependent
-density-functional response theory of T. A. Niehaus, S. Suhai, F. Della Sala,
-P. Lugli, M. Elstner, G. Seifert, Th. Frauenheim, *Phys. Rev. B* **63**, 085108
-(2001), DOI
-[10.1103/PhysRevB.63.085108](https://doi.org/10.1103/PhysRevB.63.085108).
-
-Mulliken transition charges [e]
-
-\[
-q^{ia}_A = \tfrac12\sum_{\mu\in A}\Big(c_{\mu i}(Sc_a)_\mu + c_{\mu a}(Sc_i)_\mu\Big)
-\]
-
-coupling kernel [eV]
-
-\[
-K^{S}_{ia,jb} = \sum_{AB} q^{ia}_A\,\gamma_{AB}\,q^{jb}_B ,\qquad
-K^{T}_{ia,jb} = \sum_{A} q^{ia}_A\,W_A\,q^{jb}_A
-\]
-
-(the singlet kernel uses the **same** \(\gamma_{AB}\) as the second-order SCC
-energy; the triplet magnetization kernel is on-site,
-\(\gamma^{m}_{AB}=\delta_{AB}W_A\)), and the Hermitian Casida eigenproblem
-\(\Omega F=\omega^2F\) [eV²]
-
-\[
-\Omega_{ia,jb} = \delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
-+ 2\sqrt{\varepsilon_a-\varepsilon_i}\;K_{ia,jb}\;
-\sqrt{\varepsilon_b-\varepsilon_j}
-\]
-
-solved densely (LAPACK `dsyevd` through `xt::linalg::eigh`).
-
-- ATV surface: `cpu::semiempirical::DFTB2::td_casida(frame, n_states, channel,
-  n_occ_window, n_virt_window, coupling_scale)` → `TdDftbResult`
-  (`include/atomiverse/cpu/semiempirical/td_dftb2.h`). Public headers + Frame
-  only; no `*Config` bag, no factory, no `*System`.
-- **Energies only.** No oscillator strengths, no transition dipoles, no
-  excited-state gradients.
-
-### Hamiltonian / tables
-
-`basis_data/dftb_mio_tables.h` + transcribed mio-1-1 H–H. The triplet kernel
-uses the published PBE \(W_{\mathrm{ss}}(\mathrm{H})=-0.072\) Ha
-\(= -1.959219809711\) eV via `spin_w_ha = basis_data::kDftbSpinConstantsPbeHa`
-(HOAO collapse; `shell_resolved_spin` default `false`). The singlet kernel
-is \(\gamma_{AB}\) and does not take \(W\).
-
-### Geometry
-
-**H₂** — Z = 1, 1, at (0,0,0) and (r,0,0) Å, cubic box 20 Å (isolated),
-r = 0.74 Å (pinned point) and r = 1.20 Å (stretched check).
-`scc_tol = 1e-12`, `max_scc = 120`, `sk_set = MioSketch`, `k_mesh = {1,1,1}`,
-`charge = 0`, `multiplicity = 1`.
-
-Minimal basis ⇒ H₂ has exactly one occupied (σ_g) and one virtual (σ_u)
-orbital, i.e. exactly **one** occupied→virtual channel and a 1×1 Casida matrix.
-
-**H₂O** (multi-pair coverage) — O (0,0,0), H (1.05,0,0), H (−0.26,1.0,0) Å,
-cubic box 20 Å. n_ao = 6, n_occ = 4, n_virt = 2 ⇒ **8** pairs.
-
-### Pins (hard-coded gates)
-
-| # | Gate | Tolerance | Measured |
-| - | ---- | --------- | -------- |
-| 1 | **λ = 0 ⇒ ω = ε_a − ε_i** (H₂, 1 state) | 1e-10 eV | 0.000e+00 |
-| 2 | **λ = 0 ⇒ ω = ε_a − ε_i** (H₂O, 4 states) | 1e-10 eV | 0.000e+00 |
-| 3 | **Ω symmetric** (H₂O, 8×8, as assembled — never re-symmetrized) | 1e-12 eV² | 3.553e-15 |
-| 4 | **Σ_A q^{ia}_A = 0** (H₂O, all 8 pairs) | 1e-10 e | 2.776e-16 |
-| 5 | H₂: ω_T < (ε_a−ε_i) < ω_S, all finite and > 0 | strict | 13.676 < 15.441 < 16.392 |
-| 6 | H₂: q_H1 = −q_H2 and \|q\| > ½ | 1e-10 e / strict | ±0.6515851161 |
-| 7 | H₂: ω_S(1.20 Å) < ω_S(0.74 Å) (σ_g/σ_u splitting closes) | strict | 7.445 < 16.392 |
-| 8 | H₂ **snapshot** ω_S, ω_T, gap (drift guard, **not** an oracle) | 1e-6 eV | ≤ 5e-09 |
-
-Gate 1/2 is the decisive structural check: at zero coupling Ω is diagonal in
-\((\varepsilon_a-\varepsilon_i)^2\), so every root must be a bare
-single-particle gap. It exercises the whole path — SCC, overlap, MO ordering,
-window selection, √Δε prefactors, eigensolve — while being independent of the
-parameter quality.
-
-Gate 6 is analytic: for a symmetric two-level system \(c_i=(a,a)\),
-\(c_a=(b,-b)\) with \(a=1/\sqrt{2+2S_{12}}\), \(b=1/\sqrt{2-2S_{12}}\) give
-\(q_1 = ab = 1/(2\sqrt{1-S_{12}^2}) = -q_2 > \tfrac12\) — a closed form the
-general Mulliken code path must satisfy without being told \(S_{12}\).
-(The measured 0.65159 back-solves to \(S_{12}=0.6412\), the mio-1-1 H–H overlap
-at 0.74 Å.)
-
-Measured run (2026-09-04, `OMP_NUM_THREADS=1`):
+The client checks gaps within 1e-4 eV and negative Mulliken population
+changes against gross charges within 1e-6 e. The pin prints SHA-256 for
+every SK file. The mio-1-1 files used here have these digests
 
 ```text
-TD-DFTB H2 r=0.74 A: gap=15.44081455  S1=16.39162450  T1=13.67637744 eV
-  q_H1=-0.6515851161  q_H2=0.6515851161 e
-  lambda=0: |omega - (eps_a - eps_i)| = 0.000e+00 eV
-  S1(1.20 A)=7.44545235 eV (must be below S1(0.74 A))
-TD-DFTB H2O: n_pair=8  S1..S4 = 14.090670 15.869295 17.148433 18.385602 eV
-  max |Omega_pq - Omega_qp| = 2.487e-14 eV^2
-  max |sum_A q^ia_A| = 2.903e-16 e
-  H2O lambda=0 max |omega - gap| = 0.000e+00 eV
+H-H.skf a1af8e00eac30f9bda0b883c3db053a611f1de77ce2045ebc32fa6f65391c26a
+H-O.skf b6d5e6fcfc5388599b53560880f15e10aebe3c1e518f63d39593b6e0f94ea6e3
+O-H.skf e1a11aece87fdddafbfe0f9f5c52fa48b083e630ab78d314840c38088f8097aa
+O-O.skf eace60d806b8c77325e595495a2a472feacf7157482bfb9a6ef8785f888938cf
 ```
 
-T1 was re-pinned after published \(W_{\mathrm{ss}}(\mathrm{H})\) landed
-(`dftb-data-00-honesty`); it supersedes the sketch-\(W_{\mathrm{H}}=-0.50\) eV
-snapshot 15.01024822 eV. S1/gap are independent of \(W\) (singlet kernel is
-\(\gamma\); H₂ ground state has \(\Delta q\equiv 0\)).
+## Response and analytic checks
 
-### Why there is no absolute pin
+See Niehaus et al., [Phys. Rev. B 63, 085108 (2001)](https://doi.org/10.1103/PhysRevB.63.085108)
+and DFTB+ 26.1 [linrespcommon.F90](https://github.com/dftbplus/dftbplus/blob/26.1/src/dftbp/timedep/linrespcommon.F90)
+(`getSqrOcc`, `actionAplusB`, `actionAminusB`). The restricted occupation
+factor is √((2−0)/2) = 1. With D the positive diagonal of orbital gaps
+and Q the pair-by-atom Mulliken transition charges, A−B = D and
+A+B = D + 4λ Q G Qᵀ. G is the SCC γ matrix for singlets or diag(W) for
+triplets. The symmetric squared-energy operator is therefore
 
-The `regressions/` contract asks for a **cited literature value**. None exists
-for this system, and none was invented. What was searched (2026-07-29):
+\[
+ X=\sqrt D Q,\qquad Y=XG,\qquad \Omega=D^2+4\lambda YX^T.
+\]
 
-- **Niehaus et al., PRB 63, 085108 (2001)** — closed access; APS,
-  ResearchGate, academia.edu (HTTP 403), the Regensburg repository, arXiv and
-  Unpaywall/OpenAlex (`is_oa: false`, `any_repository_has_fulltext: false`) all
-  failed. **Its table contents could not be verified**, so nothing from it is
-  quoted here beyond the formalism, which is standard and reproduced above.
-- **DFTB+ test suite** (`test/app/dftb+/timedep`, 35 cases) and **DFTB+
-  Recipes** (`docs/linresp/`) — no H₂ case.
-- **Niehaus, JCTC 9, 4901 (2013)** (arXiv:1302.3362) Table I — NO, N₂, O₂ only,
-  and mio-**0**-1.
-- **Rüger, van Lenthe, Heine, Visscher, JCP 144, 184103 (2016)** — Schreiber's
-  28-molecule set, N₂, C₆₀. No H₂.
-- **Humeniuk & Mitrić** (arXiv:1503.01714) states the reason directly: *"the
-  molecules N2, CO, H2CO and HCl were excluded because the minimal basis set of
-  occupied valence orbitals used in DFTB is not suitable for describing Rydberg
-  states."* In mio-1-1 H carries only a 1s shell, so H₂ is a two-level toy —
-  nobody benchmarks it.
+The dense implementation reuses the SCC overlap in Q and evaluates both
+triangles with BLAS. For P pairs and N atoms the contractions cost
+O(PN² + P²N) for singlets and O(P²N) for triplets. Diagonalization costs
+O(P³) with P ≤ 512. The oracle uses `buildAndDiagExcMatrixStratmann` and
+`writeExcitations` in `linrespgrad.F90`. Half coupling reproduces the old
+factor of two and must fail on a coupled root in each deck and channel.
 
-Consequently gate 8 pins **Atomiverse's own converged values** and is labelled
-in the source as a drift guard, not an oracle. `S1 = 16.39 eV` for H₂ is
-**not** a physical excitation energy (experiment: B¹Σ⁺_u ≈ 12.3–12.7 eV
-vertical); a minimal-basis σ_u cannot produce one.
+For normalized eigenvector F, the singlet length dipole is
+√(2/ω) Σₚ Fₚ √Dₚ Σₐ Qₚₐ Rₐ. The dimensionless strength is
+(2/3) ω |μ|² in atomic units. Triplets are dark.
 
-### Gaps (open)
+H₂ has only one pair, too few for the DFTB+ solver. At 0.74 Å the normalized
+bonding and antibonding orbitals give opposite charges ±q with
+|q| = 1/(2√(1−S₁₂²)) > ½. For U = 0.4195 Ha, R in bohr and x = 3.2 U R,
+the equal-exponent Slater interaction is
+γ₁₂ = [1 − exp(−x)(1 + 11x/16 + 3x²/16 + x³/48)]/R.
+Thus ω² = Δ(Δ + 8q²g), with g = U−γ₁₂ or W and all energies in
+consistent units. Check both roots to 1e-6 eV, triplet below the gap,
+singlet above it, and singlet red shift at 1.20 Å. The archived C++ gap
+snapshot is only an additional drift check.
 
-1. **No absolute excitation-energy oracle.** No citable H₂/mio-1-1 TD-DFTB
-   value exists (see above). Everything gated here is a structural / analytic
-   limit plus a drift snapshot. Closing this needs an offline DFTB+ `Casida{}`
-   run on a molecule with a published number — N₂ is the candidate (next
-   item). DFTB+ 24.1 is installed; it was not run for this H₂ toy.
-2. **N₂ would be the citable case, and the tree cannot run it.** The DFTB+
-   Recipes ship a fully specified mio-1-1 N₂ `Casida{}` example
-   (d = 1.151128 Å, `SpinConstants N = {-0.026}`, `SCCTolerance = 1e-10`) whose
-   `EXC.DAT` gives lowest triplet **7.321 eV**, lowest singlet **8.118 eV**, and
-   the bright ¹Σ⁺_u at **12.750 eV** (f = 0.80120458)
-   (<https://dftbplus-recipes.readthedocs.io/en/latest/linresp/diatomic.html>).
-   Atomiverse cannot target it: `basis_data/dftb_mio_tables.h` has only a
-   **sketch** N–N Slater–Koster row and a sketch \(W_\mathrm{N}\). Transcribing
-   the real mio-1-1 N–N grid (as was already done for H–H) would make that the
-   first genuinely citable TD-DFTB pin in the tree.
-3. **γ_AB carries a units defect** that scales every singlet coupling — see the
-   next section. It is pre-existing (DFTB2 **and** DFTB3 ground state) and is
-   *not* introduced by this case; the gates above are all invariant under it
-   (they are structural limits or homonuclear/λ=0 identities), but the absolute
-   singlet numbers here inherit it.
-4. **Energies only.** No oscillator strengths / transition dipoles (so no
-   bright-vs-dark ordering can be gated), no excited-state gradients, no NAC.
-5. **Restricted, molecular, MioSketch only.** Open-shell (spin-polarized)
-   TD-DFTB, the 3ob path, and periodic / k-point linear response all throw.
-6. **Dense solver only** (`n_pair ≤ 512`); no Davidson.
-7. **No long-range correction and no on-site correction** — charge-transfer
-   excitations are the known failure mode of plain TD-DFTB.
-
-### Blocking defect found in the ground state (NOT fixed here)
-
-`src/cpu/semiempirical/dftb2.cpp:118` (and the identical
-`internal/dftb_gamma.h`) implement the DFTB+ Elstner γ as
-
-```cpp
-double gamma_ab(double r, double ua, double ub) {          // r [Å], U [eV]
-    const double tau = 0.5 * (1.0 / ua + 1.0 / ub);        // [1/eV]
-    return 1.0 / std::sqrt(r * r + tau * tau);             // Å² + eV⁻²  ✗
-}
-```
-
-\(R^2\) [Å²] and \(\tau^2\) [eV⁻²] are added, and the Coulomb constant
-\(k_e = 14.399645\) eV·Å/e² (already in the tree as `units::coulomb`,
-`include/atomiverse/core/units.h:140`) is missing. The dimensionally consistent
-form in eV/Å is \(\gamma = k_e/\sqrt{R^2 + (k_e\tau)^2}\). Consequences:
-
-- \(\gamma_{AA}=U_A\) is accidentally **correct** (\(1/\tau\) at \(R=0\)),
-- \(\gamma_{AB}(R\to\infty)\to 1/R\) instead of \(k_e/R\),
-- the crossover radius is \(\tau = 0.088\) Å instead of \(k_e\tau = 1.26\) Å,
-  so γ collapses to the (already 14× too small) tail almost immediately:
-  for H–H at 0.74 Å the code gives **1.342 eV** where the consistent form gives
-  **9.845 eV** (7.3× low); at 3 Å, 0.333 eV vs 4.425 eV (13× low).
-
-This was invisible to the existing pins because the one *real*-mio-1-1 system in
-the tree is H₂, where \(\Delta q = 0\) by symmetry and \(\gamma_{AB}\) never
-enters the energy (`dftb2-dftbplus-energy-pin`), while every polar case is
-already declared a "sketch". It is **not fixed on this branch**: correcting it
-moves every `MioSketch` DFTB2/DFTB3 energy, force, stress and charge for any
-system with non-zero Δq and re-pins ~10 regressions owned by other waves
-(`h2o_dftb2_mio`, `dftb2-analytic-forces`, `dftb2-analytic-stress`,
-`dftb2-ewald-gamma`, `dftb3-periodic-forces`, `dftb2-dispersion-d3`, `spin-dftb2-o2`, `dftb2-spin-analytic-forces`,
-`dftb3-water-mio`). Route: `/mol:fix` as its own change, with the whole
-MioSketch pin set re-derived in one pass.
-
-### Perf
-
-`perf_exempt: true` — no DFTB+ `Casida{}` twin was run for this H₂ toy (no
-citable number exists). Runtime is ~15 ms single-threaded.
+The public client also replays the archived distorted water geometry
+(1.05, 0, 0) and (−0.26, 1, 0) Å relative to oxygen. Require uncoupled
+roots within 1e-10 eV of orbital gaps, transition-charge sums within
+1e-10 e of zero and maximum matrix asymmetry ≤ 1e-12 eV².

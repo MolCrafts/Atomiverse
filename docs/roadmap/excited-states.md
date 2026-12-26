@@ -48,7 +48,7 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| TD-DFTB | ✓ | ○ | `DFTB2::td_casida`; energies + length oscillator strengths; Γ, closed-shell MioSketch. 3ob and collinear-reference Casida still ○. No absolute oracle |
+| TD-DFTB | ✓ | ○ | DFTB2.td_casida on closed-shell Γ mio. H₄ and H₂O singlet and triplet energies pinned to DFTB+ 26.1 within 1e-4 eV. [evidence](../../regressions/semiempirical/td-dftb) |
 | TD-DFTB excited gradient / NAC | ○ | ○ | |
 | sTDA / sTDDFT / sTDA-xTB | ○ | ○ | |
 

@@ -1,39 +1,60 @@
 # Linear-response TD-DFTB (Casida)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+Use `DFTB2.td_casida` to compute vertical excitations of a closed-shell
+molecule. Each call converges a fresh restricted SCC ground state and leaves
+the input Frame unchanged. See the [roadmap](../../roadmap/semiempirical.md)
+for backend coverage.
 
-Case: `ctest -R '^semiempirical/td-dftb$'` — sources and oracle record in [`regressions/semiempirical/td-dftb/`](../../../regressions/semiempirical/td-dftb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/td-dftb --section <name>`.
+## Water in Python
 
-Vertical **singlet** and **triplet** excitation energies from the
-tight-binding formulation of time-dependent density-functional response
-theory (Niehaus et al. 2001), on a converged restricted **SCC-DFTB2** ground
-state. The concrete method `cpu::semiempirical::DFTB2` carries a `const` query
-method `td_casida(frame, n_states, channel, n_occ_window, n_virt_window,
-coupling_scale)` returning the result-only struct `TdDftbResult`
-(`cpu/semiempirical/td_dftb2.h`): excitation energies, oscillator strengths
-and transition dipoles, single-particle gaps, Mulliken transition charges and
-the assembled Casida matrix. Every Casida quantity is private workspace of
-`DFTB2`; Frame in, result out — no public `*Config` bag, no `*System`, no
-`make_*` / `build_*` factory. This mirrors the tree's house shape for linear
-response (`TDA<RHF>::run`, `RKS::tddft`, `TDA<UKS>::run`, `SfTDA<UHF>::run`
-beside the concrete ground-state method, result-only `cpu/scf/tdhf.h`).
+This example requests the lowest two states of each spin symmetry for an
+isolated water molecule. Positions are in Å. Set the spin constants in
+Hartree before requesting triplets.
 
-The case is CPU-only with one section, `td-dftb-h2` (H₂ plus an H₂O
-multi-pair check).
+```python
+import atomiverse as av
+import molpy
+import numpy as np
 
-## Oracle
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
 
-```text
-oracle: literature
-oracle_version: Niehaus et al., Phys. Rev. B 63, 085108 (2001) — Casida
-  TD-DFTB. No citable H2/mio-1-1 TD-DFTB value exists.
+method = av.DFTB2(av.DftbSkSet.mio)
+method.boundary = av.DftbBoundary.cluster
+method.scc_tol = 1e-12
+method.max_scc = 120
+singlet = method.td_casida(frame, 2)
+method.spin_w_ha = av.kDftbSpinConstantsPbeHa
+triplet = method.td_casida(frame, 2, av.TdDftbChannel.triplet)
+print(singlet.energy_ev, triplet.energy_ev)
+print(singlet.oscillator_strength)
+bare = method.td_casida(frame, 1, n_occ_window=1, n_virt_window=1, coupling_scale=0)
+print(bare.ks_gap_ev)
 ```
 
-Family oracle is **DFTB+** (never OpenMOPAC / xtb). The pin is the formalism
-only: every gate is a structural or analytic limit, plus an ATV drift
-snapshot that is labelled as such in the source. `perf_exempt: true` — no
-DFTB+ `Casida{}` twin is run for the H₂ toy. Roadmap: TD-DFTB ✓
-(closed-shell Γ MioSketch).
+Expect singlets near 18.03938 and 19.91333 eV and triplets near 18.03938
+and 19.33511 eV. The lowest transition has zero Mulliken transition charge
+by reflection symmetry through the molecular plane. It stays at the bare
+gap in both channels.
+
+`TdDftbResult` gives energies in ascending order. The dimensionless oscillator
+strengths and transition dipoles (e·Å) vanish for triplets. Reshape the flat
+lists in row-major order. The dipoles have three entries per state,
+`transition_charge` has `n_atoms` entries per pair, and `casida_ev2` is a
+square matrix of order `n_pair`. The zero-based indices `pair_occ` and
+`pair_virt` identify each pair.
+
+The defaults use all orbitals and full coupling (λ = 1). Use positive window
+sizes to retain the highest occupied and lowest virtual orbitals. The last
+call above isolates the HOMO–LUMO pair and switches off coupling (λ = 0).
 
 ## td-dftb-h2 — TD-DFTB singlet / triplet — H₂ (+ H₂O) {#td-dftb-h2}
 
@@ -71,7 +92,7 @@ empty. The Hermitian Casida eigenproblem [eV²]
 
 \[
 \Omega_{ia,jb} = \delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
-+ 2\sqrt{\varepsilon_a-\varepsilon_i}\;K_{ia,jb}\;
++ 4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\;K_{ia,jb}\;
 \sqrt{\varepsilon_b-\varepsilon_j},
 \qquad \Omega F = \omega^2 F
 \]
@@ -129,36 +150,13 @@ const auto bare = dftb.td_casida(h2o, 1,
 
 ### Validation
 
-| Gate | Tolerance | Measured |
-| ---- | --------- | -------- |
-| λ = 0 ⇒ ω = ε_a − ε_i (H₂, H₂O) | 1e-10 eV | 0.000e+00 |
-| Ω symmetric as assembled (H₂O, 8×8) | 1e-12 eV² | 3.553e-15 |
-| Σ_A q^{ia}_A = 0 (all 8 H₂O pairs) | 1e-10 e | 2.776e-16 |
-| H₂: ω_T < ε_a−ε_i < ω_S | strict | 13.676 < 15.441 < 16.392 |
-| H₂: q_H1 = −q_H2, \|q\| > ½ | analytic | ±0.6515851161 |
-| H₂: ω_S red-shifts on stretching | strict | 7.445 (1.20 Å) < 16.392 |
-| H₂: f_S1 ≥ 0, \|f_T1\| ≤ 1e-12 | strict | — |
-| H₂ snapshot gap, ω_S, ω_T (drift guard, **not** an oracle) | 1e-6 eV | 15.44081455, 16.39162450, 13.67637744 |
-
-The λ = 0 gate is the decisive structural check: at zero coupling Ω is
-diagonal in \((\varepsilon_a-\varepsilon_i)^2\), so every root is a bare
-single-particle gap; it exercises SCC, overlap, MO ordering, window
-selection, √Δε prefactors and the eigensolve independently of parameter
-quality. The transition-charge gate is analytic: for a symmetric two-level
-system \(q_1 = 1/(2\sqrt{1-S_{12}^2}) = -q_2 > \tfrac12\); the measured
-0.65159 back-solves to \(S_{12}=0.6412\), the mio-1-1 H–H overlap at 0.74 Å.
-H₂O S1..S4 = 14.090670, 15.869295, 17.148433, 18.385602 eV (not gated).
-Runtime is ~15 ms single-threaded.
-
-**There is no absolute excitation-energy oracle.** No published
-TD-DFTB/mio-1-1 value for H₂ exists — DFTB+'s own test suite and Recipes have
-no H₂ linear-response case, and Humeniuk & Mitrić state the reason directly
-(a minimal valence basis cannot describe H₂'s Rydberg-like excited states).
-`S1 = 16.39 eV` is therefore **not** a physical excitation energy
-(experiment: B¹Σ⁺_u ≈ 12.3–12.7 eV vertical); it is pinned only as a drift
-guard. The citable candidate is the DFTB+ Recipes mio-1-1 N₂ `Casida{}`
-example (lowest triplet 7.321 eV, lowest singlet 8.118 eV, bright ¹Σ⁺_u
-12.750 eV), which needs a transcribed mio-1-1 N–N grid.
+The [oracle record](../../../regressions/semiempirical/td-dftb/REFERENCE.md)
+compares the two lowest roots of each spin in rectangular H₄ and asymmetric
+H₂O with DFTB+ 26.1. The absolute limits are 0.0001 eV per root and 0.000001
+per oscillator strength. For H₂ the single occupied–virtual pair gives
+an analytic check of the coupling. Stretching the bond lowers the singlet
+excitation. These comparisons test the minimal basis model. It cannot
+describe Rydberg states accurately.
 
 ### Limitations
 
