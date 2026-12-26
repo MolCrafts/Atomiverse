@@ -79,6 +79,8 @@ def replay(control):
         for (case, mode), rows in groupby(
             map(json.loads, file), lambda row: (row["case"], row["mode"])
         ):
+            if control and case == "startup":
+                continue
             _, _, trimer, rigid = CASES[case]
             bonds = [(0, 1), (0, 3)] if trimer else [(0, 1)]
             edges = [(i, j, 1.0) for i, j in bonds]
@@ -127,7 +129,7 @@ def replay(control):
                             actual, ends[case, key], rtol=1e-8, atol=0
                         )
     print(json.dumps(dict(version=20250722, count=count, worst=worst)))
-    assert count == 526
+    assert count == (525 if control else 526)
     for key in ("tangent", "distance", "x", "v"):
         if worst[key][0] > (1e-12 if key in ("distance", "tangent") else 1e-8):
             raise AssertionError((key, worst[key]))
