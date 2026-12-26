@@ -223,7 +223,9 @@ print(np.asarray(frame["atoms"]["charge"]))
 The target defaults to zero. Supply `chi` in energy per charge and
 positive `eta` in energy per charge squared. The off-diagonal interaction
 is the Coulomb constant divided by minimum-image distance through the
-inclusive cutoff and zero beyond it. The complete hardness matrix must
+inclusive cutoff and zero beyond it. When Frame and run units differ,
+QEq finds the minimum-image displacement in Frame units and converts it
+to run units before checking the cutoff. The complete hardness matrix must
 be positive definite. Avoid coincident sites and use this dense solve
 for molecular geometries (quadratic storage, cubic time).
 

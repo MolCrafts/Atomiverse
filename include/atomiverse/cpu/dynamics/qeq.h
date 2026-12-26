@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/quantity.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
@@ -141,7 +142,8 @@ class QEq : public cpu::Component {
 
     void collect_params_(const cpu::Frame& frame);
     void prepare_(const cpu::Frame& frame);
-    void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor);
+    void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
+                      units::Conversion length = {});
     using Pair = std::array<double, 2>;
     struct Edge {
         int i, j;
@@ -150,7 +152,7 @@ class QEq : public cpu::Component {
     std::vector<Edge> edges_;
     std::vector<Pair> residual_, direction_, product_;
     void sparse_solve_(const LaunchContext& ctx);
-    void write_(cpu::Frame& frame);
+    void write_(cpu::Frame& frame, units::Conversion restore = {});
 };
 
 } // namespace md

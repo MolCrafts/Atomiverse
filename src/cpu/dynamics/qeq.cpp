@@ -125,24 +125,20 @@ void QEq::prepare_(const cpu::Frame& frame) {
 
 void QEq::run(cpu::Frame& frame, std::string_view style) {
     const auto run_units = units::from_style(style);
+    units::Conversion length, restore;
     if (units::needs_conversion(frame, style)) {
-        auto work = units::convert(frame, style);
-        run(work, style);
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
-        const units::Conversion restore(
-            units::PhysicalUnits::from_style(style).charge(), source.charge());
-        auto charge = frame.span(kAtom_charge);
-        for (std::size_t i = 0; i < q_.size(); ++i)
-            charge[i] = restore(q_[i]);
-        return;
+        const auto target = units::PhysicalUnits::from_style(style);
+        length = units::Conversion(source.length(), target.length());
+        restore = units::Conversion(target.charge(), source.charge());
     }
     coulomb_ = units::for_frame(run_units, frame).coulomb_constant();
     prepare_(frame);
     const std::size_t n = frame.nlocal();
     std::vector<double> factor(n * n);
-    dense_solve_(frame, factor);
-    write_(frame);
+    dense_solve_(frame, factor, length);
+    write_(frame, restore);
 }
 
 void QEq::build(const BuildContext& ctx) {
@@ -212,7 +208,8 @@ void QEq::collect_params_(const cpu::Frame& frame) {
     }
 }
 
-void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor) {
+void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
+                       units::Conversion length) {
     const int n = frame.nlocal();
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -230,7 +227,12 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor) {
             double dx = static_cast<double>(x[j]) - static_cast<double>(x[i]);
             double dy = static_cast<double>(y[j]) - static_cast<double>(y[i]);
             double dz = static_cast<double>(z[j]) - static_cast<double>(z[i]);
+            // Converting absolute positions first can round a translated
+            // cutoff pair outside the inclusive boundary.
             box.min_image(dx, dy, dz);
+            dx = length(dx);
+            dy = length(dy);
+            dz = length(dz);
             const double r_sq = dx * dx + dy * dy + dz * dz;
             if (!(r_sq > 0) || !std::isfinite(r_sq))
                 throw std::runtime_error(
@@ -357,7 +359,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
             throw std::runtime_error("QEq: failed residual check");
 }
 
-void QEq::write_(cpu::Frame& frame) {
+void QEq::write_(cpu::Frame& frame, units::Conversion restore) {
     const int n = frame.nlocal();
     q_.resize(n);
     if (n == 0) {
@@ -387,7 +389,7 @@ void QEq::write_(cpu::Frame& frame) {
 
     auto charge = frame.span(kAtom_charge);
     for (int i = 0; i < n; ++i)
-        charge[i] = q_[static_cast<std::size_t>(i)];
+        charge[i] = restore(q_[static_cast<std::size_t>(i)]);
 }
 
 } // namespace md
