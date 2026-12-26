@@ -1,5 +1,6 @@
-"""Compare fixed-budget Fletcher-Reeves runs on independent harmonic dimers."""
+"""Compare fixed-budget Fletcher-Reeves runs on harmonic dimers or a strained lattice."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -11,18 +12,37 @@ import openmm as mm
 from atomiverse.potentials.bond import Harmonic
 from openmm import unit
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--network",
+    action="store_true",
+    help="use a connected 32³ lattice instead of dimers",
+)
+network = parser.parse_args().network
+
 conversion = 96.48533212331002
 threads = int(os.environ["OMP_NUM_THREADS"])
 steps = 8
 alpha = 0.025
-spring = np.array([1.0, 2.0, 3.0])
-centers = np.indices((32, 32, 24)).reshape(3, -1).T * 16.0 + 8
-count = len(centers)
-kinds = np.arange(count, dtype=np.uint32) % 3
-offset = np.eye(3)[kinds] * (4.5 + np.arange(count)[:, None] % 5 / 8)
-xyz = np.vstack((centers - offset, centers + offset))
-k = spring / 4
+k = np.array([1.0, 2.0, 3.0]) / 4
+if network:
+    side = 32
+    grid = np.indices((side,) * 3).reshape(3, -1).T
+    xyz = 16.0 + 9.0 * grid + 0.5 * (grid % 2)
+    # One forward bond per axis, excluding the outer face on that axis.
+    atomi, kinds = np.where(grid < side - 1)
+    atomj = atomi + np.array([side**2, side, 1])[kinds]
+else:
+    centers = np.indices((32, 32, 24)).reshape(3, -1).T * 16.0 + 8
+    atomi = np.arange(len(centers))
+    atomj = atomi + len(centers)
+    kinds = atomi % len(k)
+    offset = np.eye(3)[kinds] * (4.5 + atomi[:, None] % 5 / 8)
+    xyz = np.vstack((centers - offset, centers + offset))
+
 settings = {
+    "topology": "network" if network else "dimers",
+    "bonds": len(atomi),
     "atoms": len(xyz),
     "threads": threads,
     "alpha_A2_eV": alpha,
@@ -48,10 +68,9 @@ atoms.insert("mass", np.ones(len(xyz)))
 atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
 frame["atoms"] = atoms
 bonds = molpy.Block()
-indices = np.arange(count, dtype=np.uint32)
-bonds.insert("atomi", indices)
-bonds.insert("atomj", indices + count)
-bonds.insert("type_id", kinds)
+bonds.insert("atomi", atomi.astype(np.uint32))
+bonds.insert("atomj", atomj.astype(np.uint32))
+bonds.insert("type_id", kinds.astype(np.uint32))
 frame["bonds"] = bonds
 opt.build()
 cpu_setup = perf_counter() - start
@@ -61,8 +80,8 @@ system = mm.System()
 for _ in xyz:
     system.addParticle(1)
 bond = mm.HarmonicBondForce()
-for i, stiffness in enumerate(2 * k[kinds] * 100 * conversion):
-    bond.addBond(i, i + count, 0.8, stiffness)
+for i, j, stiffness in zip(atomi, atomj, 2 * k[kinds] * 100 * conversion, strict=True):
+    bond.addBond(int(i), int(j), 0.8, stiffness)
 system.addForce(bond)
 integrator = mm.CustomIntegrator(alpha / (100 * conversion))
 for name in ("n", "p", "s", "beta", "potential"):

@@ -98,10 +98,25 @@ length gives the displacement. Dividing consecutive coordinate changes
 by α gives the direction. Require exact representable displacements and
 zeros, and at most 1e-11 relative error for nonzero directions.
 
-For a live comparison run
-`OMP_NUM_THREADS=1 python -B benchmarks/compare/fr-cg-openmm/compare.py`
-with OpenMM's CPU platform installed. Both programs take eight steps on
-24,576 dimers at α = 0.025 Å²/eV with early stopping disabled. OpenMM's
+## Live OpenMM comparison
+
+With OpenMM's CPU platform installed, run either input from the repository root.
+
+```sh
+# 49,152 atoms in 24,576 independent dimers
+OMP_NUM_THREADS=1 python -B benchmarks/compare/fr-cg-openmm/compare.py
+
+# 32,768 atoms in one connected network with 95,232 bonds
+OMP_NUM_THREADS=1 python -B benchmarks/compare/fr-cg-openmm/compare.py --network
+```
+
+The network is a 32 × 32 × 32 lattice with open boundaries. Nearest
+neighbors along each axis alternate between 9.5 and 8.5 Å apart.
+The bond type follows the axis, with the same three stiffnesses and
+8 Å equilibrium length as the dimers.
+
+Both programs take eight steps at α = 0.025 Å²/eV with early stopping
+disabled. OpenMM's
 HarmonicBondForce uses a half prefactor, so its stiffness is
 \(2K_i\times100\times96.48533212331002\) in kJ/mol/nm².
 The CustomIntegrator uses the inverse conversion for α. It reduces
