@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
+#include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 
@@ -161,6 +162,31 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
                 static_cast<AccReal>(2 * point.vsigma_bb * input.gradient[1][d]
                                      + point.vsigma_ab * input.gradient[0][d]);
         }
+    return result;
+}
+
+// QE 7.6 xc_lsda clips (a-b)/|a+b|. Opposite signs saturate the
+// polarization. Two negative channels exchange roles at positive |a+b|.
+// Only the energy per particle is integrated against the signed total.
+XcPointOutput qe_lsda_point(double a, double b) {
+    const double n = a + b;
+    constexpr double vacuum = 1e-10; // XClib rho_threshold_lda [Bohr^-3]
+    if (std::abs(n) <= vacuum)
+        return {};
+    if (n < 0) {
+        std::swap(a, b);
+        a = -a;
+        b = -b;
+    }
+    if (a <= 0 || b <= 0) {
+        a = a > 0 ? std::abs(n) : 0;
+        b = b > 0 ? std::abs(n) : 0;
+    }
+    const auto point = electronic::internal::signed_lsda_point(a, b);
+    XcPointOutput result;
+    result.energy = n < 0 ? -point.energy_density : point.energy_density;
+    result.potential[0] = point.vrho_alpha;
+    result.potential[1] = point.vrho_beta;
     return result;
 }
 
@@ -482,6 +508,12 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     virial_ha_ = virial;
 }
 
+void XCBuilder::configure_spin(const PW& method) {
+    qe_lsda_ = method.xc == cpu::xc::XCType::LSDA
+               && method.smearing == electronic::Smearing::methfessel_paxton
+               && method.mp_order == 1;
+}
+
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     int ng = ws.n_g;
     if (!ws.fft || ws.nr <= 0 || ws.nspin != 2 || ws.rho_spin_G.size() != 2) {
@@ -553,7 +585,10 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
                         for (int d = 0; d < 3; ++d)
                             input.gradient[spin][d] =
                                 static_cast<double>(gradients[spin][d][i]);
-                const auto point = evaluate_point(xc, gga, input);
+                const auto point =
+                    qe_lsda_ && xc == cpu::xc::XCType::LSDA
+                        ? qe_lsda_point(input.rho[0], input.rho[1])
+                        : evaluate_point(xc, gga, input);
                 add_point_virial(input, point, dV, block_virial);
                 vxc_up[i] = point.potential[0];
                 vxc_dn[i] = point.potential[1];

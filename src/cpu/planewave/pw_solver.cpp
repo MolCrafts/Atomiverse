@@ -402,6 +402,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                  n_alpha, n_beta, use_smear ? 1 : 0);
 
     // ── Step-helper preparation (grid-sized scratch) ──
+    xc_->configure_spin(*this);
     xc_->prepare(ws);
     veff_->prepare(ws);
     density_->prepare(ws);
@@ -456,7 +457,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
-        // f∈[0,1] per (spin,k,band); M = N↑−N↓ is self-consistent.
+        // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
         const int n_bs = n_bands_eff;
         std::vector<xt::xarray<std::complex<AccReal>>> wfc_sk(
             static_cast<std::size_t>(2 * n_kpts));
@@ -1165,6 +1166,7 @@ void PW::electronic_derivatives_(const Frame& frame,
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
         internal::XCBuilder xc_scratch;
+        xc_scratch.configure_spin(*this);
         std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(
             setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
