@@ -214,6 +214,49 @@ def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) ->
         raise ScientificFailure("CP2K fractional k points or weights differ from the reference")
 
 
+def cp2k_h3_plus_u(output: str, basis: str) -> dict:
+    """Read unscaled s diagonals and totals in spin, atom, shell order."""
+    for pattern in (
+        r"DFT\+U\| Method\s+MULLIKEN",
+        r"Angular quantum momentum number L:\s+0",
+        r"U\(eff\).*\[eV\]:\s+1\.000",
+        rf"Orbital Basis Set\s+{basis}",
+    ):
+        if not re.search(pattern + "$", output, re.MULTILINE):
+            raise ScientificFailure(pattern)
+    # The last SCF inside numerical stress restores the original cell.
+    before, marker, after = output.partition("NUMERICAL STRESS END")
+    _, converged, final = before.rpartition("SCF run converged")
+    if not marker or not converged or "SCF run NOT converged" in output:
+        raise ScientificFailure("Missing converged restored cell")
+    totals = re.findall(r"^ +ENERGY\|(.+)$", final + after, re.MULTILINE)
+    if len(totals) != 2 or totals[0] != totals[1]:
+        raise ScientificFailure("Restored cell energy mismatch")
+    eu = re.findall(rf"DFT\+U energy:[ \t]+({NUMBER})$", final, re.MULTILINE)
+    if len(eu) != 1:
+        raise ScientificFailure("Expected one restored DFT+U energy")
+    tables = re.split(
+        r"DFT\+U occupations of spin (\d+) for the atoms of atomic kind 1: H", final
+    )
+    if tables[1::2] != ["1", "2"]:
+        raise ScientificFailure("Expected two spin blocks")
+    shells = {"SZV-GTH-PADE": 1, "DZV-GTH-PADE": 2}[basis]
+    occupations = []
+    for table in tables[2::2]:
+        rows = re.findall(
+            r"^ +([1-9]\d* +\d+|Total) +([-\d.]+) +([-\d.]+)$", table, re.MULTILINE
+        )
+        keys = [key.split() for key, _, _ in rows]
+        expected = []
+        for atom in range(1, 4):
+            expected.extend([[str(atom), str(i)] for i in range(1, shells + 1)])
+            expected.append(["Total"])
+        if keys != expected or any(float(q) != float(t) for _, q, t in rows):
+            raise ScientificFailure("Incomplete or inconsistent s occupations")
+        occupations.extend(float(q) for _, q, _ in rows)
+    return {"eu_ha": _number(eu[0]), "occupations": occupations}
+
+
 def cp2k_observables(
     output: str, system: System, *, stress_kind: str
 ) -> tuple[str, dict]:
@@ -325,6 +368,21 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
         values = [_number(x) for x in _required(
             rf"^{record} ([^\n]+)$", output, record
         )[1].split()]
+        if shells := row.model.get("plus_u_shells"):
+            eu = values.pop(1)
+            blocks = values[1 + 3 * n:]
+            if len(blocks) != 2 * n * shells**2 or not all(map(math.isfinite, [eu, *blocks])):
+                raise ScientificFailure("Invalid net Mulliken blocks")
+            occupations = []
+            for spin in range(2):
+                for atom in range(n):
+                    start = (2 * atom + spin) * shells**2
+                    diag = [blocks[start + i * (shells + 1)] for i in range(shells)]
+                    occupations.extend([*diag, sum(diag)])
+            forces = [values[1 + 3 * i : 4 + 3 * i] for i in range(n)]
+            obs = _observables(values[0], forces, [], n, 0)
+            del obs["stress"]
+            return dict(obs, eu_ha=eu, occupations=occupations)
         if len(values) != 1 + 3 * n + lanes:
             raise ScientificFailure("ATV result has the wrong number of observables")
         forces = [values[1 + 3 * i : 4 + 3 * i] for i in range(n)]
@@ -439,6 +497,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
+                if "plus_u_shells" in model:
+                    tokens.extend(("plus_u", "net", model["u_minus_j_ev"]))
                 if points := model.get("explicit_kpoints"):
                     tokens.extend(("general", len(points)))
                     tokens.extend(value for point in points for value in point)
@@ -526,6 +586,9 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
             version, observables = cp2k_observables(
                 output, system, stress_kind=model["stress_kind"]
             )
+            if "plus_u_shells" in model:
+                observables.update(cp2k_h3_plus_u(output, model["basis"]))
+                del observables["stress"]
             nx, ny, nz = model["k_mesh"]
             points = model.get("explicit_kpoints", [])
             expected_count = len(points) if points else nx * ny * nz

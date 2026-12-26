@@ -99,11 +99,18 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks) {
 TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter) {
     ATV::cuda::md::FixAddForce pull(.5, -.25, .125, 1);
     const auto epoch = pull.graph_epoch();
+    pull.Fx = -pull.Fx;
+    pull.Fy = -pull.Fy;
+    const auto switched = pull.graph_epoch();
+    EXPECT_NE(epoch, switched);
+    EXPECT_EQ(switched, pull.graph_epoch());
     for (auto* field : {&pull.Fx, &pull.Fy, &pull.Fz}) {
+        const auto before = pull.graph_epoch();
         *field += 1;
-        EXPECT_NE(epoch, pull.graph_epoch());
+        EXPECT_NE(before, pull.graph_epoch());
         *field -= 1;
     }
+    const auto before = pull.graph_epoch();
     pull.type_id = 2;
-    EXPECT_NE(epoch, pull.graph_epoch());
+    EXPECT_NE(before, pull.graph_epoch());
 }
