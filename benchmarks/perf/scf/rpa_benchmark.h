@@ -1,26 +1,14 @@
 #pragma once
-#include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rpa.h"
 #include "water_chain.h"
 #include <numeric>
 
 namespace atv_perf {
-template <class Method, class Response>
-void measure_rpa(Session& s) {
+void measure_rpa(Session& s, auto& hf, const auto& rpa) {
     const int waters = s.size(4);
     if (waters < 1 || waters > 32)
         throw UsageError("--size must be in [1, 32]");
     auto frame = water_chain::make(waters);
-    Method hf{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12,
-              water_chain::kMaxIterations};
-    if constexpr (requires { hf.reset_history(); }) {
-        hf.init_guess = ATV::cpu::scf::InitGuess::Hcore;
-        hf.damping_factor = 0;
-        hf.diis_start_iter = 1;
-        hf.diis_max_vectors = 8;
-    } else
-        hf.with_gradient(false);
-    const Response rpa{hf};
     ATV::cpu::scf::DirectRPAResult last;
     const bool response = s.variant() == "response";
     if (response)

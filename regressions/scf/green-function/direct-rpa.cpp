@@ -26,7 +26,7 @@ void check(const char* label, double value, double pin, double tol = 1e-6) {
 template <class Method, class Response>
 DirectRPAResult solve(Method& hf, const Response& rpa, cpu::Frame& frame,
                       double reference, const DirectRPAResult& pin) {
-    DirectRPAResult last;
+    DirectRPAResult result;
     auto require_missing = [&] {
         try {
             rpa.run();
@@ -40,8 +40,7 @@ DirectRPAResult solve(Method& hf, const Response& rpa, cpu::Frame& frame,
     if (!hf.converged())
         throw std::runtime_error("RHF did not converge");
     for (int repeat = 0; repeat < 2; ++repeat) {
-        last = rpa.run();
-        const auto& result = last;
+        result = rpa.run();
         const auto& roots = result.omega_ha;
         check("RHF", hf.energy(), reference);
         check("Ec", result.e_corr, pin.e_corr);
@@ -65,7 +64,7 @@ DirectRPAResult solve(Method& hf, const Response& rpa, cpu::Frame& frame,
         hf.run(invalid);
     } catch (const std::exception&) {
         require_missing();
-        return last;
+        return result;
     }
     throw std::runtime_error("RHF accepted isolated neutral H");
 }

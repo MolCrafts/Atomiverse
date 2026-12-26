@@ -16,6 +16,11 @@ ATV_PERF_CASE(s, {"scf.rpa-cpu",
                   {"warm", "response"},
                   0.03,
                   1e-4}) {
-    measure_rpa<RHF, DirectRPA<RHF>>(s);
+    RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
+    hf.init_guess = InitGuess::Hcore;
+    hf.damping_factor = 0;
+    hf.diis_start_iter = 1;
+    hf.diis_max_vectors = 8;
+    measure_rpa(s, hf, DirectRPA<RHF>{hf});
 }
 } // namespace

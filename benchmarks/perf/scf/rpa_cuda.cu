@@ -16,6 +16,8 @@ ATV_PERF_CASE(s, {"scf.rpa-cuda",
                   {"warm", "response"},
                   0.03,
                   1e-4}) {
-    measure_rpa<RHF, DirectRPA<RHF>>(s);
+    RHF hf{ATV::cpu::scf::BasisSet::STO3G, 0,  1e-12,
+           water_chain::kMaxIterations,    0., false};
+    measure_rpa(s, hf, DirectRPA<RHF>{hf});
 }
 } // namespace
