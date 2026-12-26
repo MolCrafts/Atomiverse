@@ -74,6 +74,11 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``Stability(rhf).run()``
+    Read the latest converged RHF determinant. The returned ``StabilityResult``
+    gives the lowest singlet and triplet roots in Hartree, stability flags
+    and an owned alpha orbital seed in ``rotated_C``.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -164,13 +169,15 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
+Stability = _cpp.Stability
+StabilityResult = _cpp.StabilityResult
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ = ["RHF", "Stability", "StabilityResult", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

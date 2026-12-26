@@ -309,3 +309,34 @@ def test_cuda_rks_restricted_grid_contract():
         limited.run(frame)
     assert not limited.converged() and limited.iterations() == 0
     assert frame.meta["energy"] == -314.15
+
+
+def test_stability_reads_latest_reference_and_owns_results():
+    rhf = scf.RHF("STO-3G")
+    analysis = scf.Stability(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        analysis.run()
+    frame = h2_frame()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    stable = analysis.run()
+    assert isinstance(stable, scf.StabilityResult)
+    assert stable.internal_stable and stable.external_stable
+    assert stable.external_eigenvalue > 0
+    assert frame.meta["energy"] == energy
+    np.testing.assert_array_equal(np.asarray(frame["atoms"]["fx"]), [0.125, 0.125])
+    seed = stable.rotated_C
+    assert seed.shape == (2, 2) and seed.flags.c_contiguous
+    before = seed.copy()
+    rhf.run(h2_frame(1.5))
+    del rhf
+    gc.collect()
+    unstable = analysis.run()
+    assert unstable.internal_stable and not unstable.external_stable
+    assert unstable.internal_eigenvalue > 0 > unstable.external_eigenvalue
+    assert not np.allclose(unstable.rotated_C, seed)
+    np.testing.assert_array_equal(seed, before)
+    seed[:] = 0
+    np.testing.assert_array_equal(stable.rotated_C, before)
+    with pytest.raises(AttributeError):
+        unstable.external_stable = True

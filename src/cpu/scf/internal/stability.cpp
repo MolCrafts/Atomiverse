@@ -18,10 +18,12 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-double StabilityAnalysis::lowest(Channel ch) const { return solve_(ch).value; }
+double StabilityAnalysis::lowest(Channel ch) const {
+    return lowest_pair(ch).value;
+}
 
 RealVector StabilityAnalysis::lowest_vector(Channel ch) const {
-    return solve_(ch).vector;
+    return lowest_pair(ch).vector;
 }
 
 double StabilityAnalysis::lowest_dense(Channel ch) const {
@@ -32,7 +34,7 @@ double StabilityAnalysis::lowest_davidson(Channel ch) const {
     return solve_davidson_(ch).value;
 }
 
-StabilityAnalysis::Root StabilityAnalysis::solve_(Channel ch) const {
+StabilityAnalysis::Root StabilityAnalysis::lowest_pair(Channel ch) const {
     return (hessian_.n_ov() <= dense_threshold) ? solve_dense_(ch)
                                                 : solve_davidson_(ch);
 }

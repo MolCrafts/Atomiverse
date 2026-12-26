@@ -271,15 +271,18 @@ StabilityResult Stability<Method>::run() const {
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
 
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
+    xt::xtensor<double, 4> working;
+    if (pack.ERI.size() == 0)
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
     const internal::OrbitalHessian hessian{det, eri};
     const internal::StabilityAnalysis analysis{hessian};
 
     StabilityResult out;
     out.internal_eigenvalue = analysis.lowest(internal::Channel::singlet);
-    out.external_eigenvalue = analysis.lowest(internal::Channel::triplet);
+    const auto [triplet, mode] =
+        analysis.lowest_pair(internal::Channel::triplet);
+    out.external_eigenvalue = triplet;
     out.internal_stable = out.internal_eigenvalue >= -kStabilityZeroTol;
     out.external_stable = out.external_eigenvalue >= -kStabilityZeroTol;
 
@@ -288,7 +291,6 @@ StabilityResult Stability<Method>::run() const {
     if (out.external_stable)
         return out;
 
-    const RealVector mode = analysis.lowest_vector(internal::Channel::triplet);
     const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
     const int n_mo = static_cast<int>(C.shape()[1]);
     std::vector<int> occ, virt;

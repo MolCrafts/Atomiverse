@@ -89,6 +89,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
+``scf.Stability``                     ``Stability``               ``cpu::scf::Stability<RHF>``
+``scf.StabilityResult``               ``StabilityResult``         ``cpu::scf::StabilityResult``
 ``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
@@ -370,6 +372,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
     "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential"),
     "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential"),
+    "Stability": ("atomiverse.scf", "Stability"),
+    "StabilityResult": ("atomiverse.scf", "StabilityResult"),
     "RHF": ("atomiverse.scf", "RHF"),
     "UHF": ("atomiverse.scf", "UHF"),
     "ROHF": ("atomiverse.scf", "ROHF"),
@@ -520,6 +524,8 @@ _PUBLIC: tuple[str, ...] = (
     "BandCholesky",
     "single_point",
     "Evaluate",
+    "Stability",
+    "StabilityResult",
     "RHF",
     "UHF",
     "ROHF",

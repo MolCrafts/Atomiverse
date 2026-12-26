@@ -213,3 +213,19 @@ TEST(StabilityAnalysis, LowestVectorIsNormalizedEigenvector) {
         EXPECT_NEAR(acc, lambda * x(r), 1e-10);
     }
 }
+
+TEST(StabilityAnalysis, LowestPairReturnsLowestDavidsonMode) {
+    auto syn = make_synthetic(8, 3, 19);
+    OrbitalHessian h{syn.det, syn.eri};
+    StabilityAnalysis stab{h};
+    stab.dense_threshold = 0;
+    const auto [lambda, mode] = stab.lowest_pair(Channel::triplet);
+    EXPECT_NEAR(lambda, stab.lowest_dense(Channel::triplet), 1e-10);
+    const auto sigma = h.sigma_plus(mode, Channel::triplet);
+    double norm = 0.0;
+    for (std::size_t i = 0; i < mode.size(); ++i) {
+        norm += mode(i) * mode(i);
+        EXPECT_NEAR(sigma(i), lambda * mode(i), 1e-7);
+    }
+    EXPECT_NEAR(norm, 1.0, 1e-12);
+}

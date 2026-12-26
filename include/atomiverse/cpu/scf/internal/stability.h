@@ -58,14 +58,18 @@ class StabilityAnalysis {
     ///         the iteration cap (no fallback values).
     double lowest_davidson(Channel ch) const;
 
-  private:
     /// Eigenpair of one solve: value [Hartree] + unit-norm vector.
     struct Root {
         double value = 0.0;
         RealVector vector;
     };
 
-    Root solve_(Channel ch) const;          ///< Dispatch on dense_threshold.
+    /// @brief Solve once for the lowest eigenvalue and its mode.
+    /// @param ch Excitation channel.
+    /// @return Lowest root [Hartree] and unit vector in ai order.
+    Root lowest_pair(Channel ch) const;
+
+  private:
     Root solve_dense_(Channel ch) const;    ///< Explicit build + eigh.
     Root solve_davidson_(Channel ch) const; ///< Matrix-free lowest root.
 

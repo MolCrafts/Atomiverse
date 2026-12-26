@@ -69,6 +69,7 @@
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
+#include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
@@ -366,6 +367,37 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+
+    using Stability = ATV::cpu::scf::Stability<RHF>;
+    using ATV::cpu::scf::StabilityResult;
+    nb::class_<StabilityResult>(
+        m, "StabilityResult",
+        "Lowest real singlet and triplet A+B roots in Hartree. "
+        "A root below -1e-8 Ha indicates instability.")
+        .def_ro("internal_eigenvalue", &StabilityResult::internal_eigenvalue)
+        .def_ro("external_eigenvalue", &StabilityResult::external_eigenvalue)
+        .def_ro("internal_stable", &StabilityResult::internal_stable)
+        .def_ro("external_stable", &StabilityResult::external_stable)
+        .def_prop_ro(
+            "rotated_C",
+            [](const StabilityResult& result) {
+                const auto& c = result.rotated_C;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            "Owned AO-by-MO alpha seed, unchanged for a stable triplet "
+            "channel.");
+    nb::class_<Stability>(m, "Stability",
+                          "Real closed-shell RHF orbital stability.")
+        .def(
+            "__init__",
+            [](Stability* self, MethodHandle<RHF>& ref) {
+                new (self) Stability(ref.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &Stability::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Analyze the most recent converged determinant without rerunning "
+             "RHF.");
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
