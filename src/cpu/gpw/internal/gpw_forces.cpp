@@ -175,12 +175,20 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
     return d;
 }
 
-// Analytic short-range local potential only. The grid route instead
-// differentiates V_eff and uses add_local_pp_hf_forces for the center.
-double local_pp_images(const GridBasisFunction& a, const GridBasisFunction& b,
-                       const std::vector<const GpwAtom*>& centers,
-                       const double L[3], const int m[3], double reach) {
-    if (a.empty() || b.empty())
+// Γ-point periodic <a | Σ_C v_C | b> over the given GTH centers: the ket b is
+// summed over its lattice images T (within `reach` of a), and each center C is
+// taken at its nearest image to the bra·ket product center. Matches the energy's
+// gth_matrix_element convention so the force derivative is consistent.
+/// @param with_local Include the analytic per-pair V_loc^SR. Must be false when
+///        the SCF put V_loc^SR on the grid (cfg.local_pp_on_grid): the grid
+///        V_eff term then already carries its basis-derivative part, and
+///        `add_ionic_grid_forces` carries the operator-center part. Including it
+///        here as well double-counts and differentiates the wrong functional.
+double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
+                  const std::vector<const GpwAtom*>& centers, const double L[3],
+                  const int m[3], double reach, bool with_local,
+                  bool with_nonlocal) {
+    if (centers.empty() || a.empty() || b.empty())
         return 0.0;
     const double* ac = a[0].center;
     const double* bc = b[0].center;
@@ -221,10 +229,14 @@ double local_pp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                                                * std::nearbyint(
                                                    (C.pos[d] - P[d]) / L[d]);
                             }
-                            if (!C.cloc.empty())
+                            if (with_local && !C.cloc.empty())
                                 v += cc
                                      * gth_local_sr(pp, qq, apos, C.rloc,
                                                     C.cloc);
+                            if (!with_nonlocal)
+                                continue;
+                            for (const auto& ch : C.nonlocal)
+                                v += cc * gth_nonlocal(pp, qq, apos, ch);
                         }
                     }
         }
@@ -529,9 +541,9 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
                     if (analytic_loc)
                         f -= 2.0 * Ptot(mu, nu)
-                             * local_pp_images(dmu, basis[nu], all,
-                                               geometry.cell.data(), mimg,
-                                               reach);
+                             * vpp_images(dmu, basis[nu], all,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
                 }
             }
             // Translating a local potential reverses the two AO derivatives.
@@ -541,9 +553,9 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                     for (int nu = 0; nu < nb; ++nu) {
                         const double reach = drad[mu][k] + radii[nu];
                         f += 2.0 * Ptot(mu, nu)
-                             * local_pp_images(dphi[mu][k], basis[nu], onlyA,
-                                               geometry.cell.data(), mimg,
-                                               reach);
+                             * vpp_images(dphi[mu][k], basis[nu], onlyA,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
                     }
                 }
             }
