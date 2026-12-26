@@ -19,10 +19,9 @@ struct CcWorkspace {
         // At most three contracted axes. Four cubic slabs per buffer
         // amortize launches while keeping packing scratch O(n^3).
         capacity = std::min(n4, 4 * n3);
-        const auto iteration = 3ull * capacity + 3 * len + 6 * d
-                               + std::max(d, o * o * s) + o * o + v * v + s
-                               + o * o * o * o + v * v * v * v
-                               + (diis ? 16 * len + 64 : 0);
+        const auto iteration =
+            3ull * capacity + 3 * len + 6 * d + std::max(d, o * o * s) + o * o
+            + v * v + s + o * o * o * o + v * v * v * v + (diis ? 16 * len : 0);
         // Only the MO tensor survives the last AO rotation.
         bytes = blas_bytes
                 + sizeof(double) * (n4 + std::max<std::size_t>(n4, iteration));

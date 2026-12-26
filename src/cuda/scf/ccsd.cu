@@ -30,9 +30,9 @@ void check(cublasStatus_t status) {
                                  + std::to_string(status));
 }
 
-struct Packet {
+struct Packet : internal::CcDiis {
     double reference, energy, residual;
-    int count, history, failure;
+    int failure;
     bool converged;
 };
 
@@ -227,24 +227,13 @@ __global__ void criterion(Packet* state, SystemScalars* scalars, double tol,
     state->reference = scalars->energy / units::kHartreeInEv;
     double total = state->reference + state->energy;
     ++state->count;
-    if (!isfinite(state->residual) || !isfinite(total))
+    if (state->overflow || !isfinite(state->residual) || !isfinite(total))
         state->failure = 1;
     state->converged = !state->failure && state->residual < tol;
     if (state->converged)
         scalars->energy = total * units::kHartreeInEv;
     cudaGraphSetConditional(handle, !state->failure && !state->converged
                                         && state->count < cap);
-}
-
-__global__ void mix(Packet* state, int size, const double* gram,
-                    const double* history, double* t) {
-    int retained = internal::mix_amplitudes(
-        state->count, min(8, state->history + 1), size, gram, history, t);
-    if (!threadIdx.x) {
-        state->history = retained;
-        if (!retained)
-            state->failure = 1;
-    }
 }
 
 // All index strings follow CcsdSpatialCycle::update. i..l are occupied,
@@ -351,10 +340,8 @@ void CCSD::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     ATV_CUDA_CHECK(device_malloc(&store.state, sizeof(Packet)));
     Packet* state = store.state;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(Packet), stream));
-    if (!v) {
-
+    if (!v)
         return;
-    }
     // Every flattened kernel index and cuBLAS dimension fits a signed int.
     if (n > 215)
         throw std::length_error(
@@ -438,11 +425,10 @@ void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                  take(std::max<size_t>(d, oo * s)),
                  take(d)};
     double* denom = take(len);
-    double *history = nullptr, *errors = nullptr, *gram = nullptr;
+    double *history = nullptr, *errors = nullptr;
     if (diis) {
         history = take(8ull * len);
         errors = take(8ull * len);
-        gram = take(64);
     }
     // Each A^T C moves the transformed fast index to the slow end. Four
     // rotations restore the original ordering (ERI reversal is symmetric).
@@ -454,9 +440,6 @@ void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                           n, ws.C, n, &zero, output, n3));
         input = output;
     }
-    if (errors)
-        ATV_CUDA_CHECK(
-            cudaMemsetAsync(errors, 0, 8ull * len * sizeof(double), stream));
     c.permute(a.driving, "ijab", 1, c.mo, "iajb");
     c.permute(a.g, "ijab", 2, a.driving, "ijab");
     c.permute(a.g, "ijab", -1, a.driving, "ijba", true);
@@ -485,11 +468,8 @@ void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
                                                        history, errors, state);
         ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial,
                                               &state->residual, len, stream));
-        if (diis) {
-            check(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, 8, 8, len, &one,
-                              errors, len, errors, len, &zero, gram, 8));
-            mix<<<1, threads, 0, stream>>>(state, len, gram, history, a.t);
-        }
+        if (diis)
+            internal::mix_amplitudes(state, len, errors, history, a.t, stream);
         energy_terms<<<blocks(d), threads, 0, stream>>>(o, v, a.t, a.g,
                                                         a.trial);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(store.scratch, sum_bytes, a.trial,

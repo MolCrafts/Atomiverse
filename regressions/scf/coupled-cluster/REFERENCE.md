@@ -26,8 +26,12 @@ transform completes. Three packing and product buffers each hold at most
 4n³ doubles. A tile with r rows and c columns satisfies rk, ck, rc ≤ 4n³
 for contraction length k. It evaluates the full reduction for each output
 exactly once, including boundary tiles. The trial vector supplies reduction
-space. The eight-vector DIIS solve uses partial pivoting on the bordered
-error Gram matrix. Singular solves and nonfinite extrapolants remove one
+space. For history length h ≤ 8 and amplitude length L, overwriting slot s
+changes only Gram entries Gₛⱼ = Gⱼₛ = Δtₛ · Δtⱼ. Blocks reduce products
+over L and atomically add partial sums to the new row in O(hL) work.
+The bordered solve uses partial pivoting. A grid applies the weights
+to all amplitudes. Each retry checks the previous grid’s overflow flag
+before replacing the entire vector. Singular solves and nonfinite extrapolants remove one
 oldest vector per retry. A conditional graph tests the unmixed increment
 after computing the mixed energy, so convergence on the cap is successful.
 

@@ -67,9 +67,24 @@ Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
 occupied MOs, virtuals likewise). The `ccsd-spatial-so-parity` section of
 the case (H₂O / STO-3G; oracle record in the case `REFERENCE.md`) gates the spatial path
 against the spin-orbital kernel and against plain Jacobi to ≤ 1e-9 Ha, and
-against the PySCF pin to ≤ 1e-6 Ha. All sections run on CPU.
+against the PySCF pin to ≤ 1e-6 Ha.
 
-Case: `ctest -R '^scf/coupled-cluster$'` — sources and oracle record in [`regressions/scf/coupled-cluster/`](../../../regressions/scf/coupled-cluster/). One section of the case per `##` heading below: `atv_regressions --case scf/coupled-cluster --section <name>`.
+For a standalone energy with an unshifted, all-electron reference, include
+`atomiverse/cuda/scf/ccsd.cuh` and use the same molecular Frame as above.
+
+```cpp
+ATV::cuda::scf::RHF reference{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+ATV::cuda::scf::CCSD method{reference};
+const auto result = method.run(frame);
+```
+
+Set the second constructor argument to `false` for Jacobi. The frozen
+orbital count must be zero. The result reports energies in Hartree and
+the mutable Frame receives the total in run units. See the
+[standalone client](../../../regressions/scf/coupled-cluster/ccsd-cuda.cpp)
+for complete H₂, water and helium examples and the
+[roadmap](../../roadmap/post-hf.md) for requirements. The sections below
+describe archived cases.
 
 ## Common setup and oracle
 

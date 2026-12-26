@@ -1,30 +1,56 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/internal/cc_diis.cuh"
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
-__global__ void retry(double* out) {
-    // Chronological slots 7,0,1. Oldest duplicates slot 0. Removing it
-    // leaves orthogonal errors of norms 1 and 2 with weights .8 and .2.
-    double gram[64]{}, history[8]{};
-    gram[63] = gram[7] = gram[56] = gram[0] = 1;
-    gram[9] = 4;
-    history[7] = 100;
-    history[0] = 2;
-    history[1] = 7;
-    int kept =
-        ATV::cuda::scf::internal::mix_amplitudes(9, 3, 1, gram, history, out);
-    if (!threadIdx.x)
-        out[1] = kept;
+using namespace ATV::cuda::scf::internal;
+
+TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap) {
+    constexpr int n = 513;
+    struct Data {
+        CcDiis state;
+        double errors[8 * n], history[8 * n], out[n];
+    } host{}, *device;
+    ASSERT_EQ(cudaSuccess, ATV::cuda::device_malloc(&device, sizeof(host)));
+    for (bool overflow : {false, true}) {
+        host.state = {};
+        host.state.count = 9;
+        host.state.history = 2;
+        // Slots 7 and 0 duplicate each other. With 7 removed, orthogonal
+        // errors give weights .8 and .2. Collinear errors give 2 and -1.
+        auto& gram = host.state.gram;
+        gram[63] = gram[7] = gram[56] = gram[0] = 1;
+        host.errors[7 * n] = host.errors[0] = 1;
+        host.errors[n] = overflow ? 2 : 0;
+        host.errors[2 * n - 1] = overflow ? 0 : 2;
+        for (int i = 0; i < n; ++i) {
+            host.history[7 * n + i] = 100;
+            host.history[i] = 2;
+            host.history[n + i] = 7;
+        }
+        if (overflow)
+            host.history[n - 1] = std::numeric_limits<double>::max();
+        ASSERT_EQ(cudaSuccess, cudaMemcpy(device, &host, sizeof(host),
+                                          cudaMemcpyHostToDevice));
+        mix_amplitudes(&device->state, n, device->errors, device->history,
+                       device->out, nullptr);
+        ASSERT_EQ(cudaSuccess, cudaMemcpy(&host, device, sizeof(host),
+                                          cudaMemcpyDeviceToHost));
+        EXPECT_EQ(host.state.history, overflow ? 1 : 2);
+        EXPECT_EQ(host.state.overflow, 0);
+        for (double x : host.out)
+            EXPECT_DOUBLE_EQ(x, overflow ? 7. : 3.);
+    }
+    host.state = {};
+    host.history[0] = std::numeric_limits<double>::infinity();
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));
+    mix_amplitudes(&device->state, n, device->errors, device->history,
+                   device->out, nullptr);
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(&host, device, sizeof(host), cudaMemcpyDeviceToHost));
+    EXPECT_EQ(host.state.overflow, 1);
+    EXPECT_EQ(cudaSuccess, cudaFree(device));
 }
 } // namespace
-TEST(CcDiis, MixAmplitudesDropsOldestSingularPairAcrossWrap) {
-    double *device, host[2]{};
-    ASSERT_EQ(cudaSuccess, ATV::cuda::device_malloc(&device, sizeof(host)));
-    retry<<<1, 64>>>(device);
-    EXPECT_EQ(cudaSuccess,
-              cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost));
-    EXPECT_EQ(cudaSuccess, cudaFree(device));
-    EXPECT_DOUBLE_EQ(host[0], 3.);
-    EXPECT_EQ(host[1], 2);
-}
