@@ -165,7 +165,8 @@ void primitive_ss(double a, double b, const double A[3], const double B[3],
         r2 += d * d;
         P[k] = (a * A[k] + b * B[k]) / g;
     }
-    S00 = std::pow(kPi / g, 1.5) * std::exp(-mu * r2);
+    const double scale = kPi / g;
+    S00 = scale * std::sqrt(scale) * std::exp(-mu * r2);
 }
 
 // Cartesian second moment <r_a r_b> at origin 0 (s/p primitives).
@@ -246,6 +247,8 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj,
             double P[3];
             double S00;
             primitive_ss(a, b, Ai, Aj, S00, P);
+            if (S00 == 0)
+                continue;
             const double g = a + b;
             const double inv2g = 0.5 / g;
             const double dAi0 = (li == 1) ? (P[ci] - Ai[ci]) : 1.0;
@@ -313,129 +316,6 @@ double dcn_count_dr(double r, double r0) {
 
 using Grad3 = std::array<double, 3>;
 
-// dS/dA of a Cartesian s/p primitive pair (GFN0 kernel). dS/dB = -dS/dA.
-void primitive_overlap_grad(double a, const double A[3], int la, double b,
-                            const double B[3], int lb, double& s,
-                            double ds_dA[3]) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-
-    if (la == 0 && lb == 0) {
-        s = S00;
-        for (int k = 0; k < 3; ++k)
-            ds_dA[k] = dS00[k];
-        return;
-    }
-    if (la == 0) {
-        const int ib = lb - 1;
-        const double dlt = P[ib] - B[ib];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ib) ? (a / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    if (lb == 0) {
-        const int ia = la - 1;
-        const double dlt = P[ia] - A[ia];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ia) ? (-b / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    const double dA = P[ia] - A[ia];
-    const double dB = P[ib] - B[ib];
-    s = dA * dB * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    for (int k = 0; k < 3; ++k) {
-        const double ddA = (k == ia) ? (-b / gamma) : 0.0;
-        const double ddB = (k == ib) ? (a / gamma) : 0.0;
-        ds_dA[k] = (ddA * dB + dA * ddB) * S00 + dA * dB * dS00[k];
-        if (ia == ib)
-            ds_dA[k] += dS00[k] / (2.0 * gamma);
-    }
-}
-
-void primitive_sd_grad(double a, const double A[3], int la, double b,
-                       const double B[3], int lb, double& s, double ds_dA[3],
-                       double D[3], double dD_dA[3][3]) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    const double inv2g = 0.5 / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-    auto dP = [a, gamma](int k, int m) { return (k == m) ? (a / gamma) : 0.0; };
-
-    primitive_overlap_grad(a, A, la, b, B, lb, s, ds_dA);
-
-    if (la == 0 && lb == 0) {
-        for (int k = 0; k < 3; ++k) {
-            D[k] = P[k] * S00;
-            for (int m = 0; m < 3; ++m)
-                dD_dA[k][m] = dP(k, m) * S00 + P[k] * dS00[m];
-        }
-        return;
-    }
-    const int ci = (la == 0) ? 0 : (la - 1);
-    const int cj = (lb == 0) ? 0 : (lb - 1);
-    const double dAi0 = (la > 0) ? (P[ci] - A[ci]) : 1.0;
-    const double dAj0 = (lb > 0) ? (P[cj] - B[cj]) : 1.0;
-    for (int k = 0; k < 3; ++k) {
-        double t = P[k] * dAi0 * dAj0;
-        if (la > 0 && lb > 0 && ci == cj)
-            t += P[k] * inv2g;
-        if (la > 0 && ci == k)
-            t += inv2g * dAj0;
-        if (lb > 0 && cj == k)
-            t += inv2g * dAi0;
-        D[k] = S00 * t;
-        for (int m = 0; m < 3; ++m) {
-            const double ddAi =
-                (la > 0) ? (dP(ci, m) - ((m == ci) ? 1.0 : 0.0)) : 0.0;
-            const double ddAj = (lb > 0) ? dP(cj, m) : 0.0;
-            double dt = dP(k, m) * dAi0 * dAj0 + P[k] * ddAi * dAj0
-                        + P[k] * dAi0 * ddAj;
-            if (la > 0 && lb > 0 && ci == cj)
-                dt += dP(k, m) * inv2g;
-            if (la > 0 && ci == k)
-                dt += inv2g * ddAj;
-            if (lb > 0 && cj == k)
-                dt += inv2g * ddAi;
-            dD_dA[k][m] = dS00[m] * t + S00 * dt;
-        }
-    }
-}
-
 // Cartesian quadrupole <r_a r_b> at origin 0 and d/dA (s/p primitives).
 void cartesian_rr_grad(int ia, int ib, const double P[3], const double dS00[3],
                        double S00, double dAi0, double dAj0, double ddAi0[3],
@@ -493,28 +373,17 @@ void cartesian_rr_grad(int ia, int ib, const double P[3], const double dS00[3],
     }
 }
 
-void primitive_sdq_grad(double a, const double A[3], int la, double b,
-                        const double B[3], int lb, double& s, double ds_dA[3],
-                        double D[3], double dD_dA[3][3], double Q[6],
-                        double dQ_dA[6][3]) {
-    primitive_sd_grad(a, A, la, b, B, lb, s, ds_dA, D, dD_dA);
+void primitive_sdq_grad(double S00, const double P[3], double a,
+                        const double A[3], int la, double b, const double B[3],
+                        int lb, double& s, double ds_dA[3], double D[3],
+                        double dD_dA[3][3], double Q[6], double dQ_dA[6][3]) {
     const double gamma = a + b;
     const double mu = a * b / gamma;
     const double inv2g = 0.5 / gamma;
     const double a_over_g = a / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
     double dS00[3];
     for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
+        dS00[k] = -2.0 * mu * (A[k] - B[k]) * S00;
     const int ci = (la == 0) ? 0 : (la - 1);
     const int cj = (lb == 0) ? 0 : (lb - 1);
     const double dAi0 = (la > 0) ? (P[ci] - A[ci]) : 1.0;
@@ -526,6 +395,23 @@ void primitive_sdq_grad(double a, const double A[3], int la, double b,
             ddAi0[m] = ((m == ci) ? a_over_g : 0.0) - ((m == ci) ? 1.0 : 0.0);
         if (lb > 0)
             ddAj0[m] = (m == cj) ? a_over_g : 0.0;
+    }
+    // The overlap polynomial also multiplies the product centre
+    // in each first moment. Differentiate both with one Gaussian factor.
+    const double overlap = dAi0 * dAj0 + (la && lb && ci == cj ? inv2g : 0.);
+    s = S00 * overlap;
+    for (int m = 0; m < 3; ++m)
+        ds_dA[m] =
+            dS00[m] * overlap + S00 * (ddAi0[m] * dAj0 + dAi0 * ddAj0[m]);
+    for (int k = 0; k < 3; ++k) {
+        const double left = la && ci == k ? inv2g : 0.;
+        const double right = lb && cj == k ? inv2g : 0.;
+        const double shift = left * dAj0 + right * dAi0;
+        D[k] = P[k] * s + S00 * shift;
+        for (int m = 0; m < 3; ++m)
+            dD_dA[k][m] = P[k] * ds_dA[m] + (k == m ? a_over_g * s : 0.)
+                          + dS00[m] * shift
+                          + S00 * (left * ddAj0[m] + right * ddAi0[m]);
     }
     static constexpr int kPack[6][2] = {{0, 0}, {0, 1}, {1, 1},
                                         {0, 2}, {1, 2}, {2, 2}};
@@ -568,8 +454,12 @@ void shell_sdq_grad(const Shell& si, const double Ai[3], int ui,
             double dDp[3][3];
             double Qp[6];
             double dQp[6][3];
-            primitive_sdq_grad(si.alpha[p], Ai, Li, sj.alpha[q], Aj, Lj, sp,
-                               dsp, Dp, dDp, Qp, dQp);
+            double S00, P[3];
+            primitive_ss(si.alpha[p], sj.alpha[q], Ai, Aj, S00, P);
+            if (S00 == 0)
+                continue;
+            primitive_sdq_grad(S00, P, si.alpha[p], Ai, Li, sj.alpha[q], Aj, Lj,
+                               sp, dsp, Dp, dDp, Qp, dQp);
             const double c = si.coeff[p] * sj.coeff[q];
             s += c * sp;
             for (int k = 0; k < 3; ++k) {
@@ -946,7 +836,10 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     // f_n(R) and its partial derivatives in R and R0.
     auto damp = [](double r, double rr0, double an, double& fn, double& dfdr,
                    double& dfdr0) {
-        const double xa = std::pow(rr0 / r, an);
+        static_assert(kGfn2AesDmp3 == 3 && kGfn2AesDmp5 == 4);
+        const double ratio = rr0 / r;
+        const double square = ratio * ratio;
+        const double xa = square * (an == 3 ? ratio : square);
         fn = 1.0 / (1.0 + 6.0 * xa);
         dfdr = 6.0 * an * fn * fn * xa / r;
         dfdr0 = -6.0 * an * fn * fn * xa / rr0;
@@ -1205,6 +1098,21 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     const int n_virt = n_ao - n_occ;
     // Predict only intermediate SCC densities about a fully diagonalized
     // reference. The virtual-occupied block has no intra-band denominators.
+    // Each tile spans the union of its shells' partner intervals. Entries
+    // outside are exactly zero in H and never read by moments_of.
+    auto tiles = [&](auto contract) {
+        constexpr int rows = 96;
+        for (int i = 0; i < n_ao; i += rows) {
+            const int count = std::min(rows, n_ao - i);
+            int lo = n_ao, hi = 0;
+            for (int j = i; j < i + count; ++j) {
+                const auto& sh = shells[U(ao_shell[U(j)])];
+                lo = std::min(lo, sh.partner_begin);
+                hi = std::max(hi, sh.partner_end);
+            }
+            contract(i, count, lo, hi - lo);
+        }
+    };
     auto predict = [&] {
         using linalg::internal::gemm;
         for (std::size_t i = 0; i < H.size(); ++i)
@@ -1212,8 +1120,10 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         const double* occ = Cmat.data();
         const double* virt = occ + U(n_occ) * U(n_ao);
         double* rotation = work_.data();
-        gemm('N', 'N', n_ao, n_occ, n_ao, 1., H.data(), n_ao, occ, n_ao, 0.,
-             P.data(), n_ao);
+        tiles([&](int i, int rows, int lo, int width) {
+            gemm('N', 'N', rows, n_occ, width, 1., &H(i, lo), n_ao, occ + lo,
+                 n_ao, 0., P.data() + i, n_ao);
+        });
         gemm('T', 'N', n_virt, n_occ, n_ao, 1., virt, n_ao, P.data(), n_ao, 0.,
              rotation, n_virt);
         for (int i = 0; i < n_occ; ++i)
@@ -1261,8 +1171,16 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                     diagonalize(reference ? n_ao : n_occ);
                 }
                 const double* c = predicting ? H.data() : Cmat.data();
-                linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c, n_ao,
-                                       c, n_ao, 0., P.data(), n_ao);
+                if (predicting) {
+                    tiles([&](int i, int rows, int lo, int width) {
+                        linalg::internal::gemm('N', 'T', rows, width, n_occ, 2.,
+                                               c + i, n_ao, c + lo, n_ao, 0.,
+                                               &P(i, lo), n_ao);
+                    });
+                } else {
+                    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c,
+                                           n_ao, c, n_ao, 0., P.data(), n_ao);
+                }
                 moments_of(P, dn, mom);
                 x_out = pack(dn, mom);
                 double residual = 0;
@@ -1289,12 +1207,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 break;
             }
         },
-        [&] {
-            const double residual = previous;
-            out.residual = residual;
-            scc.set_residual(residual);
-        },
-        [&] {}, [&] { x_in = mixer.next(x_in, x_out); });
+        [&] { scc.set_residual(previous); }, [&] {},
+        [&] { x_in = mixer.next(x_in, x_out); });
     out.iterations = outcome.iterations;
     out.residual = outcome.residual;
     if (!outcome.converged)
