@@ -25,9 +25,12 @@ With a CUDA installation, configure with `-DCMAKE_CUDA_ARCHITECTURES`
 set to your GPU architecture. Run
 `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ./build/nc-extension cuda`
 in FP64. This comparison tightens the density residual tolerance to 1e-12
-on both backends to resolve the derivatives. It shares the immutable Si provider between two independent
-PW methods. It checks both against the QE pins below and compares the Frame
-energy, six force components and six virial entries at 1e-9 relative to CPU.
+on both backends to resolve the derivatives. Two independent PW methods
+share the immutable Si provider after the caller releases its reference.
+The example checks both against the QE pins below and compares Mermin and
+Frame energies, all six forces, returned stresses and Frame virial entries
+at 1e-9 relative to CPU. It also retries after rejecting an unsupported
+species and checking that the previous energy and marked forces survived.
 The CUDA method samples the callback during host setup. The existing device
 band solver applies the rotated projectors with two complex matrix products
 and diagonal scaling. The derivative contractions retain the original full D.

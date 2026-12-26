@@ -110,20 +110,12 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
 }
 
-TEST(PW, ConstructorRetainsExternalProviderLikeCpu) {
-    const auto provider =
-        std::make_shared<const atv_test::planewave::SampledNc>();
-    const cpu::pw::PW host({provider}, 12.0, 1);
-    const cuda::pw::PW device({provider}, 12.0, 1);
-    EXPECT_EQ(device.potentials, host.potentials);
+TEST(PW, ConstructorRetainsExternalProvider) {
+    atv_test::planewave::check_provider_lifetime<cuda::pw::PW>();
 }
 
 TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
-    EXPECT_THROW(cuda::pw::PW({}, 12.0, 1), std::invalid_argument);
-    const auto provider =
-        std::make_shared<const atv_test::planewave::SampledNc>();
-    EXPECT_THROW(cuda::pw::PW({provider, nullptr}, 12.0, 1),
-                 std::invalid_argument);
+    atv_test::planewave::check_invalid_providers<cuda::pw::PW>();
 }
 
 TEST(PW, ConstructorRejectsD3WithoutPbe) {

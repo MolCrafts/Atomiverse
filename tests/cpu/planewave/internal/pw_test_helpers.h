@@ -9,6 +9,8 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <gtest/gtest.h>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -61,6 +63,27 @@ class SampledNc final : public ATV::electronic::NormConservingPotential {
         }
     }
 };
+
+template <class Method>
+void check_provider_lifetime() {
+    auto provider = std::make_shared<const SampledNc>();
+    const std::weak_ptr<const SampledNc> observer = provider;
+    {
+        const Method method({provider}, 12.0, 1);
+        provider.reset();
+        ASSERT_FALSE(observer.expired());
+        ASSERT_EQ(method.potentials.size(), 1u);
+        EXPECT_EQ(method.potentials.front().get(), observer.lock().get());
+    }
+    EXPECT_TRUE(observer.expired());
+}
+
+template <class Method>
+void check_invalid_providers() {
+    EXPECT_THROW(Method({}, 12.0, 1), std::invalid_argument);
+    const auto provider = std::make_shared<const SampledNc>();
+    EXPECT_THROW(Method({provider, nullptr}, 12.0, 1), std::invalid_argument);
+}
 
 /// Five Gaussian KB projectors, interleaved 2x2 p / 3x3 s blocks, on a
 /// uniform 0.001 Bohr mesh to r=10 (tails below 5e-18).

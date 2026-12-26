@@ -91,17 +91,9 @@ TEST(PW, ConstructorRejectsInvalidD2) {
 }
 
 TEST(PW, ConstructorRetainsExternalProvider) {
-    const auto provider =
-        std::make_shared<const atv_test::planewave::SampledNc>();
-    const PW method({provider}, kEcutRy, kKMesh);
-    ASSERT_EQ(method.potentials.size(), 1u);
-    EXPECT_EQ(method.potentials.front().get(), provider.get());
+    atv_test::planewave::check_provider_lifetime<PW>();
 }
 
 TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
-    EXPECT_THROW(PW({}, kEcutRy, kKMesh), std::invalid_argument);
-    const auto provider =
-        std::make_shared<const atv_test::planewave::SampledNc>();
-    EXPECT_THROW(PW({provider, nullptr}, kEcutRy, kKMesh),
-                 std::invalid_argument);
+    atv_test::planewave::check_invalid_providers<PW>();
 }
