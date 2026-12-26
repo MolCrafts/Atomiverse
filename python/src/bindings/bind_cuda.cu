@@ -601,6 +601,18 @@ void bind_cuda(nb::module_& m) {
         self.require_configurable();
         self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});
     });
+    // A separate GAS pass only consumes a typed graph. Avoid materializing
+    // the dynamics backend (streams, fault events and atom/force buffers).
+    eval.def("run_gasteiger", [](CudaEvaluateHandle& self,
+                                 const std::vector<std::string>& labels,
+                                 const std::vector<std::size_t>& first,
+                                 const std::vector<std::size_t>& second) {
+        require_local_cuda();
+        auto charges =
+            cuda::semiempirical::internal::equalize(labels, first, second);
+        self.ran = true;
+        return charges;
+    });
 #endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);

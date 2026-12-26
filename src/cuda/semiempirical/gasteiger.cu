@@ -4,6 +4,7 @@
 #include <cub/block/block_reduce.cuh>
 #include <cub/device/device_radix_sort.cuh>
 #include <limits>
+#include <map>
 #include <stdexcept>
 
 #include "atomiverse/core/semiempirical/internal/gasteiger.h"
@@ -95,12 +96,20 @@ __global__ void unpack(unsigned n, std::size_t count, const Key* sorted,
     neighbors[i] = static_cast<unsigned>(key);
 }
 
+struct GraphScratch {
+    thrust::device_vector<unsigned> parent;
+    thrust::device_vector<int> status;
+    thrust::device_vector<Key> keys, sorted;
+    thrust::device_vector<unsigned char> temp;
+};
+
 template <class Id, class Index>
 void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m,
              const Index* first, const Index* second,
              thrust::device_vector<unsigned char>& types,
              thrust::device_vector<std::size_t>& offsets,
-             thrust::device_vector<std::size_t>& neighbors) {
+             thrust::device_vector<std::size_t>& neighbors,
+             GraphScratch& scratch) {
     if (!n || !m)
         throw std::invalid_argument(
             "Gasteiger requires atoms and explicit bonds");
@@ -111,16 +120,19 @@ void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m,
     types.resize(n);
     offsets.resize(n + 1);
     neighbors.resize(2 * m);
-    thrust::device_vector<unsigned> parent(n);
-    thrust::device_vector<int> status(1, 0);
-    thrust::device_vector<Key> keys(2 * m), sorted(2 * m);
+    auto& [parent, status, keys, sorted, temp] = scratch;
+    parent.resize(n);
+    status.resize(1);
+    keys.resize(2 * m);
+    sorted.resize(2 * m);
     auto* error = status.data().get();
+    ATV_CUDA_CHECK(cudaMemsetAsync(error, 0, sizeof(int), stream));
     const int count = 2 * m;
     std::size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(
         nullptr, bytes, keys.data().get(), sorted.data().get(), count, 0, 64,
         stream));
-    thrust::device_vector<unsigned char> temp(bytes);
+    temp.resize(bytes);
     initialize_graph<<<(n + threads - 1) / threads, threads, 0, stream>>>(
         n, ids, types.data().get(), parent.data().get(), error);
     connect<<<(m + threads - 1) / threads, threads, 0, stream>>>(
@@ -254,9 +266,10 @@ void GasteigerCharges::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "Gasteiger requires GAS type_id and explicit bonds");
     const auto n = static_cast<std::size_t>(f.n_atoms());
+    GraphScratch scratch;
     prepare(static_cast<cudaStream_t>(ctx.runtime.stream), n, f.atoms.type,
             f.n_bonds(), f.bonds.atomi, f.bonds.atomj, types_, offsets_,
-            neighbors_);
+            neighbors_, scratch);
     // The force column rounds to FP32 in mixed and single modes. Retain
     // unrounded charges for retrieval, reusing q after the final sweep.
     constexpr bool narrow = std::is_same_v<force_t, float>;
@@ -296,15 +309,24 @@ std::vector<double> equalize(const std::vector<std::string>& labels,
     ids.reserve(n);
     for (const auto& label : labels)
         ids.push_back(ATV::semiempirical::internal::gas_type(label));
-    thrust::device_vector<unsigned char> types;
-    thrust::device_vector<std::size_t> starts, edges;
-    {
-        thrust::device_vector<unsigned char> input(ids);
-        thrust::device_vector<std::size_t> a(first), b(second);
-        prepare(nullptr, n, input.data().get(), first.size(), a.data().get(),
-                b.data().get(), types, starts, edges);
-    }
-    thrust::device_vector<double> work(2 * n + 2);
+    // Each call retrieves its result before returning. Reuse capacity on
+    // that host thread and device only, never molecule data or verdicts.
+    struct Workspace {
+        GraphScratch graph;
+        thrust::device_vector<unsigned char> input, types;
+        thrust::device_vector<std::size_t> a, b, starts, edges;
+        thrust::device_vector<double> work;
+    };
+    int device;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    thread_local std::map<int, Workspace> workspaces;
+    auto& [graph, input, types, a, b, starts, edges, work] = workspaces[device];
+    input = ids;
+    a = first;
+    b = second;
+    prepare(nullptr, n, input.data().get(), first.size(), a.data().get(),
+            b.data().get(), types, starts, edges, graph);
+    work.resize(2 * n + 2);
     equalize_rows(resident_blocks<double>(n), nullptr, n, types.data().get(),
                   starts.data().get(), edges.data().get(), work.data().get(),
                   work.data().get(), 1.0);

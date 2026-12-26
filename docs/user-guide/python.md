@@ -415,6 +415,7 @@ To write Gasteiger–Marsili charges into a molecular Frame, run a separate
 evaluation before assigning force-field parameters.
 
 ```python
+device = "cpu"  # Use "cuda" for GPU assignment.
 frame = mol.to_frame()
 model = av.GasteigerCharges(charge=1, device=device)
 av.Evaluate(device=device).set_evaluator(model).run(frame)

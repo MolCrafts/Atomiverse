@@ -70,6 +70,17 @@ class GasteigerCharges:
         from atomiverse.units import _reference
 
         molecule = molpy.Atomistic.from_frame(frame)
+        if self._equalize is not None:
+            charges = self._cuda_charges(molecule, driver.run_gasteiger)
+        else:
+            charges = self._driver_charges(driver, molecule)
+        if "units_style" in frame.meta:
+            reference = _reference(frame)
+            args = reference._args() if reference else (None, "")
+            charges *= require_cpp()._unit_scales("real", frame.meta["units_style"], *args)[2]
+        frame["atoms"]["charge"] = charges
+
+    def _driver_charges(self, driver, molecule):
         expected = self._expected_charge(molecule)
         typed = self._typed_frame(molecule)
         atoms, bonds = typed["atoms"], typed["bonds"]
@@ -87,26 +98,24 @@ class GasteigerCharges:
             "type_id": np.zeros(molecule.n_bonds, dtype=np.uint64),
         }
         driver.run(work)
-        charges = self._checked(work["atoms"]["charge"], molecule.n_atoms, expected)
-        if "units_style" in frame.meta:
-            reference = _reference(frame)
-            args = reference._args() if reference else (None, "")
-            charges *= require_cpp()._unit_scales("real", frame.meta["units_style"], *args)[2]
-        frame["atoms"]["charge"] = charges
+        return self._checked(work["atoms"]["charge"], molecule.n_atoms, expected)
+
+    def _cuda_charges(self, molecule, equalize):
+        expected = self._expected_charge(molecule)
+        frame = self._typed_frame(molecule)
+        bonds = frame["bonds"]
+        values = equalize(
+            list(map(str, frame["atoms"]["type"])),
+            list(map(int, bonds["atomi"])),
+            list(map(int, bonds["atomj"])),
+        )
+        return self._checked(values, molecule.n_atoms, expected)
 
     def assign(self, molecule: molpy.Atomistic) -> np.ndarray:
         """Return owned float64 charges in e, preserving graph order and annotations."""
         if not isinstance(molecule, molpy.Atomistic):
             raise TypeError("GasteigerCharges.assign expects a molpy.Atomistic graph")
+        if self._equalize is not None:
+            return self._cuda_charges(molecule, self._equalize)
         expected = self._expected_charge(molecule)
-        if self._equalize is None:
-            values = self._model.assign(molecule)
-        else:
-            frame = self._typed_frame(molecule)
-            bonds = frame["bonds"]
-            values = self._equalize(
-                list(map(str, frame["atoms"]["type"])),
-                list(map(int, bonds["atomi"])),
-                list(map(int, bonds["atomj"])),
-            )
-        return self._checked(values, molecule.n_atoms, expected)
+        return self._checked(self._model.assign(molecule), molecule.n_atoms, expected)

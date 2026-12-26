@@ -45,10 +45,14 @@ iteration costs O(atoms + bonds) per sweep.
 
 The replay checks both the graph assignment and `Evaluate.run(frame)`.
 For the latter, molpy types an untyped copy of the connected molecular
-graph. The native drivers receive a transient Frame with GAS parameter
-indices in `type_id` and one entry per bond. This keeps the original
-force-field type namespace intact. The CPU component resolves partner
-tags at setup. Both components gather from the same sparse adjacency
+graph. The CPU driver receives a transient Frame with GAS parameter
+indices in `type_id` and resolves partner tags at setup. The Python CUDA
+driver passes GAS labels and bond rows directly to the same device
+equalizer as `assign`. This avoids allocating a dynamics Frame and its
+streams and events for each independent graph. Scratch capacity is
+reused per calling thread and CUDA device. Each call rebuilds adjacency,
+resets validation status and starts from the GAS seeds with its own RMS
+test. Both routes preserve the original force-field type namespace. Both components gather from the same sparse adjacency
 format and publish charges in Frame row order. Only the validated
 charge column returns to the input Frame.
 
