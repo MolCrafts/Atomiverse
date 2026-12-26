@@ -454,3 +454,61 @@ class TestScfFailsLoud:
             method.basis = "STO-3G"
         with pytest.raises(AttributeError):
             method.n_alpha = 6
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestTDDFT:
+    def test_constructor_requires_rks(self):
+        from atomiverse import TDDFT
+
+        with pytest.raises(TypeError):
+            TDDFT(RHF("STO-3G"))
+
+    def test_run_requires_convergence(self):
+        from atomiverse import TDDFT
+
+        mf = RKS("STO-3G", "PBE", max_iter=1)
+        td = TDDFT(mf)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+        mf.run(_h2o_pyscf_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+
+    def test_run_rejects_range_separation(self):
+        from atomiverse import TDDFT
+
+        with pytest.raises(ValueError, match="range-separated"):
+            TDDFT(RKS("STO-3G", "CAMB3LYP")).run(1)
+
+    @staticmethod
+    @pytest.fixture(scope="class")
+    def response():
+        from atomiverse.scf import TDDFT
+
+        mf = RKS("STO-3G", "PBE", tol=1e-12)
+        mf.grid = "MatchPySCF"
+        mf.run(_make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)]))
+        return TDDFT(mf)
+
+    def test_run_rejects_invalid_count(self, response):
+        for count in (0, 2):
+            with pytest.raises(ValueError, match="n_states"):
+                response.run(count)
+
+    def test_run_retains_reference_and_returns_owned_arrays(self, response):
+        from atomiverse import ExcitationChannel, ExcitedStatesResult
+
+        result = response.run(1)
+        assert isinstance(result, ExcitedStatesResult)
+        assert result.channel == ExcitationChannel.singlet
+        assert not result.tda and not result.alda
+        e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
+        del result
+        dark = response.run(1, channel=ExcitationChannel.triplet)
+        assert dark.channel == ExcitationChannel.triplet
+        assert not dark.oscillator_strength.any() and not dark.transition_dipole_au.any()
+        assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
+        assert e[0] > 0 and f[0] > 0
+        assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))
