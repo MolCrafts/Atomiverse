@@ -19,6 +19,7 @@
 
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>

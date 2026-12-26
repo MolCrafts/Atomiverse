@@ -3,6 +3,7 @@
 #pragma once
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -11,6 +12,13 @@ class HermiteIntegrals {
   public:
     HermiteIntegrals();
     ~HermiteIntegrals();
+    // CUB segment offsets are local to one axis. The three planes together
+    // can exceed INT_MAX even when every segment fits.
+    __host__ __device__ static constexpr std::size_t
+    derivative_index(int axis, int stride, int slot) {
+        return std::size_t(axis) * stride + slot;
+    }
+
     void build(SCFWorkspace& ws, const std::vector<int>& angular,
                const std::vector<int>& atoms, const std::vector<int>& count,
                const std::vector<int>& offset, bool spherical, void* handle,

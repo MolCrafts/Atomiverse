@@ -1154,6 +1154,13 @@ calls, the largest relative CPU–CUDA differences were 2.81e-15 for the
 zero components matched exactly. This comparison covers all-electron
 molecules through g. The dense CUDA path requires the fourth power of
 the Cartesian AO count to fit a signed 32-bit index and excludes ECPs.
+This limits the dense calculation to 215 Cartesian AOs before memory
+constraints. For P shell pairs, Q unique quartets and A atoms, each
+derivative axis holds S = 3PA + 4Q contributions. The segmented reduction
+uses offsets within one axis. Addressing slot i on axis d uses dS + i
+in pointer-sized arithmetic. For 215 one-function shells on distinct atoms,
+S = 1,093,360,140 and the final index is 3,280,080,419. The indexing test
+checks this boundary without allocating the tensor.
 
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
 libcint contraction coefficients, and the first, middle and last AO tuples of

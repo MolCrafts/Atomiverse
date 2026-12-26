@@ -65,7 +65,16 @@ class HermiteIntegrals : public ::testing::Test {
     }
 };
 
+TEST_F(HermiteIntegrals, DerivativeIndexAddressesLastPlaneBeyondSignedInt) {
+    // 215 one-function shells on distinct atoms fit the dense ERI index.
+    constexpr int pairs = 215 * 216 / 2;
+    constexpr int quartets = pairs * (pairs + 1) / 2;
+    constexpr int stride = 3 * pairs * 215 + 4 * quartets;
+    EXPECT_EQ(engine.derivative_index(2, stride, stride - 1), 3280080419ULL);
+}
+
 TEST_F(HermiteIntegrals, BuildMatchesCpuRysFourGShells) {
+    EXPECT_EQ(ws.d_c2s, nullptr);
     std::vector<double> ref(block);
     cpu::scf::native::rys_eri_block(a, b, b, b, ref.data());
     thrust::host_vector<double> got = eri;
@@ -111,6 +120,11 @@ TEST_F(HermiteIntegrals, BuildTransformsContractedGPair) {
                     ws.S + 2 * nn, nullptr);
     thrust::host_vector<double> got = matrices;
     thrust::host_vector<double> integrals = eri;
+    ASSERT_NE(ws.d_c2s, nullptr);
+    ASSERT_NE(ws.d_nprim, nullptr);
+    ASSERT_NE(ws.d_prim_off, nullptr);
+    EXPECT_EQ(thrust::device_pointer_cast(ws.d_nprim)[1], 2);
+    EXPECT_EQ(thrust::device_pointer_cast(ws.d_prim_off)[1], 0);
     EXPECT_EQ(cublasDestroy(handle), CUBLAS_STATUS_SUCCESS);
     constexpr int i = 4, j = 13;
     EXPECT_NEAR(got[i + 18 * j], -.003987080113879632, 1e-12);

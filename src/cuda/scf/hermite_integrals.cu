@@ -196,13 +196,15 @@ __device__ void publish(const Tile& tile, double (&g)[N][3], double* partial,
         for (int i = 0; i < N; i++) {
             double sum = Reduce(tmp).Sum(g[i][d]);
             if (threadIdx.x == 0) {
-                partial[d * stride + tile.slot[i]] = sum;
+                partial[HermiteIntegrals::derivative_index(d, stride,
+                                                           tile.slot[i])] = sum;
                 last -= sum;
             }
             __syncthreads();
         }
         if (threadIdx.x == 0)
-            partial[d * stride + tile.slot[N]] = last;
+            partial[HermiteIntegrals::derivative_index(d, stride,
+                                                       tile.slot[N])] = last;
     }
 }
 
@@ -360,8 +362,9 @@ __global__ void quartets(Basis b, const Tile* tiles, int count, double* eri_out,
             if (sh[0].atom == sh[1].atom && sh[0].atom == sh[2].atom
                 && sh[0].atom == sh[3].atom) {
                 if (threadIdx.x < 12)
-                    partial[(threadIdx.x / 4) * stride
-                            + tile.slot[threadIdx.x % 4]] = 0;
+                    partial[HermiteIntegrals::derivative_index(
+                        threadIdx.x / 4, stride, tile.slot[threadIdx.x % 4])] =
+                        0;
                 continue;
             }
         }
@@ -546,9 +549,9 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     size_t pairs_count = size_t(ws.n_shells) * (ws.n_shells + 1) / 2;
     size_t total = pairs_count * (pairs_count + 1) / 2;
     size_t slots = 3 * pairs_count * b.atoms + 4 * total;
-    if (slots > std::numeric_limits<int>::max() / 3)
+    if (slots > std::numeric_limits<int>::max())
         throw std::overflow_error(
-            "RHF segmented derivative indices exceed signed int");
+            "RHF derivative offsets for one axis exceed signed int");
     quartet.reserve(total);
     for (int i = 0; i < ws.n_shells; i++)
         for (int j = 0; j <= i; j++) {
@@ -660,7 +663,7 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
     ATV_CUDA_CHECK(cudaGetLastError());
     for (int d = 0; d < 3; d++)
         ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
-            s.reduction, s.bytes, s.partial + d * s.stride,
+            s.reduction, s.bytes, s.partial + derivative_index(d, s.stride, 0),
             ws.d_gradient + d * b.atoms, b.atoms, s.offsets, s.offsets + 1,
             stream));
     finish<<<b.atoms, 3, 0, stream>>>(b, ws.d_gradient);
