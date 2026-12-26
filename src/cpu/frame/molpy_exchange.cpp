@@ -1,7 +1,7 @@
 /// @file src/cpu/frame/molpy_exchange.cpp
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -100,9 +100,12 @@ bool has_column(const molrs::FrameRef& src, const char* block,
 }
 
 ::rust::Vec<double> require_f64(const molrs::FrameRef& src, const char* block,
-                                const char* col) {
+                                const char* col,
+                                internal::EmptyHost empty_host) {
     auto values = molrs::frame_column_f64(src, block, col);
-    if (values.empty())
+    if (values.empty()
+        && (empty_host == internal::EmptyHost::reject
+            || !has_column(src, block, col)))
         throw std::runtime_error("cpu::from_molpy: required field '"
                                  + std::string(block) + "." + col
                                  + "' is missing or empty");
@@ -200,13 +203,14 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
         ::rust::Slice<const double>(values.data(), values.size()));
 }
 
-/// @brief The body of from_molpy; its molpy reads may raise `rust::Error`
-/// (a column of another dtype), which from_molpy names.
-Frame materialize(const molrs::FrameRef& src, bool qm_mask) {
+} // namespace
+
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            bool qm_mask) try {
     validate_exchange_schema(src, qm_mask);
-    auto x = require_f64(src, "atoms", "x");
-    auto y = require_f64(src, "atoms", "y");
-    auto z = require_f64(src, "atoms", "z");
+    auto x = require_f64(src, "atoms", "x", empty_host);
+    auto y = require_f64(src, "atoms", "y", empty_host);
+    auto z = require_f64(src, "atoms", "z", empty_host);
     const int n = checked_int(x.size(), "atom count");
     if (y.size() != x.size() || z.size() != x.size())
         throw std::runtime_error(
@@ -358,20 +362,12 @@ Frame materialize(const molrs::FrameRef& src, bool qm_mask) {
     internal::decode_molpy_meta(src, frame.meta);
     (void)ATV::units::frame_profile(frame); // Validate declared styles.
     return frame;
+} catch (const ::rust::Error& e) {
+    throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
 }
-
-Frame import_frame(const molrs::FrameRef& src, bool qm_mask) {
-    try {
-        return materialize(src, qm_mask);
-    } catch (const ::rust::Error& e) {
-        throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
-    }
-}
-
-} // namespace
 
 Frame from_molpy(const molrs::FrameRef& src) {
-    return import_frame(src, false);
+    return internal::materialize(src, internal::EmptyHost::reject);
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
@@ -386,7 +382,7 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
 Frame internal::from_molpy_for_run(const molrs::FrameRef& src,
                                    std::string_view target_profile,
                                    bool qm_mask) {
-    auto work = import_frame(src, qm_mask);
+    auto work = materialize(src, EmptyHost::reject, qm_mask);
     // The materializer requires a source declaration; matching run units
     // avoid a second traversal of the newly materialized buffers.
     if (ATV::units::has_frame_units(work)

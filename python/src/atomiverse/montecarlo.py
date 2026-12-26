@@ -235,6 +235,8 @@ require_domain(__name__, "mc")
 
 MC = _cpp.MC
 KMC = _cpp.KMC
+Widom = _cpp.Widom
+WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
 LinearKineticSolver = _cpp.LinearKineticSolver
 
@@ -288,6 +290,8 @@ ExtendedCBMCMove = _cpp.ExtendedCBMCMove
 __all__ = [
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",
