@@ -8,7 +8,7 @@ from pathlib import Path
 
 def check(lines):
     pins = Path(__file__).with_name("openmm.jsonl").read_text().splitlines()
-    rows = (line.split() for line in lines if line.strip())
+    rows = (line.split() for line in lines if line.strip() and not line.startswith("["))
     for row, pin in zip(rows, pins, strict=True):
         ref = json.loads(pin)
         case, step, x, y, z, energy, fx, fy, fz = row
