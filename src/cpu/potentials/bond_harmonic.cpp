@@ -2,6 +2,7 @@
 /// @brief CPU BondHarmonic — V = K(r − r₀)² implementation.
 
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <algorithm>
@@ -9,10 +10,6 @@
 #include <cstdint>
 #include <numeric>
 #include <utility>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -23,19 +20,16 @@ BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
 void BondHarmonic::build(const BuildContext& ctx) {
     const auto counts = ctx.frame.span(kAtom_num_bond);
     const int n = ctx.frame.nlocal();
-    if (n > 0)
-        cache_.flat.reserve(3
-                            * std::accumulate(counts.data(), counts.data() + n,
-                                              std::size_t{0}));
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = omp_get_max_threads();
-#endif
+    if (n > 0) {
+        const auto bonds =
+            std::accumulate(counts.data(), counts.data() + n, std::size_t{0});
+        cache_.flat.reserve(3 * bonds);
+    }
     // Chunk accumulators are sized to the full backing-store capacity
     // (`nmax`); only the live `[0, n_force)` rows are touched per step (a
     // partner row may be a ghost, so the range must span owners + ghosts).
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(n_threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void BondHarmonic::compute(const LaunchContext& ctx) {

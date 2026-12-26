@@ -93,6 +93,26 @@ TEST(ChunkForces, FlushAndTotalSumInChunkOrder) {
     EXPECT_EQ(forward.second, (v[0] + v[1]) + v[2]);
 }
 
+TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums) {
+    cpu::Frame f(16);
+    cpu::md::ChunkForces arena;
+    arena.reserve(2, f.capacity());
+    const auto bytes = arena.memory_bytes();
+    arena.bind(f, true);
+    arena.open(2, f.n_total());
+    auto first = arena.slot(1, 3, 5);
+    first.fx[4] += 7;
+    const auto next = arena.slot(1, 12, 16);
+    EXPECT_EQ(first.fx, next.fx);
+    EXPECT_EQ(arena.memory_bytes(), bytes);
+    EXPECT_EQ(next.fy[15], 0);
+    next.fz[12] += 9;
+    arena.flush();
+    EXPECT_EQ(f.span(kAtom_fx)[4], 7);
+    EXPECT_EQ(f.span(kAtom_fy)[8], 0);
+    EXPECT_EQ(f.span(kAtom_fz)[12], 9);
+}
+
 TEST(ChunkForces, OpenZeroesRowsAddedByLaterLaunch) {
     cpu::Frame f(4);
     cpu::md::ChunkForces arena;
