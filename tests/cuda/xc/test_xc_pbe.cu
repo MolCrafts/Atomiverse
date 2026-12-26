@@ -16,6 +16,7 @@
 /// pow/exp/log per point).
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
+#include "atomiverse/electronic/vwn5_endpoint.h"
 #include <algorithm>
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -83,7 +84,9 @@ void make_closed_sweep(std::vector<double>& rho, std::vector<double>& gx,
 void host_ref_spin(XCType type, double ra, double rb, double gax, double gay,
                    double gaz, double gbx, double gby, double gbz, double& vxa,
                    double& vxb, double& exc, double& fax, double& fay,
-                   double& faz, double& fbx, double& fby, double& fbz) {
+                   double& faz, double& fbx, double& fby, double& fbz,
+                   ATV::electronic::PbeEndpoint endpoint =
+                       ATV::electronic::PbeEndpoint::Native) {
     const bool active_a = ra > 0.0;
     const bool active_b = rb > 0.0;
     if (ra < 0.0)
@@ -91,7 +94,10 @@ void host_ref_spin(XCType type, double ra, double rb, double gax, double gay,
     if (rb < 0.0)
         rb = 0.0;
     const double rtot = ra + rb;
-    if (rtot < 1e-12) {
+    const double cutoff = endpoint == ATV::electronic::PbeEndpoint::Native
+                              ? ATV::electronic::internal::kXcVacuumDensity
+                              : ATV::electronic::internal::kSpinDensityFloor;
+    if (rtot < cutoff) {
         vxa = vxb = exc = 0.0;
         fax = fay = faz = fbx = fby = fbz = 0.0;
         return;
@@ -99,7 +105,7 @@ void host_ref_spin(XCType type, double ra, double rb, double gax, double gay,
     double saa = gax * gax + gay * gay + gaz * gaz;
     double sbb = gbx * gbx + gby * gby + gbz * gbz;
     double sab = gax * gbx + gay * gby + gaz * gbz;
-    const auto out = evaluate_xc(type, ra, rb, saa, sab, sbb);
+    const auto out = evaluate_xc(type, ra, rb, saa, sab, sbb, endpoint);
     vxa = active_a ? out.vrho_alpha : 0.0;
     vxb = active_b ? out.vrho_beta : 0.0;
     exc = out.energy_density / rtot;
@@ -635,15 +641,30 @@ TEST(XcPbe, XcPbeSpinGridRejectsUnsupportedFunctionalBeforeDeviceAccess) {
 
 TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
     constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
-    const std::vector<RawSpinPoint> points = {{.2, 0, .1, 0, 0, 0, 0, 0},
-                                              {1e-13, 0},
-                                              {.2, -.01, .1, 0, 0, 0, 0, 0},
-                                              {.2, 0},
-                                              {32 - 1.6e-13, 1.6e-13, .1, .1}};
+    std::vector<RawSpinPoint> points = {{.2, 0, .1, 0, 0, 0, 0, 0},
+                                        {1e-13, 0},
+                                        {.2, -.01, .1, 0, 0, 0, 0, 0},
+                                        {.2, 0},
+                                        {32 - 1.6e-13, 1.6e-13, .1, .1}};
+    // Cross a block boundary and leave a partially filled final block.
+    for (int i = 0; i < 513; ++i)
+        points.push_back({.2 + i * .0001, .1, .1, -.2, .3, -.2, .04, .03});
     const auto pw = run_spin_points(XCType::PBE, points,
                                     SpinDensityPolicy::PositivePart, analytic);
     const auto raw = run_spin_points(
         XCType::PBE, points, SpinDensityPolicy::RawFunctional, analytic);
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto& p = points[i];
+        RawSpinValue v{};
+        host_ref_spin(XCType::PBE, p[0], p[1], p[2], p[3], p[4], p[5], p[6],
+                      p[7], v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7],
+                      v[8], analytic);
+        for (int k = 0; k < 9; ++k)
+            EXPECT_NEAR(pw[i][k], v[k],
+                        std::min(1e-9 * std::abs(v[k]),
+                                 1e-12 * std::max(1., std::abs(v[k]))))
+                << "point=" << i << " channel=" << k;
+    }
     const auto ref =
         ATV::cpu::xc::evaluate_xc(XCType::PBE, .2, 0, .01, 0, 0, analytic);
     EXPECT_NEAR(raw[0][1], ref.vrho_beta, 1e-12 * std::abs(ref.vrho_beta));

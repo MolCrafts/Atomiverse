@@ -481,6 +481,8 @@ Complete-method solves stay outside unit tests: archived cases go to
   zero-gradient negative-beta probe, its potential is −0.2479758895 Ha
   and the raw energy slope is −0.0309003897 Ha. GPW retains its prepared
   native operator.
+  The CUDA selector applies only to the FP64 polarized PBE grid
+  `xc_pbe_spin_grid`. PBEsol and revPBE use native endpoints.
   CUDA reproduces both local potentials and all six flux components for
   the signed point deck under both policies. On the separate periodic H2
   triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy

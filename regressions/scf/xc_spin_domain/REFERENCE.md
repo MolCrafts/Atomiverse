@@ -35,6 +35,12 @@ project include, build `spin_cuda` and pipe its output for the same deck to
 production grid flux against the cosine derivative for the projected fields.
 The raw diagnostic always uses the native CPU evaluator. Pass a grid side
 length to `spin_cuda` instead for alternating FP64 CPU and device timings.
+For example, `"$B/spin_cuda" 256` generates the grid on device and gives
+the CPU the same inputs. Each trial restores the eight input arrays because
+the kernel overwrites the gradients. `resident_s` measures the grid kernel
+with CUDA events. `total_s` includes the input transfer and retrieval of
+all nine outputs. The point replay uses five contiguous input channels and
+writes six channels each for total and exchange in one pass over the grid.
 
 Subtracting two rounded totals to recover correlation
 can lose the entire correlation sigma derivative near the exchange cutoff.

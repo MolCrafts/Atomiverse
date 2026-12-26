@@ -1,8 +1,10 @@
 // Offline device replay and CPU/device grid benchmark. The point deck
 // supplies Gram entries directly, including zero-gradient derivatives.
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include <array>
 #include <chrono>
 #include <iomanip>
 #include <iostream>
@@ -17,18 +19,36 @@ using cpu::xc::XCType;
 using electronic::internal::PbeSpinValue;
 constexpr auto analytic = electronic::PbeEndpoint::Libxc722Analytic;
 
-struct Point {
-    double a, b, aa, ab, bb;
-    PbeSpinValue total, exchange;
-};
-
-__global__ void evaluate(Point* points, int n) {
+__global__ void evaluate(const double* input, double* output, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    auto& p = points[i];
-    p.total = electronic::internal::pbe_libxc722(p.a, p.b, p.aa, p.ab, p.bb,
-                                                 &p.exchange);
+    const double a = input[i], b = input[i + n];
+    PbeSpinValue exchange;
+    const auto total = electronic::internal::pbe_libxc722(
+        a, b, input[i + 2 * n], input[i + 3 * n], input[i + 4 * n], &exchange);
+    const auto store = [=](double* dst, PbeSpinValue v) {
+        dst[i] = (a + b) * v.epsilon;
+        dst[i + n] = v.va;
+        dst[i + 2 * n] = v.vb;
+        dst[i + 3 * n] = v.aa;
+        dst[i + 4 * n] = v.ab;
+        dst[i + 5 * n] = v.bb;
+    };
+    store(output, total);
+    store(output + 6 * n, exchange);
+}
+
+__global__ void seed_grid(double* data, int side, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    const double x = (i % side + .5) / side;
+    data[i] = x < .12 ? 1e-13 : .2 * x;
+    data[i + n] = x < .4 ? 0 : .07 * x;
+    for (int k = 2; k < 8; ++k)
+        data[i + k * n] =
+            ((i * k) % 37 - 18) * .01 * data[i + (k >= 5 ? n : 0)];
 }
 
 void grid(double* r, int n, electronic::PbeEndpoint endpoint) {
@@ -79,15 +99,14 @@ void benchmark(int side) {
     const auto elapsed = [](auto start) {
         return std::chrono::duration<double>(clock::now() - start).count();
     };
-#pragma omp parallel for
-    for (int i = 0; i < n; ++i) {
-        const double x = (i % side + .5) / side;
-        data[i] = x < .12 ? 1e-13 : .2 * x;
-        data[i + n] = x < .4 ? 0 : .07 * x;
-        for (int k = 2; k < 8; ++k)
-            data[i + k * n] =
-                ((i * k) % 37 - 18) * .01 * data[i + (k >= 5 ? n : 0)];
-    }
+    seed_grid<<<ATV::cuda::grid_size(n), ATV::cuda::kDefaultBlock>>>(r, side,
+                                                                     n);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpy(data.data(), r, 8ULL * n * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    cudaEvent_t begin, end;
+    ATV_CUDA_CHECK(cudaEventCreate(&begin));
+    ATV_CUDA_CHECK(cudaEventCreate(&end));
     for (auto endpoint : {electronic::PbeEndpoint::Native, analytic}) {
         for (int trial = 0; trial < 3; ++trial) {
             auto start = clock::now();
@@ -118,10 +137,9 @@ void benchmark(int side) {
             start = clock::now();
             ATV_CUDA_CHECK(cudaMemcpy(r, data.data(), 8ULL * n * sizeof(double),
                                       cudaMemcpyHostToDevice));
-            auto resident = clock::now();
+            ATV_CUDA_CHECK(cudaEventRecord(begin));
             grid(r, n, endpoint);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
-            double gpu = elapsed(resident);
+            ATV_CUDA_CHECK(cudaEventRecord(end));
             ATV_CUDA_CHECK(cudaMemcpy(data.data() + 8 * n, r + 8 * n,
                                       3ULL * n * sizeof(double),
                                       cudaMemcpyDeviceToHost));
@@ -129,15 +147,20 @@ void benchmark(int side) {
                                       flux.size() * sizeof(double),
                                       cudaMemcpyDeviceToHost));
             double total = elapsed(start);
+            float milliseconds;
+            ATV_CUDA_CHECK(cudaEventElapsedTime(&milliseconds, begin, end));
+            double gpu = milliseconds * .001;
             std::cout << "{\"side\":" << side
                       << ",\"analytic\":" << (endpoint == analytic)
                       << ",\"trial\":" << trial << ",\"cpu_s\":" << cpu
                       << ",\"resident_s\":" << gpu << ",\"total_s\":" << total
-                      << "}\n";
+                      << "}" << std::endl;
             if (std::abs(data[10 * n + n / 2] - result[n / 2]) > 1e-12)
                 throw std::runtime_error("grid mismatch");
         }
     }
+    ATV_CUDA_CHECK(cudaEventDestroy(begin));
+    ATV_CUDA_CHECK(cudaEventDestroy(end));
 }
 } // namespace
 
@@ -149,30 +172,34 @@ int main(int argc, char** argv) {
         benchmark(side);
         return 0;
     }
-    std::vector<Point> points;
+    std::array<std::vector<double>, 5> inputs;
     std::vector<std::string> labels;
     std::string name;
     while (std::cin >> name) {
-        Point p{};
-        if (!(std::cin >> p.a >> p.b >> p.aa >> p.ab >> p.bb))
-            return 1;
+        for (auto& channel : inputs) {
+            double value;
+            if (!(std::cin >> value))
+                return 1;
+            channel.push_back(value);
+        }
         labels.push_back(name);
-        points.push_back(p);
     }
-    if (points.empty() || !std::cin.eof())
+    if (labels.empty() || !std::cin.eof())
         return 1;
-    thrust::device_vector<Point> device(points);
-    evaluate<<<(points.size() + 127) / 128, 128>>>(device.data().get(),
-                                                   points.size());
+    const int n = labels.size();
+    thrust::device_vector<double> input(5 * n), output(12 * n);
+    for (int k = 0; k < 5; ++k)
+        thrust::copy(inputs[k].begin(), inputs[k].end(), input.begin() + k * n);
+    evaluate<<<ATV::cuda::grid_size(n), ATV::cuda::kDefaultBlock>>>(
+        input.data().get(), output.data().get(), n);
     ATV_CUDA_CHECK(cudaGetLastError());
-    thrust::copy(device.begin(), device.end(), points.begin());
+    std::vector<double> values(output.size());
+    thrust::copy(output.begin(), output.end(), values.begin());
     std::cout << std::setprecision(17) << "policy analytic\n";
-    for (size_t i = 0; i < points.size(); ++i) {
-        auto& p = points[i];
+    for (int i = 0; i < n; ++i) {
         std::cout << labels[i];
-        for (auto v : {p.total, p.exchange})
-            std::cout << ' ' << (p.a + p.b) * v.epsilon << ' ' << v.va << ' '
-                      << v.vb << ' ' << v.aa << ' ' << v.ab << ' ' << v.bb;
+        for (int k = 0; k < 12; ++k)
+            std::cout << ' ' << values[i + k * n];
         std::cout << '\n';
     }
     fields();
