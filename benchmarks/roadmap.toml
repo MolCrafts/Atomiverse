@@ -426,8 +426,8 @@ chapter = "hartree-fock.md"
 label = "Spherical AO transformations"
 scope = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
+cpu = "implemented"
+cuda = "implemented"
 reason = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 
 [[capabilities]]
@@ -477,7 +477,7 @@ label = "Device ERI"
 scope = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 rows = []
 cpu = "not_implemented"
-cuda = "pending_migration"
+cuda = "implemented"
 reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 
 [[capabilities]]
