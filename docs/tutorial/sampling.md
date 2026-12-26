@@ -95,3 +95,54 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+## Temperature replica exchange
+
+Use `Remd` to sample a cold configuration while allowing exchanges with
+warmer replicas. Each slot starts from the same geometry and has its own
+velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
+interface accepts one `BondHarmonic` evaluator. Supply a nonempty bonds block
+with zero-based endpoint rows and positive coefficients for each raw
+`type_id`. Calling `set_evaluator` again replaces the copied tables.
+
+This dimer uses metal units. Both time arguments are in ps, temperatures
+are in K and the energy is in eV. The spring energy is
+\(2.5(r-4)^2\) for a distance in Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([13.0, 17.0]))
+for key in ("y", "z"):
+    atoms.insert(key, np.full(2, 15.0))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+run = av.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
+              seed=7, thermostat_tau=0.1, units="metal")
+run.set_evaluator(av.BondHarmonic([2.5], [4.0]))
+run.run(frame, n_exchanges=4)
+assert run.exchange_attempts == 6
+print(run.exchange_accepts, frame.meta["energy"])
+```
+
+Choose at least two strictly increasing positive temperatures. Starting
+with slots (0, 1), (2, 3), …, alternate with (1, 2), (3, 4), … after each
+MD interval. A two-slot ladder has no pair on the second round.
+
+Each call starts fresh from the supplied Frame and restarts the seed.
+The counters describe the last completed call. The Frame receives the
+coldest slot's coordinates in input order and its serializable metadata,
+including potential energy. Its velocities, forces and box retain their
+input values. Recompute forces before using them at the returned geometry.

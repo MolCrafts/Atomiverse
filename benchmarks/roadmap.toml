@@ -1002,3 +1002,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "OpenMM Reference force moments and affine energy derivatives in regressions/sampling/rmsd. No live benchmark row exists."
+
+[[capabilities]]
+id = "sampling.remd-python"
+chapter = "sampling.md"
+label = "Temperature replica exchange in Python"
+scope = "Single-rank Remd with BondHarmonic, alternating adjacent exchanges, per-run counters and cold-slot geometry."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Canonical harmonic dimer and controlled decisions in regressions/path/replica-exchange. No live benchmark row."

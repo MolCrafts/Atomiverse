@@ -145,6 +145,8 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
     b.span(kAtom_vx)[1] = 4;
     a.meta.get(kEnergy) = 2;
     b.meta.get(kEnergy) = 9;
+    a.meta.get(kEnergyBond) = 2;
+    b.meta.get(kEnergyBond) = 9;
     exchange::swap_replicas(a, b, 100, 400);
     EXPECT_EQ(a.span(kAtom_x)[0], 11);
     EXPECT_EQ(b.span(kAtom_x)[1], 3);
@@ -152,6 +154,8 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
     EXPECT_EQ(b.span(kAtom_vx)[1], 14);
     EXPECT_EQ(a.meta.get(kEnergy), 9);
     EXPECT_EQ(b.meta.get(kEnergy), 2);
+    EXPECT_EQ(a.meta.get(kEnergyBond), 9);
+    EXPECT_EQ(b.meta.get(kEnergyBond), 2);
 }
 
 TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags) {

@@ -46,6 +46,7 @@ def sample(seed, rounds, steps=pin["steps"]):
     xyz = positions(frame)
     r = np.linalg.norm(xyz[1] - xyz[0])
     energy = float(frame.meta["energy"])
+    assert float(frame.meta["energy_bond"]) == energy
     assert abs(energy - pin["k"] / 2 * (r - pin["r0"]) ** 2) < 1e-12, (energy, r)
     assert abs(r - pin["r0"]) <= pin["width_sigma"] * math.sqrt(
         pin["kb"] * ladder[0] / pin["k"]

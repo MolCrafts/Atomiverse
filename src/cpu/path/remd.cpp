@@ -142,7 +142,11 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj) {
         vyj[j] *= sj;
         vzj[j] *= sj;
     }
-    std::swap(left.meta.get(kEnergy), right.meta.get(kEnergy));
+    // Collapse exports the decomposition alongside the total potential.
+    for (const auto key :
+         {kEnergy, kEnergyPair, kEnergyBond, kEnergyAngle, kEnergyDihedral,
+          kEnergyImproper, kEnergyElectronic, kEnergyChargingWork})
+        std::swap(left.meta.get(key), right.meta.get(key));
 }
 
 void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,

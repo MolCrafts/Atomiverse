@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::Remd
+
 ::: ATV::cpu::md::VelocityVerlet
 
 ::: ATV::cpu::md::FixLincs
