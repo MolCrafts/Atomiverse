@@ -126,8 +126,8 @@ TEST(ERIDerivatives, OptimizerInfiniteBoundsAndInvalidInputs) {
     response_near(e.contract(c.pa.data(), c.pb.data(), .3, 1e100), c.response);
     EXPECT_GT(e.statistics().ordered_quartets, 0U);
     auto shells = c.descriptors();
-    shells[0].l = 4;
-    shells[0].n_cart = 15;
+    shells[0].l = 5;
+    shells[0].n_cart = 21;
     EXPECT_THROW(e.reset_geometry(shells, true), std::invalid_argument);
     EXPECT_THROW(e.contract(nullptr, c.pb.data()), std::invalid_argument);
     for (double w : {-.1, std::numeric_limits<double>::infinity(),

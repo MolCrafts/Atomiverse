@@ -43,6 +43,8 @@ const char* basis_set_name(BasisSet basis) {
         return "def2-SVP";
     case BasisSet::Def2TZVPPD:
         return "def2-TZVPPD";
+    case BasisSet::Def2TZVPPDCartesian:
+        return "def2-TZVPPD-Cartesian";
     case BasisSet::Def2TZVP:
         return "def2-TZVP";
     case BasisSet::AugCcPVDZ:
@@ -67,6 +69,7 @@ basis_data::AngularConvention angular_convention(BasisSet basis) {
     case BasisSet::Pople631G:
     case BasisSet::Pople631Gs:
     case BasisSet::Pople631pGs:
+    case BasisSet::Def2TZVPPDCartesian:
         return basis_data::AngularConvention::Cartesian;
     case BasisSet::Def2SVP:
     case BasisSet::Def2TZVP:
@@ -161,7 +164,7 @@ namespace {
 // normalization (phys_norm_s .. phys_norm_g) to the stored contraction
 // coefficients. `set_name` labels error messages (orbital BasisSet or
 // auxiliary AuxBasis name); `max_l` is the caller's angular cap —
-// kMaxLOrbital (f) for orbital bases whose shells feed the 4-center
+// kMaxLOrbital (g) for orbital bases whose shells feed the 4-center
 // engines, kMaxL (g) for density-fitting auxiliary bases that only ever
 // reach the 2-/3-center Rys paths.
 
@@ -279,6 +282,7 @@ const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis) {
     case BasisSet::Def2SVP:
         return basis_data::def2_svp();
     case BasisSet::Def2TZVPPD:
+    case BasisSet::Def2TZVPPDCartesian:
         return basis_data::def2_tzvppd();
     case BasisSet::Def2TZVP:
         return basis_data::def2_tzvp();

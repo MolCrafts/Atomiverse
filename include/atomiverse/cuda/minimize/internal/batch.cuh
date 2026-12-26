@@ -21,6 +21,7 @@ struct PredicatedForce {};
 struct State {
     int enabled = 1;
     int failure = 0;
+    bool internal_invalid = false, internal_exhausted = false;
     ForceFault fault;
     BigInt completed = 0;
     driver::internal::DeviceVerdict decision;
