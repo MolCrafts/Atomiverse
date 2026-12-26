@@ -150,3 +150,44 @@ from Frame metadata. Each evaluation writes to a separate copy.
 Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
 from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
 Pass the two work series and their actual counts to an external BAR estimator.
+
+## Estimate an excess chemical potential from snapshots
+
+`Widom.sample(frame)` tries uniform ghost insertions without changing the host.
+Use a complete single-species snapshot with float64 coordinates and a fully
+periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+lengths, energies and temperatures are reduced, with $k_B = 1$.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0], dtype=np.float64))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(12.0)
+
+w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
+             seed=20260723, potential=av.WidomPotential.hard_sphere)
+w.sample(frame)
+print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
+```
+
+Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
+Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
+sigma=1.0, cutoff=2.5, n_trials=1000, seed=1)` on the same frame.
+
+Each call reads the current snapshot and adds another batch to the running
+mean weight. Hard-sphere overlaps and exact Lennard-Jones coincidences count
+as attempts with zero weight. The estimator
+reports $\mu_\mathrm{ex}=-T\log(A)$ in reduced energy
+units, where $A$ is the mean insertion weight. At low temperatures,
+`w.boltzmann_avg` can round to zero or infinity. The estimator scales the
+weights by the largest weight before summing, so `w.mu_ex` remains finite
+for finite insertion energies. It returns NaN until at least one insertion
+has finite energy. Call
+`w.reset()` to clear both totals and replay the seeded sequence.
