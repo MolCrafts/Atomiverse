@@ -10,8 +10,9 @@ from atomiverse.scf import UHF
 
 def check_population(actual, expected, pinned_sum, total):
     np.testing.assert_allclose(actual, expected, atol=1e-7, rtol=0, equal_nan=False)
-    np.testing.assert_allclose([actual.sum(), pinned_sum], total, atol=1e-10, rtol=0)
-    np.testing.assert_allclose(actual.sum(), pinned_sum, atol=1e-10, rtol=0)
+    actual_sum = actual.sum()
+    np.testing.assert_allclose([actual_sum, pinned_sum], total, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(actual_sum, pinned_sum, atol=1e-10, rtol=0)
 
 
 pending = {(i, style) for i in (6, 4, 3) for style in ("imom", "mom")}

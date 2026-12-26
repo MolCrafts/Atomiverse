@@ -159,13 +159,12 @@ def lowdin_populations(mf):
     dm = t @ mf.make_rdm1() @ t.T
     if dm.ndim == 2:
         pop, q = scf.hf.mulliken_pop(mol, dm, identity, verbose=0)
-        alpha = beta = pop / 2
         spin = np.zeros_like(q)
         ao_spin = np.zeros_like(pop)
     else:
-        (alpha, beta), q = scf.uhf.mulliken_pop(mol, dm, identity, verbose=0)
+        pop, q = scf.uhf.mulliken_pop(mol, dm, identity, verbose=0)
         ao_spin, spin = scf.uhf.mulliken_spin_pop(mol, dm, identity, verbose=0)
-    return q, spin, dm, alpha, beta, ao_spin
+    return q, spin, dm, pop, ao_spin
 
 
 def pin_lowdin(mf):
@@ -175,9 +174,10 @@ def pin_lowdin(mf):
           f"cart={mol.cart} nelec={mol.nelec} guess={mf.init_guess} "
           f"tol={mf.conv_tol} converged={mf.converged} E={float(mf.e_tot)!r} Ha")
     print("Geometry [Angstrom]", mol.atom)
-    q, spin, dm, alpha, beta, ao_spin = lowdin_populations(mf)
-    pop = alpha + beta
+    q, spin, dm, pop, ao_spin = lowdin_populations(mf)
     if dm.ndim == 3:
+        alpha, beta = pop
+        pop = alpha + beta
         print("AO alpha, beta", alpha.tolist(), beta.tolist())
         # OH has a degenerate pi pair. Keep its coherence for axis alignment.
         px, py = mol.search_ao_label(r"2p[xy]")
