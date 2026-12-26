@@ -10,6 +10,9 @@
 /// (the consumers' captures are graph-captured), so these runs exercise the
 /// zero-sync fast path and the host-side admission together.
 
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -451,4 +454,39 @@ TEST(CaptureBuffer, CheckStopsRunPromptlyOnConsumerFailure) {
     }
     EXPECT_EQ(failing.steps, (std::vector<BigInt>{0, 1, 2}));
     EXPECT_LT(fast.steps.size(), 100u) << "stopped within a few steps";
+}
+
+TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery) {
+    Probe probe("speculative", 1);
+    cuda::CaptureBuffer buffer;
+    cuda::Context runtime;
+    auto frame = cpu::to_cuda(make_frame());
+    long long* label = nullptr;
+    int* enabled = nullptr;
+    ATV_CUDA_CHECK(cudaMalloc(&label, sizeof(*label)));
+    ATV_CUDA_CHECK(cudaMalloc(&enabled, sizeof(*enabled)));
+    runtime.capture = &buffer;
+    runtime.device_step = label;
+    runtime.opt.enabled = enabled;
+    buffer.set_budget(cuda::CaptureBuffer::frame_bytes(kN, probe_columns()));
+    probe.build({runtime, frame});
+    buffer.ensure({runtime, frame});
+    // Reuse a single slot across an invalid ticket and a later valid one.
+    for (long long step : {0, 1, 2}) {
+        const int active = step != 1;
+        ATV_CUDA_CHECK(
+            cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active),
+                                  cudaMemcpyHostToDevice));
+        buffer.join(probe, step + 1, CaptureKind::step);
+        buffer.launch(probe, {runtime, frame, 0, step}, label, 1, false);
+    }
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    buffer.drain(true);
+    EXPECT_EQ(probe.steps, (std::vector<BigInt>{1, 3}));
+    probe.destroy({runtime, frame});
+    buffer.release();
+    cudaFree(label);
+    cudaFree(enabled);
+    cuda::destroy(frame);
 }

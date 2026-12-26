@@ -136,6 +136,7 @@ class AsyncConsumer : public Component, public CaptureSink {
   private:
     CaptureBuffer* buffer_ = nullptr;
     BigInt last_step_ = -1;
+    BigInt delivered_ = -1; ///< Worker-owned until the ledger drains.
     bool admitted_ = false; ///< before_launch admitted this launch
 };
 
