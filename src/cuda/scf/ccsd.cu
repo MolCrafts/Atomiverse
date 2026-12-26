@@ -389,47 +389,27 @@ void CCSD::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     }
     auto blas = store.blas;
     auto max_bytes = store.max_bytes, sum_bytes = store.sum_bytes;
-    const int n3 = n * n * n, n4 = n3 * n, s = o * v, d = s * s, len = s + d;
-    const size_t oo = o * o, vv = v * v;
+    const int n3 = n * n * n, s = o * v, d = s * s, len = s + d;
     const internal::CcWorkspace plan(n, o, diis);
-    const int capacity = plan.capacity;
-    auto cursor = store.arena + plan.blas_bytes / sizeof(double);
-    auto take = [&](size_t count) {
-        auto start = cursor;
-        cursor += count;
-        return start;
-    };
-    double* mo = take(n4);
-    double* rotation = cursor;
+    auto* base = store.arena;
+    double* rotation = base + plan.rotation;
     Contractions c{o,
                    v,
-                   capacity,
-                   mo,
-                   take(capacity),
-                   take(capacity),
-                   take(capacity),
+                   plan.capacity,
+                   base + plan.mo,
+                   base + plan.left,
+                   base + plan.right,
+                   base + plan.product,
                    blas,
                    stream};
-    Amplitudes a{take(len),
-                 take(len),
-                 take(d),
-                 take(d),
-                 take(d),
-                 take(oo),
-                 take(vv),
-                 take(s),
-                 take(oo * oo),
-                 take(vv * vv),
-                 take(d),
-                 take(d),
-                 take(std::max<size_t>(d, oo * s)),
-                 take(d)};
-    double* denom = take(len);
-    double *history = nullptr, *errors = nullptr;
-    if (diis) {
-        history = take(8ull * len);
-        errors = take(8ull * len);
-    }
+    Amplitudes a{base + plan.t,   base + plan.trial, base + plan.driving,
+                 base + plan.g,   base + plan.tau,   base + plan.foo,
+                 base + plan.fvv, base + plan.fov,   base + plan.wo,
+                 base + plan.wv,  base + plan.x,     base + plan.y,
+                 base + plan.u,   base + plan.p};
+    double* denom = base + plan.denom;
+    double* history = diis ? base + plan.history : nullptr;
+    double* errors = diis ? base + plan.errors : nullptr;
     // Each A^T C moves the transformed fast index to the slow end. Four
     // rotations restore the original ordering (ERI reversal is symmetric).
     constexpr double one = 1, zero = 0;
