@@ -827,13 +827,15 @@ void bind_scf(nb::module_& m) {
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy; the scaled MP2 correlation correction is a "
-        "separate calculation and is not included here.");
+        "separate calculation and is not included here. "
+        "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis,
               const std::string& xc, int charge, double tol, int max_iter) {
-               new (self) MethodHandle<RKS>(basis_from_name(basis),
-                                            xc_from_name(xc), charge);
+               new (self) MethodHandle<RKS>(
+                   basis_from_name(basis),
+                   xc_from_name(xc, XCScope::CpuMolecular), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -847,7 +849,7 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "xc",
             [](const MethodHandle<RKS>& self) {
-                return xc_name(self.method.xc);
+                return xc_name(self.method.xc, XCScope::CpuMolecular);
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
@@ -892,14 +894,16 @@ void bind_scf(nb::module_& m) {
         "(beta) channels, for open-shell systems with unpaired electrons "
         "(radicals, triplet ground states such as O2). With B2PLYP, this "
         "method computes the hybrid KS reference, without the separate "
-        "scaled MP2 correlation correction.");
+        "scaled MP2 correlation correction. "
+        "WB97M excludes VV10 and dispersion corrections.");
     uks.def(
            "__init__",
            [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha,
               int n_beta, const std::string& xc, int charge, double tol,
               int max_iter) {
-               new (self) MethodHandle<UKS>(basis_from_name(basis), n_alpha,
-                                            n_beta, xc_from_name(xc), charge);
+               new (self) MethodHandle<UKS>(
+                   basis_from_name(basis), n_alpha, n_beta,
+                   xc_from_name(xc, XCScope::CpuMolecular), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -923,7 +927,7 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "xc",
             [](const MethodHandle<UKS>& self) {
-                return xc_name(self.method.xc);
+                return xc_name(self.method.xc, XCScope::CpuMolecular);
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");

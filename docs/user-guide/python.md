@@ -786,6 +786,42 @@ in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
 phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
 
+**Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
+meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
+and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
+and its doublet cation on the same grid. Each `forces()` call solves for
+the energy as well.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS, UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]]) / 1.8897261245650618
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+for method in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    method.grid = "MatchPySCF"
+    method.init_guess = "minao"
+    method.damping = 0.0
+    method.conv_tol_grad = 1e-8
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    forces = method.forces(frame)
+    assert method.converged()
+    print(method.xc, method.energy(), forces)  # Ha and eV/Å
+```
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and
