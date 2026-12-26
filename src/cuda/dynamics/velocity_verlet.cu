@@ -33,7 +33,7 @@ __global__ void initial_integrate(
         return;
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     const mixed_t ux = vx[i] + scale * decode_force<mixed_t>(fx[i]);
@@ -63,7 +63,7 @@ final_integrate(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
     if (!forces_consumable(fault, tag, step_ptr, step))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= n || mass[i] == 0)
         return;
     const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
     vx[i] += scale * decode_force<mixed_t>(fx[i]);
