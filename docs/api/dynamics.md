@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::Pimd
+
 ::: ATV::cpu::md::VelocityVerlet
 
 ::: ATV::cpu::md::NVELimit
@@ -151,6 +153,10 @@ eval.run(f);
 ::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
+
+::: ATV::cpu::path::Dimer
+
+::: ATV::cuda::path::Dimer
 
 ### Variable-cell minimization
 
