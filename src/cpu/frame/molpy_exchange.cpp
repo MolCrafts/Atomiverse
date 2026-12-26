@@ -298,7 +298,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     if (nb > 0) {
         const auto owners =
             endpoint_rows(src, "bonds", "atomi", nb, tags.size());
-        const auto partners = endpoint_tags(src, "bonds", "atomj", nb, tags);
+        const auto partners =
+            endpoint_rows(src, "bonds", "atomj", nb, tags.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
         // The new Frame still has molpy row order. Size the bond columns
         // once before resolving spans, then append in source order.
@@ -313,7 +314,7 @@ Frame internal::materialize(const molrs::FrameRef& src,
         for (int k = 0; k < nb; ++k) {
             const int row = static_cast<int>(owners[k]);
             const int slot = counts[row]++;
-            atoms(row, slot) = partners[k];
+            atoms(row, slot) = tags[partners[k]];
             types(row, slot) = checked_int(kind[k], "topology type_id");
         }
     }

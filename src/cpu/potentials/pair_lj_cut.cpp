@@ -837,31 +837,29 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         simd.gather = table_.has_value() || has_partial_special_;
         // If the frame grew since build, keep walking the original CSR
         // until the next build rather than allocating during a force pass.
-        if (!simd.gather
-            && static_cast<std::size_t>(rows.inum) <= full_rows_.capacity()
-            && static_cast<std::size_t>(rows.inum) < offsets_.capacity()
-            && static_cast<std::size_t>(rows.inum)
-                       * (xsimd::batch<double>::size - 1)
-                   <= short_pairs_.capacity()) {
+        constexpr auto width = xsimd::batch<double>::size;
+        const auto nrows = static_cast<std::size_t>(rows.inum);
+        if (!simd.gather && nrows <= full_rows_.capacity()
+            && nrows < offsets_.capacity()
+            && nrows * (width - 1) <= short_pairs_.capacity()) {
             if (split_source_ != &pairs || split_version_ != pairs.version) {
                 short_pairs_.clear();
                 full_rows_.clear();
                 offsets_.clear();
-                for (int ii = 0; ii < rows.inum; ++ii) {
-                    offsets_.emplace_back(short_pairs_.size(),
-                                          static_cast<int>(full_rows_.size()));
+                offsets_.emplace_back(0, 0);
+                for (std::size_t ii = 0; ii < nrows; ++ii) {
                     const int i = rows.ilist[ii];
                     const int count = rows.numneigh[i];
-                    if (count >= static_cast<int>(xsimd::batch<double>::size)) {
+                    if (count >= static_cast<int>(width)) {
                         full_rows_.push_back(i);
-                        continue;
+                    } else {
+                        for (int j = 0; j < count; ++j)
+                            short_pairs_.push_back(
+                                {i, rows.neighbors[rows.firstneigh[i] + j]});
                     }
-                    for (int j = 0; j < count; ++j)
-                        short_pairs_.push_back(
-                            {i, rows.neighbors[rows.firstneigh[i] + j]});
+                    offsets_.emplace_back(short_pairs_.size(),
+                                          static_cast<int>(full_rows_.size()));
                 }
-                offsets_.emplace_back(short_pairs_.size(),
-                                      static_cast<int>(full_rows_.size()));
                 split_source_ = &pairs;
                 split_version_ = pairs.version;
             }
