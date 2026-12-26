@@ -11,8 +11,10 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace ATV {
@@ -205,9 +207,6 @@ void ConstPotBO::build(const BuildContext& ctx) {
             "ConstPotBO: exactly one of site_density [1/Å³] or per-site "
             "site_volume [Å³] must be set when l_tf > 0");
     collect_electrodes_(ctx.frame);
-    if (elec_atoms_.empty())
-        throw std::runtime_error(
-            "ConstPotBO: no atoms match registered electrode types");
     build_matrix_(ctx.frame);
     matrix_ready_ = true;
     total_Q_.assign(groups_.size(), 0.0);
@@ -288,6 +287,14 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
                 break;
             }
         }
+    }
+    for (std::size_t g = 0; g < groups_.size(); ++g) {
+        if (std::ranges::find(elec_group_, static_cast<int>(g))
+            == elec_group_.end())
+            throw std::runtime_error(
+                "ConstPotBO: no atoms assigned to electrode type "
+                + std::to_string(groups_[g].type)
+                + ". Check Frame type_id and register each type once.");
     }
     sites_.bind(frame, elec_atoms_);
     const int m = static_cast<int>(elec_atoms_.size());

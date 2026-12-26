@@ -453,7 +453,9 @@ class MD:
         object. Every force term must then supply its curvature.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
-        and ``ElastanceObserver``. These live components require a charge
+        and ``ElastanceObserver``. Each solver belongs to one live driver.
+        Register each observer instance once. Each electrode type must
+        occur in the Frame. These live components require a charge
         column and cannot be serialized into an MPI task.
         """
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES

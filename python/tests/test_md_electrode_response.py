@@ -45,6 +45,9 @@ def test_run_keeps_live_solver_and_observers():
     corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
     obs = ElastanceObserver(bo)
     sim.set_observer(bo).set_observer(corr).set_observer(obs)
+    for component in (corr, obs):
+        with pytest.raises(ValueError, match="already registered"):
+            sim.set_observer(component)
     sim.set_observer(ChargeChargeAutocorr(bo))
     del bo
     gc.collect()
@@ -71,6 +74,26 @@ def test_registration_requires_same_solver(observer):
         sim.set_observer(wrong)
     with pytest.raises(ValueError, match="already"):
         sim.set_observer(ConstPotBO(1))
+
+
+def test_registration_releases_solver_with_driver():
+    bo = ConstPotBO(1)
+    first = MD(units="metal").set_observer(bo)
+    second = MD(units="metal")
+    with pytest.raises(ValueError, match="another MD"):
+        second.set_observer(bo)
+    del first
+    gc.collect()
+    second.set_observer(bo)
+
+
+def test_run_requires_every_electrode_type():
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.set_observer(ConstPotBO(1).add_electrode(1, 0).add_electrode(9, 1))
+    with pytest.raises(RuntimeError, match="electrode type 9"):
+        sim.run(cell(), 1)
 
 
 def test_run_requires_charge():

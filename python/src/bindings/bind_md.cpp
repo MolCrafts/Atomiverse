@@ -39,6 +39,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -212,7 +213,16 @@ struct MdHandle {
         driver.set_integrator_ref(integrator);
     }
 
+    // Registration and teardown hold the GIL. keep_alive keeps each
+    // borrowed address valid until the owning handle is destroyed.
+    inline static std::set<const cpu::md::ConstPotBO*> attached_solvers_;
     cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+    std::vector<const cpu::Component*> electrode_observers_;
+
+    ~MdHandle() {
+        if (electrode_solver_)
+            attached_solvers_.erase(electrode_solver_);
+    }
 
     /// @brief Borrow a local observer and its live diagnostics.
     template <typename Observer>
@@ -221,6 +231,9 @@ struct MdHandle {
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
+            if (!attached_solvers_.insert(&observer).second)
+                throw std::invalid_argument(
+                    "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
         } else if constexpr (std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
@@ -229,6 +242,11 @@ struct MdHandle {
             if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
                     "register the same ConstPotBO with MD.set_observer first");
+            if (std::ranges::find(electrode_observers_, &observer)
+                != electrode_observers_.end())
+                throw std::invalid_argument("electrode observer already "
+                                            "registered with this MD driver");
+            electrode_observers_.push_back(&observer);
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
@@ -773,7 +791,8 @@ void bind_md(nb::module_& m) {
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
         "Gaussian constant-potential charge solve before forces. Configure "
-        "groups before running.")
+        "groups before running. Each type must occur in the Frame. A solver "
+        "can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",

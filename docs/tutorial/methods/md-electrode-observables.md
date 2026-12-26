@@ -2,9 +2,11 @@
 
 ## Measure the response of two plates
 
-Use one `ConstPotBO` per local MD run. Register it first so both observers
-read the same solution. Each electrode selects a Frame `type_id` at an
-applied voltage. Supply a `charge` column in e even for initially uncharged
+Use a separate `ConstPotBO` for each live MD driver. Register it first,
+then register each observer instance once. Distinct observers can read
+the same solution. Each electrode selects a unique Frame `type_id` at an
+applied voltage. The run raises an error if any selected type is absent.
+Supply a `charge` column in e even for initially uncharged
 plates. In this vacuum example the zero field leaves the two sites at rest.
 
 ```python
