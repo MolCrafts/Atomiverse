@@ -56,7 +56,7 @@ def check(pin, all_qm):
         [av.LJTypeCoeff(*p) for p in deck["lj_eV_A"]],
         deck["cutoff_A"],
         pin["with_coulomb"],
-    ).set_engine(av.RHF(deck["basis"], tol=deck["tol_Ha"]))
+    ).set_engine(av.RHF(deck["basis"].upper(), tol=deck["tol_Ha"]))
     av.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
     measured = [
         term.last_high_energy(),

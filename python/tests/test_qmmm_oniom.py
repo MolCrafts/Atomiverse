@@ -78,11 +78,17 @@ def test_run_requires_engine():
 
 
 @pytest.mark.parametrize(
-    "mask", [None, np.zeros(2, np.uint64), np.array([1, 2], np.uint64), np.ones(2)]
+    "mask,reason",
+    [
+        (None, "column missing"),
+        (np.zeros(2, np.uint64), "all-zero"),
+        (np.array([1, 2], np.uint64), "largest allowed value"),
+        (np.ones(2), "dtype|UInt"),
+    ],
 )
-def test_run_requires_valid_mask(mask):
+def test_run_requires_valid_mask(mask, reason):
     driver = av.Evaluate(units="metal").set_evaluator(coupling().set_engine(av.AM1()))
-    with pytest.raises((RuntimeError, ValueError), match="qm|Qm|dtype"):
+    with pytest.raises((RuntimeError, ValueError), match=reason):
         driver.run(hydrogen(mask))
 
 
@@ -90,7 +96,7 @@ def test_run_requires_valid_mask(mask):
 def test_run_keeps_rhf_and_evaluator_alive():
     frame = hydrogen(np.ones(2, np.uint64))
     driver = av.Evaluate(units="metal").set_evaluator(
-        coupling().set_engine(av.RHF("sto-3g", tol=1e-12))
+        coupling().set_engine(av.RHF("STO-3G", tol=1e-12))
     )
     gc.collect()
     driver.run(frame)

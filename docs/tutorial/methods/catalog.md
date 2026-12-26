@@ -159,3 +159,54 @@ These cases pin their method in the regression oracle record only:
 - mc: [`mc/metropolis`](../../../regressions/mc/metropolis/)
 - multiscale: [`multiscale/qmmm`](../../../regressions/multiscale/qmmm/), [`multiscale/oniom`](../../../regressions/multiscale/oniom/)
 - minimizer: [`minimizer/geometry`](../../../regressions/minimizer/geometry/), [`minimizer/cell-relax`](../../../regressions/minimizer/cell-relax/)
+
+## Two-layer mechanical ONIOM
+
+Use `QmmmOniom` once for the vacuum model and the classical correction.
+It adds the full shifted LJ energy and subtracts the same LJ energy on
+the model atoms. Supply a diagonal per force-field type for
+Lorentz–Berthelot mixing or explicit pair coefficients. The common cutoff
+applies to both terms. Set the third constructor argument to `true` to
+include truncated Coulomb in both terms and supply the parent charges.
+Adding the same classical interaction separately counts it twice.
+
+This C++ example selects the two hydrogens in an unbonded H₂–Ar cluster.
+It uses metal units (Å and eV).
+
+```cpp
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.block("atoms").insert("qm", cpu::ColumnSpec{
+        ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = i == 1 ? 18 : 1;
+        frame.span(kAtom_type)[i] = i == 1 ? 2 : 1;
+        frame.span(cpu::kAtomQm)[i] = i != 1;
+    }
+    frame.span(kAtom_x)[1] = 3.8;
+    frame.span(kAtom_x)[2] = 0.78;
+    cpu::QmmmOniom term({{1, 1, 0.016, 0.69}, {2, 2, 0.011, 3.38}}, 6.0);
+    cpu::scf::RHF high{cpu::scf::BasisSet::STO3G};
+    term.set_engine_ref(high);
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(term);
+    eval.build();
+    eval.run(frame);
+    std::cout << frame.meta.get(kEnergy) << " eV\\n";
+}
+```
+
+Keep membership and species fixed by atom tag during a run. Rebuild for
+a different model. Use a single rank and keep the molecule in one image.
+Each bond crossing the mask produces a hydrogen only in the high model.
+At fraction `g = term.link_scale()` from the QM host toward its MM partner,
+the hydrogen passes fractions `1-g` and `g` of its force to those atoms.
