@@ -321,6 +321,16 @@ struct KsChainDevice::CompactSpin {
     thrust::device_vector<int> offsets;
     thrust::device_vector<double> basis;
     thrust::device_vector<SpinTile> tiles;
+
+    DeviceCbgView view(long npts) const {
+        return {gidx.data().get(),
+                off.data().get(),
+                fu.data().get(),
+                fv.data().get(),
+                nullptr,
+                static_cast<int>(gidx.size()),
+                npts};
+    }
 };
 
 void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid,
@@ -345,13 +355,7 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid,
         if (rows >= INT_MAX || rows * (state->groups + 1ull) / 2 > INT_MAX)
             throw std::overflow_error("compact UKS tile index range");
         const int slots = static_cast<int>(rows);
-        DeviceCbgView view{state->gidx.data().get(),
-                           state->off.data().get(),
-                           state->fu.data().get(),
-                           state->fv.data().get(),
-                           nullptr,
-                           static_cast<int>(n),
-                           ntot_};
+        const auto view = state->view(ntot_);
         thrust::device_vector<SpinSupport> support(rows);
         thrust::device_vector<int> occupied(rows + 1), counts(rows + 1),
             starts(rows + 1);
@@ -409,13 +413,7 @@ KsChainEnergies KsChainDevice::run_compact_uks(const double* pa,
     if (!compact_)
         throw std::logic_error("compact UKS grid was not prepared");
     auto& s = *compact_;
-    DeviceCbgView grid{s.gidx.data().get(),
-                       s.off.data().get(),
-                       s.fu.data().get(),
-                       s.fv.data().get(),
-                       nullptr,
-                       static_cast<int>(s.gidx.size()),
-                       ntot_};
+    const auto grid = s.view(ntot_);
     const auto bytes = ntot_ * sizeof(double);
     check_cuda(cudaMemsetAsync(d_rho_a_, 0, bytes, stream_),
                "zero alpha density");

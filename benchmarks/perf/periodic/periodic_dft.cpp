@@ -601,17 +601,17 @@ int main() {
                             0, "ATV_PERIODIC_TRANSLATED");
                 }
             };
-            if (representation == "gpw") {
-                if (levels)
-                    run_gpw.operator()<cpu::gpw::GpwDft>(true);
-                run_gpw.operator()<cpu::gpw::GpwDft>(false);
-            } else {
+            // Probe levels on a fresh method before the independent forces call.
+            for (bool run_only : {true, false}) {
+                if (run_only && !levels)
+                    continue;
+                if (representation == "gpw")
+                    run_gpw.operator()<cpu::gpw::GpwDft>(run_only);
+                else
 #ifdef ATV_HAS_CUDA
-                if (levels)
-                    run_gpw.operator()<cuda::gpw::GpwDft>(true);
-                run_gpw.operator()<cuda::gpw::GpwDft>(false);
+                    run_gpw.operator()<cuda::gpw::GpwDft>(run_only);
 #else
-                return cuda_unavailable(representation);
+                    return cuda_unavailable(representation);
 #endif
             }
 #endif
