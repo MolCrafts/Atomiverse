@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <functional>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -165,8 +167,11 @@ TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly) {
 }
 
 TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
-    cpu::Frame frame(3);
-    initialize_polymer(frame, {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}});
+    cpu::Frame frame(4);
+    initialize_polymer(frame,
+                       {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}, {8, 13, 12}});
+    frame.span(kAtom_num_bond)[2] = 0;
+    frame.add_bond(12, 14, 0);
     const auto start = polymer_point(frame, 1);
     CandidateEnergy energy;
     cpu::mc::MC mc(1.0, 975);
@@ -283,4 +288,92 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     move.launch(launch);
     EXPECT_EQ(frame.span(kAtom_x)[0], 3);
     EXPECT_EQ(frame.span(kAtom_image)(0, 0), 1);
+}
+
+TEST(CBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
+    cpu::Frame frame(7);
+    initialize_polymer(frame, {{29.9, 5, 5},
+                               {0.4, 5, 5},
+                               {1, 5, 5},
+                               {2, 5, 5},
+                               {0.4, 6, 5},
+                               {0.4, 7, 5},
+                               {1, 4, 5}});
+    frame.span(kAtom_num_bond)[3] = 0;
+    frame.span(kAtom_num_bond)[5] = 0;
+    frame.add_bond(12, 15, 0);
+    frame.add_bond(13, 17, 0);
+    frame.span(kAtom_image)(1, 0) = 1;
+    frame.span(kAtom_image)(5, 1) = -2;
+    const auto before = frame;
+    cpu::Context context;
+    std::mt19937_64 rng(191);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    int calls = 0;
+    bool invalidate = false;
+    const std::function<AccReal()> score = [&]() -> AccReal {
+        ++calls;
+        EXPECT_EQ(txn.size(), 2u);
+        for (int i : {0, 3, 4, 5, 6}) {
+            EXPECT_EQ(frame.span(kAtom_x)[i], before.span(kAtom_x)[i]);
+            EXPECT_EQ(frame.span(kAtom_y)[i], before.span(kAtom_y)[i]);
+            EXPECT_EQ(frame.span(kAtom_z)[i], before.span(kAtom_z)[i]);
+            for (int d = 0; d < 3; ++d)
+                EXPECT_EQ(frame.span(kAtom_image)(i, d),
+                          before.span(kAtom_image)(i, d));
+        }
+        return invalidate ? std::numeric_limits<AccReal>::infinity() : 0;
+    };
+    context.mc.evaluate_trial = &score;
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    cpu::mc::CBMCMove terminal({{11, 12, 13}}, 3, 0.5, 1);
+    cpu::mc::ExtendedCBMCMove bridge({{11, 12, 13, 14}}, 3, 0.5, 1);
+    cpu::mc::CBMCMove unbiased({{11, 12, 13}}, 1, 0.5, 0);
+    for (cpu::mc::CBMCMove* move :
+         std::array<cpu::mc::CBMCMove*, 3>{&terminal, &bridge, &unbiased}) {
+        calls = 0;
+        move->launch(launch);
+        EXPECT_EQ(calls, move == &unbiased ? 0 : 12);
+        EXPECT_TRUE(std::isfinite(txn.require_log_proposal_ratio()));
+        txn.rollback(frame);
+        for (int i : {1, 2}) {
+            EXPECT_EQ(frame.span(kAtom_x)[i], before.span(kAtom_x)[i]);
+            EXPECT_EQ(frame.span(kAtom_y)[i], before.span(kAtom_y)[i]);
+            EXPECT_EQ(frame.span(kAtom_z)[i], before.span(kAtom_z)[i]);
+            for (int d = 0; d < 3; ++d)
+                EXPECT_EQ(frame.span(kAtom_image)(i, d),
+                          before.span(kAtom_image)(i, d));
+        }
+    }
+    invalidate = true;
+    bridge.launch(launch);
+    EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(frame.span(kAtom_image)(1, 0), 1);
+    EXPECT_EQ(frame.span(kAtom_x)[1], before.span(kAtom_x)[1]);
+}
+
+TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
+    cpu::Frame frame(4);
+    initialize_polymer(frame, {{1, 1, 1}, {2, 1, 1}, {3, 1, 1}, {4, 1, 1}});
+    cpu::Context context;
+    std::mt19937_64 rng(7);
+    cpu::mc::Transaction txn;
+    context.mc.rng = &rng;
+    context.mc.proposal = &txn;
+    const std::function<AccReal()> score = [] { return 0; };
+    context.mc.evaluate_trial = &score;
+    cpu::LaunchContext launch{context, frame, 0, 0};
+    cpu::mc::ExtendedCBMCMove bridge({{11, 12, 13, 14}}, 1, 1, 0);
+    frame.span(kAtom_num_bond)[2] = 0;
+    frame.add_bond(12, 14, 0);
+    EXPECT_THROW(bridge.launch(launch), std::invalid_argument);
+    frame.add_bond(13, 14, 0);
+    EXPECT_THROW(bridge.launch(launch), std::invalid_argument);
+    frame.span(kAtom_num_bond)[1] = 1;
+    frame.add_bond(11, 12, 0);
+    EXPECT_THROW(bridge.launch(launch), std::invalid_argument);
+    EXPECT_THROW(cpu::mc::CBMCMove({{11, 12, 11}}, 1, 1, 0),
+                 std::invalid_argument);
 }
