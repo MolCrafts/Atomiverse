@@ -317,6 +317,13 @@ TEST(EwaldSum, NetChargeEnergyVanishesForNeutralCell) {
     EXPECT_DOUBLE_EQ(sum.net_charge_energy(0.0, L * L * L), 0.0);
 }
 
+TEST(EwaldSum, NetChargeEnergyScalesInverselyWithVolume) {
+    EwaldSum sum(0.5, 1e-5);
+    const double expected = -ATV::units::pi * 0.375 * 0.375 / (0.5 * 1000.0);
+    EXPECT_DOUBLE_EQ(sum.net_charge_energy(0.375, 1000.0), expected);
+    EXPECT_DOUBLE_EQ(sum.net_charge_energy(-0.375, 2000.0), expected / 2);
+}
+
 TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair) {
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
