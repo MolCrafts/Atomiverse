@@ -77,6 +77,7 @@ class RhfScfCycle {
 
     /// @brief One-time device workspace allocation.
     void build(void* stream, cuda::Frame& frame,
+               const double* positions_bohr = nullptr,
                PolarResponse* response = nullptr);
 
     /// @brief Zero the density and DIIS history before the first stage.

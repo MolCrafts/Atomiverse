@@ -59,6 +59,7 @@ class PolarResponse;
 }
 struct RhfLoopState;
 class MP2;
+class CCSD;
 class SelectedCI;
 class ADC;
 namespace internal {
@@ -227,6 +228,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
   private:
     friend class MP2;
+    friend class CCSD;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
