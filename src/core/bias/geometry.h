@@ -107,8 +107,15 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
             if constexpr (CrossProductAngle) {
                 // The cosine can round to ±1 while the plane is still defined.
                 double n[3];
-                dihedral_geom::cross(a[0], a[1], a[2], b[0], b[1], b[2], n[0],
-                                     n[1], n[2]);
+                // Compensate the rounded second product in each determinant.
+                // A single fused subtraction can leave a residual even for
+                // opposite legs, which normalization would turn into a force.
+                for (int d = 0; d < 3; ++d) {
+                    const int j = (d + 1) % 3, k = (d + 2) % 3;
+                    const double product = a[k] * b[j];
+                    n[d] =
+                        fma(a[j], b[k], -product) + fma(-a[k], b[j], product);
+                }
                 const double area = sqrt(dot(n, n));
                 out.value = atan2(area, dot(a, b));
                 if (!derivatives || area == 0)

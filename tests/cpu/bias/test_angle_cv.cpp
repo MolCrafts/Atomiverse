@@ -96,6 +96,16 @@ TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg) {
     EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
     for (double v : grad)
         EXPECT_EQ(v, 0);
+    // Both products of each determinant round on this diagonal.
+    f.span(kAtom_x)[0] = 1.1;
+    f.span(kAtom_y)[0] = 1.3;
+    f.span(kAtom_z)[0] = 1.5;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[2] = -f.span(key)[0];
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    for (double v : grad)
+        EXPECT_EQ(v, 0);
+    f.span(kAtom_y)[2] = f.span(kAtom_z)[2] = 0;
     f.span(kAtom_x)[2] = 0;
     EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
 }

@@ -104,6 +104,14 @@ dot product gives g_i = (cos θ â − b̂)/(|a| sin θ) for vertex-to-end legs
 a and b. Exchange a and b for g_k and use g_j = −g_i − g_k.
 With legs x̂ and ŷ and k d = 1, F_iy = F_kx = 1 and W_xy = 1.
 
+Near a straight angle, use θ = atan2(|a × b|, a · b). For each component
+xy − uv of the cross product, set p = round(uv) and add fma(−u, v, p)
+to fma(x, y, −p). The correction cancels the rounding residual exactly
+when xy = uv. For a = (1.1, 1.3, 1.5) Å and b = −a, θ = π and the
+collinear convention gives zero forces. For a nonzero cross product,
+its unit normal n gives the equivalent gradient (a × n)/|a|² without
+dividing by the sine of a rounded angle.
+
 For forward imaged bonds u, v, w, let m = u × v, n = v × w and L = |v|.
 Differentiating the oriented angle about v gives
 
