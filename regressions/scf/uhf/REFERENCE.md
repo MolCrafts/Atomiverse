@@ -550,3 +550,40 @@ small commutators by an absolute LU pivot test. The relative diagonal
 penalty limits amplification of nearly dependent histories. This changes
 only the trial Focks. Acceptance still checks the physical commutators,
 energy change and density change and requires an unshifted canonical step.
+
+### Normalized Löwdin charges and spin after ΔSCF
+
+`delta-scf/lowdin.jsonl` contains six PySCF 2.15.1 records. From the
+repository root, generate the pins in the PySCF environment, then run the
+comparison in the Atomiverse Python environment.
+
+```bash
+set -euo pipefail
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for spec in 'n2 6 7' 'water 4 5' 'water 3 5'; do
+  read -r geom from to <<< "$spec"
+  for style in imom mom; do
+    python -B -m tools.pyscf_oracle.pin_scf delta-scf --geom "$geom" \
+      --basis sto-3g --conv-tol 1e-12 --from-mo "$from" --to-mo "$to" \
+      --mom-style "$style" --lowdin | jq -ce .
+  done
+done > regressions/scf/uhf/delta-scf/lowdin.jsonl
+python regressions/scf/uhf/delta-scf/compare_lowdin.py
+```
+
+PySCF `scf/addons.py:mom_occ_` selects the occupied columns. For the
+final spin densities from `scf/uhf.py:make_rdm1`, set Dᵢᵢ = Sᵢᵢ⁻¹ᐟ².
+`lo/orth.py:orth_ao` gives X = D (D S D)⁻¹ᐟ². Check Xᵀ S X = I to
+10⁻¹² and use T = Xᵀ S = (D S D)¹ᐟ² D⁻¹. In the identity metric,
+`scf/uhf.py:mulliken_pop` and `mulliken_spin_pop` sum diagonal entries of
+T Pσ Tᵀ by atom. Subtract the combined population from Z for charge
+and subtract beta from alpha for spin. These atomic traces need no
+alignment of the N₂ transverse axes. Both dense transformations and
+symmetric diagonalization cost O(n³) for n AOs.
+
+Keep the original six energy, occupation and density checks above.
+For populations use the same energy threshold and set the UHF orbital
+threshold to 10⁻⁹. Require each atomic value within 10⁻⁷ of PySCF and
+each sum within 10⁻¹⁰ of both the pinned sum and the molecular charge
+or spin count, in elementary charges or electrons respectively.
+The water 3→5 negative control must reject both ground-state arrays.

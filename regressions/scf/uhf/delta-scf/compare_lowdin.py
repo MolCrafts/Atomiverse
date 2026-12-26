@@ -32,6 +32,7 @@ for line in Path(__file__).with_name("lowdin.jsonl").read_text().splitlines():
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(20.)
     method = UHF("STO-3G", count, count, tol=1e-12, max_iter=200)
+    method.conv_tol_grad = 1e-9
     result = method.delta_scf(frame, i, count, style, lowdin=True)
     if not (result.converged and pin["ground_converged"] and pin["converged"]):
         raise ValueError((i, style))

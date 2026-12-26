@@ -605,6 +605,22 @@ Deep path: `av.scf.RHF`, … . These methods drive their own SCF loop, so they
 are used directly; `single_point(frame, rhf)` accepts them and simply calls
 `run`.
 
+**Vertical excitations.** Call
+`uhf.delta_scf(frame, from_mo, to_mo, style="imom", lowdin=True)`
+with zero-based occupied and virtual alpha indices.
+`"imom"` freezes the reference orbitals and `"mom"` updates them.
+The returned `atomiverse.scf.DeltaScfResult` gives `e_ground` and
+`e_excited` in Hartree, `delta_e_ev` in eV, and `iterations` and
+`converged` for the excited solve. The frame receives the excited energy.
+Invalid promotions raise `ValueError`. Unconverged solves and nonpositive
+gaps raise `RuntimeError`. These failures leave the input frame unchanged.
+
+The optional analysis uses the selected excited occupations. It adds
+overlap diagonalization and density transformations without another SCF.
+`lowdin_charge` (frame charge units) and `lowdin_spin` (alpha minus beta
+electron counts) are independent NumPy arrays in atom order. Both are
+`None` by default. See the [water promotion example](../tutorial/methods/scf-uhf.md#excited-state-lowdin-populations-in-python).
+
 **Worked example — water, RHF/STO-3G.**
 
 ```python

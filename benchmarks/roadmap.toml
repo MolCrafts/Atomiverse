@@ -281,6 +281,16 @@ cuda = "implemented"
 reason = "Archived PySCF 2.15.1 energies, spin masks and densities in regressions/scf/uhf/delta-scf await live benchmark migration."
 
 [[capabilities]]
+id = "hf.delta_scf.lowdin"
+chapter = "hartree-fock.md"
+label = "Excited UHF Löwdin charge and spin"
+scope = "UHF MOM and IMOM alpha promotions in STO-3G on N2 and water."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 populations in regressions/scf/uhf/delta-scf/lowdin.jsonl await live benchmark migration."
+
+[[capabilities]]
 id = "hf.rhf.hessian"
 chapter = "hartree-fock.md"
 label = "RHF analytic Hessian"

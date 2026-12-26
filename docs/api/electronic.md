@@ -23,6 +23,18 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+::: ATV::cpu::scf::MomStyle
+
+::: ATV::cpu::scf::DeltaScfResult
+
+After `uhf.delta_scf(frame, from, to)`, pass `uhf.result_handle()` and
+the same frame to each function for the excited-state populations.
+Python combines these calls with `lowdin=True`.
+
+::: ATV::cpu::lowdin_charge
+
+::: ATV::cpu::lowdin_spin
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.

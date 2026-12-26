@@ -463,6 +463,7 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     frame = _make_frame([8, 1, 1], [16., 1., 1.],
                         [(0., 0., .1173), (0., .7572, -.4692), (0., -.7572, -.4692)])
     method = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+    method.conv_tol_grad = 1e-9
     plain = method.delta_scf(frame, 4, 5)
     assert isinstance(plain, DeltaScfResult)
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
