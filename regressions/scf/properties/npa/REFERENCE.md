@@ -31,7 +31,10 @@ During setup the uniform s/p path groups unordered AO pairs by Cartesian
 component and an estimate of Gaussian attenuation from the first primitives.
 Sorting O(n²) pairs groups similar recurrences within warps. Each pair of
 pairs still uses the original symmetry representative and fills all eight
-images, with no change to the O(n⁴) integral or its screening. Before forming
+images, with no change to the O(n⁴) integral or its screening. Each McMurchie–Davidson raise reads only the
+preceding coefficient row. Updating from high order to low order and
+saving the previous higher coefficient keeps that row in local scalars.
+Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
 orthonormal basis squares small normalization errors in O(n³) work. This
 limits core energy drift at tight convergence thresholds.

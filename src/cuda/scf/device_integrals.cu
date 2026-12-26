@@ -269,60 +269,34 @@ __device__ work_t kinetic_prim_3d_device(const int a_ang[3], const int b_ang[3],
 // Force raise of p (L=1) needs ai/bj ≤ 2. Sized like CPU kDerivL for Lorb=1.
 static constexpr int kDeviceDerivL = 2; // max L after +1 raise
 static constexpr int kDeviceMDEDim = 2 * kDeviceDerivL + 1; // 5
-static constexpr int kDeviceMDEIDim = kDeviceDerivL + 2;    // 4
 static constexpr int kDeviceRNuc = 2 * kDeviceDerivL + 1; // 5 (nuclear Ltot≤3)
 static constexpr int kDeviceREri = 2 * kDeviceDerivL + 2; // 6 (ERI Ltot≤5)
 
 /// MD E coeffs — CPU twin md_e_coeffs; ai,bj ≤ kDeviceDerivL.
 __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
                                    work_t inv2g, work_t E[kDeviceMDEDim]) {
-    for (int t = 0; t < kDeviceMDEDim; ++t)
-        E[t] = work_t(0);
-    work_t E_buf[kDeviceMDEIDim][kDeviceMDEDim];
-    for (int i = 0; i < kDeviceMDEIDim; ++i)
-        for (int t = 0; t < kDeviceMDEDim; ++t)
-            E_buf[i][t] = work_t(0);
-    E_buf[0][0] = work_t(1);
-    for (int i = 0; i < ai; ++i) {
-        const int tmax = i + 1;
-        for (int t = 0; t <= tmax && t < kDeviceMDEDim; ++t) {
-            const work_t etm1 = (t > 0) ? E_buf[i][t - 1] : work_t(0);
-            const work_t et = E_buf[i][t];
-            const work_t etp1 =
-                (t + 1 < kDeviceMDEDim) ? E_buf[i][t + 1] : work_t(0);
-            E_buf[i + 1][t] = inv2g * etm1 + PA * et + work_t(t + 1) * etp1;
+    // Each raise reads just the preceding row. Fixed bounds let the
+    // compiler keep the short stencil in registers, including force raises.
+    work_t row[kDeviceMDEDim] = {1};
+#pragma unroll
+    for (int degree = 1; degree < kDeviceMDEDim; ++degree) {
+        if (degree > ai + bj)
+            break;
+        const work_t shift = degree <= ai ? PA : PB;
+        work_t higher = 0;
+#pragma unroll
+        for (int t = kDeviceMDEDim - 1; t >= 0; --t) {
+            if (t > degree)
+                continue;
+            const work_t lower = t ? row[t - 1] : 0;
+            const work_t current = row[t];
+            row[t] = inv2g * lower + shift * current + work_t(t + 1) * higher;
+            higher = current;
         }
     }
-    work_t W[2][kDeviceMDEDim];
-    int cur = 0;
+#pragma unroll
     for (int t = 0; t < kDeviceMDEDim; ++t)
-        W[cur][t] = E_buf[ai][t];
-    for (int jj = 0; jj < bj; ++jj) {
-        const int nxt = 1 - cur;
-        for (int t = 0; t < kDeviceMDEDim; ++t)
-            W[nxt][t] = work_t(0);
-        const int tmax = ai + jj + 1;
-        for (int t = 0; t <= tmax && t < kDeviceMDEDim; ++t) {
-            const work_t etm1 = (t > 0) ? W[cur][t - 1] : work_t(0);
-            const work_t et = W[cur][t];
-            const work_t etp1 =
-                (t + 1 < kDeviceMDEDim) ? W[cur][t + 1] : work_t(0);
-            W[nxt][t] = inv2g * etm1 + PB * et + work_t(t + 1) * etp1;
-        }
-        cur = nxt;
-    }
-    for (int t = 0; t <= ai + bj && t < kDeviceMDEDim; ++t)
-        E[t] = W[cur][t];
-}
-
-/// Thin l≤1 wrapper used by energy kernels (E[0..2] only).
-__device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB,
-                                        work_t inv2g, work_t E[3]) {
-    work_t full[kDeviceMDEDim];
-    md_e_coeffs_device(ai, bj, PA, PB, inv2g, full);
-    E[0] = full[0];
-    E[1] = full[1];
-    E[2] = full[2];
+        E[t] = row[t];
 }
 
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
