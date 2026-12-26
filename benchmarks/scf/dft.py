@@ -64,7 +64,7 @@ def row(
     if (
         method not in {"RKS", "UKS"}
         or xc not in PYSCF_XC
-        or task not in {"energy", "forces"}
+        or task not in {"energy", "forces", "hessian"}
     ):
         raise ValueError("unsupported molecular KS benchmark declaration")
     model = {
@@ -94,6 +94,16 @@ def row(
             justification="Live PySCF KS with explicit XC ingredients and matched level-3 quadrature.",
         )
     ]
+    if task == "hessian":
+        model["step_bohr"] = 1e-4
+        checks.append(
+            Check(
+                observable="hessian_ev_a2",
+                unit="eV/Å²",
+                atol=0.02,
+                justification="All Cartesian components against moving-grid PySCF gradient differences at the archived step.",
+            )
+        )
     if task == "forces":
         checks.append(
             Check(
@@ -124,7 +134,7 @@ def row(
     return Row(
         id=f"{method.lower()}.{xc.lower()}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
         label=f"{method} {xc}/{basis} {task}",
-        capability=f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
+        capability=f"dft.{method.lower()}.{'gradient' if task == 'forces' else task}",
         task=task,
         model=model,
         systems=selected,
@@ -254,6 +264,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Frame forces disagree with the public KS force result"
                     )
+            elif row.task == "hessian":
+                hessian = solver.hessian(frame)
+                size = xyz.size
+                if (
+                    hessian.shape != (size, size)
+                    or not np.isfinite(hessian).all()
+                    or np.max(np.abs(hessian - hessian.T)) > 1e-8
+                ):
+                    raise ScientificFailure("Invalid Cartesian KS Hessian")
             else:
                 solver.run(frame)
             energy = float(solver.energy())
@@ -268,6 +287,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     grid_electrons=float(solver.grid_electrons()),
                     grid_xc_hartree=float(solver.grid_xc_energy()),
                 )
+            if row.task == "hessian":
+                observables["hessian_ev_a2"] = hessian.tolist()
             if forces is not None:
                 forces *= BOHR_IN_ANGSTROM / HARTREE_IN_EV
                 if (
@@ -387,6 +408,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task == "hessian":
+                finite_diff = importlib.import_module("pyscf.tools.finite_diff")
+                gradient = solver.nuc_grad_method()
+                gradient.grid_response = row.model["grid_response"]
+                tensor = finite_diff.kernel(gradient, displacement=row.model["step_bohr"])
+                size = 3 * mol.natm
+                matrix = tensor.transpose(0, 2, 1, 3).reshape(size, size)
+                observables["hessian_ev_a2"] = (
+                    matrix * (HARTREE_IN_EV / 0.529177210903**2)
+                ).tolist()
+                # The scanner resets shared grids. Restore the reference as on ATV.
+                solver.kernel()
+                if not solver.converged or abs(solver.e_tot - energy) > 1e-8:
+                    raise NotConverged("PySCF failed to restore the KS reference")
             if row.id == "rks.lsda.sto3g.energy":
                 count, exc, _ = solver._numint.nr_rks(
                     mol, solver.grids, solver.xc, solver.make_rdm1()
@@ -423,7 +458,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 "partition": "original_becke",
                 "small_rho_cutoff": float(solver.small_rho_cutoff),
                 "grid_response": row.model["grid_response"]
-                if row.task == "forces"
+                if row.task in {"forces", "hessian"}
                 else "not_requested",
                 "cartesian": bool(mol.cart),
                 "nao": int(mol.nao_nr()),

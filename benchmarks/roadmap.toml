@@ -563,6 +563,18 @@ cuda = "implemented"
 reason = "CUDA covers the water LSDA/STO-3G energy and grid diagnostics only."
 
 [[capabilities]]
+id = "dft.rks.hessian"
+chapter = "dft.md"
+label = "RKS Cartesian Hessian"
+scope = "LSDA/STO-3G finite differences of analytic forces on water and ethane."
+rows = ["rks.lsda.sto3g.hessian"]
+cpu_rows = ["rks.lsda.sto3g.hessian"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The molecular KS finite-difference Hessian requires analytic forces at every displacement."
+
+[[capabilities]]
 id = "dft.rks.gradient"
 chapter = "dft.md"
 label = "RKS molecular gradient"
@@ -585,6 +597,18 @@ cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
+
+[[capabilities]]
+id = "dft.uks.hessian"
+chapter = "dft.md"
+label = "UKS Cartesian Hessian"
+scope = "LSDA/STO-3G finite differences of analytic forces on o2_triplet and ethyl."
+rows = ["uks.lsda.sto3g.hessian"]
+cpu_rows = ["uks.lsda.sto3g.hessian"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The molecular KS finite-difference Hessian requires analytic forces at every displacement."
 
 [[capabilities]]
 id = "dft.uks.gradient"
