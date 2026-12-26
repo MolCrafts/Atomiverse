@@ -70,8 +70,8 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @param seed    RNG seed (reproducible across rank counts).
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed)
-        : T_start_(T_start), T_stop_(T_stop < 0 ? T_start : T_stop),
-          damp_(damp), dt_(dt), seed_(seed), T_live_(T_start) {}
+        : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed),
+          T_live_(T_start) {}
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]`
     ///        (MD-step indices), mirroring LAMMPS
@@ -80,8 +80,7 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, chainable.
     FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
-        nfirst_ = nfirst;
-        nlast_ = nlast;
+        ramp_.set_run_span(nfirst, nlast);
         ++epoch_;
         return *this;
     }
@@ -120,13 +119,10 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
     }
 
   private:
-    double T_start_;
-    double T_stop_;
+    ATV::md::internal::LangevinRamp ramp_;
     double damp_;
     double dt_;
     std::uint32_t seed_;
-    std::int64_t nfirst_ = 0;
-    std::int64_t nlast_ = 0;
     double T_live_;
     std::uint64_t epoch_ = 0;
 };

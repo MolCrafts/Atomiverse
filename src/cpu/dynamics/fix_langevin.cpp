@@ -18,16 +18,8 @@ namespace md {
 
 FixLangevin::FixLangevin(double T_start, double T_stop, double damp, double dt,
                          std::uint32_t seed)
-    : T_start_(T_start),
-      // A negative `T_stop` is the "no ramp" sentinel — fold it to
-      // `T_start` so `compute_target()` sees `T_start == T_stop` and the
-      // linear interpolation degenerates to the constant setpoint. This
-      // mirrors LAMMPS `fix_langevin.cpp` ctor line `t_target = t_start`
-      // (`fix_langevin.cpp:72`) when only one temperature is given.
-      T_stop_(T_stop < 0.0 ? T_start : T_stop), damp_(damp), dt_(dt),
-      seed_(seed) {
-    T_live_ = T_start_;
-}
+    : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed),
+      T_live_(T_start) {}
 
 void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     ATV::md::internal::validate_langevin_level(ctx);
@@ -35,25 +27,8 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    // ── Live setpoint: linear Tstart→Tstop ramp ─────────────────────
-    //
-    // Mirrors LAMMPS `fix_langevin.cpp::compute_target()`:
-    //
-    //     double delta = update->ntimestep - update->beginstep;
-    //     if (delta != 0.0) delta /= update->endstep - update->beginstep;
-    //     t_target = t_start + delta * (t_stop - t_start);
-    //     tsqrt    = sqrt(t_target);
-    //
-    // `ctx.step` is the cumulative MD step index (continuous across
-    // chunked `run()` calls); `[nfirst_, nlast_]` is the run span set
-    // via `set_run_span()`. `delta` is clamped to `[0,1]` so stepping
-    // past `nlast_` holds the setpoint at `T_stop_` rather than
-    // extrapolating. With the default span (`nlast_ <= nfirst_`) or
-    // `T_stop_ == T_start_`, `T_live_` stays at `T_start_` — the
-    // no-ramp default.
-    T_live_ = ATV::md::internal::langevin_target(
-        T_start_, T_stop_, ctx.step, nfirst_, nlast_,
-        ctx.runtime.md.respa != nullptr, ctx.runtime.exec.initializing_forces);
+    T_live_ = ramp_.target(ctx.step, ctx.runtime.md.respa != nullptr,
+                           ctx.runtime.exec.initializing_forces);
 
     // Per-step seed mixed in. Atom identity = global tag, so the same
     // atom on different rank counts gets the same kick (modulo

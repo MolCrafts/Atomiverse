@@ -39,16 +39,30 @@ ATV_LANGEVIN_HD inline std::uint64_t langevin_counter(BigInt step, bool setup) {
     return static_cast<std::uint64_t>(step) - setup;
 }
 
-// LAMMPS Respa::run increments ntimestep before recurse. Advance only
-// the production setpoint, leaving the random stream on the original step.
-ATV_LANGEVIN_HD inline double langevin_target(double start, double stop,
-                                              BigInt step, BigInt first,
-                                              BigInt last, bool respa,
-                                              bool setup) {
-    if (respa && !setup && step < last)
-        ++step;
-    return ramp_target(start, stop, step, first, last);
-}
+// Pass the same ramp by value to the kernel that the host uses for T_target().
+class LangevinRamp {
+  public:
+    // A negative stop temperature requests a constant setpoint.
+    LangevinRamp(double start, double stop)
+        : start_(start), stop_(stop < 0.0 ? start : stop) {}
+
+    void set_run_span(BigInt first, BigInt last) {
+        first_ = first;
+        last_ = last;
+    }
+
+    ATV_LANGEVIN_HD double target(BigInt step, bool respa, bool setup) const {
+        // LAMMPS Respa::run increments ntimestep before recurse. Advance
+        // only the production setpoint, leaving the random stream unchanged.
+        if (respa && !setup && step < last_)
+            ++step;
+        return ramp_target(start_, stop_, step, first_, last_);
+    }
+
+  private:
+    double start_, stop_;
+    BigInt first_ = 0, last_ = 0;
+};
 
 #undef ATV_LANGEVIN_HD
 

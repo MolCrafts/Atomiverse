@@ -116,8 +116,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, so the call can chain before registration.
     FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
-        nfirst_ = nfirst;
-        nlast_ = nlast;
+        ramp_.set_run_span(nfirst, nlast);
         return *this;
     }
 
@@ -144,18 +143,13 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
     void launch(const cpu::LaunchContext& ctx) override;
 
   private:
-    double T_start_; ///< Ramp start temperature [K] (LAMMPS `t_start`).
-    double T_stop_;  ///< Ramp end temperature [K] (LAMMPS `t_stop`).
+    ATV::md::internal::LangevinRamp ramp_;
     double damp_;
     double dt_;
     std::uint32_t seed_;
-
-    // Temperature-ramp run span (LAMMPS `update->beginstep` / `endstep`).
-    std::int64_t nfirst_ = 0; ///< First MD step of the run.
-    std::int64_t nlast_ = 0;  ///< Last MD step of the run.
     /// @brief Live thermostat setpoint [K], interpolated each step from
-    /// the ramp; equals `T_start_` when no ramp is active.
-    double T_live_ = 0.0;
+    /// the ramp; equals `T_start` when no ramp is active.
+    double T_live_;
 };
 
 } // namespace md
