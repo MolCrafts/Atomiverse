@@ -84,6 +84,12 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
+``ADC(rhf)``
+    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
+    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
+    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
+    RHF or changes the Frame energy.
+
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
@@ -186,6 +192,11 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
 
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
+
+if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
+    ADC = _cpp.ADC
+    IPADC2Result = _cpp.IPADC2Result
+    __all__ += ["ADC", "IPADC2Result"]
 
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
