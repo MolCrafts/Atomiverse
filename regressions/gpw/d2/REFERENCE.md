@@ -109,11 +109,12 @@ the 27 bins around rᵢ − T. This visits exactly the candidate sites j for
 rⱼ + T without storing translated copies. For T = 0 only j > i contributes.
 Each accepted pair is evaluated once. Its opposite force is added atomically
 and the center force, energy and six virial entries use a CUB block sum
-followed by atomic additions. Self images contribute no force. This fuses
+followed by a parallel tree for tile energies and atomic additions for forces
+and virials. Self images contribute no force. This fuses
 both directed contributions without an edge list or a second cutoff test.
 
 For N atoms, S translations and M candidates, work at fixed density and
-cutoff is O(NS + M) and storage is O(N + S) at fixed species count.
+cutoff is O(NS + M) and storage including the tile energy partials is O(NS) at fixed species count.
 The bin count and the number of center, translation and tile combinations
 must each fit a signed 32-bit index. Retrieval checks finiteness after
 the solve, before Frame unit conversion. D2 requires standalone execution

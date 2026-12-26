@@ -4,9 +4,9 @@
 
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/compat/cub/device/device_scan.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "energy_sum.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -69,7 +69,7 @@ using Reduce = cub::BlockReduce<Sum, threads>;
 __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
                         const double3* shifts, const int* order, int tiles,
                         int species, const london::D2Pair* pairs,
-                        double cutoff2, double* result) {
+                        double cutoff2, double* partial, double* result) {
     const int tile = blockIdx.x % tiles;
     const int row = blockIdx.x / tiles;
     const int i = row % n;
@@ -80,8 +80,12 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
     const int x = int(floor((r.x - t.x) / grid.width));
     const int y = int(floor((r.y - t.y) / grid.width));
     const int z = int(floor((r.z - t.z) / grid.width));
-    if (x < -1 || x > grid.nx || y < -1 || y > grid.ny || z < -1 || z > grid.nz)
+    if (x < -1 || x > grid.nx || y < -1 || y > grid.ny || z < -1
+        || z > grid.nz) {
+        if (!threadIdx.x)
+            partial[blockIdx.x] = 0;
         return;
+    }
     Sum sum{};
     for (int iz = max(0, z - 1); iz <= min(grid.nz - 1, z + 1); ++iz)
         for (int iy = max(0, y - 1); iy <= min(grid.ny - 1, y + 1); ++iy) {
@@ -119,7 +123,7 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
     __shared__ Reduce::TempStorage temp;
     const Sum total = Reduce(temp).Sum(sum);
     if (!threadIdx.x) {
-        atomicAdd(result, total.energy);
+        partial[blockIdx.x] = total.energy;
         for (int a = 0; a < 6; ++a)
             atomicAdd(result + 1 + a, total.virial[a]);
         for (int a = 0; a < 3; ++a)
@@ -160,6 +164,7 @@ struct PeriodicD2::Storage {
     Buffer<double3> shifts;
 
     Buffer<london::D2Pair> pairs;
+    Buffer<double> energy;
     Buffer<double> result;
 };
 
@@ -209,6 +214,8 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
     s.scratch.allocate(bytes, false);
     s.pairs.allocate(table.pairs.size());
     const size_t size = 7 + 3ULL * n;
+    const int work = n * shifts * tiles;
+    s.energy.allocate(energy_storage(work), false);
     s.result.allocate(size);
     for (int i = 0; i < n; ++i) {
         const auto& r = geometry.positions[i];
@@ -234,10 +241,12 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.result.device, 0, size * sizeof(double), stream));
-    centers<<<n * shifts * tiles, threads, 0, stream>>>(
+    centers<<<work, threads, 0, stream>>>(
         s.sites.device, n, grid, offsets, s.shifts.device, order, tiles,
         table.count, s.pairs.device, model.cutoff_bohr * model.cutoff_bohr,
-        s.result.device);
+        s.energy.device, s.result.device);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    finish_energy(s.energy.device, work, 1.0, s.result.device, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
