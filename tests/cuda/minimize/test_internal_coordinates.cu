@@ -1,6 +1,6 @@
 #include "../../../src/cuda/minimize/internal_coordinates.cuh"
-#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/minimize/internal_coordinates.cuh"
@@ -491,4 +491,29 @@ TEST(WilsonTrials, ProposeAlignsMetricOriginWithImageAndRestoresIt) {
                               cudaMemcpyDeviceToHost));
     EXPECT_EQ(previous[1], 1);
     EXPECT_EQ(previous[2], 2);
+}
+
+TEST(WilsonTrials, ProposeMatchesCpuBondTranslationAndIsolatedMotion) {
+    using namespace ATV;
+    TrialFrame data(true);
+    // Both bond ends are mobile. The unequal forces drive bond compression
+    // and translation, while the disconnected third site moves independently.
+    ATV::cuda::to_cpu(data.frame, data.host);
+    constexpr double inverse = 1.0 / 32768;
+    cpu::Context ctx;
+    cpu::minimizer::InternalCoordinates reference(inverse, 1);
+    reference.build({ctx, data.host});
+    for (auto phase :
+         {minimizer::Phase::search_direction, minimizer::Phase::line_search})
+        reference.launch({ctx, data.host, slot_of(phase), 0});
+
+    WilsonTrials trials(data.frame, nullptr, nullptr);
+    trials.direction(data.box, inverse, 1, nullptr);
+    trials.propose(data.box, 1, nullptr);
+    ASSERT_TRUE(data.read(trials).evaluate);
+    cpu::Frame actual(3);
+    ATV::cuda::to_cpu(data.frame, actual);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        for (int i = 0; i < 3; ++i)
+            EXPECT_DOUBLE_EQ(actual.span(key)[i], data.host.span(key)[i]);
 }
