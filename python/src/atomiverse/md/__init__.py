@@ -709,7 +709,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator or PotentialProfile is registered and *frame* has no per-atom ``charge``
+        evaluator or ``PotentialProfile`` is registered and *frame* has no
+        per-atom ``charge``
         column [e]: once the frame reaches C++ a missing column is
         indistinguishable from deliberate zeros, so it is caught here.
         Insert an explicit zero column to mean zero.
