@@ -389,12 +389,14 @@ void bind_scf(nb::module_& m) {
             [](const ExcitedStatesResult& r) {
                 return to_vector_array(r.energy_ev);
             },
+            nb::rv_policy::move,
             "Excitation energies in eV, shape (n_states,).")
         .def_prop_ro(
             "oscillator_strength",
             [](const ExcitedStatesResult& r) {
                 return to_vector_array(r.oscillator_strength);
             },
+            nb::rv_policy::move,
             "Dimensionless length-gauge strengths, shape (n_states,).")
         .def_prop_ro(
             "transition_dipole_au",
@@ -403,6 +405,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array({mu.data(), mu.size()},
                                        r.energy_ev.size(), 3);
             },
+            nb::rv_policy::move,
             "Cartesian transition moments in e Bohr, shape (n_states, 3).");
     nb::class_<CIS>(
         m, "TDA", "CIS on a retained RHF reference. Call rhf.run(frame) first.")
