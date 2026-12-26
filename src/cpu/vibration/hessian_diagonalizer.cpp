@@ -166,9 +166,9 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     if (xt::lapack::geqrf(qr, tau) != 0)
         throw std::runtime_error("Hessian: rigid basis QR failed");
 
-    // DORMQR needs at most dim workspace entries for the unblocked
-    // transform (at most six reflectors).
-    std::vector<double> work(dim);
+    // Displacements are complete. The 3N force buffer covers DORMQR
+    // on either side and is free again before soft-mode refinement.
+    auto& work = ws_->f_plus;
     auto apply_q = [&](char side, char trans, Matrix& matrix) {
         if (cxxlapack::ormqr<xt::blas_index_t>(
                 side, trans, dim, matrix.shape()[1], n_tr, qr.data(), dim,
