@@ -191,7 +191,7 @@ Current surface:
   forces, cell stress and plane-wave Born-Oppenheimer MD (present when the
   `pw` module is built).
 - **Gaussian SCF** — the concrete mean-field methods `RHF`, `UHF`, `RKS`,
-  `UKS` for molecular Hartree-Fock and Kohn-Sham DFT (present when the `hf`
+  `UKS` and `ROKS` for molecular Hartree-Fock and Kohn-Sham DFT (present when the `hf`
   module is built).
 
 GPU minimization fails loud and remains deferred.
@@ -595,19 +595,16 @@ until the energy stops moving. The orbitals themselves are expanded in a
 fixed set of Gaussian functions, the **basis set**; a larger basis is more
 accurate and more expensive.
 
-Four methods, named by two choices. **R**estricted means the spin-up (α) and
-spin-down (β) electrons share one set of spatial orbitals — a closed shell,
-every occupied orbital doubly filled — while **U**nrestricted gives the two
-spin channels their own orbitals, which is what a system with unpaired
-electrons (a radical, an ion, triplet O₂) needs. **HF** is Hartree-Fock:
-electron exchange exactly, electron correlation not at all. **KS** is
-Kohn-Sham density-functional theory, which replaces both by an approximate
-*exchange-correlation functional* — a recipe turning the electron density
-into an energy — that you name with the `functional` argument.
+Choose a concrete method by how it treats exchange and correlation and how
+it assigns electrons to orbitals. Hartree–Fock (`HF`) treats exchange exactly
+and omits correlation. Kohn–Sham DFT (`KS`) uses the exchange-correlation
+functional you select with `xc`.
 
-The Python surface is the **concrete method** — `RHF`, `UHF`, `RKS`, `UKS`.
-There is no `SCF` facade and no config bag: basis, charge, multiplicity,
-tolerance and iteration cap are constructor arguments.
+- `RHF` and `RKS` pair the electrons in doubly occupied spatial orbitals.
+- `UHF` and `UKS` give the α and β electrons independent spatial orbitals.
+- `ROKS` (restricted open-shell Kohn–Sham) shares one set of spatial orbitals
+  between spins. Each β electron pairs with an α electron, and the remaining
+  α electrons occupy separate orbitals.
 
 ```python
 import numpy as np
@@ -623,8 +620,8 @@ forces = rhf.forces(frame)            # (N, 3) numpy array [eV/Å]
 fz = np.asarray(frame["atoms"]["fz"]) # same values written back to the frame
 ```
 
-The four constructors. `basis`, `charge`, the α/β counts and `xc` are fixed
-at construction and read-only afterwards; `tol` / `max_iter` stay writable.
+The constructor fixes `basis`, `charge`, the α/β counts and `xc` where applicable.
+You can change `tol` and `max_iter` between runs.
 
 | Method | Signature |
 | --- | --- |
@@ -632,6 +629,7 @@ at construction and read-only afterwards; `tol` / `max_iter` stay writable.
 | `UHF` | `UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)` |
 | `RKS` | `RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)` |
 | `UKS` | `UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
+| `ROKS` | `ROKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 
 `basis` is one of `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
 `def2-TZVP`, `aug-cc-pVDZ`; `xc` is one of `LSDA`, `PBE`, `PBEsol`,
@@ -657,13 +655,18 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Open shells.** For `UHF` / `UKS` the α/β split is resolved at `run` /
-`forces` time from N_e = ΣZ − charge and the multiplicity M = 2S + 1 (S is
-the total spin: M = 1 singlet, 2 doublet, 3 triplet), as
-n_α = (N_e + M − 1)/2 and n_β = (N_e − M + 1)/2. Those are whole numbers
-only for an even N_e with an odd M or an odd N_e with an even M, so a parity
-mismatch (e.g. a doublet with an even electron count) raises `ValueError`
-there rather than at construction.
+**Open shells.** Pass `n_alpha` and `n_beta` to `UHF`, `UKS` or `ROKS`.
+Their sum must equal the total nuclear charge minus `charge`. For `ROKS`,
+`n_alpha >= n_beta`. For example, neutral triplet O₂ has 16 electrons and
+two unpaired α electrons, so use `av.ROKS("STO-3G", n_alpha=9, n_beta=7)`.
+
+After `run(frame)` or `forces(frame)` converges, `ROKS.spin_contamination()`
+returns ⟨S²⟩ − S(S + 1), where S = (`n_alpha` − `n_beta`) / 2. For a pure
+triplet, ⟨S²⟩ is 2 and the deviation should be near zero. Calling the
+diagnostic before convergence raises `RuntimeError`. The
+[triplet oxygen example](../tutorial/methods/scf-roks.md#triplet-oxygen-in-python)
+uses the same class through `atomiverse.scf.ROKS` and prints the energy,
+forces and spin deviation.
 
 Deep path: `av.scf.RHF`, … . These methods drive their own SCF loop, so they
 are used directly; `single_point(frame, rhf)` accepts them and simply calls
