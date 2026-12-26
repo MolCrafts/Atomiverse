@@ -381,7 +381,7 @@ CASSCFResult casscf_energy(CasscfCycle& cycle, double energy_tol,
     int executed = 0;
     for (; executed < max_macro;) {
         const double last_energy = cycle.e_cas;
-        auto last_density = std::move(cycle.active_density);
+        const auto last_density = cycle.active_density;
         cycle.rotate();
         cycle.casci();
         cycle.gradient();
