@@ -74,7 +74,6 @@ enum ThermalField {
     Rotation,
     Vibration,
     G,
-    ThermalG,
     FieldCount
 };
 
@@ -132,7 +131,7 @@ __global__ void rrho(const double* sum, int rank, double mass, double a,
     out[Zpe] = 0.5 * R * sum[0];
     out[U] = out[Zpe] + R * temperature * (sum[1] + 1.5 + rot);
     out[H] = out[U] + R * temperature;
-    out[G] = out[ThermalG] = out[H] - temperature * out[S];
+    out[G] = out[H] - temperature * out[S];
 }
 
 void solver_check(cusolverStatus_t code) {
@@ -334,7 +333,7 @@ struct Hessian::Pass final : Component {
         output.s_rot = thermal[Rotation];
         output.s_vib = thermal[Vibration];
         output.g_tot = thermal[G];
-        output.g_thermal = thermal[ThermalG];
+        output.g_thermal = output.g_tot; // Electronic reference energy is zero.
         output.n_atoms = n / 3;
         output.is_linear = ws->r == 5;
         output.n_imaginary = ws->status[5];

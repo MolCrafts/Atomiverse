@@ -170,18 +170,19 @@ int main(int argc, char** argv) {
                               r.s_rot, r.s_vib, r.s_tot, r.g_tot,  r.g_thermal};
         };
         const auto& cached = driver.last_result();
-        if (thermal(result) != thermal(cached)
-            || result.frequencies != cached.frequencies
-            || result.is_linear != cached.is_linear
-            || result.n_imaginary != cached.n_imaginary)
+        const auto matches_cache = [&](const cpu::vib::HessianResult& r) {
+            return thermal(r) == thermal(cached)
+                   && r.frequencies == cached.frequencies
+                   && r.is_linear == cached.is_linear
+                   && r.n_imaginary == cached.n_imaginary;
+        };
+        if (!matches_cache(result))
             throw std::runtime_error("last_result mismatch");
         auto changed = original;
-        changed.span(kAtom_atomic_number)[0] = 7;
+        auto& species = changed.span(kAtom_atomic_number)[0];
+        species = species == 7 ? 8 : 7;
         auto next = driver.run(changed);
-        if (next.s_trans == result.s_trans || thermal(next) != thermal(cached)
-            || next.frequencies != cached.frequencies
-            || next.is_linear != cached.is_linear
-            || next.n_imaginary != cached.n_imaginary)
+        if (next.s_trans == result.s_trans || !matches_cache(next))
             throw std::runtime_error("last_result not replaced");
         print(result.frequencies);
         print(thermal(result));

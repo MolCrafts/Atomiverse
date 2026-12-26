@@ -340,5 +340,5 @@ signed wavenumber. Only positive modes contribute to the three sums
 block. Three atomic additions per block combine the partial sums in the
 retired mass-weighted matrix. This takes O(m) work for m modes and no
 extra global storage. A single thread adds the molecular terms, using
-zero sums for an empty spectrum. The ten scalars share the final transfer
-with the modes and frequencies.
+zero sums for an empty spectrum. Nine scalars share the final transfer with
+the modes and frequencies. With E₀ = 0, G and G−E₀ use the same value.
