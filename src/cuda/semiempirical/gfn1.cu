@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/gfn1.cu
 /// @brief Isolated thermal SCC with device-resident acceptance and mixing.
 #include "../../cpu/semiempirical/gfn1_basis.h"
+#include "../../cpu/semiempirical/gfn1_symmetry.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -38,6 +39,8 @@ struct Weights {
     Vec gradient;
 };
 struct State {
+    cpu::semiempirical::internal::Gfn1Symmetry symmetry;
+    unsigned rejected;
     int error, iterations, count, first;
     double residual, entropy, trace, internal, energy, nuclear;
     double gram[depth][depth], coef[depth + 1];
@@ -320,6 +323,27 @@ __global__ void mix(System s) {
         q += st.coef[j] * s.history[((st.first + j) % depth) * m + i];
     s.q[i] = q;
 }
+__global__ void site_symmetries(System s) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= s.atoms)
+        return;
+    cpu::semiempirical::internal::Gfn1Symmetry symmetry;
+    for (int k = 0; k < 3; ++k) {
+        double lo = s.xyz[0].x[k], hi = lo;
+        for (int j = 1; j < s.atoms; ++j) {
+            lo = fmin(lo, s.xyz[j].x[k]);
+            hi = fmax(hi, s.xyz[j].x[k]);
+        }
+        symmetry.center[k] = 0.5 * (lo + hi);
+    }
+    if (!i)
+        s.state->symmetry = symmetry;
+    unsigned row = 0;
+    for (int j = 0; j < s.atoms; ++j)
+        if (s.z[i] == s.z[j])
+            row |= symmetry.matches(s.xyz[i].x, s.xyz[j].x);
+    atomicOr(&s.state->rejected, ~row);
+}
 __global__ void validate(System s, bool forces) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= s.n)
@@ -341,6 +365,7 @@ __global__ void publish(System s, Frame f, bool forces) {
             (s.state->energy + s.state->nuclear) * units::kHartreeInEv;
     if (forces) {
         constexpr double scale = -units::kHartreePerBohrInEvPerAngstrom;
+        s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
         add_force_owned(f.atoms.fx, i, scale * s.grad[i].x[0], f.force_fault);
         add_force_owned(f.atoms.fy, i, scale * s.grad[i].x[1], f.force_fault);
         add_force_owned(f.atoms.fz, i, scale * s.grad[i].x[2], f.force_fault);
@@ -580,6 +605,8 @@ struct GFN1::Workspace {
                                &s.state->entropy, s.charges, &s.state->internal,
                                &s.state->energy, stream);
         if (forces) {
+            site_symmetries<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(
+                s);
             filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
             s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad,
                          stream);

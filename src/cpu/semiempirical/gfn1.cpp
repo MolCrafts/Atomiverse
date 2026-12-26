@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn1_basis.h"
+#include "gfn1_symmetry.h"
 
 #include <algorithm>
 #include <array>
@@ -667,9 +668,28 @@ TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
     out.iterations = scc.iterations;
     if (want_grad) {
         nuclear_gradient(sys, scc, type, out.grad_ha_bohr);
+        internal::Gfn1Symmetry symmetry;
+        for (int k = 0; k < 3; ++k) {
+            auto [lo, hi] = std::minmax_element(
+                sys.xyz.begin(), sys.xyz.end(),
+                [k](const auto& a, const auto& b) { return a[k] < b[k]; });
+            symmetry.center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
+        }
+        unsigned group = 0xff;
+        for (int i = 0; i < n_at && group != 1; ++i) {
+            unsigned row = 0;
+            for (int j = 0; j < n_at; ++j)
+                if (type[i] == type[j])
+                    row |=
+                        symmetry.matches(sys.xyz[i].data(), sys.xyz[j].data());
+            group &= row;
+        }
         for (int a = 0; a < n_at; ++a)
             for (int k = 0; k < 3; ++k)
                 out.grad_ha_bohr[a][k] -= forces[a][k];
+        for (int a = 0; a < n_at; ++a)
+            symmetry.project(group, sys.xyz[a].data(),
+                             out.grad_ha_bohr[a].data());
     }
     return out;
 }

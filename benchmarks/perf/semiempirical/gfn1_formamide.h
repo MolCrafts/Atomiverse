@@ -33,6 +33,7 @@ void gfn1_formamide(Session& s) {
     auto run = [&] { eval.run(f); };
     s.warmup(run);
     s.measure(1, "call", run);
+    s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.check_invariant("shell_residual", model.last_scc_residual(),
                       model.scc_tol, "e", "Maximum shell SCC residual");
     if (copies == 1)

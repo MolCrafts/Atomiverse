@@ -69,19 +69,41 @@ if __name__ == "__main__":
     ]
     if len(pins) != 16:
         raise ValueError("incomplete thermal pin archive")
-    if sys.argv[1] == "-":
-        output = sys.stdin
-    else:
-        lines = []
-        for p in pins:
-            lines.append(f"{len(p['Z'])} {p['temperature_K']}")
-            for i, z in enumerate(p["Z"]):
-                lines.append(" ".join(map(str, [z, *p["xyz_A"][3 * i : 3 * i + 3]])))
-        output = subprocess.check_output(
-            [sys.argv[1]], input="\n".join(lines) + "\n", text=True
-        ).splitlines()
-    for pin, row in zip(
-        pins, (r for r in output if r.startswith("GFN1 ")), strict=True
-    ):
+
+    def replay(client):
+        if client == "-":
+            output = sys.stdin
+        else:
+            lines = []
+            for p in pins:
+                lines.append(f"{len(p['Z'])} {p['temperature_K']}")
+                for i, z in enumerate(p["Z"]):
+                    lines.append(
+                        " ".join(map(str, [z, *p["xyz_A"][3 * i : 3 * i + 3]]))
+                    )
+            output = subprocess.check_output(
+                [client], input="\n".join(lines) + "\n", text=True
+            ).splitlines()
+        return [r for r in output if r.startswith("GFN1 ")]
+
+    rows = replay(sys.argv[1])
+    reference = replay(sys.argv[2]) if len(sys.argv) == 3 else None
+    if reference is not None and len(reference) != len(pins):
+        raise ValueError("incomplete CPU replay")
+    for i, (pin, row) in enumerate(zip(pins, rows, strict=True)):
         check(pin, row)
+        if reference is not None:
+            check(pin, reference[i])
+            count = 1 + 3 * len(pin["Z"])
+            for j, (x, y) in enumerate(
+                zip(
+                    map(float, row.split()[1 : count + 1]),
+                    map(float, reference[i].split()[1 : count + 1]),
+                    strict=True,
+                )
+            ):
+                if not abs(x - y) <= 1e-9 * abs(y):
+                    raise ValueError(
+                        (pin["case"], pin["temperature_K"], "parity", j, x, y)
+                    )
         print(pin["program"], pin["case"], pin["temperature_K"], "passed")

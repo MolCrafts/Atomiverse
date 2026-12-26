@@ -50,6 +50,14 @@ int main() {
 }
 ```
 
+For a CUDA translation unit include `atomiverse/cuda/evaluate/evaluate.cuh`
+and `atomiverse/cuda/semiempirical/gfn1.cuh`. In the example above change
+the method type to `cuda::semiempirical::GFN1` and the driver type to
+`cuda::Evaluate`. Keep the host `cpu::Frame`. The device eigensolver
+accepts up to 215 orbitals. Count two orbitals per H and four per C, N
+or O. The driver reports invalid overlap and failed SCC on retrieval.
+Read diagnostics only after a successful return.
+
 The Frame receives Helmholtz free energy \(A=U-TS\) and the requested
 forces \(-\nabla A\) in run units. After a successful evaluation,
 `last_energy()` and `last_internal_energy()` report A and U in eV,
@@ -185,8 +193,10 @@ asserts
 \bigl|E_{\mathrm{ATV}} - (-116.30778398\,\mathrm{eV})\bigr| \le 0.02\,\mathrm{eV}
 \]
 
-against an offline xtb `--gfn 1` pin (−4.274232224875 Ha). Measured ATV
-residual at this geometry is **10.2 meV**. Fair wall vs xtb:
+against an offline xtb `--gfn 1` pin (−4.274232224875 Ha). The corrected cubic term
+and molecular dispersion give the zero-temperature xtb 6.8.0 reference
+of −116.30778402676677 eV within 2 × 10⁻¹¹ eV at `scc_tol = 1e-11`.
+Historical wall ratio:
 \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 0.5 \le 10\).
 
 ### System and settings
@@ -239,7 +249,7 @@ Public pin: **−116.30778398 eV**.
 | Quantity | Atomiverse / pin | xtb 6.7.1 | Tol | Notes |
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | **−116.30778398 eV** | **−4.274232224875 Ha** | **0.02 eV** | gate `\|E − pin\| ≤ 0.02` |
-| Historical residual | **10.2 meV** (0.375 mEh) | — | — | vs this xtb transcript |
+| Zero-temperature pin | −116.30778402676677 eV | xtb 6.8.0 | 0.0001 eV | Full thermal comparison |
 | SCC residual | \(<\) `scc_tol` | 9 iter (xtb) | `1e-8` e | gated |
 | Finite energy | required | — | finite | gated |
 

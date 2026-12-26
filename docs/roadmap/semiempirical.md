@@ -68,7 +68,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only |
-| GFN1 | ◐ | ○ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA filling, geometry, fixed-density SCC and gradients excluding D3 have internal checks only. CUDA lacks a public GFN1 evaluator. |
+| GFN1 | ◐ | ◐ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA Evaluate uses a resident SCC graph for up to 215 orbitals. Full componentwise parity remains under verification. |
 | GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
 | GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
 | IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only |
@@ -105,7 +105,7 @@ reference program is implemented.
 | DFTB2 | `semiempirical/dftb2` passed; concrete SCC Driver and Frame entry points are present | Native CUDA implementation; multi-k external pins and the variant limits above |
 | DFTB3 | `semiempirical/dftb3` passed | Standard parameter/Hamiltonian closure and external E/F pins; current mixed-set snapshots are not DFTB+ values |
 | GFN0 | CPU and CUDA `Evaluate` passed five xTB 6.8.0 cases including ammonium in `semiempirical/gfn0-xtb/public.cpp`. FP64 energy, charges and signed forces also agree across backends on displaced geometries | Further elements and fractional occupations |
-| GFN1 | `semiempirical/gfn1-xtb/thermal-pins.jsonl` covers four molecules at four temperatures | Public CUDA evaluation and independent replay |
+| GFN1 | `semiempirical/gfn1-xtb/thermal-pins.jsonl` covers four molecules at four temperatures | FP64 force parity and independent replay |
 | GFN2 | `semiempirical/gfn2-xtb` passed | Resolve earlier failure records against reproducible inputs; close external full-vector force accuracy before refactoring or CUDA promotion |
 | IPEA | `semiempirical/ipea-xtb` passed | CUDA and further element/variant coverage |
 | TD-DFTB | `semiempirical/td-dftb` passed | Absolute external excitation evidence and response properties beyond excitation energies |

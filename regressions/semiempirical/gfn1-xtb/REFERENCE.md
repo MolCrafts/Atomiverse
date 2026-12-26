@@ -69,11 +69,9 @@ temperature (integer occupation on this gap). 1-thread wall **0.02 s**.
 ### Gate
 
 - Assert `|E_ATV − (−116.30778398)| ≤ 0.02` eV.
-- Measured ATV residual at this geometry: **10.2 meV** (0.375 mEh). The 20 meV
-  floor covers remaining kernel residuals (D3 C6 interpolation vs xtb's
-  internal D3, Stewart primitive screening vs xtb `intcut`, Anderson vs
-  Broyden) on a ~116 eV total. Tighten once a later force slug forces the
-  kernels bit-identical.
+- The zero-temperature methane pin from xtb 6.8.0 is −116.30778402676677 eV.
+  The corrected cubic sign and full molecular dispersion remove the earlier
+  10.2 meV discrepancy. The 6.7.1 comparison remains a separate gate.
 
 ### Perf (optional, not ctest)
 
@@ -154,17 +152,8 @@ Cubic box 20 Å (isolation only).
 
 \(F = -\nabla E \times\) `units::kHartreePerBohrInEvPerAngstrom`.
 
-**Tolerance rationale.** Measured on the pin host (Release, `OMP_NUM_THREADS=1`):
-\(|E_{\mathrm{ATV}}-E_{\mathrm{pin}}|=2.77\) meV,
-\(|F_{O,x}-F_{\mathrm{pin}}|=1.87\times10^{-3}\) eV/Å,
-\(|F_{H2,y}-F_{\mathrm{pin}}|=1.81\times10^{-3}\) eV/Å,
-analytic vs energy FD \(<10^{-9}\) eV/Å at \(h=10^{-4}\) Å.
-
-\(F_{O,y}\) / \(F_{H1,y}\) vs xtb sit at **~0.20 eV/Å** — the same GFN1 kernel
-hole as the CH4 energy residual (D3 C6 interpolation, Stewart primitive
-screening vs xtb `intcut`, Anderson vs Broyden). Those components still match
-ATV energy FD, so they are not a gradient defect. The pin uses the
-well-matching Cartesian components; the FD identity is the gradient gate.
+The two 6.7.1 component gates are retained. Compare every component against
+the 6.8.0 pins below. The versions disagree on the oxygen y derivative.
 
 ### Perf
 
@@ -249,7 +238,7 @@ alone fails the first hydrogen x force there.
 
 ### Device filling and density units
 
-For a fixed sorted spectrum, one block solves for the dimensionless
+For a fixed sorted spectrum, a cooperative grid solves for the dimensionless
 chemical potential relative to the HOMO. Each Newton step reduces
 Σᵢ(fᵢ − 𝟙ᵢ≤N/2) and Σᵢ fᵢ(1 − fᵢ) together, bisecting if the step
 leaves the bracket. The residual is half the spin-summed count error.
@@ -275,8 +264,8 @@ Repulsion and dispersion are separate geometry terms.
 One block reduces each γ row. For energy, the same reduction includes
 one AO column of P and H₀, with additional blocks for the remaining
 columns. Only the first shell contributes the atomic cubic energy.
-A final reduction sums the partial energies. For N orbitals and M shells
-this takes O(N² + M²) work and O(N) scratch. Fixed-density comparisons
+Each block atomically adds its partial energy. For N orbitals and M shells
+this takes O(N² + M²) work and O(1) extra global reduction storage. Fixed-density comparisons
 exercise these contractions independently of device convergence or forces.
 
 ### Device geometry and gradient at fixed electronic state
@@ -307,4 +296,44 @@ The fixed-state comparison uses the CPU accepted P, W, V and shell excess
 at each pinned geometry and temperature. Compare each gradient component
 at 1e-9 relative or 1e-12 Hartree/Bohr for roundoff near zero. Both sides
 exclude D3 here. This comparison isolates geometry and differentiation.
-A full thermal force comparison still requires device SCC and dispersion.
+### Public device calculation
+
+Link `thermal.cu` with the same library in a CUDA build and run
+`python check_thermal.py /path/to/thermal_cuda /path/to/thermal_cpu`. The two clients share
+the input, displacement, force-disabled and failed-trial checks.
+Compare energy and every force component with the corresponding FP64 CPU
+result to 1e-9 relative, including exact agreement when the CPU gives zero.
+
+Four immutable element rows include the projected H 2s contraction. A device
+prefix sum assigns the AO ranges. The overlap eigendecomposition gives
+X = U diag(λ⁻¹ᐟ²) Uᵀ once per geometry. A conditional CUDA graph iterates
+Xᵀ H X, filling, P and shell excess while the maximum residual exceeds
+the requested tolerance. A sticky error terminates the graph and prevents
+publication. The bordered Anderson system retains up to six residuals,
+dropping the oldest on a singular pivot. This costs O(N³) per step and
+O(N²) storage. The accepted P, input potential and eigenpairs survive
+until the gradient is complete.
+
+For molecular BJ use the same simple-dftd3 reference rows as the CPU.
+For each center normalize exp(−4(CN − CNref)²) after subtracting the
+largest exponent. The derivative of a weight is the weight times its
+logarithmic slope minus the weighted mean slope inside the same product.
+Contract the ordered pairs at half weight for energy and full weight
+for the gradient on each center. The final pass adds both centers’
+coordination responses. The independent cutoffs are 40 Bohr for CN and
+94.2 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
+This implements the two-body observable of xtb 6.8.0
+`src/disp/dftd3.f90::d3_gradient` with the GFN1 damping parameters.
+
+### Cartesian symmetry of isolated molecules
+
+For each combination of Cartesian sign reversals about the center of
+the bounding box, require a same-species partner for every nucleus with
+exact coordinates under both the operation and its inverse. At a site
+fixed by the operation, a reversed gradient component equals its own
+negative. Remove only roundoff there (64 FP64 epsilons in Hartree/Bohr,
+the scale used by the RHF reflection projector). This preserves a resolved
+symmetry-breaking electronic response. The site check costs O(atoms²).
+In methane, half turns about the x and y axes fix the carbon and together
+reverse all three components. In planar water the xy reflection fixes
+all nuclei and reverses z. The FP64 force comparison includes these zeros.

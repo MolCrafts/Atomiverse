@@ -99,4 +99,6 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::semiempirical::GFN1
 
+::: ATV::cuda::semiempirical::GFN1
+
 ::: ATV::electronic::XcFunctional

@@ -10,8 +10,7 @@
 ///
 /// Uses sorted FP64 cuSOLVER batched Jacobi through order 32, and an
 /// explicitly device-controlled cyclic Jacobi kernel for orders 33..215.
-/// Both evolving Jacobi matrices use shared memory when device capacity
-/// permits; larger matrices retain the same algorithm in device memory.
+/// A cooperative grid rotates disjoint tiles of both device matrices.
 /// Only mapped integer success/failure state is inspected by the host on
 /// these paths. Larger generic/synthetic matrices retain legacy syevd and
 /// its internal norm readback; molecular HF rejects those dimensions before
@@ -39,7 +38,7 @@ namespace internal {
 /// Eigenvalues written to the SCF workspace `ws.eig`, eigenvectors to `ws.C`.
 class EigenSolver {
   public:
-    /// @brief Reserve library/global scratch or opt in to shared matrices.
+    /// @brief Reserve library/global scratch.
     /// @param ctx Build context (CUDA stream + device frame).
     /// @param ws SCF electronic-structure workspace.
     void build(const SolverContext& ctx, SCFWorkspace& ws);
@@ -62,7 +61,7 @@ class EigenSolver {
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 
     /// @brief Global device workspace reserved in setup [bytes].
-    /// @return Library or Jacobi scratch, excluding SCF and shared matrices.
+    /// @return Library or Jacobi scratch, excluding SCF matrices.
     std::size_t device_workspace_bytes() const {
         return solver_.device_workspace_bytes();
     }

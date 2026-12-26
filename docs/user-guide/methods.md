@@ -365,7 +365,9 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
-  The default is 0 K. Read free energy from the Frame and internal energy
+  The default is 0 K. The device constructor uses the same arguments.
+  Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for up to 215 orbitals.
+  Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
   Existing xtb cases pass; GFN2 still needs
   tight external full-force-vector validation before its CUDA migration.
