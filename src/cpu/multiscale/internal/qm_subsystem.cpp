@@ -8,7 +8,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
@@ -155,11 +154,6 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 
     // Derive covalent QM/MM cuts from mask × bond topology (no user links()).
     // No bonds ⇒ zero links (LJ / nonbonded QM/MM is valid).
-    std::unordered_map<TagInt, int> tag_to_row;
-    const int n = static_cast<int>(frame.nlocal());
-    for (int i = 0; i < n; ++i)
-        tag_to_row[tags[i]] = i;
-
     resolved_links_.clear();
     link_mm_tags_.clear();
     // Dedupe unordered tag pairs (bonds may be listed once on min-tag owner).
@@ -168,6 +162,10 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     const bool has_bonds = frame.blocks.at("atoms").contains("num_bond")
                            && frame.blocks.at("atoms").contains("bond_atom");
     if (has_bonds) {
+        const int n = static_cast<int>(frame.nlocal());
+        const TagIndex* index = &frame.meta.get(kTagIndex);
+        TagIndex local;
+
         const auto num_bond = frame.span(kAtom_num_bond);
         const auto bond_atom = frame.span(kAtom_bond_atom);
         const auto qm_mask = frame.span(kAtomQm);
@@ -175,8 +173,19 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
             const int nb = num_bond[static_cast<std::size_t>(i)];
             for (int m = 0; m < nb; ++m) {
                 const TagInt partner_tag = bond_atom(i, m);
-                auto it = tag_to_row.find(partner_tag);
-                if (it == tag_to_row.end())
+                // Bond columns can be empty. Only index local rows if a
+                // partner cannot be resolved through the published index.
+                auto it = index->find(partner_tag);
+                if (index != &local
+                    && (it == index->end() || it->second < 0 || it->second >= n
+                        || tags[it->second] != partner_tag)) {
+                    local.reserve(n);
+                    for (int row = 0; row < n; ++row)
+                        local[tags[row]] = row;
+                    index = &local;
+                    it = index->find(partner_tag);
+                }
+                if (it == index->end())
                     continue;
                 const int j = it->second;
                 const bool qi = qm_mask[i] == 1;

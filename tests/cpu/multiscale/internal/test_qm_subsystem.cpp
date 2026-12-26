@@ -373,6 +373,17 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
     sub.set_engine(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 1);
+
+    // A stale or released index must not hide the cut or be rewritten.
+    auto& index = f.meta.get(cpu::kTagIndex);
+    index.at(2) = 0;
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_EQ(index.at(2), 0);
+    f.release_tag_index();
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_TRUE(index.empty());
 }
 
 // A bond with both ends QM is not a link.
