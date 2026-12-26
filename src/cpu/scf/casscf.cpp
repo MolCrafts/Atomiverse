@@ -22,12 +22,15 @@
 
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -40,76 +43,77 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-namespace {
-
-/// @brief Embed active RDMs into full MO space with closed-shell frozen core.
-void embed_rdms(int n_mo, int ncore, int ncas,
-                const xt::xtensor<double, 2>& act1,
-                const xt::xtensor<double, 4>& act2, xt::xtensor<double, 2>& g1,
-                xt::xtensor<double, 4>& g2) {
-    const std::size_t n = static_cast<std::size_t>(n_mo);
-    g1 = xt::zeros<double>({n, n});
-    g2 = xt::zeros<double>({n, n, n, n});
-
-    // Core: γ_ii = 2.
-    for (int i = 0; i < ncore; ++i)
-        g1(i, i) = 2.0;
-    // Active block of 1-RDM.
-    for (int u = 0; u < ncas; ++u)
-        for (int v = 0; v < ncas; ++v)
-            g1(ncore + u, ncore + v) = act1(u, v);
-
-    // Core–core 2-RDM (closed shell):
-    // Γ_iijj = 4, Γ_ijji = −2 for all core i,j (including i=j: Γ_iiii = 2).
-    for (int i = 0; i < ncore; ++i) {
-        for (int j = 0; j < ncore; ++j) {
-            g2(i, i, j, j) += 4.0;
-            g2(i, j, j, i) -= 2.0;
-        }
-    }
-    // Core–active: Γ_iiuv = 2 γ_uv, Γ_iuv i = −γ_uv  (and symmetric slots).
-    for (int i = 0; i < ncore; ++i) {
-        for (int u = 0; u < ncas; ++u) {
-            for (int v = 0; v < ncas; ++v) {
-                const int U = ncore + u, V = ncore + v;
-                const double d = act1(u, v);
-                g2(i, i, U, V) += 2.0 * d;
-                g2(U, V, i, i) += 2.0 * d;
-                g2(i, V, U, i) -= d;
-                g2(U, i, i, V) -= d;
-            }
-        }
-    }
-    // Active–active 2-RDM.
-    for (int u = 0; u < ncas; ++u)
-        for (int v = 0; v < ncas; ++v)
-            for (int x = 0; x < ncas; ++x)
-                for (int y = 0; y < ncas; ++y)
-                    g2(ncore + u, ncore + v, ncore + x, ncore + y) +=
-                        act2(u, v, x, y);
-}
-
-xt::xtensor<double, 2> generalized_fock(const xt::xtensor<double, 2>& h,
-                                        const xt::xtensor<double, 4>& g,
-                                        const xt::xtensor<double, 2>& rdm1,
-                                        const xt::xtensor<double, 4>& rdm2) {
+xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
+                                             const xt::xtensor<double, 4>& g,
+                                             const xt::xtensor<double, 2>& one,
+                                             const xt::xtensor<double, 4>& two,
+                                             int core) {
     const int n = static_cast<int>(h.shape(0));
-    xt::xtensor<double, 2> F = xt::zeros<double>(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    const int a = static_cast<int>(one.shape(0));
+    xt::xtensor<double, 2> F = xt::zeros<double>(h.shape());
+
+    // External columns vanish. Core columns need only Coulomb and exchange.
     for (int p = 0; p < n; ++p) {
-        for (int q = 0; q < n; ++q) {
-            double f = 0.0;
-            for (int r = 0; r < n; ++r)
-                f += h(p, r) * rdm1(r, q);
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s)
-                    for (int t = 0; t < n; ++t)
-                        f += g(p, r, s, t) * rdm2(r, q, s, t);
-            F(p, q) = f;
+        for (int i = 0; i < core; ++i) {
+            if (p < core && p != i)
+                continue;
+            double f = 2 * h(p, i);
+            for (int j = 0; j < core; ++j)
+                f += 4 * g(p, i, j, j) - 2 * g(p, j, j, i);
+            for (int u = 0; u < a; ++u)
+                for (int v = 0; v < a; ++v)
+                    f += one(u, v)
+                         * (2 * g(p, i, core + u, core + v)
+                            - g(p, core + u, i, core + v));
+            F(p, i) = f;
         }
+    }
+
+    // Pack [h_eff(p,u), (pu|xy)] and [gamma(u,v), Gamma(u,v,x,y)]
+    // into rows indexed by p and v. The CI solver bounds a by 14.
+    const int width = a + a * a * a;
+    std::vector<double> integrals(n * width), density(a * width);
+    for (int v = 0; v < a; ++v) {
+        auto* d = density.data() + v * width;
+        for (int u = 0; u < a; ++u) {
+            d[u] = one(u, v);
+            std::copy_n(&two(u, v, 0, 0), a * a, d + a + u * a * a);
+        }
+    }
+    for (int p = 0; p < n; ++p) {
+        auto* row = integrals.data() + p * width;
+        for (int u = 0; u < a; ++u) {
+            const int U = core + u;
+            row[u] = h(p, U);
+            for (int i = 0; i < core; ++i)
+                row[u] += 2 * g(p, U, i, i) - g(p, i, U, i);
+            for (int x = 0; x < a; ++x)
+                std::copy_n(&g(p, U, core + x, core), a,
+                            row + a + (u * a + x) * a);
+        }
+    }
+
+    // BLAS sees row-major F as F^T. Write only core-active and
+    // external-active blocks. Within the active block only F_vv is used.
+    auto block = [&](int start, int rows) {
+        if (rows > 0)
+            linalg::internal::gemm('T', 'N', a, rows, width, 1.0,
+                                   density.data(), width,
+                                   integrals.data() + start * width, width, 0.0,
+                                   &F(start, core), n);
+    };
+    block(0, core);
+    block(core + a, n - core - a);
+    for (int v = 0; v < a; ++v) {
+        const int V = core + v;
+        const double* d = density.data() + v * width;
+        F(V, V) =
+            std::inner_product(d, d + width, integrals.data() + V * width, 0.0);
     }
     return F;
 }
+
+namespace {
 
 /// @brief exp(K) for antisymmetric K via scaled Taylor (same as SOSCF).
 xt::xtensor<double, 2> exp_antisymmetric(const xt::xtensor<double, 2>& K) {
@@ -146,14 +150,12 @@ xt::xtensor<double, 2> exp_antisymmetric(const xt::xtensor<double, 2>& K) {
 /// @brief Approximate diagonal orbital Hessian for pair (p<q).
 /// H_pq,pq ≈ 2 (F_pp − F_qq)(γ_qq − γ_pp)/something — use simple
 /// 4*(ε_q − ε_p) style with F diagonal as orbital energies.
-double approx_hess(const xt::xtensor<double, 2>& F,
-                   const xt::xtensor<double, 2>& rdm1, int p, int q) {
+double approx_hess(const xt::xtensor<double, 2>& F, double dg, int p, int q) {
     // Standard approx for CASSCF: H_{pq} ≈ 2 (γ_qq − γ_pp)(F_pp/γ − …);
     // practical robust form used by many codes for tiny systems:
     // H ≈ 4 * max(0.1, |F_qq − F_pp|) when rotation mixes occupied-like with
     // virtual-like. Fall back to 1.0 to avoid division by zero.
     const double dF = F(q, q) - F(p, p);
-    const double dg = rdm1(p, p) - rdm1(q, q);
     double h = 2.0 * dF * dg;
     // For core→virtual, γ_pp=2, γ_qq=0 → h = 2*(Fqq−Fpp)*(2) = 4(Fqq−Fpp)
     // which is the HF-like Hessian piece. Clamp away from zero.
@@ -286,10 +288,12 @@ void CasscfCycle::gradient() {
     xt::xtensor<double, 4> act2;
     make_rdm12(ci, ncas, act1, act2);
 
-    xt::xtensor<double, 2> g1;
-    xt::xtensor<double, 4> g2;
-    embed_rdms(n_mo, ncore, ncas, act1, act2, g1, g2);
-    const xt::xtensor<double, 2> F = generalized_fock(h_mo, g_mo, g1, g2);
+    const auto F = internal::casscf_fock(h_mo, g_mo, act1, act2, ncore);
+    const auto occupation = [&](int p) {
+        if (p < ncore)
+            return 2.0;
+        return p < ncore + ncas ? act1(p - ncore, p - ncore) : 0.0;
+    };
 
     gmax = 0.0;
     std::vector<double> grad(pairs.size());
@@ -308,7 +312,7 @@ void CasscfCycle::gradient() {
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
-        const double H = approx_hess(F, g1, p, q);
+        const double H = approx_hess(F, occupation(p) - occupation(q), p, q);
         // κ = K_qp. dE/dκ = −grad, so κ = −(dE/dκ)/H = grad/H.
         double kap = grad[k] / H;
         // Trust: |κ| ≤ 0.5.
