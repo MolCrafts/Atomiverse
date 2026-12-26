@@ -62,8 +62,8 @@ def chain(n):
     return unit
 
 
-def driver():
-    phonon = av.Phonon(na=4)
+def driver(na=4, nb=1):
+    phonon = av.Phonon(na=na, nb=nb)
     phonon.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     phonon.set_neighbor(NeighborList(96.0, 0.3))
     return phonon
@@ -115,13 +115,19 @@ def test_crystal_spectrum(n, expected):
 def test_unsigned_image_fails_between_grid_points():
     # Using +3 instead of -1 cancels the +1 phase at q=1/8. The
     # Hermitian part then predicts the q=1/4 spectrum.
+    q = Q[1][0]
+    wrong = 2 - np.cos(2 * np.pi * q) - np.cos(6 * np.pi * q)
+    unsigned = np.array(MONO[3]) * np.sqrt(wrong / 4)
     with pytest.raises(AssertionError):
-        check_spectrum(np.array(MONO[2]), MONO[1])
+        check_spectrum(unsigned, MONO[1])
 
 
 def test_configuration_and_path_errors():
     with pytest.raises(ValueError):
         av.Phonon(0)
+    oversized = driver(65536, 65536)
+    with pytest.raises(ValueError, match="index range"):
+        oversized.run(chain(1))
     p = driver()
     result = p.run(chain(1))
     with pytest.raises(RuntimeError):

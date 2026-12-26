@@ -8,6 +8,7 @@
 #include <nanobind/stl/vector.h>
 
 #include <cmath>
+#include <mutex>
 #include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -33,6 +34,7 @@ struct PhononHandle {
     cpu::Frame unit{0};
     Phonon driver;
     bool built = false;
+    std::mutex running;
 
     PhononHandle(int a, int b, int c) : driver(a, b, c) {}
     PhononHandle(const PhononHandle&) = delete;
@@ -45,13 +47,16 @@ struct PhononHandle {
     }
 
     PhononResult run(nb::object frame) {
+        std::unique_lock lock(running, std::try_to_lock);
+        if (!lock)
+            throw std::runtime_error("This Phonon is already running");
         auto ref = borrow_molpy_frame(frame);
         unit = cpu::from_molpy_for_run(*ref, driver.units().name());
-        nb::gil_scoped_release release;
         if (!built) {
             driver.build();
             built = true;
         }
+        nb::gil_scoped_release release;
         return driver.run(unit);
     }
 };

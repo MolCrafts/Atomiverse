@@ -370,3 +370,13 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
+
+## Crystal phonons
+
+::: ATV::cpu::vib::Phonon
+
+::: ATV::cpu::vib::PhononResult
+
+::: ATV::cpu::vib::PhononDispersion
+
+::: ATV::cpu::vib::PhononDispersionResult

@@ -190,6 +190,14 @@ TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
         -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
     EXPECT_NEAR(std::abs(pos(0, 3) - expected), 0, 2e-13);
     EXPECT_NEAR(std::abs(neg(0, 3) - std::conj(pos(0, 3))), 0, 2e-13);
+    // With B half a cell to the right, B in cell +2 is closer via
+    // -2. Ignoring the basis offset would incorrectly split the weight.
+    H(0, 15) = 1;
+    const auto shifted =
+        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    EXPECT_NEAR(std::abs(shifted(0, 3) - expected + std::complex<double>(0, 1)),
+                0, 2e-13);
+    H(0, 15) = 0;
     H(0, 3) += 0.02;
     double asym = 0;
     const auto raw =
