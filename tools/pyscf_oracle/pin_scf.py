@@ -82,6 +82,7 @@ H  0.000000 -0.757200 -0.469200
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.740000
 """,
+        "h2-1p5A": "H 0 0 0; H 0 0 1.5",
         "h2-1A": """
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  1.000000
@@ -217,6 +218,7 @@ def main() -> int:
     )
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
+    p.add_argument("--breaksym-mix", action="store_true", help="Mix UHF frontier orbitals from the core guess")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -317,8 +319,10 @@ def main() -> int:
         for key in ("conv_tol_grad", "max_cycle", "diis_space")
         if getattr(args, key) is not None
     }
-    if controls and args.method != "ump2":
-        p.error("UHF reference controls require ump2")
+    if controls and args.method not in ("ump2", "uhf", "uks"):
+        p.error("Unrestricted reference controls require ump2, uhf or uks")
+    if args.breaksym_mix and args.method != "uhf":
+        p.error("--breaksym-mix requires uhf")
     if args.rks_grid_diagnostics and args.method != "rks":
         p.error("--rks-grid-diagnostics requires rks")
     if args.method != "ip-adc2" and (
@@ -1002,10 +1006,17 @@ def main() -> int:
         mf.diis_space = 8
         mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
-    if m == "ump2":
+    if args.breaksym_mix:
+        mf.init_guess = "1e"
+        mf.init_guess_breaksym = "mix"
+    if m in ("ump2", "uhf", "uks"):
         mf.set(**controls)
         out.update(controls)
     e = mf.kernel()
+    if m in ("uhf", "uks"):
+        if not mf.converged:
+            raise RuntimeError(f"{m} did not converge")
+        out.update(iterations=mf.cycles, init_guess=mf.init_guess, breaksym=mf.init_guess_breaksym)
     if args.rks_grid_diagnostics:
         if not mf.converged:
             raise RuntimeError("RKS did not converge")
