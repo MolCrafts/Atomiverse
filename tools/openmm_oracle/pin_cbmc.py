@@ -16,9 +16,7 @@ def context(deck, platform, shifted):
     bond.setUsesPeriodicBoundaryConditions(True)
     system.addForce(bond)
     if shifted:
-        pair = mm.CustomNonbondedForce(
-            "4*eps*((s/r)^12-(s/r)^6-(s/rc)^12+(s/rc)^6)"
-        )
+        pair = mm.CustomNonbondedForce("4*eps*((s/r)^12-(s/r)^6-(s/rc)^12+(s/rc)^6)")
         for key, field in [("eps", "epsilon"), ("s", "sigma"), ("rc", "cutoff")]:
             pair.addGlobalParameter(key, deck[field])
         pair.setUseLongRangeCorrection(False)
@@ -37,7 +35,9 @@ def context(deck, platform, shifted):
             pair.addParticle(0, deck["sigma"], deck["epsilon"])
     for i, j in deck["bonds"]:
         bond.addBond(i, j, deck["r0"], 2 * deck["K"])
-    return mm.Context(system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(platform))
+    return mm.Context(
+        system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(platform)
+    )
 
 
 def configurations(deck):
@@ -61,11 +61,24 @@ if __name__ == "__main__":
         for case, stage, direction, candidate, points in configurations(deck):
             ctx.setPositions(points)
             bonded, lj = [
-                ctx.getState(getEnergy=True, groups={g}).getPotentialEnergy()
+                ctx.getState(getEnergy=True, groups={g})
+                .getPotentialEnergy()
                 .value_in_unit(unit.kilojoule_per_mole)
                 for g in range(2)
             ]
-            print(json.dumps(dict(version=mm.version.full_version, platform=args.platform,
-                                  case=case, stage=stage, direction=direction,
-                                  candidate=candidate, shifted=shifted, units="kJ/mol",
-                                  bonded=bonded, lj=lj)))
+            print(
+                json.dumps(
+                    dict(
+                        version=mm.version.full_version,
+                        platform=args.platform,
+                        case=case,
+                        stage=stage,
+                        direction=direction,
+                        candidate=candidate,
+                        shifted=shifted,
+                        units="kJ/mol",
+                        bonded=bonded,
+                        lj=lj,
+                    )
+                )
+            )
