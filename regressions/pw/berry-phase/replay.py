@@ -40,6 +40,7 @@ def system(name, spin, displacement):
 
 
 def distance(delta, quantum):
+    delta = np.asarray(delta)
     return np.abs(delta - quantum * np.rint(delta / quantum))
 
 
