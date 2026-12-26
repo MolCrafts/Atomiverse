@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -26,13 +27,6 @@
 namespace ATV {
 namespace cpu {
 namespace vib {
-
-namespace {
-
-/// @brief PySCF `harmonic_analysis` linear-dependence threshold.
-constexpr double kLindepThreshold = 1e-7;
-
-} // namespace
 
 internal::Rotor::Rotor(const std::vector<double>& mass,
                        const std::vector<double>& r0) {
@@ -162,60 +156,36 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     const int n_tr = rigid.rank;
     ws_->is_linear = n_tr == 5;
 
-    // ── Mass-weighted Hessian (produced by MassWeighting) ──────────────
-    xt::xtensor<double, 2> h = xt::zeros<double>({dim, dim});
-    for (int i = 0; i < dim; ++i)
-        for (int j = 0; j < dim; ++j)
-            h(i, j) = ws_->hessian_mw(i, j);
+    // Q = [rigid, U]. As in the CUDA solver, apply the Householder
+    // reflectors directly. The trailing block of Q^T H Q is U^T H U.
+    using Matrix = xt::xtensor<double, 2, xt::layout_type::column_major>;
+    Matrix qr = xt::empty<double>({dim, n_tr});
+    for (int c = 0; c < n_tr; ++c)
+        std::copy_n(rigid.columns[c].data(), dim, qr.data() + c * dim);
+    std::array<double, 6> tau;
+    if (xt::lapack::geqrf(qr, tau) != 0)
+        throw std::runtime_error("Hessian: rigid basis QR failed");
 
-    xt::xtensor<double, 1> force_const_au;
-    xt::xtensor<double, 2> mode; // columns are eigenvectors in the full basis.
+    // DORMQR needs at most dim workspace entries for the unblocked
+    // transform (at most six reflectors).
+    std::vector<double> work(dim);
+    auto apply_q = [&](char side, char trans, Matrix& matrix) {
+        if (cxxlapack::ormqr<xt::blas_index_t>(
+                side, trans, dim, matrix.shape()[1], n_tr, qr.data(), dim,
+                tau.data(), matrix.data(), dim, work.data(), dim)
+            != 0)
+            throw std::runtime_error("Hessian: rigid basis transform failed");
+    };
+    Matrix h = ws_->hessian_mw;
+    apply_q('L', 'T', h);
+    apply_q('R', 'N', h);
+    auto [force_const_au, projected] = xt::linalg::eigh(
+        xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim)));
 
-    if (n_tr > 0) {
-        // TRspace.T has shape [3N, n_tr]; QR-orthonormalize it.
-        xt::xtensor<double, 2> TRspaceT = xt::zeros<double>({dim, n_tr});
-        for (int c = 0; c < n_tr; ++c) {
-            const std::vector<double>& v = rigid.columns[c];
-            for (int r = 0; r < dim; ++r)
-                TRspaceT(r, c) = v[r];
-        }
-        auto qr = xt::linalg::qr(TRspaceT);
-        const xt::xtensor<double, 2>& q = std::get<0>(qr); // [3N, n_tr]
-
-        // P = I - q q^T
-        xt::xtensor<double, 2> P = xt::zeros<double>({dim, dim});
-        for (int i = 0; i < dim; ++i)
-            P(i, i) = 1.0;
-        xt::xtensor<double, 2> qqt = xt::linalg::dot(q, xt::transpose(q));
-        P = P - qqt;
-
-        // w, v = eigh(P); bvec = v[:, w > LINDEP_THRESHOLD]
-        auto [w, v] = xt::linalg::eigh(P);
-        std::vector<int> keep;
-        for (int i = 0; i < dim; ++i)
-            if (w(i) > kLindepThreshold)
-                keep.push_back(i);
-        const int nb = static_cast<int>(keep.size());
-
-        xt::xtensor<double, 2> bvec = xt::zeros<double>({dim, nb});
-        for (int c = 0; c < nb; ++c)
-            for (int r = 0; r < dim; ++r)
-                bvec(r, c) = v(r, keep[c]);
-
-        // h_proj = bvec^T h bvec  -> [nb, nb]
-        xt::xtensor<double, 2> h_proj =
-            xt::linalg::dot(xt::transpose(bvec), xt::linalg::dot(h, bvec));
-
-        auto [fc, m_small] = xt::linalg::eigh(h_proj); // [nb], [nb,nb]
-        force_const_au = fc;
-        // mode = bvec.dot(m_small) -> lift back to [3N, nb]
-        mode = xt::linalg::dot(bvec, m_small);
-    } else {
-        // ATOM: no TR projection, diagonalize the full mass-weighted H.
-        auto [fc, m_full] = xt::linalg::eigh(h);
-        force_const_au = fc;
-        mode = m_full;
-    }
+    // Lift eigenvectors v to Q [0; v] without materializing U.
+    Matrix mode = xt::zeros<double>({dim, dim - n_tr});
+    xt::view(mode, xt::range(n_tr, dim), xt::all()) = projected;
+    apply_q('L', 'N', mode);
 
     // ── Force constants -> wavenumbers ─────────────────────────────────
     // freq_au = sqrt(force_const_au); imaginary modes (lambda<0) reported
