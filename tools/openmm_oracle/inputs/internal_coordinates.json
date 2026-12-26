@@ -1,0 +1,17 @@
+{
+  "bond_K_eV_A2": 0.5,
+  "angle_K_eV_rad2": 0.5,
+  "torsion_K_eV": 1.0,
+  "phase_rad": 0.25,
+  "cases": [
+    {"case":"bond","anchors":3,"cd":1.2},
+    {"case":"angle","anchors":3,"bend":0.3},
+    {"case":"torsion","anchors":3,"phi":-2.5},
+    {"case":"crossing","anchors":3,"phi":3.0},
+    {"case":"redundant","anchors":0,"cd":1.1,"bend":0.2,"phi":2.9,"ac":true},
+    {"case":"duplicate","anchors":0,"cd":0.95,"bend":-0.3,"phi":-2.7,"duplicate":true},
+    {"case":"strained","anchors":3,"ab":1.25,"cd":1.2,"bend":0.2,"phi":3.1},
+    {"case":"fixed","anchors":4,"ab":1.25,"cd":1.2,"bend":0.2,"phi":3.1},
+    {"case":"fragments","anchors":0,"cd":1.2,"phi":-2.7,"pair":true}
+  ]
+}
