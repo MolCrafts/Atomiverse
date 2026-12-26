@@ -52,10 +52,13 @@
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
+#include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -64,6 +67,7 @@
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -130,6 +134,7 @@ struct MdHandle {
     std::vector<TagInt> import_tags;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
+    std::optional<cpu::md::VirtualSites> sites;
     python::SoftTerms soft_terms;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
@@ -209,7 +214,17 @@ struct MdHandle {
         driver.set_integrator_ref(integrator);
     }
 
-    /// @brief Borrow a live `ConfigurationalTemperature` observer.
+    void set_sites(const cpu::md::VirtualSites& table) {
+        require_configurable_("set_observer");
+        if (sites)
+            throw nb::value_error("Register all virtual sites in one table");
+        auto& snapshot = sites.emplace(table);
+        unmirrored_.push_back("VirtualSites");
+        driver.set_observer(cpu::md::VirtualSites::Place{snapshot});
+        driver.set_observer(cpu::md::VirtualSites::Redistribute{snapshot});
+    }
+
+    /// @brief Borrow a local observer whose diagnostics remain available to Python.
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
@@ -520,6 +535,23 @@ struct MdPhaseBuilder {
 } // namespace
 
 void bind_md(nb::module_& m) {
+    using Sites = cpu::md::VirtualSites;
+    nb::class_<Sites>(
+        m, "VirtualSites",
+        "Massless sites defined by Frame tags. Register one table per MD.")
+        .def(nb::init<>())
+        .def_static("tip4p_alpha", &Sites::tip4p_alpha, nb::arg("qdist"),
+                    nb::arg("r_oh"), nb::arg("theta_hoh"),
+                    "Return the TIP4P weight for two lengths and the HOH angle "
+                    "in radians.")
+        .def("add_weighted3", &Sites::add_weighted3, nb::arg("site_tag"),
+             nb::arg("p0"), nb::arg("p1"), nb::arg("p2"), nb::arg("alpha"),
+             "Weight p0 by 1-alpha and p1 and p2 by alpha/2 each.")
+        .def("add_out_of_plane3", &Sites::add_out_of_plane3,
+             nb::arg("site_tag"), nb::arg("p0"), nb::arg("p1"), nb::arg("p2"),
+             nb::arg("a"), nb::arg("b"), nb::arg("c"),
+             "Place at p0+a*d1+b*d2+c*(d1 cross d2), with di=pi-p0 and c in "
+             "inverse length.");
     double constraint_tolerance = cpu::md::FixRattle::default_tolerance();
 #ifdef ATV_CUDA_PRECISION_SINGLE
     // One parameter object serves both backends; its default must be
@@ -1160,6 +1192,30 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    auto bind_wall = [&]<typename Wall>(const char* name) {
+        nb::class_<Wall> wall(m, name,
+                              "Fixed planar LJ wall in run units. Axis 0/1/2, "
+                              "side -1 low or +1 high.");
+        wall.def(nb::init<int, int, double, double, double, double>(),
+                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
+            wall.def_prop_ro("last_energy", &Wall::last_energy);
+        else
+            wall.def_prop_ro("last_reaction", &Wall::last_reaction,
+                             "Signed force on the wall along its axis.");
+        md.def(
+            "set_observer",
+            [](MdHandle& self, Wall& face) { self.set_local_observer_(face); },
+            nb::arg("comp"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
+    bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
+    bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
+    md.def(
+        "set_observer", &MdHandle::set_sites, nb::arg("comp"),
+        "Snapshot the table and install placement and redistribution at their "
+        "default orders.");
     md.def(nb::init<>())
         .def(
             "set_capture_buffer_bytes",
@@ -1477,6 +1533,18 @@ void bind_md(nb::module_& m) {
     // ── PhaseBuilder escape hatch ──
     nb::class_<MdPhaseBuilder>(m, "PhaseBuilder",
                                "Fluent builder for explicit phase binding.")
+        .def(
+            "add_efield",
+            [](MdPhaseBuilder& self, const cpu::task::FixEfieldParams& p,
+               int order) {
+                if (self.phase != ATV::md::Phase::post_force)
+                    throw nb::value_error("Use post_force for FixEfield or "
+                                          "set_evaluator for the force phase");
+                self.handle->add_on_phase(p,
+                                          cpu::md::FixEfield{p.Ex, p.Ey, p.Ez},
+                                          MDBinding{self.phase, order});
+            },
+            nb::arg("comp"), nb::arg("order") = 100)
         .def(
             "add_pair_lj_cut",
             [](MdPhaseBuilder& self, const cpu::task::PairLJCutParams& p,
