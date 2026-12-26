@@ -89,6 +89,13 @@ class NDDOFockBuilder {
 
   private:
     friend class NDDOSolver;
+    void build_into_(const NDDOSystem& system, const StorageReal* sp_x,
+                     const StorageReal* sp_y, const StorageReal* sp_z,
+                     const std::vector<double>& packed_hcore,
+                     const std::vector<double>& total_density,
+                     const std::vector<double>& spin_density,
+                     std::vector<double>& fock,
+                     std::span<const NDDOOneCenterIntegrals> integrals);
     void one_center_into_(
         const NDDOSystem& system, const std::vector<double>& packed_hcore,
         const std::vector<double>& total_density,

@@ -216,6 +216,21 @@ NDDOFockBuilder::add_one_center(const NDDOSystem& system,
     return fock;
 }
 
+void NDDOFockBuilder::build_into_(
+    const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
+    const StorageReal* sp_z, const std::vector<double>& packed_hcore,
+    const std::vector<double>& total_density,
+    const std::vector<double>& spin_density, std::vector<double>& fock,
+    std::span<const NDDOOneCenterIntegrals> integrals) {
+    one_center_into_(system, packed_hcore, total_density, spin_density, fock,
+                     integrals);
+    if (has_two_center_cache(system))
+        accumulate_cached_(system, total_density, spin_density, fock);
+    else
+        accumulate_direct_(system, sp_x, sp_y, sp_z, total_density,
+                           spin_density, fock);
+}
+
 void NDDOFockBuilder::one_center_into_(
     const NDDOSystem& system, const std::vector<double>& packed_hcore,
     const std::vector<double>& total_density,
@@ -373,7 +388,7 @@ NDDOFockBuilder::build_cached(const NDDOSystem& system,
                               const std::vector<double>& packed_hcore,
                               const std::vector<double>& total_density,
                               const std::vector<double>& spin_density) {
-    if (cached_atoms_ != static_cast<int>(system.atoms.size()))
+    if (!has_two_center_cache(system))
         throw std::logic_error(
             "NDDOFockBuilder::build_cached without a matching cache");
     std::vector<double> fock =
