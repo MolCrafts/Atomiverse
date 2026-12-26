@@ -205,7 +205,7 @@ TEST(Frame, ReserveTopologySetsTopologyColumnWidths) {
     }
 }
 
-TEST(Frame, BuildSpecialListOrdersUniqueShortestShellsByRow) {
+TEST(Frame, BuildSpecialListSortsSecondShellWithDescendingTags) {
     cpu::Frame frame(8);
     for (int i = 0; i < 8; ++i)
         frame.span(kAtom_tag)[i] = 80 - 10 * i;
