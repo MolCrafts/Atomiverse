@@ -818,10 +818,9 @@ engine; on this geometry the device is 3e-8 Ha (6-31G*) and 4e-7 Ha
 
 ### Device leg
 
-`cuda::scf::RHF` with `with_gradient(false)` (analytic forces outside
-STO-3G l ≤ 1 still throw `launch_rhf_forces_lgt1`). The SCF must report
-`last_scf_on_device()` and must not report `last_force_on_device()`.
-There is no host ERI fill. l ≥ 4 throws `launch_eri_g`.
+This energy-only case uses `cuda::scf::RHF` with `with_gradient(false)`.
+The SCF must report `last_scf_on_device()` and must not report
+`last_force_on_device()`. There is no host ERI fill.
 
 
 ## Reference — H₂O dimer HF/6-31G* Boys–Bernardi counterpoise
@@ -1089,3 +1088,153 @@ Both systems converge. `energy()` [Hartree] matches the pin. Sentinels
 `kEnergy = 42` eV, `kEnergyElectronic = −7` eV, positions, and `kAtom_f*`
 are unchanged. Non-convergence, a device-path miss, a mutated Frame, or
 an out-of-tolerance energy exits non-zero with `got / want / tol`.
+
+## Orbital g shells and RHF first derivatives
+
+External reference from PySCF 2.15.1 with libcint 6.2.1. Regenerate the
+[printed records](rhf_high_l.jsonl) from the repository root with
+
+```sh
+python tools/pyscf_oracle/pin_rhf_high_l.py tools/pyscf_oracle/inputs/rhf_high_l.json
+```
+
+The first fourteen lines give converged singlet energies (Ha) and gradients
+(Ha/Bohr in input atom order). ZnH⁺ uses the first two centers of the
+Bohr deck, ZnH₂ all three. Both use all-electron spherical def2-TZVPPD
+with the Zn g exponent 3.617. The controls use the water and H₂ coordinates
+in pin_scf.py (Å). Records 11–13 use 6-31G* water reflected in z,
+rotated by π about (1,2,3), and displaced at one H to break both
+axis reflections. Record 14 repeats the asymmetric ZnH₂ calculation
+with cart=True (119 AOs versus 101 spherical). The client exercises records 1–14
+using `BasisSet::Def2TZVPPDCartesian` for the last record. Like PySCF
+`Mole._add_suffix` and `make_loc`, the selection applies to every shell.
+Both paths use the same contractions. The Cartesian path retains all
+15 g monomials and omits the spherical projection and density back-transform.
+The spherical path projects each operator index onto nine real harmonics.
+The two spaces give different variational energies.
+PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
+1e-12 and 1e-10 with up to 200 cycles. grad/rhf.py grad_elec and grad_nuc supply the gradient.
+
+The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
+It requires convergence at 1e-12, checks both RHF run overloads and forces,
+and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
+are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.
+Each summed gradient component must be within 1e-8 Ha/Bohr of zero.
+For records 1–14 at a CPU orbital residual tolerance of 1e-11, the 42 energies
+and 120 gradient components differed from a fresh PySCF 2.15.1 replay by
+at most 1.01e-11 Ha and 1.57e-11 Ha/Bohr. The Cartesian ZnH₂ energy was
+−1778.9298186081824 Ha against the archived −1778.929818608181 Ha. The displaced geometry has a resolved x response
+on all three centers.
+
+The `rhf.def2tzvppd.cartesian.forces` benchmark requests a CPU orbital
+tolerance of 1e-10. At that residual the Zn z force was
+0.000144658663569608 Ha/Bohr versus 0.000144658662800001 on CUDA.
+The energy is stationary in the orbitals, but its nuclear derivative can
+still change to first order in the orbital error. For Cartesian g RHF
+forces the CPU therefore also requires the 1e-11 orbital residual used
+in the replay above. The tighter solve gave 0.000144658662834640 Ha/Bohr
+for the same component. The energy and force acceptance limits are unchanged.
+
+For isolated RHF, a Cartesian reflection through p = (min x + max x)/2
+must map every nucleus to one with the same charge at (2p−x, y, z),
+and likewise for the other axes. At a fixed site x = p the reflected
+normal force is −Fₓ, so averaging with the reflection gives exactly zero.
+Both backends check the geometry in both directions without a distance
+tolerance. Only fixed-site normal components within 64 FP64 epsilons
+of zero in atomic units are projected, to retain resolved forces from
+symmetry-broken electronic states. This costs O(N²) worst case and O(1)
+scratch per axis. CUDA checks the three axes concurrently on the device
+before publishing the forces. The FP64 comparison uses
+|F_cuda − F_cpu| ≤ 1e-9 |F_cpu|, including when F_cpu is exactly zero.
+
+For the same 14 records, CUDA RHF differed from PySCF 2.15.1 by at most
+1.07e-11 Ha and 1.58e-11 Ha/Bohr. Across both run overloads and the force
+calls, the largest relative CPU–CUDA differences were 2.81e-15 for the
+42 energies and 4.85e-11 for the 84 nonzero gradient components. All 36
+zero components matched exactly. This comparison covers all-electron
+molecules through g. The dense CUDA path requires the fourth power of
+the Cartesian AO count to fit a signed 32-bit index and excludes ECPs.
+This limits the dense calculation to 215 Cartesian AOs before memory
+constraints. For P shell pairs, Q unique quartets and A atoms, each
+derivative axis holds S = 3PA + 4Q contributions. The segmented reduction
+uses offsets within one axis. Addressing slot i on axis d uses dS + i
+in pointer-sized arithmetic. For 215 one-function shells on distinct atoms,
+S = 1,093,360,140 and the final index is 3,280,080,419. The indexing test
+checks this boundary without allocating the tensor.
+
+Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
+libcint contraction coefficients, and the first, middle and last AO tuples of
+Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs
+are zero-based. The middle tuple uses floor(n/2) on each AO axis.
+There are six shells per center (s,p,d,f,g, single-primitive g). The
+Cartesian checks use the printed radial coefficients or gto_norm for the
+single primitive. The molecular path normalizes Cartesian components
+before applying the correspondingly scaled transform. Coefficients are
+checked to 1e-12. The ip operators differentiate the electron, so the
+basis-center derivative has opposite sign. For a nucleus of charge Z the
+moving operator contributes −Z times iprinv plus its transpose.
+
+The Rys recurrence follows libcint g2e.c CINTg0_2e_2d and angular transfers.
+For order L, N = floor(L/2)+1 roots integrate Boys moments through 2N−1.
+Orders 16 and 17 both use nine roots. Multiplying both Miller seeds by
+the same factor preserves the recurrence ratios and cancels in F₀
+normalization, avoiding loss of range near zero. For each primitive
+quartet, contraction over a Cartesian block of B entries costs O(NB)
+after the axis recurrences. Differentiation uses 2αG(i+1)−iG(i−1)
+with the original normalization. Shell-local transforms and the dual
+density contraction avoid a molecular derivative ERI tensor.
+
+### CUDA shell tiles
+
+Compile the same client as CUDA C++20 to exercise `cuda::scf::RHF`.
+Both builds use the same deck, charge, 1e-12 SCF tolerance and checks.
+The CPU client additionally sets the orbital residual tolerance to 1e-11
+to resolve small force components for comparison with the device solver.
+The CUDA force call must also report device SCF and device forces.
+
+For a primitive pair with sum exponent p and product center P, the
+McMurchie–Davidson expansion starts at E₀ = 1 with the pair exponential
+factored out. Raising a power on A gives
+E′ₜ = (P−A) Eₜ + Eₜ₋₁/(2p) + (t+1) Eₜ₊₁ along that axis.
+Overlap uses the product of the three zero-order coefficients times
+(π/p)^(3/2). The kinetic operator applies −½ times the Laplacian on B.
+
+For Coulomb integrals, ρ = pq/(p+q) and Rⁿ₀₀₀ = (−2ρ)ⁿ Fₙ(ρ|P−Q|²).
+Rⁿₜ₊₁,ᵤ,ᵥ = t Rⁿ⁺¹ₜ₋₁,ᵤ,ᵥ + (P−Q)ₓ Rⁿ⁺¹ₜ,ᵤ,ᵥ and likewise for y and z.
+Attraction sets ρ = p and Q to the nucleus. Contracting the pair expansions
+against R⁰ at the summed Hermite indices gives the original Gaussian
+integral because derivatives with respect to Q supply the ket parity
+(−1)^(τ+ν+φ). The simplex recurrence takes O(L⁴) work and two O(L³)
+layers per active block. With B Cartesian AO tuples and H₁ and H₂ Hermite
+terms per pair, the direct sum costs O(B H₁ H₂) per primitive quartet.
+
+Each canonical quartet transforms one shell index at a time before
+scattering distinct shell permutations. Gradients use C P Cᵀ and C W Cᵀ
+once per solve. The exchange weight averages both ket orders. The first
+three center derivatives use the original primitive coefficients, and
+translation invariance supplies the fourth. A common-center quartet
+contributes zero. The moving nuclear operator similarly cancels the sum
+of its two basis derivatives. Fixed slots per atom and axis allow
+segmented reduction before adding nuclear repulsion and converting the
+negative gradient to eV/Å. This path evaluates derivatives without
+screening or storing a molecular derivative tensor.
+
+For ragged bases, the Fock kernel carries a compensation term across
+the density contraction to retain small contributions from diffuse AOs.
+When adding the core Hamiltonian, TwoSum retains the low part of the
+sum. Both products in F′ = Xᵀ F X carry forward the multiplication and
+addition errors, since the two factors of X can amplify a small AO error.
+With Xᵀ S X = I and P = X P′ Xᵀ, the orthonormal commutator
+F′ P′ − P′ F′ equals Xᵀ(F P S − S P F)X. Mixing F′ directly leaves
+the physical AO F(P) intact for Tr[P(h + F(P))]/2 before the density
+update. One Newton polar step U ← U(3I − UᵀU)/2 on the eigensolver
+output reduces first-order loss of orthogonality to second order before
+forming P′ = 2 Uocc Uoccᵀ. This avoids multiplying norm errors by deep
+core energies. These matrix operations cost O(n³) for n AOs and reuse
+O(n²) setup buffers alongside the O(n⁴) dense J/K contraction.
+
+Before the bordered CDIIS solve, a nonzero Gram matrix B is divided by
+its trace. This scales the objective cᵀBc by a positive constant and
+leaves the constraint Σcᵢ = 1 unchanged. It prevents uniformly small
+residuals from triggering the absolute singular-pivot guard. Forming
+the scale and applying it cost O(m²) for m history vectors.

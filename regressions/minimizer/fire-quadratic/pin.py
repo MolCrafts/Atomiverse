@@ -47,3 +47,24 @@ for label, points in [
         energy = sum(4 * K * x * x for K, x in zip(deck["K"], offsets))
         forces = [-4 * K * x for K, x in zip(deck["K"], offsets)]
         print(label, step, "q", *offsets, "E", energy, "Fx_right", *forces)
+
+# Positive, shrinking collinear gradients clip the PR+ coefficient to zero.
+ratio = 1 - 4 * k * Q(deck["cg_alpha"])
+assert 0 < ratio < 1
+for step in deck["cg_stops"]:
+    previous = q * ratio ** (step - 1)
+    offset = previous * ratio
+    print(
+        "Python",
+        platform.python_version(),
+        "CG",
+        step,
+        "ftol",
+        float(2 * k * (previous + offset)),
+        "q",
+        float(offset),
+        "E",
+        float(4 * k * offset**2),
+        "Fx_right",
+        float(-4 * k * offset),
+    )

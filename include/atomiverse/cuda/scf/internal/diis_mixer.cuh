@@ -7,7 +7,9 @@
 ///   2. Fock-space Pulay extrapolation of F (history on device)
 ///   3. F′ = Xᵀ F X, then Saunders–Hillier level shift on F′ (EigenSolver input)
 ///
-/// Energy path keeps the unshifted (DIIS-extrapolated) F in `ws.work`. No host
+/// Hermite RHF forms F′ before mixing and uses [F′, P′] directly. This keeps
+/// the physical AO F in `ws.work` for energy. Other paths retain the
+/// unshifted DIIS extrapolate in `ws.work`. No host
 /// Fock materialization: history, error, and linear combination stay on device.
 /// The Pulay system is `cuda::linalg::solve_pulay` (cuSOLVER LU). A singular
 /// history retains the most recent Fock. No scientific state crosses to host.
@@ -41,8 +43,12 @@ class DIISMixer {
     ///
     /// Requires `ws.S`, `ws.X`, `ws.P`, and unshifted F in `ws.work` (as left by
     /// RHFFock / RHFFockDevice). Writes extrapolated F back to `ws.work` and
-    /// the EigenSolver input into `ws.H` / `ws.F_prime`.
-    void step(const SolverContext& ctx, SCFWorkspace& ws);
+    /// the EigenSolver input into `ws.H` / `ws.F_prime`. Hermite RHF instead
+    /// extrapolates `ws.F_prime` in place and preserves `ws.work`.
+    /// @param partner Optional second spin sharing one set of Pulay weights.
+    /// @param other Matching beta workspace for the joint solve.
+    void step(const SolverContext& ctx, SCFWorkspace& ws,
+              DIISMixer* partner = nullptr, SCFWorkspace* other = nullptr);
 
     /// @brief Prepare the raw physical Fock for a final canonical iteration.
     /// Measures the physical error and forms X^T F X, preserving DIIS history
@@ -60,6 +66,8 @@ class DIISMixer {
     const prec_t* error() const noexcept { return d_err_; }
 
   private:
+    void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
+    void finish_(const SolverContext& ctx, SCFWorkspace& scf);
     void measure_error_(const SolverContext& ctx, SCFWorkspace& ws);
     void transform_fock_(const SolverContext& ctx, SCFWorkspace& ws);
     int max_vectors_ = 8;
@@ -70,7 +78,8 @@ class DIISMixer {
 
     void* cublas_handle_ = nullptr;
     void* cusolver_handle_ = nullptr;
-    prec_t* d_F_hist_ = nullptr; ///< [max_vectors * n * n] AO Fock history.
+    prec_t* d_F_hist_ =
+        nullptr; ///< [max_vectors * n * n] Fock history (orthonormal for Hermite RHF).
     prec_t* d_e_hist_ = nullptr; ///< [max_vectors * n * n] DIIS error history.
     prec_t* d_err_ = nullptr;    ///< Current error matrix [n * n].
     prec_t* d_temp1_ = nullptr;  ///< Scratch [n * n].

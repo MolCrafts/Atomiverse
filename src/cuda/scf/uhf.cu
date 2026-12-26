@@ -13,6 +13,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 #include <array>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -23,12 +24,18 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/delta_scf.cuh"
+#include "atomiverse/cuda/scf/internal/lowdin.cuh"
+#include "atomiverse/cuda/scf/internal/mp2_device.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
+#include "atomiverse/cuda/scf/mp2.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -43,7 +50,9 @@ bool device_sp_sto3g_ok(cpu::scf::BasisSet basis, const int* h_Z, int natm) {
     for (int i = 0; i < natm; ++i) {
         const int Z = h_Z[i];
         if (!cpu::scf::basis_data::is_sp_sto3g(Z))
-            return false;
+            throw std::invalid_argument(
+                "cuda::scf::UHF: no s/p STO-3G target for Z="
+                + std::to_string(Z));
         const int np = cpu::scf::basis_data::sp_sto3g_n_prim(Z);
         if (n_prim0 < 0)
             n_prim0 = np;
@@ -89,7 +98,8 @@ make_device_solver(const int* h_Z, int natm, int n_alpha, int n_beta,
     std::vector<int> atom_of(static_cast<std::size_t>(n_shells));
     int s = 0;
     for (int a = 0; a < natm; ++a) {
-        const auto& shells = cpu::scf::basis_data::sp_sto3g_shells(h_Z[a]);
+        const auto& shells =
+            cpu::scf::internal::normalized_sto3g().at(h_Z[a]).shells;
         for (const auto& sh : shells) {
             L_mol[static_cast<std::size_t>(s)] = sh.l;
             atom_of[static_cast<std::size_t>(s)] = a;
@@ -163,7 +173,14 @@ class UhfConverged : public cuda::Criterion {
 
 struct UhfLoopState {
     UhfEngineSlot slot;
+    cpu::scf::MomStyle promotion = cpu::scf::MomStyle::Off;
+    int from = 0, to = 0;
+    cpu::scf::DeltaScfResult result;
+    std::vector<double> positions_bohr;
+    std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
+    bool analyze = false;
+    std::shared_ptr<const LowdinOutputs> populations;
     UhfStage fock;
     UhfStage mix;
     UhfStage diag;
@@ -190,6 +207,18 @@ UHF::UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in,
       level_shift(level_shift_in), compute_force(compute_force_in),
       loop_(std::make_unique<UhfLoopState>()) {
     wire_stages_();
+}
+
+UHF& UHF::with_lowdin(bool enabled) & {
+    loop_->analyze = enabled;
+    return *this;
+}
+
+std::shared_ptr<const LowdinOutputs> UHF::result_handle() const {
+    if (!energy_available_ || !loop_->populations)
+        throw std::logic_error(
+            "lowdin: call with_lowdin() before standalone run");
+    return loop_->populations;
 }
 
 UHF::~UHF() { release_engine_(); }
@@ -232,6 +261,14 @@ void UHF::cache_host_types(const cpu::Frame& frame) {
         host_Z_[static_cast<std::size_t>(i)] = type[i];
 }
 
+const internal::UhfScfCycle& UHF::reference_(void*& stream) const {
+    if (!energy_available_ || !loop_ || !loop_->slot.cycle)
+        throw std::runtime_error(
+            "TDA<UHF>: converge UHF with run(frame) first");
+    stream = loop_->slot.ctx->stream;
+    return *loop_->slot.cycle;
+}
+
 void UHF::release_engine_() {
     if (!loop_ || !loop_->slot.cycle)
         return;
@@ -242,6 +279,19 @@ void UHF::release_engine_() {
     loop_->slot.cycle.reset();
     loop_->slot.ctx = nullptr;
     loop_->slot.frame = nullptr;
+}
+
+void UHF::release_reference_() {
+    if (loop_->slot.cycle) {
+        release_engine_();
+        this->backend_->shutdown();
+    }
+}
+
+void UHF::shutdown() {
+    this->require_mutable_();
+    release_engine_();
+    cuda::Driver<ATV::scf::Phase>::shutdown();
 }
 
 void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
@@ -284,7 +334,9 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle =
         make_device_solver(host_Z_.data(), natm, n_alpha, n_beta, charge, tol,
                            max_iter, level_shift);
-    loop_->slot.cycle->build(ctx.stream, frame);
+    loop_->slot.cycle->build(
+        ctx.stream, frame,
+        loop_->positions_bohr.empty() ? nullptr : loop_->positions_bohr.data());
 }
 
 void UHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -354,7 +406,8 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 }
 
 int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                     bool host_current) {
+                     bool host_current, MP2* mp2,
+                     const cpu::scf::SCFInitialGuess* guess) {
     struct Guard {
         UHF* self;
         cuda::Context& context;
@@ -362,7 +415,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         bool complete = false;
         ~Guard() {
             context.loop = parent_loop;
-            self->release_engine_();
+            if (!complete || !self->energy_available_)
+                self->release_engine_();
             if (!complete) {
                 self->last_device_sp_ = false;
                 self->last_force_device_ = false;
@@ -373,15 +427,70 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_device_sp_ = false;
     last_force_device_ = false;
     energy_available_ = false;
+    loop_->determinant.reset();
     this->status_.reset();
+    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
+                          && &this->backend_->frame() == &frame;
+    loop_->populations.reset();
+    if (loop_->analyze && (!retrieve || !frame.scalars))
+        throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, host_current);
+    const auto& ws = loop_->slot.cycle->workspace();
+    const auto& beta = loop_->slot.cycle->beta();
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    std::optional<internal::MP2Device> correlation;
+    if (mp2)
+        correlation.emplace().build(ws, mp2->frozen, mp2->os_scale,
+                                    mp2->ss_scale, mp2->workspace_budget_bytes,
+                                    frame, false, stream, &beta);
+    internal::Lowdin analysis;
+    if (loop_->analyze)
+        analysis.build(stream, ws, &beta);
     loop_->slot.cycle->begin(ctx.stream);
+    if (guess && (guess->has_alpha || guess->has_beta)) {
+        const std::size_t n = ws.n;
+        const std::array<std::size_t, 2> shape{n, n};
+        if (!guess->has_alpha || !guess->has_beta
+            || guess->P_alpha.shape() != shape
+            || guess->P_beta.shape() != shape)
+            throw std::invalid_argument("cuda::scf::MP2: provide both UHF "
+                                        "densities with shape [n_AO,n_AO]");
+        // AO densities are symmetric, so row and column major layouts coincide.
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.P, guess->P_alpha.data(),
+                                       n * n * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(beta.P, guess->P_beta.data(),
+                                       n * n * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    }
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
+    if (loop_->promotion != cpu::scf::MomStyle::Off) {
+        auto& cycle = *loop_->slot.cycle;
+        const auto& ws = cycle.workspace();
+        if (loop_->to >= ws.n)
+            throw std::invalid_argument(
+                "CUDA delta-SCF: virtual index outside basis");
+        internal::DeltaScf delta(ws.n, n_alpha, n_beta, loop_->promotion,
+                                 static_cast<cudaStream_t>(ctx.stream));
+        cycle.delta = &delta;
+        for (int i = 0; i < cap; ++i)
+            step_stages_(ctx, frame, i);
+        cycle.promote(ctx.stream, loop_->from, loop_->to);
+        for (int i = 0; i < cap; ++i)
+            step_stages_(ctx, frame, i);
+        loop_->result = delta.retrieve(ws, loop_->determinant);
+        cycle.delta = nullptr;
+        energy_ha_ = loop_->result.e_excited;
+        iterations_ = loop_->result.iterations;
+        this->status_.converged = loop_->result.converged;
+        energy_available_ = last_device_sp_ = guard.complete = true;
+        return iterations_;
+    }
     int iters = 0;
     for (int i = 0; i < cap; ++i) {
         this->mutable_outer_status().reset();
@@ -396,10 +505,15 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                  + std::to_string(cap) + " iterations");
     if (compute_force && ctx.exec.forces_requested)
         assemble_forces_(ctx, frame);
-    const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
-                          && &this->backend_->frame() == &frame;
-    if (retrieve)
+    if (retrieve && loop_->analyze)
+        analysis.enqueue();
+    if (mp2) {
+        correlation->evaluate(ws, frame, stream);
+        mp2->result_ = correlation->result(stream, energy_ha_);
+    } else if (retrieve)
         pull_energy_(ctx, frame);
+    if (retrieve && loop_->analyze)
+        loop_->populations = analysis.result();
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = true;
@@ -408,6 +522,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 }
 
 void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
+    release_reference_();
     this->build_borrowed_(ctx, frame);
 }
 
@@ -420,20 +535,94 @@ void UHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->destroy_borrowed_(ctx, frame);
 }
 
+const cpu::scf::SlaterDeterminant& UHF::determinant() const {
+    if (!energy_available_ || !loop_->determinant)
+        throw std::logic_error("CUDA UHF: no successful delta-SCF determinant");
+    return *loop_->determinant;
+}
+
+cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
+                                        cpu::scf::MomStyle style) {
+    using cpu::scf::MomStyle;
+    energy_available_ = last_device_sp_ = last_force_device_ = false;
+    iterations_ = 0;
+    this->status_.reset();
+    loop_->determinant.reset();
+    if ((style != MomStyle::IMOM && style != MomStyle::MOM) || from < 0
+        || from >= n_alpha || to < n_alpha)
+        throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
+                                    "an occupied to virtual alpha promotion");
+    struct Reset {
+        UhfLoopState& state;
+        ~Reset() {
+            state.promotion = MomStyle::Off;
+            state.positions_bohr.clear();
+        }
+    } reset{*loop_};
+    loop_->promotion = style;
+    loop_->from = from;
+    loop_->to = to;
+    // Electronic evaluation publishes energies only. Device retrieval can
+    // round coordinates and velocities to the classical storage precision.
+    cpu::Frame work(frame);
+    run(work);
+    frame.meta.get(kEnergy) = work.meta.get(kEnergy);
+    frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
+    return loop_->result;
+}
+
 void UHF::run(cpu::Frame& frame) {
+    energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         ATV::units::evaluate_in(frame, "electronic",
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    solve_(frame, nullptr, nullptr);
+}
+
+void UHF::solve_(cpu::Frame& frame, MP2* mp2,
+                 const cpu::scf::SCFInitialGuess* guess) {
     energy_available_ = false;
+    release_reference_();
     cache_host_types(frame);
+    if constexpr (kPrecisionMode == PrecisionMode::Single) {
+        // Single-mode classical coordinates have no correction column.
+        // Pack the electronic geometry before that lossy upload.
+        if (loop_->promotion != cpu::scf::MomStyle::Off) {
+            auto& positions = loop_->positions_bohr;
+            positions.resize(3 * frame.nlocal());
+            auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+                 z = frame.span(kAtom_z);
+            for (size_t i = 0; i < frame.nlocal(); ++i) {
+                positions[3 * i] = x[i] * units::kAngstromInBohr;
+                positions[3 * i + 1] = y[i] * units::kAngstromInBohr;
+                positions[3 * i + 2] = z[i] * units::kAngstromInBohr;
+            }
+        }
+    }
     try {
         this->setup_pass(frame);
+        if (mp2)
+            this->backend_->context().exec.forces_requested = false;
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*host_current=*/true);
-        this->teardown_pass(frame, compute_force);
+                    max_iter, /*host_current=*/true, mp2, guess);
+        const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
+        if (promoted || mp2) {
+            release_engine_();
+            this->teardown_pass(frame, false);
+            if (promoted)
+                frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+                    energy_ha_ * units::kHartreeInEv;
+        } else {
+            // Standalone response borrows the converged orbitals and ERIs.
+            // Defer backend shutdown until replacement or destruction.
+            this->backend_->retrieve(frame, compute_force);
+            this->backend_->destroy_components();
+            this->built_plugins_.clear();
+        }
     } catch (...) {
+        release_engine_();
         energy_available_ = false;
         // Failed device candidates must never overwrite the host Frame.
         // Preserve the original failure even if resource teardown also fails.

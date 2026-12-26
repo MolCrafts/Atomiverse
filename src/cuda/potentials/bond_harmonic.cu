@@ -24,7 +24,10 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ r0,
-    cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
+    cuda::Box box_arg, int n_bonds, const int* __restrict__ live,
+    const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -147,7 +150,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_r0,
-        ctx.runtime.host_box, nb, f.bonds.n_bonds);
+        ctx.runtime.host_box, nb, f.bonds.n_bonds, ctx.runtime.opt.enabled);
 }
 
 void BondHarmonic::destroy(const DestroyContext& /*ctx*/) {
