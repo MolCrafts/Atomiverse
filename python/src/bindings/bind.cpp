@@ -284,11 +284,13 @@ NB_MODULE(_atomiverse, m) {
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](EvaluateHandle& self, ATV::cpu::PairGaussianCoul& method) {
-                self.driver.set_evaluator_ref(method);
+            [](EvaluateHandle& self, const ATV::cpu::PairGaussianCoul& method) {
+                self.driver.set_evaluator(ATV::cpu::PairGaussianCoul{
+                    method.pair_cutoff(), method.eta_by_type(),
+                    method.include_self()});
                 self.requires_charge = true;
             },
-            nb::arg("method"), nb::keep_alive<1, 2>())
+            nb::arg("method"))
 #endif
         .def(
             "set_evaluator",

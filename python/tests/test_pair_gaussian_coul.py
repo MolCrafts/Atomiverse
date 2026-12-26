@@ -1,6 +1,6 @@
 """Fixed-charge Gaussian Coulomb registration in Evaluate."""
 
-import gc
+import sys
 
 import molpy
 import numpy as np
@@ -38,9 +38,12 @@ def test_constructor_rejects_invalid_parameters(cutoff, widths):
         av.PairGaussianCoul(cutoff=cutoff, eta_by_type=widths)
 
 
-def test_set_evaluator_keeps_temporary_and_includes_self_by_default(driver):
-    driver.set_evaluator(av.PairGaussianCoul(3, [0.8]))
-    gc.collect()
+def test_set_evaluator_copies_parameters_and_includes_self_by_default(driver):
+    term = av.PairGaussianCoul(3, [0.8])
+    refs = sys.getrefcount(term)
+    driver.set_evaluator(term)
+    assert sys.getrefcount(term) == refs
+    del term
     frame = _frame()
     driver.run(frame)
     assert frame.meta["energy"] == frame.meta["energy_pair"] > 0

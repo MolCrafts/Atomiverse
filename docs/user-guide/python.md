@@ -460,7 +460,9 @@ nonpositive entry denotes a point charge. A nonempty table must cover
 every type, even isolated sites. Pass `[]` for all points. By default the
 Gaussian self energy contributes to `energy` and `energy_pair` (eV), with
 zero force and virial. Set `include_self=False` to omit it. This evaluator
-leaves charges fixed and performs no reciprocal sum.
+leaves charges fixed and performs no reciprocal sum. Each driver copies
+the parameters at registration, so you can reuse the same
+`PairGaussianCoul` object across drivers.
 
 ## OBC-II implicit solvent
 
