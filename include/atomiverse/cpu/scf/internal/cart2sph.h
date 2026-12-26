@@ -20,7 +20,7 @@
 ///     Cartesian overlap with block(l) yields exactly the spherical overlap.
 ///
 /// The matrices are a static data table (l ≤ 4; the g rows are needed by
-/// the def2-JKFIT auxiliary basis of the density-fitting path),
+/// def2-TZVPPD orbitals and the def2-JKFIT auxiliary basis),
 /// not generated at run time: the community m-ordering/phase convention is
 /// exactly what downstream comparisons against PySCF require, and
 /// `core/real_harmonics.h`'s generator deliberately leaves m-ordering
@@ -42,7 +42,7 @@ namespace scf {
 namespace internal {
 
 /// @brief Cartesian→spherical transform matrices for shells with l ≤ 4
-///        (g rows serve the density-fitting auxiliary basis only).
+///        (orbital and auxiliary bases).
 class CartToSph {
   public:
     /// @brief Build the transform tables (constructor computes block(l) from

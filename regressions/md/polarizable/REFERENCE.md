@@ -623,6 +623,71 @@ Kernel identity verified against LAMMPS source `src/QEQ/fix_qeq_point.cpp`:
 off-diagonal bare `1/r` (no qqrd2e), diagonal η, RHS −χ, constraint
 `q = s − (Σs/Σt)t`.
 
+### LAMMPS 22 Jul 2025 point-charge replay
+
+Run `python tools/lammps_oracle/pin_qeq.py` with the 20250722 Python
+library and QEQ package. The script uses the same `in.qeq_point` and
+`param.qeq` above, replaces the thermo output and retains the run-0
+geometry. It then gives atom 3 velocity (300000, −200000, 100000) Å/ps
+and advances two NVE steps of 1e−7 ps. The 2 Å skin exceeds twice the
+maximum displacement. A forced rebuild every second step separates
+charge updates on reused and rebuilt lists.
+
+Compile `qeq_replay.cpp` as a standalone C++20 client linked to
+`atomiverse`. Run with `ATV_LOG_LEVEL=off`. Match records by step and
+atoms by ID. The 40 Å cube leaves every minimum image unchanged.
+The client counts the initial build, so its build count is `nbuild + 1`.
+Arrays are atom-major xyz and the virial order is xx, yy, zz, xy, xz, yz
+in eV (pair pressure multiplied by volume divided by nktv2p).
+
+In LAMMPS stable_22Jul2025, `FixQEqPoint::compute_H` in
+`src/QEQ/fix_qeq_point.cpp` stores half-weights on the full list.
+`FixQEq::sparse_matvec` in `src/QEQ/fix_qeq.cpp` adds both endpoints,
+giving 1/r within the inclusive cutoff. For the replay multiply χ and η
+by the run constant K = 14.399645478487876 to scale the entire matrix
+and RHS consistently. Compare charges directly. The CPU solver uses paired Jacobi-PCG
+(`FixQEq::CG`) for Hs = −χ and Ht = −1 on a covering half list with unique
+periodic images. Shifted ghost coordinates supply distances, and tags map
+the second endpoint to its owner. Each half edge contributes K/r to both
+rows, independent of force exclusions. Each launch refreshes the weights.
+A bounded O(N) cache streams overflow lists directly from the CSR, so
+each iteration costs O(N + M) for M list entries. The residual limits
+below apply to both solvers. Without a usable half list at build, dense
+Cholesky costs O(N³) time and O(N²) storage.
+As in `FixQEq::calculate_Q`, setting u = (Σs − Q)/Σt gives q = s − ut
+with Σq = Q. Since Hq = −χ + u1, the objective is (χᵀq + uQ)/2.
+Divide this diagnostic by K for comparison to the neutral LAMMPS
+half-χq reduction. Keep it separate from the pair energy.
+
+Compile the same replay as CUDA C++20 with `QEQ_CUDA` defined. The
+device solves the same two equations simultaneously by Jacobi-preconditioned
+CG. One warp owns a cluster of rows. Each directed CSR entry contributes
+K/r once per row, irrespective of the pair exclusions applied later to
+interaction masks. The Krylov vectors use Frame indices, so a reordered
+cluster reads the current row mapping. For M directed cluster tiles,
+each iteration takes O(N + 32²M) work with O(N) extra solver storage
+for a fixed set of types. Both PCG solvers allow up to 500 iterations.
+Each right-hand side stops independently when its inverse-hardness-weighted
+relative residual reaches 1e−13. Reapplying H must give a relative residual
+of at most 1e−12 for each solution.
+
+Both replays use `PairCoulCut` and read the unshifted energy from the Frame.
+A 0.1 Å skin gives the same second-step rebuild. Compare FP64 to the CPU
+at 1e−9 relative per nonzero component and 1e−12 absolute on symmetry zeros.
+
+Multiply raw `PairCoulCut::compute` energy, force and virial by
+K / 14.399645 (metal constant from `src/update.cpp`). FP64 limits are
+1e−6 e absolute per charge, 1e−12 e total, 1e−8 relative on nonzero
+energies, forces and virials componentwise, and 1e−12 absolute on
+analytical zeros in eV or eV/Å. Step 0 has zero transverse forces on C
+and O, zero y forces and zero shear by symmetry.
+
+```jsonl
+{"version": 20250722, "K": 14.399645, "step": 0, "nbuild": 0, "x": [20.0, 20.0, 20.0, 20.0, 20.0, 21.205, 20.943, 20.0, 19.412, 19.057, 20.0, 19.412], "q": [0.04627997081991986, -0.23079557174278414, 0.09225780046143223, 0.09225780046143223], "objective": -0.46731178376705707, "ecoul": -0.2546993119554354, "epair": -0.2546993119554354, "f": [0.0, 0.0, 0.1586064921816367, 0.0, 0.0, -0.23816592194247474, 0.04192554012970256, 0.0, 0.03977971488041902, -0.04192554012970256, 0.0, 0.03977971488041902], "virial": [0.07907156868461918, 0.0, -0.3337708806400537, 0.0, 8.881784197001252e-16, 8.881784197001252e-16]}
+{"version": 20250722, "K": 14.399645, "step": 1, "nbuild": 0, "x": [20.0, 20.0, 20.000000000000636, 20.0, 20.0, 21.20499999999928, 20.973000000002006, 19.98, 19.4220000000019, 19.05699999999799, 20.0, 19.412000000001903], "q": [0.04634111923267714, -0.23086092139017417, 0.0922768517211981, 0.09224295043629877], "objective": -0.46742452482108643, "ecoul": -0.25646919674567825, "epair": -0.25646919674567825, "f": [0.000979307668829657, 0.0008491981976217425, 0.1570080912949185, 0.0008313490866175555, -0.0007319757962002712, -0.23747913871501408, 0.03908376737294247, -0.0004656660083495021, 0.04088803612340848, -0.04089442412838969, 0.0003484436069280308, 0.03958301129668711], "virial": [0.0765919476071048, 9.313320166992253e-06, -0.3330704576729504, -0.0007816753474588317, 0.0024572794953030557, -0.0008177607224686412]}
+{"version": 20250722, "K": 14.399645, "step": 2, "nbuild": 1, "x": [20.000000000000007, 20.000000000000007, 20.000000000002533, 20.000000000000004, 19.999999999999996, 21.20499999999713, 21.003000000007752, 19.959999999999955, 19.43200000000772, 19.05699999999207, 20.000000000000032, 19.412000000007595], "q": [0.046403956577311056, -0.23092440505661538, 0.09229292574750031, 0.09222752273180423], "objective": -0.4675326469465054, "ecoul": -0.2581699646088076, "epair": -0.2581699646088076, "f": [0.0020264028310520493, 0.0016078429506130678, 0.15550205170935716, 0.0016118542524352155, -0.0014514405992617208, -0.23673879861984082, 0.036262615330291834, -0.0008211675388115483, 0.04183611725715936, -0.0399008724137791, 0.0006647651874602011, 0.03940062965332426], "virial": [0.07399792586307395, 3.2846701552537855e-05, -0.3322007371734346, -0.001450504613214585, 0.004806831845857396, -0.0016734446902857414]}
+```
+
 ### Fair perf twin
 
 `in.qeq_perf`: 1000 repeated `fix qeq/point` solves (dt = 0), LAMMPS

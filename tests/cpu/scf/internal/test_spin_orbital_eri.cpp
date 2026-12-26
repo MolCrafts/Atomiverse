@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -177,4 +178,12 @@ TEST(SpinOrbitalEri, MpDenominatorRejectsNonNegativeGap) {
             << "guard message was: " << what;
     }
     EXPECT_TRUE(threw);
+}
+
+TEST(SpinOrbitalEri, MpDenominatorRejectsNonfiniteGap) {
+    using Limits = std::numeric_limits<double>;
+    EXPECT_THROW(scf::mp_denominator(-1, -1, Limits::quiet_NaN(), 1),
+                 std::invalid_argument);
+    EXPECT_THROW(scf::mp_denominator(-Limits::max(), -Limits::max(), 1, 1),
+                 std::invalid_argument);
 }

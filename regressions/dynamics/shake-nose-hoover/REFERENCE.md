@@ -89,6 +89,17 @@ That subtraction cannot detect divergence between independent trajectories.
 Ignoring periodic images fails the peak check. Disabling both drift
 repairs violates the squared-length criterion in both ensembles.
 
+### Identical-frame comparison
+
+This separates force encoding from accumulated trajectory rounding. Take
+each of the 404 CPU records of the `shake` and `shake-image` cases as a
+fresh initial state on both backends. Restore the three lengths, positions
+and velocities in tag order with the same bond, masses and image flags.
+Call `MD::run(frame, 0)` and compare the resulting energy, nine forces
+and six virials between backends. The setup prediction uses a full-step
+velocity, so compare the two setup results to each other. The continuing
+trajectory uses a half-step velocity during the force solve.
+
 ### Integration order
 
 In LAMMPS stable_22Jul2025, `src/RIGID/fix_shake.cpp` implements

@@ -44,17 +44,34 @@ TEST(ReplicaSet, ConvergedFractionStaysBelowOneWhileAnyReplicaIsUnconverged) {
     cpu::ReplicaSet band{initial, expand};
 
     ASSERT_EQ(band.size(), 5);
-    EXPECT_LT(band.converged_fraction(), 1.0)
+    EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.0)
         << "a fresh band cannot already be converged";
 
     for (int i = 0; i < 5; ++i)
         band.set_converged(i, true);
-    EXPECT_GE(band.converged_fraction(), 1.0);
+    EXPECT_DOUBLE_EQ(band.converged_fraction(), 1.0);
 
     // Image 3 backslides — the chain is NOT converged, however happy image 0 is.
     band.set_converged(3, false);
-    EXPECT_LT(band.converged_fraction(), 1.0);
+    EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.8);
 
     band.set_converged(3, true);
-    EXPECT_GE(band.converged_fraction(), 1.0);
+    EXPECT_DOUBLE_EQ(band.converged_fraction(), 1.0);
+}
+
+TEST(ReplicaSet, FrameIsolatesCoordinatesForcesAndMetadata) {
+    auto initial = two_atoms(0, 1);
+    initial.span(kAtom_fx)[0] = 7;
+    initial.meta.get(kEnergy) = 3;
+    cpu::ReplicaSet band{initial, cpu::IdentityReplication{{300, 350, 425}}};
+    band.frame(1).span(kAtom_x)[1] = 2;
+    band.frame(1).span(kAtom_fx)[0] = -1;
+    band.frame(1).meta.get(kEnergy) = 4;
+
+    for (int i : {0, 2}) {
+        EXPECT_EQ(band.frame(i).span(kAtom_x)[1], 1);
+        EXPECT_EQ(band.frame(i).span(kAtom_fx)[0], 7);
+        EXPECT_EQ(band.frame(i).meta.get(kEnergy), 3);
+    }
+    EXPECT_EQ(initial.span(kAtom_x)[1], 1);
 }
