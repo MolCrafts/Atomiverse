@@ -16,15 +16,9 @@ using internal::dense_limit;
 using internal::positive;
 
 DistanceConverged::DistanceConverged(double force, double tolerance)
-    : force_(force), tol_(tolerance) {
-    if (!positive(force) || !positive(tolerance) || tolerance >= 1)
-        throw std::invalid_argument(
-            "Use positive force and fractional distance thresholds");
-}
+    : thresholds_(force, tolerance) {}
 Verdict DistanceConverged::verdict(const LoopState& s) {
-    return s.metrics.max_force <= force_ && s.metrics.residual <= tol_
-               ? Verdict::Converged
-               : Verdict::Continue;
+    return thresholds_.verdict(s.metrics);
 }
 
 ProjectedGradient::ProjectedGradient(std::map<int, double> targets,

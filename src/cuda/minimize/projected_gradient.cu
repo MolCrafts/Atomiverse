@@ -507,32 +507,24 @@ struct ProjectedGradient::State {
 };
 
 DistanceConverged::DistanceConverged(double force, double tolerance)
-    : force_(force), tol_(tolerance) {
-    using cpu::minimizer::internal::positive;
-    if (!positive(force) || !positive(tolerance) || tolerance >= 1)
-        throw std::invalid_argument(
-            "Use positive force and fractional distance thresholds");
-}
+    : thresholds_(force, tolerance) {}
 Verdict DistanceConverged::verdict(const LoopState& s) {
-    return s.metrics.max_force <= force_ && s.metrics.residual <= tol_
-               ? Verdict::Converged
-               : Verdict::Continue;
+    return thresholds_.verdict(s.metrics);
 }
-__global__ void distance_verdict(const ConvergenceMetrics* metrics,
-                                 double force, double tolerance,
-                                 const int* enabled, Verdict* vote) {
+__global__ void
+distance_verdict(const ConvergenceMetrics* metrics,
+                 ATV::minimizer::internal::DistanceThresholds thresholds,
+                 const int* enabled, Verdict* vote) {
     if (*enabled)
-        *vote = metrics->max_force <= force && metrics->residual <= tolerance
-                    ? Verdict::Converged
-                    : Verdict::Continue;
+        *vote = thresholds.verdict(*metrics);
 }
 
 Criterion::DevicePolicy DistanceConverged::device_policy() const {
-    return [force = force_, tolerance = tol_](const ConvergenceMetrics* metrics,
-                                              BigInt, const int* enabled,
-                                              Verdict* vote, void* stream) {
+    return [thresholds = thresholds_](const ConvergenceMetrics* metrics, BigInt,
+                                      const int* enabled, Verdict* vote,
+                                      void* stream) {
         distance_verdict<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
-            metrics, force, tolerance, enabled, vote);
+            metrics, thresholds, enabled, vote);
     };
 }
 

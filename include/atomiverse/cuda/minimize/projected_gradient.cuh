@@ -27,7 +27,7 @@ class DistanceConverged final : public Criterion {
 
   private:
     DevicePolicy device_policy() const override;
-    double force_, tol_;
+    ATV::minimizer::internal::DistanceThresholds thresholds_;
 };
 
 /// @brief Fixed-cell projected descent on selected Frame bonds, with DistanceConverged.

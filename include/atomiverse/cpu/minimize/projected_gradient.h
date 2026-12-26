@@ -83,6 +83,6 @@ class DistanceConverged final : public Criterion {
     Verdict verdict(const LoopState& state) override;
 
   private:
-    double force_, tol_;
+    ATV::minimizer::internal::DistanceThresholds thresholds_;
 };
 } // namespace ATV::cpu::minimizer
