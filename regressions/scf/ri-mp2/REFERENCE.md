@@ -52,3 +52,10 @@ With \(n,o,v,q\) Cartesian AOs, active occupied, virtual and auxiliary
 functions, the transform costs \(O(qno(n+v))\) and pair products cost
 \(O(o^2v^2q)\). Beyond the fit and coefficients, storage is \(O(ovq)\)
 plus \(O(v^2+32o(n+v))\) per worker. No amplitudes are retained.
+
+As in PySCF's `df/incore.py:cholesky_eri` with AO pair symmetry,
+whitening acts on one copy of each unordered AO pair. If the existing
+Schwarz bound screens a pair for every auxiliary shell, its entire row is
+zero before and after multiplication by \(W^T\). With \(r\) surviving
+pairs the product costs \(O(rq^2)\). Expanding both symmetric entries into
+the full tensor costs \(O(n^2q)\) and preserves the exchange and MP2 layout.

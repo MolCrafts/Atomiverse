@@ -218,15 +218,11 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_3c = LogClock::now();
 
     // ── 3-center (μν|P) → spherical aux index → B = (μν|Q) · Wᵀ ───────
-    // Layout note: RealMatrix is COLUMN-major, so with the (μν) pair
-    // index on the rows every auxiliary column of M3 / B_ is one
-    // contiguous n_ao² slice — exactly the M_P matrix k_fitted walks.
     const std::size_t n2 =
         static_cast<std::size_t>(n_ao_) * static_cast<std::size_t>(n_ao_);
     if (n2 > std::numeric_limits<int>::max())
         throw std::overflow_error(
             "DensityFitting: AO pair count exceeds BLAS integer range");
-    RealMatrix M3 = xt::zeros<double>({n2, std::size_t(n_aux_)});
 
     // Canonical orbital block pairs (bi >= bj); each pair writes a
     // disjoint set of (μν) rows of M3, so the pair loop is race-free.
@@ -263,6 +259,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         q_pair[static_cast<std::size_t>(ip)] = std::sqrt(qmax);
     }
     std::vector<double> q_aux(aux_blocks.size(), 0.0);
+    double max_aux = 0.0;
     for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb) {
         const auto& P = aux_blocks[ipb];
         const auto Pd = dummy.block(P.center);
@@ -275,7 +272,28 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                             std::fabs(qb[static_cast<std::size_t>(c) * P.n_cart
                                          + static_cast<std::size_t>(c)]));
         q_aux[ipb] = std::sqrt(qmax);
+        max_aux = std::max(max_aux, q_aux[ipb]);
     }
+
+    // Whitening acts independently on AO pairs. Pack just one triangle
+    // and omit pairs screened for every auxiliary block. Keep the original
+    // Schwarz threshold and per-block screen below.
+    std::vector<std::size_t> offsets(pairs.size());
+    std::vector<std::pair<int, int>> indices;
+    for (std::size_t ip = 0; ip < pairs.size(); ++ip) {
+        offsets[ip] = indices.size();
+        if (q_pair[ip] * max_aux < kSchwarzThr)
+            continue;
+        const auto [bi, bj] = pairs[ip];
+        const auto& a = orb_blocks[bi];
+        const auto& b = orb_blocks[bj];
+        for (int ia = 0; ia < a.n_cart; ++ia)
+            for (int ib = 0; ib < (bi == bj ? ia + 1 : b.n_cart); ++ib) {
+                const int mu = a.ao_start + ia, nu = b.ao_start + ib;
+                indices.emplace_back(mu * n_ao_ + nu, nu * n_ao_ + mu);
+            }
+    }
+    RealMatrix M3 = xt::zeros<double>({indices.size(), std::size_t(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
     for (std::ptrdiff_t ipair = 0;
@@ -288,6 +306,8 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         const int na = A.n_cart;
         const int nb = Bb.n_cart;
         const double q_ab = q_pair[static_cast<std::size_t>(ipair)];
+        if (q_ab * max_aux < kSchwarzThr)
+            continue;
         std::vector<double> buf;
         for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb) {
             if (q_ab * q_aux[ipb] < kSchwarzThr)
@@ -303,26 +323,17 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const RealMatrix& C = aux_c2s[ipb];
             const int ns = 2 * P.l + 1;
             const int q0 = aux_sph_start[ipb];
+            auto packed = offsets[static_cast<std::size_t>(ipair)];
             for (int ia = 0; ia < na; ++ia) {
-                const std::size_t mu =
-                    static_cast<std::size_t>(A.ao_start + ia);
-                for (int ib = 0; ib < nb; ++ib) {
-                    const std::size_t nu =
-                        static_cast<std::size_t>(Bb.ao_start + ib);
+                for (int ib = 0; ib < (diag ? ia + 1 : nb); ++ib, ++packed) {
                     const double* row =
                         buf.data()
                         + static_cast<std::size_t>(ia * nb + ib) * ncp;
-                    const std::size_t row_mn =
-                        mu * static_cast<std::size_t>(n_ao_) + nu;
-                    const std::size_t row_nm =
-                        nu * static_cast<std::size_t>(n_ao_) + mu;
                     for (int q = 0; q < ns; ++q) {
                         double v = 0.0;
                         for (int c = 0; c < ncp; ++c)
                             v += row[c] * C(c, q);
-                        M3(row_mn, static_cast<std::size_t>(q0 + q)) = v;
-                        if (!diag)
-                            M3(row_nm, static_cast<std::size_t>(q0 + q)) = v;
+                        M3(packed, static_cast<std::size_t>(q0 + q)) = v;
                     }
                 }
             }
@@ -332,12 +343,23 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     ATV_DEBUG("[df] 3-center integrals ms={:.1f}", elapsed_ms(t_3c));
     const auto t_gemm = LogClock::now();
 
-    // Both arrays are column-major. Multiply directly into B to avoid
-    // transposing W or copying the large AO-pair tensor through a temporary.
-    B_ = RealMatrix::from_shape(M3.shape());
-    const int rows = static_cast<int>(n2);
+    const int rows = static_cast<int>(indices.size());
+    auto fitted = RealMatrix::from_shape(M3.shape());
     linalg::internal::gemm('N', 'T', rows, n_aux_, n_aux_, 1.0, M3.data(), rows,
-                           W_.data(), n_aux_, 0.0, B_.data(), rows);
+                           W_.data(), n_aux_, 0.0, fitted.data(), rows);
+    M3 = RealMatrix{};
+
+    // Restore contiguous symmetric slices for exchange and RI-MP2.
+    B_ = RealMatrix::from_shape({n2, std::size_t(n_aux_)});
+#pragma omp parallel for schedule(static)
+    for (int q = 0; q < n_aux_; ++q) {
+        double* slice = B_.data() + std::size_t(q) * n2;
+        std::fill_n(slice, n2, 0.0);
+        for (std::size_t r = 0; r < indices.size(); ++r) {
+            const auto [mn, nm] = indices[r];
+            slice[mn] = slice[nm] = fitted(r, q);
+        }
+    }
     ATV_DEBUG("[df] B contraction ms={:.1f}", elapsed_ms(t_gemm));
 }
 
