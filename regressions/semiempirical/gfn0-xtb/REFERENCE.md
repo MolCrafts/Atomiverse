@@ -52,6 +52,33 @@ parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
 energy or force comparison.
 
 
+### Python replay
+
+With the semiempirical Python extension and matching molpy installed, run
+from the repository root against the checked-in pins.
+
+```bash
+cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
+python regressions/semiempirical/gfn0-xtb/public.py "${cases[@]}"
+```
+
+The client reuses one `Evaluate` per molecule, displaces the first atom by
+0.025 Å along x and restores it, and seeds every charge with 42 e before
+each call. It applies the same absolute limits above to the restored
+geometry and checks conservation at both geometries. Switching off
+`with_forces` must clear the previous forces. To check the energy gate,
+change only the total on line 2 of a scratch copy of the methanol pin
+to −7.5 Eh and pass the copied case directory to the client.
+
+The larger gradient input follows `benchmarks/perf/semiempirical/gfn0_water.h`.
+Repeat the pinned planar water at offsets
+`4 * (i % 4, (i // 4) % 4, i // 16)` Å for zero-based indices 0 through
+255, in O/H/H order. Use an isolated neutral singlet, the xTB command
+above with `--norestart`, and check that all occupations at 300 K are
+zero or two. Both calculations use one diagonalization without SCC.
+Compare the xTB internal SCF wall time with the public Python
+`driver.run(frame)` call including Frame exchange.
+
 ### CUDA comparison and algorithm
 
 Compile the same client as CUDA C++20 and link it with the CUDA build of

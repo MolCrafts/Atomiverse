@@ -99,6 +99,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::semiempirical::DFTB2
 
+::: ATV::cpu::semiempirical::GFN0
+
 ::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1
