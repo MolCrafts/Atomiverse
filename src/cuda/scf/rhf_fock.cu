@@ -506,7 +506,7 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
 }
 
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          const double* host_positions_bohr) {
+                          const double* positions_bohr) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
@@ -649,9 +649,9 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
-    if (host_positions_bohr) {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, host_positions_bohr,
-                                       3 * natm * sizeof(prec_t),
+    if (positions_bohr) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
+                                       3 * natm * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
     } else {
         const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);

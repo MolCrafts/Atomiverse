@@ -36,6 +36,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
@@ -204,7 +205,7 @@ struct RhfLoopState {
             internal::free_workspace_device(reference);
     }
     internal::NuclearIdentity identity;
-    std::vector<double> host_positions_bohr;
+    std::vector<double> positions_bohr;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
     RhfStage fock;
@@ -289,21 +290,20 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
         host_Z_.clear();
         return;
     }
-    host_Z_.resize(static_cast<std::size_t>(n));
-    // Standalone electronic integrals need the same coordinates as the
-    // multipoles, even when the classical Frame stores just one float.
-    if constexpr (kPrecisionMode == PrecisionMode::Single) {
-        loop_->host_positions_bohr.resize(3 * n);
+    // Preserve electronic input before classical pos_t rounding. Mixed
+    // reconstruction can also perturb nearly dependent DIIS histories.
+    if constexpr (kPrecisionMode != PrecisionMode::Double) {
+        auto& positions = loop_->positions_bohr;
+        positions.resize(3 * frame.nlocal());
         const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
                    z = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i) {
-            loop_->host_positions_bohr[3 * i] = x[i] * units::kAngstromInBohr;
-            loop_->host_positions_bohr[3 * i + 1] =
-                y[i] * units::kAngstromInBohr;
-            loop_->host_positions_bohr[3 * i + 2] =
-                z[i] * units::kAngstromInBohr;
+        for (std::size_t i = 0; i < frame.nlocal(); ++i) {
+            positions[3 * i] = x[i] * units::kAngstromInBohr;
+            positions[3 * i + 1] = y[i] * units::kAngstromInBohr;
+            positions[3 * i + 2] = z[i] * units::kAngstromInBohr;
         }
     }
+    host_Z_.resize(static_cast<std::size_t>(n));
     const auto type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < n; ++i)
         host_Z_[static_cast<std::size_t>(i)] = type[i];
@@ -377,8 +377,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
                                                     tol, max_iter, level_shift);
     }
     loop_->slot.cycle->build(ctx.stream, frame,
-                             host_current && !loop_->host_positions_bohr.empty()
-                                 ? loop_->host_positions_bohr.data()
+                             host_current && !loop_->positions_bohr.empty()
+                                 ? loop_->positions_bohr.data()
                                  : nullptr);
 }
 
@@ -583,6 +583,9 @@ template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    internal::IpRequest*, internal::EspFit*,
                                    const AfterSCF&);
 #ifndef ATV_GPU_HIP
+template int RHF::drive_loop_<CCSD>(cuda::Context&, cuda::Frame&, int, bool,
+                                    bool, CCSD*, bool, SelectedCI*,
+                                    internal::IpRequest*, internal::EspFit*);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
     SelectedCI*, internal::IpRequest*, internal::EspFit*, const AfterSCF&);

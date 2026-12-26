@@ -112,7 +112,7 @@ class RHFFockDevice {
                   double level_shift = 0.0);
 
     void build(const SolverContext& ctx, SCFWorkspace& ws,
-               const double* host_positions_bohr = nullptr);
+               const double* positions_bohr = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 
