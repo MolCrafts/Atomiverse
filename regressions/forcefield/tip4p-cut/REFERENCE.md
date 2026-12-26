@@ -62,3 +62,13 @@ Frame row adds its share of the fixed-point charge forces using the
 oxygen row resolved from tags at setup. The two passes cost linear work
 in the packed tile count for bounded bond shells, plus linear work and
 scratch space in atom count for site placement and redistribution.
+
+## Python replay
+
+From the repository root with Atomiverse and molpy installed, run
+`python -B regressions/forcefield/tip4p-cut/replay.py`. The client reads
+the shuffled atoms from the LAMMPS deck, converts topology tags to row
+indices and sorts the returned forces by tag. It checks all seven pins
+with the component bounds above. As a negative control it sets d to
+zero in the periodic case, requires a mismatch with that pin and checks
+the same output against the onsite pin.

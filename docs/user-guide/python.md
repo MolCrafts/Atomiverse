@@ -424,6 +424,59 @@ separately. For fixed-cell `MD` use the same registration with
 so the physical height remains `z + Lz * iz`. Rebuild before the occupied
 height range grows by more than `1 / alpha` from its initial value.
 
+### Implicit TIP4P water with cutoff electrostatics
+
+Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put
+the negative charge on the oxygen row. The pair places that charge on
+the bisector and returns its force to the three atoms. Supply equilibrium
+O–H length and H–O–H angle (in radians) even for distorted waters.
+Lengths, charges and energies follow the run style.
+
+This single point uses two waters in real units. The bond endpoints
+are zero-based rows. The bonds establish connected shells and add no
+spring energy. The three special weights apply to both LJ and Coulomb.
+
+```python
+import math
+
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 2] * 2, dtype=np.uint64))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008] * 2))
+atoms.insert("charge", np.array([-1.04, 0.52, 0.52] * 2))
+atoms.insert("x", np.array([1, 1.59, 1.59, 4, 4.59, 4.59]))
+atoms.insert("y", np.array([2, 2.76, 1.24] * 2))
+atoms.insert("z", np.ones(6))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 0, 3, 3], dtype=np.uint64))
+bonds.insert("atomj", np.array([1, 2, 4, 5], dtype=np.uint64))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["bonds"] = bonds
+
+pair = av.PairLJCutTip4pCut(
+    1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 9.0
+)
+pair.set_special_bonds(0, 0, 0)
+sim = av.Evaluate(device="cpu", units="real")
+sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 1.0))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The final optional `cut_coul` defaults to the LJ cutoff. Use
+`neighbor_cutoff()` to include both charge displacements before adding
+the skin. This local `Evaluate` pair uses shifted O–O LJ and unshifted
+cutoff electrostatics. It does not constrain the molecular geometry.
+
 ## OBC-II implicit solvent
 
 Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
