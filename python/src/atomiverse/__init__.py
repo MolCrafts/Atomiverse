@@ -83,6 +83,9 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``montecarlo.MoveSelector``           ``MoveSelector``            ``cpu::mc::MoveSelector``
 ``montecarlo.StateTransitions``       ``StateTransitions``        ``cpu::mc::StateTransitions``
 ``montecarlo.LinearKineticSolver``    ``LinearKineticSolver``     ``cpu::mc::LinearKineticSolver``
+``gpw.Kind``                          ``Kind``                    ``cpu::gpw::Kind``
+``gpw.GpwDft``                        ``GpwDft``                  ``cpu::gpw::GpwDft``
+``gpw.GpwResult``                     ``GpwResult``               ``cpu::gpw::GpwResult``
 ``pw.PW``                             ``PW``                      ``cpu::pw::PW``
 ``pw.PWResult``                       ``PWResult``                ``cpu::pw::PWResult``
 ``scf.RHF``                           ``RHF``                     ``cpu::scf::RHF``
@@ -191,7 +194,7 @@ build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
 spellings and the units.
 
 Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``pw``, ``kspace``,
+``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``gpw``, ``pw``, ``kspace``,
 ``potentials``). On an extension built without that module, importing the
 deep module raises ``MissingDomainError`` (an ``ImportError``) and the
 top-level name raises ``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.
@@ -365,6 +368,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
+    "Kind": ("atomiverse.gpw", "Kind"),
+    "GpwDft": ("atomiverse.gpw", "GpwDft"),
+    "GpwResult": ("atomiverse.gpw", "GpwResult"),
     "PW": ("atomiverse.pw", "PW"),
     "PWResult": ("atomiverse.pw", "PWResult"),
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),

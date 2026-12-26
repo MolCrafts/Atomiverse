@@ -81,6 +81,9 @@ void bind_vib(nb::module_& m);
 #ifdef ATV_HAS_FEM
 void bind_fem(nb::module_& m);
 #endif
+#ifdef ATV_HAS_GPW
+void bind_gpw(nb::module_& m);
+#endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
 #endif
@@ -432,6 +435,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_FEM
     bind_fem(m);
+#endif
+#ifdef ATV_HAS_GPW
+    bind_gpw(m);
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
