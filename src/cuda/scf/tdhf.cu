@@ -16,14 +16,6 @@ struct Root {
     int info;
 };
 
-struct Jacobi {
-    syevjInfo_t params{};
-    ~Jacobi() {
-        if (params)
-            cusolverDnDestroySyevjInfo(params);
-    }
-};
-
 // Each final contraction is a batch over i with contiguous (a,j,b)
 // or (j,a,b). OVOV also contains the permuted exchange (ib|ja).
 __global__ void assemble(double* plus, double* minus, const double* ovov,
@@ -136,20 +128,6 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     check_library(cusolverDnDsyevd_bufferSize(s.solver, vec, lower, m, L, m,
                                               lambda, &work),
                   "metric workspace");
-    Jacobi jacobi;
-    if (m > 512) {
-        check_library(cusolverDnCreateSyevjInfo(&jacobi.params),
-                      "Jacobi setup");
-        check_library(cusolverDnXsyevjSetTolerance(jacobi.params, 1e-15),
-                      "Jacobi tolerance");
-        check_library(cusolverDnXsyevjSetMaxSweeps(jacobi.params, 100),
-                      "Jacobi sweeps");
-        int jw = 0;
-        check_library(cusolverDnDsyevj_bufferSize(s.solver, vec, lower, m, Z, m,
-                                                  w2, &jw, jacobi.params),
-                      "Jacobi workspace");
-        work = std::max(work, jw);
-    }
     ATV_CUDA_CHECK(device_malloc(&s.work, sizeof(double) * work));
     ATV_CUDA_CHECK(cudaMemsetAsync(s.device, 0, k * sizeof(Root), stream));
     const double one = 1, zero = 0;
@@ -172,15 +150,9 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     };
     multiply(plus, L, tmp, m);
     multiply(L, tmp, Z, m, T);
-    if (jacobi.params)
-        check_library(cusolverDnDsyevj(s.solver, vec, lower, m, Z, m, w2,
-                                       s.work, work, s.status + 1,
-                                       jacobi.params),
-                      "iterative RPA");
-    else
-        check_library(cusolverDnDsyevd(s.solver, vec, lower, m, Z, m, w2,
-                                       s.work, work, s.status + 1),
-                      "dense RPA");
+    check_library(cusolverDnDsyevd(s.solver, vec, lower, m, Z, m, w2, s.work,
+                                   work, s.status + 1),
+                  "reduced RPA spectrum");
     multiply(L, Z, P, k);
     multiply(invT, Z, Q, k);
     normalize<<<(mk + 255) / 256, 256, 0, stream>>>(P, Q, w2, m, k);

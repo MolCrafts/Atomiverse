@@ -109,9 +109,11 @@ Triplets are dark. Reapply the original blocks before publishing any
 roots. Reject λ_min ≤ 1e-10 Ha, ω² ≤ 1e-10 Ha², failed solves and
 violations of the metric or residual bounds above.
 
-The reduced solve uses divide and conquer through 512 pairs and iterative
-cuSOLVER Jacobi above that size (100 sweeps at most). Both keep dense
-matrices. For n basis functions and m pairs, transformation costs O(n⁵),
+Both spectra use cuSOLVER divide and conquer with the same dense
+workspace. This avoids polling a convergence scalar after each Jacobi
+sweep. It trades the smaller projected Davidson problem for full spectral
+checks and matrix products across the entire response space.
+For n basis functions and m pairs, transformation costs O(n⁵),
 the eigensystems O(m³), and storage O(n⁴ + m²). The CPU uses Davidson
 above 512 pairs. The asymmetric water trimer (57 Cartesian functions,
 15 occupied, 42 virtual) checks its isolated first root in both channels.
