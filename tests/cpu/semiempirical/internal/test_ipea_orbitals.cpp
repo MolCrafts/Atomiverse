@@ -7,13 +7,17 @@ using ATV::cpu::semiempirical::internal::IpeaOrbitals;
 TEST(IpeaOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
     RealMatrix s = {{1., .2, -.1}, {.2, 1., .35}, {-.1, .35, 1.}};
     RealMatrix h = {{-.9, .1, .05}, {.1, -.36, .2}, {.05, .2, .15}};
-    IpeaOrbitals solver(s);
+    IpeaOrbitals solver(3);
+    const auto* storage = solver.coefficients().data();
     for (double shift : {-.12, .23}) {
+        s(0, 1) = s(1, 0) = shift;
+        solver.factor(s);
         h(1, 1) += shift;
         solver.diagonalize(h);
         const auto& eps = solver.eigenvalues();
         solver.backtransform(2);
         const auto& c = solver.coefficients();
+        EXPECT_EQ(storage, c.data());
         for (int k = 0; k < 2; ++k) {
             double norm[2] = {};
             for (int i = 0; i < 3; ++i) {
@@ -32,7 +36,8 @@ TEST(IpeaOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
     }
 }
 
-TEST(IpeaOrbitals, ConstructorRejectsIndefiniteOverlap) {
+TEST(IpeaOrbitals, FactorRejectsIndefiniteOverlap) {
     RealMatrix s = {{1., 2.}, {2., 1.}};
-    EXPECT_THROW((void)IpeaOrbitals(s), std::runtime_error);
+    IpeaOrbitals solver(2);
+    EXPECT_THROW(solver.factor(s), std::runtime_error);
 }

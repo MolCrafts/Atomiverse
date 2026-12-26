@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -20,28 +21,33 @@ void dtrsm_(const char*, const char*, const char*, const char*, const int*,
 
 namespace ATV::cpu::semiempirical::internal {
 
-// One geometry, including any vertical ions. All matrices are column-major.
+// One basis, refactored for each geometry including any vertical ions. All matrices are column-major.
 // GeneralizedEigenSolver factors S and recovers every orbital on every call.
 // Here the occupied subspace is known only after assigning degeneracies.
 class IpeaOrbitals {
   public:
-    explicit IpeaOrbitals(const linalg::RealMatrix& overlap) : lower_(overlap) {
-        const auto n = overlap.shape(0);
-        if (!n || n != overlap.shape(1)
-            || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
+    explicit IpeaOrbitals(std::size_t n) {
+        if (!n || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
             throw std::invalid_argument("IPEA: invalid overlap size");
         n_ = static_cast<int>(n);
+        lower_.resize({n, n});
+        vectors_.resize({n, n});
+        energies_.resize({n});
+        work_.resize(1 + 6 * n + 2 * n * n);
+        iwork_.resize(3 + 5 * n);
+    }
+
+    void factor(const linalg::RealMatrix& overlap) {
+        if (overlap.shape() != lower_.shape())
+            throw std::invalid_argument("IPEA: overlap size mismatch");
         for (double x : overlap)
             if (!std::isfinite(x))
                 throw std::invalid_argument("IPEA: nonfinite overlap");
+        std::copy_n(overlap.data(), overlap.size(), lower_.data());
         int info = 0;
         dpotrf_("L", &n_, lower_.data(), &n_, &info);
         if (info)
             throw std::runtime_error("IPEA: overlap is not positive definite");
-        vectors_.resize(overlap.shape());
-        energies_.resize({n});
-        work_.resize(1 + 6 * n + 2 * n * n);
-        iwork_.resize(3 + 5 * n);
     }
 
     void diagonalize(const linalg::RealMatrix& h) {
@@ -50,7 +56,7 @@ class IpeaOrbitals {
         for (double v : h)
             if (!std::isfinite(v))
                 throw std::invalid_argument("IPEA: nonfinite Hamiltonian");
-        vectors_ = h;
+        std::copy_n(h.data(), h.size(), vectors_.data());
         const int type = 1, lw = static_cast<int>(work_.size()),
                   liw = static_cast<int>(iwork_.size());
         int info = 0;

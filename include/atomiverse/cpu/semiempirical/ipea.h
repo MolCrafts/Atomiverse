@@ -2,6 +2,7 @@
 /// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (organic H/C/N/O, CPU).
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "atomiverse/cpu/component/qm_engine.h"
@@ -66,8 +67,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     /// @brief IPEA-xTB.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    explicit IPEA(int charge = 0, int multiplicity = 1)
-        : charge(charge), multiplicity(multiplicity) {}
+    explicit IPEA(int charge = 0, int multiplicity = 1);
+    ~IPEA() override;
+    IPEA(const IPEA&);
+    IPEA(IPEA&&) noexcept;
 
     std::string name() const override { return "ipea"; }
 
@@ -90,6 +93,8 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEngine {
     double last_vea() const { return vea_; }
 
   private:
+    struct Workspace;
+    std::unique_ptr<Workspace> workspace_;
     double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
