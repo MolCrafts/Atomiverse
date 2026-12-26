@@ -331,11 +331,13 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 }
             }
         }
-        if (!all_conv && !expanded)
+        if (!all_conv && m < n && !expanded)
             throw std::runtime_error(
                 "TDHFPack::tda: Davidson stalled above the residual tolerance");
 
-        if (all_conv) {
+        // At full dimension H is the complete symmetrized operator,
+        // including for finite-difference XC products.
+        if (all_conv || m == n) {
             Roots out;
             out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
             out.X = xt::zeros<double>(

@@ -805,7 +805,7 @@ the only occupied-to-virtual transition in STO-3G.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ExcitationChannel, RKS, RKSTDA, TDDFT
+from atomiverse import ExcitationChannel, RKS, TDA, TDDFT
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -820,7 +820,7 @@ frame["atoms"] = atoms
 mf = RKS("STO-3G", "PBE", tol=1e-12)
 mf.grid = "MatchPySCF"
 mf.run(frame)
-tda = RKSTDA(mf)
+tda = TDA(mf)
 print(tda.run(1).energy_ev, tda.run(1, ExcitationChannel.triplet).energy_ev)
 td = TDDFT(mf)
 result = td.run(1)
@@ -828,7 +828,7 @@ print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
 print(td.run(1, ExcitationChannel.triplet).energy_ev)
 ```
 
-`RKSTDA` solves the excitation block alone (`tda=True`). Full `TDDFT` also
+On RKS, `TDA(mf)` selects `RKSTDA` and solves the excitation block alone (`tda=True`). Full `TDDFT` also
 includes de-excitations. Both retain the reference and raise `RuntimeError`
 if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid

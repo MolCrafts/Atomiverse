@@ -58,11 +58,11 @@ to prepare the H₂ Frame. With a global hybrid, the exchange fraction enters
 the excitation block even when you omit de-excitations.
 
 ```python
-from atomiverse import ExcitationChannel, RKS, RKSTDA
+from atomiverse import ExcitationChannel, RKS, TDA
 
 mf = RKS("STO-3G", "B3LYP", tol=1e-10)
 mf.run(frame)
-response = RKSTDA(mf)
+response = TDA(mf)
 singlet = response.run(1)
 triplet = response.run(1, ExcitationChannel.triplet)
 print(singlet.energy_ev[0], triplet.energy_ev[0])
@@ -133,6 +133,9 @@ the twin kernel only; these micro-systems do not stress dense RPA scaling.
 - Closed-shell RKS response (`TDA<RKS>` / `TDDFT<RKS>`) solves densely up to
   \(n_{\mathrm{ov}} = 512\) and with the matrix-free Davidson solver above;
   singlet and triplet channels both carry the adiabatic \(f^{xc}\) kernel.
+  When the TDA subspace fills, Davidson retains twice the requested number
+  of lowest Ritz vectors and their matrix products. Restarts count toward
+  the same 300 iterations and keep the per-root residual limit of 1e-9 Ha.
   Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
   spin-flip response remain dense-only.
 - No restricted excitation windows, CVS or real-time TDDFT.
