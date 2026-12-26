@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
 namespace {
 using namespace ATV::cuda::scf::internal;
 
@@ -13,6 +14,16 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap) {
         double errors[8 * n], history[8 * n], out[n];
     } host{}, *device;
     ASSERT_EQ(cudaSuccess, ATV::cuda::device_malloc(&device, sizeof(host)));
+    cudaStream_t stream;
+    cudaGraph_t graph;
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaSuccess, cudaStreamCreate(&stream));
+    ASSERT_EQ(cudaSuccess,
+              cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
+    mix_amplitudes(&device->state, n, device->errors, device->history,
+                   device->out, stream);
+    ASSERT_EQ(cudaSuccess, cudaStreamEndCapture(stream, &graph));
+    ASSERT_EQ(cudaSuccess, cudaGraphInstantiate(&exec, graph, 0));
     for (bool overflow : {false, true}) {
         host.state = {};
         host.state.count = 9;
@@ -33,8 +44,8 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap) {
             host.history[n - 1] = std::numeric_limits<double>::max();
         ASSERT_EQ(cudaSuccess, cudaMemcpy(device, &host, sizeof(host),
                                           cudaMemcpyHostToDevice));
-        mix_amplitudes(&device->state, n, device->errors, device->history,
-                       device->out, nullptr);
+        ASSERT_EQ(cudaSuccess, cudaGraphLaunch(exec, stream));
+        ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
         ASSERT_EQ(cudaSuccess, cudaMemcpy(&host, device, sizeof(host),
                                           cudaMemcpyDeviceToHost));
         EXPECT_EQ(host.state.history, overflow ? 1 : 2);
@@ -46,11 +57,15 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap) {
     host.history[0] = std::numeric_limits<double>::infinity();
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));
-    mix_amplitudes(&device->state, n, device->errors, device->history,
-                   device->out, nullptr);
+    ASSERT_EQ(cudaSuccess, cudaGraphLaunch(exec, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(&host, device, sizeof(host), cudaMemcpyDeviceToHost));
     EXPECT_EQ(host.state.overflow, 1);
+    EXPECT_EQ(cudaSuccess, cudaGraphExecDestroy(exec));
+    EXPECT_EQ(cudaSuccess, cudaGraphDestroy(graph));
+    EXPECT_EQ(cudaSuccess, cudaStreamDestroy(stream));
     EXPECT_EQ(cudaSuccess, cudaFree(device));
 }
 } // namespace
+#endif

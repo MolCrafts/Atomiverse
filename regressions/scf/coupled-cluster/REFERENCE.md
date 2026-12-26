@@ -30,9 +30,10 @@ space. For history length h ≤ 8 and amplitude length L, overwriting slot s
 changes only Gram entries Gₛⱼ = Gⱼₛ = Δtₛ · Δtⱼ. Blocks reduce products
 over L and atomically add partial sums to the new row in O(hL) work.
 The bordered solve uses partial pivoting. A grid applies the weights
-to all amplitudes. Each retry checks the previous grid’s overflow flag
-before replacing the entire vector. Singular solves and nonfinite extrapolants remove one
-oldest vector per retry. A conditional graph tests the unmixed increment
+to all amplitudes. A nested device WHILE repeats the grid only if the
+previous extrapolant overflowed and a shorter history remains. Singular
+solves and nonfinite extrapolants remove the oldest vector on each retry.
+A nonfinite newest vector alone terminates the solve with an error. A conditional graph tests the unmixed increment
 after computing the mixed energy, so convergence on the cap is successful.
 
 ### External pins

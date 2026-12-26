@@ -3,7 +3,9 @@
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/error.cuh>
 #include <cmath>
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
 #include <cub/block/block_reduce.cuh>
 
 namespace ATV::cuda::scf::internal {
@@ -11,7 +13,7 @@ namespace ATV::cuda::scf::internal {
 struct CcDiis {
     int count, history;
     double gram[64], row[8], weights[9];
-    int overflow, apply;
+    int overflow;
 };
 
 // Only the newly overwritten slot changes. Block sums share one atomic
@@ -33,8 +35,9 @@ static __global__ void gram_row(CcDiis* state, int size, const double* errors) {
 
 // Retry singular systems locally. Overflow during parallel application
 // invalidates the entire candidate, including otherwise finite blocks.
-static __global__ void solve_weights(CcDiis* state, bool first) {
-    state->apply = 0;
+static __global__ void solve_weights(CcDiis* state, bool first,
+                                     cudaGraphConditionalHandle retry) {
+    cudaGraphSetConditional(retry, 0);
     if (first) {
         int slot = state->count % 8;
         for (int i = 0; i < 8; ++i) {
@@ -101,7 +104,7 @@ static __global__ void solve_weights(CcDiis* state, bool first) {
 
         if (!failed) {
             state->history = m;
-            state->apply = 1;
+            cudaGraphSetConditional(retry, 1);
             return;
         }
     }
@@ -111,7 +114,7 @@ static __global__ void solve_weights(CcDiis* state, bool first) {
 static __global__ void apply_weights(CcDiis* state, int size,
                                      const double* history, double* t) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p >= size || !state->apply)
+    if (p >= size)
         return;
     int m = state->history, start = (state->count + 1 - m) % 8;
     double sum = 0;
@@ -127,9 +130,37 @@ inline void mix_amplitudes(CcDiis* state, int size, const double* errors,
                            cudaStream_t stream) {
     const int blocks = (size + 255) / 256;
     gram_row<<<dim3(blocks, 8), 256, 0, stream>>>(state, size, errors);
-    for (int attempt = 0; attempt < 8; ++attempt) {
-        solve_weights<<<1, 1, 0, stream>>>(state, attempt == 0);
-        apply_weights<<<blocks, 256, 0, stream>>>(state, size, history, t);
-    }
+    // As in the plane-wave Davidson sweep, insert a nested WHILE between
+    // two captures of the outer iteration. Reset its handle on every entry.
+    cudaStreamCaptureStatus status;
+    cudaGraph_t outer;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &outer));
+    cudaGraphConditionalHandle retry;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+        &retry, outer, 0, cudaGraphCondAssignDefault));
+    solve_weights<<<1, 1, 0, stream>>>(state, true, retry);
+    const cudaGraphNode_t* tails;
+    size_t count;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
+                                            &tails, nullptr, &count));
+    // The scalar solve is the sole predecessor on this stream.
+    cudaGraphNode_t solve = tails[0];
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &outer));
+    cudaGraphNodeParams params{};
+    params.type = cudaGraphNodeTypeConditional;
+    params.conditional.type = cudaGraphCondTypeWhile;
+    params.conditional.size = 1;
+    params.conditional.handle = retry;
+    cudaGraphNode_t node;
+    ATV_CUDA_CHECK(cudaGraphAddNode(&node, outer, &solve, nullptr, 1, &params));
+    cudaGraph_t body = params.conditional.phGraph_out[0];
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+        stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
+    apply_weights<<<blocks, 256, 0, stream>>>(state, size, history, t);
+    solve_weights<<<1, 1, 0, stream>>>(state, false, retry);
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+        stream, outer, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
 }
 } // namespace ATV::cuda::scf::internal
+#endif
