@@ -117,6 +117,18 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cpu::minimizer::LBFGS
 
+Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
+Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
+for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
+
+::: ATV::cpu::minimizer::InternalCoordinates
+
+::: ATV::cpu::minimizer::InternalCoordinates::inner_iterations
+
+::: ATV::cuda::minimizer::InternalCoordinates
+
+::: ATV::cuda::minimizer::InternalCoordinates::inner_iterations
+
 `ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
 line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.

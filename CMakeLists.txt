@@ -511,6 +511,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
         src/cpu/minimize/cell_relax.cpp
@@ -710,6 +711,7 @@ if(ATV_BUILD_GPU)
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
+            src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
             src/cuda/minimize/conv_check.cu
