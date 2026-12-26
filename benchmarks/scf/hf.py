@@ -60,6 +60,10 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     common = dict(entrypoint="benchmarks.scf.hf:atv_adapter", engine="atomiverse", role="atv")
     result = [Participant(id="atv.cpu", backend="cpu", required=True,
                           options={"max_memory_mb": 4000.0}, **common)]
+    reference = Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
+                            entrypoint="benchmarks.scf.hf:pyscf_adapter")
+    if task == "spin_square":
+        return [*result, reference]
     cuda_reason = None
     if method not in {"RHF", "UHF"}:
         cuda_reason = f"CUDA {method} is not implemented"
@@ -68,8 +72,7 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     result.append(Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
                               unavailable_reason=cuda_reason, **common))
     result.extend([
-        Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
-                    entrypoint="benchmarks.scf.hf:pyscf_adapter"),
+        reference,
         Participant(id="gpu4pyscf.cuda", engine="gpu4pyscf", backend="cuda", role="oracle",
                     entrypoint="benchmarks.scf.hf:pyscf_adapter"),
     ])
@@ -97,11 +100,17 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     if neel:
         checks.append(Check(observable="spin_mixing_norm", unit="dimensionless", atol=1e-4,
                             justification="Converged alpha/beta AO density block; both engines must also exceed 0.1."))
+    if task == "spin_square":
+        model["conv_tol_grad"] = 1e-10
+        checks.append(Check(observable="spin_square", unit="dimensionless", atol=1e-9,
+                            justification="Occupied spin overlap against PySCF UHF.spin_square()[0]."))
     selected_systems = systems(*names)
     if basis != "STO-3G":
         for selected in selected_systems:
             selected.tiers = [tier for tier in selected.tiers if tier != "smoke"]
     capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
+    if task == "spin_square":
+        capability = "hf.spin_square"
     return Row(id=f"{method.lower()}.{suffix}", label=f"{method} {basis} {task} ({guess})",
                capability=capability, task=task, model=model, systems=selected_systems,
                participants=participants(method, basis, task, guess), reference="pyscf.cpu",
@@ -154,6 +163,14 @@ def _correlation_observables(hf, total, correlation, **components):
                    - sum(values[name] for name in components)) > 1e-10):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
+
+
+def _checked_spin_square(system: System, energy: float, s2: float) -> float:
+    if not math.isfinite(s2):
+        raise ScientificFailure("Nonfinite spin squared")
+    if system.id == "h2_broken" and (s2 <= 0.0 or abs(energy + 0.9577067934055414) > 1e-8):
+        raise ScientificFailure("H2 did not reach the pinned broken-symmetry solution")
+    return s2
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -242,6 +259,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
             if correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
@@ -361,6 +380,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.diis_start_cycle = row.model["diis_start_cycle"]
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
+        if system.id == "h2_broken":
+            mf.init_guess_breaksym = "mix"
         correlation = None
         if correlation_method is not None:
             mf.chkfile = None
@@ -384,6 +405,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
             if mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)

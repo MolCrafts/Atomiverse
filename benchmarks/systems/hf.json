@@ -24,6 +24,21 @@
       "performance"
     ]
   },
+  "h2_broken": {
+    "id": "h2_broken",
+    "label": "H2, 1.50 Angstrom, broken symmetry",
+    "atomic_numbers": [1, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 1.5]],
+    "tiers": ["smoke", "acceptance"]
+  },
+  "oh": {
+    "id": "oh",
+    "label": "OH doublet, 0.96966 Angstrom",
+    "atomic_numbers": [8, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 0.96966]],
+    "spin": 1,
+    "tiers": ["smoke", "acceptance"]
+  },
   "h2_stretched": {
     "id": "h2_stretched",
     "label": "H2, 0.90 Angstrom, nonzero force",

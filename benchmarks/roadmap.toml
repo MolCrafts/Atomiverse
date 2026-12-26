@@ -434,11 +434,12 @@ reason = "Independent trajectory warm-start rows not migrated."
 id = "hf.spin_square"
 chapter = "hartree-fock.md"
 label = "Spin squared analysis"
-scope = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
-rows = []
-cpu = "pending_migration"
+scope = "Collinear UHF and UKS determinant spin squared. GHF spinors are outside this diagnostic."
+rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu_rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
+reason = "Live UHF spin and energy comparisons with PySCF, plus UKS LSDA pins in regressions/scf/uhf."
 
 [[capabilities]]
 id = "hf.spherical"
