@@ -1366,6 +1366,13 @@ std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
     if (count > c || 50.0 * count * c * c >= double(d) * d)
         return dense();
 
+    // The two contractions in M are transposes up to roundoff. Do not
+    // discard a significant skew part when taking a symmetric eigenvalue.
+    for (int i = 0; i < c; ++i)
+        for (int j = 0; j < i; ++j)
+            if (std::abs(mij(i, j) - mij(j, i)) > 1e-12)
+                return dense();
+
     // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
     // P exchanges the holes and commutes with the doubles diagonal.
     const double minus = (1 - std::sqrt(3.0)) / 2;

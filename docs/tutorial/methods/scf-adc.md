@@ -249,9 +249,9 @@ are in ascending order. `ADC` keeps the reference alive and reads its most
 recent calculation. Finish each call before rerunning RHF. Neither projection
 reruns RHF or changes `frame.meta["energy"]`.
 
-Both methods default to one root. For (o) occupied and (v) virtual
-orbitals, choose (1 \le c =) `n_core` (\le o). The CVS root count
-ranges from 1 through (c + vc(2o-c)). Selecting all occupied orbitals
+Both methods default to one root. For o occupied and v virtual
+orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
+count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals
 recovers ordinary IP for the same requested roots. Large spectra can require
 a dense matrix of this dimension.
 
