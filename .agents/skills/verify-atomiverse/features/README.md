@@ -22,6 +22,25 @@ archived comparisons and build requirements.
 See [GPW net Mulliken DFT+U and SHAKE drift](gpw-u-and-shake.md) for the
 CP2K and LAMMPS comparisons on the landed revisions.
 
+## Python lint (lint-python)
+
+Commit `2c2832e86` added the Ruff hook and `c967c263f` merged it into dev.
+CPU and CUDA states are both inapplicable. This repository check has no
+[benchmark catalogue](../../../../benchmarks/roadmap.toml) ID.
+
+Run these commands in a product checkout containing the merge. The
+verification worktree may have an older hook configuration.
+
+```bash
+git merge-base --is-ancestor c967c263f HEAD
+uvx pre-commit run ruff-check --hook-stage pre-commit --files python/src/atomiverse/units.py
+uvx pre-commit run ruff-check --hook-stage pre-merge-commit --files python/src/atomiverse/units.py
+```
+
+Both runs should report `Passed`. The hook uses isolated Ruff rules
+`E9,F` and excludes raw oracle inputs, outputs and regression archives.
+A run with only excluded files reports `Skipped`.
+
 ## Paired field, solvent and electronic structure runs
 
 Read the CPU and CUDA fields in the product checkout's
