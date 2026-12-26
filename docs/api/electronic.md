@@ -35,6 +35,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::TkatchenkoScheffler
 
+::: ATV::cuda::scf::TkatchenkoScheffler
+
 ::: ATV::cpu::scf::UKS
 
 ::: ATV::cpu::scf::SlaterDeterminant

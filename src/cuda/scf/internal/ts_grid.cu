@@ -14,6 +14,21 @@ T* ptr(thrust::device_vector<T>& v) {
     return v.data().get();
 }
 
+// Translate element templates on the same device positions as the AOs.
+__global__ void translate(const GridPoint* templates, const int* starts,
+                          const int* offsets, const double* xyz,
+                          GridPoint* points) {
+    int a = blockIdx.y, j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= starts[a + 1] - starts[a])
+        return;
+    auto p = templates[offsets[a] + j];
+    p.parent_atom = a;
+    p.x += xyz[3 * a];
+    p.y += xyz[3 * a + 1];
+    p.z += xyz[3 * a + 2];
+    points[starts[a] + j] = p;
+}
+
 // Point-contiguous columns for the two signed quadrature GEMMs.
 __global__ void basis(SCFWorkspace w, const GridPoint* points, int count,
                       double* phi, double* derivative) {
@@ -212,19 +227,22 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
     free_atoms = free;
     BeckeGrid grid(atoms.data(), n, cpu::scf::GridLevel::MatchPySCF);
     pairs = grid.pairs();
-    auto templates = grid.atomic_templates();
-    std::vector<GridPoint> raw;
-    for (int a = 0; a < n; a++) {
-        const auto& atom = atoms[a];
-        for (auto p : templates[atom.Z]) {
-            p.x += atom.pos[0];
-            p.y += atom.pos[1];
-            p.z += atom.pos[2];
-            p.parent_atom = a;
-            raw.push_back(p);
-        }
+    auto atomic = grid.atomic_templates();
+    std::array<int, atomic.size()> base{};
+    std::vector<GridPoint> flat;
+    for (size_t i = 0; i < atomic.size(); ++i) {
+        base[i] = flat.size();
+        flat.insert(flat.end(), atomic[i].begin(), atomic[i].end());
     }
-    points = raw;
+    templates = flat;
+    std::vector<int> start(n + 1), offsets_by_atom(n);
+    for (int i = 0; i < n; i++) {
+        start[i + 1] = start[i] + atomic[z[i]].size();
+        offsets_by_atom[i] = base[z[i]];
+    }
+    starts = start;
+    offsets = offsets_by_atom;
+    points.resize(start.back());
 }
 void TsGrid::prepare(const SCFWorkspace& w, cudaStream_t s) {
     stream = s;
@@ -241,6 +259,9 @@ void TsGrid::prepare(const SCFWorkspace& w, cudaStream_t s) {
     phi.resize(4 * n * batch);
     product.resize(n * batch);
     potential.resize(n * n);
+    translate<<<dim3((templates.size() + 255) / 256, na), 256, 0, s>>>(
+        ptr(templates), ptr(starts), ptr(offsets), w.d_atom_pos, ptr(points));
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 void TsGrid::evaluate(const SCFWorkspace& w) {
     const int n = w.n;

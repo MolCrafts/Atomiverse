@@ -24,7 +24,8 @@ class TsGrid {
     thrust::device_vector<Neutral::Sample> samples;
     thrust::device_vector<double> tangent;
     thrust::device_vector<cpu::scf::internal::BeckeGrid::Pair> pairs;
-    thrust::device_vector<cpu::scf::GridPoint> points;
+    thrust::device_vector<cpu::scf::GridPoint> points, templates;
+    thrust::device_vector<int> starts, offsets;
     thrust::device_vector<Atom> free_atoms, scaled;
     thrust::device_vector<TsContribution> terms;
     thrust::device_vector<int> invalid;

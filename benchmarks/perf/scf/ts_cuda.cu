@@ -24,6 +24,7 @@ ATV_PERF_CASE(s, {"scf.ts-cuda",
     if (!std::isfinite(ts.correction.energy))
         throw std::runtime_error("nonfinite TS energy");
     s.metric("atoms", 3 * waters, "count");
+    s.metric("iterations", hf.iterations(), "count");
     s.metric("grid_points", ts.grid_points, "count");
     s.metric("nao", 7 * waters, "count");
     s.metric("occupied_virtual", 10 * waters * waters, "count");

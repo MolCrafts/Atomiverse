@@ -1,4 +1,4 @@
-# Molecular DFT dispersion corrections (D3BJ, D4)
+# Molecular dispersion corrections (D3BJ, D4, TS)
 
 > The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
 
@@ -186,3 +186,39 @@ eval): PASS at \(1\times 10^{-6}\) Ha vs the offline pin.
 
 - E. Caldeweyher, S. Ehlert, A. Hansen, H. Neugebauer, S. Spicher,
   C. Bannwarth, S. Grimme, *J. Chem. Phys.* **150**, 154122 (2019)
+
+## Molecular Tkatchenko–Scheffler dispersion
+
+For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
+reference with occupied and virtual orbitals. The reference must outlive
+the correction. This example evaluates H₂ at 0.74 Å with radius scale
+0.94 and Fermi steepness 20.
+
+```cpp
+#include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
+#include <iostream>
+
+int main() {
+    ATV::cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_atomic_number)[i] = 1;
+        frame.span(ATV::kAtom_mass)[i] = 1.008;
+        frame.span(ATV::kAtom_x)[i] = 0.;
+        frame.span(ATV::kAtom_y)[i] = 0.;
+        frame.span(ATV::kAtom_z)[i] = i * .74;
+    }
+    ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
+    ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
+    auto total = ts.run(frame);
+    std::cout << total.energy << " " << ts.correction.energy << "\n";
+}
+```
+
+For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
+and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
+The returned total and `correction` use eV and eV/Å. The Frame receives
+the total in run units. The relaxed force includes changes in the moving
+quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled
+atomic parameters and `fixed_forces` for the pair forces at frozen volumes
+(Ha/Bohr). The dense device response needs storage proportional to the
+fourth power of the AO count. Point charges and periodic boxes are unsupported.

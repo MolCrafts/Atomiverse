@@ -105,3 +105,26 @@ column and atomically adds them to both endpoints, counting energy only
 at the row endpoint. Work is O(N²) with O(N) device storage and constant
 scratch per block. This checks fixed-volume forces and adjoints independently
 of the density and orbital response.
+
+## CUDA replay and response
+
+Compile the same client as CUDA with `-DTS_CUDA` and link to the CUDA
+HF target. Compare all printed values with the CPU replay using the
+FP64 bound above. Both sweeps use the signed parent volumes. The reverse
+sweep contracts the Becke product derivative as
+dW = W Σa (δa,parent − Pa/ΣP) d log Pa, where Pa is the product of
+pair switches. Use the same 1e-14 reciprocal cutoff as the CPU grid.
+A signed GEMM forms V without taking square roots of weights.
+
+For Kμν,κλ = 4(μν|κλ) − (μκ|νλ) − (μλ|νκ), four successive GEMMs
+rotate one AO index at a time into virtual, occupied, virtual and
+occupied orbitals. Adding εa − εi to the diagonal gives the singlet
+Hessian A. Solve Az = 4 Cvᵀ V Co with pivoted LU. Set
+D = −sym(Cv z Coᵀ), where sym averages a matrix with its transpose,
+and W = −sym(Cv z εo Coᵀ) + 2 Co Coᵀ (V + K D/4) Co Coᵀ.
+The orbital gradient is D:Fˣ − W:Sˣ. Since K D/4 = J(D) − Kexchange(D)/2
+for symmetric D, self-adjointness moves the occupied overlap contribution
+onto W. The same s/p derivative kernels as RHF contract the skeleton
+directly. No coordinate-indexed response tensor is needed. For n AOs and
+m occupied-virtual pairs the transform costs O(n⁵), LU costs O(m³) and
+storage is O(n⁴). The grid keeps two sweeps with bounded AO scratch.
