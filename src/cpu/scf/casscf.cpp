@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -210,11 +211,14 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             "casscf_energy: ncore=" + std::to_string(ncore)
             + " is negative (nelecas too large for the reference occupation)");
     }
-    if (ncore + ncas > n_mo) {
-        throw std::invalid_argument("casscf_energy: ncore+ncas="
-                                    + std::to_string(ncore + ncas)
-                                    + " exceeds n_mo=" + std::to_string(n_mo));
+    if (nvirt < 0) {
+        throw std::invalid_argument(
+            "casscf_energy: ncore+ncas="
+            + std::to_string(static_cast<long long>(ncore) + ncas)
+            + " exceeds n_mo=" + std::to_string(n_mo));
     }
+
+    ci_dimension(ncas, n_act, n_act);
 
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
     pairs.reserve(
@@ -250,6 +254,9 @@ void CasscfCycle::casci() {
     const int n = static_cast<int>(C.shape(0)), m = ncore + ncas;
     if (n <= 0 || n > std::numeric_limits<int>::max() / n / n)
         throw std::overflow_error("CASSCF: AO dimensions exceed BLAS range");
+    const auto ao = C.shape(0);
+    if (ints.ERI.shape() != std::array{ao, ao, ao, ao} || n_mo > n)
+        throw std::invalid_argument("CASSCF: inconsistent AO dimensions");
     const int cube = n * n * n;
     std::vector<double> first(static_cast<std::size_t>(m) * cube);
     std::vector<double> second(static_cast<std::size_t>(m) * n * n);
@@ -336,6 +343,8 @@ void CasscfCycle::gradient() {
         const int q = pairs[k].second;
         // grad = 2(F_pq − F_qp). dE/dκ = −grad for κ = K_qp.
         grad[k] = 2.0 * (F(p, q) - F(q, p));
+        if (!std::isfinite(grad[k]))
+            throw std::runtime_error("CASSCF: nonfinite orbital gradient");
         gmax = std::max(gmax, std::abs(grad[k]));
     }
 

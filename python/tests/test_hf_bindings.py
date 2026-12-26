@@ -461,6 +461,6 @@ def test_nevpt2_rejects_invalid_reference_and_active_space():
     with pytest.raises(TypeError):
         scf.NEVPT2(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
     method = scf.NEVPT2(scf.RHF("STO-3G"))
-    for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4)]:
+    for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4), (2**31 - 1, 0)]:
         with pytest.raises(ValueError):
             method.run(h2_frame(), *dimensions)

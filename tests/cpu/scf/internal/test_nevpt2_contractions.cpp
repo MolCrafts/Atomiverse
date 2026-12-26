@@ -16,6 +16,22 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionGroupsSpinsAndRepeatedParticles) {
     EXPECT_NEAR(internal::nevpt2_correction(h, g, ci, 0, 1, 0),
                 -2 * 0.09 / 2.8 - 0.04 / 5.6, 1e-13);
 }
+
+TEST(Nevpt2Contractions, Nevpt2CorrectionUsesOneDyallGapPerSpatialPattern) {
+    // Sr puts one electron at +4. The other can remain at -1 (amplitude
+    // 0.3) or move to +1 (amplitude 0.2), each in either spin channel.
+    xt::xtensor<double, 2> h = {{-1, 0, 0.3}, {0, 1, 0}, {0.3, 0, 4}};
+    xt::xtensor<double, 4> g = xt::zeros<double>({3, 3, 3, 3});
+    for (int i : {0, 1})
+        for (int j : {0, 2})
+            g(i, 1 - i, j, 2 - j) = g(j, 2 - j, i, 1 - i) = 0.2;
+    CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
+    constexpr double norm = 2 * (0.09 + 0.04);
+    constexpr double moment = 2 * (5 * 0.09 + 7 * 0.04);
+    EXPECT_NEAR(internal::nevpt2_correction(h, g, ci, 0, 2, 0),
+                -norm * norm / moment, 1e-13);
+}
+
 TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange) {
     xt::xtensor<double, 2> h = xt::zeros<double>({5, 5});
     h(0, 0) = -3;

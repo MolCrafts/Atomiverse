@@ -2,6 +2,7 @@
 /// for the relation to PySCF mrpt.nevpt2.NEVPT.kernel and _norm_to_energy.
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cmath>
@@ -130,7 +131,9 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
                             - std::popcount(spins >> holes)
                         != alpha_change)
                         continue;
+#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (patterns.size() > batch)
+#endif
                     for (std::size_t offset = 0; offset < patterns.size();
                          offset += batch) {
                         const auto rows =
