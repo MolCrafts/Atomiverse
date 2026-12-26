@@ -34,7 +34,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
-| T-REMD | ✓ | ○ | |
+| T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins in regressions/path/replica-exchange/. [evidence](../../regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | |
 | Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
 

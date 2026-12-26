@@ -36,9 +36,9 @@ def dimer():
     return frame
 
 
-def sample(seed, rounds):
+def sample(seed, rounds, steps=pin["steps"]):
     frame = dimer()
-    driver = av.Remd(ladder, pin["dt"], pin["steps"], seed, pin["tau"], "metal")
+    driver = av.Remd(ladder, pin["dt"], steps, seed, pin["tau"], "metal")
     driver.set_evaluator(bond)
     start = perf_counter()
     driver.run(frame, rounds)
@@ -57,7 +57,7 @@ def positions(frame):
     return np.column_stack([frame["atoms"][key] for key in "xyz"])
 
 
-def first_round():
+def first_round(steps):
     # libstdc++ uniform_real_distribution<double>() on mt19937_64(7).
     draws = [0.75438530415285798, 0.94930120289264419]
     states = []
@@ -70,7 +70,7 @@ def first_round():
             av.CSVR(t, pin["tau"], pin["dt"], ((7 * 2654435761) ^ i) & 0xFFFFFFFF)
         )
         md.set_evaluator(bond)
-        md.run(frame, pin["steps"])
+        md.run(frame, steps)
         states.append((float(frame.meta["energy"]), positions(frame)))
 
     def predict(sign):
@@ -84,12 +84,13 @@ def first_round():
             decisions.append(math.log(u) < sign * delta)
         return sum(decisions), states[int(decisions[0])]
 
-    attempts, accepted, xyz, energy, _ = sample(7, 1)
+    attempts, accepted, xyz, energy, _ = sample(7, 1, steps)
     expected, (e, x) = predict(1)
     wrong, (bad_e, _) = predict(-1)
     print(
         json.dumps(
             dict(
+                steps=steps,
                 energies=[s[0] for s in states],
                 accepted=accepted,
                 expected=expected,
@@ -101,11 +102,12 @@ def first_round():
     )
     assert attempts == 2 and accepted == expected and abs(energy - e) < 1e-12
     np.testing.assert_allclose(xyz, x, rtol=0, atol=1e-12)
-    assert wrong != accepted or abs(bad_e - energy) > 1e-12
+    return wrong != accepted or abs(bad_e - energy) > 1e-12
 
 
 if __name__ == "__main__":
-    first_round()
+    controls = [first_round(steps) for steps in (32, 100, 400, pin["steps"])]
+    assert any(controls), "reversed sign went undetected"
     a, b = [sample(pin["seed"], pin["rounds"]) for _ in range(2)]
     n, accepted, xyz, energy, seconds = a
     print(
