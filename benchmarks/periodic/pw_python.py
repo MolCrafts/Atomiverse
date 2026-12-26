@@ -110,6 +110,19 @@ def solve(row, system, *, energy_only=False):
         pw.degauss = model["degauss_ry"]
         pw.extra_bands = model["extra_bands"]
 
+    if model["fermi_dirac"]:
+        require_close(
+            "bands",
+            (model["expected_electrons"] + 1) // 2 + pw.extra_bands,
+            settings["bands"],
+        )
+    if system.spin:
+        require_close(
+            "initial spin",
+            (pw.multiplicity - 1) / model["expected_electrons"],
+            settings["starting_magnetization(1)"],
+        )
+
     def validate(result):
         if (
             not result.converged
@@ -188,11 +201,10 @@ def main():
         settings = deck_settings(row, system)
         if pin["case"] != row.id or settings != pin["settings"]:
             raise ValueError(f"{row.id}: stale pin")
+        run_energy = solve(row, system, energy_only=True)
+        (energy_check,) = (c for c in row.checks if c.observable == "energy_hartree")
         require_close(
-            "run",
-            solve(row, system, energy_only=True),
-            pin["observables"]["energy_hartree"],
-            1e-5,
+            "run", run_energy, pin["observables"]["energy_hartree"], energy_check.atol
         )
         (participant,) = (p for p in row.participants if p.id == "qe.cpu")
         oracle = oracle_adapter(row, system, participant, threads)
@@ -205,6 +217,12 @@ def main():
             )
             cpu = time.perf_counter() - start
             actual = json.loads(output.splitlines()[-1])
+            require_close(
+                "run versus derivatives",
+                run_energy,
+                actual["observables"]["energy_hartree"],
+                1e-8,
+            )
             start = time.perf_counter()
             reference = oracle()
             qe = time.perf_counter() - start
@@ -225,6 +243,7 @@ def main():
                     dict(
                         case=row.id,
                         repeat=repeat,
+                        run_energy_ha=run_energy,
                         threads=threads,
                         settings=settings,
                         tol=row.model["tol"],
