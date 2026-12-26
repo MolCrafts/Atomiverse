@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -1006,35 +1005,31 @@ void Frame::build_special_list() {
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
     int widest = 0;
+    // Stamp visits with the root row so each search touches only its
+    // three shells, even for a frame containing many small molecules.
+    std::vector<int> visited(static_cast<std::size_t>(n), -1);
+    std::vector<int> frontier, next;
     for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
-            }
-        }
+        visited[root] = root;
+        frontier.assign(1, root);
         auto& out = rows[static_cast<std::size_t>(root)];
-        for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
-            if (depth == 1)
-                out.n12 = static_cast<int>(out.values.size());
-            else if (depth == 2)
-                out.n13 = static_cast<int>(out.values.size());
-            else
-                out.n14 = static_cast<int>(out.values.size());
+        for (int* count : {&out.n12, &out.n13, &out.n14}) {
+            next.clear();
+            for (int row : frontier) {
+                for (int partner : adjacency[row]) {
+                    if (visited[partner] == root)
+                        continue;
+                    visited[partner] = root;
+                    next.push_back(partner);
+                }
+            }
+            // Keep the original row order within each shell, independent
+            // of bond insertion order and the numerical values of tags.
+            std::sort(next.begin(), next.end());
+            for (int row : next)
+                out.values.push_back(tags[row]);
+            *count = static_cast<int>(out.values.size());
+            frontier.swap(next);
         }
         widest = std::max(widest, static_cast<int>(out.values.size()));
     }

@@ -608,6 +608,32 @@ TEST(Frame, ValidateGhostsReportsEveryProblemAtOnce) {
     EXPECT_EQ(cpu::validate_ghosts(c, f).size(), 3u);
 }
 
+TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
+    cpu::Frame frame(7);
+    for (int i = 0; i < 7; ++i)
+        frame.span(kAtom_tag)[i] = 10 - i;
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 7);
+    // Two routes to 7, a fourth hop to 5, and an isolated atom 4.
+    frame.add_bond(10, 8, 0);
+    frame.add_bond(10, 9, 0);
+    frame.add_bond(8, 7, 0);
+    frame.add_bond(9, 7, 0);
+    frame.add_bond(7, 6, 0);
+    frame.add_bond(6, 5, 0);
+    frame.build_special_list();
+
+    const auto counts = frame.span(kAtom_nspecial);
+    const auto partners = frame.span(kAtom_special);
+    EXPECT_EQ(counts(0, 0), 2);
+    EXPECT_EQ(counts(0, 1), 3);
+    ASSERT_EQ(counts(0, 2), 4);
+    for (int slot = 0; slot < 4; ++slot)
+        EXPECT_EQ(partners(0, slot), 9 - slot);
+    EXPECT_EQ(counts(5, 2), 4);
+    EXPECT_EQ(counts(6, 2), 0);
+}
+
 TEST(Frame, AddBondRejectsUnknownEndpoint) {
     cpu::Frame f(4);
     EXPECT_THROW(f.add_bond(0, 99, 1), std::runtime_error);
