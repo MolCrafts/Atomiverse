@@ -11,7 +11,8 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| NVT Metropolis | ✓ | ○ | Single rank; O(N) trial energy |
+| NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
+| Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
 | Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
@@ -44,5 +45,5 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
 | FEP (same soft-core path) | ✓ | ○ | |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
-| Widom insertion | ✓ | ○ | Observer / snapshot estimator |
+| Widom insertion | ✓ | ○ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

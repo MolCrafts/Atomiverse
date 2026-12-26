@@ -29,6 +29,16 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::UHF
 
+For spin-conserving UHF excitations, include
+`atomiverse/cuda/scf/tdhf.cuh`. After a standalone `mf.run(frame)`, use
+`TDA<UHF> td{mf}` and call `td.run(n_states)` before another solve or
+`mf.shutdown()`. Keep `mf` alive while using `td`. The dense solver accepts
+up to 512 singles and returns roots above 0.001 Ha. The
+[UHF replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/uhf-tda.cpp)
+shows how to retrieve both spin blocks with `td.amplitudes()`.
+
+::: ATV::cuda::scf::KRHF
+
 ::: ATV::cuda::scf::KUHF
 
 ::: ATV::cuda::scf::UHF::delta_scf
@@ -45,15 +55,25 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::MP2
 
+::: ATV::cuda::scf::CCSD
+
 ::: ATV::cuda::scf::TDA
 
 ::: ATV::cuda::scf::FCI
 
 ::: ATV::cuda::scf::D3Zero
 
+::: ATV::cuda::scf::D3BJ
+
 ::: ATV::cuda::scf::SCF
 
+::: ATV::cuda::semiempirical::GasteigerCharges
+
 ::: ATV::cuda::Evaluate
+
+::: ATV::cuda::mc::MC
+
+::: ATV::cuda::mc::TranslateMove
 
 ::: ATV::cuda::PathDriver
 

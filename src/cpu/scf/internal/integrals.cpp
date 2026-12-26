@@ -40,7 +40,7 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
                                      int charge, bool compute_eri,
                                      std::string ecp_name,
                                      const std::vector<int>& ghost_atoms,
-                                     bool compute_pvp) {
+                                     bool compute_pvp, bool normalize_sto3g) {
     const auto t_total = LogClock::now();
 
     AtomList atom_list{frame, charge, ghost_atoms};
@@ -51,7 +51,7 @@ IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis,
     ecp_centers = atom_list.apply_ecp(ecp, compute_pvp);
     has_ecp = !ecp_centers.empty();
 
-    ShellList shell_list{atom_list, basis};
+    ShellList shell_list{atom_list, basis, normalize_sto3g};
 
     ATV_INFO(
         "[integrals] start natm={} basis={} n_basis={} electrons={} charge={}"

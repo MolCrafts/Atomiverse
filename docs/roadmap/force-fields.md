@@ -107,14 +107,16 @@ stack, which reduces the total only.
 | Steele 10-4-3 wall | ✓ | ✓ | `FixWallLJ1043` · CPU and CUDA Evaluate match LAMMPS 20250722 on all six faces, including the cutoff |
 | Fixed LJ 9-3 and 12-6 walls | ✓ | ✓ | C++ `FixWallLJ93` and `FixWallLJ126` in Evaluate and MD. [LAMMPS 20250722](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/wall-lj/REFERENCE.md) covers all six faces, cutoff exclusion, normal virial and single-rank wall reactions. |
 | Periodic FMM as MD KSpace | ○ | ○ | Open-boundary FMM math ✓ (powers CFMM-J); not MD drop-in |
-| Reaction-field / Wolf | ○ | ○ | |
+| Damped shifted force Coulomb | ✓ | ✓ | C++ `PairCoulDSF` with polynomial screening, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. |
+| Wolf Coulomb | ✓ | ✓ | C++ `PairCoulWolf` with independent energy and force shifts, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. |
+| Reaction-field | ○ | ○ | |
 | LJ-PME | ✓ | ✓ | C++ `PairLJPME`, single rank or single GPU, fixed mesh and atom set. FP64 CUDA matched CPU within 1e-9 relative (1e-12 absolute at zero). Evaluate and deforming orthorhombic MD matched LAMMPS 20250722 dispersion PPPM for energy, forces and six virials. Full and split pins with geometric, arithmetic and explicit mixing in `regressions/longrange/lj-pme`. |
 
 ## 3. Polarizable
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM induced dipoles (SCF) | ✓ | ○ | Thole; MetalWalls |
+| PIM induced dipoles (SCF) | ✓ | ✓ | [Thole and Tang–Toennies damping](electrodes.md#3-polarizable-coupling) |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
 | QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. |
 | Drude / AMOEBA | ○ | ○ | |

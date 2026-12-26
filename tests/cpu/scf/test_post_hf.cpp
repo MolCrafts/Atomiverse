@@ -8,6 +8,7 @@
 /// The correlation solves themselves stay in regressions/scf/.
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -16,6 +17,7 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -198,6 +200,24 @@ TEST(CCSD, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion) {
         std::array<const char*, 4>{"ccsd_update", "ccsd_mix", "ccsd_energy",
                                    "ccsd_check"},
         "ccsd_amplitude");
+}
+
+TEST(AmplitudeConverged, VerdictRequiresResidualStrictlyBelowTolerance) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Ccsd ccsd{rhf, true, 0, 1e-8};
+    const auto& criteria = ccsd.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 1u);
+    auto* criterion = dynamic_cast<cpu::Criterion*>(criteria.front());
+    ASSERT_NE(criterion, nullptr);
+
+    cpu::Frame frame;
+    cpu::Context context;
+    ConvergenceMetrics metrics;
+    const cpu::LoopState state{0, frame, context, metrics};
+    metrics.residual = ccsd.tol;
+    EXPECT_EQ(criterion->verdict(state), Verdict::Continue);
+    metrics.residual = std::nextafter(ccsd.tol, 0.0);
+    EXPECT_EQ(criterion->verdict(state), Verdict::Converged);
 }
 
 TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve) {

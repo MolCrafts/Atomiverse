@@ -7,7 +7,17 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::Pimd
+
 ::: ATV::cpu::md::VelocityVerlet
+
+::: ATV::cpu::md::NVELimit
+
+::: ATV::cpu::md::FixLincs
+
+::: ATV::cuda::md::FixLincs
+
+::: ATV::cpu::electrodes::ChargingWork
 
 ::: ATV::cpu::md::QEq
 
@@ -94,8 +104,39 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cuda::electrodes::ChargingWork
 
+For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
+force) or `PairCoulWolf` (separate energy and force shifts). Both take
+nonnegative damping in inverse length units and a positive cutoff. Supply
+Frame charges and a neighbor list covering the cutoff. Pairs at the cutoff
+are excluded. Each charge contributes self energy even when isolated.
+Special weights subtract a fraction of the bare Coulomb interaction, so
+a zero weight can leave a screened contribution. Build the Frame special
+list before using nonunit weights.
+
+The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.cpp)
+uses this setup with a charged Frame named `f`:
+
+```cpp
+ATV::cuda::Evaluate eval;
+eval.set_units("lj");
+eval.set_neighbor(ATV::cuda::NeighborList{7, 0.5});
+eval.set_evaluator(ATV::cuda::PairCoulDSF{0.32, 7});
+eval.build();
+eval.run(f);
+```
+
+::: ATV::cpu::PairCoulDSF
+
+::: ATV::cpu::PairCoulWolf
+
+::: ATV::cuda::PairCoulDSF
+
+::: ATV::cuda::PairCoulWolf
+
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
+::: ATV::cpu::PimInducedDipole
+::: ATV::cuda::PimInducedDipole
 
 ::: ATV::cpu::PairDpd
 
@@ -121,6 +162,79 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::path::Dimer
+
+::: ATV::cuda::path::Dimer
+
+### Variable-cell minimization
+
+Use the C++ cell optimizers with a periodic Frame, a positive volume and
+an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
+`IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
+requires an orthorhombic box and at least one active axis. Use the same
+axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+normalized by the largest atomic force before scaling the displaced atoms.
+
+All three optimizers require finite coordinates, energy and virial components
+and a finite, positive volume. On CPU, a cell step throws if any of these
+checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
+virial make the step fail and `run()` throws on retrieval. If only the energy
+is nonfinite, CUDA also throws unless you add `cuda::StopOnNaN{}` with
+`add_criterion`. With that guard, the run stops with reason `stop_on_nan`
+and `converged() == false`, even if the pressure criterion passes.
+
+This example relaxes a periodic bond in reduced units. The first step
+increases the edge from 16 to 18 and reaches the spring minimum.
+
+```cpp
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(16);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_mass)[i] = 12;
+        frame.span(kAtom_x)[i] = 1 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 1;
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 2);
+    frame.add_bond(1, 2, 0);
+    frame.build_special_list();
+    cuda::minimizer::IsotropicCellRelax cell(0, 1024);
+    cell.max_scale = 0.125;
+    cuda::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer_ref(cell);
+    opt.set_evaluator(cuda::BondHarmonic{{2}, {2.25}});
+    opt.add_criterion(cuda::PressureConverged{0, 1e-12});
+    opt.build();
+    return opt.run(frame, 100) == 1 && opt.converged() ? 0 : 1;
+}
+```
+
+Mount both `ForceConverged` and `PressureConverged` for joint relaxation.
+The driver requires device criteria and returns the first terminal step.
+Read `cell.pressure()` and `cell.pressure_residual()` after the run in
+the chosen pressure units. The [Python interface](../user-guide/python.md#variable-cell-relaxation)
+has its own optimizer bindings.
+
+::: ATV::cuda::minimizer::CellRelax
+
+::: ATV::cuda::minimizer::IsotropicCellRelax
+
+::: ATV::cuda::minimizer::AnisotropicCellRelax
+
+::: ATV::cuda::minimizer::JointIsotropicRelax
+
+::: ATV::cuda::PressureConverged
+
+::: ATV::cuda::StressConverged
+
 ::: ATV::minimizer::kAtomFixed
 
 ::: ATV::cpu::minimizer::LBFGS
@@ -141,6 +255,11 @@ for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
 line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
+
+In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
+this formula together with `LineSearchMode::Fixed`. Use it locally without
+the MPI launcher. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+shows the fixed displacement per unit force in metal units.
 
 ::: ATV::minimizer::CGFormula
 
@@ -176,6 +295,16 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::bias::HarmonicBias
 
 ## Multiple timesteps
+
+Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's
+published timestep sets the random force amplitude. Langevin uses the full
+`VelocityVerlet` step or the outer rRESPA step. The constructor's `dt` applies
+only if no component publishes a timestep.
+
+With rRESPA, Langevin requires `post_force` on the outermost level.
+Use `set_run_span` to continue a temperature ramp across runs on the same
+Frame. The first run rejects standalone `NoseHoover`.
+See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-rrespa).
 
 ::: ATV::md::Respa
 

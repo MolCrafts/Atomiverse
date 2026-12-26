@@ -24,6 +24,13 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
+``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
+as a single float. Both classes provide ``spin_contamination()`` for
+⟨S²⟩ − S(S + 1), where S = |Nα − Nβ|/2.
+A failed or unconverged solve invalidates the previous
+result. Calling before a valid result is available raises ``RuntimeError``.
+
 Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
 and spin-down (beta) electrons share one set of spatial orbitals, i.e. a
 closed shell with every occupied orbital doubly filled; ``U``
@@ -74,6 +81,15 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    After ``rhf.run(frame)``, request the lowest CIS roots. The returned
+    ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
+    and dimensionless strengths. Triplet moments and strengths vanish.
+``Stability(rhf).run()``
+    Read the latest converged RHF determinant. The returned ``StabilityResult``
+    gives the lowest singlet and triplet roots in Hartree, stability flags
+    and an owned alpha orbital seed in ``rotated_C``.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -84,12 +100,30 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
+``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
+    Run fresh molecular RHF and one adaptive variational ground state.
+    The result holds Hartree energies, sorted spin masks and amplitudes.
+
+``ADC(rhf)``
+    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
+    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
+    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
+    RHF or changes the Frame energy.
+
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``FCI(rhf)``
+    Run fresh closed-shell RHF and full configuration interaction with
+    all electrons and orbitals (up to 14 spatial orbitals and 2,000
+    determinants). The returned ``FCIResult`` has read-only attributes
+    ``e_fci`` and ``e_corr`` in Hartree. The latter is the difference
+    from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
+    in its own units.
 
 ``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
 ``UHF``. They forward the existing public CUDA methods; unsupported basis,
@@ -111,7 +145,8 @@ memory snapshots are not peak-memory measurements.
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
-``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
+``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
+also accept ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
@@ -164,13 +199,24 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
+TDA = _cpp.TDA
+ExcitationChannel = _cpp.ExcitationChannel
+ExcitedStatesResult = _cpp.ExcitedStatesResult
+Stability = _cpp.Stability
+StabilityResult = _cpp.StabilityResult
+RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
 RKS = _cpp.RKS
+TDDFT = _cpp.TDDFT
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
+__all__ += ["Stability", "StabilityResult"]
+__all__ += ["TDDFT"]
+__all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
@@ -187,10 +233,25 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
 
+if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
+    SelectedCI = _cpp.SelectedCI
+    SelectedCIResult = _cpp.SelectedCIResult
+    __all__ += ["SelectedCI", "SelectedCIResult"]
+
+if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
+    ADC = _cpp.ADC
+    IPADC2Result = _cpp.IPADC2Result
+    __all__ += ["ADC", "IPADC2Result"]
+
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result
     __all__ += ["MP3", "MP3Result"]
+
+if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
+    FCI = _cpp.FCI
+    FCIResult = _cpp.FCIResult
+    __all__ += ["FCI", "FCIResult"]
 
 if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
