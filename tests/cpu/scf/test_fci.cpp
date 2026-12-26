@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 
 namespace {
@@ -50,6 +51,13 @@ TEST(Fci, CasciEnergyIncludesFrozenCoreAndMatchesFullSpace) {
                 fci_energy(ints, det, -4.5).e_fci, 1e-12);
     const SlaterDeterminant pair{c, {-3., -1.}, {1., 0.}, 1};
     EXPECT_EQ(casci_energy(ints, pair, -3., 1, 0).e_casci, -3.);
+    internal::ExactJK cache;
+    ints.n_basis = 2;
+    cache.prepare(ints);
+    ints.ERI = {};
+    EXPECT_EQ(casci_energy(ints, det, -4.5, 1, 2, &cache).e_casci,
+              result.e_casci);
+    EXPECT_EQ(casci_energy(ints, pair, -3., 1, 2, &cache).e_casci, -3.);
 }
 
 TEST(Fci, CasciEnergyRejectsInvalidActiveSpaces) {

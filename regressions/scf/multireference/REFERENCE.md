@@ -577,3 +577,10 @@ below m, so omitting the external virtuals preserves every term and reduces
 the final MO integral storage from nmo⁴ to m⁴ doubles. The shift includes
 nuclear repulsion. Subtracting it from the total gives the PySCF active
 energy. The Python replay checks RHF, total and correlation energies.
+
+When the RHF calculation retains its bare Coulomb cache, CASCI reads its
+canonical AO pair rows with the same Schwarz screening as RHF (1e-13).
+The two successive pair transforms contract each AO index with the retained
+coefficients. Pair symmetry avoids recomputing the other permutations.
+This avoids rebuilding the dense AO tensor. A calculation without a cache
+uses the materialized integrals instead.

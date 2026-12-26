@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 
 #include <cmath>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV {
 namespace cpu {
@@ -110,9 +112,11 @@ FCIResult CiDiagnostics::checked_fci_result(const char* label, int orbitals,
 
 CASCIResult casci_energy(const internal::IntegralView& ints,
                          const SlaterDeterminant& det, double e_scf_ha,
-                         int ncas, int nelecas) {
+                         int ncas, int nelecas,
+                         const internal::ExactJK* cached_jk) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (ints.ERI.size() == 0
+        && (!cached_jk || !cached_jk->coulomb_cache_screening_bound())) {
         throw std::invalid_argument("casci_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
@@ -159,7 +163,11 @@ CASCIResult casci_energy(const internal::IntegralView& ints,
     // Only the core and active orbitals enter the Hamiltonian.
     const int retained = ncore + ncas;
     const auto h_full = mo_hcore(ints.Hcore, C, retained);
-    const auto g_full = ao2mo_full(ints.ERI, C, retained);
+    const auto g_full =
+        ints.ERI.size() != 0
+            ? ao2mo_full(ints.ERI, C, retained)
+            : ao2mo_full(*cached_jk,
+                         xt::view(C, xt::all(), xt::range(0, retained)));
 
     // Frozen-core energy (closed-shell): E_c = Σ_i 2 h_ii + Σ_ij [2 (ii|jj) − (ij|ji)].
     double e_core = ints.V_nuc;
