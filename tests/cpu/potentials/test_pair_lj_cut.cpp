@@ -454,6 +454,10 @@ TEST(PairLJCut, SetSpecialBondsScalesSingleTypePair) {
         0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
+TEST(PairLJCut, LaunchRefreshesFilteredRowsOnSourceChange) {
+    pot_test::expect_filtered_source_change(cpu::PairLJCut{1, 1, 4});
+}
+
 TEST(PairLJCut, SetSpecialBondsHalvesOneFourPair) {
     const double eps = 0.01, sig = 3.0, cut = 20.0;
     pot_test::expect_half_one_four_weight_halves_energy_and_force(
