@@ -62,7 +62,7 @@ struct PeriodicGpw {
         if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
             throw std::invalid_argument(
                 "GPW requires a periodic box with positive finite volume");
-        const auto* z = work.span(ATV::kAtom_atomic_number);
+        const int* z = work.span(ATV::kAtom_atomic_number);
         if (!building) {
             if (species.empty())
                 throw std::logic_error(
@@ -123,7 +123,7 @@ void bind_gpw(nb::module_& m) {
                 auto ref = borrow_molpy_frame(frame);
                 self.species.clear();
                 auto work = self.import_frame(*ref, true);
-                const auto* z = work.span(ATV::kAtom_atomic_number);
+                const int* z = work.span(ATV::kAtom_atomic_number);
                 self.solver.n_occ = 0;
                 nb::gil_scoped_release release;
                 self.solver.build(work);
@@ -156,9 +156,9 @@ void bind_gpw(nb::module_& m) {
                 {
                     nb::gil_scoped_release release;
                     self.solver.forces(work);
-                    const auto* x = work.span(ATV::kAtom_fx);
-                    const auto* y = work.span(ATV::kAtom_fy);
-                    const auto* z = work.span(ATV::kAtom_fz);
+                    const auto x = work.span(ATV::kAtom_fx);
+                    const auto y = work.span(ATV::kAtom_fy);
+                    const auto z = work.span(ATV::kAtom_fz);
                     flat.reserve(3 * work.nlocal());
                     for (int i = 0; i < work.nlocal(); ++i)
                         flat.insert(flat.end(), {x[i], y[i], z[i]});
