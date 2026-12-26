@@ -50,7 +50,7 @@ TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce) {
     using namespace ATV;
     cpu::Context ctx;
     ctx.units = units::from_style("lj");
-    cpu::Frame f(4);
+    cpu::Frame f(17);                  // Full SIMD batches plus a scalar tail.
     cpu::md::NVELimit limit(0.5, 2.5); // speed limit 5
     auto mass = f.span(kAtom_mass);
     auto vx = f.span(kAtom_vx);
@@ -67,6 +67,8 @@ TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce) {
     vy[1] = 4;
     f.span(kAtom_fx)[2] = 24; // half-kicks of 3
     vx[3] = 7;
+    mass[16] = 2;
+    f.span(kAtom_fx)[16] = 24;
     limit.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
     const double tol = 8 * std::numeric_limits<StorageReal>::epsilon();
     EXPECT_NEAR(vx[0], 10. / 3, tol);
@@ -81,6 +83,8 @@ TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce) {
     EXPECT_EQ(x[2], 1.5);
     limit.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
     EXPECT_EQ(vx[2], 5);
+    EXPECT_EQ(vx[16], vx[2]);
+    EXPECT_EQ(x[16], x[2]);
     EXPECT_EQ(x[2], 1.5);
     EXPECT_EQ(vx[3], 7);
     EXPECT_EQ(x[3], 0);
