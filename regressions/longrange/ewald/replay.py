@@ -45,7 +45,8 @@ def check(rows):
     }
     if len(cases) != 24 or len(strains) != 12:
         raise ValueError("Incomplete Ewald pins")
-    for (skew, charge, cutoff, k, bits), r in cases.items():
+    results = {}
+    for (skew, charge, cutoff, k, bits), r in sorted(cases.items()):
         if bits != 16:
             continue
         if not skew and r["modes"] != {19: 14335, 22: 22236}[k]:
@@ -73,21 +74,18 @@ def check(rows):
                 )
             )
         )
+        key = skew, charge, cutoff
         if k == 19:
-            larger = cases[skew, charge, cutoff, 22, bits]
-            np.testing.assert_allclose(
-                np.r_[r["pe"], r["forces"], raw],
-                np.r_[larger["pe"], larger["forces"], larger["total"]],
-                rtol=1e-10,
-                atol=0,
-            )
-            np.testing.assert_allclose(
-                actual,
-                evaluate(larger, accuracy ** ((22 / 19) ** 2)),
-                rtol=1e-10,
-                atol=0,
-            )
+            results[key] = actual
             continue
+        smaller = cases[skew, charge, cutoff, 19, bits]
+        np.testing.assert_allclose(
+            np.r_[smaller["pe"], smaller["forces"], smaller["total"]],
+            np.r_[r["pe"], r["forces"], raw],
+            rtol=1e-10,
+            atol=0,
+        )
+        np.testing.assert_allclose(results[key], actual, rtol=1e-10, atol=0)
         if cutoff == 4:
             coarse = cases[skew, charge, cutoff, k, 12]
             np.testing.assert_allclose(
