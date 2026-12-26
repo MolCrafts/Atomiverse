@@ -421,7 +421,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // even length only if both V and every k-sphere difference fit strictly
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
-    if (use_smear && !spin_polarized) {
+    if ((use_smear && !spin_polarized) || (!use_smear && spin_polarized)) {
         const auto grid = internal::compact_band_grid(
             prob.gv0, prob.mesh.gv_k, {ws.fft_nx, ws.fft_ny, ws.fft_nz});
         compact.fft_nx = grid[0];
@@ -840,7 +840,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
                         n_bands_r, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bands_r;
-                    davidson_->prepare(ws);
+                    davidson_->prepare(band_ws);
                 }
             },
             /*diag=*/
@@ -859,14 +859,25 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     }
                     for (int ig = 0; ig < ws.n_g; ++ig)
                         ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-                    veff_->step(ws);
+                    veff_->step(ws, &band_ws);
 
                     density_->begin(ws);
                     for (int ik = layout.rank; ik < n_kpts;
                          ik += layout.nprocs) {
                         ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(ws);
+                        // Only Hψ uses the compact grid. Return the same
+                        // coefficient rows to the full-grid density builder
+                        // and retain the final trial for force extraction.
+                        if (compact.fft) {
+                            compact.bind(ws.point());
+                            std::swap(compact.wfc, ws.wfc);
+                        }
+                        davidson_->step(band_ws);
+                        if (compact.fft) {
+                            std::swap(compact.wfc, ws.wfc);
+                            std::swap(compact.eigenvalues, ws.eigenvalues);
+                        }
 
                         const AccReal weight = prob.mesh.kg.weights[ik];
                         for (int b = 0; b < n_occ[s]; ++b)
