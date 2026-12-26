@@ -27,6 +27,48 @@ Background: [Ch. 7 Correlation](../ch07-correlation.md),
 
 Case: `ctest -R '^scf/mp2$'` — sources and oracle record in [`regressions/scf/mp2/`](../../../regressions/scf/mp2/). One section of the case per `##` heading below: `atv_regressions --case scf/mp2 --section <name>`.
 
+## Cartesian MP2 Hessian
+
+Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+energy, including nuclear repulsion. This example computes the stretch
+curvature of H₂ with the first atom held fixed.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-10
+mp2 = scf.MP2(rhf)
+h = scf.MP2Hessian(mp2).run(frame)
+print(h[5, 5])  # d²E/dz₂² in eV/Å²
+```
+
+The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
+atom), without mass weighting. Its units are always eV/Å². The Frame
+keeps the original coordinates and force columns. Its energy is the
+undisplaced correlated total in Frame units. The C++ equivalent is
+`ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
+
+Use a Cartesian basis and ordinary molecular RHF with all electrons
+correlated. Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+Allow for one reference solve and 6N fresh analytic force calculations
+at displacements of ±0.0001 Bohr. Tight SCF tolerances limit noise in
+the difference. Failure to converge raises an exception.
+
 ## CUDA closed-shell MP2
 
 Bind a CUDA RHF reference that outlives the correlation object:

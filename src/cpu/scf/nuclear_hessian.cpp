@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -77,6 +78,9 @@ vib::HessianResult central_difference_nuclear_hessian(
                         static_cast<double>(gm.forces(B, e)) * f_to_ha_bohr;
                     const double dF_dR = (Fp - Fm) / (2.0 * h_bohr);
                     H(row, col) = (-dF_dR) * hess_to_ev_ang2;
+                    if (!std::isfinite(H(row, col)))
+                        throw std::runtime_error(
+                            "Nonfinite nuclear Hessian element");
                 }
         }
     }

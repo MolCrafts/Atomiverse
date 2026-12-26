@@ -17,11 +17,17 @@ for basis, suffix in [("STO-3G", "sto3g"), ("6-31G", "631g")]:
     asymmetric.positions_angstrom[1][0] += 0.17
     asymmetric.positions_angstrom[2][2] -= 0.09
     case.systems.append(asymmetric)
-    if basis == "STO-3G":
-        case.systems.append(eight_water_chain())
     case.checks = [Check(observable="hessian", unit="Ha/Bohr²", atol=1e-5,
                          justification="Central differences of PySCF MP2 gradients at ±0.0001 Bohr.")]
     _rows.append(case)
+
+# A six-vector history avoids a singular CDIIS subspace on the displaced chain.
+_chain = _rows[0].model_copy(deep=True)
+_chain.id = "rmp2.sto3g.chain.hessian"
+_chain.label = "Eight-water MP2/STO-3G Hessian"
+_chain.systems = [eight_water_chain()]
+_chain.model["diis_space"] = 6
+_rows.append(_chain)
 
 SPEC = Method(id="mp2_hessian", rows=_rows)
 

@@ -21,7 +21,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
 | ROMP2 gradient | ○ | ○ | |
-| MP2 Hessian | ○ | ○ | |
+| MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. See regressions/scf/mp2/REFERENCE.md. [evidence](../../regressions/scf/mp2) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).run(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
 | RMP4(SDTQ) | ✓ | ○ | Closed-shell |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |

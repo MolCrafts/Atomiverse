@@ -58,7 +58,7 @@ xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
     const int n = static_cast<int>(Co.shape(0));
     const int no = static_cast<int>(Co.shape(1));
     const int nv = static_cast<int>(Cv.shape(1));
-    auto part = xt::xtensor<double, 4>::from_shape({no, n, n, no});
+    xt::xtensor<double, 4> part = xt::empty<double>({no, n, n, no});
     RealMatrix tmp = xt::empty<double>({n, nv});
     RealMatrix pair = xt::empty<double>({n, n});
     for (int i = 0; i < no; ++i)
@@ -74,11 +74,11 @@ xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
         }
     // Flatten (q,r,j) to transform i, then add the p,q exchange before
     // transforming j. Keep just one full AO tensor.
-    auto half = xt::xtensor<double, 4>::from_shape({n, n, n, no});
+    xt::xtensor<double, 4> half = xt::empty<double>({n, n, n, no});
     const int width = n * n * no;
     gemm('N', 'T', width, n, no, 1., part.data(), width, Co.data(), n, 0.,
          half.data(), width);
-    auto gamma = xt::xtensor<double, 4>::from_shape({n, n, n, n});
+    xt::xtensor<double, 4> gamma = xt::empty<double>({n, n, n, n});
     for (int p = 0; p < n; ++p)
         for (int q = 0; q <= p; ++q) {
             for (int r = 0; r < n; ++r)

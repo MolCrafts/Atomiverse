@@ -949,3 +949,48 @@ for each component, with exact equality at zero.
 | 2.15.1 | water_chain8 | STO-3G | 0 | -599.6949297548852 | -599.9800849170757 | -0.2851551621905644 | -0.2688466879657287 | -0.016308474224835705 |
 | 2.15.1 | water | STO-3G | 1 | -74.96302313846294 | -74.99846907968485 | -0.03544594122190882 | -0.03342671149347248 | -0.0020192297284363364 |
 | 2.15.1 | water | 6-31G* | 1 | -76.01050498825711 | -76.19662452851072 | -0.18611954025360813 | -0.1384888817393655 | -0.04763065851424264 |
+
+## Cartesian RHF-MP2 Hessian
+
+Reproduce [the four input decks and signed gradients](mp2-hessian.jsonl)
+from the repository root with PySCF 2.15.1.
+
+```bash
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+  python -B -m tools.pyscf_oracle.pin_mp2_hessian > mp2-hessian.jsonl
+```
+
+Each line contains the species and positions (Å), Cartesian basis,
+SCF controls, convergence and cycles, and gradients in Ha/Bohr indexed
+by displaced coordinate, sign (+ then −), atom and axis. Water and
+distorted water use STO-3G and 6-31G. Use MINAO, a 200-cycle cap,
+energy tolerance 1e-12 Ha and residual tolerance 1e-10. Atomiverse uses
+the DIIS error Frobenius norm and PySCF the orbital gradient norm.
+Neither imposes a separate density stopping test.
+
+PySCF `mp/mp2.py::kernel` and `grad/mp2.py::Gradients.kernel` give the
+total gradient at each fresh geometry. Central differences give
+\(H_{ij}=[g_i(R+h e_j)-g_i(R-h e_j)]/(2h)\) with \(h=10^{-4}\) Bohr.
+The record keeps this raw matrix, max absolute antisymmetry and the
+symmetric average. PySCF reported Krylov residual warnings during
+response solves. These affect the raw symmetry residual, so retain both
+matrices. Compare every element of the symmetric average, including zeros,
+to `scf.MP2Hessian(mp2).run(frame)` times
+`(1/1.8897261245650618)**2 / 27.211386245988`. The absolute bound is
+1e-5 Ha/Bohr². Require finite symmetric output and unchanged coordinates.
+Negating the public matrix must fail the comparison.
+
+The live rows in `benchmarks/scf/bench_mp2_hessian.py` also cover the
+eight-water chain with six DIIS vectors in both programs. The public
+method differences forces with the opposite sign. In each restricted
+gradient the nonseparable pair density starts with
+\(P_{ij}=C_v T_{ij} C_v^T\). Transform \(4P_{ij}-2P_{ij}^T\) over
+the first occupied index, add the first AO-pair exchange, transform the
+second occupied index and average over the last AO pair. The half factor
+accounts for dense summation over both orders. Each transform costs at
+most O(N⁵) for N basis functions with O(N⁴) storage. Contracting the
+last pair in contiguous panels gives the orbital Lagrangian. The
+first-centre ERI derivative preserves ket exchange symmetry, so one
+screened ket block supplies both orders. Each atom owns its derivative
+slice. The Z-vector solve and the nuclear term use the analytic gradient
+conventions above.

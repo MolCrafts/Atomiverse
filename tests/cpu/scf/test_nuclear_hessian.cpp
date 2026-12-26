@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -86,6 +87,15 @@ cpu::Frame make_frame(const std::vector<double>& r0) {
 
 // Happy path + ordering: asymmetric 6x6 K with distinct diagonals -> the
 // template returns 1/2 (K + K^T) with atom-major (col = 3A+d) index layout.
+TEST(NuclearHessian, CentralDifferenceNuclearHessianRejectsNonfiniteForces) {
+    auto frame = make_frame({0., 0., 0.});
+    xt::xtensor<double, 2> K = xt::zeros<double>({3, 3});
+    K(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(cpu::scf::central_difference_nuclear_hessian(
+                     frame, mock_forces(K, {0., 0., 0.})),
+                 std::runtime_error);
+}
+
 TEST(NuclearHessian,
      CentralDifferenceNuclearHessianPreservesGeometryOnFailure) {
     auto frame = make_frame({1., 2., 3.});
