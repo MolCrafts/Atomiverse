@@ -833,6 +833,42 @@ in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
 phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
 
+**Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
+meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
+and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
+and its doublet cation on the same grid. Each `forces()` call solves for
+the energy as well.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS, UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]]) / 1.8897261245650618
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+for method in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    method.grid = "MatchPySCF"
+    method.init_guess = "minao"
+    method.damping = 0.0
+    method.conv_tol_grad = 1e-8
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    forces = method.forces(frame)
+    assert method.converged()
+    print(method.xc, method.energy(), forces)  # Ha and eV/Å
+```
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and
@@ -1737,6 +1773,51 @@ argument optional and already at its C++ default:
 | Mass | amu |
 | Temperature | K |
 | Force | eV/Å |
+
+## Free and trapped ring polymers
+
+Build the `path` and `md` modules together. Each atom describes one independent
+ring polymer. Supply at least one atom, equal finite positive masses and
+at least two beads. This example uses reduced LJ units.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Pimd
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items():
+    atoms.insert(name, np.array([value]))
+frame["atoms"] = atoms
+
+polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
+               seed=42, k_external=0.0, units="lj")
+polymer.run(frame, n_blocks=2)
+print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
+polymer.run(frame, n_blocks=2)
+print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
+```
+
+The initial positions and velocities set the centroid. Missing velocities
+start at zero. The seed selects independent Gaussian internal coordinates
+and velocities at the requested temperature. Each call advances the exact
+harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
+positions back to the Frame. Reuse the same unchanged Frame to continue.
+Start a fresh `Pimd` with a different seed for an independent sample.
+
+Zero `k_external` gives a free particle. A positive value K adds
+`K * |r|² / 2` about the origin **per bead**. To average a physical oscillator
+over P beads use `k_external=k_physical/P`. Both `spring_constant()` and K use
+energy per squared length. `mean_bead_spread()` and `radius_of_gyration_sq()`
+give the same squared distance from the centroid averaged over beads and atoms
+in run units. Both use the internal normal modes, so translating a free polymer
+leaves its measured spread unchanged even at large unwrapped coordinates.
+After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
+expectation at that mass, even if a trap was used. The propagation assumes
+unwrapped positions and includes no thermostat or interactions between atoms.
 
 ## Plane-wave DFT (`pw` module)
 
