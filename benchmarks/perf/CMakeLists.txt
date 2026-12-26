@@ -119,6 +119,8 @@ endif()
 atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/ts_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/ts_cuda.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)

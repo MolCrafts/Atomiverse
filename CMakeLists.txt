@@ -823,6 +823,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/post_hf.cpp
         src/cpu/scf/nuclear_hessian.cpp
         src/cpu/scf/response.cpp
+        src/cpu/scf/tkatchenko_scheffler.cpp
+        src/cpu/scf/internal/ts_grid.cpp
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
@@ -906,6 +908,10 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lsda_grid.cu
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
+            src/cuda/scf/internal/ts_pairs.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_grid.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
