@@ -102,7 +102,10 @@ above applies here too. UHF mixes the two spin Fock matrices with the same
 DIIS weights because both depend on the total density. It checks convergence
 again with the unmixed Fock matrices before passing the orbitals to MP2.
 UHF polls convergence on the host. The subsequent spin contractions use
-the orbitals on the device.
+the orbitals on the device. CUDA MP2 batches occupied orbitals within
+the scratch budget (512 MiB by default) and shares the alpha transform
+between the two spin channels. Setup throws if even one occupied column
+and the reduction workspace cannot fit.
 
 For competing UHF solutions, pass both alpha and beta AO density matrices
 in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See

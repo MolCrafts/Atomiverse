@@ -476,14 +476,16 @@ density matrices from standard input, α first.
 ### Device transform
 
 The device transform keeps the UHF AO integrals and spin orbitals resident.
-For each nonempty spin pair \(st\) and fixed occupied \(i_s\), cuBLAS
-contracts the four AO indices in order with \(C^s_i,C^s_v,C^t_o,C^t_v\).
-The third contraction batches over the last AO index. This leaves one
-tile \(G_{ajb}\) at offset \(a+v_s(j+o_t b)\), where \(o_t\) and \(v_s\)
-are occupied and virtual counts. CUB reduces the same expressions as the
-CPU, reading \(G_{bja}\) only for equal spins. Thus the rectangular αβ
-block needs no exchange tile. Transform work is \(O(N^5)\), with
-\(O(N^3)\) additional storage beyond the shared dense AO tensor. The
+For a panel of \(B\) occupied columns, cuBLAS multiplies
+\((C_i^s)^T\) by the AO tensor viewed as an \(N\times N^3\) matrix.
+Batched products with \(C_v^s\) over the remaining AO pairs produce
+\([B,v_s,N,N]\) in column-major order. Both αα and αβ reuse this half.
+For right spin \(t\), batch the \(C_o^t\) contraction over the last AO
+index and multiply by \(C_v^t\). The two outputs share the first buffer
+because \(B v_s o_t(N+v_t)\le B N^3\). CUB reads each integral at
+\(i+B(a+v_s(j+o_t b))\) with panel-local \(i\), swapping \(a,b\) for
+equal-spin exchange. It uses the CPU channel expressions above.
+Transform work is \(O(N^5)\) with \(O(BN^3)\) extra storage. The
 device combines the two reduced channels with the requested scale factors
 and writes the correlated total to the Frame in eV.
 

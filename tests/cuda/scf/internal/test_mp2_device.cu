@@ -137,7 +137,9 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum) {
 
 TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks) {
     using namespace ATV::cpu::scf;
-    constexpr int n = 5;
+    // The two transform buffers need about 500 KiB per occupied
+    // column. Fit two, forcing a one-column alpha tail.
+    constexpr int n = 32;
     Input a(n, 3), b(n, 2);
     internal::IntegralWorkspace ints;
     ints.ERI.resize({n, n, n, n});
@@ -154,15 +156,17 @@ TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(b.ws.C, b.coefficients.data(),
                                    n * n * sizeof(double),
                                    cudaMemcpyHostToDevice, a.stream));
-    SlaterDeterminant det(ca, xt::adapt(a.energies), {1, 1, 1, 0, 0}, 3, cb,
-                          xt::adapt(b.energies), {1, 1, 0, 0, 0}, 2);
+    RealVector fa = xt::zeros<double>({n}), fb = fa;
+    fa(0) = fa(1) = fa(2) = fb(0) = fb(1) = 1;
+    SlaterDeterminant det(ca, xt::adapt(a.energies), fa, 3, cb,
+                          xt::adapt(b.energies), fb, 2);
     const auto cpu = ump2_energy(ints.view(), det, -10, 1.2, 0.5);
     ATV::cuda::scf::internal::UhfBeta beta;
     beta.C = b.ws.C;
     beta.eig = b.ws.eig;
     beta.n_occ = b.ws.n_occ;
     ATV::cuda::scf::internal::MP2Device mp2;
-    mp2.build(a.ws, 0, 1.2, 0.5, 1u << 20, a.frame, false, a.stream, &beta);
+    mp2.build(a.ws, 0, 1.2, 0.5, 1300u << 10, a.frame, false, a.stream, &beta);
     a.set_energy(-10 * ATV::units::kHartreeInEv);
     mp2.evaluate(a.ws, a.frame, a.stream);
     double reference = 0;
