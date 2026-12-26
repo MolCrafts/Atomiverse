@@ -48,8 +48,11 @@ struct Batch {
     std::vector<ATV::minimizer::OptRecord>* trace = nullptr;
     ~Batch();
 
+    // Host components can request a stop during launch. Retire each
+    // submission before allowing another such side effect.
+    bool single_step = false;
+
   private:
-    static constexpr int window = 2;
     int* enabled = nullptr; // pinned completion word, reused in stream order
     std::mutex mutex;
     std::condition_variable space;

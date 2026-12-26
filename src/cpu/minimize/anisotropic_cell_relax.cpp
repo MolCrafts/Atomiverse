@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/anisotropic_cell_relax.cpp
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/cell_state.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
@@ -40,6 +41,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx) {
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
     const double bulk = units::resolve_style_default(
         bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const double V = f.box.volume();
@@ -47,7 +49,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx) {
     double invalid =
         !std::isfinite(P_target) || !(alpha0 > 0.0) || !std::isfinite(alpha0)
         || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
-        || !std::isfinite(bulk) || !(V > 0.0) || !std::isfinite(V)
+        || !std::isfinite(bulk) || internal::invalid_cell_state(ctx)
         || !f.box.is_orthorhombic() || (!relax_x && !relax_y && !relax_z);
     const auto& stress = f.meta.get(kStress);
     for (double value : stress)
@@ -123,7 +125,6 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx) {
         return;
     }
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
-        require_finite_forces(ctx);
         pressure_ = pressure;
         p_residual_ = residual;
         const double energy = f.meta.get(kEnergy);
