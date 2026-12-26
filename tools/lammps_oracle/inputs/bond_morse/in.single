@@ -1,0 +1,16 @@
+clear
+units metal
+atom_style full
+boundary p p p
+region box block 0 {side} 0 {side} 0 {side}
+create_box {ntypes} box bond/types {nbonds} extra/bond/per/atom 2 extra/special/per/atom 4
+{atoms}
+mass * 1
+pair_style zero 8
+pair_coeff * *
+bond_style morse
+{interaction}
+compute pv all pressure NULL bond
+thermo_style custom step pe ebond vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no
+run 0 post no
