@@ -219,6 +219,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     setattr(solver, field, row.model[field])
             if row.task == "hessian" and correlation_method == "MP2":
                 correlation = post_hf_cls(solver)
+                solver.set_threads(threads)
                 h = np.asarray(scf.MP2Hessian(correlation).run(frame))
                 if (h.shape != (xyz.size, xyz.size) or not np.isfinite(h).all()
                         or not np.array_equal(h, h.T)):

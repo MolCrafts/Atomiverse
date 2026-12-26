@@ -18,6 +18,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
@@ -49,6 +50,53 @@ RealMatrix g_contraction(const xt::xtensor<double, 4>& eri,
 }
 
 } // namespace
+
+xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
+                                        const RealMatrix& Co,
+                                        const RealMatrix& Cv) {
+    using linalg::internal::gemm;
+    const int n = static_cast<int>(Co.shape(0));
+    const int no = static_cast<int>(Co.shape(1));
+    const int nv = static_cast<int>(Cv.shape(1));
+    auto part = xt::xtensor<double, 4>::from_shape({no, n, n, no});
+    RealMatrix tmp = xt::empty<double>({n, nv});
+    RealMatrix pair = xt::empty<double>({n, n});
+    for (int i = 0; i < no; ++i)
+        for (int j = 0; j < no; ++j) {
+            // Cv T_ij Cv^T. BLAS sees the transpose of each row-major T slice.
+            gemm('N', 'T', n, nv, nv, 1., Cv.data(), n, &t2(i, j, 0, 0), nv, 0.,
+                 tmp.data(), n);
+            gemm('N', 'T', n, n, nv, 1., tmp.data(), n, Cv.data(), n, 0.,
+                 pair.data(), n);
+            for (int q = 0; q < n; ++q)
+                for (int r = 0; r < n; ++r)
+                    part(i, q, r, j) = 4 * pair(q, r) - 2 * pair(r, q);
+        }
+    // Flatten (q,r,j) to transform i, then add the p,q exchange before
+    // transforming j. Keep just one full AO tensor.
+    auto half = xt::xtensor<double, 4>::from_shape({n, n, n, no});
+    const int width = n * n * no;
+    gemm('N', 'T', width, n, no, 1., part.data(), width, Co.data(), n, 0.,
+         half.data(), width);
+    auto gamma = xt::xtensor<double, 4>::from_shape({n, n, n, n});
+    for (int p = 0; p < n; ++p)
+        for (int q = 0; q <= p; ++q) {
+            for (int r = 0; r < n; ++r)
+                for (int j = 0; j < no; ++j)
+                    half(p, q, r, j) += half(q, p, r, j);
+            gemm('N', 'N', n, n, no, 1., Co.data(), n, &half(p, q, 0, 0), no,
+                 0., &gamma(p, q, 0, 0), n);
+            // A dense contraction counts both orders of the final AO pair.
+            for (int r = 0; r < n; ++r)
+                for (int s = 0; s <= r; ++s) {
+                    const double val =
+                        0.5 * (gamma(p, q, r, s) + gamma(p, q, s, r));
+                    gamma(p, q, r, s) = gamma(p, q, s, r) = val;
+                    gamma(q, p, r, s) = gamma(q, p, s, r) = val;
+                }
+        }
+    return gamma;
+}
 
 GradientResult mp2_analytic_forces(const Frame& frame,
                                    const internal::IntegralView& pack,
@@ -125,65 +173,14 @@ GradientResult mp2_analytic_forces(const Frame& frame,
     }
     doo = -doo;
 
-    // part[i,j,u,v] = Σ_ab t[i,j,a,b] Cv[u,a] Cv[v,b]
-    xt::xtensor<double, 4> part = xt::zeros<double>({nocc, nocc, n, n});
-    for (int i = 0; i < nocc; ++i)
-        for (int j = 0; j < nocc; ++j)
-            for (int u = 0; u < n; ++u)
-                for (int v = 0; v < n; ++v) {
-                    double s = 0.0;
-                    for (int a = 0; a < nvir; ++a)
-                        for (int b = 0; b < nvir; ++b)
-                            s += t2(i, j, a, b) * Cv(u, a) * Cv(v, b);
-                    part(i, j, u, v) = s;
-                }
-    // part_dm2[i,u,v,j] = 4 part[i,j,u,v] − 2 part[i,j,v,u]
-    xt::xtensor<double, 4> part_dm2 = xt::zeros<double>({nocc, n, n, nocc});
-    for (int i = 0; i < nocc; ++i)
-        for (int j = 0; j < nocc; ++j)
-            for (int u = 0; u < n; ++u)
-                for (int v = 0; v < n; ++v)
-                    part_dm2(i, u, v, j) =
-                        4.0 * part(i, j, u, v) - 2.0 * part(i, j, v, u);
+    const auto Gamma = mp2_pair_density(t2, Co, Cv);
 
-    // Non-separable AO 2-RDM G[p,q,r,s]
-    xt::xtensor<double, 4> Gamma = xt::zeros<double>({n, n, n, n});
-    for (int p = 0; p < n; ++p)
-        for (int q = 0; q < n; ++q)
-            for (int r = 0; r < n; ++r)
-                for (int s = 0; s < n; ++s) {
-                    double acc = 0.0;
-                    for (int i = 0; i < nocc; ++i)
-                        for (int j = 0; j < nocc; ++j) {
-                            acc += Co(p, i) * part_dm2(i, q, r, j) * Co(s, j);
-                            acc += Co(q, i) * part_dm2(i, p, r, j) * Co(s, j);
-                        }
-                    Gamma(p, q, r, s) = acc;
-                }
-    {
-        // (r,s) symmetrization as in PySCF dm2buf; full-ERI contraction then
-        // needs the factor ½ that the s2kl pack path applies (diag×½ / tril
-        // pairing) — otherwise Imat and de_ns are exactly 2× the PySCF values.
-        const xt::xtensor<double, 4> Gs = Gamma;
-        for (int p = 0; p < n; ++p)
-            for (int q = 0; q < n; ++q)
-                for (int r = 0; r < n; ++r)
-                    for (int s = 0; s < n; ++s)
-                        Gamma(p, q, r, s) =
-                            0.5 * (Gs(p, q, r, s) + Gs(p, q, s, r));
-    }
-
-    // Imat[α,β] = Σ_{p,r,s} (p α | r s) Gamma[p, β, r, s]
+    // Each row-major (alpha,rs) ERI panel is (rs,alpha) to BLAS.
     RealMatrix Imat = xt::zeros<double>({n, n});
     for (int p = 0; p < n; ++p)
-        for (int alpha = 0; alpha < n; ++alpha)
-            for (int beta = 0; beta < n; ++beta) {
-                double acc = 0.0;
-                for (int r = 0; r < n; ++r)
-                    for (int s = 0; s < n; ++s)
-                        acc += eri(p, alpha, r, s) * Gamma(p, beta, r, s);
-                Imat(alpha, beta) += acc;
-            }
+        linalg::internal::gemm('T', 'N', n, n, n * n, 1., &eri(p, 0, 0, 0),
+                               n * n, &Gamma(p, 0, 0, 0), n * n, 1.,
+                               Imat.data(), n);
     xt::xtensor<double, 2> de = xt::zeros<double>({natm, 3});
     const RealMatrix P_hf = det.density_total();
 
@@ -207,58 +204,61 @@ GradientResult mp2_analytic_forces(const Frame& frame,
                 }
             }
         }
-        for (int bi = 0; bi < n_blocks; ++bi) {
-            const int A = block_to_atom[static_cast<std::size_t>(bi)];
-            if (A < 0)
-                continue;
-            const auto& BA = bpl.blocks[static_cast<std::size_t>(bi)];
-            for (int bj = 0; bj < n_blocks; ++bj) {
-                const auto& BB = bpl.blocks[static_cast<std::size_t>(bj)];
-                for (int bk = 0; bk < n_blocks; ++bk) {
-                    const auto& BC = bpl.blocks[static_cast<std::size_t>(bk)];
-                    for (int bl = 0; bl < n_blocks; ++bl) {
-                        const auto& BD =
-                            bpl.blocks[static_cast<std::size_t>(bl)];
-                        const int na = BA.n_cart, nb = BB.n_cart,
-                                  nc = BC.n_cart, nd = BD.n_cart;
-                        const int block_n = na * nb * nc * nd;
-                        std::vector<double> deriv(
-                            static_cast<std::size_t>(3 * block_n), 0.0);
-                        native::rys_eri_block_deriv(BA, BB, BC, BD,
-                                                    /*deriv_center=*/0,
-                                                    deriv.data());
-                        for (int ia = 0; ia < na; ++ia) {
-                            const int p = BA.ao_start + ia;
-                            for (int ib = 0; ib < nb; ++ib) {
-                                const int q = BB.ao_start + ib;
-                                for (int ic = 0; ic < nc; ++ic) {
-                                    const int r = BC.ao_start + ic;
-                                    for (int id = 0; id < nd; ++id) {
-                                        const int s = BD.ao_start + id;
-                                        const int ao =
-                                            ((ia * nb + ib) * nc + ic) * nd
-                                            + id;
-                                        const double g = Gamma(p, q, r, s);
-                                        for (int ax = 0; ax < 3; ++ax) {
-                                            // rys_eri_block_deriv ∂/∂A matches
-                                            // the HF 2e-gradient engine; PySCF
-                                            // int2e_ip1 is −∇_bra. Flip once so
-                                            // the MP2 assembly matches PySCF's
-                                            // nabla-on-bra sign convention.
-                                            const double der =
-                                                -deriv[static_cast<std::size_t>(
-                                                    ax * block_n + ao)];
-                                            // non-separable 2-RDM · dERI
-                                            de(A, ax) -= 2.0 * der * g;
-                                            // vhf1 from P_HF (PySCF mp2.py)
-                                            vhf1(A, ax, r, s) +=
-                                                der * P_hf(p, q);
-                                            vhf1(A, ax, r, q) -=
-                                                0.5 * der * P_hf(p, s);
-                                            vhf1(A, ax, p, q) +=
-                                                der * P_hf(r, s);
-                                            vhf1(A, ax, p, s) -=
-                                                0.5 * der * P_hf(q, r);
+        // Each atom owns one independent derivative slice of de and vhf1.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+        for (int A = 0; A < natm; ++A) {
+            std::vector<double> deriv;
+            // Derivatives on p preserve r,s symmetry. Evaluate one ket block
+            // per pair but contract both orders for unlike blocks.
+            auto accumulate = [&](int p, int q, int r, int s, int ao,
+                                  int stride) {
+                for (int ax = 0; ax < 3; ++ax) {
+                    // PySCF int2e_ip1 uses the opposite sign to d/dA.
+                    const double der = -deriv[ax * stride + ao];
+                    de(A, ax) -= 2 * der * Gamma(p, q, r, s);
+                    vhf1(A, ax, r, s) += der * P_hf(p, q);
+                    vhf1(A, ax, r, q) -= 0.5 * der * P_hf(p, s);
+                    vhf1(A, ax, p, q) += der * P_hf(r, s);
+                    vhf1(A, ax, p, s) -= 0.5 * der * P_hf(q, r);
+                }
+            };
+            for (int bi = 0; bi < n_blocks; ++bi) {
+                if (block_to_atom[bi] != A)
+                    continue;
+                const auto& BA = bpl.blocks[static_cast<std::size_t>(bi)];
+                for (int bj = 0; bj < n_blocks; ++bj) {
+                    const auto& BB = bpl.blocks[static_cast<std::size_t>(bj)];
+                    for (int bk = 0; bk < n_blocks; ++bk) {
+                        const auto& BC =
+                            bpl.blocks[static_cast<std::size_t>(bk)];
+                        for (int bl = 0; bl <= bk; ++bl) {
+                            const auto& BD =
+                                bpl.blocks[static_cast<std::size_t>(bl)];
+                            const int na = BA.n_cart, nb = BB.n_cart,
+                                      nc = BC.n_cart, nd = BD.n_cart;
+                            const int block_n = na * nb * nc * nd;
+                            deriv.assign(static_cast<std::size_t>(3 * block_n),
+                                         0.);
+                            native::rys_eri_block_deriv(BA, BB, BC, BD,
+                                                        /*deriv_center=*/0,
+                                                        deriv.data());
+                            for (int ia = 0; ia < na; ++ia) {
+                                const int p = BA.ao_start + ia;
+                                for (int ib = 0; ib < nb; ++ib) {
+                                    const int q = BB.ao_start + ib;
+                                    for (int ic = 0; ic < nc; ++ic) {
+                                        const int r = BC.ao_start + ic;
+                                        for (int id = 0; id < nd; ++id) {
+                                            const int s = BD.ao_start + id;
+                                            const int ao =
+                                                ((ia * nb + ib) * nc + ic) * nd
+                                                + id;
+                                            accumulate(p, q, r, s, ao, block_n);
+                                            if (bk != bl)
+                                                accumulate(p, q, s, r, ao,
+                                                           block_n);
                                         }
                                     }
                                 }
@@ -269,7 +269,6 @@ GradientResult mp2_analytic_forces(const Frame& frame,
             }
         }
     }
-
     IntegralDerivPack dpack{pack};
 
     // Unrelaxed dm1_mo
