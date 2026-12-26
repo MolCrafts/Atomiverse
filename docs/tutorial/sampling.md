@@ -34,6 +34,53 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Deposit hills on a tagged distance
+
+On one rank, use a positive Gaussian height in run energy units and width
+in CV units. In metal units the example uses 0.1 eV and 0.2 Å at 300 K.
+A bias factor of 10 reduces successive heights according to the bias already
+present at the current distance. Set it to 1 for constant heights.
+
+This zero-timestep example keeps the atoms stationary to show the clock.
+With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
+trial evaluations only read the history. Continue with the same MD object
+and Frame to keep the hills. A fresh build clears them.
+
+```cpp
+#include <iostream>
+#include <memory>
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
+#include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/frame/frame.h"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_x)[i] = 4 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+        frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
+    }
+    cpu::bias::Metadynamics1D bias(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), 0.1, 0.2, 300, 10, 2);
+    cpu::md::MD md;
+    md.set_units("metal");
+    md.set_integrator(cpu::md::VelocityVerlet{0.0});
+    md.set_evaluator_ref(bias);
+    md.build();
+    md.run(frame, 2);
+    md.run(frame, 5);
+    std::cout << bias.n_hills() << " hills at " << bias.last_cv()
+              << " angstrom, bias " << bias.last_bias_energy() << " eV\n";
+}
+```
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a

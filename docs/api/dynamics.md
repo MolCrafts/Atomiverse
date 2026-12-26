@@ -265,6 +265,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::bias::HarmonicBias
 
+## Single-coordinate metadynamics
+
+::: ATV::cpu::bias::Metadynamics1D
+
 ## Multiple timesteps
 
 ::: ATV::md::Respa
