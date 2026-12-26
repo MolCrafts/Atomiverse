@@ -36,6 +36,7 @@ from _domains import built, needs
 # sentinel raises ImportError from ``__getattr__``, so a bare
 # ``hasattr(_cpp, ...)`` would break collection on a pure-Python wheel
 # instead of letting conftest skip the file (idiom from test_md.py).
+_HAS_GPW = built("ATV_BUILD_GPW")
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
@@ -151,7 +152,11 @@ _SCF_MAPPING: tuple[tuple[str, str, str], ...] = (
     else ()
 )
 
-_MAPPING = _BASE_MAPPING + _PW_MAPPING + _SCF_MAPPING
+_GPW_MAPPING = tuple(
+    (name, "atomiverse.gpw", name) for name in ("Kind", "GpwDft", "GpwResult")
+) if _HAS_GPW else ()
+
+_MAPPING = _BASE_MAPPING + _GPW_MAPPING + _PW_MAPPING + _SCF_MAPPING
 
 # The domain each deep module needs to import. driver spans hf and am1 and
 # imports on any build; it checks the evaluator's domain when called.
@@ -172,6 +177,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.montecarlo": ("ATV_BUILD_MC",),
     "atomiverse.driver": (),
     "atomiverse.semiempirical": ("ATV_BUILD_SEMIEMPIRICAL",),
+    "atomiverse.gpw": ("ATV_BUILD_GPW",),
     "atomiverse.pw": ("ATV_BUILD_PW",),
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
@@ -194,6 +200,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.montecarlo",
     "atomiverse.driver",
     "atomiverse.semiempirical",
+    "atomiverse.gpw",
     "atomiverse.pw",
     "atomiverse.scf",
     "atomiverse.vibration",
@@ -225,8 +232,8 @@ class TestTopLevelIdentity:
         11 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
         LJTypeCoeff, R4TypeCoeff), AngleCosine + FixEfield, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
-        types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 65 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        types (PW, PWResult), GPW three and an HF build the four concrete SCF methods."""
+        expected = 65 + (3 if _HAS_GPW else 0) + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(
@@ -353,6 +360,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "StaticProblem": "ATV_BUILD_FEM",
     "AM1": "ATV_BUILD_SEMIEMPIRICAL",
     "RHF": "ATV_BUILD_HF",
+    "GpwDft": "ATV_BUILD_GPW",
     "PW": "ATV_BUILD_PW",
     "KSpacePME": "ATV_BUILD_KSPACE",
     "BondClass2": "ATV_BUILD_CLASS2",
