@@ -369,6 +369,10 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
             matrix[col * width + row].y = 0;
     }
     grid.sync();
+    // A column has at most active - 1 off-diagonal entries. Bound their
+    // combined L2 norm by the requested Davidson residual even for tight
+    // final solves, keeping the existing absolute ceiling for loose solves.
+    const double pivot = fmin(1e-14, state->tolerance / sqrt(double(active)));
     const int ring = active - 1 + (active % 2);
     for (int sweep = 1; sweep <= 48; ++sweep) {
         bool changed = false;
@@ -382,7 +386,7 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
                 const double low = matrix[first * width + first].x;
                 const double high = matrix[second * width + second].x;
                 __syncthreads();
-                if (!isfinite(magnitude) || magnitude < 1e-14) {
+                if (!isfinite(magnitude) || magnitude < pivot) {
                     if (!lane) {
                         angles[pair] = {1, 0};
                         if (!isfinite(magnitude))
