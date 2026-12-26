@@ -96,7 +96,7 @@ def qe_observables(
     # The smearing kind is printed once in the setup summary, before the SCF.
     mp_header = "Methfessel-Paxton smearing" in output
     if population:
-        counts = re.findall(rf"number of electrons\s*=\s*({NUMBER})\s*$", output, re.MULTILINE)
+        counts = re.findall(rf"number of electrons\s*=\s*({NUMBER})(?=\s|$)", output, re.MULTILINE)
         if len(counts) != 1:
             raise ScientificFailure("Expected one QE electron count")
     # Earlier SCF iterations can have a different moment and entropy.
