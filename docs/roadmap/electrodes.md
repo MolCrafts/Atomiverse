@@ -26,7 +26,7 @@ under `md`.
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ✓ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces |
 | Frozen electrode atoms | ✓ | ○ | |
-| QEq (bulk, ≠ electrode) | ✓ | ○ | See also [Force Fields](force-fields.md) |
+| QEq (bulk, ≠ electrode) | ✓ | ✓ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |
 | MPI charge halo | ✓ | ○ | `const-pot-charge-halo-mpi` |
 
 ## 2. Fields and mechanics

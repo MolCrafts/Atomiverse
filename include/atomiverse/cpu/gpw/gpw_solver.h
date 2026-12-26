@@ -66,6 +66,17 @@ namespace internal {
 struct GpwGeometry;
 } // namespace internal
 
+/// @brief Gross symmetrized PS or CP2K atom-local elementwise PS.
+enum class PlusUProjector { GrossMulliken, NetMulliken };
+
+/// @brief Final unscaled net occupations in contracted AO order.
+struct PlusUOccupation {
+    int atom;                 ///< Zero-based Frame row.
+    int l;                    ///< Shell angular momentum.
+    linalg::RealMatrix alpha; ///< Alpha occupations [electrons].
+    linalg::RealMatrix beta;  ///< Beta occupations [electrons].
+};
+
 /// @brief Dudarev DFT+U (CP2K PLUS_U) on one element / angular-momentum shell.
 ///
 /// Parameters are constructor args / members — no `PlusUConfig` bag.
@@ -75,9 +86,19 @@ struct PlusU {
     int l = 2; ///< Angular momentum of the correlated shell (d → 2).
     double u_minus_j_ev = 0.0; ///< Effective U−J [eV]; converted to Ha inside.
 
+    PlusUProjector projector =
+        PlusUProjector::GrossMulliken; ///< One convention per solve.
+
     PlusU() = default;
-    PlusU(molrs::Element element, int l, double u_minus_j_ev)
-        : element(element), l(l), u_minus_j_ev(u_minus_j_ev) {}
+    /// @brief Select a correlated shell.
+    /// @param element Correlated species.
+    /// @param l Angular momentum.
+    /// @param u_minus_j_ev Effective interaction [eV].
+    /// @param projector Net requires Γ UKS without OT or smearing.
+    PlusU(molrs::Element element, int l, double u_minus_j_ev,
+          PlusUProjector projector = PlusUProjector::GrossMulliken)
+        : element(element), l(l), u_minus_j_ev(u_minus_j_ev),
+          projector(projector) {}
 };
 
 /// @brief Per-element GPW inputs: contracted Gaussian basis + GTH potential.
@@ -143,6 +164,8 @@ struct GpwResult {
     std::vector<double> volume_ratios;
     double e_dftu =
         0.0; ///< Dudarev DFT+U energy [Hartree] (0 when plus_u empty).
+    /// @brief Net blocks for active shells in atom then input order.
+    std::vector<PlusUOccupation> plus_u_occupations;
     /// @name k-point sampling payload (populated by multi-k RKS or multi-k UKS;
     /// empty for pure Γ runs). One entry per sampled k.
     /// @{
