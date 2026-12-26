@@ -127,9 +127,8 @@ int main(int argc, char** argv) try {
     for (double step : {2e-5, 1e-5}) {
         const auto stress = cpu::pw::pw_stress_fd(frame, method, step);
         std::cout << "FD " << step;
-        if (!forces_only)
-            for (double value : stress)
-                std::cout << ' ' << value;
+        for (double value : stress)
+            std::cout << ' ' << value;
         std::cout << std::endl;
     }
 } catch (const std::exception& error) {
