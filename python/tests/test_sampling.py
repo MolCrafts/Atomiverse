@@ -6,7 +6,7 @@ from unittest.mock import patch
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -184,6 +184,24 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
         run.assert_not_called()
     for source, before in zip((frame, reverse), originals, strict=True):
         _assert_unchanged(source, before)
+
+
+@needs("ATV_BUILD_SEMIEMPIRICAL")
+@pytest.mark.parametrize("device", DEVICES)
+def test_bidirectional_work_rejects_charge_only_endpoints(device):
+    from test_am1bcc_graph import _tetrahedron
+
+    frame = _tetrahedron(6).to_frame()
+    annotate(frame, "real")
+    frame.meta["energy"] = -99.0
+    before = frame["atoms"]["charge"].copy()
+    charges = av.Evaluate(device, units="real").set_evaluator(
+        av.GasteigerCharges(device=device)
+    )
+    with pytest.raises(ValueError, match="each endpoint must compute potential energy"):
+        next(bidirectional_work(charges, charges, [(0, frame)], [], temperature=300))
+    assert frame.meta["energy"] == -99.0
+    np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 
 
 def test_bidirectional_work_rejects_nonfinite_energy(frame, endpoint):

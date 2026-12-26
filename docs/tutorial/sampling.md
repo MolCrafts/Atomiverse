@@ -104,7 +104,9 @@ This example uses two illustrative dimer configurations in real units.
 For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
 support the selected device. The CUDA Python build requires MD, minimization
 or semiempirical support to expose Evaluate. Python copies each snapshot and computes
-signed work from the two energies returned by Evaluate.
+signed work from the two energies returned by Evaluate. Each endpoint must
+compute potential energy. The iterator ignores any energy stored on the
+input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
 
 ```python
 import molpy

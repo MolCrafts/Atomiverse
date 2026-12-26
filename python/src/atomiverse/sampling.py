@@ -71,7 +71,8 @@ def bidirectional_work(
     Supply equilibrium snapshots at one temperature in the evaluators' unit
     style and with the same LJ reference, if any. IDs must be unique per source.
     Frame metadata step and trajectory_id are copied before evaluation.
-    Both potentials see independent copies.
+    Each endpoint must write energy on its own copy of the snapshot.
+    Any energy stored on the input is ignored.
     """
     if (
         not all(isinstance(s, str) and s.strip() for s in (endpoint_a, endpoint_b))
@@ -115,7 +116,11 @@ def bidirectional_work(
             energies = []
             for endpoint in (a, b):
                 snapshot = frame.copy()
+                if "energy" in snapshot.meta:
+                    del snapshot.meta["energy"]
                 endpoint.run(snapshot)
+                if "energy" not in snapshot.meta:
+                    raise ValueError("each endpoint must compute potential energy")
                 energies.append(float(snapshot.meta["energy"]))
             ua, ub = energies
             work = (ub - ua if direction == "forward" else ua - ub) / kt
