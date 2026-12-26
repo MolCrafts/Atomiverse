@@ -5,6 +5,8 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
+#include <string_view>
 
 int main() {
     using namespace ATV;
@@ -55,6 +57,27 @@ int main() {
                           - energy_only.last_internal_energy())
                  <= 1e-10))
             return 3;
+        for (int i = 0; i < n; ++i)
+            if (energy_frame.span(kAtom_fx)[i] != 0
+                || energy_frame.span(kAtom_fy)[i] != 0
+                || energy_frame.span(kAtom_fz)[i] != 0)
+                return 4;
+        // Force an unconverged trial. The diagnostics printed below must
+        // still describe the accepted, undisplaced geometry.
+        if (m.last_scc_iterations() > 1) {
+            const double accepted = m.last_energy();
+            m.max_scc = 1;
+            try {
+                ev.run(displaced);
+                return 5;
+            } catch (const std::runtime_error& error) {
+                if (std::string_view(error.what()).find("SCC did not converge")
+                    == std::string_view::npos)
+                    throw;
+            }
+            if (m.last_energy() != accepted || m.last_scc_iterations() <= 1)
+                return 6;
+        }
         std::cout << std::setprecision(17) << "GFN1 " << f.meta.get(kEnergy);
         for (int i = 0; i < n; ++i)
             std::cout << " " << f.span(kAtom_fx)[i] << " "
