@@ -20,7 +20,7 @@ flag. Legend: [Roadmap index](index.md).
 | Cartesian coordinates | ✓ | ✓ | |
 | Fixed Cartesian atoms | ✓ | ✓ | Single-rank `atoms.fixed` with fixed-cell CG, L-BFGS, FIRE and steepest descent. Analytic and OpenMM checks in `regressions/minimizer/fixed-atom/`. |
 | Internal / redundant internals | ✓ | ✓ | Single-rank, fixed-cell C++ `InternalCoordinates` with optional Cartesian anchors. Wilson matrix and OpenMM checks in `regressions/minimizer/internal-coordinates/`. |
-| Variable-cell (iso / aniso / joint atom+cell) | ✓ | ✓ | Public C++ Minimize. Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. |
+| Variable-cell (iso / aniso / joint atom+cell) | ✓ | ✓ | C++ Minimize on both backends, Python cell optimizers on CPU. Periodic harmonic and LJ checks against OpenMM Reference and analytic strain derivatives in `regressions/minimizer/cell-relax/`. The evaluator must support the cell geometry. |
 | Variable-cell (triclinic) | ◐ | ○ | No external pin; self-pinned LJ shear case removed |
 | Constrained opt | ○ | ○ | |
 

@@ -24,16 +24,24 @@ as exact integers.
 The device computes the pressure from the current extensive virial.
 Each trial uses the CPU displacement formula below. A CUB block reduction
 measures the maximum component and sum of squares while checking the
-candidate coordinates. A second reduction validates the entire trial
-before any thread writes a coordinate. Recomputing the displacement then
-committing the cell separately prevents a partially transformed system.
-The same reduction with atomic force norms supplies the joint step length
-and the force criteria. This costs O(N) work and O(ceil(N/256)) partials.
-All mounted requirements must pass together. Subsequent scheduled force
-evaluations use the frozen geometry, and retrieval reports the first stop.
-Use deterministic evaluators and the pressure, stress and force criteria
-for this replay. Output scheduled by iteration can include repeated
-terminal frames through the requested budget.
+candidate coordinates. Each block contributes one atomic maximum and one
+atomic sum. A scalar kernel checks the result before any thread writes a
+coordinate. Recomputing the displacement avoids a second position buffer.
+The same reduction on force norms supplies the joint step length and
+force criteria. Work is O(N) with O(1) global scratch per run.
+
+The shared minimizer combines pressure, stress and force votes on device.
+All requirements must pass together and stop guards take precedence.
+The first terminal vote disables further moves, force evaluations and
+output. At most two 32-step chunks are in flight. A pinned completion
+word and stream callback retire each chunk. Components with host side
+effects use one outstanding step to preserve their launch count.
+
+The replay checks terminal cases at budgets 0, 1, 8, 31, 32, 33, 64, 65
+and 2⁴⁰. The masked and isotropic equilibria stop at step 1. The joint
+equilibrium needs step 2 because the first energy change is 1e30.
+As a submission control, replace the chunk count with the entire remaining
+budget. The first 2⁴⁰ run then fails to return within the replay timeout.
 
 ### External force and energy pins
 

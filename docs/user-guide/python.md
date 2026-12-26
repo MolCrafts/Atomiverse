@@ -708,16 +708,14 @@ read one dispatch table — so a bonded force field, an Ewald split
 (`CoulLong` + `KSpacePME` at the same `alpha`), `AM1` or
 `PW` all drive an optimization.
 
-One iteration is free, whichever optimizer you choose: the minimizer phase
-order runs `search_direction` before `force`, so iteration 0 has no force
-evaluation of its own and steps from whatever the frame arrived with — zero on
-a freshly built frame, i.e. no move at all. Budget the extra iteration rather
-than reading a 1-iteration run as a no-op.
+`Minimize` evaluates the starting geometry before the first step. A zero
+iteration budget evaluates the initial forces without moving the atoms.
 
 ### Variable-cell relaxation
 
-The four relaxers move the periodic **box** rather than the atoms within it,
-reading the virial the evaluators wrote to the frame:
+The cell relaxers use the evaluator's virial to update the periodic box.
+They remap positions with the box so fractional coordinates stay fixed
+during scaling. Joint relaxation also moves atoms before scaling.
 
 | Relaxer | Degrees of freedom |
 | --- | --- |
@@ -726,17 +724,13 @@ reading the virial the evaluators wrote to the frame:
 | `TriclinicCellRelax(alpha0, max_strain, bulk_mod)` | full symmetric strain, so the cell may shear |
 | `JointIsotropicRelax(P_target, atom_step, …)` | volume **and** a steepest-descent atom step |
 
-Match the criterion to the algorithm: a cell relaxer can sit at zero force
-while far from the target pressure, so `ForceConverged` would declare victory
-on an unrelaxed cell — and it fails quietly, because the relaxer publishes its
-pressure residual into the very metric slot `ForceConverged` reads as a force.
-Use `PressureConverged` (the isotropic mean) or, per axis, `StressConverged` —
-and if you masked an axis on `AnisotropicCellRelax`, mask the same axis on
-`StressConverged`, or that direction's reaction stress blocks convergence
-forever. Both criteria read the same `stress` entry and divide by the same
-volume; they differ only in judging the mean versus each diagonal component.
-
-Two more gates the API cannot check for you.
+Use `PressureConverged` for the mean pressure or `StressConverged` for
+individual diagonal pressures. Match its axis mask to the active edges of
+`AnisotropicCellRelax` so stress on a fixed edge cannot block convergence.
+For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
+Both must pass on the same step. The force test uses atomic forces,
+displacements and energy change. The pressure test uses the virial and
+current volume.
 
 **The evaluator must write the virial.** Every classical style does by
 default — the pair styles (`PairLJCut`, `PairCoulCut`, `CoulLong` +
@@ -749,12 +743,6 @@ A mounted `PW` computes its analytic virial whenever the plan consumes stress
 zero virial the cell never moves and `PressureConverged(P_target=0.0, …)`
 reports success on the untouched cell. (`PW.stress(frame)` standalone returns
 the plane-wave cell stress as a Voigt 6-vector in eV/Å³.)
-
-**And the first iteration is free.** The step uses the stress the previous
-iteration's force pass left behind, and iteration 0 has none of its own — it
-reads whatever the frame arrived with, zero on a freshly built one, so at
-`P_target = 0` its scale factor is exactly 1 and the cell starts moving on
-iteration 1.
 
 ```python
 opt = av.Minimize()

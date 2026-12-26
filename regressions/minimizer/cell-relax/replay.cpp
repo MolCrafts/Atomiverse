@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "atomiverse/core/fixed_atoms.h"
+#include "atomiverse/core/log.h"
 #ifdef CELL_CUDA
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -194,6 +195,8 @@ void reject_invalid() {
 } // namespace
 
 int main() {
+    // Initialize before CUDA registers its driver diagnostics callback.
+    log_init({.console = false});
     constexpr BigInt wide = BigInt{1} << 40;
     masked_equilibrium(wide);
     std::cout << std::setprecision(17);

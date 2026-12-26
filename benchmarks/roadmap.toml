@@ -677,7 +677,7 @@ scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, 
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
 id = "cell-aniso"
@@ -687,7 +687,7 @@ scope = "Independent orthorhombic edge updates, masked stress convergence and no
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
 id = "cell-joint"
@@ -697,7 +697,7 @@ scope = "Force-normalized displacement followed by affine scaling, including zer
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. No live campaign row."
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
 id = "dft.gpw.plus-u"

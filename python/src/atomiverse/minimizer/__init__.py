@@ -217,9 +217,9 @@ class Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
         The slot is singular — ``LBFGS``, ``CG``, ``FIRE`` and the four
-        variable-cell relaxers are alternatives. A relaxer moves the *box*,
-        so pair it with ``PressureConverged`` or ``StressConverged``:
-        ``ForceConverged`` would judge a quantity the relaxer is not driving.
+        variable-cell relaxers are alternatives. Pair a cell relaxer with
+        ``PressureConverged`` or ``StressConverged``. For joint relaxation,
+        add ``ForceConverged`` to check atomic motion as well.
         A relaxer needs a force source that writes the virial starting
         with the initial geometry.
         """
@@ -285,9 +285,8 @@ class Minimize:
     def add_criterion(self, criterion: object) -> Minimize:
         """Attach a termination criterion (``Driver::add_criterion``).
 
-        The slot is plural and the verdicts compose by severity
-        (Stop > Converged > Continue), which is how a joint atom-plus-cell
-        relaxation gets both a force and a pressure test.
+        All convergence requirements must pass on the same step. A stop
+        request takes precedence even when all requirements pass.
         """
         if self.device == "cuda" and type(criterion) is not _cpp.ForceConverged:
             raise TypeError("CUDA molecular Minimize supports ForceConverged only")
