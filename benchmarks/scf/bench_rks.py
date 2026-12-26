@@ -8,6 +8,10 @@ SPEC = Method(
     rows=[
         row("RKS", "LSDA", "hessian", ["water", "ethane"]),
         *[
+            row("RKS", "WB97M", task, ["wb97m_water", "peroxide"], basis="def2-TZVPPD")
+            for task in ["energy", "forces"]
+        ],
+        *[
             row("RKS", xc, "energy", ["water"])
             for xc in [
                 "LSDA",

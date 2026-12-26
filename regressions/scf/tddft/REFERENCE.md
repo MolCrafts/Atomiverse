@@ -302,7 +302,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc b3lyp --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'b3lyp'`, then
@@ -473,7 +473,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc pbe --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc pbe --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'pbe'`, then
@@ -1371,3 +1371,63 @@ Cartesian power gives the integral of r−A with unchanged primitive
 coefficients. Adding A times overlap recovers r. Three batched projections
 per spin form the stacked D×3 matrix for contraction with X. This retains
 the time and storage bounds above.
+
+### Python full RKS response against PySCF 2.15.1
+
+The independent records in [rks-tddft.jsonl](rks-tddft.jsonl) supplement
+the PySCF 2.14.0 records above. Generate them from the repository root
+with PySCF 2.15.1 and jq, then replay with the HF Python extension.
+
+```bash
+for xc in pbe b3lyp; do
+    for case in 'h2 1 singlet' 'h2 1 triplet' 'ch4 20 singlet'; do
+        set -- $case
+        python -B tools/pyscf_oracle/pin_scf.py rks-tddft \
+            --geom "$1" --basis sto-3g --cart --charge 0 --spin 0 --xc "$xc" \
+            --nstates "$2" --conv-tol 1e-12 --channel "$3" --td-conv-tol 1e-9
+    done
+done | jq -c . > regressions/scf/tddft/rks-tddft.jsonl
+python regressions/scf/tddft/rks-tddft.py
+```
+
+The input geometries are the H₂ and tetrahedral methane presets in
+`pin_scf.py`. Both use level 3, Treutler radial grids and radii adjustment,
+NWChem pruning and no additional density cutoff. PySCF's
+`tdscf/rks.py:tddft` selects Casida for PBE and the full
+`tdscf/rhf.py:TDHF.kernel` for B3LYP. The native solver diagonalizes
+`T(A+B)T` with `T = (A−B)^(1/2)` for these stable references.
+Its unit-normalized amplitudes carry a factor √2 in the dipole,
+equivalent to PySCF's half-normalized restricted amplitudes.
+
+Require ground energies within 1e-4 Ha, every ordered root within 1e-4 eV
+(27.211386245988 eV/Ha), and summed strengths within 0.15 per multiplet.
+Group adjacent oracle roots within 1e-7 eV. Compare the Cartesian dipole
+Gram matrix within 1e-4 (e·Bohr)² per element to allow rotations of
+degenerate eigenvectors. Check the length-gauge strength identity to 1e-12.
+H₂ transverse dipoles vanish by axial symmetry (1e-10 e·Bohr), longitudinal
+magnitudes agree within 1e-4 e·Bohr and triplets are exactly dark. The H₂
+singlets must stay at least 0.05 eV from the archived TDA roots.
+
+#### Dense restricted kernel
+
+As in PySCF's `tdscf/rhf.py:get_ab`, the semilocal contribution contracts
+orbital products with the spin-adapted XC kernel. For each grid point let
+\(u_s=(\rho_s,\nabla\rho_s)\) and \(v_\alpha=\partial f/\partial u_\alpha\).
+For a GGA its gradient component is
+\(2v_{\sigma_{aa}}\nabla\rho_\alpha+v_{\sigma_{ab}}\nabla\rho_\beta\).
+LDA uses only density. Atomiverse takes central differences of this local
+potential along \((e_d,\pm e_d)\) in the two spin channels to obtain column
+\(d\) of \(H\), with plus for singlets and minus for triplets. The step in
+atomic units is 1e-5 times the per-spin density above the vacuum threshold,
+so neither sample crosses the cutoff. Points at or below it contribute zero.
+
+A unit orbital rotation changes these fields by
+\(Q_{g,ai}=(\phi_i\phi_a,\nabla(\phi_i\phi_a))\). The chain rule gives
+\(K=\sum_g w_g Q_g^T\,\mathrm{sym}(H_g)\,Q_g\), ordered by
+\(a n_{\rm occ}+i\). Symmetrizing before contraction permits computing one
+triangle. After orbital projection, for G points and P pairs this costs
+O(G) local XC evaluations and O(G P²) contraction work. Each worker retains
+one P × P partial matrix and O(B P) pair data for a B-point grid block.
+The matrix-free solver still differences the integrated potential along
+the trial direction. The water unit test compares these independent ways
+of applying K in both spin channels.
