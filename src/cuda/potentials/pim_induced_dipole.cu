@@ -24,7 +24,6 @@ struct Tiles {
     Box box;
 };
 struct Work {
-    int* row;
     double *alpha, *root, *charge;
     double *field[3], *mu[2][3];
     double *result, *partial;
@@ -48,7 +47,6 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
     const int i = t.index[s];
     const int type = i >= 0 ? atoms.type[i] : -1;
     const double a = type >= 0 && type < count ? types[type] : 0;
-    w.row[s] = i;
     w.alpha[s] = a;
     w.root[s] = a > 0 ? 1 / sqrt(a) : 0;
     w.charge[s] = i >= 0 ? atoms.charge[i] : 0;
@@ -76,7 +74,7 @@ __global__ void walk(Tiles t, Work w, int old, Frame::Atoms atoms,
     const auto box = t.box.current();
     double e = 0, v[6] = {}, delta = 0;
     if (ci < t.clusters && t.rows[t.clusters] <= t.capacity) {
-        const int i = w.row[s];
+        const int i = t.index[s];
         const double ai = w.alpha[s], qi = w.charge[s];
         const double x = i >= 0 ? t.x[s] : 0, y = i >= 0 ? t.y[s] : 0,
                      z = i >= 0 ? t.z[s] : 0;
@@ -85,7 +83,7 @@ __global__ void walk(Tiles t, Work w, int old, Frame::Atoms atoms,
             mi[c] = pass == Pass::Permanent ? 0 : w.mu[source][c][s];
         for (int entry = t.rows[ci]; entry < t.rows[ci + 1]; ++entry) {
             const int j = t.cols[entry] * width + lane;
-            const int jr = w.row[j];
+            const int jr = t.index[j];
             const double bx = jr >= 0 ? t.x[j] : 0, by = jr >= 0 ? t.y[j] : 0,
                          bz = jr >= 0 ? t.z[j] : 0;
             for (int l = 0; l < width; ++l) {
@@ -229,7 +227,6 @@ __global__ void finish(Work w, int blocks, EnergyTerm energy, double* stress) {
 
 struct PimInducedDipole::State {
     thrust::device_vector<double> types, seed, planes, result, partial;
-    thrust::device_vector<int> row;
     thrust::device_vector<TagInt> tags;
     thrust::device_vector<Status> status;
     Work work{};
@@ -242,16 +239,14 @@ PimInducedDipole::PimInducedDipole(double cutoff_,
                                    int pol_max_iter_)
     : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_),
       pol_max_iter(pol_max_iter_), alpha_by_type(std::move(alpha_by_type_)) {
-    potentials::internal::validate_pim(cutoff, alpha_by_type, thole_a, pol_tol,
-                                       pol_max_iter);
+    potentials::internal::validate_pim(*this);
 }
 PimInducedDipole::~PimInducedDipole() = default;
 PimInducedDipole::PimInducedDipole(PimInducedDipole&&) noexcept = default;
 void PimInducedDipole::destroy(const DestroyContext&) { state_.reset(); }
 
 void PimInducedDipole::build(const BuildContext& ctx) {
-    potentials::internal::validate_pim(cutoff, alpha_by_type, thole_a, pol_tol,
-                                       pol_max_iter);
+    potentials::internal::validate_pim(*this);
     const auto& f = ctx.frame;
     const int n = f.n_local();
     if (f.row_counts || n != f.n_atoms())
@@ -276,12 +271,10 @@ void PimInducedDipole::build(const BuildContext& ctx) {
         return;
     const int slots = ((n + width - 1) / width) * width;
     s.planes.resize(12 * slots);
-    s.row.resize(slots);
     s.result.resize(3 * n);
     s.tags.resize(n);
     s.partial.resize(7 * ((n + threads - 1) / threads));
     auto& w = s.work;
-    w.row = s.row.data().get();
     w.alpha = s.planes.data().get();
     w.root = w.alpha + slots;
     w.charge = w.root + slots;

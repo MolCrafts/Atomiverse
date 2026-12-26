@@ -1,22 +1,24 @@
 #pragma once
 #include <cmath>
 #include <stdexcept>
-#include <vector>
 
 namespace ATV::potentials::internal {
-inline void validate_pim(double cutoff,
-                         const std::vector<double>& alpha_by_type,
-                         double thole_a, double pol_tol, int pol_max_iter) {
-    if (!(cutoff > 0.0))
-        throw std::invalid_argument("PimInducedDipole: cutoff must be > 0");
-    if (!(thole_a >= 0.0))
-        throw std::invalid_argument("PimInducedDipole: thole_a must be >= 0");
-    if (!(pol_tol > 0.0) || pol_max_iter < 1)
+inline void validate_pim(const auto& pim) {
+    if (!std::isfinite(pim.cutoff) || pim.cutoff <= 0)
+        throw std::invalid_argument(
+            "PimInducedDipole: cutoff must be finite and > 0");
+    if (!std::isfinite(pim.thole_a) || pim.thole_a < 0)
+        throw std::invalid_argument(
+            "PimInducedDipole: thole_a must be finite and >= 0");
+    if (!std::isfinite(pim.tt_b) || pim.tt_b < 0)
+        throw std::invalid_argument(
+            "PimInducedDipole: tt_b must be finite and >= 0");
+    if (!std::isfinite(pim.pol_tol) || pim.pol_tol <= 0 || pim.pol_max_iter < 1)
         throw std::invalid_argument("PimInducedDipole: invalid SCC params");
-    for (double a : alpha_by_type) {
-        if (!(a >= 0.0) || !std::isfinite(a))
-            throw std::invalid_argument(
-                "PimInducedDipole: alpha_by_type entries must be >= 0");
+    for (double a : pim.alpha_by_type) {
+        if (!std::isfinite(a) || a < 0)
+            throw std::invalid_argument("PimInducedDipole: alpha_by_type "
+                                        "entries must be finite and >= 0");
     }
 }
 

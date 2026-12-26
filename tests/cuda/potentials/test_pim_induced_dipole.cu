@@ -24,6 +24,18 @@ void populate(cpu::Frame& f) {
     f.add_bond(3, 2, 0);
 }
 
+TEST(PimInducedDipole, BuildRejectsInvalidDamping) {
+    ATV::cuda::PimInducedDipole device(6, {1, 1.5});
+    device.tt_b = NAN;
+    ATV::cuda::Evaluate eval;
+    eval.set_neighbor(ATV::cuda::NeighborList{6, 0.5});
+    eval.set_evaluator_ref(device);
+    eval.build();
+    cpu::Frame frame(3);
+    populate(frame);
+    EXPECT_THROW(eval.run(frame), std::invalid_argument);
+}
+
 TEST(PimInducedDipole, LaunchMatchesCpu) {
     for (double b : {0., 1.5}) {
         cpu::PimInducedDipole host(6, {1, 1.5});

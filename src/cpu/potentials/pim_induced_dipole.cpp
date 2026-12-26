@@ -20,8 +20,7 @@ PimInducedDipole::PimInducedDipole(double cutoff_,
                                    int pol_max_iter_)
     : cutoff(cutoff_), thole_a(thole_a_), pol_tol(pol_tol_),
       pol_max_iter(pol_max_iter_), alpha_by_type(std::move(alpha_by_type_)) {
-    potentials::internal::validate_pim(cutoff, alpha_by_type, thole_a, pol_tol,
-                                       pol_max_iter);
+    potentials::internal::validate_pim(*this);
 }
 
 double PimInducedDipole::alpha_of(int type) const {
@@ -31,6 +30,7 @@ double PimInducedDipole::alpha_of(int type) const {
 }
 
 void PimInducedDipole::build(const BuildContext& ctx) {
+    potentials::internal::validate_pim(*this);
     // Match Frame::grow's initial allocation for small, growing systems.
     const auto capacity =
         static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));

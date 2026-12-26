@@ -303,6 +303,21 @@ TEST(PimInducedDipole, LaunchIgnoresWrongSizeMuGuess) {
     EXPECT_DOUBLE_EQ(b.last_pol_energy(), a.last_pol_energy());
 }
 
+TEST(PimInducedDipole, BuildRejectsInvalidParameterChanges) {
+    cpu::Context ctx;
+    auto f = ion_pair(3, 1, -1, 1, 2);
+    cpu::PimInducedDipole pim(20, {0, 1, 0});
+    for (double* value : {&pim.cutoff, &pim.thole_a, &pim.pol_tol, &pim.tt_b,
+                          &pim.alpha_by_type[1]}) {
+        const double saved = *value;
+        for (double invalid : {-1.0, double(NAN), double(INFINITY)}) {
+            *value = invalid;
+            EXPECT_THROW(pim.build({ctx, f}), std::invalid_argument);
+        }
+        *value = saved;
+    }
+}
+
 TEST(PimInducedDipole, LaunchDifferentiatesScreenedTensorOffAxis) {
     cpu::Context ctx;
     for (double second : {0.0, 1.5}) {
