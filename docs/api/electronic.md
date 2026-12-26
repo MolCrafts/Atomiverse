@@ -88,6 +88,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::semiempirical::GasteigerCharges
+
 ::: ATV::cpu::gpw::PlusU
 
 ::: ATV::cpu::gpw::PlusUProjector
