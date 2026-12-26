@@ -1,5 +1,8 @@
 # CPU and CUDA feature map
 
+Resuming a capability check? Check [public API prerequisites](public-api-prerequisites.md)
+before running any commands that launch work.
+
 Start with [WCA](wca.md), [Yukawa](yukawa.md) or [Morse](morse.md) using
 the [local CPU procedure](../SKILL.md#launch). For current states use the
 [nonbonded table](../../../../docs/roadmap/force-fields.md#2-nonbonded) rows

@@ -11,6 +11,13 @@ This verifies the installed contents of the local MolCI wheels. Their source
 revision may differ from the checkout. Never use this as branch acceptance.
 The older job commands in linked replay notes are historical only.
 
+## Resuming a capability check
+
+Before any build, oracle run, timing or job submission, check the
+[public API prerequisites](features/public-api-prerequisites.md) against the
+current product branch and latest owner decisions. Record the handoff even
+when a required decision stops the replay. Launch below is only a wheel smoke check.
+
 ## Launch
 
 Use the paired CPython 3.12 Linux wheels from the main checkout. A private
