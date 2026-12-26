@@ -12,15 +12,16 @@ inline constexpr double kUhfDensityLimit = 1e-13;
 // Nalpha + Nbeta = electrons, Nalpha - Nbeta = multiplicity - 1.
 // Keep the solvers' existing exception types for invalid Frame inputs.
 template <typename Error>
-int nddo_alpha_count(long long electrons, int unpaired, int orbitals) {
+int nddo_alpha_count(long long electrons, int unpaired, int orbitals,
+                     const char* too_few, const char* parity,
+                     const char* capacity) {
     if (electrons <= 0 || unpaired > electrons)
-        throw Error("NDDO multiplicity requires more electrons");
+        throw Error(too_few);
     if ((electrons - unpaired) % 2 != 0)
-        throw Error(
-            "NDDO multiplicity is inconsistent with the electron count");
+        throw Error(parity);
     const auto alpha = (electrons + unpaired) / 2;
     if (alpha > orbitals)
-        throw Error("NDDO spin electron count is outside AO capacity");
+        throw Error(capacity);
     return static_cast<int>(alpha);
 }
 } // namespace internal

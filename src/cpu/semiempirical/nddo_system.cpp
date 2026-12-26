@@ -78,9 +78,12 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     n_electrons = static_cast<int>(electrons);
+    constexpr auto capacity = "NDDO spin electron count is outside AO capacity";
     n_alpha =
         ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
-            electrons, multiplicity - 1, n_orbitals);
+            electrons, multiplicity - 1, n_orbitals, capacity,
+            "NDDO multiplicity is inconsistent with the electron count",
+            capacity);
     n_beta = n_electrons - n_alpha;
 }
 
