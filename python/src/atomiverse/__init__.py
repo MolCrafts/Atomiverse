@@ -104,6 +104,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
+``scf.ADC``                           ``ADC``                     ``cpu::scf::ADC<RHF>``
+``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
 ``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``
@@ -408,6 +410,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP2Result": ("atomiverse.scf", "MP2Result"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),
+    "ADC": ("atomiverse.scf", "ADC"),
+    "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
     "SelectedCI": ("atomiverse.scf", "SelectedCI"),
@@ -576,6 +580,8 @@ _PUBLIC: tuple[str, ...] = (
     "MP2Result",
     "MP3",
     "MP3Result",
+    "ADC",
+    "IPADC2Result",
     "FCI",
     "FCIResult",
     "SelectedCI",
