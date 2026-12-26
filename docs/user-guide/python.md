@@ -599,7 +599,9 @@ before trusting the energy.
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
 atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
 analytic forces at 6N displaced geometries and restores the reference
-energy. It leaves the frame's positions and forces unchanged. Use an
+energy. The reference and every displaced solve use `ks.max_memory_mb`.
+Set `ks.max_memory_mb = 0` to disable the ERI cache throughout the calculation.
+The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises
 `RuntimeError`. This calculation does not produce frequencies or modes.
 

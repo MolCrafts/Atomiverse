@@ -1,5 +1,7 @@
 """Python contracts for the two typed KS Hessians."""
 
+import re
+
 import molpy
 import numpy as np
 import pytest
@@ -55,6 +57,17 @@ if extension_available() and hasattr(_cpp, "RKS"):
         assert matrix[0, 0] == snapshot[0, 0] + 1
         assert not np.shares_memory(matrix, other)
         np.testing.assert_allclose(other, other.T, atol=1e-8, rtol=0)
+
+    @pytest.mark.parametrize("unrestricted", [False, True])
+    def test_hessian_respects_zero_eri_cache_budget(molecule, unrestricted, capfd):
+        method = (
+            UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
+        )
+        method.max_memory_mb = 0
+        Hessian(method).run(molecule)
+        log = capfd.readouterr()
+        # H2 has twelve displacements, plus the initial and restored reference.
+        assert re.findall(r"cache_bytes=(\d+)", log.out + log.err) == ["0"] * 14
 
     def test_hessian_requires_frame():
         with pytest.raises(RuntimeError, match="molpy.Frame"):

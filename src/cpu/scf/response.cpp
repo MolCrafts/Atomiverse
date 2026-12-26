@@ -390,6 +390,7 @@ template <typename Method>
 void copy_scf_controls(const Method& src, Method& dst) {
     dst.tol = src.tol;
     dst.max_iter = src.max_iter;
+    dst.max_memory_mb = src.max_memory_mb;
     dst.init_guess = src.init_guess;
     dst.damping_factor = src.damping_factor;
     dst.diis_max_vectors = src.diis_max_vectors;
