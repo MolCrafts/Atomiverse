@@ -42,3 +42,35 @@ these same bounds. RKS covers water, stretched H₂ and asymmetric water
 and triplet O₂. The [public benchmark](../../../benchmarks/scf/README.md#molecular-pbe0)
 also checks convergence, finiteness, array shape and Frame agreement to
 1e-10 Ha and 1e-8 eV/Å.
+
+After running the public example, compare its cold and warm observations
+against both variants of each archived input from the repository root.
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+from benchmarks.framework.comparison import compare_values
+from benchmarks.framework.specification import Bundle
+
+bundle = Bundle.model_validate_json(Path("build/pbe0/results.json").read_text())
+cases = {(c.row_id, c.system_id): c for c in bundle.cells if c.participant_id == "atv.cpu"}
+checks = {row.id: row.checks for row in bundle.rows}
+pins = Path("regressions/scf/pbe0/pbe0.jsonl").read_text().splitlines()
+remaining = {(row, system, kind) for row, system in cases
+             for kind in ("PBE0", "exchange_disabled")}
+assert len(cases) == 14
+for line in pins:
+    pin = json.loads(line)
+    key = pin["row"], pin["system"]["id"]
+    remaining.remove((*key, pin["variant"]))
+    assert cases[key].numerical == "pass"
+    for sample in cases[key].observations:
+        for check in checks[pin["row"]]:
+            name = check.observable
+            error = compare_values(sample.observables[name], pin["observables"][name],
+                                   check.atol, check.rtol)
+            assert "max_abs_error" in error and error["pass"] == (pin["variant"] == "PBE0"), (key, error)
+assert not remaining
+PY
+```

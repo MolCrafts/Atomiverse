@@ -13,8 +13,8 @@ The native C++ HF diagnostic (the `atv_perf` case `scf.hf-cpu` and
 
 Run from the repository root with Python 3.12 or later, NumPy, SciPy, PySCF,
 threadpoolctl, Pydantic and the Atomiverse native extension. Frame exchange needs
-the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`); the distribution
-name is not `molpy`. Rebuild the extension against the compatible molpy interface.
+a `molcrafts-molpy` wheel (`import molpy`) built from the same checkout as the
+C++ bridge selected by `ATV_MOLPY_PATH`. CI pins this revision in `.github/ci.toml`.
 An older extension missing the public controls is reported as a binding gap.
 
 CPU participants use `atomiverse.scf.RHF`, `UHF`, `ROHF` and `GHF` with the public
@@ -46,7 +46,7 @@ import importlib.metadata as metadata
 import molci
 from atomiverse import scf
 
-assert metadata.version("molcrafts-molpy") == "0.20.0"
+print(metadata.version("molcrafts-molpy"))
 assert "observation_id" in molci.Manifest.model_fields
 print(scf.backend_info())
 ```
@@ -228,8 +228,8 @@ XC-density transformation needed by analytic gradients.
 The PBEsol, revPBE and RPBE rows cover only the declared STO-3G molecules.
 
 Each observation constructs and releases a fresh solver, molecule and grid.
-Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
-have different representations and require their own validation. This command
+Consult the [DFT roadmap](../../docs/roadmap/dft.md) for backend coverage.
+PW and GPW use different representations and require their own validation. This command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
 
