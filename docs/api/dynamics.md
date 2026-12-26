@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::MD
 
+::: ATV::cpu::path::HRemd
+
 ::: ATV::cpu::path::Pimd
 
 ::: ATV::cpu::md::VelocityVerlet

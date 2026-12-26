@@ -183,7 +183,39 @@ With three replicas the even/odd schedule attempts (0,1) on even rounds and
 (1,2) on odd ones, so over `n_ex` rounds each edge is tried `n_ex/2` times and
 every round attempts exactly one edge.
 
-### Measured
+### Public harmonic replay
+
+From the repository root with the MD and path modules installed, run
+
+```sh
+cd regressions/path/replica-exchange
+python3 pin_hremd.py hremd.json > hremd_analytic.jsonl
+python3 check_hremd.py
+```
+
+The standalone pin follows `weight` and `accept_exact` in
+`hremd_soft_lambda.cpp`. It integrates over 4000 equal intervals extending
+nine soft-spring standard deviations either side of 4 Å. Normalizing both
+radial sums cancels the grid spacings. Python 3.12.16 gives 0.589719633120657
+and 0.5901815321660401, mean 0.5899505826433485. The deck uses exact SI
+joules per eV and joules per kelvin for the Boltzmann constant.
+
+The two tagged examples cross a 30 Å boundary and give lengths 4.1 and
+4.6 Å. For stiffnesses 1 and 4 eV/Å² the forward change is −0.525 eV.
+Acceptance leaves 0.18 and 0.02 eV in the two slots. Reversing the input
+lengths gives +0.525 eV and acceptance probability 1.51491468559e−9.
+The public driver starts every slot from one Frame. For the single-round
+checks it starts at 4.6 Å and propagates one step of 1e−7 ps (accept)
+or 20 steps of 0.001 ps (reject). The replay evaluates the spring on the
+returned minimum-image distance in either case, with absolute tolerance
+1e−12 eV or relative tolerance 1e−12.
+
+The canonical replay starts at 4 Å with masses 39.948 u, seed 11 and
+800 steps of 0.001 ps per round. It requires identical fresh runs, a final
+distance within nine standard deviations and exactly 1000 attempts with acceptance within four
+binomial standard errors of the quadrature mean.
+
+### Historical measurement
 
 1000 rounds, 800 fs between rounds (nearly three periods of the softest spring,
 with a 100 fs CSVR coupling, so the attempts are effectively independent

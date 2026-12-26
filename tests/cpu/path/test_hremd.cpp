@@ -147,12 +147,22 @@ TEST(HRemd, RunUsesReceivingSpringAndCallerOrder) {
                 std::swap(f->span(kAtom_tag)[0], f->span(kAtom_tag)[1]);
             h.run(*f, 1);
             EXPECT_NEAR(f->meta.get(kEnergy), spring_energy(*f, k), 1.e-12);
-            f->span(kAtom_tag)[1] = 31;
-            EXPECT_THROW(h.run(*f, 1), std::invalid_argument);
         }
         for (auto col : {kAtom_x, kAtom_y, kAtom_z})
             EXPECT_DOUBLE_EQ(a.span(col)[0], b.span(col)[1]);
     }
+}
+
+TEST(HRemd, RunRejectsIncompatibleOutputTags) {
+    auto f = spring_pair();
+    cpu::path::HRemd h({1, 4}, 300, 0.001, 1, 11);
+    h.units = units::from_style("metal");
+    h.thermostat_tau = 0.1;
+    h.set_program_builder(spring);
+    h.set_energy_fn(spring_energy);
+    h.run(f, 1);
+    f.span(kAtom_tag)[1] = 31;
+    EXPECT_THROW(h.run(f, 1), std::invalid_argument);
 }
 
 TEST(HRemd, RunKeepsOriginalEnergyOnRejection) {

@@ -31,7 +31,7 @@ HRemd::HRemd(std::vector<double> lambdas_, double temperature_, double dt_,
     if (steps_per_exchange < 1)
         throw std::invalid_argument("HRemd: steps_per_exchange must be ≥ 1");
     if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("HRemd: thermostat_tau must be > 0 fs");
+        throw std::invalid_argument("HRemd: thermostat_tau must be > 0");
     expansion_ = std::make_unique<IdentityReplication>(lambdas);
     exchange_rng_.seed(seed);
 }
@@ -60,7 +60,7 @@ void HRemd::ensure_built_(cpu::Frame& frame) {
     programs_.clear();
     programs_.reserve(static_cast<std::size_t>(n));
     if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("HRemd: thermostat_tau must be > 0 fs");
+        throw std::invalid_argument("HRemd: thermostat_tau must be > 0");
     for (int i = 0; i < n; ++i) {
         auto md = std::make_unique<cpu::md::MD>();
         md->set_units(units.name());
