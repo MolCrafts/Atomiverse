@@ -533,8 +533,13 @@ Focks with FP64 cuSOLVER XsyevBatched and forms Pσ = Cocc,σ Cocc,σᵀ by
 GEMM. The 32-AO limit keeps both solves on the small-matrix path.
 
 The density residual is the largest elementwise change across P,
-Pα and Pβ. A strided batched product forms both FP matrices. Antisymmetrization
-gives the commutators. Block reductions accumulate just the new Gram row
+Pα and Pβ. For each spin a block reduces Σₖ(FᵢₖPₖⱼ − FⱼₖPₖᵢ)
+directly into the lower triangle of the Pulay history. This computes
+FP − (FP)ᵀ without storing FP. The one-center kernel initializes both
+Focks from H in one launch. For diagonal entries only diagonal density
+products contribute. For off-diagonal entries only the two orderings
+of the same orbital pair contribute by the s/p integral selection rules.
+This takes O(n²) work including the H copy. Block reductions accumulate just the new Gram row
 against the six stored error pairs in a circular history. A device pivot
 solve with one lane per bordered matrix column restarts from the newest Focks on
 singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction.

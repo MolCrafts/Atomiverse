@@ -243,20 +243,35 @@ __global__ void spin_verdict(NddoMetrics* m, double dtol, double etol) {
         m->converged = m->density_delta <= dtol && m->energy_delta <= etol;
 }
 
-__global__ void save_spins(int n, const double* f, const double* fp,
+// One block per independent residual entry, including its transposed
+// history slot. The standalone UHF orbital limit fits the reduction.
+constexpr int spin_width = NddoWorkspace::kMaxUhfOrbitals;
+__global__ void save_spins(int n, const double* f, const double* p,
                            SpinHistory* state, const NddoMetrics* m) {
-    if (m->failed || m->converged)
+    const int row = blockIdx.x, col = blockIdx.y;
+    if (row < col || m->failed || m->converged)
         return;
-    const int nn = n * n, length = 2 * nn;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= length)
-        return;
-    auto* history = reinterpret_cast<double*>(state + 1);
-    const int index = state->slot * length + i;
-    history[index] = f[i];
-    const int row = i % n, col = (i / n) % n;
-    history[depth * length + index] =
-        row > col ? fp[i] - fp[i / nn * nn + row * n + col] : 0;
+    const int k = threadIdx.x;
+    const int nn = n * n, length = 2 * nn, base = blockIdx.z * nn;
+    double term = 0;
+    if (k < n && row != col)
+        term = f[base + k * n + row] * p[base + col * n + k]
+               - f[base + k * n + col] * p[base + row * n + k];
+    using Reduce = cub::BlockReduce<double, spin_width>;
+    __shared__ Reduce::TempStorage tmp;
+    const double residual = Reduce(tmp).Sum(term);
+    if (k == 0) {
+        auto* history =
+            reinterpret_cast<double*>(state + 1) + state->slot * length;
+        auto* errors = history + depth * length;
+        const int i = base + col * n + row, j = base + row * n + col;
+        history[i] = f[i];
+        errors[i] = residual;
+        if (i != j) {
+            history[j] = f[j];
+            errors[j] = 0;
+        }
+    }
 }
 __global__ void gram_row(int length, SpinHistory* state, const NddoMetrics* m) {
     const int k = blockIdx.y;
@@ -886,18 +901,15 @@ void NddoWorkspace::density(cudaStream_t stream) {
     std::swap(p, next);
 }
 void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
-    for (int spin = 0; spin < (unpaired ? 2 : 1); ++spin) {
-        const double* ps = unpaired ? p + (spin + 1) * n * n : p;
-        double* fs = f + spin * n * n;
-        const double scale = unpaired ? 1.0 : 0.5;
-        one_center_fock(n_atoms, n, atoms, h, p, ps, fs, stream, scale);
-    }
-    two_center_fock(n_atoms, n, atoms,
-                    reinterpret_cast<const double*>(frame.atoms.x),
-                    reinterpret_cast<const double*>(frame.atoms.y),
-                    reinterpret_cast<const double*>(frame.atoms.z), p,
-                    unpaired ? p + n * n : p, f, &metrics->pair_error, stream,
-                    unpaired ? 1.0 : 0.5, unpaired != 0, pair_tiles);
+    const double* ps = unpaired ? p + n * n : p;
+    const double scale = unpaired ? 1.0 : 0.5;
+    one_center_fock(n_atoms, n, atoms, h, p, ps, f, stream, scale,
+                    unpaired != 0);
+    two_center_fock(
+        n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
+        reinterpret_cast<const double*>(frame.atoms.y),
+        reinterpret_cast<const double*>(frame.atoms.z), p, ps, f,
+        &metrics->pair_error, stream, scale, unpaired != 0, pair_tiles);
 }
 void NddoWorkspace::check(cudaStream_t stream) {
     if (unpaired) {
@@ -907,22 +919,13 @@ void NddoWorkspace::check(cudaStream_t stream) {
                               scratch_bytes, stream);
         spin_metrics<<<1, 1, 0, stream>>>(metrics, spin_history);
         ATV_CUDA_CHECK(cudaGetLastError());
-        // The physical Focks have already contributed to energy. Reuse
-        // orbital and trial planes for validated F and FP respectively.
-        inspect_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
-            2 * n * n, f, metrics, false);
-        safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
-            n, f, c, metrics);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        const double one = 1, zero = 0;
+        // A nonfinite Fock also makes the physical energy nonfinite.
+        // spin_metrics masks the history update on that failure.
         const int nn = n * n;
-        check_blas(cublasDgemmStridedBatched(blas, CUBLAS_OP_N, CUBLAS_OP_N, n,
-                                             n, n, &one, c, n, nn, p + nn, n,
-                                             nn, &zero, next, n, nn, 2));
         auto* state = reinterpret_cast<SpinHistory*>(spin_history);
         const int blocks = grid_size(2 * nn);
-        save_spins<<<blocks, kDefaultBlock, 0, stream>>>(n, f, next, state,
-                                                         metrics);
+        save_spins<<<dim3(n, n, 2), spin_width, 0, stream>>>(n, f, p + nn,
+                                                             state, metrics);
         gram_row<<<dim3(blocks, depth), kDefaultBlock, 0, stream>>>(
             2 * nn, state, metrics);
         solve_weights<<<1, depth + 2, 0, stream>>>(state, metrics);
