@@ -172,6 +172,9 @@ def md_edits(pin, device, driver, method, frame, pins):
 def composition(pin, device, pins):
     if hasattr(_cpp, "MD") and (device == "cpu" or hasattr(_cpp, "_CudaMD")):
         split_frame, whole_frame = frame_for(pin), frame_for(pin)
+        # Keep MD input, edits and restart velocities in the run units (Å/ps).
+        for frame in (split_frame, whole_frame):
+            frame.meta["units_style"] = "metal"
         split_method, whole_method = method_for(pin, device), method_for(pin, device)
         split = av.MD(dt=1e-5, device=device, units="metal")
         whole = av.MD(dt=1e-5, device=device, units="metal")
