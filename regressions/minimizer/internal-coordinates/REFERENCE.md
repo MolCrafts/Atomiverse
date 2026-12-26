@@ -94,6 +94,43 @@ test. Each matrix product uses primitive blocks or reverse incidence.
 Storage and work per Krylov iteration are linear in atom and primitive
 counts, including for duplicate rows.
 
+On CPU each atom owns a contiguous range of (row, leg) entries in
+primitive order. Fixed atoms have empty ranges. The transpose product
+gathers three components together. Both products write Ax − c y directly
+after accumulating each output, so y can hold the previous recurrence
+vector. The same operation with c = 1 forms Ax − b for the explicit
+stationarity test at every iteration. For m rows and n Cartesian components
+the two solve directions share 2(m + n) + max(m, n) scratch doubles.
+Two vectors have the right-hand side length and three have the solution
+length.
+
+## Fixed-budget comparison
+
+Build `atv_perf` with benchmarks, minimization, evaluation, neighbors and
+potentials enabled. From the repository root with NumPy and OpenMM installed,
+run the following command for a build in `build`.
+
+```sh
+python benchmarks/compare/internal-coordinates-openmm/compare.py build/bin/atv_perf --side 23 --steps 10 --threads 8
+```
+
+The periodic box contains four sites per cell at number density 0.8.
+Use the same numerical length and energy scales in both programs, mapping
+one run length to 1 nm and one energy unit to 1 kJ/mol in OpenMM. Each
+chain excludes all intrachain pairs. The shifted Lennard-Jones cutoff is
+2.5 and the native neighbor skin is 0.3. The comparison checks the initial
+energy and force norm to 1e-5 relative for the mixed-precision OpenMM CPU
+workload. The Reference replay above supplies the componentwise accuracy
+checks.
+
+Both minimizers use zero stopping thresholds. OpenMM counts accepted moves
+in a warmup to keep Python callbacks out of timing. The native case checks
+the move count on every sample. Five alternating pairs time the public
+minimization calls from fresh positions. Compare the minimum `t_s` with
+the minimum `t_oracle_s`. Setup is reported separately. Wilson steps and
+Cartesian L-BFGS steps can reach different energies after a fixed number
+of moves.
+
 ## Fragment solver checks
 
 The device solver assigns a cooperative block to each connected component.
