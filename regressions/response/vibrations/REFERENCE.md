@@ -282,7 +282,7 @@ the symmetric curvature and its mass-weighted counterpart W. Masses and
 the rigid basis follow the CPU convention in `hessian_diagonalizer.cpp`,
 including the principal axes and the 1e8 and 1e−3 GHz rotor thresholds.
 
-For rigid rank r, factor the n × r rigid block with Householder QR.
+Both backends factor the n × r rigid block with Householder QR for rigid rank r.
 If Q = [Qᵣ U], the trailing block of QᵀWQ equals UᵀWU because U spans
 the orthogonal complement. Diagonalize that block and lift each eigenvector
 v by applying Q to [0; v]. This gives orthonormal mass-weighted modes
