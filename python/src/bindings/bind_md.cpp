@@ -56,6 +56,7 @@
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -641,6 +642,24 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    using Wave = cpu::md::FixOscillatingEfield;
+    nb::class_<Wave>(
+        m, "FixOscillatingEfield",
+        "Uniform cosine field on charged atoms in an orthorhombic box. "
+        "Edit amplitudes (run field units), period (run time) or phase "
+        "(radians) between local CPU MD runs. The integrator supplies dt.")
+        .def(nb::init<double, double, double, double, double, double>(),
+             nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), nb::arg("period"),
+             nb::arg("dt"), nb::arg("phase") = 0.)
+        .def_rw("Ex0", &Wave::Ex0)
+        .def_rw("Ey0", &Wave::Ey0)
+        .def_rw("Ez0", &Wave::Ez0)
+        .def_rw("period", &Wave::period)
+        .def_rw("phase", &Wave::phase)
+        .def_ro("dt", &Wave::dt, "Effective timestep in run time units.")
+        .def("set_timestep", &Wave::set_timestep, nb::arg("dt"),
+             "Set a positive timestep when no integrator publishes one.");
 
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",
@@ -1383,6 +1402,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Wave& field) {
+            self.set_local_evaluator(field, "FixOscillatingEfield", true);
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
