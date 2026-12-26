@@ -49,14 +49,16 @@ the decision review. No job is part of this exercise.
   E=$W/.tack-autodev-evidence/atomiverse-capability
   R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
   rg -n 'cpu-sd|casci-python|normal-modes-live|respa-fixes|OWNER DECISIONS|unresolved-public-api-prerequisite|SteepestDescent|atoms\.fixed|e_cas\b|run_from_cartesian' "$L"
+  declare -A revisions
   for slug in cpu-sd casci-python normal-modes-live; do
-    git rev-parse "autodev/$slug"
+    revisions[$slug]=$(git rev-parse --verify "autodev/$slug^{commit}") || exit 1
+    echo "${revisions[$slug]}"
     wc -l "$E/$slug"/*.jsonl || echo "Incomplete evidence inventory for $slug"
   done
   wc -l "$R/.tack/tmp/normal-modes-live/external.jsonl" || echo "Temporary evidence unavailable"
-  git grep -n '_CpuSteepestDescent\|def SteepestDescent' autodev/cpu-sd -- python/src
-  git grep -n 'CASCIResult\|e_cas' autodev/casci-python -- include/atomiverse/cpu/scf/casci.h python/src/bindings/bind_scf.cpp
-  git grep -n 'run_from_cartesian\|"run"' autodev/normal-modes-live -- include/atomiverse/cpu/vibration/hessian.h python/src/bindings/bind_vib.cpp
+  git grep -n '_CpuSteepestDescent\|def SteepestDescent' "${revisions[cpu-sd]}" -- python/src
+  git grep -n 'CASCIResult\|e_cas' "${revisions[casci-python]}" -- include/atomiverse/cpu/scf/casci.h python/src/bindings/bind_scf.cpp
+  git grep -n 'run_from_cartesian\|"run"' "${revisions[normal-modes-live]}" -- include/atomiverse/cpu/vibration/hessian.h python/src/bindings/bind_vib.cpp
 )
 ```
 
