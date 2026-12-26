@@ -441,6 +441,18 @@ def test_pw_pz81_controls_match_geometry_and_occupations():
     assert not empty.model["fermi_dirac"]
 
 
+def test_atv_observables_preserves_measured_population_and_checks_fixed_entropy():
+    from benchmarks.periodic.bench_pw import SPEC as PW_SPEC
+
+    row = next(r for r in PW_SPEC.rows if r.id == "pw.h2-empty.pz81")
+    output = "ATV_PERIODIC_RESULT -1 " + " ".join(["0.2"] * 12) + "\n"
+    output += "ATV_PW_OCCUPATIONS 1.999999999 0 2\n"
+    assert atv_observables(output, row, row.systems[0])["electrons"] == 1.999999999
+    for invalid in (output.replace("1.999999999", "1"), output.replace(" 0 2", " -0.1 2")):
+        with pytest.raises(ScientificFailure):
+            atv_observables(invalid, row, row.systems[0])
+
+
 def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
     output = """ DFT+U| Method MULLIKEN
  Angular quantum momentum number L: 0

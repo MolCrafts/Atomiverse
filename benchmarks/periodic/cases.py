@@ -362,6 +362,10 @@ def method_spec(method: str) -> Method:
                 ),
             ]
             if local_pw:
+                checks.append(Check(
+                    observable="electrons", unit="electrons", atol=1e-8,
+                    justification="Sum the occupied bands against the printed QE population.",
+                ))
                 if controls["fermi_dirac"]:
                     checks.append(Check(
                         observable="entropy_energy_ry", unit="Ry", atol=1e-5,

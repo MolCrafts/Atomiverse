@@ -87,13 +87,18 @@ def check_qe_xc(output: str, xc: str) -> str:
 
 
 def qe_observables(
-    output: str, system: System, *, fermi_dirac: bool, mp1: bool = False
+    output: str, system: System, *, fermi_dirac: bool, mp1: bool = False,
+    population: bool = False,
 ) -> tuple[str, dict]:
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
     if "convergence has been achieved" not in output or "JOB DONE." not in output:
         raise NotConverged("QE did not finish a converged SCF")
     # The smearing kind is printed once in the setup summary, before the SCF.
     mp_header = "Methfessel-Paxton smearing" in output
+    if population:
+        counts = re.findall(rf"number of electrons\s*=\s*({NUMBER})\s*$", output, re.MULTILINE)
+        if len(counts) != 1:
+            raise ScientificFailure("Expected one QE electron count")
     # Earlier SCF iterations can have a different moment and entropy.
     output = output[output.rfind("\n!") + 1:]
     energy = _number(
@@ -158,6 +163,8 @@ def qe_observables(
         for i, j in ((0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2))
     ]
     observed = _observables(energy / 2, forces, stress, n, 6)
+    if population:
+        observed["electrons"] = _number(counts[0])
     if system.spin:
         observed["magnetization"] = moment
     if mp1 or fermi_dirac:
@@ -403,10 +410,13 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
     if row.model.get("xc") in {"PZ81", "LSDA"}:
         match = _required(rf"^ATV_PW_OCCUPATIONS {TRIPLE}$", output, "PW occupations")
         count, entropy, moment = map(_number, match.groups())
-        if abs(count - row.model["expected_electrons"]) > 1e-8:
+        observables["electrons"] = count
+        if not math.isfinite(count) or abs(count - row.model["expected_electrons"]) > 1e-8:
             raise ScientificFailure("Incorrect PW electron count")
         if row.model["fermi_dirac"]:
             observables["entropy_energy_ry"] = entropy
+        elif entropy != 0:
+            raise ScientificFailure("Nonzero entropy for fixed occupations")
         if system.spin:
             observables["magnetization"] = moment
     if any(row.model.get("first_atom_image", ())):
@@ -600,7 +610,8 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
             if model["xc"] in {"PW86PBE", "PBE", "PZ81", "LSDA"}:
                 check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
-                output, system, fermi_dirac=model["fermi_dirac"]
+                output, system, fermi_dirac=model["fermi_dirac"],
+                population=model["xc"] in {"PZ81", "LSDA"},
             )
         else:
             version, observables = cp2k_observables(

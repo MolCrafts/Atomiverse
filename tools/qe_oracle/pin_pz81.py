@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from benchmarks.periodic.adapters import check_qe_xc, qe_observables
 from benchmarks.periodic.cases import ROOT, method_spec
-from tools.qe_oracle.pin_pbe_family import number, one, sha256
+from tools.qe_oracle.pin_pbe_family import sha256
 
 
 def main():
@@ -51,24 +51,20 @@ def main():
         text = output.read_text()
         identity = check_qe_xc(text, model["xc"])
         version, observed = qe_observables(
-            text, row.systems[0], fermi_dirac=model["fermi_dirac"]
-        )
-        electrons = number(
-            one(r"number of electrons\s*=\s*(\S+)", text, "electron count")
+            text, row.systems[0], fermi_dirac=model["fermi_dirac"], population=True
         )
         grids = re.findall(r"FFT dimensions:\s*\(([^)]+)\)", text)
         if not grids or any(
             list(map(int, g.split(","))) != model["fft_grid"] for g in grids
         ):
             raise ValueError(f"Unexpected grid in {case}")
-        if version != "7.6" or electrons != model["expected_electrons"]:
+        if version != "7.6" or observed["electrons"] != model["expected_electrons"]:
             raise ValueError(f"Unexpected version or electron count in {case}")
         record = dict(
             case=case,
             qe=version,
             xc=identity,
             fft_grid=model["fft_grid"],
-            electrons=electrons,
             pw_sha256=binary_hash,
             input_sha256=sha256(source),
             output_sha256=sha256(output),
