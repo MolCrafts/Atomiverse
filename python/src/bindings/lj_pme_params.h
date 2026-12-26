@@ -1,5 +1,5 @@
 #pragma once
-#include "atomiverse/core/lj_pme.h"
+#include "atomiverse/cpu/longrange/lj_pme.h"
 
 namespace ATV::python {
 // Each local driver owns its FFT plans. Only constructor arguments are shared.
@@ -12,9 +12,8 @@ struct LJPMEParams {
     longrange::LJPart part;
     std::array<double, 3> special;
 
-    template <class Pair>
-    Pair component() const {
-        return Pair{rows, cutoff, alpha, mesh, order, mix, part, special};
+    cpu::PairLJPME component() const {
+        return {rows, cutoff, alpha, mesh, order, mix, part, special};
     }
 };
 } // namespace ATV::python

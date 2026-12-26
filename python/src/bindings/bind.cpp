@@ -50,7 +50,6 @@
 #include "radial_setters.h"
 #include "torsion_setters.h"
 #ifdef ATV_HAS_KSPACE
-#include "atomiverse/cpu/longrange/lj_pme.h"
 #include "lj_pme_params.h"
 #endif
 #endif
@@ -427,7 +426,7 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::python::LJPMEParams& p) {
-            self.driver.set_evaluator(p.component<ATV::cpu::PairLJPME>());
+            self.driver.set_evaluator(p.component());
         },
         nb::arg("evaluator"));
     evaluate.def(

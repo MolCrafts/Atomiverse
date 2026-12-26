@@ -24,7 +24,6 @@
 #include "deform_setter.h"
 #include "evaluator_setters.h"
 #ifdef ATV_HAS_KSPACE
-#include "atomiverse/cpu/longrange/lj_pme.h"
 #include "lj_pme_params.h"
 #endif
 #include "frame_guards.h"
@@ -1510,8 +1509,7 @@ void bind_md(nb::module_& m) {
     md.def(
         "set_evaluator",
         [](MdHandle& self, const python::LJPMEParams& p) {
-            self.set_unmirrored_evaluator(p.component<cpu::PairLJPME>(),
-                                          "lj/pme", false);
+            self.set_unmirrored_evaluator(p.component(), "lj/pme", false);
         },
         nb::arg("evaluator"));
 #endif

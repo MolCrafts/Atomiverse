@@ -104,6 +104,9 @@ CoulLong = _cpp.CoulLong
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
 
+__all__ = ["CoulLong", "KSpaceEwald"]
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
+
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
     #: ``cpu::KSpacePME(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6)``.
@@ -119,12 +122,10 @@ if has_domain("kspace"):
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME
-    __all__ = ["CoulLong", "KSpaceEwald", "KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME"]
-else:
-    __all__ = ["CoulLong", "KSpaceEwald"]
+    __all__.extend(_KSPACE_EXPORTS)
 
 
 def __getattr__(name: str) -> Any:
-    if name in ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME"):
+    if name in _KSPACE_EXPORTS:
         raise AttributeError(missing_domain_message(f"{__name__}.{name}", "kspace"))
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
