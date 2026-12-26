@@ -17,13 +17,12 @@
 #include <utility>
 
 #include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -98,12 +97,6 @@ G0W0Result G0W0<Method>::run() const {
         throw std::runtime_error(
             "G0W0::run: closed-shell RHF reference required (no fallback)");
 
-    const internal::IntegralView pack = mf.integral_view_();
-    xt::xtensor<double, 4> working;
-    if (pack.ERI.size() == 0)
-        working = pack.eri_working();
-    const auto& eri_ao = pack.ERI.size() ? pack.ERI : working;
-
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
     const RealVector& eps_raw = det.orbital_energies(Spin::alpha);
@@ -131,7 +124,9 @@ G0W0Result G0W0<Method>::run() const {
     // Coulomb-only singlet Casida reduction (PySCF CasidaTDDFT.gen_vind).
     // A-B = D is diagonal. Reuse the full MO integrals needed below for
     // sqrt(D) [D + 4(ia|jb)] sqrt(D), without forming exchange or X-Y.
-    auto eri = ao2mo_full(eri_ao, C, n_mo);
+    const auto pack = mf.integral_view_();
+    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo)
+                               : ao2mo_full(pack.eri_working(), C, n_mo);
     const int nov = n_occ * n_vir;
     RealVector scale = RealVector::from_shape({nov});
     for (int u = 0; u < nov; ++u) {
