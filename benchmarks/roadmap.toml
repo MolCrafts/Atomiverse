@@ -908,7 +908,7 @@ scope = "Fixed-cell public C++ Minimize with fixed steps and optional single-ran
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. No live benchmark row."
+reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. Standalone CPU comparison in benchmarks/compare/sd-openmm."
 
 [[capabilities]]
 id = "sampling.rmsd.virial"
