@@ -11,9 +11,12 @@
 ///   * host — Γ STVnl and shared AO product / Bloch tables once per geometry;
 ///     multi-k payload diag / cold-start; Gamma single-grid sparse AO force
 ///     coefficients once per geometry; UKS/MG/multi-k forces and fixed-P stress
-///   * device mid-SCF — SG: product pack→PBC collocate→KS→integrate→scatter;
+///   * device mid-SCF — single-grid Γ RKS:
+///     product pack→PBC collocate→KS→integrate→scatter;
 ///     MG: monom multi-level pack→`KsMultiGridChainDevice`→scatter (host collint
-///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`); UKS: dual pack + `run_uks`;
+///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`);
+///     single-grid Γ UKS: both spins share compact basis support, with
+///     separate density and potential contractions for each spin;
 ///     multi-k: device STVnl S/T, Bloch AO contractions on a single grid or
 ///     phase contractions around the shared product multigrid chain, then
 ///     `KpointDiisEigenDevice`. Γ RKS/UKS: device H=H0+V,
