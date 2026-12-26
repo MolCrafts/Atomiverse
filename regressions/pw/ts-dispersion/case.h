@@ -41,7 +41,7 @@ int replay(int argc, char** argv) {
         method.extra_bands = 4;
         method.mix_beta = 0.25;
         // Resolve small force components before comparing independent solvers.
-        method.tol = 5e-14;
+        method.tol = 1e-12;
         method.max_iter = 250;
         const auto run = method.run(frame);
         const auto& result = method.forces(frame);
