@@ -26,6 +26,7 @@ struct Edge {
 };
 struct ComponentRange {
     int start, count, first, atoms;
+    bool hubs;
 };
 struct Row {
     Vector origin, trial, force, step, reaction, work;
@@ -50,6 +51,9 @@ struct Workspace {
     double tolerance, fixed_residual;
     int projections;
     __device__ int mobile(int i) const { return !fixed || !fixed[i]; }
+    __device__ bool hub(int i) const {
+        return offsets[i + 1] - offsets[i] > dense_limit;
+    }
     // Signed, one-based CSR entries apply J^T without atomics.
     __device__ Vector gather(int i, bool direction) const {
         Vector sum{};
@@ -186,6 +190,32 @@ __device__ double total(Group team, Search* search, double local) {
     __syncthreads();
     return value;
 }
+// A hub can have as many incident edges as the entire tree. Split its
+// transpose product across the edge pass. Short rows retain the CSR gather.
+template <class Group>
+__device__ void transpose_product(Group team, Workspace w, ComponentRange g,
+                                  bool direction) {
+    for (int k = team.thread_rank(); k < g.atoms; k += team.size()) {
+        int i = w.vertices[g.first + k];
+        w.rows[i].work = (!direction || w.mobile(i)) && !w.hub(i)
+                             ? w.gather(i, direction)
+                             : Vector{};
+    }
+    team.sync();
+    if (!g.hubs)
+        return;
+    for (int k = team.thread_rank(); k < g.count; k += team.size()) {
+        const auto& e = w.edges[g.start + k];
+        double v = direction ? e.direction : e.lambda;
+        for (int side = 0; side < 2; ++side) {
+            int i = side ? e.j : e.i;
+            if (w.hub(i) && (!direction || w.mobile(i)))
+                for (int a = 0; a < 3; ++a)
+                    atomicAdd(&w.rows[i].work[a], (side ? -v : v) * e.r[a]);
+        }
+    }
+    team.sync();
+}
 template <class Group>
 __device__ bool conjugate_gradient(Group team, Workspace w, ComponentRange g) {
     auto* edges = w.edges + g.start;
@@ -198,11 +228,7 @@ __device__ bool conjugate_gradient(Group team, Workspace w, ComponentRange g) {
     }
     double rr = total(team, w.search, sum), threshold = rr * 1e-28;
     for (BigInt iter = 0; iter < 4LL * g.count && rr > threshold; ++iter) {
-        for (int k = team.thread_rank(); k < g.atoms; k += team.size()) {
-            int i = w.vertices[g.first + k];
-            w.rows[i].work = w.mobile(i) ? w.gather(i, true) : Vector{};
-        }
-        team.sync();
+        transpose_product(team, w, g, true);
         sum = 0;
         for (int k = team.thread_rank(); k < g.count; k += team.size()) {
             auto& e = edges[k];
@@ -260,13 +286,15 @@ __device__ void solve_component(Group team, Workspace w, ComponentRange g,
         if (g.count <= dense_limit ? !factor(w, edges, g.count)
                                    : !conjugate_gradient(team, w, g))
             break;
+        if (g.hubs && (tangent || !feasible))
+            transpose_product(team, w, g, false);
         if (tangent || feasible)
             return;
         if (it == w.projections)
             break;
         for (int k = team.thread_rank(); k < g.atoms; k += team.size()) {
             int i = w.vertices[g.first + k];
-            correct(w, i, w.gather(i, false));
+            correct(w, i, g.hubs ? w.rows[i].work : w.gather(i, false));
         }
         team.sync();
     }
@@ -388,7 +416,7 @@ __global__ void measure(Workspace w, SystemScalars* scalars) {
     double maximum = 0, residual = 0;
     if (k < w.n) {
         auto& r = w.rows[k];
-        auto force = w.gather(k, false);
+        auto force = w.hub(k) ? r.work : w.gather(k, false);
         for (int d = 0; d < 3; ++d) {
             r.reaction[d] = -force[d];
             r.step[d] = w.mobile(k) * (r.force[d] - force[d]);
@@ -554,7 +582,9 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx) {
             }
         }
         groups.push_back(
-            {start, end - start, int(vertices.size()), int(atoms.size())});
+            {start, end - start, int(vertices.size()), int(atoms.size()),
+             std::any_of(atoms.begin(), atoms.end(),
+                         [&](int i) { return offsets[i + 1] > dense_limit; })});
         vertices.insert(vertices.end(), atoms.begin(), atoms.end());
         start = end;
     }

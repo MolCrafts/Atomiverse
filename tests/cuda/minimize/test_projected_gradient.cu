@@ -24,7 +24,8 @@ TEST(DistanceConverged, ConstructorRejectsZeroThreshold) {
 }
 
 TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree) {
-    for (int n : {2, 3, 32, 161}) {
+    for (int n : {2, 3, 32, 161, 257}) {
+        const bool star = n == 257;
         cpu::Frame f(n + 1);
         f.box = cpu::Box::cubic(400);
         f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
@@ -33,14 +34,16 @@ TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree) {
             f.span(kAtom_tag)[i] = 3 * i + 1;
             f.span(kAtom_mass)[i] = 1;
             f.span(kAtom_type)[i] = 0;
-            f.span(kAtom_x)[i] = i == n ? 1 : 2 + (n > 128 ? 2.0 : 2.125) * i;
+            f.span(kAtom_x)[i] =
+                i == n ? 1
+                       : 2 + (n > 128 ? 2.0 : 2.125) * (star ? int(i != 0) : i);
             f.span(kAtom_y)[i] = i == n ? 3 : 2;
             f.span(minimizer::kAtomFixed)[i] = i == n;
         }
         f.clear_tag_index();
         f.rebuild_tag_index(0, n + 1);
         for (int i = 1; i < n; ++i)
-            f.add_bond(3 * i - 2, 3 * i + 1, 1);
+            f.add_bond(star ? 1 : 3 * i - 2, 3 * i + 1, 1);
         f.add_bond(1, 3 * n + 1, 0);
         f.build_special_list();
         auto device = f;

@@ -99,8 +99,10 @@ one row each in shared memory. For larger trees they alternate edge and
 vertex passes over signed incidence lists. Trees exceeding a block use a
 cooperative grid sized to the largest tree and capped by device occupancy.
 Grid barriers separate incidence passes, and block sums accumulate into a
-shared device scalar for each CG reduction. Each vertex gathers its incident
-terms of $WJ^T p$ before each edge computes its row of $JWJ^T p$. The work
+shared device scalar for each CG reduction. Vertices with up to 24 incident edges gather their own terms of
+$WJ^T p$. For higher degrees, the edge threads accumulate signed terms
+atomically into the vertex vector before each edge computes its row of
+$JWJ^T p$. The reaction uses the same split without the mobility mask. The work
 bounds above are unchanged and workspace is linear outside the bounded
 local factors. Block reductions combine the slope, maxima and virial.
 
