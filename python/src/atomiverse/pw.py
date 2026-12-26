@@ -34,4 +34,7 @@ PWResult = _cpp.PWResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
-__all__ = ["PW", "PWResult", "DfptPhonon", "DfptPhononResult", "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential"]
+__all__ = [
+    "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
+]

@@ -85,6 +85,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``montecarlo.LinearKineticSolver``    ``LinearKineticSolver``     ``cpu::mc::LinearKineticSolver``
 ``pw.PW``                             ``PW``                      ``cpu::pw::PW``
 ``pw.PWResult``                       ``PWResult``                ``cpu::pw::PWResult``
+``pw.DfptPhonon``                     ``DfptPhonon``              ``cpu::pw::DfptPhonon``
+``pw.DfptPhononResult``               ``DfptPhononResult``        ``cpu::pw::DfptPhononResult``
 ``scf.RHF``                           ``RHF``                     ``cpu::scf::RHF``
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
