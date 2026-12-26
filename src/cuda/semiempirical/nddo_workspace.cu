@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
 #include <cmath>
@@ -101,6 +102,72 @@ __global__ void safe_planes(int n, const double* src, double* dst,
         dst[i] =
             (m->failed || m->converged) ? double(i % n == (i / n) % n) : src[i];
 }
+
+#ifndef ATV_GPU_HIP
+// Bound both spectra by the maximum absolute column sum. The spin trace
+// slots are idle until the projectors have been formed.
+__global__ void spectral_radius_bound(int n, const double* f, double* bounds) {
+    const int lane = threadIdx.x;
+    using Reduce = cub::WarpReduce<double>;
+    __shared__ Reduce::TempStorage temp;
+    const double sum =
+        Reduce(temp).Sum(lane < n ? fabs(f[blockIdx.x * n + lane]) : 0.);
+    if (!lane)
+        atomic_max_nonneg(bounds + blockIdx.x / n, sum);
+}
+
+__global__ void seed_projectors(int n, const double* f, const double* bounds,
+                                double* x) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < 2 * n * n) {
+        const double bound = bounds[i / (n * n)];
+        x[i] =
+            0.5
+            * (double(i % n == (i / n) % n) - (bound > 0 ? f[i] / bound : 0.));
+    }
+}
+
+// Niklasson SP2. Each warp forms one entry of the symmetric square.
+// Alternate signs near the target trace to avoid amplifying roundoff.
+template <bool check>
+__global__ void purify(int n, int alpha, int beta, const double* x, double* out,
+                       int step, int* retry) {
+    const int lane = threadIdx.x, i = blockIdx.x * blockDim.y + threadIdx.y;
+    if (i >= 2 * n * n)
+        return;
+    const int spin = i / (n * n);
+    const double* plane = x + spin * n * n;
+    using Reduce = cub::WarpReduce<double>;
+    __shared__ Reduce::TempStorage dot[4], trace[4];
+    const double square =
+        Reduce(dot[threadIdx.y])
+            .Sum(lane < n
+                     ? plane[(i % n) * n + lane] * plane[(i / n % n) * n + lane]
+                     : 0.);
+    const double count =
+        Reduce(trace[threadIdx.y]).Sum(lane < n ? plane[lane * (n + 1)] : 0.);
+    if (!lane) {
+        const int k = spin ? beta : alpha;
+        const double error = count - k;
+        if constexpr (check) {
+            if (!(fabs(square - x[i]) <= 2e-15 && fabs(error) <= 1e-13))
+                atomicExch(retry, 1);
+        } else {
+            const bool lower = fabs(error) < 1e-12 ? (step & 1) : error > 0;
+            out[i] = k == 0   ? 0.
+                     : k == n ? double(i % n == i / n % n)
+                     : lower  ? square
+                              : 2 * x[i] - square;
+        }
+    }
+}
+
+__global__ void select_solver(cudaGraphConditionalHandle handle,
+                              NddoMetrics* m) {
+    cudaGraphSetConditional(handle, m->spin_info[0] || m->failed);
+    m->spin_info[0] = m->spin_info[1] = 0;
+}
+#endif
 
 __global__ void update_projectors(int nn, double* p, const double* next,
                                   NddoMetrics* m) {
@@ -672,6 +739,54 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     if (unpaired) {
         inspect_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
             2 * n * n, f, metrics, false);
+#ifndef ATV_GPU_HIP
+        cudaStreamCaptureStatus status;
+        spin_body = nullptr;
+        ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
+            stream, &status, nullptr, &spin_body, nullptr, nullptr, nullptr));
+        if (status == cudaStreamCaptureStatusActive) {
+            const int nn = n * n;
+            ATV_CUDA_CHECK(
+                cudaMemsetAsync(metrics->trace, 0, 2 * sizeof(double), stream));
+            ATV_CUDA_CHECK(cudaMemsetAsync(metrics->spin_info, 0,
+                                           2 * sizeof(int), stream));
+            spectral_radius_bound<<<2 * n, 32, 0, stream>>>(n, f,
+                                                            metrics->trace);
+            seed_projectors<<<grid_size(2 * nn), kDefaultBlock, 0, stream>>>(
+                n, f, metrics->trace, next);
+            const dim3 threads(32, 4);
+            const int blocks = (2 * nn + 3) / 4;
+            for (int step = 0; step < 40; ++step)
+                purify<false><<<blocks, threads, 0, stream>>>(
+                    n, occupied, beta_occupied, step % 2 ? c : next,
+                    step % 2 ? next : c, step, nullptr);
+            purify<true><<<blocks, threads, 0, stream>>>(
+                n, occupied, beta_occupied, next, nullptr, 0,
+                metrics->spin_info);
+            cudaGraphConditionalHandle handle;
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                &handle, spin_body, 0, cudaGraphCondAssignDefault));
+            select_solver<<<1, 1, 0, stream>>>(handle, metrics);
+            ATV_CUDA_CHECK(cudaGetLastError());
+            const cudaGraphNode_t* tails = nullptr;
+            size_t count = 0;
+            ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
+                stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+            const auto tail = tails[0];
+            cudaGraph_t captured;
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.handle = handle;
+            params.conditional.type = cudaGraphCondTypeIf;
+            params.conditional.size = 1;
+            ATV_CUDA_CHECK(cudaGraphAddNode(&fallback, spin_body, &tail,
+                                            nullptr, 1, &params));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
+        }
+#endif
         safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
             n, f, c, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -716,6 +831,16 @@ void NddoWorkspace::density(cudaStream_t stream) {
                 ATV_CUDA_CHECK(cudaMemsetAsync(next + offset, 0,
                                                n * n * sizeof(double), stream));
         }
+#ifndef ATV_GPU_HIP
+        if (spin_body) {
+            cudaGraph_t captured;
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, spin_body, &fallback, nullptr, 1,
+                cudaStreamCaptureModeThreadLocal));
+            spin_body = nullptr;
+        }
+#endif
         ATV_CUDA_CHECK(cudaMemsetAsync(&metrics->trial_delta, 0,
                                        3 * sizeof(double), stream));
         update_projectors<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(

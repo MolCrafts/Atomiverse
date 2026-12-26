@@ -100,6 +100,9 @@ struct NddoWorkspace {
 #ifdef ATV_GPU_HIP
     syevjInfo_t jacobi = nullptr;
 #else
+    // Capture spans diagonalization and occupied-panel formation.
+    cudaGraph_t spin_body = nullptr;
+    cudaGraphNode_t fallback = nullptr;
     cusolverDnParams_t spin_params = nullptr;
     std::size_t spin_bytes = 0;
 #endif
