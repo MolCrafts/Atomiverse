@@ -1192,6 +1192,7 @@ Components register through **categorical setters**, mirroring the C++
 `cpu::md::MD` / `Driver` API (same shape as `examples/cpp/08_md_lj.cpp`):
 
 - `sim.set_integrator(VelocityVerlet(dt))`
+- `sim.set_integrator(NVELimit(dt, xmax))` for initial relaxation
 - `sim.set_thermostat(NoseHoover(T, tau_T, dt))`
 - `sim.set_barostat(BerendsenBarostat(P, tau_P, dt))` — rides alongside the
   integrator (see *Constant pressure: NPT* below)
@@ -1206,6 +1207,39 @@ Components register through **categorical setters**, mirroring the C++
   per-atom `atomic_number` column
 - `sim.set_record(MrecRecorder(path, every))` — molrec (`*.mrec`)
   trajectory on CPU **and** CUDA (see *Trajectories: MrecRecorder* below)
+
+To relax a crowded starting configuration, use `NVELimit` in the integrator
+slot. Supply a positive finite timestep and maximum distance in the run’s
+units. After each half-kick, any speed above `xmax / dt` is reduced to that
+limit while preserving direction. Massless sites skip both kicks and drift.
+**Clipping changes kinetic energy**, so start a fresh `MD` with
+`VelocityVerlet` for energy-conserving production. The MPI launcher cannot
+carry `NVELimit`.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.full(2, 5.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.NVELimit(dt=0.01, xmax=0.002))
+sim.set_neighbor(av.NeighborList(2.5, 0.3))
+sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5))
+sim.run(frame, 7)
+sim.run(frame, 13)  # Continue on the same unedited frame.
+print(frame["atoms"]["x"])
+```
 
 Escape hatch for custom phase/order: `sim.on(phase).add(comp, order=0)`. It
 covers exactly the six components listed under `_PHASE_DISPATCH` in
@@ -1237,6 +1271,7 @@ own.
 | Setter | Component | Description |
 |--------|-----------|-------------|
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
+| `set_integrator` | `NVELimit(dt, xmax)` | Limit each atom’s displacement during relaxation |
 | `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |

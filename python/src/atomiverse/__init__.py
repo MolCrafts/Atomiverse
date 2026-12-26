@@ -19,6 +19,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.set_units``                      ``set_units``               ``Driver::set_units`` default
 ``md.units_style``                    ``units_style``             ``Driver::units`` default
 ``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
+``md.integrator.NVELimit``            ``NVELimit``                ``cpu::md::NVELimit``
 ``md.integrator.NoseHooverNH``       ``NoseHooverNH``           ``cpu::md::NoseHooverNH``
 ``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
 ``md.integrator.NvtSllod``            ``NvtSllod``                ``cpu::md::NvtSllod``
@@ -247,6 +248,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
+    "NVELimit": ("atomiverse.md.integrator", "NVELimit"),
     "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
     "NvtSllod": ("atomiverse.md.integrator", "NvtSllod"),
@@ -416,6 +418,7 @@ _PUBLIC: tuple[str, ...] = (
     "set_units",
     "units_style",
     "VelocityVerlet",
+    "NVELimit",
     "NoseHooverNH",
     "ParrinelloRahmanNPT",
     "NvtSllod",
