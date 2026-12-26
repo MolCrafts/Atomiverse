@@ -9,6 +9,9 @@
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "internal/esp_fit.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/internal/ts_grid.cuh"
+#endif
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -484,6 +487,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (esp)
         esp->prepare(static_cast<cudaStream_t>(ctx.stream),
                      &loop_->slot.cycle->workspace());
+#ifndef ATV_GPU_HIP
+    if (ts_)
+        ts_->prepare(loop_->slot.cycle->workspace(),
+                     static_cast<cudaStream_t>(ctx.stream));
+#endif
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(static_cast<cudaStream_t>(ctx.stream),
@@ -517,6 +525,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
 #ifndef ATV_GPU_HIP
+    if (ts_)
+        ts_->evaluate(loop_->slot.cycle->workspace());
     if (selected)
         selected->solve_(loop_->slot.cycle->workspace(),
                          static_cast<cudaStream_t>(ctx.stream));

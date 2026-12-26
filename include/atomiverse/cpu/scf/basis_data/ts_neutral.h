@@ -15,7 +15,53 @@ struct NeutralAtom {
     std::vector<double> tangents;
     std::span<const Sample> samples;
     explicit NeutralAtom(int z);
-    Sample evaluate(double r) const;
+    struct View {
+        double first, last, moment, power;
+        const double* tangents;
+        const Sample* samples;
+        int n;
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define ATV_TS_HD __host__ __device__
+#else
+#define ATV_TS_HD
+#endif
+        // Hermite interpolation in the power-grid index, with an exponential
+        // cusp and compact outer support (HORTON PowerRTransform, CubicSpline).
+        ATV_TS_HD NeutralAtom::Sample evaluate(double r) const {
+            if (r > last)
+                return {};
+            if (r < first) {
+                const double k = samples[0].slope / samples[0].density;
+                const double p = samples[0].density * std::exp(k * (r - first));
+                return {p, k * p};
+            }
+
+            const double t = std::pow(r / first, 1 / power);
+            const int i =
+                static_cast<int>(t) < n ? static_cast<int>(t) - 1 : n - 2;
+            const double u = t - (i + 1), w = 1 - u;
+            const auto a = samples[i], b = samples[i + 1];
+            const double da = tangents[i];
+            const double db = tangents[i + 1];
+            return {w * w * ((1 + 2 * u) * a.density + u * da)
+                        + u * u * ((1 + 2 * w) * b.density - w * db),
+                    (6 * u * w * (b.density - a.density) + w * (1 - 3 * u) * da
+                     + u * (3 * u - 2) * db)
+                        * t / (power * r)};
+        }
+
+#undef ATV_TS_HD
+    };
+    View view() const {
+        return {first,
+                last,
+                moment,
+                power,
+                tangents.data(),
+                samples.data(),
+                static_cast<int>(samples.size())};
+    }
+    Sample evaluate(double r) const { return view().evaluate(r); }
 };
 inline NeutralAtom::NeutralAtom(int z) {
     switch (z) {

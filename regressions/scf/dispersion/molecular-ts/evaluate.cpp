@@ -1,5 +1,11 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
+#ifdef TS_CUDA
+#include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
+namespace method = ATV::cuda::scf;
+#else
+namespace method = ATV::cpu::scf;
+#endif
 #include <iomanip>
 #include <iostream>
 
@@ -29,10 +35,12 @@ int main() {
                 units::convert(x, units::Length::Bohr, units::Length::Angstrom);
         }
     }
-    cpu::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
+    method::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
     auto bare = hf.forces(frame);
+#ifndef TS_CUDA
     hf.reset_history();
-    cpu::scf::TkatchenkoScheffler ts(hf, 0.94, 20);
+#endif
+    method::TkatchenkoScheffler ts(hf, 0.94, 20);
     auto total = ts.run(frame);
     if (frame.meta.get(kEnergy) != total.energy
         || frame.meta.get(kEnergyElectronic) != total.energy)
