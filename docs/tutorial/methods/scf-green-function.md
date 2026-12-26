@@ -56,45 +56,24 @@ QP observables (G0W0, GF2):
 | IP | \(-\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) | eV |
 | EA | \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | eV |
 
-Build with `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU login-shell
-recipe in `docs/developer/project-contract.md`, `module load buildenv-gcc/2026.03-mpich`).
+### Historical H₂ comparison
 
-### Oracle
+The archived H₂/STO-3G comparison used PySCF **2.14.0** with Cartesian
+functions and `conv_tol = 1e-12`. Both timings include RHF and the matching
+post-SCF calculation. The tables report the median of five runs with
+`OMP_NUM_THREADS=1` and a target of
+\(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\).
+These two-orbital timings say little about throughput on larger systems.
 
-PySCF **2.14.0**, offline pins only (PySCF never imported from CMake/ctest);
-protocol in `docs/tutorial/appendix-pyscf-oracle.md`. Common settings: STO-3G,
-Cartesian (`cart=True`; no \(d\) shells), SCF `conv_tol = 1e-12`. Each twin is
-matched to the exact product method class (spectral / exact-ERI / one-shot);
-the stock PySCF analytic-continuation, density-fitted or self-consistent
-variants appear only as info rows and are never the gate. Repro
-(offline only):
-
-```bash
-python <pyscf pin> <g0w0|bse|direct-rpa|gf2> \
-  --geom h2 --basis sto-3g --conv-tol 1e-12
-```
-
-Fair wall: median of 5, `OMP_NUM_THREADS=1`, gate
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\):
-
-```bash
-export OMP_NUM_THREADS=1
-python <pyscf fair-bench> \
-  --method <g0w0|bse|direct_rpa|gf2> --geom h2 --basis sto-3g --repeat 5 \
-  -- <section binary>
-```
-
-Shared twin caveats: wall times include RHF SCF on both sides, so pure
-post-SCF cost is not split out; the 2-AO system runs in microseconds, so the
-ratios are informative for these pins, not a large-basis throughput claim.
-There is no standing multi-system perf suite beyond these twins.
+For the current [direct-RPA pins and water-chain benchmarks](#direct-rpa-h2-sto3g),
+use PySCF **2.15.1** for the H₂ and water reference values. The benchmarks
+time Atomiverse independently of PySCF.
 
 ### Shared limitations
 
 - **Closed-shell RHF only** — no UHF/UKS/ROHF/GHF variants.
-- H₂/STO-3G is a minimal system (1 occupied, 1 virtual); larger systems and
-  basis sets, denser RPA / auxiliary spectra and their numerical robustness
-  are open.
+- The H₂ and water pins cover STO-3G. Varying the water-chain length tests
+  performance within that basis.
 - Roadmap: [excited-states.md](../../roadmap/excited-states.md)
 
 ### References
@@ -274,7 +253,16 @@ for the same observable on H₂.
 ### Pins
 
 PySCF 2.15.1 supplies the singlet spectrum and an independent frequency
-integral using exact Coulomb factors for H₂ and water. The table gives H₂.
+integral using exact Coulomb factors for H₂ and water. To reproduce the
+reference values in `regressions/scf/green-function/REFERENCE.md`
+offline, run these commands from the repository root.
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom h2 --basis sto-3g --cart --conv-tol 1e-12
+python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom water --basis sto-3g --cart --conv-tol 1e-12
+```
+
+The table gives the H₂ values.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
@@ -289,7 +277,24 @@ Additional gates: plasmon identity
 \(|E_c - \tfrac12(\Omega_1-\mathrm{Tr}A)| < 10^{-12}\) Ha; \(e_{\mathrm{tot}}\)
 from pieces within \(10^{-12}\) Ha.
 
-### Performance
+### Water-chain benchmarks
+
+Build `atv_perf` with `-DATV_BUILD_HF=ON -DATV_BUILD_BENCHMARKS=ON`.
+Add `-DATV_BUILD_CUDA=ON` for `scf.rpa-cuda`. From the build directory,
+choose `--size` in water molecules (1–32, default 4) and a timing variant.
+Both cases use Cartesian STO-3G and compute the full singlet spectrum.
+
+- `warm` times RHF and direct RPA together on each call.
+- `response` converges RHF once before timing and reuses its orbitals to
+  measure direct RPA alone.
+
+```bash
+bin/atv_perf run --case scf.rpa-cpu --variant warm --size 10
+bin/atv_perf run --case scf.rpa-cpu --variant response --size 10
+bin/atv_perf run --case scf.rpa-cuda --variant response --size 10
+```
+
+### Historical H₂ performance (PySCF 2.14.0)
 
 | Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | ------------------------: | ----------------------: | ----: |
