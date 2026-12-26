@@ -177,6 +177,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if "ri" in row.model:
+        meta["actual_engine_config"].update(integral_strategy="RI-" + row.model["ri"],
+                                            aux_basis=row.model["aux_basis"])
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["resource_mismatch"] = _thread_mismatch(meta["threadpools"], threads) or (
@@ -221,6 +224,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 if "ri" in row.model:
                     solver.ri = row.model["ri"]
                     solver.aux_basis = row.model["aux_basis"]
+                    if solver.ri != row.model["ri"] or solver.aux_basis != row.model["aux_basis"]:
+                        raise ScientificFailure("RHF fitting settings disagree with the requested model")
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
                 if result.frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):

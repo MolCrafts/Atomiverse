@@ -328,13 +328,12 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     ATV_DEBUG("[df] 3-center integrals ms={:.1f}", elapsed_ms(t_3c));
     const auto t_gemm = LogClock::now();
 
-    // B_{μν,P} = Σ_Q (μν|Q) W_PQ — one GEMM; V⁻¹ = Wᵀ·W makes
-    // J = B·(Bᵀ·p) and K = Σ_P B^P C (B^P C)ᵀ the exact robust-fit
-    // contractions. Wᵀ is materialized first: a lazy transpose view
-    // would push xt::linalg::dot off the dgemm fast path onto its
-    // generic fallback (measured 2.3 s vs 30 ms on glycine/def2-SVP).
-    const RealMatrix Wt = xt::transpose(W_);
-    B_ = xt::linalg::dot(M3, Wt);
+    // Both arrays are column-major. Multiply directly into B to avoid
+    // transposing W or copying the large AO-pair tensor through a temporary.
+    B_ = RealMatrix::from_shape(M3.shape());
+    const int rows = static_cast<int>(n2);
+    linalg::internal::gemm('N', 'T', rows, n_aux_, n_aux_, 1.0, M3.data(), rows,
+                           W_.data(), n_aux_, 0.0, B_.data(), rows);
     ATV_DEBUG("[df] B contraction ms={:.1f}", elapsed_ms(t_gemm));
 }
 
@@ -347,12 +346,19 @@ RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const {
     for (std::size_t mu = 0; mu < n; ++mu)
         for (std::size_t nu = 0; nu < n; ++nu)
             pvec(mu * n + nu) = P_total(mu, nu);
-    const RealVector gamma = xt::linalg::dot(xt::transpose(B_), pvec);
-    const RealVector jv = xt::linalg::dot(B_, gamma);
+    // J = B (B^T p). Keep both passes in the native column layout.
+    const int rows = static_cast<int>(n * n);
+    RealVector gamma = RealVector::from_shape({std::size_t(n_aux_)});
+    const int inc = 1;
+    const double one = 1.0, zero = 0.0;
+    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pvec.data(), &inc,
+           &zero, gamma.data(), &inc);
+    dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc,
+           &zero, pvec.data(), &inc);
     RealMatrix J = xt::zeros<double>({n, n});
     for (std::size_t mu = 0; mu < n; ++mu)
         for (std::size_t nu = 0; nu < n; ++nu)
-            J(mu, nu) = jv(mu * n + nu);
+            J(mu, nu) = pvec(mu * n + nu);
     return J;
 }
 
