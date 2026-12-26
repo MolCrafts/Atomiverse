@@ -420,6 +420,13 @@ $\omega n\times r_{ij} + n(n\cdot v_{ij})$. Conservation of linear momentum
 fixes the common translation. This costs constant work per water and avoids
 cancellation when a symmetric kick projects to pure translation.
 
+For free rotation about the H–H axis $(1,2,2)/3$, the hydrogens have
+equal velocities. Project their difference directly because the O–H
+projections coincide. With no external torque, the relative oxygen speed
+remains the angular speed (0.003 rad/fs) times the triangle height. The
+ten-step replay checks this speed to 1e-8 relative and hydrogen velocity
+agreement to 1e-10 Å/fs alongside the distance and tangency checks.
+
 The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
 bisectors. The oxygen-only forces have zero torque about each centre of
 mass. After ten steps both waters must translate in opposite directions

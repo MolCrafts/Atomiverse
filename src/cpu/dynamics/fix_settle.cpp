@@ -424,18 +424,15 @@ void FixSettle::settle_velocities_(Frame& f) const {
         // each site and only the common rigid rotation in the plane.
         const double omega = dot(normal, angular) / inertia;
         Vec3 tangent[3];
-        for (int c = 0; c < 2; ++c) {
+        // Project H1–H2 directly too. For rotation about that axis the
+        // two O–H projections coincide, so subtracting them would measure
+        // roundoff against an almost zero relative speed.
+        for (int c = 0; c < 3; ++c) {
             const Vec3 t = cross(normal, r[c]);
             const double vn = dot(normal, v[c]);
             tangent[c] = {omega * t.x + vn * normal.x,
                           omega * t.y + vn * normal.y,
                           omega * t.z + vn * normal.z};
-        }
-        // Check all three differences of the velocities we will write,
-        // before rounding the common translation into each component.
-        tangent[2] = {tangent[1].x - tangent[0].x, tangent[1].y - tangent[0].y,
-                      tangent[1].z - tangent[0].z};
-        for (int c = 0; c < 3; ++c) {
             const double along =
                 dot(r[c], tangent[c]) / std::sqrt(dot(r[c], r[c]));
             const double ratio =

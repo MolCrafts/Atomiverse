@@ -87,6 +87,20 @@ def replay():
             )
         )
 
+    # Rotation about the H–H axis gives the hydrogens equal velocities.
+    axis = np.array([1.0, 2.0, 2.0]) / 3
+    bisector = np.array([2.0, 1.0, -2.0]) / 3
+    half = HH / 2
+    height = np.sqrt(OH**2 - half**2)
+    x = 5 + np.array([bisector * height, -axis * half, axis * half])
+    sim, frame = prepare(x, np.cross(0.003 * axis, x - 5))
+    sim.run(frame, 10)
+    v = columns(frame, "v")
+    error, residual = check_constraints(columns(frame, ""), v, HH)
+    np.testing.assert_allclose(v[1], v[2], rtol=0, atol=1e-10)
+    np.testing.assert_allclose(np.linalg.norm(v[0] - v[1]), 0.003 * height, rtol=1e-8)
+    print(json.dumps(dict(case="hh_axis", step=10, distance=error, residual=residual)))
+
     # The oxygen forces act along the symmetry axes, so neither water
     # should rotate even as they accelerate towards or away from each other.
     for hh in (1.5139, HH):
