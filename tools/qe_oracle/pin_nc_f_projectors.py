@@ -11,7 +11,6 @@ never runs QE.
 
 import argparse
 import json
-import math
 import re
 from pathlib import Path
 
