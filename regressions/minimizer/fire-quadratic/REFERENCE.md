@@ -102,9 +102,11 @@ only at a full window. A terminal word or delivery error closes admission.
 Final retrieval reports the device verdict or raises the error. Control
 storage costs O(number of criteria + 1), retained records O(completed moves).
 
-For stop s and budget B the submission bound is
-`min(B, 32 * (ceil(s / 32) + 1))`. The chunk containing s must retire before
-the second following chunk can start. For s = 35 this caps submissions at 96.
+For stop s and budget B, let C = `32 * ceil(s / 32)`. The replay requires
+exactly `min(B, C)` or `min(B, C + 32)` submissions. The host finishes
+the admitted chunk and may admit one more before the terminal callback.
+Only the budget can shorten a chunk. For s = 35, a budget of 35 requires
+35 submissions, while budgets of 100 and 2^40 allow only 64 or 96.
 
 ### Fixed-step CG convergence
 

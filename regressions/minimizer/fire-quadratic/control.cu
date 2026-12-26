@@ -75,7 +75,7 @@ class StopAfter : public cuda::Criterion {
 };
 
 void check_trace(BigInt budget, bool inject = false) {
-    for (BigInt limit : {31, 32, 33, 35, 63, 64, 65, 100}) {
+    for (BigInt limit : {31, 32, 33, 35, 63, 64, 65, 96, 99, 100}) {
         if (limit > budget || inject != (limit == 100))
             continue;
         auto frame = make_frame();
@@ -102,10 +102,15 @@ void check_trace(BigInt budget, bool inject = false) {
                         "last delivered step");
                 break;
             }
-            const BigInt bound = 32 * ((limit + 31) / 32 + 1);
-            require(stop.submissions >= limit
-                        && stop.submissions <= std::min(budget, bound),
-                    "unbounded submission");
+            // The terminal callback can race admission of one more chunk.
+            // Only the budget can truncate either chunk.
+            const BigInt end = 32 * ((limit + 31) / 32);
+            if (budget <= end)
+                require(stop.submissions == budget, "incomplete budget tail");
+            else
+                require(stop.submissions == end
+                            || stop.submissions == std::min(budget, end + 32),
+                        "invalid chunk submission count");
             std::cout << "stop=" << limit << " budget=" << budget
                       << " submissions=" << stop.submissions << '\n';
             require(min.stop_reason() == "stop_after", "min.stop_reason()");
@@ -186,11 +191,13 @@ void check_capture(int cadence) {
 } // namespace
 
 int main() {
+    check_trace(96);
+    check_trace(99);
     check_trace(100);
     check_trace(35);
     check_trace(67);
     check_trace(BigInt{1} << 40);
-    check_trace(100, true);
+    check_trace(BigInt{1} << 40, true);
     check_precedence();
     check_capture(1);
     check_capture(3);
