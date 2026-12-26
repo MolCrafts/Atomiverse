@@ -46,6 +46,10 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::cpu::scf::RKS::grid_xc_energy
 
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::XDM
+::: ATV::cuda::scf::XDM
+
+::: ATV::cpu::scf::D3BJ
 
 ::: ATV::cpu::scf::UKS
 
