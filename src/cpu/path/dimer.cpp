@@ -19,14 +19,6 @@ double dot(std::span<const double> a, std::span<const double> b) {
     return std::inner_product(a.begin(), a.end(), b.begin(), 0.0);
 }
 
-void normalize(std::span<double> mode) {
-    const double length = std::sqrt(dot(mode, mode));
-    if (!(length > 0) || !std::isfinite(length))
-        throw std::domain_error("Dimer: invalid mode norm");
-    for (double& v : mode)
-        v /= length;
-}
-
 auto positions(auto& f) {
     return std::array{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
 }
@@ -57,7 +49,7 @@ void rotate_mode(std::span<double> result, std::span<const double> mode,
     const double c = std::cos(angle), s = std::sin(angle) / residual;
     for (std::size_t j = 0; j < mode.size(); ++j)
         result[j] = c * mode[j] + s * perpendicular[j];
-    normalize(result);
+    ATV::path::internal::normalize_mode(result);
 }
 
 double reflect_force(std::span<double> force, std::span<const double> mode) {
@@ -76,26 +68,18 @@ Dimer::Dimer(double delta_, double dR_, int max_rotations_, double rot_tol_,
              double f_tol_, std::uint64_t seed_)
     : delta(delta_), dR(dR_), max_rotations(max_rotations_), rot_tol(rot_tol_),
       f_tol(f_tol_), seed(seed_) {
-    validate_();
-}
-
-void Dimer::validate_() const {
-    ATV::path::internal::validate_search(delta, dR, rot_tol, f_tol,
-                                         max_rotations);
+    ATV::path::internal::validate_search(*this);
 }
 
 void Dimer::set_force_fn(ForceFn fn) {
     force_fn_ = std::move(fn);
-    use_test_pot_ = false;
+    kx_ = ky_ = 0;
 }
 
 void Dimer::use_inverted_harmonic(double kx, double ky) {
-    if (!(kx > 0.0) || !(ky > 0.0) || !std::isfinite(kx) || !std::isfinite(ky))
-        throw std::invalid_argument(
-            "Dimer: kx, ky must be positive and finite");
+    ATV::path::internal::validate_springs(kx, ky);
     kx_ = kx;
     ky_ = ky;
-    use_test_pot_ = true;
     force_fn_ = nullptr;
 }
 
@@ -109,7 +93,7 @@ void Dimer::eval_force_(Frame& f, std::span<const TagInt> tags) {
         std::fill_n(force[axis].data(), f.nlocal(), 0.0);
     }
     f.meta.get(kEnergy) = 0;
-    if (use_test_pot_) {
+    if (kx_ != 0) {
         double e = 0;
         for (int i = 0; i < f.nlocal(); ++i) {
             const double x = r[0][i], y = r[1][i];
@@ -158,7 +142,7 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end,
 
 int Dimer::run(Frame& frame, int max_iter) {
     converged_ = false;
-    validate_();
+    ATV::path::internal::validate_search(*this);
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument(
@@ -166,7 +150,7 @@ int Dimer::run(Frame& frame, int max_iter) {
 
     std::vector<double> mode(3ULL * n), perpendicular(mode.size()),
         trial(mode.size()), work(mode.size());
-    ATV::path::internal::initial_mode(mode, n, seed, use_test_pot_);
+    ATV::path::internal::initial_mode(mode, seed, kx_ != 0);
     const auto ids = frame.span(kAtom_tag);
     const std::vector<TagInt> tags(ids.data(), ids.data() + n);
     const auto modified_force = [&] {

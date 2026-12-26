@@ -62,14 +62,12 @@ class Dimer {
 
   private:
     void eval_force_(cpu::Frame& f, std::span<const TagInt> tags);
-    void validate_() const;
     void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end,
                                std::span<const double> mode,
                                std::span<double> difference);
 
     ForceFn force_fn_;
-    bool use_test_pot_ = false;
-    double kx_ = 1.0, ky_ = 1.0;
+    double kx_ = 0, ky_ = 0;
     double f_mod_ = 0;
     bool converged_ = false;
 };

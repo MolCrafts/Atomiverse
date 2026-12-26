@@ -383,7 +383,7 @@ struct Search {
         ATV_CUDA_CHECK(device_malloc(&temp, bytes));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
         std::vector<double> host(size), planes(size);
-        initial_mode(host, n, d.seed, kx != 0);
+        initial_mode(host, d.seed, kx != 0);
         for (int j = 0; j < size; ++j)
             planes[(j % 3) * n + j / 3] = host[j];
         ATV_CUDA_CHECK(cudaMemcpyAsync(mode, planes.data(),
@@ -537,15 +537,13 @@ Dimer::Dimer(double separation, double step, int rotations, double rotation_tol,
              double force_tol, std::uint64_t initial_seed)
     : delta(separation), dR(step), max_rotations(rotations),
       rot_tol(rotation_tol), f_tol(force_tol), seed(initial_seed) {
-    validate_search(delta, dR, rot_tol, f_tol, max_rotations);
+    validate_search(*this);
     on(Phase::prepare).add(ZeroForces{}, -1000);
     on(Phase::prepare).add(ZeroEnergy{}, -999);
     on(Phase::prepare).add(ZeroStress{}, -998);
 }
 void Dimer::use_inverted_harmonic(double kx, double ky) {
-    if (!(kx > 0 && ky > 0 && std::isfinite(kx) && std::isfinite(ky)))
-        throw std::invalid_argument(
-            "Dimer: expected finite positive spring constants");
+    validate_springs(kx, ky);
     kx_ = kx;
     ky_ = ky;
 }
@@ -567,7 +565,7 @@ void Dimer::validate_components() const {
 }
 BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter) {
     mutable_outer_status().reset();
-    validate_search(delta, dR, rot_tol, f_tol, max_rotations);
+    validate_search(*this);
     if (max_iter < 1 || frame.nlocal() < 1
         || frame.nlocal() > (INT_MAX - 255) / 3)
         throw std::invalid_argument(

@@ -7,31 +7,42 @@
 #include <stdexcept>
 
 namespace ATV::path::internal {
-inline void validate_search(double delta, double dR, double rot_tol,
-                            double f_tol, int max_rotations) {
-    for (double value : {delta, dR, rot_tol, f_tol})
+inline void validate_search(const auto& d) {
+    for (double value : {d.delta, d.dR, d.rot_tol, d.f_tol})
         if (!(value > 0) || !std::isfinite(value))
             throw std::invalid_argument(
                 "Dimer: steps and tolerances must be positive and finite");
-    if (max_rotations < 1)
+    if (d.max_rotations < 1)
         throw std::invalid_argument("Dimer: max_rotations must be ≥ 1");
 }
+inline void validate_springs(double kx, double ky) {
+    if (!(kx > 0 && ky > 0 && std::isfinite(kx) && std::isfinite(ky)))
+        throw std::invalid_argument(
+            "Dimer: kx, ky must be positive and finite");
+}
+
+inline void normalize_mode(std::span<double> mode) {
+    const double norm = std::sqrt(
+        std::inner_product(mode.begin(), mode.end(), mode.begin(), 0.0));
+    if (!(norm > 0) || !std::isfinite(norm))
+        throw std::domain_error("Dimer: invalid mode norm");
+    for (auto& x : mode)
+        x /= norm;
+}
+
 // The host generates the same Cartesian sequence before either backend runs.
-inline void initial_mode(std::span<double> mode, int n, std::uint64_t seed,
+inline void initial_mode(std::span<double> mode, std::uint64_t seed,
                          bool planar) {
     if (planar) {
-        for (int i = 0; i < n; ++i)
-            mode[3 * i + 1] = 1;
+        for (std::size_t i = 1; i < mode.size(); i += 3)
+            mode[i] = 1;
     } else {
         std::mt19937_64 rng(seed);
         std::normal_distribution<double> gaussian;
         for (auto& v : mode)
             v = gaussian(rng);
     }
-    const double norm = std::sqrt(
-        std::inner_product(mode.begin(), mode.end(), mode.begin(), 0.0));
-    for (auto& x : mode)
-        x /= norm;
+    normalize_mode(mode);
 }
 
 #ifdef __CUDACC__
