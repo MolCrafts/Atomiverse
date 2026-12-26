@@ -19,6 +19,7 @@ _methane = System(
 _formaldehyde = System(
     id="ch2o-tda",
     label="Formaldehyde",
+    tiers=["acceptance", "performance"],
     atomic_numbers=[6, 8, 1, 1],
     positions_angstrom=[
         [0, 0, 0],
@@ -28,10 +29,10 @@ _formaldehyde = System(
     ],
 )
 SPEC = Method(id="rhf-cis", rows=[])
-for suffix, basis, molecules, roots in (
-    ("methane", "STO-3G", [_methane], 20),
-    ("formaldehyde", "6-31G*", [_formaldehyde], 208),
-    ("water", "STO-3G", [eight_water_chain()], 640),
+for suffix, basis, molecule, roots in (
+    ("methane", "STO-3G", _methane, 20),
+    ("formaldehyde", "6-31G*", _formaldehyde, 208),
+    ("water", "STO-3G", eight_water_chain(), 640),
 ):
     rhf = row("RHF", suffix, "cis", basis, [], guess="minao", energy_atol=1e-6)
     SPEC.rows.append(
@@ -46,7 +47,7 @@ for suffix, basis, molecules, roots in (
                 "td_conv_tol": 1e-9,
                 "td_max_cycle": 300,
             },
-            systems=molecules,
+            systems=[molecule],
             participants=[p for p in rhf.participants if p.backend == "cpu"],
             reference=rhf.reference,
             checks=[

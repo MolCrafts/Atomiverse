@@ -12,6 +12,7 @@ import pytest
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
 from benchmarks.scf.bench_rhf import SPEC as RHF
+from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
@@ -289,6 +290,12 @@ def test_declared_unavailable_ghf_cuda_has_explicit_status_before_engine_import(
     with pytest.raises(hf.CapabilityUnavailable) as failure:
         hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
     assert failure.value.benchmark_status == "not_implemented"
+
+
+def test_cis_tiers_keep_only_methane_in_smoke():
+    methane, formaldehyde, water = RHF_CIS.rows
+    assert methane.systems[0].tiers == ["smoke", "acceptance", "performance"]
+    assert formaldehyde.systems[0].tiers == water.systems[0].tiers == ["acceptance", "performance"]
 
 
 def test_cis_observables_group_degenerate_roots_and_preserve_cartesian_products():
