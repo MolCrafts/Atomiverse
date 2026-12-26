@@ -136,7 +136,7 @@ TEST(HRemd, RunUsesReceivingSpringAndCallerOrder) {
         auto a = spring_pair(), b = spring_pair();
         for (auto* f : {&a, &b}) {
             cpu::path::HRemd h({k, 4. / k}, 300, 1.e-7, 1, 11);
-            h.units = units::UnitSystem::metal();
+            h.units = units::from_style("metal");
             h.thermostat_tau = 0.1;
             h.set_program_builder(spring);
             h.set_energy_fn(spring_energy);
@@ -158,7 +158,7 @@ TEST(HRemd, RunUsesReceivingSpringAndCallerOrder) {
 TEST(HRemd, RunKeepsOriginalEnergyOnRejection) {
     auto f = spring_pair();
     cpu::path::HRemd h({1, 4}, 300, 0.001, 20, 11);
-    h.units = units::UnitSystem::metal();
+    h.units = units::from_style("metal");
     h.thermostat_tau = 0.1;
     h.set_program_builder(spring);
     h.set_energy_fn(spring_energy);
