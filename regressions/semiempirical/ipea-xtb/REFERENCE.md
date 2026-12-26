@@ -1,7 +1,66 @@
 # semiempirical/ipea-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/ipea-xtb` and keeps its own oracle record.
+## Polar molecules and methane controls, xtb 6.8.0
 
+The [versioned records](xtb-6.8.0.jsonl) contain the input coordinates,
+commands, convergence counts, energy components and raw gradients. Regenerate
+them from the repository root with the xtb 6.8.0 executable on PATH and
+`XTB_SHARE` pointing to its `share/xtb` directory.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python tools/tb_oracle/pin_ipea.py \
+  --parameters "$XTB_SHARE/param_ipea-xtb.txt" \
+  --inputs tools/tb_oracle/inputs/xtb --acc 0.01 --include-methane --include-vipea
+python regressions/semiempirical/ipea-xtb/polar.py
+```
+
+The first command prints JSON Lines and checks SHA-256
+`08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122`
+before selecting IPEA as the GFN1 parameter file. The second uses the
+archived output with public Python `single_point`. Both waters, ammonia,
+formaldehyde, a pair of waters and both methane geometries must agree to
+0.05 eV and 0.001 eV/Å on **each signed component**. The normal forces of
+the separated planar waters isolate the 49.975 Bohr dispersion switch
+(absolute tolerance 1e-7 eV/Å). Convert gradients with
+\(F=-g\times27.211386245988\times1.8897261245650618\).
+The methane IP and EA windows remain 0.15 eV each. The independent
+6.7.1 Hessian, frequency and displaced-methane checks below still apply.
+
+### Energy and force conventions
+
+In xtb 6.8.0, `src/scc_core.f90` (`mpopsh`, `qsh2qat`, `buildIsotropicH1`)
+and `src/xtb/thirdorder.f90` (`addShift`, `getEnergy`) use charge.
+For excess shell population \(x_i=-q_i\) and atomic sum \(X_A\), the
+electrostatic energy is \(x^T\gamma x/2-\sum_A\Gamma_A X_A^3/3\).
+Its derivative \(V_i=(\gamma x)_i-\Gamma_A X_A^2\) enters the Hamiltonian
+and the overlap derivative \([P_{\mu\nu}(V_i+V_j)/2-W_{\mu\nu}]dS_{\mu\nu}\).
+There is no explicit coordinate derivative of the cubic coefficient.
+The oxygen shell polynomial in `src/xtb/hamiltonian.F90` uses 0.64 Å
+(`src/param/atomicrad.f90`). Coordination uses 0.63 Å
+(`src/param/covalentradd3.f90`). No fitted coefficient changes.
+
+As in `src/scf_module.F90`, the primitive exponent cutoff is 25.
+The molecular D3 workspace contracts pairs up to 49.95 Bohr with a
+25 Bohr coordination cutoff. Over the last 0.05 Bohr, the pair energy
+and its coordination derivatives are multiplied by
+\(w=x^3(10-15x+6x^2)\), \(x=(50-r)/0.05\), with the product rule
+for the radial derivative (`src/disp/cutoff.f90`, `smooth_cutoff`).
+The dispersion and repulsion terms cancel from vertical energy differences.
+
+For each geometry factor \(S=LL^T\) once. Diagonalizing
+\(L^{-1}HL^{-T}\) yields \(U\), so \(C=L^{-T}U\) solves the generalized
+problem. Only occupied columns enter \(P=CnC^T\) and \(W=Cn\epsilon C^T\).
+The dense solve costs cubic time and quadratic storage in the AO count.
+Pair work is quadratic in the atom count. The shell maximum residual must
+be below `scc_tol` and the energy change below 1e-8 Hartree.
+The native timing case `semiempirical.ipea-forces.cpu` takes a water count
+as its size, with the distorted monomers on a 4 Å grid.
+
+## Historical methane records
+
+The following measurements and removed runner commands describe the older
+implementation before the charge sign, oxygen radius and molecular D3 repairs.
 
 ## CH4 IPEA-xTB energy
 

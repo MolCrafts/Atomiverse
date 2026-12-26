@@ -63,6 +63,41 @@ Compare every component at 1e−8 relative against OpenMM, 1e−9 relative
 for a double-precision backend against CPU, and 1e−10 absolute for
 analytical zeros in the stated OpenMM units.
 
+### Python replay
+
+With the matching double-precision Python package and molpy installed,
+run both row orders from the repository root. The executable uses the
+Python interpreter on PATH.
+
+```sh
+d=regressions/multiscale/gb_obc2
+ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py"
+GB_PERMUTE=1 ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py"
+```
+
+Each run checks 13 systems in total, polar-only and ACE-only channels
+with the same pins and bounds. The client reconstructs the input by tag
+after priming, then orders forces by Frame tag and radii by `radius_tags`.
+It converts the extensive `stress` components from kcal/mol to kJ/mol.
+
+With OpenMM installed, choose either timing input from the repository root.
+
+```sh
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --system villin
+```
+
+The default is the periodic `md.gb-obc2-cpu` lattice with 37 sites per side.
+The second command replicates OpenMM's solvated Villin `test.pdb` twice
+along each axis. Amber99SB and TIP3P supply charges only. Both engines
+evaluate just OBC-II with ACE using the same element radii and scales.
+Both inputs use a 10 Å cutoff and Atomiverse uses a 0.5 Å skin. After one
+warmup, five alternating single points move even and odd type IDs in
+opposite directions by 0.0037 Å per step along x. Each measurement
+includes energy and force retrieval. Input preparation and the separate
+Reference radius probes are outside the timer. OpenMM's CPU platform
+uses approximate arithmetic, so use the Reference replay for accuracy.
+
 ## Algorithm
 
 See OpenMM at the revision above, `openmmapi/src/GBSAOBCForce.cpp` for
