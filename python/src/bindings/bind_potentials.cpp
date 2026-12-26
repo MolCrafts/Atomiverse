@@ -74,6 +74,8 @@ void bind_potentials(nb::module_& m) {
         "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
         "screening scales by type_id. Cutoff uses run lengths, solute and "
         "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+        "Cutoff modes include the boundary. Use a half list with cutoff plus "
+        "skin strictly greater than the OBC-II cutoff. "
         "Read results after a successful run and before the next evaluation.");
     nb::enum_<Gb::Mode>(gb, "Mode")
         .value("NoCutoff", Gb::Mode::NoCutoff)
