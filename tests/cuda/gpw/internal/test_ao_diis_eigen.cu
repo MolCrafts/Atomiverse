@@ -85,12 +85,14 @@ TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode) {
     const double* residual = nullptr;
     ASSERT_EQ(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
               cudaSuccess);
-    ATV::cuda::graph_capture::splice_if(
-        stream, side,
+    ATV::cuda::graph_capture::splice_conditional(
+        stream, side, cudaGraphCondTypeIf,
         [&](cudaGraphConditionalHandle handle) {
             enable_residual<<<1, 1, 0, stream>>>(handle);
         },
-        [&](cudaStream_t) { residual = dev.residual_device(dev.d_P()); });
+        [&](cudaStream_t, cudaGraphConditionalHandle) {
+            residual = dev.residual_device(dev.d_P());
+        });
     cudaGraph_t graph;
     ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
     cudaGraphExec_t exec;
