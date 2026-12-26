@@ -632,6 +632,7 @@ if(ATV_BUILD_GPU)
     if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/scf/hamiltonian.cu
+            src/cuda/linalg/eigen_solver.cu
             src/cuda/scf/eigen_solver.cu
             src/cuda/scf/density_builder.cu
             src/cuda/scf/convergence_check.cu
