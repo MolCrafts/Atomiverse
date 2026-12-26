@@ -57,6 +57,52 @@ than 14 spatial orbitals or more than 2,000 determinants raises
 `ValueError` before any result is written to the Frame. For a smaller
 active space see CASCI below.
 
+### CASSCF from Python
+
+For water in STO-3G, optimize two electrons in two spatial orbitals.
+Four lower orbitals stay doubly occupied and one higher orbital is external.
+The optimization can rotate orbitals between these groups.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
+result = method.run(frame)
+print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
+print(result.ncore, result.iterations, result.converged)
+print(frame.meta["energy"])  # optimized total in eV
+```
+
+Python keeps the closed-shell RHF reference alive. Each call solves RHF
+again. The read-only result gives the total including nuclear repulsion
+and its difference from RHF in Hartree. The Frame receives the optimized
+total in its own units. Only energies are available.
+
+Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
+both the molecule and the active space. The core and active orbitals must
+fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
+determinants. A full space such as H₂/STO-3G with two active electrons
+and both orbitals needs just one CI pass.
+
+The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and
+the limit to 50 macroiterations. Supply both to change them, for example
+`scf.CASSCF(rhf, 2, 2, orb_tol=1e-9, max_macro=80)` with an RHF object
+named `rhf`. Invalid dimensions or exhaustion of the macroiteration
+budget raise `ValueError` and leave the Python Frame unchanged.
+
 ### Call
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as

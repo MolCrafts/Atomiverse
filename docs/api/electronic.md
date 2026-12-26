@@ -13,6 +13,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::FCIResult
 
+::: ATV::cpu::scf::CASSCF
+
+::: ATV::cpu::scf::CASSCFResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult

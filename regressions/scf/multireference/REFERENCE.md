@@ -571,3 +571,65 @@ visits every pair once in O(D³) work. A sweep without a pivot exceeding
 1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
 The minimum diagonal selects the column of V for the independent residual
 and population checks above. No determinant is discarded.
+
+### Public Python CASSCF(2,2) replay
+
+External pins from PySCF 2.15.1, in Hartree, including nuclear repulsion.
+Use the water and H₂ geometries in `tools/pyscf_oracle/pin_scf.py`.
+Run from the repository root with the PySCF interpreter.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for method in casscf casci; do
+    for geom in water h2; do
+        python -B tools/pyscf_oracle/pin_scf.py "$method" --geom "$geom" \
+            --basis sto-3g --cart --charge 0 --spin 0 --ncas 2 --nelecas 2 --conv-tol 1e-12
+    done
+done
+```
+
+| Geometry | Method | e_hf_ha | e_tot_ha | e_corr_ha |
+| --- | --- | ---: | ---: | ---: |
+| water | casscf | -74.96302313846287 | -74.96427677061176 | -0.001253632148888073 |
+| h2 | casscf | -1.1167593073964253 | -1.1372838344885021 | -0.02052452709207686 |
+| water | casci | -74.96302313846287 | -74.96427167302302 | -0.0012485345601476183 |
+| h2 | casci | -1.1167593073964253 | -1.1372838344885028 | -0.020524527092077527 |
+
+PySCF's `mcscf/mc1step.py:kernel` optimizes nonredundant rotations with
+an augmented Hessian. Atomiverse solves the same active CI problem at each
+macroiteration and uses a bounded diagonal Newton step on the orbital
+gradient \(2(F_{pq}-F_{qp})\). The live comparison sets both orbital
+thresholds to 1e-8 Ha. Atomiverse tests the maximum component. PySCF
+tests the norm, energy change (1e-12 Ha), density change (3e-8) and
+small rotations. The standalone pins above use PySCF's default gradient
+threshold of 1e-6 for that energy tolerance.
+
+Use 1e-8 Ha absolute for RHF, total and correlation energies, 1e-12 Ha
+for native energy accounting and 1e-8 eV for the correlated Frame total.
+Fixed-orbital water CASCI misses the total-energy gate by over 5e-6 Ha.
+For H₂, the full-space CASCI and CASSCF totals must agree within 1e-10 Ha.
+With both packages available, run this from the repository root.
+
+```python
+from benchmarks.scf.bench_casscf import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row, = SPEC.rows
+cpu, oracle = row.participants
+for system in row.systems:
+    result = atv_adapter(row, system, cpu, 1)()
+    actual = result["observables"]
+    settings = result["metadata"]["resolved_settings"]
+    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+    print(system.id, actual, reference, settings["iterations"], settings["macroiterations"])
+    for check in row.checks:
+        assert abs(actual[check.observable] - reference[check.observable]) <= check.atol
+    total = actual["energy_hartree"]
+    if system.id == "water":
+        assert settings["ncore"] == 4 and settings["macroiterations"] >= 2
+        assert abs(total + 74.96427677061176) <= 1e-8
+        assert total < -74.96427167302302 - 1e-8
+    else:
+        assert settings["ncore"] == 0 and settings["macroiterations"] == 1
+        assert abs(total + 1.1372838344885028) <= 1e-10
+```

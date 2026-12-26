@@ -191,6 +191,57 @@ def water_frame():
     return frame
 
 
+def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
+    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
+    gc.collect()
+    first = method.run(h2_frame())
+    second = method.run(h2_frame(1.1))
+    assert isinstance(first, scf.CASSCFResult)
+    assert first.converged and first.iterations == 1
+    assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
+    assert first.e_casscf != second.e_casscf
+    for field in ("e_casscf", "e_corr", "ncore", "ncas", "nelecas", "converged", "iterations"):
+        with pytest.raises(AttributeError):
+            setattr(first, field, getattr(first, field))
+
+
+@pytest.mark.parametrize("style,ev_factor", [("electronic", 1.0), ("real", 23.060547830619)])
+def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
+    frame = water_frame()
+    frame.meta["units_style"] = style
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    result = scf.CASSCF(rhf, 2, 2).run(frame)
+    assert result.converged and result.iterations >= 2
+    assert (result.ncore, result.ncas, result.nelecas) == (4, 2, 2)
+    assert result.e_corr < 0
+    assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["units_style"] == style
+    assert frame.meta["energy"] == pytest.approx(result.e_casscf * 27.211386245988 * ev_factor, abs=1e-8)
+
+
+def test_cpu_casscf_rejects_invalid_reference_and_active_space():
+    with pytest.raises(TypeError):
+        scf.CASSCF(scf.UHF("STO-3G", n_alpha=1, n_beta=1), 2, 2)
+    rhf = scf.RHF("STO-3G")
+    with pytest.raises(ValueError, match="ncas"):
+        scf.CASSCF(rhf, 0, 2)
+    with pytest.raises(ValueError, match="nelecas"):
+        scf.CASSCF(rhf, 2, 1)
+    with pytest.raises(ValueError, match="orb_tol"):
+        scf.CASSCF(rhf, 2, 2, orb_tol=0, max_macro=1)
+    with pytest.raises(ValueError, match="exceeds n_mo"):
+        scf.CASSCF(rhf, 3, 2).run(h2_frame())
+
+
+def test_cpu_casscf_exhausted_macroiterations_preserve_frame():
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2, orb_tol=1e-8, max_macro=1)
+    with pytest.raises(ValueError, match="orbital gradient did not converge"):
+        method.run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()
