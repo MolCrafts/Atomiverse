@@ -562,16 +562,38 @@ double U  = d.last_energy();   // [eV]    V E_z² / (8π k_e)
 // forces q_i E_z added to frame.span(kAtom_fz)
 ```
 
-Constant-D MD (Gate B). Forces are seeded on the Frame by a single-point
-`Evaluate` with the same `FixDfield` before the first VV half-kick (the role of
-LAMMPS `fix setup()`), then:
+Constant-D MD (Gate B) starts from the pair at rest. Select `real` on both
+drivers so the force seed and the first velocity-Verlet half-kick agree.
+The default `lj` uses reduced time. In `real`, the timestep is in fs and
+energies are in kcal/mol. Divide the total energy by 23.06055 to compare
+with the eV pin below.
 
 ```cpp
-cpu::md::MD sim;
-sim.set_threads(1);            // 2 atoms: fork/join dwarfs the physics
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+cpu::Frame frame(2);
+frame.box = cpu::Box::cubic(10.0);
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_tag)[i] = i + 1;
+    frame.span(kAtom_type)[i] = 1;
+    frame.span(kAtom_mass)[i] = 1.0;
+    frame.span(kAtom_charge)[i] = i == 0 ? 1.0 : -1.0;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 5.0;
+    frame.span(kAtom_z)[i] = i == 0 ? 6.0 : 4.0;
+}
+
 cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
 dfield.polarization_feedback = true;
+{
+    cpu::Evaluate seed;
+    seed.set_units("real");
+    seed.set_evaluator_ref(dfield);
+    seed.build();
+    seed.run(frame);
+}
+
+cpu::md::MD sim;
+sim.set_units("real");
+sim.set_threads(1);
+sim.set_integrator(cpu::md::VelocityVerlet{0.1});  // fs
 sim.on(ATV::md::Phase::post_force).add_ref(dfield, 100);
 sim.build();
 sim.run(frame, 266);           // probe at 26.6 fs
