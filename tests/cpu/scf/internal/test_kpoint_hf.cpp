@@ -96,6 +96,23 @@ TEST(KpointFft, TransformInverseUndoesForward) {
     }
 }
 
+TEST(KpointFft, TransformPlacesShiftedImpulseInCOrder) {
+    KpointFft fft({2, 3, 5});
+    std::vector<std::complex<double>> input(30), output(30);
+    input[(1 * 3 + 2) * 5 + 3] = {0, 1};
+    fft.transform(input, output, false);
+    for (int x = 0; x < 2; ++x)
+        for (int y = 0; y < 3; ++y)
+            for (int z = 0; z < 5; ++z) {
+                const double angle =
+                    2 * std::acos(-1.) * (x / 2. + 2 * y / 3. + 3 * z / 5.);
+                const std::complex<double> expected{std::sin(angle),
+                                                    std::cos(angle)};
+                EXPECT_LT(std::abs(output[(x * 3 + y) * 5 + z] - expected),
+                          1e-12);
+            }
+}
+
 TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices) {
     constexpr int ng = 16 * 17 * 19;
     KpointFft fft({16, 17, 19});

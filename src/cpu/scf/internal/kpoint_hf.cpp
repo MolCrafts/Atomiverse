@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -502,9 +503,8 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
 }
 
 KpointFft::KpointFft(std::array<int, 3> mesh)
-    : mesh_(mesh), workers_(omp_get_max_threads()),
-      width_(*std::max_element(mesh.begin(), mesh.end())),
-      lines_(static_cast<std::size_t>(workers_) * width_) {
+    : mesh_(mesh),
+      scratch_(static_cast<std::size_t>(mesh[0]) * mesh[1] * mesh[2]) {
     for (int d = 0; d < 3; ++d) {
         const int n = mesh[d];
         for (auto& table : phase_[d])
@@ -520,33 +520,29 @@ KpointFft::KpointFft(std::array<int, 3> mesh)
 }
 
 void KpointFft::transform(std::span<std::complex<double>> data, bool inverse) {
-    const int ng = mesh_[0] * mesh_[1] * mesh_[2];
-    if (static_cast<int>(data.size()) < ng)
+    transform(data, scratch_, inverse);
+    std::copy(scratch_.begin(), scratch_.end(), data.begin());
+}
+
+void KpointFft::transform(std::span<std::complex<double>> input,
+                          std::span<std::complex<double>> output,
+                          bool inverse) const {
+    const auto ng = scratch_.size();
+    if (input.size() < ng || output.size() < ng)
         throw std::runtime_error("fft3: buffer shorter than the mesh");
-    int stride = 1;
+    // In column-major order each grid is n x lines. Compute X^T F for
+    // symmetric Fourier matrix F, rotating the contiguous axis to the end.
+    // Three rotations restore C order and leave the result in output.
+    const double beta[2]{};
     for (int d = 2; d >= 0; --d) {
         const int n = mesh_[d];
-        const auto& phase = phase_[d][inverse];
-        const double scale = inverse ? 1. / n : 1.;
-#pragma omp parallel if (ng >= 4096) num_threads(workers_)
-        {
-            auto* line =
-                lines_.data()
-                + static_cast<std::size_t>(omp_get_thread_num()) * width_;
-#pragma omp for schedule(static)
-            for (int t = 0; t < ng / n; ++t) {
-                auto* v = data.data() + (t / stride) * stride * n + t % stride;
-                for (int j = 0; j < n; ++j)
-                    line[j] = v[j * stride];
-                for (int k = 0; k < n; ++k) {
-                    std::complex<double> sum{};
-                    for (int j = 0; j < n; ++j)
-                        sum += line[j] * phase[k * n + j];
-                    v[k * stride] = sum * scale;
-                }
-            }
-        }
-        stride *= n;
+        const int lines = static_cast<int>(ng / n);
+        const double alpha[2]{inverse ? 1. / n : 1., 0.};
+        zgemm_("T", "N", &lines, &n, &n, alpha,
+               reinterpret_cast<const double*>(input.data()), &n,
+               reinterpret_cast<const double*>(phase_[d][inverse].data()), &n,
+               beta, reinterpret_cast<double*>(output.data()), &lines);
+        std::swap(input, output);
     }
 }
 
@@ -558,6 +554,9 @@ struct FockWorkspace {
     std::vector<std::vector<std::complex<double>>> aodm;
     std::vector<std::complex<double>> rho, rho1, vrdm;
 
+    int workers = 1;
+    std::vector<std::complex<double>> transformed;
+
     void prepare(int nk, int nao, std::size_t ng, int spins) {
         vj.assign(nk, CMat::zeros(nao));
         vhf = vj;
@@ -566,8 +565,10 @@ struct FockWorkspace {
         for (auto& spin : aodm)
             spin.resize(ng * nao);
         rho.resize(ng);
-        rho1.resize(ng * nao * nao);
-        vrdm.resize(ng * nao);
+        workers = std::min(omp_get_max_threads(), nao);
+        transformed.resize(ng * workers);
+        rho1.resize(ng * workers);
+        vrdm.resize(ng * workers * spins);
     }
 };
 
@@ -667,7 +668,18 @@ void build_k(const std::vector<std::vector<std::complex<double>>>& ao,
                 std::abs(kd[0]) + std::abs(kd[1]) + std::abs(kd[2]) < 1e-9;
             const double* coul =
                 coul_k.data() + static_cast<std::size_t>((k2 * nk + k1) * ng);
+            // A worker owns one exchange row. Contract each transformed
+            // pair into every spin before recycling its two grid buffers.
+#pragma omp parallel for schedule(static) num_threads(work.workers)
             for (int i = 0; i < nao; ++i) {
+                const auto offset =
+                    static_cast<std::size_t>(omp_get_thread_num()) * ng;
+                auto slice = std::span(rho1).subspan(offset, ng);
+                auto reciprocal =
+                    std::span(work.transformed).subspan(offset, ng);
+                auto row =
+                    std::span(vrdm).subspan(offset * dm.size(), ng * dm.size());
+                std::fill(row.begin(), row.end(), 0.);
                 for (int j = 0; j < nao; ++j) {
                     for (int g = 0; g < ng; ++g) {
                         std::complex<double> phase{1.0, 0.0};
@@ -678,51 +690,43 @@ void build_k(const std::vector<std::vector<std::complex<double>>>& ao,
                             phase = std::complex<double>(std::cos(-dot),
                                                          std::sin(-dot));
                         }
-                        rho1[static_cast<std::size_t>((i * nao + j) * ng + g)] =
+                        slice[g] =
                             std::conj(
                                 ao1[static_cast<std::size_t>(g * nao + i)])
                             * phase
                             * ao2[static_cast<std::size_t>(g * nao + j)];
                     }
+                    fft.transform(slice, reciprocal, false);
+                    for (int g = 0; g < ng; ++g)
+                        reciprocal[g] *= coul[g];
+                    fft.transform(reciprocal, slice, true);
+                    for (std::size_t sp = 0; sp < dm.size(); ++sp) {
+                        const auto* source =
+                            aodm[sp].data() + static_cast<std::size_t>(j) * ng;
+                        for (int g = 0; g < ng; ++g)
+                            row[sp * ng + g] += slice[g] * source[g];
+                    }
                 }
-            }
-            for (int ij = 0; ij < nao * nao; ++ij) {
-                auto slice = std::span(rho1).subspan(
-                    static_cast<std::size_t>(ij) * ng, ng);
-                fft.transform(slice, false);
-                for (int g = 0; g < ng; ++g)
-                    slice[static_cast<std::size_t>(g)] *=
-                        coul[static_cast<std::size_t>(g)];
-                fft.transform(slice, true);
-            }
-            for (std::size_t sp = 0; sp < dm.size(); ++sp) {
-                const auto& source = aodm[sp];
-                for (int i = 0; i < nao; ++i) {
-                    for (int g = 0; g < ng; ++g) {
-                        std::complex<double> s{0.0, 0.0};
-                        for (int j = 0; j < nao; ++j)
-                            s += rho1[static_cast<std::size_t>(
-                                     (i * nao + j) * ng + g)]
-                                 * source[static_cast<std::size_t>(j * ng + g)];
-                        if (!zero) {
+                for (std::size_t sp = 0; sp < dm.size(); ++sp) {
+                    auto contracted = row.subspan(sp * ng, ng);
+                    if (!zero) {
+                        for (int g = 0; g < ng; ++g) {
                             const double dot = coords[g * 3] * kd[0]
                                                + coords[g * 3 + 1] * kd[1]
                                                + coords[g * 3 + 2] * kd[2];
-                            s *= std::complex<double>(std::cos(dot),
-                                                      std::sin(dot));
+                            contracted[g] *= std::complex<double>(
+                                std::cos(dot), std::sin(dot));
                         }
-                        vrdm[static_cast<std::size_t>(i * ng + g)] = s;
                     }
-                }
-                for (int i = 0; i < nao; ++i)
                     for (int p = 0; p < nao; ++p) {
                         std::complex<double> s{0.0, 0.0};
                         for (int g = 0; g < ng; ++g)
-                            s += vrdm[static_cast<std::size_t>(i * ng + g)]
+                            s += contracted[g]
                                  * ao1[static_cast<std::size_t>(g * nao + p)];
                         vk[sp][static_cast<std::size_t>(k1)](i, p) +=
                             weight * s;
                     }
+                }
             }
         }
     }

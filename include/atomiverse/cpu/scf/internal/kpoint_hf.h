@@ -77,7 +77,7 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
 ///        C-order index `iz + nz*(iy + ny*ix)`.
 class KpointFft {
   public:
-    /// @brief Prepare both transform directions and one line per worker.
+    /// @brief Prepare both transform directions and one scratch grid.
     /// @param mesh Grid dimensions in x, y, z order.
     explicit KpointFft(std::array<int, 3> mesh);
     /// @brief Transform a grid in place using the prepared scratch space.
@@ -85,10 +85,16 @@ class KpointFft {
     /// @param inverse Apply the normalized inverse when true.
     void transform(std::span<std::complex<double>> data, bool inverse);
 
+    /// @brief Transform between two disjoint grids, overwriting the input.
+    /// @param input Source grid, reused as intermediate storage.
+    /// @param output Destination grid in C order.
+    /// @param inverse Apply the normalized inverse when true.
+    void transform(std::span<std::complex<double>> input,
+                   std::span<std::complex<double>> output, bool inverse) const;
+
   private:
     std::array<int, 3> mesh_;
-    int workers_, width_;
-    std::vector<std::complex<double>> lines_;
+    std::vector<std::complex<double>> scratch_;
     std::vector<std::complex<double>> phase_[3][2];
 };
 

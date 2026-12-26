@@ -228,8 +228,17 @@ discard translations when this lower bound exceeds the squared cutoff.
 Nuclear Ewald sums use the nuclear span. This implements the extent
 correction in PySCF’s `pbc.tools.pbc.get_lattice_Ls` for orthorhombic cells.
 
-The CPU transform tabulates each axis Fourier matrix once per transform
-and applies it to independent grid lines. CUDA evaluates the Bloch AO sum
+The CPU workspace tabulates each axis Fourier matrix once. For an axis
+of length n it views the grid as n × (G/n) in column-major order and
+computes XᵀF by complex GEMM, where Fⱼₖ = exp(−2πijk/n). The inverse
+uses conj(F)/n. Each product moves the contiguous axis to the end, so
+three products restore the original order. Each AO pair costs
+O(G (nx + ny + nz)) per transform. Workers reuse two grids plus one per spin
+each for the forward transform, Coulomb multiplication, inverse and
+contraction. A worker accumulates one exchange row and consumes each
+transformed pair before starting the next.
+
+CUDA evaluates the Bloch AO sum
 in contiguous [k, AO, grid] storage and integrates the inverse-transformed
 nuclear potential. The reciprocal grid uses 4π/|G + Δk|² after wrapping.
 At zero the Hartree kernel vanishes and exchange uses K times the cell
