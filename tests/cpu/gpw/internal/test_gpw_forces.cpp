@@ -134,6 +134,9 @@ TEST(GpwForces, VppImagesSelectsNearestProjectorAcrossHalfCell) {
     EXPECT_DOUBLE_EQ(
         internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
         expected);
+    center.pos[2] = std::nextafter(5., 4.);
+    EXPECT_NEAR(internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+                expected, expected * 1e-13);
     center.pos[2] = std::nextafter(5., 6.);
     EXPECT_NEAR(internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
                 -expected, expected * 1e-13);
