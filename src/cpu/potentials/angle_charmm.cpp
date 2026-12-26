@@ -2,16 +2,13 @@
 /// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
 /// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -38,12 +35,8 @@ AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0,
 void AngleCharmm::build(const BuildContext& ctx) {
     cache_.flat.reserve(4ULL * ctx.frame.capacity()
                         * ctx.frame.meta.get(kAnglePerAtom));
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = omp_get_max_threads();
-#endif
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(n_threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void AngleCharmm::launch(const LaunchContext& ctx) {
@@ -82,10 +75,7 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
                     throw std::runtime_error(
                         "AngleCharmm: topology outgrew reserved storage, "
                         "start a new run after expanding the Frame");
-                cache_.flat.push_back(i);
-                cache_.flat.push_back(j);
-                cache_.flat.push_back(k);
-                cache_.flat.push_back(type);
+                cache_.flat.insert(cache_.flat.end(), {i, j, k, type});
             }
         }
         cache_.mark_built(ctx);
@@ -103,6 +93,7 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
     md::ForcePass forces(ctx);
     const bool do_force = ctx.forces_requested;
     const bool do_virial = ctx.stress_requested;
+    const bool need_gradient = do_force || do_virial;
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
@@ -140,7 +131,7 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
                     const double delta = std::acos(cosine) - theta0_[type];
                     const double kd = K_[type] * delta;
                     energy_total += kd * delta;
-                    if (do_force || do_virial) {
+                    if (need_gradient) {
                         const double a =
                             -2 * kd
                             / std::max(0.001, std::sqrt(1 - cosine * cosine));
@@ -160,7 +151,7 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
                         std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
                     const double dr = r - r0_[type], kd = Kub_[type] * dr;
                     energy_total += kd * dr;
-                    if (do_force || do_virial) {
+                    if (need_gradient) {
                         const double q = r > 0 ? -2 * kd / r : 0;
                         for (int l = 0; l < 3; ++l) {
                             fi[l] -= q * d[l];
@@ -198,12 +189,11 @@ void AngleCharmm::launch(const LaunchContext& ctx) {
     else
         return;
     const double energy_total = forces.energy();
-    const md::Voigt6 vir = forces.virial();
 
     f.meta.get(kEnergy) += energy_total;
     f.meta.get(kEnergyAngle) += energy_total;
     if (do_virial)
-        vir.flush_to(f.meta.get(kStress));
+        forces.virial().flush_to(f.meta.get(kStress));
 
     drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
