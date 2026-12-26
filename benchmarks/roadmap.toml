@@ -940,6 +940,16 @@ cuda = "implemented"
 reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
 
 [[capabilities]]
+id = "semiempirical.ipea"
+chapter = "semiempirical.md"
+label = "IPEA-xTB polar molecular energies and analytic forces"
+scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, with optional vertical IP and EA."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. Native timing case only."
+
+[[capabilities]]
 id = "optimization.steepest-descent"
 chapter = "optimization.md"
 label = "Mass-weighted steepest descent"
