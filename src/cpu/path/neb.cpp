@@ -165,26 +165,15 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
                          + cur_fz[i] * tangent_[i * 3 + 2];
         }
 
-        if (im == climb_idx_) {
-            // Climbing image: invert the parallel component, no spring. It climbs the
-            // path uphill while relaxing perpendicular to it — converging ONTO the
-            // saddle, which is the one point a plain band never reaches.
-            for (int i = 0; i < n; ++i) {
-                cur_fx[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 0];
-                cur_fy[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 1];
-                cur_fz[i] -= 2.0 * f_dot_tau * tangent_[i * 3 + 2];
-            }
-            continue;
-        }
-
-        // Spring force acts ONLY along the tangent, and the true force ONLY
-        // perpendicular to it. This split is the "nudging" the method is named for.
-        const double f_spring = k_ * (d_next - d_prev);
-
+        // Replace the parallel force with the spring force, or reverse it
+        // without a spring on the climbing image.
+        const double correction = im == climb_idx_
+                                      ? -2.0 * f_dot_tau
+                                      : k_ * (d_next - d_prev) - f_dot_tau;
         for (int i = 0; i < n; ++i) {
-            cur_fx[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 0];
-            cur_fy[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 1];
-            cur_fz[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 2];
+            cur_fx[i] += correction * tangent_[i * 3 + 0];
+            cur_fy[i] += correction * tangent_[i * 3 + 1];
+            cur_fz[i] += correction * tangent_[i * 3 + 2];
         }
     }
 }
