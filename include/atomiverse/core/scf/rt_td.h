@@ -42,7 +42,18 @@ struct RTSnapshots {
             return 1 + step / stride;
         return step == steps ? 2 + step / stride : -1;
     }
-    constexpr BigInt size() const { return slot(steps + 1) + 1; }
+    constexpr BigInt count() const { return steps + 2; }
+    constexpr BigInt size() const { return slot(count() - 1) + 1; }
+
+    void prepare(RTTrajectory& trace, double dt) const {
+        trace.samples.resize(count());
+        for (BigInt i = 0; i < count(); ++i) {
+            auto& sample = trace.samples[i];
+            sample.time = i ? (i - 1) * dt : 0;
+            if (slot(i) >= 0)
+                sample.density.resize(std::size_t(trace.nao) * trace.nao);
+        }
+    }
 };
 
 inline void validate_impulse(double dt, BigInt steps,

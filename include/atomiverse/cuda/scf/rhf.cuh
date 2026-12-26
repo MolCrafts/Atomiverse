@@ -222,7 +222,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
   private:
     friend class MP2;
     friend class RTTDHF;
-    using AfterSCF = std::function<void(const SCFWorkspace&, void*)>;
+    using AfterSCF = std::function<void(const SCFWorkspace&)>;
     void run_(cpu::Frame& frame, const AfterSCF& after);
     friend class CCSD;
     friend class internal::EspFit;

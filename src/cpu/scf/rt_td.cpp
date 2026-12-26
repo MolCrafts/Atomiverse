@@ -115,20 +115,14 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
             ? 0.
             : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
     const double bytes =
-        (steps_ + 2.) * sizeof(ATV::scf::RTSample)
+        double(snapshots.count()) * sizeof(ATV::scf::RTSample)
         + (snapshots.size() + 24.) * n * n * sizeof(std::complex<double>)
         + eri_bytes;
     if (!(bytes <= reference_.max_memory_mb * 1e6))
         throw std::length_error(
             "RTTDHF workspace and snapshots exceed RHF max_memory_mb");
     ATV::scf::RTTrajectory trace{ints.n_basis, {}};
-    trace.samples.resize(steps_ + 2);
-    for (BigInt i = 0; i <= steps_ + 1; ++i) {
-        auto& sample = trace.samples[i];
-        sample.time = i > 0 ? (i - 1) * dt_ : 0;
-        if (snapshots.slot(i) >= 0)
-            sample.density.resize(ints.S.size());
-    }
+    snapshots.prepare(trace, dt_);
 
     xt::xtensor<double, 4> eri;
     const auto* cache = frozen_ ? nullptr : reference_.post_hf_coulomb_cache_();

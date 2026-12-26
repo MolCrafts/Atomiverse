@@ -182,7 +182,7 @@ struct Propagator final : cuda::Component {
     const double3 kick;
     const bool frozen;
     const ATV::scf::internal::RTSnapshots layout;
-    const BigInt count = layout.steps + 2, saved = layout.size();
+    const BigInt count = layout.count(), saved = layout.size();
     size_t bytes{};
     cudaStream_t stream;
     const int n = ws.n, nn = n * n, no = ws.n_occ,
@@ -391,23 +391,20 @@ struct Propagator final : cuda::Component {
             throw std::runtime_error(
                 "RTTDHF invalid propagation or exponential scaling overflow");
         ATV::scf::RTTrajectory trace{n, {}};
-        trace.samples.resize(count);
+        layout.prepare(trace, dt);
         const auto* densities = reinterpret_cast<const Z*>(host + 1);
         const auto* data =
             reinterpret_cast<const double*>(densities + saved * nn);
         for (BigInt i = 0; i < count; ++i) {
             auto& s = trace.samples[i];
-            s.time = i ? (i - 1) * dt : 0;
             for (int a = 0; a < 3; ++a)
                 s.dipole[a] = data[a * count + i];
             s.electrons = data[3 * count + i];
             s.hermiticity = data[4 * count + i];
             s.idempotency = data[5 * count + i];
-            if (const BigInt slot = layout.slot(i); slot >= 0) {
-                const auto* snapshot = densities + slot * nn;
-                s.density.reserve(nn);
-                for (int j = 0; j < nn; ++j)
-                    s.density.emplace_back(snapshot[j].x, snapshot[j].y);
+            for (auto& entry : s.density) {
+                entry = {densities->x, densities->y};
+                ++densities;
             }
         }
         return trace;
@@ -455,7 +452,7 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const {
             "RTTDHF requires unshifted canonical orbitals");
 #if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
     ATV::scf::RTTrajectory result;
-    reference_.run_(frame, [&](const SCFWorkspace& ws, void*) {
+    reference_.run_(frame, [&](const SCFWorkspace& ws) {
         Propagator step{ws,      dt_,    steps_, {kick_[0], kick_[1], kick_[2]},
                         frozen_, stride_};
         Propagation{}.run(*reference_.backend_, step, result);
