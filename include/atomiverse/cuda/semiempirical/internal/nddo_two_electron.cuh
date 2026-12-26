@@ -25,6 +25,7 @@ void two_center_integrals(int n_atoms, const NDDOAtom* atoms, const double* x,
 /// [0,n_orbitals). Pair integrals are contracted immediately from a shared
 /// rotation and radial terms; there is no ERI tile storage, runtime allocation
 /// or host transfer.
+/// With both_spins, Pspin and Fock each contain consecutive alpha and beta planes.
 /// Pspin is multiplied by spin_scale; P and 0.5 avoid a closed-shell copy.
 /// Adds symmetric entries using FP64 atomics; the accumulation order may vary.
 /// status is overwritten as above; no success result may be published on error.
@@ -32,6 +33,6 @@ void two_center_fock(int n_atoms, int n_orbitals, const NDDOAtom* atoms,
                      const double* x, const double* y, const double* z,
                      const double* density, const double* spin_density,
                      double* fock, int* status, cudaStream_t stream,
-                     double spin_scale = 1.0);
+                     double spin_scale = 1.0, bool both_spins = false);
 
 } // namespace ATV::cuda::semiempirical::internal

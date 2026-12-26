@@ -8,7 +8,9 @@
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -238,13 +240,58 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
     if (multiplicity > 1) {
-        for (int i = 0; i < cap; ++i)
-            this->step_borrowed_(ctx, frame, i);
+        // Stream order protects the pinned flags until their callback returns.
+        // A second chunk can run while the host retires the first.
+        struct Window {
+            std::mutex mutex;
+            std::condition_variable space;
+            internal::NddoMetrics* flags;
+            int pending = 0;
+            bool stopped = false;
+        } window{{}, {}, workspace_->host_metrics};
+        auto retire = [](void* data) noexcept {
+            auto& w = *static_cast<Window*>(data);
+            std::lock_guard lock(w.mutex);
+            w.stopped |= w.flags->failed || w.flags->converged;
+            --w.pending;
+            w.space.notify_one();
+        };
+        int submitted = 0;
+        try {
+            while (submitted < cap) {
+                {
+                    std::unique_lock lock(window.mutex);
+                    window.space.wait(lock, [&] {
+                        return window.stopped || window.pending < 2;
+                    });
+                    if (window.stopped)
+                        break;
+                    ++window.pending;
+                }
+                const int end = submitted + std::min(4, cap - submitted);
+                for (; submitted < end; ++submitted)
+                    this->step_borrowed_(ctx, frame, submitted);
+                ATV_CUDA_CHECK(cudaMemcpyAsync(
+                    &window.flags->failed, &workspace_->metrics->failed,
+                    2 * sizeof(int), cudaMemcpyDeviceToHost, stream));
+#ifdef ATV_GPU_HIP
+                ATV_CUDA_CHECK(hipLaunchHostFunc(stream, retire, &window));
+#else
+                ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, retire, &window));
+#endif
+            }
+            // Keep the callback target alive even if publication throws.
+            std::unique_lock lock(window.mutex);
+            window.space.wait(lock, [&] { return window.pending == 0; });
+        } catch (...) {
+            cudaStreamSynchronize(stream);
+            throw;
+        }
         if (ctx.exec.forces_requested)
             workspace_->compute_forces(frame, stream);
         workspace_->publish(frame, stream, accumulate);
         // One retrieval after all masked steps and conditional publication.
-        this->poll_criteria_(cap - 1, frame, ctx);
+        this->poll_criteria_(submitted - 1, frame, ctx);
     } else {
         for (int i = 0; i < cap; ++i) {
             this->step_borrowed_(ctx, frame, i);

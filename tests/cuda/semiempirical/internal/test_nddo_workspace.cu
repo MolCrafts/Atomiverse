@@ -132,6 +132,29 @@ TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane) {
     EXPECT_DOUBLE_EQ(density[2], 0);
 }
 
+TEST_F(NddoWorkspace, DensityMasksInvalidOrbitalsAfterConvergence) {
+    prepare_hydrogen();
+    double bad[] = {std::numeric_limits<double>::quiet_NaN(), 1};
+    for (int done : {0, 1}) {
+        sei::NddoMetrics initial{};
+        initial.converged = done;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.c, bad, sizeof(bad),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.density(stream);
+        ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                                  sizeof(initial), cudaMemcpyDeviceToHost,
+                                  stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        EXPECT_EQ(work.host_metrics->failed, 1 - done);
+        EXPECT_EQ(work.host_metrics->converged, done);
+    }
+}
+
 TEST_F(NddoWorkspace, DensityRejectsIncorrectProjectorTrace) {
     prepare_hydrogen();
     ASSERT_EQ(cudaMemsetAsync(work.c, 0, 2 * sizeof(double), stream),

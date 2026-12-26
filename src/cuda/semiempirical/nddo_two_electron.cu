@@ -23,10 +23,10 @@ __device__ void add_symmetric(double* fock, int n, int i, int j, double v) {
 }
 
 template <bool Contract>
-__global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x,
-                            const double* y, const double* z,
-                            const double* density, const double* spin_density,
-                            double* output, int* status, double spin_scale) {
+__global__ void
+pair_kernel(int n, const NDDOAtom* atoms, const double* x, const double* y,
+            const double* z, const double* density, const double* spin_density,
+            double* output, int* status, double spin_scale, bool both_spins) {
     __shared__ double ri[22], axes[9], transform[100];
     __shared__ int atom_i, atom_j, invalid;
     if (threadIdx.x == 0) {
@@ -96,25 +96,30 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x,
             const double mi = a == b ? 1.0 : 2.0;
             const double mj = c == d ? 1.0 : 2.0;
             const double w = value;
-            add_symmetric(output, n, a, b,
-                          mj * density[static_cast<std::size_t>(d) * n + c]
-                              * w);
-            add_symmetric(output, n, c, d,
-                          mi * density[static_cast<std::size_t>(b) * n + a]
-                              * w);
+            const double jab =
+                mj * density[static_cast<std::size_t>(d) * n + c] * w;
+            const double jcd =
+                mi * density[static_cast<std::size_t>(b) * n + a] * w;
             const double exchange = -0.25 * mi * mj * w * spin_scale;
-            add_symmetric(
-                output, n, a, c,
-                exchange * spin_density[static_cast<std::size_t>(d) * n + b]);
-            add_symmetric(
-                output, n, a, d,
-                exchange * spin_density[static_cast<std::size_t>(c) * n + b]);
-            add_symmetric(
-                output, n, b, c,
-                exchange * spin_density[static_cast<std::size_t>(d) * n + a]);
-            add_symmetric(
-                output, n, b, d,
-                exchange * spin_density[static_cast<std::size_t>(c) * n + a]);
+            for (int spin = 0; spin < (both_spins ? 2 : 1); ++spin) {
+                const auto offset = static_cast<std::size_t>(spin) * n * n;
+                auto* fs = output + offset;
+                const auto* ps = spin_density + offset;
+                add_symmetric(fs, n, a, b, jab);
+                add_symmetric(fs, n, c, d, jcd);
+                add_symmetric(fs, n, a, c,
+                              exchange
+                                  * ps[static_cast<std::size_t>(d) * n + b]);
+                add_symmetric(fs, n, a, d,
+                              exchange
+                                  * ps[static_cast<std::size_t>(c) * n + b]);
+                add_symmetric(fs, n, b, c,
+                              exchange
+                                  * ps[static_cast<std::size_t>(d) * n + a]);
+                add_symmetric(fs, n, b, d,
+                              exchange
+                                  * ps[static_cast<std::size_t>(c) * n + a]);
+            }
         }
     }
 }
@@ -142,14 +147,14 @@ void two_center_integrals(int n_atoms, const NDDOAtom* atoms, const double* x,
     if (count == 0)
         return;
     pair_kernel<false><<<count, warp::kSubgroupSize, 0, stream>>>(
-        0, atoms, x, y, z, nullptr, nullptr, tiles, status, 1.0);
+        0, atoms, x, y, z, nullptr, nullptr, tiles, status, 1.0, false);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void two_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* x,
                      const double* y, const double* z, const double* density,
                      const double* spin_density, double* fock, int* status,
-                     cudaStream_t stream, double spin_scale) {
+                     cudaStream_t stream, double spin_scale, bool both_spins) {
     const int count = pair_count(n_atoms);
     if (n <= 0 || n > std::numeric_limits<int>::max() / n || n_atoms > n
         || !atoms || !x || !y || !z || !density || !spin_density || !fock
@@ -160,7 +165,8 @@ void two_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* x,
     if (count == 0)
         return;
     pair_kernel<true><<<count, warp::kSubgroupSize, 0, stream>>>(
-        n, atoms, x, y, z, density, spin_density, fock, status, spin_scale);
+        n, atoms, x, y, z, density, spin_density, fock, status, spin_scale,
+        both_spins);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda::semiempirical::internal
