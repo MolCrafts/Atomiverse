@@ -2,6 +2,7 @@
 #include "../harness/perf.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include <chrono>
 #include <cmath>
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -65,7 +66,13 @@ void measure_chains(atv_perf::Session& s, Args... args) {
     log_init(LogConfig{.level = spdlog::level::warn});
     const int side = s.size(23);
     const BigInt steps = s.steps(10);
+    auto setup = std::chrono::steady_clock::now();
     auto start = chains(side);
+    s.metric(
+        "chains_setup",
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - setup)
+            .count(),
+        "s");
     const int n = start.nlocal();
     s.warmup([&] {
         Run run(start, args...);
@@ -93,6 +100,14 @@ void measure_chains(atv_perf::Session& s, Args... args) {
     interactions(eval);
     double final = last.frame.meta.get(kEnergy);
     eval.run(start);
+    s.metric("initial_energy", start.meta.get(kEnergy), "eV");
+    double squared = 0;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < n; ++i) {
+            double f = start.span(key)[i];
+            squared += f * f;
+        }
+    s.metric("initial_force_norm", std::sqrt(squared), "eV/A");
     eval.run(last.frame);
     s.check_cpu_twin("energy", final, last.frame.meta.get(kEnergy),
                      1e-10 * std::max(1., std::abs(final)), 0., "eV",
