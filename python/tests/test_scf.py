@@ -482,9 +482,8 @@ class TestTDDFT:
         with pytest.raises(ValueError, match="range-separated"):
             TDDFT(RKS("STO-3G", "CAMB3LYP")).run(1)
 
-    @staticmethod
     @pytest.fixture(scope="class")
-    def response():
+    def response(self):
         from atomiverse.scf import TDDFT
 
         mf = RKS("STO-3G", "PBE", tol=1e-12)

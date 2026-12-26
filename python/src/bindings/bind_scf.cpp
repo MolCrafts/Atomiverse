@@ -608,13 +608,13 @@ void bind_scf(nb::module_& m) {
             [](const ExcitedStatesResult& result) {
                 return to_vector_array(result.energy_ev);
             },
-            "Excitation energies in eV, lowest first.")
+            nb::rv_policy::move, "Excitation energies in eV, lowest first.")
         .def_prop_ro(
             "oscillator_strength",
             [](const ExcitedStatesResult& result) {
                 return to_vector_array(result.oscillator_strength);
             },
-            "Dimensionless oscillator strengths.")
+            nb::rv_policy::move, "Dimensionless oscillator strengths.")
         .def_prop_ro(
             "transition_dipole_au",
             [](const ExcitedStatesResult& result) {
@@ -622,6 +622,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array({mu.data(), mu.size()},
                                        result.energy_ev.size(), 3);
             },
+            nb::rv_policy::move,
             "Transition dipoles in e Bohr, shape (n_states, 3).")
         .def_ro("channel", &ExcitedStatesResult::channel)
         .def_ro("tda", &ExcitedStatesResult::tda,
