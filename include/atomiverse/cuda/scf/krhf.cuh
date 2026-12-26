@@ -4,13 +4,15 @@
 /// Same preset shape as `cpu::scf::KRHF`: `cuda::Driver<scf::Phase>`
 /// (`fock → mix → diagonalize → density → check`) plus the `cuda::HF` tag.
 /// Setup packs geometry, the s-basis, the FFT mesh and the core Hamiltonian.
-/// The SCF step (Coulomb, exchange, Fock, `zheevd`, occupation, density)
+/// The SCF step (Coulomb, exchange, Fock, diagonalization, occupation, density)
 /// runs on device. l > 0 throws `krhf_ao_lgt0`. Forces throw
 /// `krhf_nuclear_forces`.
 #pragma once
 
 #include <array>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -38,10 +40,12 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     const std::array<int, 3> k_mesh;
     /// @brief Cell charge [e].
     const int charge;
-    /// @brief |ΔE| threshold [Hartree].
+    /// @brief |ΔE| or |ΔA| threshold [Hartree].
     const double tol;
     /// @brief Iteration cap.
     const int max_iter;
+    /// @brief Thermal width kBT [Ha]. Zero selects integer filling.
+    const double sigma_ha;
 
     /// @brief Construct device k-point RHF.
     /// @param basis_in Gaussian basis (s functions on this path).
@@ -49,8 +53,10 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
+    /// @param sigma_ha_in Thermal width [Ha], finite and nonnegative.
     KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in,
-         int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 40);
+         int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 40,
+         double sigma_ha_in = 0);
 
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KRHF() override;
@@ -72,7 +78,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Compile the stage Plan. Device buffers wait until the solve.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
-    /// @brief One SCF on the parent's device frame. Accumulates the energy
+    /// @brief Integer filling only. One SCF on the parent's device frame. Accumulates the energy
     ///        scalar [eV].
     /// @param ctx Parent context (stream + loop slot, restored on exit).
     /// @param frame Parent device frame.
@@ -100,6 +106,26 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
+    /// @brief Spin-summed occupations of the evaluated density.
+    /// @return Unweighted electrons by k point and retained band.
+    const std::vector<std::vector<double>>& occupations() const;
+
+    /// @brief Chemical potential of the evaluated density.
+    /// @return Hartree, absent for integer filling or a full spectrum.
+    std::optional<double> chemical_potential() const;
+
+    /// @brief Mean electron count.
+    /// @return Electrons per cell.
+    double electron_count() const;
+
+    /// @brief Electronic entropy.
+    /// @return Entropy per cell in units of kB.
+    double entropy() const;
+
+    /// @brief Helmholtz free energy E − kBT S.
+    /// @return Hartree per cell, nuclear repulsion included.
+    double free_energy() const { return energy_ha_ - sigma_ha * entropy(); }
+
     /// @brief Iterations of the last converged `run`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }

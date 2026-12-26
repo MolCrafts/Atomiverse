@@ -73,6 +73,7 @@ void bind_potentials(nb::module_& m);
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
 void bind_remd(nb::module_& m);
+void bind_pimd(nb::module_& m);
 #endif
 #endif
 #ifdef ATV_HAS_MC
@@ -438,6 +439,7 @@ NB_MODULE(_atomiverse, m) {
     bind_md(m);
 #ifdef ATV_HAS_PATH
     bind_remd(m);
+    bind_pimd(m);
 #endif
     evaluate.def(
         "set_evaluator",
