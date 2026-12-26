@@ -385,6 +385,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array({c.data(), c.size()}, c.shape()[0],
                                        c.shape()[1]);
             },
+            nb::rv_policy::move,
             "Owned AO-by-MO alpha seed, unchanged for a stable triplet "
             "channel.");
     nb::class_<Stability>(m, "Stability",
