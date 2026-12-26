@@ -17,7 +17,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
@@ -501,7 +500,6 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     if (!want_grad)
         return e_ha;
 
-    const auto P = linalg::build_density_matrix(C, n_occ, nao, 2.0);
     // H and S are dead after diagonalization. Reuse their storage for
     // 2 C_occ diag(eps in Hartree) and its product W with C_occ^T.
     auto& weighted = H;
@@ -513,6 +511,11 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     }
     linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao,
                            C.data(), nao, 0.0, W.data(), nao);
+    // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
+    // overwrite the weighted coefficients with that triangle of 2 Cocc Cocc^T.
+    auto& P = H;
+    linalg::internal::syrk_lower('N', nao, n_occ, 2.0, C.data(), nao, 0.0,
+                                 P.data(), nao);
 
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
@@ -569,7 +572,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                         shpoly, dsh);
             Grad3 ds{};
             const double sij = ao_overlap(u, Ri, v, Rj, r2, &ds);
-            const double Pij = P(nu, mu) * kGfn0EvToAu;
+            const double Pij = P(mu, nu) * kGfn0EvToAu;
             const double Hij = hav * shpoly;
             const double HPij = Hij * Pij;
             const double stmp = 2.0 * (HPij - W(nu, mu));
