@@ -141,7 +141,7 @@ static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
                                        3.6231,    0.88026, 0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
-template <typename T>
+template <bool Original = false, typename T>
 static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
     using std::log;
     using std::sqrt;
@@ -158,7 +158,11 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
                    + 2.0 * p.beta4 * rs);
 
     // q2 = ln(1 + 1/q1)
-    T q2 = log(1.0 + 1.0 / q1);
+    T q2;
+    if constexpr (Original)
+        q2 = std::log1p(1.0 / q1);
+    else
+        q2 = log(1.0 + 1.0 / q1);
     // dq2/drs = -1/q1² * dq1/drs / (1 + 1/q1) = -dq1/drs / (q1 * (q1 + 1))
     T dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
 
@@ -170,11 +174,17 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
 
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
 // This is an internal formula, not a density-functional output convention.
+template <bool Original = false>
 static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
                          double& dec_drs, double& dec_dz) {
+    // LibXC LDA_C_PW uses the published rounding. PBE uses PW_MOD.
+    constexpr double curvature = Original ? 1.709921 : kFppZero;
     const double zeta = spin.zeta;
     double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
-    pw92_G(rs, kPW92_P, ecP, decP_drs);
+    auto channelP = kPW92_P;
+    if constexpr (Original)
+        channelP.A = 0.031091;
+    pw92_G<Original>(rs, channelP, ecP, decP_drs);
     double fz, dfz;
     spin.interpolation(fz, dfz);
     // Zero spin-interpolation weights remove both polarized channels and
@@ -185,8 +195,14 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
         dec_dz = 0;
         return;
     }
-    pw92_G(rs, kPW92_F, ecF, decF_drs);
-    pw92_G(rs, kPW92_A, ac, dac_drs);
+    auto channelF = kPW92_F;
+    if constexpr (Original)
+        channelF.A = 0.015545;
+    pw92_G<Original>(rs, channelF, ecF, decF_drs);
+    auto channelA = kPW92_A;
+    if constexpr (Original)
+        channelA.A = 0.016887;
+    pw92_G<Original>(rs, channelA, ac, dac_drs);
     // The stiffness row's G function gives -α_c; negate to get α_c.
     ac = -ac;
     dac_drs = -dac_drs;
@@ -194,19 +210,20 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
     double z4 = zeta * zeta * zeta * zeta;
 
     // ε_c
-    epsilon = ecP + ac * fz / kFppZero * (1.0 - z4) + (ecF - ecP) * fz * z4;
+    epsilon = ecP + ac * fz / curvature * (1.0 - z4) + (ecF - ecP) * fz * z4;
 
     // dε_c/drs
-    dec_drs = decP_drs + dac_drs * fz / kFppZero * (1.0 - z4)
+    dec_drs = decP_drs + dac_drs * fz / curvature * (1.0 - z4)
               + (decF_drs - decP_drs) * fz * z4;
 
     // dε_c/dζ
     double dz4 = 4.0 * zeta * zeta * zeta;
-    dec_dz = ac / kFppZero * (dfz * (1.0 - z4) - fz * dz4)
+    dec_dz = ac / curvature * (dfz * (1.0 - z4) - fz * dz4)
              + (ecF - ecP) * (dfz * z4 + fz * dz4);
 }
 
 // Complete PW92 functional: f_c [Hartree/Bohr^3] and df_c/drho_sigma.
+template <bool Original>
 static void pw92_correlation(double rho_a, double rho_b, double& fc,
                              double& vc_a, double& vc_b) {
     const double physical_rho = rho_a + rho_b;
@@ -216,7 +233,7 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
     double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
     double zeta = (rho_a - rho_b) / rho;
     double epsilon, dec_drs, dec_dz;
-    pw92_epsilon(rs, SpinPowers(zeta), epsilon, dec_drs, dec_dz);
+    pw92_epsilon<Original>(rs, SpinPowers(zeta), epsilon, dec_drs, dec_dz);
     double rs3_dec = (rs / 3.0) * dec_drs;
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
     vc_b = epsilon - rs3_dec - (zeta + 1.0) * dec_dz;
@@ -847,28 +864,30 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     out.vsigma_bb = kB2PLYP_cB88 * vsig_b_bb + kB2PLYP_cLYP * vsig_l_bb;
 }
 
-// optB88-vdW semi-local (libxc GGA_X_OPTB88_VDW + LDA_C_PW / CP2K PW92):
-// optimized B88 exchange + PW92 LDA correlation. Nonlocal DRSLL is added
-// post-SCF on GPW via GpwDft::vdw_df (not here).
+// Molecular optB88 uses LibXC 139 + 12. Keep the scalar GPW fit and
+// its modified PW92 constants separate from the molecular quadrature.
 // Klimeš, Bowler, Michaelides, J. Phys.: Condens. Matter 22, 022201 (2010).
-constexpr double kOptB88_beta = 0.003368671161034469;
-constexpr double kOptB88_gamma = 6.981317007977318;
-
-void optb88_vdw_semilocal(double ra, double rb, double sigma_aa,
-                          double sigma_ab, double sigma_bb, XCOutput& out) {
-    double sa = std::max(sigma_aa, 0.0);
-    double sb = std::max(sigma_bb, 0.0);
-    (void)sigma_ab; // exchange is per-spin; no cross-spin sigma term
-
+template <bool Molecular>
+static void optb88_vdw_semilocal(double ra, double rb, double sigma_aa,
+                                 double sigma_bb, XCOutput& out) {
+    constexpr double beta =
+        Molecular ? 0.00336865923905927 : 0.003368671161034469;
+    constexpr double gamma = Molecular ? 6.98131700797731 : 6.981317007977318;
     double exb_a, vrho_x_a, vsig_x_aa;
     double exb_b, vrho_x_b, vsig_x_bb;
-    b88_exchange_spin(ra, sa, exb_a, vrho_x_a, vsig_x_aa, kOptB88_beta,
-                      kOptB88_gamma);
-    b88_exchange_spin(rb, sb, exb_b, vrho_x_b, vsig_x_bb, kOptB88_beta,
-                      kOptB88_gamma);
+    b88_exchange_spin(ra, std::max(sigma_aa, 0.0), exb_a, vrho_x_a, vsig_x_aa,
+                      beta, gamma);
+    if (ra == rb && sigma_aa == sigma_bb) {
+        exb_b = exb_a;
+        vrho_x_b = vrho_x_a;
+        vsig_x_bb = vsig_x_aa;
+    } else {
+        b88_exchange_spin(rb, std::max(sigma_bb, 0.0), exb_b, vrho_x_b,
+                          vsig_x_bb, beta, gamma);
+    }
 
     double fc, vc_a, vc_b;
-    pw92_correlation(ra, rb, fc, vc_a, vc_b);
+    pw92_correlation<Molecular>(ra, rb, fc, vc_a, vc_b);
 
     out.energy_density = exb_a + exb_b + fc;
     out.vrho_alpha = vrho_x_a + vc_a;
@@ -1005,7 +1024,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         blyp_pure(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
     } else if (type == XCType::OptB88VdW) {
         // optB88 exchange + PW92 LDA-C (nonlocal DRSLL via GPW vdw_df).
-        optb88_vdw_semilocal(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
+        optb88_vdw_semilocal<false>(ra, rb, sigma_aa, sigma_bb, out);
     } else if (type == XCType::B3LYP) {
         b3lyp_semilocal(ra, rb, sigma_aa, sigma_ab, sigma_bb, out);
     } else if (type == XCType::CAMB3LYP) {
@@ -1095,20 +1114,37 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
         return;
     }
     const bool gga = is_gga(type_);
-    for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
-        const auto point = evaluate_xc(
-            type_, in.rho_alpha[i], in.rho_beta[i], gga ? in.sigma_aa[i] : 0,
-            gga ? in.sigma_ab[i] : 0, gga ? in.sigma_bb[i] : 0);
-        out.energy_density[i] = point.energy_density;
-        if (order == ATV::electronic::XcOrder::First) {
-            out.vrho_alpha[i] = point.vrho_alpha;
-            out.vrho_beta[i] = point.vrho_beta;
-            if (gga) {
-                out.vsigma_aa[i] = point.vsigma_aa;
-                out.vsigma_ab[i] = point.vsigma_ab;
-                out.vsigma_bb[i] = point.vsigma_bb;
+    const auto evaluate_points = [&](auto kernel) {
+        for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
+            const auto point = kernel(i);
+            out.energy_density[i] = point.energy_density;
+            if (order == ATV::electronic::XcOrder::First) {
+                out.vrho_alpha[i] = point.vrho_alpha;
+                out.vrho_beta[i] = point.vrho_beta;
+                if (gga) {
+                    out.vsigma_aa[i] = point.vsigma_aa;
+                    out.vsigma_ab[i] = point.vsigma_ab;
+                    out.vsigma_bb[i] = point.vsigma_bb;
+                }
             }
         }
+    };
+    if (type_ == XCType::OptB88VdW) {
+        evaluate_points([&](std::size_t i) {
+            XCOutput point{};
+            if (in.rho_alpha[i] + in.rho_beta[i] >= kRhoMin)
+                optb88_vdw_semilocal<true>(in.rho_alpha[i], in.rho_beta[i],
+                                           in.sigma_aa[i], in.sigma_bb[i],
+                                           point);
+            return point;
+        });
+    } else {
+        evaluate_points([&](std::size_t i) {
+            return evaluate_xc(type_, in.rho_alpha[i], in.rho_beta[i],
+                               gga ? in.sigma_aa[i] : 0,
+                               gga ? in.sigma_ab[i] : 0,
+                               gga ? in.sigma_bb[i] : 0);
+        });
     }
 }
 
