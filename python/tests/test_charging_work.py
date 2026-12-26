@@ -32,6 +32,15 @@ def _frame(types, charges, omit=None):
     return frame
 
 
+@pytest.fixture(params=[MD, Evaluate])
+def local_run(request):
+    simulation = request.param(device="cpu", units="metal")
+    if request.param is MD:
+        simulation.set_integrator(VelocityVerlet(0.001))
+        return simulation, (0,)
+    return simulation, ()
+
+
 @pytest.mark.parametrize(
     "types, charges, volts, expected",
     [
@@ -40,19 +49,13 @@ def _frame(types, charges, omit=None):
         ([3], [3.0], [0.75, -0.25], 0.0),
     ],
 )
-@pytest.mark.parametrize("driver", [MD, Evaluate])
-def test_run_books_current_charges(types, charges, volts, expected, driver):
+def test_run_books_current_charges(types, charges, volts, expected, local_run):
     frame = _frame(types, charges)
     work = ChargingWork(electrode_types=[1, 2], potential_V=volts)
-    simulation = driver(device="cpu", units="metal")
-    if driver is MD:
-        simulation.set_integrator(VelocityVerlet(0.001))
+    simulation, steps = local_run
     simulation.set_evaluator(work)
     for _ in range(2):
-        if driver is MD:
-            simulation.run(frame, 0)
-        else:
-            simulation.run(frame)
+        simulation.run(frame, *steps)
         for value in (frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work):
             assert value == pytest.approx(expected, abs=1e-12, rel=0)
 
@@ -79,27 +82,16 @@ def test_constructor_rejects_invalid_mapping(types, error):
 
 
 @pytest.mark.parametrize("column", ["type_id", "charge"])
-def test_run_requires_columns(column):
-    md = MD(device="cpu", units="metal").set_integrator(VelocityVerlet(0.001))
-    md.set_evaluator(ChargingWork([1], [0.5]))
+def test_run_requires_columns(local_run, column):
+    simulation, steps = local_run
+    simulation.set_evaluator(ChargingWork([1], [0.5]))
     with pytest.raises(RuntimeError, match=column):
-        md.run(_frame([1], [0.1], omit=column), 0)
+        simulation.run(_frame([1], [0.1], omit=column), *steps)
 
 
-def test_run_checks_active_units():
-    md = MD(device="cpu", units="metal").set_integrator(VelocityVerlet(0.001))
-    md.set_evaluator(ChargingWork([1], [0.5]))
-    md.set_units("real")
+def test_run_checks_active_units(local_run):
+    simulation, steps = local_run
+    simulation.set_evaluator(ChargingWork([1], [0.5]))
+    simulation.set_units("real")
     with pytest.raises(ValueError, match="metal"):
-        md.run(_frame([1], [0.1]), 0)
-
-
-def test_evaluate_checks_charging_work_inputs():
-    evaluation = Evaluate(device="cpu", units="metal")
-    evaluation.set_evaluator(ChargingWork([1], [0.5]))
-    for column in ("type_id", "charge"):
-        with pytest.raises(RuntimeError, match=column):
-            evaluation.run(_frame([1], [0.1], omit=column))
-    evaluation.set_units("real")
-    with pytest.raises(ValueError, match="metal"):
-        evaluation.run(_frame([1], [0.1]))
+        simulation.run(_frame([1], [0.1]), *steps)

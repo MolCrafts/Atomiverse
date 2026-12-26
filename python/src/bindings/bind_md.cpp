@@ -42,7 +42,6 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -133,6 +132,7 @@ struct MdHandle {
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
     python::SoftTerms soft_terms;
+    bool charging_work = false;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
 
@@ -164,8 +164,6 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
-        if constexpr (std::is_same_v<Evaluator, cpu::electrodes::ChargingWork>)
-            charging_work_ = true;
         unmirrored_.push_back(name);
     }
 
@@ -445,7 +443,7 @@ struct MdHandle {
     /// later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
-        if (charging_work_)
+        if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
         require_charge_column(*frame);
         cpu::Frame incoming =
@@ -516,7 +514,6 @@ struct MdHandle {
     /// True once `set_unmirrored_evaluator` registered an electrostatic
     /// source. `require_charge_column` ORs this with the mirror scan.
     bool unmirrored_coulomb_ = false;
-    bool charging_work_ = false;
 };
 
 struct MdPhaseBuilder {
@@ -624,9 +621,9 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::electrodes::ChargingWork>(
         m, "ChargingWork",
         "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
-        "solving "
-        "charges. Supply unique electrode_types (atoms.type_id) and matching "
-        "potential_V in volts. Unlisted types contribute zero. Requires "
+        "solving charges. Supply unique electrode_types (atoms.type_id) and "
+        "matching potential_V in volts. Unlisted types contribute zero. "
+        "Requires "
         "atoms.charge in e, metal units and a local run.")
         .def(nb::init<std::vector<int>, std::vector<double>>(),
              nb::arg("electrode_types"), nb::arg("potential_V"))
@@ -1356,6 +1353,7 @@ void bind_md(nb::module_& m) {
         "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
+            self.charging_work = true;
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
