@@ -6548,10 +6548,12 @@ bool GpwDft::drive_gamma_rks_diis_(
          use_diis, mix, n_occ, nb, tol,
          diis_err_tol](bool& skip, double& e_total, double& err_norm,
                        double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_H]() {
+            KsBuildStage::Op ks = [&, build_H, diis]() {
                 build_H(loop_P_, loop_H_, e_total);
-                loop_err_ =
-                    linalg::diis_error(loop_H_, loop_P_, loop_S_, loop_X_);
+                // For symmetric H, P and S the projected commutator is
+                // A^T - A with A = X^T S P H X. Reuse the mixer's BLAS scratch.
+                diis->error_into(loop_H_, loop_P_, loop_S_, &loop_X_,
+                                 loop_err_);
                 err_norm = 0.0;
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
@@ -6606,7 +6608,8 @@ bool GpwDft::drive_gamma_uks_diis_(
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
         use_diis ? diis_depth : 1);
 
-    // Keep S/X on members for residual (same as RKS).
+    // Keep both residuals through the coupled mix stage.
+    RealMatrix err_a, err_b;
     loop_S_ = S;
     loop_X_ = X;
 
@@ -6615,16 +6618,14 @@ bool GpwDft::drive_gamma_uks_diis_(
          use_diis, mix, n_alpha, n_beta, nb, tol, diis_err_tol, do_dftu,
          level_shift](bool& skip, double& e_total, double& err_norm,
                       double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, tol,
+            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol,
                                    diis_err_tol]() {
                 auto [Ha, Hb, e] = build_uks_H(Pa, Pb);
-                *Ha_raw = Ha;
-                *Hb_raw = Hb;
+                *Ha_raw = std::move(Ha);
+                *Hb_raw = std::move(Hb);
                 e_total = e;
-                const RealMatrix err_a =
-                    linalg::diis_error(Ha, Pa, loop_S_, loop_X_);
-                const RealMatrix err_b =
-                    linalg::diis_error(Hb, Pb, loop_S_, loop_X_);
+                diis->error_into(*Ha_raw, Pa, loop_S_, &loop_X_, err_a);
+                diis->error_into(*Hb_raw, Pb, loop_S_, &loop_X_, err_b);
                 err_norm = 0.0;
                 for (const double v : err_a)
                     err_norm = std::max(err_norm, std::abs(v));
@@ -6646,19 +6647,8 @@ bool GpwDft::drive_gamma_uks_diis_(
                 skip = !no_stop && has_prev && std::abs(dE) < tol
                        && err_norm < err_gate;
                 prev_energy = e_total;
-                // Stash dual H for mix Op (reuse loop_H_ / loop_err_ not enough).
-                loop_H_ = std::move(Ha);
-                loop_H_ext_ = std::move(Hb); // temp: β raw H before mix
             };
-            // Hold mixed H and dual err in shared slots via members:
-            // loop_H_ = Ha, loop_H_ext_ temporarily Hb then mixed Ha;
-            // use loop_err_ for err_a and loop_C_ unused until dens.
-            // Dedicated dual mix state:
             MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw]() {
-                RealMatrix err_a =
-                    linalg::diis_error(*Ha_raw, Pa, loop_S_, loop_X_);
-                RealMatrix err_b =
-                    linalg::diis_error(*Hb_raw, Pb, loop_S_, loop_X_);
                 if (use_diis) {
                     // Both spin equations form one coupled fixed point.
                     std::tie(loop_H_, loop_H_ext_) =
