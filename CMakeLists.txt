@@ -858,6 +858,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
         src/cpu/scf/nevpt2.cpp
+        src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
         # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
         # depends only on cpu/linalg, and every consumer (Gaussian SCF here,

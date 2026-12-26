@@ -111,6 +111,11 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``NEVPT2(rhf).run(frame, ncas, nelecas)``
+    Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
+    orbitals and an even electron count. Returned energies are in Hartree,
+    with e_corr relative to e_casscf. Frame retains the RHF energy.
+
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
@@ -233,6 +238,11 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result
     __all__ += ["MP3", "MP3Result"]
+
+if hasattr(_cpp, "NEVPT2"):
+    NEVPT2 = _cpp.NEVPT2
+    NEVPT2Result = _cpp.NEVPT2Result
+    __all__ += ["NEVPT2", "NEVPT2Result"]
 
 if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     FCI = _cpp.FCI

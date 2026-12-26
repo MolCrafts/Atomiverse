@@ -66,6 +66,8 @@ struct CasscfCycle {
     xt::xtensor<double, 4> g_mo;
     CiSolution ci;
     std::vector<std::pair<int, int>> pairs;
+    std::vector<double>
+        grad; ///< Negative orbital derivatives in pair order [Ha].
     /// @brief SCF total stored at construction [Hartree].
     double e_scf = 0.0;
     /// @brief Last active-space CI energy [Hartree].

@@ -83,7 +83,7 @@ _SCF_METHODS: tuple[str, ...] = (
     "Stability", "StabilityResult",
     "TDA", "TDDFT", "ExcitationChannel", "ExcitedStatesResult",
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
-    "FCI", "FCIResult",
+    "FCI", "FCIResult", "NEVPT2", "NEVPT2Result",
     "SelectedCI", "SelectedCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
@@ -213,6 +213,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MP3Result",
         "FCI",
         "FCIResult",
+        "NEVPT2",
+        "NEVPT2Result",
         "SelectedCI",
         "SelectedCIResult",
         "RKS",

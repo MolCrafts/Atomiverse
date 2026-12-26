@@ -432,3 +432,35 @@ def test_selected_ci_pruning_and_correlation_in_real_units():
     assert result.coefficients.shape == (1, 1)
     assert result.e_tot - rhf.energy() == pytest.approx(result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)
+
+
+def test_nevpt2_full_space_identity_and_reference_lifetime():
+    method = scf.NEVPT2(scf.RHF("STO-3G", tol=1e-12))
+    gc.collect()
+    result = method.run(h2_frame(), ncas=2, nelecas=2)
+    assert isinstance(result, scf.NEVPT2Result)
+    assert result.converged and result.e_corr == 0
+    assert result.e_nevpt2 == result.e_casscf
+    assert (result.ncore, result.ncas, result.nelecas, result.nvirt) == (0, 2, 2, 0)
+    for name in ("e_corr", "e_nevpt2", "e_casscf", "ncore", "ncas", "nelecas", "nvirt", "converged"):
+        with pytest.raises(AttributeError):
+            setattr(result, name, getattr(result, name))
+
+
+def test_nevpt2_external_space_retains_rhf_on_frame():
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    result = scf.NEVPT2(rhf).run(frame, 2, 2)
+    assert result.converged and (result.ncore, result.nvirt) == (4, 1)
+    assert np.isfinite(result.e_corr) and result.e_corr < 0
+    assert result.e_nevpt2 == result.e_casscf + result.e_corr
+    assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
+
+
+def test_nevpt2_rejects_invalid_reference_and_active_space():
+    with pytest.raises(TypeError):
+        scf.NEVPT2(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    method = scf.NEVPT2(scf.RHF("STO-3G"))
+    for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4)]:
+        with pytest.raises(ValueError):
+            method.run(h2_frame(), *dimensions)

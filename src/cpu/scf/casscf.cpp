@@ -292,7 +292,7 @@ void CasscfCycle::gradient() {
     const xt::xtensor<double, 2> F = generalized_fock(h_mo, g_mo, g1, g2);
 
     gmax = 0.0;
-    std::vector<double> grad(pairs.size());
+    grad.resize(pairs.size());
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
@@ -323,28 +323,69 @@ void CasscfCycle::gradient() {
     have_step = true;
 }
 
-CASSCFResult casscf_energy(const internal::IntegralView& ints,
-                           const SlaterDeterminant& det, double e_scf_ha,
-                           int ncas, int nelecas, double orb_tol,
-                           int max_macro) {
-    // Integral-level entry used by SC-NEVPT2. The product loop is
-    // `CASSCF::run` (`Driver<mc::Phase>`). This walk only records whether
-    // the same residual the Criterion judges fell under `orb_tol`.
-    CasscfCycle cycle(ints, det, e_scf_ha, ncas, nelecas);
+CASSCFResult casscf_energy(CasscfCycle& cycle, double orb_tol, int max_macro) {
+    // The PT2 reference needs a tightly stationary CAS. Update the inverse
+    // orbital Hessian with BFGS, including coupling between rotations that
+    // the independent diagonal steps miss for weakly occupied orbitals.
+    const auto m = cycle.pairs.size();
+    xt::xtensor<double, 2> inverse = xt::zeros<double>({m, m});
+    std::vector<double> previous, step(m), y(m), hy(m);
     int executed = 0;
-    for (int it = 0; it < max_macro; ++it) {
+    for (; executed < max_macro;) {
         cycle.rotate();
         cycle.casci();
         cycle.gradient();
         ++executed;
         if (cycle.residual() < orb_tol)
             break;
+        if (previous.empty()) {
+            for (std::size_t i = 0; i < m; ++i) {
+                auto [p, q] = cycle.pairs[i];
+                const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
+                inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            }
+        } else {
+            double sy = 0, yhy = 0;
+            for (std::size_t i = 0; i < m; ++i) {
+                y[i] = previous[i] - cycle.grad[i];
+                sy += step[i] * y[i];
+            }
+            if (sy > 0) {
+                for (std::size_t i = 0; i < m; ++i) {
+                    hy[i] = 0;
+                    for (std::size_t j = 0; j < m; ++j)
+                        hy[i] += inverse(i, j) * y[j];
+                    yhy += y[i] * hy[i];
+                }
+                for (std::size_t i = 0; i < m; ++i)
+                    for (std::size_t j = 0; j < m; ++j)
+                        inverse(i, j) += ((1 + yhy / sy) * step[i] * step[j]
+                                          - hy[i] * step[j] - step[i] * hy[j])
+                                         / sy;
+            }
+        }
+        previous = cycle.grad;
+        double largest = 0;
+        for (std::size_t i = 0; i < m; ++i) {
+            step[i] = 0;
+            for (std::size_t j = 0; j < m; ++j)
+                step[i] += inverse(i, j) * previous[j];
+            largest = std::max(largest, std::abs(step[i]));
+        }
+        for (std::size_t i = 0; i < m; ++i) {
+            auto [p, q] = cycle.pairs[i];
+            step[i] /= std::max(1.0, largest / 0.2);
+            cycle.K(q, p) = step[i];
+            cycle.K(p, q) = -step[i];
+        }
     }
-    const bool met = executed > 0 && cycle.residual() < orb_tol;
-    return CASSCFResult{cycle.e_cas, cycle.e_cas - e_scf_ha,
-                        ncas,        nelecas,
-                        cycle.ncore, executed,
-                        met};
+    return CASSCFResult{cycle.e_cas,
+                        cycle.e_cas - cycle.e_scf,
+                        cycle.ncas,
+                        cycle.nelecas,
+                        cycle.ncore,
+                        executed,
+                        executed > 0 && cycle.residual() < orb_tol};
 }
 
 } // namespace scf

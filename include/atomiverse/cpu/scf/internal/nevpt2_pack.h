@@ -27,8 +27,8 @@ namespace scf {
 /// @param max_macro Maximum CASSCF macro-iterations.
 /// @return NEVPT2 total / PT2 correlation [Hartree] and bookkeeping.
 /// @throws std::invalid_argument on open-shell, missing ERI, invalid active
-///         space, or non-empty external space that requires 3-RDM intermediates
-///         not yet implemented on this foothold path (no silent fallback).
+///         space or unsupported determinant dimensions.
+/// @throws std::runtime_error if the orbital gradient fails to converge.
 NEVPT2Result nevpt2_energy(const internal::IntegralView& ints,
                            const SlaterDeterminant& det, double e_scf_ha,
                            int ncas, int nelecas, double orb_tol = 1e-8,
