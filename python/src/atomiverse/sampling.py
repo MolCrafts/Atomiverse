@@ -42,20 +42,20 @@ def _topology(frame: Frame):
         "mass",
         "charge",
     )
-    columns = {
-        key: (atoms[key].dtype, atoms[key].tobytes())
-        for key in identity
-        if key in atoms
-    }
-    tables = {
-        name: {
-            key: (frame[name][key].dtype, frame[name][key].tobytes())
-            for key in frame[name]
-        }
-        for name in ("bonds", "angles", "dihedrals", "impropers")
-        if name in frame
-    }
-    return atoms.n_rows, columns, tables
+
+    tables = {}
+    for name in ("atoms", "bonds", "angles", "dihedrals", "impropers"):
+        if name not in frame:
+            continue
+        block = frame[name]
+        columns = {}
+        for key in block:
+            if name == "atoms" and key not in identity:
+                continue
+            column = block[key]
+            columns[key] = column.dtype, column.tobytes()
+        tables[name] = columns
+    return atoms.n_rows, tables
 
 
 def bidirectional_work(

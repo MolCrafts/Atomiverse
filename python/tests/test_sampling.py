@@ -38,6 +38,9 @@ def frame():
 
 
 def _assert_unchanged(frame, before):
+    assert frame.meta["energy"] == -99 and frame.meta["step"] == 17
+    assert "fx" not in frame["atoms"]
+    np.testing.assert_array_equal(frame["atoms"]["x"], [2, 4])
     assert frame.meta.copy() == before.meta.copy()
     for field in ("matrix", "origin", "pbc"):
         np.testing.assert_array_equal(
@@ -85,9 +88,6 @@ def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
         first.work = 1
     assert next(bidirectional_work(a, a, samples, [], temperature=300)).work == 0
     _assert_unchanged(frame, before)
-    assert frame.meta["energy"] == -99 and frame.meta["step"] == 17
-    assert "fx" not in frame["atoms"]
-    np.testing.assert_array_equal(frame["atoms"]["x"], [2, 4])
 
 
 @pytest.mark.parametrize("temperature", [0, -1, float("inf"), float("nan")])
@@ -170,9 +170,6 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
         run.assert_not_called()
     for source, before in zip((frame, reverse), originals, strict=True):
         _assert_unchanged(source, before)
-        assert source.meta["energy"] == -99 and source.meta["step"] == 17
-        assert "fx" not in source["atoms"]
-        np.testing.assert_array_equal(source["atoms"]["x"], [2, 4])
 
 
 def test_bidirectional_work_rejects_nonfinite_energy(frame):

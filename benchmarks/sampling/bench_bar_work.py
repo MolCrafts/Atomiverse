@@ -3,6 +3,8 @@
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
 
+_R_KCAL_PER_MOL_K = 1.380649e-23 * 6.02214076e23 / 4184
+
 
 def oscillator_frame(positions, *, side=128.0, types=1):
     """One independent bond per consecutive pair of atoms, distances in Å."""
@@ -38,7 +40,7 @@ def _snapshots(row, system):
     rng = np.random.default_rng(model["seed"])
     count = model["copies"]
     # U = K r², so each Cartesian displacement has variance RT/(2K).
-    kt = 1.380649e-23 * 6.02214076e23 / 4184 * model["temperature"]
+    kt = _R_KCAL_PER_MOL_K * model["temperature"]
     samples = []
     for table in model["K"]:
         sigma = np.sqrt(kt / (2 * np.resize(table, count)))
@@ -106,8 +108,7 @@ def closed_form(row, system, participant, threads):
             r2 = np.sum(delta**2, axis=1)
             for energies, table in zip((a, b), row.model["K"], strict=True):
                 energies.append(float(np.sum(np.resize(table, len(r2)) * r2)))
-        # Exact SI molar gas constant in kcal/(mol K).
-        kt = 1.380649e-23 * 6.02214076e23 / 4184 * row.model["temperature"]
+        kt = _R_KCAL_PER_MOL_K * row.model["temperature"]
         return {
             "observables": {
                 "energy_a": a,
