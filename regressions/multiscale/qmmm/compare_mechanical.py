@@ -39,7 +39,7 @@ def evaluate(row, lj, charged):
     coupling = av.QmmmMechanical(coeffs, DECK["cutoff_A"])
     if row["scale"]:
         coupling.link_scale = row["scale"]
-    rhf = av.RHF("sto-3g", tol=1e-12)
+    rhf = av.RHF("STO-3G", tol=1e-12)
     coupling.set_engine(rhf)
     driver = av.Evaluate(units="metal").set_evaluator(coupling)
     start = perf_counter()

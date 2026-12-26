@@ -34,7 +34,7 @@ def helium(mask):
 def test_evaluate_retains_method_and_coupling():
     frame = helium(np.array([1, 0], np.uint32))
     coupling = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], 5.0)
-    coupling.set_engine(av.RHF("sto-3g"))
+    coupling.set_engine(av.RHF("STO-3G"))
     driver = av.Evaluate(units="metal").set_evaluator(coupling)
     gc.collect()
     driver.run(frame)
@@ -52,13 +52,13 @@ def test_evaluate_retains_method_and_coupling():
 )
 def test_evaluate_rejects_invalid_mask(mask):
     coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("sto-3g"))
+    coupling.set_engine(av.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="qm|Qm|dtype"):
         av.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
 def test_other_evaluations_keep_strict_schema():
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
-        av.Evaluate(units="metal").set_evaluator(av.RHF("sto-3g")).run(
+        av.Evaluate(units="metal").set_evaluator(av.RHF("STO-3G")).run(
             helium(np.array([1, 0], np.uint32))
         )
