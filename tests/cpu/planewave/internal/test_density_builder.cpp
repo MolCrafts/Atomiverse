@@ -3,6 +3,7 @@
 ///        (cpu/planewave/internal/density_builder.h): residual measurement,
 ///        linear and joint-spin Pulay mixing, and history reset.
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
+#include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include <cmath>
 #include <complex>
 #include <gtest/gtest.h>
@@ -231,6 +232,43 @@ TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails) {
             const double sum =
                 (.4 + tail) * (2 + 2 * x) + 1.7 * (2 - 2 * x) + .7;
             EXPECT_NEAR(builder.accumulation()[j], .3 * sum / 5, 1e-13);
+        }
+    }
+}
+
+TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids) {
+    GVectorList modes;
+    modes.h = {0, 1};
+    modes.k = modes.l = {0, 0};
+    modes.g.resize(2);
+    PWWorkspace full, compact, unused;
+    full.bind({modes});
+    full.nspin = 2;
+    full.omega = 5;
+    full.fft_nx = full.fft_ny = full.fft_nz = 8;
+    full.fft = std::make_unique<FFTPlan3D>(8, 8, 8);
+    full.nr = full.fft->nr();
+    full.nc = full.fft->nc();
+    const std::span<const GVectorList> spheres{&modes, 1};
+    ASSERT_EQ(&prepare_band_workspace(full, compact, spheres), &compact);
+    ASSERT_EQ(&prepare_band_workspace(compact, unused, spheres), &compact);
+    EXPECT_EQ(compact.nspin, full.nspin);
+    EXPECT_LT(compact.nr, full.nr);
+    for (auto* ws : {&full, &compact}) {
+        ws->eigenvalues = xt::zeros<AccReal>({2});
+        ws->wfc = {{Complex(1), Complex(0, 1)}, {Complex(1), Complex(0, -1)}};
+        DensityBuilder builder;
+        builder.prepare(*ws);
+        for (double tail : {0., .25, -.25}) {
+            const AccReal occ[]{.25, tail};
+            builder.begin(*ws);
+            builder.accumulate_kpoint(*ws, 1, 2, occ);
+            xt::xarray<Complex> rho;
+            builder.extract(*ws, rho);
+            // Opposite phases cancel the mean for signed weights, not Q=1.
+            EXPECT_NEAR(std::abs(rho[0] - 2 * (.25 + tail) / 5), 0, 1e-13);
+            EXPECT_NEAR(std::abs(rho[1] - Complex(0, (.25 - tail) / 5)), 0,
+                        1e-13);
         }
     }
 }

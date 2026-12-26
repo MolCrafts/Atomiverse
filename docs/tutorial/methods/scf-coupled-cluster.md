@@ -33,8 +33,8 @@ a fresh SCF on it (`cpu/scf/post_hf.h`, mirroring `pyscf.cc.CCSD(mf)`):
 does not assign convergence. `diis`, `frozen`, `tol`, and `max_iter` are
 constructor arguments (`true`, `0`, `1e-10`, `100`) and are const after
 construction. `diis = false` is Jacobi, the same fixed point. The reference
-is not owned and must outlive the CCSD object. There is no `HF` tag and no
-CUDA path. Closed-shell RHF only; `frozen != 0` throws on `forces`.
+is not owned and must outlive the CCSD object. The reference must be a
+closed-shell RHF. Calling `forces` with `frozen != 0` throws.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
@@ -67,9 +67,43 @@ Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
 occupied MOs, virtuals likewise). The `ccsd-spatial-so-parity` section of
 the case (H₂O / STO-3G; oracle record in the case `REFERENCE.md`) gates the spatial path
 against the spin-orbital kernel and against plain Jacobi to ≤ 1e-9 Ha, and
-against the PySCF pin to ≤ 1e-6 Ha. All sections run on CPU.
+against the PySCF pin to ≤ 1e-6 Ha.
 
-Case: `ctest -R '^scf/coupled-cluster$'` — sources and oracle record in [`regressions/scf/coupled-cluster/`](../../../regressions/scf/coupled-cluster/). One section of the case per `##` heading below: `atv_regressions --case scf/coupled-cluster --section <name>`.
+For a standalone energy with an unshifted, all-electron reference, compile
+this H₂ example as CUDA C++20 with the repository root on the include
+path. Link it to `atomiverse` built with HF enabled.
+
+```cpp
+#include "atomiverse/cuda/scf/ccsd.cuh"
+#include "examples/cpp/molecules.h"
+#include <cstdio>
+
+int main() {
+    auto frame = examples::h2();
+    ATV::cuda::scf::RHF reference{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+    ATV::cuda::scf::CCSD method{reference};
+    const auto result = method.run(frame);
+    std::printf("Total energy %.12f Ha\n", result.e_tot);
+}
+```
+
+Set the second constructor argument to `false` for Jacobi. The frozen
+orbital count must be zero. The result reports energies in Hartree and
+the mutable Frame receives the total in run units. H₂ gives about
+−1.13728383449 Ha. See `regressions/scf/coupled-cluster/ccsd-cuda.cpp`
+for the PySCF 2.15.1 checks on H₂ and water and the analytic helium limit. See the
+[roadmap](../../roadmap/post-hf.md) for requirements. The sections below
+describe archived cases.
+
+CUDA CCSD accepts at most **215 Cartesian atomic orbitals**. For a basis
+of size \(N\), the dense electron repulsion integrals require \(N^4\)
+entries, and their count must fit in a signed 32-bit integer. The RHF
+reference checks the Cartesian count even when using spherical functions.
+
+If the reference has virtual orbitals, the CCSD workspace and temporary
+storage for reductions must together fit within **80% of the GPU memory
+still free** after reference setup. If the calculation exceeds either
+limit, use a smaller basis or system.
 
 ## Common setup and oracle
 
@@ -95,8 +129,8 @@ Case: `ctest -R '^scf/coupled-cluster$'` — sources and oracle record in [`regr
   large-\(N\) predictor.
 - **Common scope:** single-reference, closed-shell RHF only (open-shell
   throws — no silent fallback); canonical MO integrals; no DF/CD/F12/local CC;
-  CUDA / Kokkos ○. Roadmap: [Post-HF §3 Coupled cluster](../../roadmap/post-hf.md),
-  `docs/roadmap/excited-states.md`.
+  see the [post-HF](../../roadmap/post-hf.md) and
+  [excited states](../../roadmap/excited-states.md) roadmaps.
 
 ## References
 

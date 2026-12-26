@@ -211,9 +211,7 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
     assert frame.meta["energy"] == -314.15
 
 
-@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
-@pytest.mark.parametrize("method", ["MP2", "CudaMP2"])
-def test_cuda_mp2_frozen_water_matches_cpu(method):
+def water_frame():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -224,7 +222,55 @@ def test_cuda_mp2_frozen_water_matches_cpu(method):
     atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(40.0)
+    return frame
 
+
+def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
+    method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
+    gc.collect()
+    first = method.run(h2_frame())
+    second = method.run(h2_frame(1.1))
+    assert isinstance(first, scf.FCIResult)
+    assert first.e_fci != second.e_fci
+    assert first.e_corr != second.e_corr
+    for field in ("e_fci", "e_corr"):
+        with pytest.raises(AttributeError):
+            setattr(first, field, 0.0)
+
+
+def test_cpu_fci_leaves_reference_energy_on_frame():
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    result = scf.FCI(rhf).run(frame)
+    assert rhf.converged() and result.e_corr < 0
+    assert result.e_fci == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
+
+
+def test_cpu_fci_requires_closed_shell_rhf():
+    with pytest.raises(TypeError):
+        scf.FCI(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    with pytest.raises(TypeError):
+        scf.FCI(scf.RHF("STO-3G"), frozen=1)
+
+
+@pytest.mark.parametrize(("basis", "cycles", "reason"), [
+    ("STO-3G", 1, "SCF reference did not converge"),
+    ("6-31G", 200, "N_det=1656369"),
+    ("6-31G*", 200, "ncas=19"),
+])
+def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    with pytest.raises(ValueError, match=reason):
+        scf.FCI(scf.RHF(basis, tol=1e-12, max_iter=cycles)).run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+@pytest.mark.parametrize("method", ["MP2", "CudaMP2"])
+def test_cuda_mp2_frozen_water_matches_cpu(method):
+    frame = water_frame()
     cpu = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
     cpu.init_guess = "hcore"
     cpu.conv_tol_grad = 1e-8
