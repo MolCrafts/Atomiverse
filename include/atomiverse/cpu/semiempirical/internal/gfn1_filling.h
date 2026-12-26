@@ -52,28 +52,37 @@ class Gfn1Filling {
             return;
         constexpr auto fd = electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs_;
+        // Refine the shared bisection in units of kT relative to the HOMO.
+        // Sum deviations from integer filling so the residual retains its
+        // precision even when one ulp of the total exceeds the SCC gate.
+        const double ref = eps_[pairs_ - 1];
         double mu =
-            electronic::find_fermi_level(eps_, weights_, target, width_, fd);
-        // The shared bisection stops at 1e-10 e. Refine for tight shell SCC.
-        double lo = eps_.front() - 50 * width_, hi = eps_.back() + 50 * width_;
+            (electronic::find_fermi_level(eps_, weights_, target, width_, fd)
+             - ref)
+            / width_;
+        double lo = (eps_.front() - ref) / width_ - 50;
+        double hi = (eps_.back() - ref) / width_ + 50;
         for (int step = 0; step < 64; ++step) {
-            double count = 0, slope = 0;
+            long double residual = 0;
+            double slope = 0;
             entropy = 0;
             for (std::size_t i = 0; i < occ.size(); ++i) {
-                const double x = (eps_[i] - mu) / width_;
-                occ[i] =
-                    x > 50 ? 0
-                           : electronic::smear_f_band(eps_[i], mu, width_, fd);
-                count += occ[i];
-                slope += occ[i] * (1 - 0.5 * occ[i]);
-                entropy +=
-                    electronic::smear_entropy_band(eps_[i], mu, width_, fd);
+                const double x = (eps_[i] - ref) / width_ - mu;
+                const double tail =
+                    std::abs(x) > 50
+                        ? 0
+                        : electronic::smear_f_spinless(std::abs(x), fd);
+                occ[i] = 2 * (x < 0 ? 1 - tail : tail);
+                residual +=
+                    occ[i] - (i < static_cast<std::size_t>(pairs_) ? 2. : 0.);
+                slope += 2 * tail * (1 - tail);
+                entropy += electronic::smear_entropy_band(x, 0, 1, fd);
             }
-            if (std::abs(count - target) <= 1e-13)
+            if (std::abs(residual) <= 1e-13)
                 return;
-            (count < target ? lo : hi) = mu;
+            (residual < 0 ? lo : hi) = mu;
             const double trial =
-                slope > 0 ? mu + width_ * (target - count) / slope : mu;
+                slope > 0 ? mu - static_cast<double>(residual) / slope : mu;
             mu = trial > lo && trial < hi ? trial : 0.5 * (lo + hi);
         }
         throw std::runtime_error("GFN1: Fermi electron count did not converge");

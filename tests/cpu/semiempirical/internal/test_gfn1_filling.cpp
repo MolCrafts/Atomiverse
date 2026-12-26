@@ -32,6 +32,13 @@ TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
     EXPECT_GT(f.occ[0], 1);
     EXPECT_LT(f.occ[0], 2);
     EXPECT_NEAR(f.occ[0] + f.occ[1], 2, 1e-13);
+    // The absolute count is too large to resolve 1e-13 by subtraction.
+    Gfn1Filling large(864, 320, 300);
+    auto levels = ATV::cpu::linalg::RealVector::from_shape({864});
+    levels.fill(-1.);
+    large.fill(levels);
+    EXPECT_NEAR(std::accumulate(large.occ.begin(), large.occ.end(), 0.L), 640.,
+                1e-13);
     Gfn1Filling uneven(4, 1, 10000);
     uneven.fill({-0.12, -0.08, 0.01, 0.05});
     EXPECT_NEAR(std::accumulate(uneven.occ.begin(), uneven.occ.end(), 0.), 2,
