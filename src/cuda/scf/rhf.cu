@@ -523,10 +523,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     // The device MINAO overlap projector supports the uniform s/p route.
     // Seed the total density before the first Fock build, after begin clears P.
     const auto& ws = loop_->slot.cycle->workspace();
-    if (npa && !ws.hermite) {
+    if (npa && ws.device_sp_shells) {
         internal::UhfMinaoGuess guess(host_Z_.data(), ws.natm);
-        guess.build(ws, ctx.stream);
-        guess.seed(ws, nullptr, ctx.stream);
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        guess.build(ws, stream);
+        guess.seed(ws, nullptr, stream);
     }
 
     ctx.loop.status = &this->status_;
