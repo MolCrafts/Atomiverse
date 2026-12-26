@@ -71,7 +71,7 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder) {
     ASSERT_EQ(sc.nlocal(), 48);
     for (int d = 0; d < 3; ++d)
         for (int k = 0; k < 3; ++k)
-            EXPECT_DOUBLE_EQ(sc.box.cell(k, d), h(k, d) * (d + 2));
+            EXPECT_DOUBLE_EQ(sc.box.cell()(k, d), h(k, d) * (d + 2));
     for (int a = 0; a < 2; ++a)
         for (int b = 0; b < 3; ++b)
             for (int c = 0; c < 4; ++c)
