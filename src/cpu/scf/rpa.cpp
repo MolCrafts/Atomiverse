@@ -4,14 +4,16 @@
 
 #include "atomiverse/cpu/scf/rpa.h"
 
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 
+#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -35,10 +37,6 @@ DirectRPAResult DirectRPA<Method>::run() const {
             "DirectRPA::run: closed-shell RHF reference required "
             "(no fallback)");
 
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
     const RealVector& eps_raw = det.orbital_energies(Spin::alpha);
@@ -46,37 +44,80 @@ DirectRPAResult DirectRPA<Method>::run() const {
     if (n_mo != static_cast<int>(eps_raw.size()))
         throw std::runtime_error("DirectRPA::run: MO dimension mismatch");
 
-    int n_occ = 0;
+    std::vector<int> occ, virt;
     for (int p = 0; p < n_mo; ++p) {
         const double f =
             det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
         if (f == 1.0)
-            ++n_occ;
-        else if (f != 0.0)
+            occ.push_back(p);
+        else if (f == 0.0)
+            virt.push_back(p);
+        else
             throw std::invalid_argument(
                 "DirectRPA::run: fractional occupation — integer "
                 "occupations only");
     }
-    const int n_vir = n_mo - n_occ;
-    if (n_occ < 1 || n_vir < 1)
+    if (occ.empty() || virt.empty())
         throw std::invalid_argument(
             "DirectRPA::run: need at least one occupied and one virtual "
             "orbital (no fallback)");
 
-    const internal::OrbitalHessian hess{det, eri_ao};
-    if (hess.n_occ() != n_occ || hess.n_virt() != n_vir)
-        throw std::runtime_error("DirectRPA::run: Hessian occupation mismatch");
+    // Transform the smaller block first on both AO pairs. (ai|bj) = (ia|jb),
+    // so the same permutation of gaps and K preserves the spectrum.
+    const bool occ_first = occ.size() <= virt.size();
+    const auto& first = occ_first ? occ : virt;
+    const auto& second = occ_first ? virt : occ;
+    xt::xtensor<double, 2> ordered(C.shape());
+    std::size_t col = 0;
+    for (const auto* block : {&first, &second})
+        for (int p : *block) {
+            for (std::size_t mu = 0; mu < C.shape()[0]; ++mu)
+                ordered(mu, col) = C(mu, p);
+            ++col;
+        }
 
-    // Shared dRPA Hermitian reduction (α_hf = 0); reads Ω_s and Tr A only.
-    const internal::DirectRpaResult rpa =
-        hess.direct_rpa(internal::Channel::singlet, /*alpha_hf=*/0.0);
+    const auto n = first.size() * second.size();
+    std::vector<double> gap(n), root_gap(n);
+    for (std::size_t p = 0; p < n; ++p) {
+        const int a = first[p / second.size()];
+        const int b = second[p % second.size()];
+        gap[p] = occ_first ? eps_raw(b) - eps_raw(a) : eps_raw(a) - eps_raw(b);
+        if (!std::isfinite(gap[p]) || gap[p] <= 1e-10)
+            throw std::runtime_error("DirectRPA::run: invalid orbital gap");
+        root_gap[p] = std::sqrt(gap[p]);
+    }
 
+    const auto pack = mf.integral_view_();
+    const int split = static_cast<int>(first.size());
+    auto K = pack.ERI.size()
+                 ? ao2mo_ovov(pack.ERI, ordered, split, n_mo)
+                 : ao2mo_ovov(pack.eri_working(), ordered, split, n_mo);
+    // A-B = D is diagonal. Replace the lower triangle of K in place by
+    // sqrt(D) (D + 4K) sqrt(D). No exchange block or amplitudes are needed.
+    long double trace = 0;
+    for (std::size_t p = 0; p < n; ++p) {
+        double* row = K.data() + p * n;
+        trace += gap[p] + 2 * row[p];
+        for (std::size_t q = 0; q <= p; ++q) {
+            row[q] = root_gap[p] * (4 * row[q] + (p == q ? gap[p] : 0))
+                     * root_gap[q];
+            if (!std::isfinite(row[q]))
+                throw std::runtime_error("DirectRPA::run: nonfinite response");
+        }
+    }
+    const auto squared = xt::linalg::eigvalsh(xt::reshape_view(K, {n, n}), 'L');
     DirectRPAResult out;
-    out.tr_A = rpa.tr_A;
-    out.omega_ha.resize(rpa.omega.size());
-    for (std::size_t s = 0; s < rpa.omega.size(); ++s)
-        out.omega_ha[s] = rpa.omega(s);
-    out.e_corr = rpa.e_c;
+    out.tr_A = static_cast<double>(trace);
+    out.omega_ha.resize(n);
+    long double sum = 0;
+    for (std::size_t p = 0; p < n; ++p) {
+        if (!std::isfinite(squared(p)) || squared(p) <= 1e-10)
+            throw std::runtime_error(
+                "DirectRPA::run: invalid squared excitation energy");
+        out.omega_ha[p] = std::sqrt(squared(p));
+        sum += out.omega_ha[p];
+    }
+    out.e_corr = 0.5 * (static_cast<double>(sum) - out.tr_A);
     out.e_tot = mf.energy() + out.e_corr;
     return out;
 }
