@@ -82,8 +82,7 @@ bool replay(const std::string& style, const std::string& mode, int steps,
 
     std::cout << style << ' ' << mode << ' ' << steps << ' ' << split;
     bool passed = true;
-    auto check = [&](const char* name, double actual, double ref) {
-        std::cout << ' ' << actual;
+    auto compare = [&](const char* name, double actual, double ref) {
         if (!std::isfinite(actual) || !std::isfinite(ref)
             || std::abs(actual - ref)
                    > (ref == 0 ? 1e-12 : 1e-9 * std::abs(ref))) {
@@ -92,10 +91,16 @@ bool replay(const std::string& style, const std::string& mode, int steps,
             passed = false;
         }
     };
+    auto check = [&](const char* name, double actual, double ref) {
+        std::cout << ' ' << actual;
+        compare(name, actual, ref);
+    };
+    const auto polarization = observer.P();
+    const auto dipole = observer.dipole();
     for (int d = 0; d < 3; ++d)
-        check("P", observer.P()[d], pin.polarization[d]);
+        check("P", polarization[d], pin.polarization[d]);
     for (int d = 0; d < 3; ++d)
-        check("dipole", observer.dipole()[d], pin.dipole[d]);
+        check("dipole", dipole[d], pin.dipole[d]);
     check("Pz", field.last_Pz(), pin.pz);
     check("Ez", field.last_Ez(), pin.ez);
     check("energy", field.last_energy(), pin.energy);
@@ -129,13 +134,7 @@ bool replay(const std::string& style, const std::string& mode, int steps,
                                 + dt * dt * (2 * pin.force[2] + ez);
         if (sim.run(f, 1) != 1)
             throw std::runtime_error("Incomplete replacement run");
-        const double actual = observer.dipole()[2];
-        if (!std::isfinite(actual)
-            || std::abs(actual - expected) > 1e-9 * std::abs(expected)) {
-            std::cerr << "replacement dipole expected " << expected << " got "
-                      << actual << '\n';
-            passed = false;
-        }
+        compare("replacement dipole", observer.dipole()[2], expected);
     }
     return passed;
 }

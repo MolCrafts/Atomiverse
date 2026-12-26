@@ -2,7 +2,6 @@
 
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
-#include "atomiverse/core/unit_system.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/observe/internal/polarization.cuh"
 #include <cstdint>
@@ -29,7 +28,7 @@ class FixDfield : public cuda::Potential {
     FixDfield(FixDfield&&) noexcept = default;
 
     /// @brief Replace field parameters while keeping the borrowed fix's
-    ///        revision, device storage and run-specific unit conversions.
+    ///        revision and device storage.
     /// @param other Source of the displacement vector and feedback flag.
     /// @return This fix.
     FixDfield& operator=(const FixDfield& other) noexcept {
@@ -45,11 +44,15 @@ class FixDfield : public cuda::Potential {
 
     std::string name() const override { return "fix_dfield"; }
     bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override;
+    std::uint64_t graph_epoch() const override {
+        return revision_.observe(Dx, Dy, Dz, polarization_feedback);
+    }
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
-    void build(const BuildContext& ctx) override;
+    void build(const BuildContext& ctx) override {
+        moments_.prepare(ctx, polarization_feedback);
+    }
     bool supports_input_changes(InputChange) const override { return true; }
     void invalidate_inputs(InputChange, const BuildContext& ctx) override {
         moments_.prepare(ctx, polarization_feedback);
@@ -72,7 +75,5 @@ class FixDfield : public cuda::Potential {
   private:
     mutable ATV::internal::ForceArgumentRevision revision_;
     internal::Polarization<internal::DfieldSample> moments_;
-    units::Conversion field_units_;
-    double four_pi_k_ = 0;
 };
 } // namespace ATV::cuda::md

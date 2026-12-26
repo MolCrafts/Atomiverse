@@ -40,27 +40,18 @@ apply_field(Frame::Atoms atoms, int n, ForceFault* fault, double dx, double dy,
 }
 } // namespace
 
-std::uint64_t FixDfield::graph_epoch() const {
-    return revision_.observe(Dx, Dy, Dz, polarization_feedback);
-}
-
-void FixDfield::build(const BuildContext& ctx) {
-    field_units_ = ctx.runtime.units.electric_field;
-    four_pi_k_ = 4.0 * units::pi * ctx.runtime.units.coulomb_constant();
-    moments_.prepare(ctx, polarization_feedback);
-}
-
 void FixDfield::launch(const LaunchContext& ctx) {
     if (polarization_feedback)
         internal::require_positive_volume(ctx.runtime.host_box.volume());
-    const Displacement field{field_units_(Dx),
-                             field_units_(Dy),
-                             field_units_(Dz),
-                             field_units_.scale(),
-                             four_pi_k_,
-                             polarization_feedback,
-                             ctx.energy_requested ? &ctx.frame.scalars->energy
-                                                  : nullptr};
+    const auto& convert = ctx.runtime.units.electric_field;
+    const Displacement field{
+        convert(Dx),
+        convert(Dy),
+        convert(Dz),
+        convert.scale(),
+        4.0 * units::pi * ctx.runtime.units.coulomb_constant(),
+        polarization_feedback,
+        ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr};
     const auto* result = moments_.reduce(ctx, field);
     if (ctx.forces_requested) {
         const int n = ctx.frame.n_local();
