@@ -107,6 +107,15 @@ This is the same O(n⁴) Fock operator by integral permutation symmetry.
 CUB reduces Tr(Pr), Tr(PS) and the maximum defects. The dipole trace
 equals the CPU MO contraction by cyclic permutation.
 
+For the uniform s/p response reference, CUDA first evaluates every
+pair self-integral Dᵢⱼ = (ij|ij) in O(n²) work. The Coulomb metric gives
+|(ij|kl)|² ≤ Dᵢⱼ Dₖₗ. The second pass leaves off-diagonal quartets zero
+when both bounds are nonnegative and their product is below 1e-32.
+This 1e-16 integral cutoff is tighter than the CPU cache screen. Each
+retained quartet writes all symmetry partners. The diagonal stays intact
+in the dense tensor, so the test needs no extra storage. The scan remains
+O(n⁴), with primitive contraction work only for surviving quartets.
+
 The position kernel raises one Cartesian power in the Gaussian overlap
 recurrence without changing the original contraction normalization. For
 spherical shells two batched matrix products apply the normalized RHF

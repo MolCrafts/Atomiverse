@@ -175,7 +175,8 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
 }
 
 void RhfScfCycle::build(void* stream, cuda::Frame& frame,
-                        const double* positions_bohr) {
+                        const double* positions_bohr, bool response_reference) {
+    workspace_.response_reference = response_reference;
     SolverContext ctx{stream, frame, 0};
     switch (path_) {
     case Path::RHFHostIntegrals:
@@ -196,8 +197,7 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame,
     built_ = true;
 }
 
-void RhfScfCycle::begin(void* stream, double gradient_limit,
-                        bool response_reference) {
+void RhfScfCycle::begin(void* stream, double gradient_limit) {
     if (!built_) {
         throw std::runtime_error(
             "cuda::scf::RHF: RhfScfCycle::begin before build()");
@@ -205,7 +205,6 @@ void RhfScfCycle::begin(void* stream, double gradient_limit,
     auto cu_stream = static_cast<cudaStream_t>(stream);
     auto& scf = workspace_;
     scf.converged = false;
-    scf.response_reference = response_reference;
     scf.iteration = 0;
     polishing_ = false;
     canonicalized_ = false;

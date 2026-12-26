@@ -322,7 +322,8 @@ void RHF::release_engine_() {
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                    bool response_reference) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -379,7 +380,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle->build(ctx.stream, frame,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
-                                 : nullptr);
+                                 : nullptr,
+                             response_reference);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -483,7 +485,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    assemble_(ctx, frame, host_current);
+    assemble_(ctx, frame, host_current, static_cast<bool>(after));
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
@@ -510,8 +512,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, after ? 1e-12 : (esp ? 1e-11 : 0.),
-                             static_cast<bool>(after));
+    loop_->slot.cycle->begin(ctx.stream, after ? 1e-12 : (esp ? 1e-11 : 0.));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;

@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 using namespace ATV;
@@ -378,6 +379,39 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesGaussianMomentsThroughG) {
                             1e-12);
         }
     }
+}
+
+TEST(DeviceIntegrals, LaunchResponseEriSpScreensOnlySmallPairProducts) {
+    PrimitiveQuartet input(0);
+    input.center[9] = 14.;
+    cuda::scf::SCFWorkspace ws;
+    ws.n = input.n;
+    ws.n_prim = 1;
+    ws.d_shell_center = input.copy(input.center);
+    ws.d_shell_alpha = input.d_alpha;
+    ws.d_shell_coeff = input.d_coefficient;
+    ws.d_shell_L = input.d_angular;
+    ws.d_ao_shell = input.d_ao_shell;
+    ws.d_ao_cart = input.d_ao_cart;
+    ws.ERI = input.d_eri;
+    std::array<double, 256> got;
+    ATV_CUDA_CHECK(cudaMemsetAsync(ws.ERI, 0xff, sizeof(got), input.stream));
+    cuda::scf::internal::launch_response_eri_sp(ws, input.stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), ws.ERI, sizeof(got),
+                                   cudaMemcpyDeviceToHost, input.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    // (03|03) is tiny but must be retained as a bound. (00|33) has
+    // separated charge distributions and remains appreciable.
+    EXPECT_GT(got[12 * 17], 0.);
+    EXPECT_LT(got[12 * 17], 1e-32);
+    EXPECT_EQ(got[12], 0.);
+    EXPECT_EQ(got[3 * 16], 0.);
+    double expected;
+    cpu::scf::native::eri_block(input.block(0), input.block(0), input.block(3),
+                                input.block(3), &expected);
+    EXPECT_GT(expected, 1e-3);
+    EXPECT_NEAR(got[15], expected, 2e-12);
+    EXPECT_NEAR(got[15 * 16], expected, 2e-12);
 }
 
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {

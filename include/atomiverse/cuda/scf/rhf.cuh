@@ -258,7 +258,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
     /// @brief Build or rebuild the private integral workspace at `frame`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                   bool response_reference);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,

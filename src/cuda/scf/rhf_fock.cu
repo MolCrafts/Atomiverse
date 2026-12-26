@@ -734,10 +734,13 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
             scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
             scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells, n, n_prim_,
             natm, stream);
-        ATV::cuda::scf::launch_eri_sp(
-            scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff, scf.d_shell_center,
-            scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
-            n, n_prim_, stream);
+        if (scf.response_reference)
+            internal::launch_response_eri_sp(scf, stream);
+        else
+            ATV::cuda::scf::launch_eri_sp(
+                scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
+                scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
         scf.hermite = std::make_shared<HermiteIntegrals>();
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,

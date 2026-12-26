@@ -16,6 +16,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include "internal/esp_fit.cuh"
@@ -969,6 +970,8 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
+enum class EriPass { Full, Diagonal, OffDiagonal };
+
 // Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
 // __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
 __global__ void __launch_bounds__(256, 2)
@@ -976,10 +979,13 @@ __global__ void __launch_bounds__(256, 2)
                           const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
-                          int n_prim) {
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
+                          int n_prim, EriPass pass) {
+    const int pairs = n_ao * n_ao;
+    const int count = pass == EriPass::Diagonal ? pairs : pairs * pairs;
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    for (int q = idx; q < n4; q += blockDim.x * gridDim.x) {
+    for (unsigned item = idx; item < static_cast<unsigned>(count);
+         item += blockDim.x * gridDim.x) {
+        const int q = pass == EriPass::Diagonal ? item * (pairs + 1) : item;
         int sig = q / (n_ao * n_ao * n_ao);
         int rem = q % (n_ao * n_ao * n_ao);
         int lam = rem / (n_ao * n_ao);
@@ -992,6 +998,17 @@ __global__ void __launch_bounds__(256, 2)
         if (mu > nu || lam > sig
             || nu * (nu + 1) / 2 + mu > sig * (sig + 1) / 2 + lam)
             continue;
+        if (pass == EriPass::OffDiagonal) {
+            const int bra = mu + nu * n_ao, ket = lam + sig * n_ao;
+            // The first pass owns every permutation of the diagonal.
+            // Schwarz squared bounds the quartet without a square root.
+            if (bra == ket)
+                continue;
+            const auto a = ERI[bra * (pairs + 1)];
+            const auto b = ERI[ket * (pairs + 1)];
+            if (a >= 0 && b >= 0 && a * b < 1e-32)
+                continue;
+        }
         const int sa = ao_shell[mu], sb = ao_shell[nu];
         const int sc = ao_shell[lam], sd = ao_shell[sig];
         int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
@@ -1109,7 +1126,22 @@ void launch_eri_sp(double* ERI, const double* shell_alpha,
                            : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim);
+        ao_cart, n_ao, n_prim, EriPass::Full);
+}
+
+void internal::launch_response_eri_sp(const SCFWorkspace& ws, void* stream) {
+    const auto s = static_cast<cudaStream_t>(stream);
+    const int pairs = ws.n * ws.n;
+    constexpr int threads = cuda::kDefaultBlock;
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(ws.ERI, 0, sizeof(double) * pairs * pairs, s));
+    for (auto pass : {EriPass::Diagonal, EriPass::OffDiagonal}) {
+        const int count = pass == EriPass::Diagonal ? pairs : pairs * pairs;
+        compute_eri_sp_kernel<<<cuda::grid_size(count, threads), threads, 0,
+                                s>>>(
+            ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
+            ws.d_shell_L, ws.d_ao_shell, ws.d_ao_cart, ws.n, ws.n_prim, pass);
+    }
 }
 
 // ── Wave 5: pure-s RHF forces + W build ───────────────────────────────
