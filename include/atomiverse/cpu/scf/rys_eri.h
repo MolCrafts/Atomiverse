@@ -5,7 +5,7 @@
 /// evaluating two-electron integrals (ab|cd) over contracted Cartesian
 /// Gaussians. It is algorithmically equivalent to libcint (same Rys
 /// roots, same 2D-VRR, same HRR) and is the production ERI path in
-/// native_integrals.cpp for all s/p/d/f shells (l <= 3).
+/// native_integrals.cpp for all s/p/d/f/g shells (l <= 4).
 ///
 /// Data flow per shell quartet (A B | C D):
 ///   1. For each primitive-pair quartet (p,q,r,s):
@@ -45,31 +45,13 @@ namespace scf {
 namespace native {
 
 /// @brief Maximum supported angular momentum per shell (inclusive).
-/// l = 0 (s), 1 (p), 2 (d), 3 (f), 4 (g). g shells serve the 2-center /
-/// 3-center density-fitting paths only (def2 JKFIT auxiliary basis);
-/// the orbital basis stays capped at f (`kMaxLOrbital`), so f-shell
-/// quartets remain the heaviest 4-center case: Ltot = 12 ((ff|ff)) and
-/// Ltot = 13 for the first derivative of an (ff|ff) quartet, both
-/// served by the 7-point iterative root finder (rys_roots_iterative).
-constexpr int kRysMaxL = 4;
+constexpr int kRysMaxL = kMaxL;
 
-/// @brief Maximum Rys roots supported. nroots = floor(Ltot/2) + 1; the
-/// largest case is the +1-derivative of an (ff|ff) quartet — Ltot = 13,
-/// nroots = 7. Quartets demanding more roots (only reachable by
-/// misusing g shells in a 4-center quartet) throw std::runtime_error.
-constexpr int kRysMaxRoots = 7;
-
-// Root-budget proof for the density-fitting g extension: the heaviest
-// 3-center case is (ff|g·1) — Ltot = 3+3+4 = 10 → 6 roots; the heaviest
-// 2-center case is (g·1|g·1) — Ltot = 8 → 5 roots; the heaviest 4-center
-// orbital case stays (ff|ff)+deriv — Ltot = 13 → 7 roots. All within
-// kRysMaxRoots; no new root order is required.
-static_assert((2 * 3 + kMaxL) / 2 + 1 <= kRysMaxRoots,
-              "3-center (ff|g) exceeds the Rys root budget");
-static_assert((2 * kMaxL) / 2 + 1 <= kRysMaxRoots,
-              "2-center (g|g) exceeds the Rys root budget");
-static_assert((4 * 3 + 1) / 2 + 1 <= kRysMaxRoots,
-              "4-center (ff|ff) derivative exceeds the Rys root budget");
+/// @brief Nine roots integrate (gg|gg) and its first derivative (order 17).
+constexpr int kRysMaxRoots = 9;
+static_assert((2 * kMaxLOrbital + kMaxL) / 2 + 1 <= kRysMaxRoots);
+static_assert((2 * kMaxL) / 2 + 1 <= kRysMaxRoots);
+static_assert((4 * kMaxLOrbital + 1) / 2 + 1 <= kRysMaxRoots);
 
 /// @brief Compute the full Cartesian ERI block (AB|CD) using Rys
 ///        quadrature.
@@ -136,10 +118,10 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
 ///        Output is accumulated, not overwritten (mirrors
 ///        `rys_eri_block`).
 ///
-/// @note Cartesian Gaussians up to l = 3 (s/p/d/f) are supported. The
+/// @note Cartesian Gaussians up to l = 4 (s/p/d/f/g) are supported. The
 ///       derivative raises one shell's angular momentum by +1, so the
-///       worst case — the +1-derivative of an (ff|ff) quartet — reaches
-///       Ltot = 13 and stays within the `kRysMaxRoots = 7` budget served
+///       worst case — the +1-derivative of an (gg|gg) quartet — reaches
+///       Ltot = 17 and stays within the `kRysMaxRoots = 9` budget served
 ///       by the iterative root finder.
 void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B,
                          const ShellBlock& C, const ShellBlock& D,

@@ -231,6 +231,44 @@ opt.build();
 opt.run(frame, 100);
 ```
 
+### Minimizing in molecular coordinates
+
+For a metal-unit Frame with type-0 bonds, this example relaxes lengths
+toward 1 Å. Each bond contributes 0.5 eV/Å² times the squared extension.
+
+```cpp
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+
+ATV::BigInt relax_bonds(ATV::cpu::Frame& frame) {
+    ATV::cuda::minimizer::InternalCoordinates method{0.8, 0.2};
+    ATV::cuda::minimizer::Minimize opt;
+    opt.set_units("metal");
+    opt.set_optimizer_ref(method);
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{0.5}, {1.0}});
+    opt.add_criterion(ATV::cuda::ForceConverged{1e-6});
+    opt.build();
+    return opt.run(frame, 100);
+}
+```
+
+The arguments set initial inverse curvature and a step cap. The cap
+applies to lengths in run units and to angular increments in radians.
+Frame bonds, angles and signed proper torsions define the coordinates.
+Add evaluators for the physical energy terms you need. Use a fixed cell
+on one device with stable local atom rows and nonsingular geometry.
+Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
+Anchors retain their reactions and contribute to the virial. Only mobile
+atoms enter the Cartesian convergence test.
+
+Each fragment takes a Wilson step plus Cartesian descent in directions
+missing from the topology. All fragments share one backtracking decision.
+After 24 unsuccessful trials the optimizer restores the previous state and
+reports `internal_line_search_failed` through `opt.stop_reason()`. Check
+`opt.converged()` for success. After the run, `method.inner_iterations()`
+gives the total LSQR iterations across fragments and trials.
+
 ### Stopping a CUDA minimization
 
 Register criteria before calling `build()`. For example, given a metal-unit
@@ -257,13 +295,16 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
 }
 ```
 
-With FIRE, CG, steepest descent or L-BFGS and predicate-aware forces
-(`BondHarmonic` or `PairLJCut`), the driver submits the full move budget
-without polling for convergence. Choose a realistic budget because even
-inactive moves incur launch overhead. CG, steepest descent and L-BFGS stream
-trace records through fixed-size buffers. Host trace storage grows with the
-number of completed moves. FIRE keeps only the latest metrics. The driver
-retrieves the verdict after submission, regardless of the trace budget.
+With FIRE, CG, steepest descent, internal coordinates or L-BFGS and
+predicate-aware forces (`BondHarmonic`, `AngleHarmonic`, `DihedralFourier`
+or `PairLJCut`), the driver submits up to 32 moves at a time
+and keeps at most two chunks in flight. The device decides after every
+move. Once a completed chunk reports a stop, the driver submits no more
+chunks. For example, convergence at move 35 returns 35 even with a budget
+of `BigInt{1} << 40`, with at most 96 moves submitted. CG, steepest descent
+and L-BFGS stream trace records through fixed-size buffers. Host trace
+storage grows with completed moves. FIRE and internal coordinates keep only
+the latest metrics.
 The first terminal vote freezes the state. Only completed moves count toward
 the return value, trace and output cadence. A zero budget evaluates the
 initial forces without polling criteria. Armijo backtracking preserves the
@@ -280,9 +321,9 @@ See [Chapter 12](../tutorial/ch12-geometry-optimization.md).
 
 ## Monte Carlo
 
-NVT Metropolis sampling. The MC driver reuses the MD force pipeline for trial
-energies, so a system you can run with MD you can also sample with MC — you only
-add a **Mover**.
+For NVT Metropolis sampling, choose a mover to propose trial configurations
+and an evaluator to score them. The trial budget counts both accepted and
+rejected moves.
 
 ```cpp
 #include "atomiverse/cpu/montecarlo/mc.h"
@@ -299,6 +340,52 @@ mc.build();
 mc.run(frame, 100000);                    // 100k trial moves
 double e = mc.current_energy();            // (eV); mc.acceptance_ratio() in [0,1]
 ```
+
+### Single-device translations
+
+This CUDA C++ example starts two atoms in a periodic box in reduced LJ
+units. Compile it as a `.cu` file with C++20 and link against `atomiverse`
+with CUDA and MC enabled. The neighbor cutoff must cover the pair cutoff
+before adding the skin.
+
+```cpp
+#include <cstdio>
+#include "atomiverse/cuda/montecarlo/mc.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12.0);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1.0;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_x)[i] = 1.25 - i;
+        frame.span(kAtom_y)[i] = 4.0 + 0.5 * i;
+        frame.span(kAtom_z)[i] = 4.0 + 0.25 * i;
+    }
+
+    ATV::cuda::mc::MC chain(0.5, 17);
+    chain.set_units("lj");
+    chain.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    chain.set_neighbor(ATV::cuda::NeighborList{3.0, 0.3});
+    chain.set_evaluator(ATV::cuda::PairLJCut{1.0, 1.0, 3.0});
+    chain.build();
+    chain.run(frame, 1000);
+    std::printf("acceptance=%g energy=%g\n", chain.acceptance_ratio(),
+                chain.current_energy());
+}
+```
+
+Use one translation mover and one shifted LJ evaluator on a local Frame
+without ghost atoms. Each attempt displaces one atom by up to 0.1 along
+each axis. A rejection restores the previous coordinates, periodic image,
+energy, forces and virial. Calling `run` again continues the Philox stream
+and accumulates the acceptance counts. Equal seeds give different native
+CPU and CUDA streams. See the [sampling roadmap](../roadmap/sampling.md)
+for coverage.
 
 ## Semiempirical and tight binding
 

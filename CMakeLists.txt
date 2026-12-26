@@ -511,6 +511,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
         src/cpu/minimize/cell_relax.cpp
@@ -635,6 +636,9 @@ if(ATV_BUILD_GPU)
             src/cuda/scf/scf_evaluator.cu)
     endif()
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
+    if(ATV_BUILD_MC)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
+    endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
     endif()
@@ -709,7 +713,9 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
+            src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
             src/cuda/minimize/conv_check.cu
@@ -767,6 +773,7 @@ if(ATV_BUILD_HF)
         src/cpu/observe/multipole.cpp
         src/cpu/scf/wannier.cpp
         src/cpu/observe/lowdin.cpp
+        src/cpu/observe/hirshfeld.cpp
         src/cpu/observe/esp_charges.cpp
         src/cpu/scf/internal/cart2sph.cpp
         src/cpu/scf/internal/ediis_adiis.cpp
@@ -881,6 +888,7 @@ if(ATV_BUILD_HF)
     )
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
+            src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
@@ -898,7 +906,9 @@ if(ATV_BUILD_HF)
             src/cuda/linalg/pulay.cu
             src/cuda/scf/diis_mixer.cu
             src/cuda/scf/device_integrals.cu
+            src/cuda/scf/hermite_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/tdhf.cu
             src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
@@ -1015,9 +1025,6 @@ if(ATV_BUILD_GPW)
                 src/cuda/gpw/internal/ao_diis_eigen.cu
                 src/cuda/gpw/internal/product_weight_pack.cu
                 src/cuda/gpw/internal/kpoint_collocate.cu
-                src/cuda/gpw/internal/kpoint_bands.cu
-                src/cuda/gpw/internal/kpoint_dos.cu
-                src/cuda/gpw/internal/spectra.cu
                 src/cuda/gpw/internal/kpoint_integrate.cu
                 src/cuda/gpw/internal/kpoint_diis_eigen.cu
                 src/cuda/gpw/internal/kpoint_stvnl.cu

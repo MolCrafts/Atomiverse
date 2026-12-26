@@ -230,7 +230,11 @@ asynchronously — pinned `cudaMemcpyAsync`, non-blocking `cudaEventQuery`,
 off-thread workers — and the device state freezes at the deciding step so a
 late host is never wrong. Only setup, the end-of-run retrieve and the error
 path may synchronize. A "small" sync is still a violation; there is no hybrid
-exception. The one sanctioned wait is lossless capture backpressure: every
+exception. Host condition variables may apply backpressure for lossless
+capture and bounded submission. A full submission window waits for a
+stream callback to retire a completed chunk. The host may stop submitting
+on a published terminal flag. It never evaluates the current move.
+For capture, every
 asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's
 byte budget is exhausted the stepping thread waits on a host condition
@@ -770,9 +774,12 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   QM/MM private-frame forwarding and arbitrary mid-chunk thermostat/RNG rollback
   are not covered by the direct NDDO input-refresh contract.
 - **CUDA minimizer host waits.** With device policies and predicate-aware
-  components, `Minimize::run` submits the entire budget. Device predicates
-  gate Armijo trials and freeze the first terminal state. Trace transfers
-  are asynchronous and verdict retrieval follows submission. A host-only
+  components, `Minimize::run` allows two outstanding chunks of up to 32
+  moves. Device predicates gate Armijo trials and freeze the first terminal
+  state. The trace callback also retires the chunk using an asynchronous
+  pinned copy of the enable flag. FIRE transfers only that flag. Delivery
+  errors close admission and propagate at retrieval. The final state
+  supplies the verdict, metrics and exact move count. A host-only
   criterion or a component without predicate support selects the synchronous
   path for the whole run. On that path `ConvCheck::measure` waits for metrics
   each iteration and L-BFGS waits for each Armijo verdict before replaying

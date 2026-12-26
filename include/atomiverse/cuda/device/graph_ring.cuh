@@ -165,12 +165,13 @@ inline void splice(cudaStream_t stream, cudaGraph_t child) {
 }
 
 #ifndef ATV_GPU_HIP
-/// @brief Append `gate(handle)` and an IF node to the capture on `stream`;
-///        `body(side)` records the conditional body on the idle `side`
+/// @brief Append `gate(handle)` and a conditional node to the capture on `stream`;
+///        `body(side, handle)` records the conditional body on the idle `side`
 ///        stream. The gate kernel sets the handle on the device.
 template <typename Gate, typename Body>
-void splice_if(cudaStream_t stream, cudaStream_t side, Gate&& gate,
-               Body&& body) {
+void splice_conditional(cudaStream_t stream, cudaStream_t side,
+                        cudaGraphConditionalNodeType type, Gate&& gate,
+                        Body&& body) {
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
@@ -189,7 +190,7 @@ void splice_if(cudaStream_t stream, cudaStream_t side, Gate&& gate,
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.handle = handle;
-    params.conditional.type = cudaGraphCondTypeIf;
+    params.conditional.type = type;
     params.conditional.size = 1;
     cudaGraphNode_t node = nullptr;
     check(cudaGraphAddNode(&node, graph, deps, nullptr, count, &params),
@@ -200,7 +201,7 @@ void splice_if(cudaStream_t stream, cudaStream_t side, Gate&& gate,
                                         cudaStreamCaptureModeThreadLocal),
           "capture body");
     try {
-        body(side);
+        body(side, handle);
     } catch (...) {
         cudaGraph_t discard = nullptr;
         cudaStreamEndCapture(side, &discard);

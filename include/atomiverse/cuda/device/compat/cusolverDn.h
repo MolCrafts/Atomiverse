@@ -5,7 +5,6 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <hipsolver/hipsolver.h>
 
-#define CUSOLVER_EIG_MODE_NOVECTOR HIPSOLVER_EIG_MODE_NOVECTOR
 #define CUSOLVER_EIG_MODE_VECTOR HIPSOLVER_EIG_MODE_VECTOR
 #define CUSOLVER_STATUS_SUCCESS HIPSOLVER_STATUS_SUCCESS
 #define cusolverDnCreate hipsolverDnCreate

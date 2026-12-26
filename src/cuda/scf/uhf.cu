@@ -24,6 +24,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -97,7 +98,8 @@ make_device_solver(const int* h_Z, int natm, int n_alpha, int n_beta,
     std::vector<int> atom_of(static_cast<std::size_t>(n_shells));
     int s = 0;
     for (int a = 0; a < natm; ++a) {
-        const auto& shells = cpu::scf::basis_data::sp_sto3g_shells(h_Z[a]);
+        const auto& shells =
+            cpu::scf::internal::normalized_sto3g().at(h_Z[a]).shells;
         for (const auto& sh : shells) {
             L_mol[static_cast<std::size_t>(s)] = sh.l;
             atom_of[static_cast<std::size_t>(s)] = a;
@@ -259,6 +261,14 @@ void UHF::cache_host_types(const cpu::Frame& frame) {
         host_Z_[static_cast<std::size_t>(i)] = type[i];
 }
 
+const internal::UhfScfCycle& UHF::reference_(void*& stream) const {
+    if (!energy_available_ || !loop_ || !loop_->slot.cycle)
+        throw std::runtime_error(
+            "TDA<UHF>: converge UHF with run(frame) first");
+    stream = loop_->slot.ctx->stream;
+    return *loop_->slot.cycle;
+}
+
 void UHF::release_engine_() {
     if (!loop_ || !loop_->slot.cycle)
         return;
@@ -269,6 +279,19 @@ void UHF::release_engine_() {
     loop_->slot.cycle.reset();
     loop_->slot.ctx = nullptr;
     loop_->slot.frame = nullptr;
+}
+
+void UHF::release_reference_() {
+    if (loop_->slot.cycle) {
+        release_engine_();
+        this->backend_->shutdown();
+    }
+}
+
+void UHF::shutdown() {
+    this->require_mutable_();
+    release_engine_();
+    cuda::Driver<ATV::scf::Phase>::shutdown();
 }
 
 void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
@@ -392,7 +415,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         bool complete = false;
         ~Guard() {
             context.loop = parent_loop;
-            self->release_engine_();
+            if (!complete || !self->energy_available_)
+                self->release_engine_();
             if (!complete) {
                 self->last_device_sp_ = false;
                 self->last_force_device_ = false;
@@ -498,6 +522,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 }
 
 void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
+    release_reference_();
     this->build_borrowed_(ctx, frame);
 }
 
@@ -559,6 +584,7 @@ void UHF::run(cpu::Frame& frame) {
 void UHF::solve_(cpu::Frame& frame, MP2* mp2,
                  const cpu::scf::SCFInitialGuess* guess) {
     energy_available_ = false;
+    release_reference_();
     cache_host_types(frame);
     if constexpr (kPrecisionMode == PrecisionMode::Single) {
         // Single-mode classical coordinates have no correction column.
@@ -582,11 +608,21 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
         drive_loop_(this->backend_->context(), this->backend_->frame(),
                     max_iter, /*host_current=*/true, mp2, guess);
         const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
-        this->teardown_pass(frame, compute_force && !promoted && !mp2);
-        if (promoted)
-            frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
-                energy_ha_ * units::kHartreeInEv;
+        if (promoted || mp2) {
+            release_engine_();
+            this->teardown_pass(frame, false);
+            if (promoted)
+                frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) =
+                    energy_ha_ * units::kHartreeInEv;
+        } else {
+            // Standalone response borrows the converged orbitals and ERIs.
+            // Defer backend shutdown until replacement or destruction.
+            this->backend_->retrieve(frame, compute_force);
+            this->backend_->destroy_components();
+            this->built_plugins_.clear();
+        }
     } catch (...) {
+        release_engine_();
         energy_available_ = false;
         // Failed device candidates must never overwrite the host Frame.
         // Preserve the original failure even if resource teardown also fails.

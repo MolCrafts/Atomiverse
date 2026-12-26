@@ -59,7 +59,9 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
     fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
     EnergyTerm energy, acc_t* __restrict__ stress, TupleView tuples, Law table,
     EndpointView endpoint, EnergyTerm pair, cuda::Box box_arg, int n_tuples,
-    const int* __restrict__ live) {
+    const int* __restrict__ live, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<double>();
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t v = 0, epair = 0;
@@ -201,7 +203,8 @@ void launch_torsion(const LaunchContext& ctx, bool improper, Law table,
             energy_term(f.scalars, EnergyKind::Pair,
                         Weighted && ctx.energy_requested),
             ctx.runtime.host_box, count,
-            improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals);
+            improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals,
+            ctx.runtime.opt.enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

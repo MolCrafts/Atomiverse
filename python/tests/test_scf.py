@@ -186,6 +186,14 @@ def n2_frame() -> "molpy.Frame":
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRHF:
+    @pytest.mark.parametrize("basis", ["def2-TZVPPD", "def2-TZVPPD-Cartesian"])
+    def test_basis_round_trip(self, basis: str) -> None:
+        from atomiverse import scf
+
+        assert RHF(basis=basis).basis == basis
+        if hasattr(scf, "CudaRHF"):
+            assert scf.CudaRHF(basis=basis).basis == basis
+
     @pytest.fixture(scope="class")
     @staticmethod
     def rhf_h2o() -> tuple["molpy.Frame", "RHF"]:

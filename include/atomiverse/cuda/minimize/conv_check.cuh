@@ -69,7 +69,13 @@ class ConvCheck {
 
   private:
     friend class Minimize;
-    int n_ = 0;                  ///< Atom count.
+    friend class InternalCoordinates;
+    // Publish the latest sample without retaining a trajectory.
+    void publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt step);
+
+    bool image_aligned_ =
+        false;  ///< Previous positions already shifted by image counters.
+    int n_ = 0; ///< Atom count.
     acc_t* d_metrics_ = nullptr; ///< Device {max_f, sum_f2, max_disp, sum_d2}.
     ATV::minimizer::OptRecord* d_record_ = nullptr;
     ATV::minimizer::OptRecord* h_record_ = nullptr;
