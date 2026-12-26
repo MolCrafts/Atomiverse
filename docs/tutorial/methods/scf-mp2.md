@@ -47,7 +47,7 @@ const auto result = correlation.run(frame);
 total to `frame.meta.get(kEnergy)` in eV, as does CPU MP2. The CUDA const-Frame
 entry leaves its input unchanged. CUDA MP2 supports canonical RHF correlation,
 frozen occupied orbitals and OS/SS scaling. Unsupported force requests throw.
-It does not provide UMP2, RI-MP2 or MP2 gradients.
+For an unrestricted reference, see [CUDA open-shell MP2](#cuda-open-shell-mp2).
 
 The RHF orbitals, eigenvalues and AO ERIs remain on device through the MP2
 calculation. Occupied tiling and cuBLAS/CUB avoid a full MO ERI tensor.
@@ -63,6 +63,50 @@ including setup and final output, checked against the CPU call and the PySCF
 pins. Interpret its thread counts, iteration
 counts and memory planning alongside the numerical comparisons; a memory
 snapshot alone does not establish peak use or device residency.
+
+## CUDA open-shell MP2
+
+For a water cation doublet, specify five alpha electrons, four beta electrons
+and charge +1. This example uses the default UHF guess and prints the
+correlated total in Hartree.
+
+```cpp
+#include "atomiverse/cuda/scf/mp2.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <cstdio>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_x)[i] = 0;
+        frame.span(kAtom_y)[i] = i == 0 ? 0 : (i == 1 ? 0.7572 : -0.7572);
+        frame.span(kAtom_z)[i] = i == 0 ? 0.1173 : -0.4692;
+    }
+    ATV::cuda::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 5, 4, 1, 1e-12, 200);
+    ATV::cuda::scf::MP2 mp2{uhf};
+    const auto result = mp2.run(frame);
+    std::printf("%.12f Ha\n", result.e_tot);
+}
+```
+
+Expect about −74.68356404 Ha. The mutable call publishes this total in eV
+on the Frame. Read the reference energy from `uhf.energy()` and the two
+correlation channels from `result.e_corr_ss` and `result.e_corr_os` in Hartree.
+
+Use standalone, all-electron UHF for this energy calculation. Leave
+`frozen` at zero. RI and gradients are unavailable. The dense AO limit
+above applies here too. UHF mixes the two spin Fock matrices with the same
+DIIS weights because both depend on the total density. It checks convergence
+again with the unmixed Fock matrices before passing the orbitals to MP2.
+UHF polls convergence on the host. The subsequent spin contractions use
+the orbitals on the device.
+
+For competing UHF solutions, pass both alpha and beta AO density matrices
+in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See
+`regressions/scf/mp2/ump2-open-shell.cpp` for O₂ and OH examples.
 
 ## Common setup and oracle
 
@@ -355,7 +399,7 @@ not conflate the two ratios.
 - Single textbook case: O₂ triplet, STO-3G cart, canonical UMP2 only.
 - No UMP2 Hessian / vibrational analysis.
 - Spherical (non-Cartesian) AO packs are not supported on this gradient path.
-- CUDA UMP2 / UMP2 forces: not available.
+- For CUDA energy calculations, use [open-shell MP2](#cuda-open-shell-mp2).
 - Multi-minima UHF for O₂ requires an explicit density guess; cold UHF may
   miss the PySCF minimum.
 
