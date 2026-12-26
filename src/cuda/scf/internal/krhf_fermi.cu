@@ -14,6 +14,25 @@ __device__ double fraction(double e, double mu, double sigma) {
     return x >= 40 ? 0 : 1 / (1 + exp(x));
 }
 
+// Monotone binary64 keys allow atomic extrema across signed energies.
+using Key = unsigned long long;
+constexpr Key sign_bit = 1ULL << 63;
+__device__ Key ordered(double x) {
+    Key bits = __double_as_longlong(x);
+    return bits & sign_bit ? ~bits : bits ^ sign_bit;
+}
+__device__ double value(Key key) {
+    return __longlong_as_double(key & sign_bit ? key ^ sign_bit : ~key);
+}
+
+__global__ void reset_bounds(KrhfBands a) {
+    auto& r = *a.state;
+    r.minimum = ordered(inf);
+    r.maximum = ordered(-inf);
+    r.change = 0;
+    r.sum = 0;
+}
+
 // One pair of extrema per block. Mark invalid input with reversed
 // infinities so that it survives the final min/max reduction.
 __global__ void bounds(KrhfBands a, const int* infos) {
@@ -31,96 +50,73 @@ __global__ void bounds(KrhfBands a, const int* infos) {
     __syncthreads();
     hi = Reduce(tmp).Reduce(hi, [](double x, double y) { return fmax(x, y); });
     if (!threadIdx.x) {
-        a.partial[2 * blockIdx.x] = lo;
-        a.partial[2 * blockIdx.x + 1] = hi;
+        atomicMin(&a.state->minimum, ordered(lo));
+        atomicMax(&a.state->maximum, ordered(hi));
     }
 }
 
-__global__ void bracket(KrhfBands a, int blocks) {
+__global__ void bracket(KrhfBands a) {
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
-    __shared__ Reduce::TempStorage tmp;
-    double lo = inf, hi = -inf;
-    for (int i = threadIdx.x; i < blocks; i += threads) {
-        lo = fmin(lo, a.partial[2 * i]);
-        hi = fmax(hi, a.partial[2 * i + 1]);
-    }
-    lo = Reduce(tmp).Reduce(lo, [](double x, double y) { return fmin(x, y); });
-    __syncthreads();
-    hi = Reduce(tmp).Reduce(hi, [](double x, double y) { return fmax(x, y); });
-    if (!threadIdx.x) {
-        bool invalid = !isfinite(lo) || !isfinite(hi);
-        r.current = {};
-        r.failed = invalid;
-        r.active = !invalid && a.sigma > 0 && a.pairs < a.count;
-        if (!r.active)
-            return;
-        double margin = fmax(10., a.sigma * log(2. * a.count));
-        r.lo = lo - margin;
-        r.hi = hi + margin;
-        r.low_error = r.high_error = inf;
-        if (!isfinite(r.lo) || !isfinite(r.hi)) {
-            r.failed = 1;
-            r.active = 0;
-        }
+    double lo = value(r.minimum), hi = value(r.maximum);
+    bool invalid = !isfinite(lo) || !isfinite(hi);
+    r.current = {};
+    r.failed = invalid;
+    r.active = !invalid && a.sigma > 0 && a.pairs < a.count;
+    if (!r.active)
+        return;
+    double margin = fmax(10., a.sigma * log(2. * a.count));
+    r.lo = lo - margin;
+    r.hi = hi + margin;
+    r.low_error = r.high_error = inf;
+    if (!isfinite(r.lo) || !isfinite(r.hi)) {
+        r.failed = 1;
+        r.active = 0;
     }
 }
 
-__device__ double midpoint(const KrhfState& r) {
+// Ordinary arithmetic bisection matches the CPU on gapped plateaux.
+// Across extreme exponents halve the remaining representable interval
+// after 96 rounds. At most 64 halvings plus an endpoint check remain.
+__device__ double midpoint(const KrhfState& r, bool discrete) {
+    if (discrete) {
+        Key lo = ordered(r.lo), hi = ordered(r.hi);
+        return value(lo + (hi - lo) / 2);
+    }
     return fabs(r.lo) > 1e307 || fabs(r.hi) > 1e307 ? r.lo * .5 + r.hi * .5
                                                     : (r.lo + r.hi) * .5;
 }
 
-__device__ double count_block(KrhfBands a, Reduce::TempStorage& tmp) {
-    double sum = 0, mu = midpoint(*a.state);
-    for (int i = blockIdx.x * threads + threadIdx.x; i < a.count;
-         i += gridDim.x * threads)
-        sum += fraction(a.eps[a.valid[i]], mu, a.sigma);
-    return Reduce(tmp).Sum(sum);
-}
-
-__global__ void partial_counts(KrhfBands a) {
+__global__ void partial_counts(KrhfBands a, bool discrete) {
     if (!a.state->active)
         return;
     __shared__ Reduce::TempStorage tmp;
-    double n = count_block(a, tmp);
+    int i = blockIdx.x * threads + threadIdx.x;
+    double f = i < a.count ? fraction(a.eps[a.valid[i]],
+                                      midpoint(*a.state, discrete), a.sigma)
+                           : 0;
+    double n = Reduce(tmp).Sum(f);
     if (!threadIdx.x)
-        a.partial[blockIdx.x] = n;
+        atomicAdd(&a.state->sum, n);
 }
 
-// One block completes bisection, including the adjacent-double case.
-// A wide spectrum first distributes the expensive count across blocks.
-__global__ void solve(KrhfBands a, int partials) {
+__global__ void solve(KrhfBands a, bool discrete) {
     auto& r = *a.state;
-    __shared__ Reduce::TempStorage tmp;
-    while (r.active) {
-        double n = 0;
-        if (partials) {
-            for (int i = threadIdx.x; i < partials; i += threads)
-                n += a.partial[i];
-            n = Reduce(tmp).Sum(n);
-        } else
-            n = count_block(a, tmp);
-        __syncthreads();
-        if (!threadIdx.x) {
-            double mid = midpoint(r), error = n - a.pairs;
-            if (error == 0 || mid == r.lo || mid == r.hi) {
-                r.current.mu =
-                    error == 0 ? mid
-                               : (r.low_error <= r.high_error ? r.lo : r.hi);
-                r.active = 0;
-            } else if (error < 0) {
-                r.lo = mid;
-                r.low_error = -error;
-            } else {
-                r.hi = mid;
-                r.high_error = error;
-            }
-        }
-        __syncthreads();
-        if (partials)
-            return;
+    if (!r.active)
+        return;
+    double mid = midpoint(r, discrete), error = r.sum - a.pairs;
+    r.sum = 0;
+    if (error == 0 || mid == r.lo || mid == r.hi) {
+        r.current.mu =
+            error == 0 ? mid : (r.low_error <= r.high_error ? r.lo : r.hi);
+        r.active = 0;
+    } else if (error < 0) {
+        r.lo = mid;
+        r.low_error = -error;
+    } else {
+        r.hi = mid;
+        r.high_error = error;
     }
 }
 
@@ -183,45 +179,37 @@ __global__ void changes(KrhfBands a) {
     change = Reduce(tmp).Reduce(change,
                                 [](double x, double y) { return fmax(x, y); });
     if (!threadIdx.x)
-        a.partial[blockIdx.x] = change;
+        atomicMax(&a.state->change,
+                  static_cast<Key>(__double_as_longlong(change)));
 }
 
 __global__ void criterion(KrhfBands a, const double* electronic, double enuc,
-                          double tol, int blocks) {
+                          double tol) {
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
-    __shared__ Reduce::TempStorage tmp;
-    double change = 0;
-    for (int i = threadIdx.x; i < blocks; i += threads)
-        change = fmax(change, a.partial[i]);
-    change = Reduce(tmp).Reduce(change,
-                                [](double x, double y) { return fmax(x, y); });
-    if (!threadIdx.x) {
-        r.energy = *electronic + enuc;
-        double free_energy = r.energy - a.sigma * r.evaluated.entropy;
-        r.delta = r.iteration ? fabs(free_energy - r.free_energy) : inf;
-        r.free_energy = free_energy;
-        r.residual = change;
-        ++r.iteration;
-        r.failed = !isfinite(free_energy);
-        r.accepted = !r.failed && r.delta < tol && (!a.sigma || change < 1e-10);
-    }
+    double change = __longlong_as_double(r.change);
+    r.energy = *electronic + enuc;
+    double free_energy = r.energy - a.sigma * r.evaluated.entropy;
+    r.delta = r.iteration ? fabs(free_energy - r.free_energy) : inf;
+    r.free_energy = free_energy;
+    r.residual = change;
+    ++r.iteration;
+    r.failed = !isfinite(free_energy);
+    r.accepted = !r.failed && r.delta < tol && (!a.sigma || change < 1e-10);
 }
 } // namespace
 void KrhfBands::fill(const int* infos, cudaStream_t stream) const {
     int blocks = (count - 1) / threads + 1;
+    reset_bounds<<<1, 1, 0, stream>>>(*this);
     bounds<<<blocks, threads, 0, stream>>>(*this, infos);
-    bracket<<<1, threads, 0, stream>>>(*this, blocks);
+    bracket<<<1, 1, 0, stream>>>(*this);
     if (!sigma)
         return;
-    if (blocks > 1) {
-        for (int i = 0; i < 96; i++) {
-            partial_counts<<<blocks, threads, 0, stream>>>(*this);
-            solve<<<1, threads, 0, stream>>>(*this, blocks);
-        }
+    for (int i = 0; i < 96 + 65; ++i) {
+        partial_counts<<<blocks, threads, 0, stream>>>(*this, i >= 96);
+        solve<<<1, 1, 0, stream>>>(*this, i >= 96);
     }
-    solve<<<1, threads, 0, stream>>>(*this, 0);
     scatter<<<blocks, threads, 0, stream>>>(*this);
     normalize<<<1, 1, 0, stream>>>(*this);
 }
@@ -232,6 +220,6 @@ void KrhfBands::check(const double* electronic, double enuc, double tol,
                       cudaStream_t stream) const {
     int blocks = (count - 1) / threads + 1;
     changes<<<blocks, threads, 0, stream>>>(*this);
-    criterion<<<1, threads, 0, stream>>>(*this, electronic, enuc, tol, blocks);
+    criterion<<<1, 1, 0, stream>>>(*this, electronic, enuc, tol);
 }
 } // namespace ATV::cuda::scf::internal

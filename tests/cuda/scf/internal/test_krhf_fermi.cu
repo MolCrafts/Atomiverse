@@ -12,7 +12,6 @@ class KrhfBands : public testing::Test {
     thrust::device_vector<double> eps{std::vector<double>{-1, 1}};
     thrust::device_vector<double> occ = thrust::device_vector<double>(2);
     thrust::device_vector<double> saved = thrust::device_vector<double>(2);
-    thrust::device_vector<double> partial = thrust::device_vector<double>(2);
     thrust::device_vector<ATV::cuda::scf::internal::KrhfState> state =
         thrust::device_vector<ATV::cuda::scf::internal::KrhfState>(
             1, ATV::cuda::scf::internal::KrhfState{});
@@ -24,7 +23,6 @@ class KrhfBands : public testing::Test {
                                               eps.data().get(),
                                               occ.data().get(),
                                               saved.data().get(),
-                                              partial.data().get(),
                                               state.data().get()};
 };
 } // namespace
@@ -46,8 +44,7 @@ TEST_F(KrhfBands, FillMatchesCpuAcrossUnequalRanksAndExcludesPadding) {
         ATV::cpu::scf::internal::KrhfFilling cpu;
         ATV::cpu::scf::internal::krhf_fermi(eps, nk, 0.2, spectrum, cpu);
         thrust::device_vector<int> indices(valid), info(nk, 0);
-        thrust::device_vector<double> energies(padded), occ(2 * nk, 0.),
-            partial(nk);
+        thrust::device_vector<double> energies(padded), occ(2 * nk, 0.);
         thrust::device_vector<KrhfState> state(1, KrhfState{});
         ATV::cuda::scf::internal::KrhfBands bands{
             nk,
@@ -58,7 +55,6 @@ TEST_F(KrhfBands, FillMatchesCpuAcrossUnequalRanksAndExcludesPadding) {
             raw_pointer_cast(energies.data()),
             raw_pointer_cast(occ.data()),
             nullptr,
-            raw_pointer_cast(partial.data()),
             raw_pointer_cast(state.data())};
         bands.fill(raw_pointer_cast(info.data()), nullptr);
         KrhfState result = state[0];

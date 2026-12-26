@@ -699,7 +699,6 @@ struct Engine {
         freep(valid);
         freep(bands.state);
         freep(bands.snapshot);
-        freep(bands.partial);
         freep(d_ao);
         freep(d_H);
         freep(d_X);
@@ -1040,9 +1039,6 @@ struct Engine {
                        "state");
             check_cuda(device_malloc(&bands.snapshot, count * sizeof(double)),
                        "snapshot");
-            check_cuda(device_malloc(&bands.partial, 2 * ((count - 1) / 256 + 1)
-                                                         * sizeof(double)),
-                       "partials");
             check_cuda(cudaMemcpyAsync(valid, indices.data(),
                                        count * sizeof(int),
                                        cudaMemcpyHostToDevice, stream),
