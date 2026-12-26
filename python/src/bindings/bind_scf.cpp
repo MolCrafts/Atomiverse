@@ -458,7 +458,7 @@ void bind_scf(nb::module_& m) {
            "the energy change per iteration [Hartree] and the iteration cap. "
            "n_alpha - n_beta = M - 1 for spin multiplicity M = 2S + 1 "
            "(1 singlet, 2 doublet, 3 triplet), and n_alpha + n_beta must "
-           "equal the electron count N_e = sum(Z) - charge of the frame — a "
+           "equal N_e = sum(Z - N_core) - charge. An occupation "
            "mismatch raises ValueError at run() / forces(), when the frame "
            "fixes N_e. An unknown basis name raises ValueError here.")
         .def_prop_ro(
@@ -666,7 +666,7 @@ void bind_scf(nb::module_& m) {
            "(beta) electron counts, exchange-correlation functional name, "
            "molecular charge [e], SCF tolerance on the energy change per "
            "iteration [Hartree] and the iteration cap. As for UHF, "
-           "n_alpha + n_beta must equal N_e = sum(Z) - charge, checked at "
+           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge at "
            "run() / forces().")
         .def_prop_ro(
             "n_alpha",
