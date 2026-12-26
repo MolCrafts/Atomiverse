@@ -51,6 +51,26 @@ cuda = "implemented"
 reason = "Standalone cut and screened Coulomb have archived LAMMPS cases in regressions/forcefield/coulomb-special. No live benchmark row exists."
 
 [[capabilities]]
+id = "forcefield.coulomb.dsf"
+chapter = "force-fields.md"
+label = "Damped shifted force Coulomb"
+scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS coul/dsf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
+
+[[capabilities]]
+id = "forcefield.coulomb.wolf"
+chapter = "force-fields.md"
+label = "Wolf Coulomb"
+scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS coul/wolf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
+
+[[capabilities]]
 id = "forcefield.tip4p.cut"
 chapter = "force-fields.md"
 label = "Implicit TIP4P with cutoff LJ and Coulomb"
@@ -678,6 +698,35 @@ rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
 reason = "Public C++ replay against PySCF 2.15.1 in regressions/scf/tddft. The live benchmark framework has no UHF-TDA adapter."
+[[capabilities]]
+id = "cell-iso"
+chapter = "optimization.md"
+label = "Isotropic cell relaxation"
+scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-aniso"
+chapter = "optimization.md"
+label = "Anisotropic cell relaxation"
+scope = "Independent orthorhombic edge updates, masked stress convergence and nonzero targets in metal and reduced units."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-joint"
+chapter = "optimization.md"
+label = "Joint atomic and isotropic cell relaxation"
+scope = "Force-normalized displacement followed by affine scaling, including zero force and atom-only steps."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
 id = "dft.gpw.plus-u"

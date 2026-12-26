@@ -613,6 +613,7 @@ atv_unit_test(cpu/potentials/test_improper_harmonic.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_born.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_buck.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_coul_cut.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_pair_damped_coulomb.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_coul_soft.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_dpd.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_gaussian_coul.cpp REQUIRES POTENTIALS)
@@ -902,6 +903,7 @@ atv_unit_test(cuda/minimize/test_internal_coordinates.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
+atv_unit_test(cuda/minimize/test_cell_relax.cu REQUIRES MINIMIZER)
 
 # ── cuda/neighbor ─────────────────────────────────────────────────────
 atv_unit_test(cuda/neighbor/test_atom_cell_sort.cu
@@ -960,6 +962,7 @@ atv_unit_test(cuda/potentials/test_pair_buck.cu REQUIRES EVALUATE NEIGHBOR POTEN
 atv_unit_test(cuda/potentials/test_pair_morse.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_soft.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_coul_cut.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/potentials/test_pair_damped_coulomb.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_cut_tip4p_cut.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_gb_obc2.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_sw.cu REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
