@@ -187,6 +187,12 @@ QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
 POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
 
+For a periodic frame, choose a compact QM region. Each real QM atom must
+lie in its unique nearest image relative to the first QM row when the
+molecule is whole. The evaluator reconstructs that geometry for vacuum SCF
+and uses the nearest image of each MM bond partner relative to its QM host.
+Extended regions that span multiple images are unsupported.
+
 Each bond crossing the mask adds a hydrogen at fraction `term.link_scale`
 (default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
 atom rows in `bonds.atomi` and `bonds.atomj` plus `bonds.type_id`.

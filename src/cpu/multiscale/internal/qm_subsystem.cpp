@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
@@ -230,11 +231,25 @@ void QmSubsystem::refresh_(Frame& frame) {
     auto qfy = qm_frame_->span(kAtom_fy);
     auto qfz = qm_frame_->span(kAtom_fz);
 
+    // Keep the vacuum molecule together without changing the parent Frame.
+    // Each MM partner uses its own reconstructed host as the image origin.
+    using Position = std::array<double, 3>;
+    const bool periodic = image_molecule && frame.box.volume() > 0.;
+    const auto image = [&](int i, const Position& origin) -> Position {
+        if (!periodic)
+            return {x[i], y[i], z[i]};
+        double dx = x[i] - origin[0], dy = y[i] - origin[1],
+               dz = z[i] - origin[2];
+        frame.box.min_image(dx, dy, dz);
+        return {origin[0] + dx, origin[1] + dy, origin[2] + dz};
+    };
+    const int first = qm_rows_.front();
+    const Position anchor{x[first], y[first], z[first]};
     for (std::size_t k = 0; k < qm_rows_.size(); ++k) {
-        const int i = qm_rows_[k];
-        qx[k] = x[i];
-        qy[k] = y[i];
-        qz[k] = z[i];
+        const auto q = image(qm_rows_[k], anchor);
+        qx[k] = q[0];
+        qy[k] = q[1];
+        qz[k] = q[2];
         qtype[k] = qm_z_[k]; // species Z of the parent row
         qtag[k] = static_cast<TagInt>(k + 1);
         qmass[k] = 1.0;
@@ -243,9 +258,10 @@ void QmSubsystem::refresh_(Frame& frame) {
     for (const auto& rl : resolved_links_) {
         const int h = rl.fqm_h_row;
         double hx, hy, hz;
-        place_link_hydrogen(x[rl.qm_row], y[rl.qm_row], z[rl.qm_row],
-                            x[rl.mm_row], y[rl.mm_row], z[rl.mm_row],
-                            link_scale, hx, hy, hz);
+        const auto q = image(rl.qm_row, anchor);
+        const auto m = image(rl.mm_row, q);
+        place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx,
+                            hy, hz);
         qx[h] = hx;
         qy[h] = hy;
         qz[h] = hz;

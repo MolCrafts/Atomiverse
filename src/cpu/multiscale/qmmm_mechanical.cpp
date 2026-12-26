@@ -15,7 +15,7 @@ QmmmMechanical::QmmmMechanical(std::vector<LJTypeCoeff> cross_lj,
     : vdw_(std::move(cross_lj), lj_cutoff) {}
 
 void QmmmMechanical::build(const BuildContext& ctx) {
-    // Any QmEngine; embedding never required.
+    sub_.image_molecule = true;
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1,
                /*require_embedding=*/false);
 }

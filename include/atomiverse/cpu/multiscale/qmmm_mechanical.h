@@ -18,6 +18,8 @@ namespace cpu {
 /// @brief Mechanical embedding: E_QM(vacuum) + E_QM–MM^{LJ} + E_QM–MM^{Coul}.
 ///
 /// The QM region comes from `kAtomQm`. Any `QmEngine` can evaluate it.
+/// In periodic cells the QM region must fit in the nearest images around
+/// its first atom. Each link follows the minimum image from its QM host.
 /// External charges on a borrowed engine are cleared before evaluation.
 /// Classical cross-Coulomb reads both sides' `kAtom_charge` (QM charges may
 /// be nonzero — unlike electrostatic embedding).

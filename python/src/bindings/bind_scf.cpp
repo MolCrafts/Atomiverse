@@ -376,7 +376,9 @@ void bind_scf(nb::module_& m) {
     nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
         "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
-        "Use with Evaluate. Energies and cutoff follow run units.")
+        "Use with Evaluate. Energies and cutoff follow run units. "
+        "Periodic QM regions must fit in the nearest images around the first "
+        "QM atom. Each link uses the nearest MM image to its QM host.")
         .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(),
              nb::arg("cross_lj"), nb::arg("lj_cutoff"))
         .def(
