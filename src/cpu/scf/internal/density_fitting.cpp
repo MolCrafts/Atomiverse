@@ -7,6 +7,10 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -351,6 +355,22 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                            W_.data(), n_aux_, 0.0, fitted.data(), rows);
     M3 = RealMatrix{};
 
+    // Whitening mixes only auxiliary functions. A pair absent from
+    // indices is exactly zero for every P, including its reflection.
+    support_.assign((n_ao_ + kTile - 1) / kTile, {n_ao_, 0});
+    for (const auto& [mn, nm] : indices) {
+        for (const int pair : {mn, nm}) {
+            auto& span = support_[pair / n_ao_ / kTile];
+            const int nu = pair % n_ao_;
+            span.begin = std::min(span.begin, nu);
+            span.end = std::max(span.end, nu + 1);
+        }
+    }
+    if (std::all_of(support_.begin(), support_.end(), [&](Support span) {
+            return span.begin == 0 && span.end == n_ao_;
+        }))
+        support_.clear();
+
     // Restore contiguous symmetric slices for exchange and RI-MP2.
     B_ = RealMatrix::from_shape({n2, std::size_t(n_aux_)});
 #pragma omp parallel for schedule(static)
@@ -404,7 +424,7 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const {
     if (C.shape()[0] != n)
         throw std::invalid_argument(
             "DensityFitting::k_fitted: coefficient rows != n_ao");
-    // Two level-3 calls per auxiliary block (Weigend 2002 exchange):
+    // Auxiliary panel contractions (Weigend 2002 exchange):
     //   S = Xᵀ C, with X the (n, n·nb) column-major view of the block's
     //   contiguous B columns, X(ν, μ + n P) = B^P_μν, so
     //   S(μ + n P, i) = Σ_ν B^P_μν C_νi = T^P_μi;
@@ -412,27 +432,65 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const {
     //   gives K ±= Z Zᵀ = Σ_P T^P (T^P)ᵀ over the positive / negative
     //   column ranges i < n_pos / i ≥ n_pos.
     // Keep the half-transform near cache size for immediate reuse by SYRK.
-    constexpr std::size_t kBufferDoubles = std::size_t(1) << 20;
+    constexpr std::size_t kBufferDoubles = std::size_t(1) << 18;
     const std::size_t nb_block =
         std::min(naux, std::max<std::size_t>(1, kBufferDoubles / (n * ncol)));
-    auto S = RealVector::from_shape({n * nb_block * ncol});
     const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
-    for (std::size_t p0 = 0; p0 < naux; p0 += nb_block) {
-        const int nb = static_cast<int>(std::min(nb_block, naux - p0));
-        const int rows = in * nb;
-        linalg::internal::gemm('T', 'N', rows, ic, in, 1.0,
-                               B_.data() + p0 * n * n, in, C.data(), in, 0.0,
-                               S.data(), rows);
-        if (n_pos > 0)
-            linalg::internal::syrk_lower('N', in, nb * n_pos, 1.0, S.data(), in,
-                                         1.0, K.data(), in);
-        if (n_neg > 0)
-            linalg::internal::syrk_lower(
-                'N', in, nb * n_neg, -1.0,
-                S.data() + static_cast<std::size_t>(rows) * n_pos, in, 1.0,
-                K.data(), in);
+    int workers = 1;
+#ifdef _OPENMP
+    workers = std::min(omp_get_max_threads(),
+                       static_cast<int>((naux + nb_block - 1) / nb_block));
+#endif
+    std::vector<RealMatrix> partial(workers);
+    for (auto& block : partial)
+        block = xt::zeros<double>({n, n});
+    auto scratch = RealVector::from_shape({n * nb_block * ncol * workers});
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (int worker = 0; worker < workers; ++worker) {
+        auto* S = scratch.data() + worker * n * nb_block * ncol;
+        auto& sum = partial[worker];
+        // Divide slices before blocking so the last panel does not leave
+        // one worker with an extra full panel.
+        const auto end = (worker + 1) * naux / workers;
+        for (std::size_t p0 = worker * naux / workers; p0 < end;
+             p0 += nb_block) {
+            const int nb = static_cast<int>(std::min(nb_block, end - p0));
+            const int rows = in * nb;
+            const auto* B = B_.data() + p0 * n * n;
+            if (support_.empty()) {
+                linalg::internal::gemm('T', 'N', rows, ic, in, 1.0, B, in,
+                                       C.data(), in, 0.0, S, rows);
+            } else {
+                for (int p = 0; p < nb; ++p)
+                    for (int mu = 0; mu < in; mu += kTile) {
+                        const auto [first, last] = support_[mu / kTile];
+                        const int width = std::min(kTile, in - mu);
+                        const int row = p * in + mu;
+                        if (first >= last) {
+                            for (int i = 0; i < ic; ++i)
+                                std::fill_n(S + i * std::size_t(rows) + row,
+                                            width, 0.0);
+                            continue;
+                        }
+                        linalg::internal::gemm(
+                            'T', 'N', width, ic, last - first, 1.0,
+                            B + row * n + first, in, C.data() + first, in, 0.0,
+                            S + row, rows);
+                    }
+            }
+            if (n_pos > 0)
+                linalg::internal::syrk_lower('N', in, nb * n_pos, 1.0, S, in,
+                                             1.0, sum.data(), in);
+            if (n_neg > 0)
+                linalg::internal::syrk_lower(
+                    'N', in, nb * n_neg, -1.0,
+                    S + static_cast<std::size_t>(rows) * n_pos, in, 1.0,
+                    sum.data(), in);
+        }
     }
+    for (const auto& sum : partial)
+        K += sum;
     for (std::size_t mu = 0; mu < n; ++mu)
         for (std::size_t nu = mu + 1; nu < n; ++nu)
             K(mu, nu) = K(nu, mu);

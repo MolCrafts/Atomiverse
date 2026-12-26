@@ -60,3 +60,15 @@ Schwarz bound screens a pair for every auxiliary shell, its entire row is
 zero before and after multiplication by \(W^T\). With \(r\) surviving
 AO rows the product costs \(O(rq^2)\). Expanding both symmetric entries into
 the full tensor costs \(O(n^2q)\) and preserves the exchange and MP2 layout.
+
+In the fitted SCF exchange step, each tile of Cartesian rows \(\mu\) uses
+the smallest interval \(I\) containing all surviving column indices
+\(\nu\) in that tile, including reflected pairs. Thus
+\(T^P_{\mu i}=\sum_{\nu\in I} B^P_{\mu\nu} C_{\nu i}\) drops only
+zeros. With mean interval width \(w\) weighted by tile height and \(c\)
+density factors, the transform costs \(O(qncw)\). Each worker processes a
+disjoint range of auxiliary slices and accumulates the positive and
+negative contributions to exchange with symmetric rank updates costing
+\(O(qn^2c)\) overall. The reduction changes summation order, so the same
+five energy tolerances above apply. Each worker stores one exchange matrix
+and one panel of transformed coefficients.

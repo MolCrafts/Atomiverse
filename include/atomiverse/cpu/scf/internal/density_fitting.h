@@ -132,6 +132,12 @@ class DensityFitting {
     /// +1, the rest with −1 (level-3 BLAS per auxiliary block).
     RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
 
+    // Half-open ν support of each μ tile across all auxiliary slices.
+    struct Support {
+        int begin, end;
+    };
+    static constexpr int kTile = 32;
+    std::vector<Support> support_;
     int n_ao_ = 0;
     int n_aux_ = 0;
     double lindep_threshold_;
