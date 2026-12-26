@@ -370,3 +370,7 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::CoulLong
 
 ::: ATV::cuda::PairCoulSoft
+
+## Vibrational modes from a Cartesian Hessian
+
+::: ATV::cpu::vib::Hessian::run_from_cartesian
