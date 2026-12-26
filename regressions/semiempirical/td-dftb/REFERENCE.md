@@ -10,6 +10,14 @@ absolute. Oscillator strengths must agree within **1e-6** absolute.
 The requested states are resolved in both decks. Check each channel
 separately in ascending order, including the symmetry-dark first root.
 
+Replay each deck and spin in 20, 4 and 6 Å boxes at fixed Cartesian
+coordinates. Cluster calculations use only the zero translation for
+the Hamiltonian, overlap, repulsion and their derivatives. Periodic
+calculations retain image sums. The compact boxes expose accidental
+image contributions even when the charge kernel is isolated.
+The 20 Å water Frame energy must also match the
+[DFTB+ 24.1 water pin](../dftb2/REFERENCE.md) of −110.9590 ± 0.05 eV.
+
 From the repository root with the mio-1-1 directory in `SK`, DFTB+ on
 PATH and the Python package available, run
 

@@ -251,7 +251,10 @@ double max_sk_cutoff(const std::vector<const DftbElementRow*>& el) {
 
 std::vector<LatVec>
 lattice_images_for(const cpu::Box& box,
-                   const std::vector<const DftbElementRow*>& el) {
+                   const std::vector<const DftbElementRow*>& el,
+                   bool periodic) {
+    if (!periodic)
+        return {LatVec{}};
     return enumerate_lattice(box.cell(), max_sk_cutoff(el));
 }
 
@@ -360,18 +363,18 @@ struct SccResult {
     std::vector<CplxMatrix> Wbk;
 };
 
-/// Build lattice-summed H0/S at the Γ-point (molecular limit when L ≫ r_cut).
+/// Build H0/S at Γ with the same boundary as the SCC kernel.
 void build_h0_s(int n_at, int n_ao,
                 const std::vector<const DftbElementRow*>& el,
                 const std::vector<int>& ao0, const int* type,
                 const StorageReal* x, const StorageReal* y,
-                const StorageReal* z, const cpu::Box& box,
+                const StorageReal* z, const cpu::Box& box, bool periodic,
                 linalg::RealMatrix& H0, linalg::RealMatrix& S) {
     H0.resize({static_cast<std::size_t>(n_ao), static_cast<std::size_t>(n_ao)});
     S.resize(H0.shape());
     H0.fill(0.0);
     S.fill(0.0);
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, periodic);
 
     // Onsite (T = 0, a = b): diagonal e_s / e_p and S = 1.
     for (int a = 0; a < n_at; ++a) {
@@ -425,8 +428,9 @@ void build_h0_s(int n_at, int n_ao,
 double repulsive_energy(int n_at, const int* type, const StorageReal* x,
                         const StorageReal* y, const StorageReal* z,
                         const cpu::Box& box,
-                        const std::vector<const DftbElementRow*>& el) {
-    const auto images = lattice_images_for(box, el);
+                        const std::vector<const DftbElementRow*>& el,
+                        bool periodic) {
+    const auto images = lattice_images_for(box, el, periodic);
     double e_rep = 0;
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -606,7 +610,7 @@ void build_h0_s_k(int n_at, int n_ao,
                   const double kappa[3], CplxMatrix& H0, CplxMatrix& S) {
     H0 = xt::zeros<Cplx>({n_ao, n_ao});
     S = xt::zeros<Cplx>({n_ao, n_ao});
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, /*periodic=*/true);
 
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -844,7 +848,7 @@ void analytic_forces_stress(
     // Accumulate ∂E/∂ε (before −1/Ω) in Voigt order.
     double dE_de[6] = {0, 0, 0, 0, 0, 0};
 
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, gam.periodic());
 
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -1115,7 +1119,7 @@ void analytic_forces_restricted_kmesh(
                                 xt::zeros<double>({kSkBlock, kSkBlock}),
                                 xt::zeros<double>({kSkBlock, kSkBlock})};
 
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, gam.periodic());
     std::vector<Cplx> conj_phase(nk);
     double max_imag = 0;
     // ∂E/∂ε before the −1/Ω, in Voigt order.
@@ -2086,7 +2090,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, type, false);
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, H0, S);
+    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     // A neutral start is only the *default* guess; an MD caller can hand over
@@ -2147,7 +2151,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
             e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
                      * dq[static_cast<std::size_t>(b)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
     for (int o = 0; o < n_occ; ++o)
         e_band += 2.0 * eps(o);
@@ -2307,7 +2312,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
                      * dq[static_cast<std::size_t>(b)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
     SccResult out;
     out.energy = e_band + e_scc + e_rep;
@@ -2339,7 +2345,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         throw std::runtime_error("DFTB2: n_alpha/n_beta exceeds basis size");
 
     prepare_gamma(n_at, n_ao, type, true);
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, H0, S);
+    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0);
@@ -2461,7 +2467,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
                   * mspin[static_cast<std::size_t>(a)]
                   * mspin[static_cast<std::size_t>(a)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
     for (int o = 0; o < n_alpha; ++o)
         e_band += epsA(o);
@@ -2728,7 +2735,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             }
     }
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
     SccResult out;
     out.energy = e_band + e_scc + e_spin + e_rep;

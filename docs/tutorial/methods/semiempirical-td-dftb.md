@@ -43,6 +43,13 @@ bare = method.td_casida(frame, 1, n_occ_window=1, n_virt_window=1, coupling_scal
 print(bare.ks_gap_ev)
 ```
 
+Use `av.DftbBoundary.cluster` for an isolated molecule. With the Cartesian
+coordinates fixed, replacing the example box with `molpy.Box.cube(4.0)`
+leaves the ground state and excitation spectrum unchanged. The default
+`av.DftbBoundary.lattice` includes periodic images, so changing the box
+changes the physical system. Optional D3 dispersion has its own
+`d3_periodic` setting.
+
 Expect singlets near 18.03938 and 19.91333 eV and triplets near 18.03938
 and 19.33511 eV. The lowest transition has zero Mulliken transition charge
 by reflection symmetry through the molecular plane. It stays at the bare

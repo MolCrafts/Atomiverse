@@ -236,6 +236,36 @@ TEST(DFTB2, ForcesMatchesDftbPlusH2Energy) {
     EXPECT_NEAR(dftb.last_energy(), kPin, 5e-3);
 }
 
+TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters) {
+    for (int multiplicity : {1, 3}) {
+        auto large = qm::make_h2(0.74);
+        auto small = qm::make_h2(0.74);
+        small.box = cpu::Box::cubic(2.0);
+        DFTB2 d{DftbSkSet::MioSketch, 0, multiplicity};
+        d.boundary = DftbBoundary::cluster;
+        d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+        d.forces(large);
+        const double rep = d.last_e_rep();
+        const double energy = d.last_energy();
+        d.forces(small);
+        EXPECT_DOUBLE_EQ(d.last_e_rep(), rep);
+        EXPECT_NEAR(d.last_energy(), energy, 1e-10);
+        EXPECT_NEAR(small.span(kAtom_fx)[0], large.span(kAtom_fx)[0], 1e-10);
+    }
+}
+
+TEST(DFTB2, RunIncludesRepulsiveImagesForLattices) {
+    auto f = qm::make_h2(0.74);
+    f.box = cpu::Box::cubic(2.0);
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    d.run(f);
+    const double isolated = d.last_e_rep();
+    d.boundary = DftbBoundary::lattice;
+    d.run(f);
+    EXPECT_GT(std::abs(d.last_e_rep() - isolated), 1e-6);
+}
+
 // ── td_casida(): admission ─────────────────────────────────────────────
 
 TEST(DFTB2, TdCasidaUsesRestrictedFullResponse) {

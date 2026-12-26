@@ -13,7 +13,7 @@ HA_EV = 27.211386245988
 DECKS = Path(__file__).resolve().parents[3] / "tools/tb_oracle/inputs/dftbplus"
 
 
-def molecule(z, xyz):
+def molecule(z, xyz, length=20.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -22,7 +22,7 @@ def molecule(z, xyz):
     atoms.insert("mass", np.where(np.array(z) == 1, 1.008, 15.999))
     atoms.insert("atomic_number", np.array(z, np.uint32))
     frame["atoms"] = atoms
-    frame.box = molpy.Box.cube(20.0)
+    frame.box = molpy.Box.cube(length)
     return frame
 
 
@@ -64,47 +64,78 @@ if __name__ == "__main__":
     method.spin_w_ha = av.kDftbSpinConstantsPbeHa
     check_analytic(method)
     species = {"td_dftb_h4": [1] * 4, "td_dftb_h2o": [8, 1, 1]}
-    required = {(deck, spin) for deck in species for spin in ("singlet", "triplet")}
+    lengths = (20.0, 4.0, 6.0)
+    required = {
+        (deck, spin, length)
+        for deck in species
+        for spin in ("singlet", "triplet")
+        for length in lengths
+    }
     for pin in map(json.loads, sys.stdin):
         deck, spin = pin["deck"], pin["channel"]
-        required.remove((deck, spin))
+        assert "DFTB+ release 26.1" in pin["version"]
         channel = getattr(av.TdDftbChannel, spin)
         xyz = np.loadtxt(DECKS / deck / "geo.gen", skiprows=2)[:, 2:]
-        frame = molecule(species[deck], xyz)
-        method.run(frame)
-        np.testing.assert_allclose(
-            -np.array(method.last_mulliken_dq()), pin["charges_e"], atol=1e-6, rtol=0
-        )
-        result = method.td_casida(frame, 2, channel)
-        eps = np.array(pin["eigenvalues_ha"])
-        gaps = eps[result.pair_virt] - eps[result.pair_occ]
-        np.testing.assert_allclose(
-            result.ks_gap_ev, sorted(gaps * HA_EV)[:2], atol=1e-4, rtol=0
-        )
-        check_structural(method, frame, result)
-        np.testing.assert_allclose(
-            result.energy_ev, pin["energy_ev"], atol=1e-4, rtol=0
-        )
-        np.testing.assert_allclose(
-            result.oscillator_strength, pin["oscillator_strength"], atol=1e-6, rtol=0
-        )
-        # Half scale reproduces the former factor-two response.
-        old = method.td_casida(frame, 2, channel, coupling_scale=0.5)
-        delta = np.abs(np.array(old.energy_ev) - pin["energy_ev"])
-        assert np.max(delta) > 1e-4
-        print(
-            json.dumps(
-                dict(
-                    version=pin["version"],
-                    deck=deck,
-                    spin=spin,
-                    energy_ev=result.energy_ev,
-                    error_ev=np.abs(
-                        np.array(result.energy_ev) - pin["energy_ev"]
-                    ).tolist(),
-                    control_error_ev=delta.tolist(),
+        for length in lengths:
+            required.remove((deck, spin, length))
+            frame = molecule(species[deck], xyz, length)
+            method.run(frame)
+            energy = float(frame.meta["energy"])
+            if deck == "td_dftb_h2o" and length == 20.0:
+                np.testing.assert_allclose(energy, -110.9590, atol=0.05, rtol=0)
+            charges = -np.array(method.last_mulliken_dq())
+            np.testing.assert_allclose(charges, pin["charges_e"], atol=1e-6, rtol=0)
+            result = method.td_casida(frame, 2, channel)
+            assert (
+                len(result.energy_ev)
+                == len(result.ks_gap_ev)
+                == len(result.oscillator_strength)
+                == 2
+            )
+            eps = np.array(pin["eigenvalues_ha"])
+            gaps = eps[result.pair_virt] - eps[result.pair_occ]
+            expected_gaps = np.sort(gaps * HA_EV)[:2]
+            np.testing.assert_allclose(
+                result.ks_gap_ev, expected_gaps, atol=1e-4, rtol=0
+            )
+            check_structural(method, frame, result)
+            np.testing.assert_allclose(
+                result.energy_ev, pin["energy_ev"], atol=1e-4, rtol=0
+            )
+            np.testing.assert_allclose(
+                result.oscillator_strength,
+                pin["oscillator_strength"],
+                atol=1e-6,
+                rtol=0,
+            )
+            # Half scale reproduces the former factor-two response.
+            old = method.td_casida(frame, 2, channel, coupling_scale=0.5)
+            delta = np.abs(np.array(old.energy_ev) - pin["energy_ev"])
+            assert np.max(delta) > 1e-4
+            print(
+                json.dumps(
+                    dict(
+                        version=pin["version"],
+                        deck=deck,
+                        spin=spin,
+                        box_angstrom=length,
+                        ground_energy_ev=energy,
+                        charges_e=charges.tolist(),
+                        charge_error_e=np.abs(charges - pin["charges_e"]).tolist(),
+                        gaps_ev=result.ks_gap_ev,
+                        gap_error_ev=np.abs(result.ks_gap_ev - expected_gaps).tolist(),
+                        strengths=result.oscillator_strength,
+                        strength_error=np.abs(
+                            np.array(result.oscillator_strength)
+                            - pin["oscillator_strength"]
+                        ).tolist(),
+                        energy_ev=result.energy_ev,
+                        error_ev=np.abs(
+                            np.array(result.energy_ev) - pin["energy_ev"]
+                        ).tolist(),
+                        control_error_ev=delta.tolist(),
+                    )
                 )
             )
-        )
     if required:
         raise ValueError(f"Missing cases {required}")
