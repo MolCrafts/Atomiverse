@@ -200,9 +200,9 @@ void PairLJCut::build(const BuildContext& ctx) {
     special_.s13 = s13_;
     special_.s14 = s14_;
     any_special_ = special_.active();
-    has_partial_special_ = (s12_ > 0.0 && s12_ < 1.0)
-                           || (s13_ > 0.0 && s13_ < 1.0)
-                           || (s14_ > 0.0 && s14_ < 1.0);
+    has_partial_special_ = (s12_ != 0.0 && s12_ != 1.0)
+                           || (s13_ != 0.0 && s13_ != 1.0)
+                           || (s14_ != 0.0 && s14_ != 1.0);
     special_.clear();
     if (!any_special_)
         return;
@@ -275,6 +275,15 @@ struct LJCutKernel {
                     : 0};
     }
 
+    // Mask both the reciprocal and the offset so skin entries contribute
+    // exactly zero without a data-dependent branch in the uniform tail.
+    md::PairTerm uniform(double r2, double sc, double active) const {
+        const double r2inv = active / r2;
+        const double r6inv = r2inv * r2inv * r2inv * sig6;
+        return {sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv),
+                sc * (eps4 * (r6inv * r6inv - r6inv) - active * vshift)};
+    }
+
     md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
         const double sc = (scales != nullptr) ? scales[entry] : double(1);
         double fpair, epair;
@@ -303,10 +312,7 @@ struct LJCutKernel {
             fpair *= sc;
             epair *= sc;
         } else {
-            const double r2inv = double(1) / r2;
-            const double r6inv = r2inv * r2inv * r2inv * sig6;
-            fpair = sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv);
-            epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
+            return uniform(r2, sc, 1.0);
         }
         return {fpair, epair};
     }
@@ -347,11 +353,11 @@ struct LJCutKernel {
 /// xsimd's batch operator+ stays unfused. We measure and report
 /// the actual delta; if it exceeds 1e-12 the spec acceptance gate
 /// (ac-012) will need a tolerance refinement (caller's call).
+template <bool gather>
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
-    bool gather = false; ///< per-pair coefficients / weights: gathered loop
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
@@ -638,9 +644,14 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double dy = yi - y[j];
                 const double dz = zi - z[j];
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= rc_sq)
-                    continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                md::PairTerm t;
+                if constexpr (gather) {
+                    if (r2 >= rc_sq)
+                        continue;
+                    t = term(ri, j, entry0 + jj, r2);
+                } else {
+                    t = uniform(r2, 1.0, double(r2 < rc_sq));
+                }
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
                 const double fzp = t.fpair * dz;
@@ -756,14 +767,13 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         // generic survivor walk with the scalar kernel.
         sums = loop_.run(walk, rows, base);
     } else {
-        LJCutSimdKernel simd{base};
-        simd.px = f.span(kAtom_x);
-        simd.py = f.span(kAtom_y);
-        simd.pz = f.span(kAtom_z);
-        // Per-type coefficients, or partial special weights, vary per pair:
-        // the gathered loop packs each lane's record next to its coordinates.
-        simd.gather = table_.has_value() || has_partial_special_;
-        sums = loop_.run(walk, rows, simd);
+        const auto* x = f.span(kAtom_x).data();
+        const auto* y = f.span(kAtom_y).data();
+        const auto* z = f.span(kAtom_z).data();
+        if (table_ || has_partial_special_)
+            sums = loop_.run(walk, rows, LJCutSimdKernel<true>{base, x, y, z});
+        else
+            sums = loop_.run(walk, rows, LJCutSimdKernel<false>{base, x, y, z});
     }
     const double energy_total = sums.energy;
 
