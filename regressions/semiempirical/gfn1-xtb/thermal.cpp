@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 
@@ -10,7 +11,7 @@ int main() {
     int n;
     double temperature;
     while (std::cin >> n >> temperature) {
-        if (temperature != 0 || n < 1)
+        if (n < 1)
             return 2;
         cpu::Frame f(n);
         for (int i = 0; i < n; ++i) {
@@ -20,7 +21,8 @@ int main() {
             f.span(kAtom_mass)[i] = 1;
         }
         f.box = cpu::Box::cubic(30);
-        cpu::semiempirical::GFN1 m;
+        auto energy_frame = f;
+        cpu::semiempirical::GFN1 m{0, 1, temperature};
         m.with_forces = true;
         m.scc_tol = 1e-11;
         m.max_scc = 500;
@@ -35,10 +37,34 @@ int main() {
         ev.run(f);
         if (!std::cin || !(m.last_scc_residual() <= 1e-11))
             return 1;
+        // Compare the default to explicit zero, and verify energy-only reuse
+        // of the same thermodynamic state at every temperature.
+        cpu::semiempirical::GFN1 cold, warm{0, 1, temperature};
+        auto& energy_only = temperature == 0 ? cold : warm;
+        energy_only.scc_tol = m.scc_tol;
+        energy_only.max_scc = m.max_scc;
+        cpu::Evaluate single;
+        single.set_units("metal");
+        single.on(evaluate::Phase::evaluate).add_ref(energy_only);
+        single.build();
+        single.run(energy_frame);
+        if (!(std::abs(energy_frame.meta.get(kEnergy) - f.meta.get(kEnergy))
+              <= 1e-10)
+            || !(std::abs(m.last_energy() - f.meta.get(kEnergy)) <= 1e-10)
+            || !(std::abs(m.last_internal_energy()
+                          - energy_only.last_internal_energy())
+                 <= 1e-10))
+            return 3;
         std::cout << std::setprecision(17) << "GFN1 " << f.meta.get(kEnergy);
         for (int i = 0; i < n; ++i)
             std::cout << " " << f.span(kAtom_fx)[i] << " "
                       << f.span(kAtom_fy)[i] << " " << f.span(kAtom_fz)[i];
-        std::cout << std::endl;
+        for (double x : m.last_occupations())
+            std::cout << " " << x;
+        for (double x : m.last_charges())
+            std::cout << " " << x;
+        std::cout << " " << m.last_electron_count() << " " << m.last_entropy()
+                  << " " << m.last_internal_energy() << " "
+                  << m.last_scc_residual() << std::endl;
     }
 }

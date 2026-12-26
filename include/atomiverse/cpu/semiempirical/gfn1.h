@@ -2,7 +2,9 @@
 /// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <span>
 #include <string>
+#include <vector>
 
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/component/semiempirical.h"
@@ -12,7 +14,7 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 
-/// @brief GFN1-xTB total energy and analytic nuclear forces for H/C/N/O.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -22,10 +24,10 @@ namespace semiempirical {
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
 /// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8 only.
 ///
-/// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
+/// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Closed shell
-/// only. Units on the public surface: energy [eV], positions [Å], forces
-/// [eV/Å].
+/// only. Frame energy and forces use the run units. The method reports
+/// energies in eV and entropy in units of the Boltzmann constant.
 ///
 /// Oracle: **xtb** (never OpenMOPAC / DFTB+). Pins:
 /// `regressions/semiempirical/gfn1-xtb/` (energy),
@@ -51,14 +53,18 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     const int charge;
     /// @brief Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
     const int multiplicity;
-    /// @brief When true, write analytic forces F=−∇E [eV/Å] on launch.
+    /// @brief When true, add analytic forces F=−∇A in run units on launch.
     bool with_forces = false;
+
+    /// @brief Electronic temperature [K]. At or below 0.1 K, fill integer pairs.
+    const double electronic_temperature;
 
     /// @brief GFN1-xTB.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    explicit GFN1(int charge = 0, int multiplicity = 1)
-        : charge(charge), multiplicity(multiplicity) {}
+    /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
+    explicit GFN1(int charge = 0, int multiplicity = 1,
+                  double electronic_temperature = 0);
 
     std::string name() const override { return "gfn1"; }
 
@@ -69,7 +75,23 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
-    /// @brief Last total energy E_EHT+γ+Γ+rep+D3 [eV].
+    /// @brief Spin-summed occupations in ascending orbital energy order.
+    /// @return Electrons per orbital, valid until the next evaluation.
+    std::span<const double> last_occupations() const { return occupations_; }
+    /// @brief Mulliken charges in Frame order.
+    /// @return Charges [e], valid until the next evaluation.
+    std::span<const double> last_charges() const { return charges_; }
+    /// @brief Accepted density trace.
+    /// @return Tr(PS) [electrons].
+    double last_electron_count() const { return electron_count_; }
+    /// @brief Electronic entropy.
+    /// @return S/kB [dimensionless].
+    double last_entropy() const { return entropy_; }
+    /// @brief Total energy before the electronic entropy correction.
+    /// @return Internal energy [eV].
+    double last_internal_energy() const { return internal_energy_; }
+    /// @brief Last Helmholtz free energy.
+    /// @return U − TS [eV].
     double last_energy() const { return energy_; }
     /// @brief Last SCC residual max|Δq_shell| [e].
     double last_scc_residual() const { return scc_residual_; }
@@ -77,6 +99,8 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    std::vector<double> occupations_, charges_;
+    double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;

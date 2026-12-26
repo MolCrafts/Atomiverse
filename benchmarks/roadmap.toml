@@ -86,11 +86,11 @@ reason = "Only fresh public-API CPU executions of the declared fixed-geometry in
 id = "semiempirical.gfn1.fermi"
 chapter = "semiempirical.md"
 label = "GFN1-xTB closed-shell free energy and analytic forces"
-scope = "Isolated H/C/N/O molecules. Public CPU integer cases and internal thermal diagnostics against native xtb 6.8.0."
+scope = "Isolated H/C/N/O molecules. Public CPU free energies, forces and thermal diagnostics against native xtb 6.8.0."
 rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
-reason = "Thermal occupations and charge diagnostics still need public entry and independent verification."
+reason = "Public thermal cases need independent verification and benchmark migration."
 
 [[capabilities]]
 id = "excited-states.rhf.cis"

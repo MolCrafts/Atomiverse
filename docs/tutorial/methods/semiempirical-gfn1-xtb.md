@@ -9,21 +9,58 @@ on-site third-order \(\Gamma q^3\), exponential pair repulsion and D3(BJ) with
 the GFN1 damping set. GFN-xTB is **not** DFTB3++ — different Hamiltonian,
 tables, and oracle (xtb only).
 
-The concrete method is `cpu::semiempirical::GFN1{charge, multiplicity}`
-(defaults 0 and 1) with members `with_forces`, `scc_tol`, `max_scc`,
-`mix_beta`; there is no public `*Config` and no `make_*` / `build_*`. It is
-mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate`; the energy lands on
-`kEnergy` [eV] and, with `with_forces = true`, closed-form forces on
-`kAtom_f*` [eV/Å]. Native in-tree tables only — **no** `libxtb`. The sections
-cover the CPU total energy of methane and analytic forces on off-equilibrium
-water. See also [Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md)
-(SE product surface; NDDO/AM1 is a different family with an OpenMOPAC oracle).
+## Electronic temperature
 
-Case: `ctest -R '^semiempirical/gfn1-xtb$'` — sources and oracle record in [`regressions/semiempirical/gfn1-xtb/`](../../../regressions/semiempirical/gfn1-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/gfn1-xtb --section <name>`.
+Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
+for an isolated closed-shell H/C/N/O molecule. The defaults are 0, 1 and
+0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
+lowest orbitals hold integer pairs. Above that threshold the chemical
+potential adjusts at every SCC iteration to conserve electron count.
+
+This example stretches hydrogen to 2.35 Å. At 10000 K the lowest two
+orbitals contain about 1.348 and 0.652 electrons.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/semiempirical/gfn1.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(30);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_x)[i] = i * 2.35;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::semiempirical::GFN1 method{0, 1, 10000};
+    method.with_forces = true;
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(method);
+    eval.build();
+    eval.run(frame);
+    std::cout << frame.meta.get(kEnergy) << " eV\n";
+    for (double n : method.last_occupations())
+        std::cout << n << " electrons\n";
+}
+```
+
+The Frame receives Helmholtz free energy \(A=U-TS\) and the requested
+forces \(-\nabla A\) in run units. After a successful evaluation,
+`last_energy()` and `last_internal_energy()` report A and U in eV,
+`last_entropy()` gives S in units of the Boltzmann constant, and
+`last_electron_count()` gives the density trace. `last_charges()` returns
+Mulliken charges in Frame order, positive for electron loss. Copy charge
+and occupation spans before running the method again.
 
 ## Method
 
-Closed-shell total energy on the public surface (internals in Hartree / Bohr):
+Closed-shell internal energy on the public surface (internals in Hartree / Bohr):
 
 \[
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
@@ -65,7 +102,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    \(\gamma_{ij}\) with \(g_{\exp}=2\) and harmonic-mean shell hardness.
    On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\). Anderson
    mixing (`mix_beta`, history 6) until \(\max|\Delta q_{\mathrm{shell}}| <
-   \texttt{scc\_tol}\). Integer occupation.
+   \texttt{scc\_tol}\). Use spin-summed occupations in both the density and energy-weighted density.
 4. **Repulsion.**
    \[
    E_{\mathrm{rep}}
@@ -90,7 +127,7 @@ and static H/C/N/O tables (tblite `gfn1.f90` / xtb `param_gfn1-xtb.txt`) in
 
 ## Oracle
 
-**xtb 6.7.1** only (EasyBuild `xtb/6.7.1-gcc-2025b-eb` on Arrhenius,
+The thermal archive uses **xtb 6.8.0** for methane, water, stretched hydrogen and formamide at 0, 300, 10000 and 20000 K. The historical sections below used **xtb 6.7.1** (EasyBuild `xtb/6.7.1-gcc-2025b-eb` on Arrhenius,
 `OMP_NUM_THREADS=1`), `--acc 0.01` (xtb SCF \(10^{-8}\) Eh); the GFN family is
 locked to xtb — never DFTB+ or OpenMOPAC as reference. Offline pins are
 hard-coded in the section binaries; xtb is never launched from ctest.
@@ -103,12 +140,6 @@ TOTAL ENERGY [Eh] and `gradient.txt` into `REFERENCE.md`).
 oracle: xtb
 oracle_version: 6.7.1
 ```
-
-**Shared kernel hole vs xtb.** The residuals of both sections (10.2 meV on
-CH₄, 2.77 meV on H₂O) come from the same three kernel differences: D3 C6
-interpolation vs xtb's internal D3, Stewart primitive screening vs xtb
-`intcut`, and Anderson vs Broyden mixing. They are not gradient defects —
-analytic forces match ATV's own energy FD.
 
 Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
 `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`; MD/MINIMIZER/HF/PW/GPW/CUDA
@@ -208,12 +239,12 @@ Public pin: **−116.30778398 eV**.
 | Quantity | Atomiverse / pin | xtb 6.7.1 | Tol | Notes |
 | -------- | ---------------: | --------: | --- | ----- |
 | \(E_{\mathrm{tot}}\) | **−116.30778398 eV** | **−4.274232224875 Ha** | **0.02 eV** | gate `\|E − pin\| ≤ 0.02` |
-| Measured residual | **10.2 meV** (0.375 mEh) | — | — | vs this xtb transcript |
+| Historical residual | **10.2 meV** (0.375 mEh) | — | — | vs this xtb transcript |
 | SCC residual | \(<\) `scc_tol` | 9 iter (xtb) | `1e-8` e | gated |
 | Finite energy | required | — | finite | gated |
 
-**Tolerance rationale.** The 20 meV floor covers the shared kernel hole on a
-~116 eV total; it tightens once the kernels are bit-identical.
+The archived 6.7.1 methane gate remains 0.02 eV. The 6.8.0 comparison
+checks every temperature to 0.0001 eV.
 
 ### Performance
 
@@ -262,7 +293,7 @@ chains:
 | SCC \(\gamma\) (frozen \(q\)) | \(q_i q_j\,(\partial\gamma_{ij}/\partial R)\) from Klopman–Ohno \(\partial\gamma/\partial r\) |
 | Third-order \(\Gamma\) | on-site; frozen-\(q\) contribution is identically 0 |
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the \(e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) pair |
-| D3 | Analytic two-body D3(BJ) forces (`gpw::dftd3_pbe_bj`, GFN1 damping) |
+| D3 | Analytic two-body D3(BJ) forces (`gpw::D3MolecularWorkspace`, GFN1 damping) |
 
 The \(6N\) central-FD path is **not** the production force. The section
 compares two selected components against a **central energy-only** FD of
@@ -329,18 +360,9 @@ xtb also printed TOTAL ENERGY **−5.768641651774 Eh** and
 | \(\lvert\sum_i F_{i,d}\rvert\) | identity | 0 | \(1\times10^{-10}\) eV/Å | translation invariance, each Cartesian |
 | \(F_{O,x}\), \(F_{H2,y}\) vs energy FD | identity | — | \(3\times10^{-5}\) eV/Å | \(h=10^{-4}\) Å; unit test same |
 
-**Host residual (Release, `OMP_NUM_THREADS=1`, not a ctest gate):**
-\(\lvert E_{\mathrm{ATV}}-E_{\mathrm{pin}}\rvert=2.77\) meV,
-\(\lvert F_{O,x}-F_{\mathrm{pin}}\rvert=1.87\times10^{-3}\) eV/Å,
-\(\lvert F_{H2,y}-F_{\mathrm{pin}}\rvert=1.81\times10^{-3}\) eV/Å,
-analytic vs energy FD \(<10^{-9}\) eV/Å.
-
-**Tolerance rationale.** The \(5\times10^{-3}\) eV energy floor covers the
-shared kernel hole (10.2 meV on CH₄). Force tol \(5\times10^{-3}\) eV/Å sits
-above the 1.87 meV/Å host residual on the matching Cartesian components.
-\(F_{O,y}\) / \(F_{H1,y}\) vs xtb sit at **~0.20 eV/Å** — not a gradient
-defect (they match ATV energy FD). The pin uses the well-matching components;
-the FD identity is the gradient gate.
+The archived 6.7.1 check retains both selected force components.
+The 6.8.0 comparison checks every Cartesian component to 0.0001 eV/Å.
+The two xtb versions give different oxygen y gradients for this geometry.
 
 ### Performance
 

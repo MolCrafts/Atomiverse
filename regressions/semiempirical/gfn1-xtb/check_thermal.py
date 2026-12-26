@@ -1,4 +1,4 @@
-"""Compare the public integer limit or a diagnostic thermal output with xtb."""
+"""Compare public GFN1 thermal results with xtb."""
 
 import json
 import math
@@ -28,11 +28,11 @@ def check(pin, row):
             gate("6.7.1 energy", a, -5.768641651774 * 27.211386245988, 0.005)
             gate("6.7.1 O x", forces[0], 0.175295563850, 0.005)
             gate("6.7.1 H2 y", forces[7], -0.096212437395, 0.005)
-    if len(values) == 3 * n and not pin["temperature_K"]:
-        return
+    if len(values) != 4 * n + len(pin["occupations"]) + 4:
+        raise ValueError("incomplete GFN1 result")
     occ = values[3 * n : 3 * n + len(pin["occupations"])]
-    charges = values[3 * n + len(occ) : -3]
-    trace, ts, residual = values[-3:]
+    charges = values[3 * n + len(occ) : -4]
+    trace, entropy, internal, residual = values[-4:]
     for key, vector in (("occupations", occ), ("charges", charges)):
         for i, (x, y) in enumerate(zip(vector, pin[key], strict=True)):
             gate(f"{key} {i}", x, y, 1e-5)
@@ -40,8 +40,23 @@ def check(pin, row):
     gate("count", sum(occ), ne, 1e-9)
     gate("trace", trace, ne, 1e-9)
     gate("SCC", residual, 0, 1e-11)
-    if not math.isfinite(ts) or ts < 0 or (pin["temperature_K"] >= 10000 and ts == 0):
-        raise ValueError("invalid TS")
+    if not math.isfinite(entropy) or entropy < 0:
+        raise ValueError("invalid entropy")
+
+    def binary_entropy(f):
+        return -sum(x * math.log(x) for x in (f, 1 - f) if x > 0)
+
+    expected = 2 * sum(binary_entropy(x / 2) for x in pin["occupations"])
+    bound = 2 * len(occ) * binary_entropy(0.5e-5)
+    gate("entropy", entropy, expected, bound)
+    kt = 8.617333262145179e-5 * pin["temperature_K"]
+    gate("U=A+TS", internal, a + kt * entropy, 1e-10)
+    gate(
+        "internal",
+        internal,
+        pin["free_energy_Eh"] * 27.211386245988 + kt * expected,
+        1e-4 + kt * bound,
+    )
 
 
 if __name__ == "__main__":
@@ -52,12 +67,11 @@ if __name__ == "__main__":
         .read_text()
         .splitlines()
     ]
-    if not pins:
-        raise ValueError("empty thermal pin archive")
+    if len(pins) != 16:
+        raise ValueError("incomplete thermal pin archive")
     if sys.argv[1] == "-":
         output = sys.stdin
     else:
-        pins = [p for p in pins if p["temperature_K"] == 0]
         lines = []
         for p in pins:
             lines.append(f"{len(p['Z'])} {p['temperature_K']}")

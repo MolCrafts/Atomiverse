@@ -228,11 +228,20 @@ and convert to forces by multiplying by −27.211386245988 × 1.8897261245650618
 
 Link `thermal.cpp` against atomiverse with C++20 and run
 `python check_thermal.py /path/to/client` in this directory. This exercises
-the integer cases via Evaluate in metal units. The thermal solver currently
-has an internal diagnostic check only. For that check, `check_thermal.py -`
+all sixteen cases via Evaluate in metal units. The client reuses the method
+after displacement and repeats each calculation without forces, using the
+default constructor for the zero-temperature repeat. With `-` the checker
 reads one line per pin in file order starting with GFN1, followed by free
-energy (eV), flattened forces (eV/Å), occupations, charges, Tr(PS), TS (eV)
-and shell residual (e). Absolute tolerances are 1e-4 eV for A, 1e-4 eV/Å
+energy (eV), flattened forces (eV/Å), occupations, charges, Tr(PS), S/kB,
+internal energy (eV) and shell residual (e).
+
+For binary entropy h, |h(f) − h(g)| ≤ h(|f − g|). The occupation gate
+bounds |f − g| by 0.5 × 10⁻⁵, so the entropy bound B in units of kB is
+2 times the orbital count times h(0.5 × 10⁻⁵). Use the pinned occupations
+to reconstruct U with absolute bound 10⁻⁴ eV + kBT B. Independently verify
+U = A + TS to 10⁻¹⁰ eV using the method diagnostics.
+
+Absolute tolerances are 1e-4 eV for A, 1e-4 eV/Å
 per force component, 1e-5 e per occupation and charge, 1e-9 e for each
 electron total, and 1e-11 e for the shell residual. Enforcing integer filling
 or omitting entropy fails methane free energy at 10000 K. Using integer W

@@ -14,14 +14,18 @@ namespace ATV::cpu::semiempirical::internal {
 
 class Gfn1Filling {
   public:
+    static void validate_temperature(double kelvin) {
+        if (!std::isfinite(kelvin) || kelvin < 0)
+            throw std::invalid_argument(
+                "GFN1: electronic temperature must be finite and nonnegative");
+    }
+
     Gfn1Filling(int orbitals, int pairs, double kelvin)
         : pairs_(pairs),
           width_(kelvin > 0.1
                      ? kelvin * units::kB_ev_per_k * units::kEvInHartree
                      : 0) {
-        if (!std::isfinite(kelvin) || kelvin < 0)
-            throw std::invalid_argument(
-                "GFN1: electronic temperature must be finite and nonnegative");
+        validate_temperature(kelvin);
         if (orbitals <= 0 || pairs < 0 || pairs > orbitals)
             throw std::invalid_argument(
                 "GFN1: electron count outside orbital capacity");
@@ -36,7 +40,13 @@ class Gfn1Filling {
     void fill(const linalg::RealVector& spectrum) {
         if (spectrum.size() != occ.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
-        std::copy(spectrum.begin(), spectrum.end(), eps_.begin());
+        for (std::size_t i = 0; i < occ.size(); ++i) {
+            if (!std::isfinite(spectrum[i])
+                || (i && spectrum[i] < spectrum[i - 1]))
+                throw std::invalid_argument(
+                    "GFN1: expected a finite sorted spectrum");
+            eps_[i] = spectrum[i];
+        }
         if (width_ == 0 || pairs_ == 0
             || pairs_ == static_cast<int>(occ.size()))
             return;

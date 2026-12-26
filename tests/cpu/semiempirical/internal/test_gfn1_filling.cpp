@@ -13,6 +13,14 @@ TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
     EXPECT_THROW(Gfn1Filling(2, -1, 300), std::invalid_argument);
 }
 
+TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
+    Gfn1Filling f(2, 1, 0);
+    EXPECT_THROW(f.fill({0.}), std::invalid_argument);
+    EXPECT_THROW(f.fill({1., 0.}), std::invalid_argument);
+    EXPECT_THROW(f.fill({0., std::numeric_limits<double>::quiet_NaN()}),
+                 std::invalid_argument);
+}
+
 TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
     Gfn1Filling f(2, 1, 10000);
     f.fill({0., 0.});

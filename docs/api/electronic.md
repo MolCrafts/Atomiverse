@@ -95,6 +95,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::semiempirical::GFN0
 
+[GFN1 temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature)
+
 ::: ATV::cpu::semiempirical::GFN1
 
 ::: ATV::electronic::XcFunctional

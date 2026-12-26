@@ -505,7 +505,7 @@ double repulsive_e(const Gfn1System& sys) {
 }
 
 struct SccOut {
-    double ts_eh = 0, electron_count = 0;
+    double entropy = 0, electron_count = 0;
     std::vector<double> occupations, charges;
     double energy_eh = 0;
     double residual = 0;
@@ -521,6 +521,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
                   Runtime* host = nullptr) {
     std::vector<double> q(static_cast<std::size_t>(sys.n_sh), 0.0);
     internal::ChargeMixer mixer(mix_beta, 6);
+    mixer.reset(sys.n_sh, mix_beta);
     SccOut out;
     linalg::RealMatrix H = sys.H0;
     std::pair<linalg::RealVector, linalg::RealMatrix> sol;
@@ -529,6 +530,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
     std::vector<double> q_out(sys.n_sh);
     std::vector<double> q_at(sys.n_at);
     out.V.resize(sys.n_sh);
+    out.P.resize(H.shape());
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
         host, max_scc, scc_tol,
@@ -602,7 +604,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
     // At fixed N the occupation derivative cancels against -T dS.
     if (want_grad)
         filling.density(sol.second, out.W, true);
-    out.ts_eh = filling.ts_eh();
+    out.entropy = filling.entropy;
     out.occupations = std::move(filling.occ);
 
     double e_h0 = 0;
@@ -627,7 +629,7 @@ SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
         e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa
               * qa;
     }
-    out.energy_eh = e_h0 + e2 + e3 - out.ts_eh;
+    out.energy_eh = e_h0 + e2 + e3;
     for (double excess : q_at)
         out.charges.push_back(-excess);
     // out.V is the actual potential that produced the accepted orbitals.
@@ -832,7 +834,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
 }
 
 struct TotalOut {
-    double ts_ev = 0, electron_count = 0;
+    double entropy = 0, electron_count = 0;
     std::vector<double> occupations, charges;
     double energy_ev = 0;
     double residual = 0;
@@ -859,7 +861,7 @@ TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
     d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8, kGfn1D3a1,
                 kGfn1D3a2, 40., 94.2, e_disp, forces);
     TotalOut out;
-    out.ts_ev = scc.ts_eh * kHa2eV;
+    out.entropy = scc.entropy;
     out.electron_count = scc.electron_count;
     out.occupations = std::move(scc.occupations);
     out.charges = std::move(scc.charges);
@@ -876,6 +878,12 @@ TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
 }
 
 } // namespace
+
+GFN1::GFN1(int charge, int multiplicity, double kelvin)
+    : charge(charge), multiplicity(multiplicity),
+      electronic_temperature(kelvin) {
+    internal::Gfn1Filling::validate_temperature(kelvin);
+}
 
 void GFN1::build(const BuildContext&) { (void)gpw::d3_molecular_reference(); }
 
@@ -910,10 +918,16 @@ void GFN1::launch(const LaunchContext& ctx) {
     AccReal* fz = f.span(kAtom_fz);
 
     const bool do_f = with_forces && ctx.forces_requested;
-    const TotalOut out =
+    TotalOut out =
         total_energy_eV(x, y, z, type, n_at, charge, scc_tol, max_scc, mix_beta,
-                        0., do_f, ctx.runtime.exec.runtime);
-    energy_ = out.energy_ev;
+                        electronic_temperature, do_f, ctx.runtime.exec.runtime);
+    occupations_ = std::move(out.occupations);
+    charges_ = std::move(out.charges);
+    electron_count_ = out.electron_count;
+    entropy_ = out.entropy;
+    internal_energy_ = out.energy_ev;
+    energy_ = internal_energy_
+              - units::kB_ev_per_k * electronic_temperature * entropy_;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
     f.meta.get(kEnergy) += energy_;

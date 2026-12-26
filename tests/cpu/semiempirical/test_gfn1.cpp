@@ -6,6 +6,7 @@
 ///        table pins in basis_data/test_gfn1_tables.cpp.
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -21,6 +22,22 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+TEST(GFN1, ConstructorRejectsInvalidTemperature) {
+    for (double t : {-1., std::numeric_limits<double>::infinity(),
+                     std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW((GFN1{0, 1, t}), std::invalid_argument);
+}
+
+TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics) {
+    const GFN1 g;
+    EXPECT_EQ(g.electronic_temperature, 0.);
+    EXPECT_TRUE(g.last_occupations().empty());
+    EXPECT_TRUE(g.last_charges().empty());
+    EXPECT_EQ(g.last_electron_count(), 0.);
+    EXPECT_EQ(g.last_entropy(), 0.);
+    EXPECT_EQ(g.last_internal_energy(), 0.);
+}
 
 TEST(GFN1, ProvidesForceIsTrue) {
     GFN1 g;

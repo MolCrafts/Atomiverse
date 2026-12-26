@@ -363,7 +363,11 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   setup with internal snapshots and FD derivative checks, not a completed
   external DFTB3 Hamiltonian match.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. Existing xtb cases pass; GFN2 still needs
+  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
+  The default is 0 K. Read free energy from the Frame and internal energy
+  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
+  Existing xtb cases pass; GFN2 still needs
   tight external full-force-vector validation before its CUDA migration.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
