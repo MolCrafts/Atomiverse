@@ -887,7 +887,7 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
             src/cuda/scf/rt_td.cu
-            src/cuda/scf/rt_moments.cpp
+            src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu

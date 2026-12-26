@@ -19,7 +19,9 @@ class Advance final : public Component {
     std::string name() const override { return "rt_tdhf_advance"; }
     void launch(const LaunchContext&) override {
         if (frozen_) {
-            rt_.action(rt_.h, dt_, rt_.q);
+            for (std::size_t j = 0; j < rt_.q.shape()[1]; ++j)
+                for (std::size_t i = 0; i < rt_.q.shape()[0]; ++i)
+                    rt_.q(i, j) *= rt_.h(i, i);
             rt_.density(rt_.q);
         } else
             rt_.midpoint(dt_);
@@ -148,7 +150,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     if (frozen_) {
         rt.h.fill(0.);
         for (std::size_t i = 0; i < eps.size(); ++i)
-            rt.h(i, i) = eps(i);
+            rt.h(i, i) = std::polar(1., -eps(i) * dt_);
     }
     Advance advance(rt, dt_, frozen_);
     Propagation{}.run(frame, advance, observe, steps_);

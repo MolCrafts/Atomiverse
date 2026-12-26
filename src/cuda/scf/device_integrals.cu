@@ -102,6 +102,14 @@ __device__ __forceinline__ void cart_ang_device(int L, int cart, int ang[3]) {
             ang[2] = 2;
         } else
             ang[2] = 3;
+    } else if (L == 4) {
+        // fill_cart_comps orders by decreasing x, then decreasing y.
+        int yz = 0;
+        while (cart > yz)
+            cart -= ++yz;
+        ang[0] = L - yz;
+        ang[1] = yz - cart;
+        ang[2] = cart;
     }
 }
 
@@ -148,7 +156,7 @@ __global__ void position_integrals(double* out, SCFWorkspace ws,
             const double g = x + y;
             double s[3], moment[3];
             for (int d = 0; d < 3; ++d) {
-                double table[20]; // (f + 1) against f
+                double table[30]; // (g + 1) against g
                 const double delta = A[d] - B[d];
                 const double base =
                     sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);

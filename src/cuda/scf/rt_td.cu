@@ -1,20 +1,22 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "atomiverse/cuda/device/compat/cub/device/device_reduce.cuh"
 #include "atomiverse/cuda/device/compat/cublas_v2.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
-#include "atomiverse/cuda/scf/internal/rt_moments.h"
+#include "atomiverse/cuda/scf/internal/rt_moments.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 
 namespace ATV::cuda::scf {
+#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
 namespace {
 using Z = cuDoubleComplex;
 constexpr int threads = 256;
-struct Control {
+struct alignas(16) Control {
     BigInt index;
-    int parts;
+    int parts, remaining;
     int fault;
 };
 
@@ -31,10 +33,14 @@ __global__ void initialize(int n, const double* orbitals, Z* c, Z* q,
             0};
 }
 
-__global__ void diagonal(int n, const double* eps, Z* h) {
+__global__ void phase(int size, int n, const double* eps, double dt, Z* q) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n * n)
-        h[i] = {i % n == i / n ? eps[i / n] : 0., 0};
+    if (i < size) {
+        double sine, cosine;
+        sincos(-eps[i % n] * dt, &sine, &cosine);
+        Z v = q[i];
+        q[i] = {cosine * v.x - sine * v.y, sine * v.x + cosine * v.y};
+    }
 }
 
 // A tile owns 32 consecutive rows of one column. Eight lanes per row
@@ -47,7 +53,7 @@ __global__ void fock(int n, const double* eri, const double* core, const Z* p,
     int nn = n * n;
     Z sum{};
     if (i < n) {
-        for (int kl = y; kl < nn; kl += 8) {
+        for (int kl = blockIdx.z * 8 + y; kl < nn; kl += gridDim.z * 8) {
             int k = kl % n, l = kl / n;
             double direct = eri[i + j * n + kl * nn];
             double exchange = -.5 * eri[i + k * n + (j + l * n) * nn];
@@ -59,42 +65,38 @@ __global__ void fock(int n, const double* eri, const double* core, const Z* p,
     partial[y][x] = sum;
     __syncthreads();
     if (!y && i < n) {
-        sum.x += core[i + j * n];
+        if (!blockIdx.z)
+            sum.x += core[i + j * n];
         for (int lane = 1; lane < 8; ++lane) {
             sum.x += partial[lane][x].x;
             sum.y += partial[lane][x].y;
         }
-        f[i + j * n] = sum;
+        atomicAdd(&f[i + j * n].x, sum.x);
+        atomicAdd(&f[i + j * n].y, sum.y);
     }
 }
 
-struct Maximum {
-    __device__ double operator()(double a, double b) const {
-        return fmax(a, b);
-    }
-};
-
-// Dense RHF limits n^4 to INT_MAX, hence n <= 215.
-__global__ void scale(int n, const Z* h, double time, Control* control) {
+__global__ void row_norms(int n, const Z* h, double* rows) {
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ Reduce::TempStorage storage;
-    int i = threadIdx.x;
-    double sum = 0;
-    if (i < n)
-        for (int j = 0; j < n; ++j) {
-            Z z = h[i + j * n];
-            sum += hypot(z.x, z.y);
-        }
-    double norm =
-        Reduce(storage).Reduce(isfinite(sum) ? sum : INFINITY, Maximum{});
-    if (!i) {
-        double count = ceil(2 * time * norm);
-        if (!(count <= INT_MAX)) {
-            control->fault = 1;
-            count = 1;
-        }
-        control->parts = count > 1 ? int(count) : 1;
+    int j = threadIdx.x;
+    Z v = j < n ? h[blockIdx.x + j * n] : Z{};
+    double sum = Reduce(storage).Sum(hypot(v.x, v.y));
+    if (!j)
+        rows[blockIdx.x] = isfinite(sum) ? sum : INFINITY;
+}
+
+__global__ void scale(const double* norm, double time, Control* control) {
+    double count = ceil(2 * time * (*norm));
+    if (!(count <= INT_MAX)) {
+        control->fault = 1;
+        count = 1;
     }
+    control->remaining = control->parts = count > 1 ? int(count) : 1;
+}
+
+__global__ void repeat(Control* control, cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle, --control->remaining > 0);
 }
 
 __device__ Z accumulate(Z& state, Z product, double factor) {
@@ -112,38 +114,6 @@ __global__ void add_term(int size, Z* state, Z* product, double time, int order,
             accumulate(state[i], product[i], time / control->parts / order);
 }
 
-// Only the first subdivision has a static launch count. For any remaining
-// subdivisions one block owns an entire occupied vector, keeping each
-// Taylor term in shared memory without a host read of the Hamiltonian norm.
-__global__ void remaining(int n, const Z* h, Z* state, double time,
-                          const Control* control) {
-    if (control->parts <= 1)
-        return;
-    __shared__ Z term[threads];
-    int row = threadIdx.x, i = row + blockIdx.x * n;
-    Z value = row < n ? state[i] : Z{};
-    double delta = time / control->parts;
-    for (int part = 1; part < control->parts; ++part) {
-        Z v = value;
-        for (int order = 1; order <= 16; ++order) {
-            __syncthreads();
-            term[row] = v;
-            __syncthreads();
-            if (row < n) {
-                Z product{};
-                for (int k = 0; k < n; ++k) {
-                    Z a = h[row + k * n], b = term[k];
-                    product.x += a.x * b.x - a.y * b.y;
-                    product.y += a.x * b.y + a.y * b.x;
-                }
-                v = accumulate(value, product, delta / order);
-            }
-        }
-    }
-    if (row < n)
-        state[i] = value;
-}
-
 struct Invariants {
     double x, y, z, electrons, hermiticity, idempotency;
 };
@@ -159,37 +129,39 @@ struct Combine {
 };
 
 __global__ void observe(int n, const Z* p, const Z* d, const Z* square,
-                        const double* overlap, const double* r, double3 nuclear,
-                        BigInt count, ATV::scf::internal::RTSnapshots layout,
-                        Control* control, double* history, Z* snapshots) {
-    using Reduce = cub::BlockReduce<Invariants, threads>;
-    __shared__ Reduce::TempStorage storage;
+                        const double* overlap, const double* r,
+                        ATV::scf::internal::RTSnapshots layout,
+                        const Control* control, Z* snapshots,
+                        Invariants* values) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, nn = n * n;
+    if (i >= nn)
+        return;
+    int j = i / n + i % n * n;
+    Z v = p[i];
+    const BigInt slot = layout.slot(control->index);
+    if (slot >= 0)
+        snapshots[slot * nn + i] = v;
+    values[i] = {v.x * r[i],
+                 v.x * r[nn + i],
+                 v.x * r[2 * nn + i],
+                 v.x * overlap[j],
+                 hypot(v.x - p[j].x, v.y + p[j].y),
+                 hypot(square[i].x - 2 * d[i].x, square[i].y - 2 * d[i].y)};
+}
+
+__global__ void record(const Invariants* result, const double* nuclear,
+                       BigInt count, Control* control, double* history) {
+    auto total = *result;
     const BigInt index = control->index;
-    const BigInt slot = layout.slot(index);
-    int nn = n * n;
-    Invariants a{};
-    for (int i = threadIdx.x; i < nn; i += threads) {
-        int j = i / n + i % n * n;
-        Z v = p[i];
-        if (slot >= 0)
-            snapshots[slot * nn + i] = v;
-        a = Combine{}(
-            a, {v.x * r[i], v.x * r[nn + i], v.x * r[2 * nn + i],
-                v.x * overlap[j], hypot(v.x - p[j].x, v.y + p[j].y),
-                hypot(square[i].x - 2 * d[i].x, square[i].y - 2 * d[i].y)});
+    double values[] = {nuclear[0] - total.x, nuclear[1] - total.y,
+                       nuclear[2] - total.z, total.electrons,
+                       total.hermiticity,    total.idempotency};
+    for (int k = 0; k < 6; ++k) {
+        history[k * count + index] = values[k];
+        if (!isfinite(values[k]))
+            control->fault = 1;
     }
-    auto total = Reduce(storage).Reduce(a, Combine{});
-    if (!threadIdx.x) {
-        double values[] = {nuclear.x - total.x, nuclear.y - total.y,
-                           nuclear.z - total.z, total.electrons,
-                           total.hermiticity,   total.idempotency};
-        for (int k = 0; k < 6; ++k) {
-            history[k * count + index] = values[k];
-            if (!isfinite(values[k]))
-                control->fault = 1;
-        }
-        ++control->index;
-    }
+    ++control->index;
 }
 
 void check_blas(cublasStatus_t status) {
@@ -206,7 +178,10 @@ struct Propagator {
     cublasHandle_t handle{};
     void* workspace{};
     Z* matrices{};
-    double* position{};
+    internal::RTMoments moments;
+    Invariants* values{};
+    void* scratch{};
+    cudaGraphExec_t impulse{};
     Control* control{};
     Control* host{};
     GraphRing graph;
@@ -219,8 +194,12 @@ struct Propagator {
             cudaFree(workspace);
         if (matrices)
             cudaFree(matrices);
-        if (position)
-            cudaFree(position);
+        if (impulse)
+            cudaGraphExecDestroy(impulse);
+        if (scratch)
+            cudaFree(scratch);
+        if (values)
+            cudaFree(values);
         if (control)
             cudaFree(control);
         if (host)
@@ -235,11 +214,9 @@ struct Propagator {
                                n, b, n, &beta, out, n));
     }
 
-    ATV::scf::RTTrajectory run(const internal::RTMoments& moments, double dt,
-                               BigInt steps, double3 kick, bool frozen,
-                               BigInt stride) {
-        if (n <= 0 || n > threads || no <= 0 || no > n
-            || moments.position.size() != 3u * nn)
+    ATV::scf::RTTrajectory run(double dt, BigInt steps, double3 kick,
+                               bool frozen, BigInt stride) {
+        if (n <= 0 || n > threads || no <= 0 || no > n)
             throw std::invalid_argument(
                 "RTTDHF inconsistent RHF basis or occupation");
         const ATV::scf::internal::RTSnapshots layout{steps, stride};
@@ -255,10 +232,16 @@ struct Propagator {
         ATV_CUDA_CHECK(cudaMemsetAsync(control, 0, sizeof(Control), stream));
         auto* snapshots = reinterpret_cast<Z*>(control + 1);
         auto* history = reinterpret_cast<double*>(snapshots + saved * nn);
-        ATV_CUDA_CHECK(device_malloc(&position, 3 * nn * sizeof(double)));
-        ATV_CUDA_CHECK(cudaMemcpyAsync(position, moments.position.data(),
-                                       3 * nn * sizeof(double),
-                                       cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(device_malloc(&values, (nn + 1) * sizeof(Invariants)));
+        auto* rows = reinterpret_cast<double*>(values);
+        size_t norm_bytes = 0, obs_bytes = 0;
+        ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, norm_bytes, rows,
+                                              rows + n, n, stream));
+        ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(nullptr, obs_bytes, values,
+                                                 values + nn, nn, Combine{},
+                                                 Invariants{}, stream));
+        ATV_CUDA_CHECK(
+            device_malloc(&scratch, std::max(norm_bytes, obs_bytes)));
         ATV_CUDA_CHECK(device_malloc(&matrices, 11 * nn * sizeof(Z)));
         Z *c = matrices, *q = c + nn, *half = q + nn, *p = half + nn,
           *f = p + nn, *h = f + nn, *work = h + nn, *term = work + nn,
@@ -270,6 +253,7 @@ struct Propagator {
         ATV_CUDA_CHECK(device_malloc(&workspace, capacity));
         check_blas(cublasSetWorkspace(handle, workspace, capacity));
 #endif
+        moments.launch(ws, handle, stream);
         auto transform = [&] {
             product(work, f, c, n, n);
             product(h, c, work, n, n, CUBLAS_OP_C);
@@ -279,7 +263,33 @@ struct Propagator {
             product(p, work, work, n, no, CUBLAS_OP_N, CUBLAS_OP_C, 2);
         };
         auto action = [&](Z* state, double time) {
-            scale<<<1, threads, 0, stream>>>(n, h, time, control);
+            row_norms<<<n, threads, 0, stream>>>(n, h, rows);
+            ATV_CUDA_CHECK(cub::DeviceReduce::Max(scratch, norm_bytes, rows,
+                                                  rows + n, n, stream));
+            scale<<<1, 1, 0, stream>>>(rows + n, time, control);
+            // End the parent segment and record the WHILE body on the same
+            // stream so cuBLAS keeps its original stream and workspace.
+            cudaStreamCaptureStatus status;
+            cudaGraph_t parent{};
+            const cudaGraphNode_t* tails = nullptr;
+            size_t ntails = 0;
+            ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
+                stream, &status, nullptr, &parent, &tails, nullptr, &ntails));
+            std::vector<cudaGraphNode_t> deps(tails, tails + ntails);
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &parent));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.type = cudaGraphCondTypeWhile;
+            params.conditional.size = 1;
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                &params.conditional.handle, parent, 1,
+                cudaGraphCondAssignDefault));
+            cudaGraphNode_t node{};
+            ATV_CUDA_CHECK(cudaGraphAddNode(&node, parent, deps.data(), nullptr,
+                                            ntails, &params));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
             ATV_CUDA_CHECK(cudaMemcpyAsync(term, state, n * no * sizeof(Z),
                                            cudaMemcpyDeviceToDevice, stream));
             for (int j = 1; j <= 16; ++j) {
@@ -288,60 +298,76 @@ struct Propagator {
                                                          time, j, control);
                 std::swap(term, next);
             }
-            remaining<<<no, threads, 0, stream>>>(n, h, state, time, control);
+            repeat<<<1, 1, 0, stream>>>(control, params.conditional.handle);
+            cudaGraph_t body{};
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, parent, &node, nullptr, 1,
+                cudaStreamCaptureModeThreadLocal));
         };
-        const auto& mu = moments.nuclear;
         auto sample = [&] {
             density(q);
             product(d, q, q, n, no, CUBLAS_OP_N, CUBLAS_OP_C, 2);
             product(square, d, d, n, n);
-            observe<<<1, threads, 0, stream>>>(
-                n, p, d, square, ws.S, position, {mu[0], mu[1], mu[2]}, count,
-                layout, control, history, snapshots);
+            observe<<<blocks, threads, 0, stream>>>(n, p, d, square, ws.S,
+                                                    moments.position, layout,
+                                                    control, snapshots, values);
+            ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(scratch, obs_bytes, values,
+                                                     values + nn, nn, Combine{},
+                                                     Invariants{}, stream));
+            record<<<1, 1, 0, stream>>>(values + nn, moments.nuclear, count,
+                                        control, history);
         };
         auto rebuild = [&] {
-            fock<<<dim3((n + 31) / 32, n), dim3(32, 8), 0, stream>>>(
-                n, ws.ERI, ws.Hcore, p, f);
+            ATV_CUDA_CHECK(cudaMemsetAsync(f, 0, nn * sizeof(Z), stream));
+            fock<<<dim3((n + 31) / 32, n, (nn + 511) / 512), dim3(32, 8), 0,
+                   stream>>>(n, ws.ERI, ws.Hcore, p, f);
             transform();
         };
-        initialize<<<blocks, threads, 0, stream>>>(n, ws.C, c, q, position,
-                                                   kick, f);
+        initialize<<<blocks, threads, 0, stream>>>(n, ws.C, c, q,
+                                                   moments.position, kick, f);
         sample();
         transform();
-        action(q, 1.);
-        sample();
-        if (frozen)
-            diagonal<<<blocks, threads, 0, stream>>>(n, ws.eig, h);
-
-        cudaGraph_t captured{};
-        ATV_CUDA_CHECK(
-            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-        try {
-            if (!frozen) {
-                rebuild();
-                ATV_CUDA_CHECK(cudaMemcpyAsync(half, q, n * no * sizeof(Z),
-                                               cudaMemcpyDeviceToDevice,
-                                               stream));
-                action(half, dt * .5);
-                density(half);
-                rebuild();
+        auto capture = [&](bool initial) {
+            cudaGraph_t parent{};
+            ATV_CUDA_CHECK(cudaGraphCreate(&parent, 0));
+            try {
+                ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                    stream, parent, nullptr, nullptr, 0,
+                    cudaStreamCaptureModeThreadLocal));
+                if (initial)
+                    action(q, 1.);
+                else if (frozen)
+                    phase<<<(n * no + threads - 1) / threads, threads, 0,
+                            stream>>>(n * no, n, ws.eig, dt, q);
+                else {
+                    rebuild();
+                    ATV_CUDA_CHECK(cudaMemcpyAsync(half, q, n * no * sizeof(Z),
+                                                   cudaMemcpyDeviceToDevice,
+                                                   stream));
+                    action(half, dt * .5);
+                    density(half);
+                    rebuild();
+                    action(q, dt);
+                }
+                sample();
+                cudaGraph_t tail{};
+                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &tail));
+            } catch (...) {
+                cudaGraph_t discard{};
+                cudaStreamEndCapture(stream, &discard);
+                cudaGraphDestroy(parent);
+                throw;
             }
-            action(q, dt);
-            sample();
-        } catch (...) {
-            cudaStreamEndCapture(stream, &captured);
-            if (captured)
-                cudaGraphDestroy(captured);
-            throw;
-        }
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-        try {
-            graph.instantiate(captured);
-        } catch (...) {
-            cudaGraphDestroy(captured);
-            throw;
-        }
-        ATV_CUDA_CHECK(cudaGraphDestroy(captured));
+            return parent;
+        };
+        auto initial = capture(true);
+        auto status = cudaGraphInstantiate(&impulse, initial, 0);
+        cudaGraphDestroy(initial);
+        ATV_CUDA_CHECK(status);
+        ATV_CUDA_CHECK(cudaGraphLaunch(impulse, stream));
+        if (steps)
+            graph.build([&](int) { return capture(false); });
         for (BigInt i = 0; i < steps; ++i)
             ATV_CUDA_CHECK(graph.launch(stream));
 
@@ -375,6 +401,7 @@ struct Propagator {
     }
 };
 } // namespace
+#endif
 
 RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps,
                std::array<double, 3> kick, bool frozen, BigInt stride)
@@ -391,14 +418,15 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const {
     if (reference_.level_shift != 0)
         throw std::invalid_argument(
             "RTTDHF requires unshifted canonical orbitals");
-    const internal::RTMoments moments(frame, reference_.basis,
-                                      reference_.charge);
+#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
     ATV::scf::RTTrajectory result;
     reference_.run_(frame, [&](const SCFWorkspace& ws, void* stream) {
         result = Propagator{ws, static_cast<cudaStream_t>(stream)}.run(
-            moments, dt_, steps_, {kick_[0], kick_[1], kick_[2]}, frozen_,
-            stride_);
+            dt_, steps_, {kick_[0], kick_[1], kick_[2]}, frozen_, stride_);
     });
     return result;
+#else
+    throw std::runtime_error("RTTDHF requires CUDA conditional graphs");
+#endif
 }
 } // namespace ATV::cuda::scf
