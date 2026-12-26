@@ -75,6 +75,10 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
         return kGhosts;
     }
 
+    /// @brief Resolve each oxygen's two hydrogen tags even without bonds.
+    /// @return Always true, including after a neighbor rebuild.
+    bool requires_tag_index() const override { return true; }
+
     std::string name() const override { return "lj/cut/tip4p/cut"; }
 
     /// @brief Neighbor list must cover LJ and M-site Coulomb reach.
