@@ -30,9 +30,12 @@ double project_chain(int n) {
         f.span(kAtom_x)[i] = stretched ? 2. + i + (i ? .4 : 0.) : 2. + i / 16.;
         f.span(kAtom_y)[i] = 4. + (stretched ? 0. : (i % 2) / 16.);
         f.span(kAtom_z)[i] = 4.;
-        f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = 0;
-        f.span(kAtom_vz)[i] =
-            stretched ? 0. : (i % 2 ? 1. : -1.) * std::sqrt(1.5) / 8.;
+        // Stretch only the first edge along its axis. Its neighbour is
+        // perpendicular, so the projection cancels this drift exactly.
+        const double velocity =
+            stretched || i > 1 ? 0. : (i ? .03125 : -.03125);
+        f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = velocity;
+        f.span(kAtom_vz)[i] = 0.;
     }
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
