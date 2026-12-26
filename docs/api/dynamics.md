@@ -9,6 +9,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::NVELimit
+
 ::: ATV::cpu::md::FixLincs
 
 ::: ATV::cuda::md::FixLincs
