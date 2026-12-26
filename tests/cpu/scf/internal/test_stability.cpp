@@ -26,6 +26,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
@@ -193,11 +194,11 @@ TEST(StabilityAnalysis, LowestSwitchesToDavidsonAboveDenseThreshold) {
     EXPECT_NEAR(dense, davidson, 1e-10);
 }
 
-TEST(StabilityAnalysis, LowestVectorIsNormalizedEigenvector) {
+TEST(StabilityAnalysis, LowestPairReturnsNormalizedDenseMode) {
     auto ref = make_h2_reference(1.5);
     OrbitalHessian h{ref.det, ref.eri};
     StabilityAnalysis stab{h};
-    const RealVector x = stab.lowest_vector(Channel::triplet);
+    const auto [lambda, x] = stab.lowest_pair(Channel::triplet);
     ASSERT_EQ(static_cast<int>(x.size()), h.n_ov());
     double norm = 0.0;
     for (std::size_t i = 0; i < x.size(); ++i)
@@ -205,11 +206,65 @@ TEST(StabilityAnalysis, LowestVectorIsNormalizedEigenvector) {
     EXPECT_NEAR(norm, 1.0, 1e-12);
     // A·x = λ·x for the dense build.
     const RealMatrix M = h.dense_plus(Channel::triplet);
-    const double lambda = stab.lowest(Channel::triplet);
     for (int r = 0; r < h.n_ov(); ++r) {
         double acc = 0.0;
         for (int c = 0; c < h.n_ov(); ++c)
             acc += M(r, c) * x(c);
         EXPECT_NEAR(acc, lambda * x(r), 1e-10);
     }
+}
+
+TEST(StabilityAnalysis, LowestPairReturnsLowestDavidsonMode) {
+    auto syn = make_synthetic(8, 3, 19);
+    OrbitalHessian h{syn.det, syn.eri};
+    StabilityAnalysis stab{h};
+    stab.dense_threshold = 0;
+    const auto [lambda, mode] = stab.lowest_pair(Channel::triplet);
+    EXPECT_NEAR(lambda, stab.lowest_dense(Channel::triplet), 1e-10);
+    const auto sigma = h.sigma_plus(mode, Channel::triplet);
+    double norm = 0.0;
+    for (std::size_t i = 0; i < mode.size(); ++i) {
+        norm += mode(i) * mode(i);
+        EXPECT_NEAR(sigma(i), lambda * mode(i), 1e-7);
+    }
+    EXPECT_NEAR(norm, 1.0, 1e-12);
+}
+
+TEST(StabilityResponse, SigmaPlusMatchesBothDenseChannels) {
+    auto syn = make_synthetic(8, 3, 19);
+    OrbitalHessian h{syn.det, syn.eri};
+    IntegralWorkspace ints;
+    ints.n_basis = 8;
+    ints.ERI = syn.eri;
+    cpu::scf::internal::ExactJK jk;
+    jk.prepare(ints.view());
+    cpu::scf::internal::StabilityResponse response{syn.det, jk};
+    const RealVector trial = xt::linspace<double>(-0.4, 0.8, h.n_ov());
+    for (auto ch : {Channel::singlet, Channel::triplet}) {
+        const auto sigma = response.sigma_plus(trial, ch);
+        const auto expected = h.sigma_plus(trial, ch);
+        for (int i = 0; i < h.n_ov(); ++i)
+            EXPECT_NEAR(sigma(i), expected(i), 1e-12);
+    }
+}
+
+TEST(StabilityResponse, LowestPairFindsDisconnectedLowerMode) {
+    // The smallest gap is isolated. Coupling the two larger gaps produces
+    // a lower eigenvalue that a single-coordinate start cannot see.
+    RealMatrix c = xt::eye<double>(4);
+    RealVector eps = {0., 1., 2., 2.};
+    RealVector f = {1., 0., 0., 0.};
+    SlaterDeterminant det{c, eps, f, 1};
+    IntegralWorkspace ints;
+    ints.n_basis = 4;
+    ints.ERI = xt::zeros<double>({4, 4, 4, 4});
+    ints.ERI(0, 0, 2, 3) = ints.ERI(0, 0, 3, 2) = 1.5;
+    ints.ERI(2, 3, 0, 0) = ints.ERI(3, 2, 0, 0) = 1.5;
+    cpu::scf::internal::ExactJK jk;
+    jk.prepare(ints.view());
+    cpu::scf::internal::StabilityResponse response{det, jk};
+    const auto [value, mode] = response.lowest_pair(Channel::triplet);
+    EXPECT_NEAR(value, 0.5, 1e-12);
+    EXPECT_NEAR(mode(0), 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(mode(1) + mode(2)), std::sqrt(2.), 1e-12);
 }

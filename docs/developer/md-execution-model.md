@@ -114,7 +114,9 @@ neighbor          :  neighbor_list(-10)
 pre_force         :  zero_forces(-1000), zero_energy(-999), zero_stress(-998)
 force             :  pair(0)                  lj | morse
                      bonded(0)                harmonic_bond | harmonic_angle | multi_harmonic_dihedral
-post_force        :  halo_recv(-1000), virial(-50)
+post_force        :  halo_recv(-1000), virial(-50), external loads(+100),
+                     site redistribution(+110), distance constraints(+120),
+                     Langevin(+500)
 final_integrate   :  integrator(0)            (same component, second half)
 end_of_step       :  zero_kinetic(-1000), kinetic_energy(-100), reduce(-50),
                      barostat(-45), nose_hoover_nh(-40), publish(+10),
