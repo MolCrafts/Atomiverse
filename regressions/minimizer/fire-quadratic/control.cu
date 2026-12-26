@@ -59,6 +59,7 @@ class StopAfter : public cuda::Criterion {
             // Inject a submission error after three complete transfers.
             if (inject_failure && iteration == 96)
                 throw ProbeComplete{};
+            require(iteration == submissions, "nonconsecutive submission");
             ++submissions;
             stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
                 iteration + 1, limit, enabled, vote);
@@ -74,56 +75,53 @@ class StopAfter : public cuda::Criterion {
     BigInt n_;
 };
 
-void check_trace(BigInt budget, bool inject = false) {
-    for (BigInt limit : {31, 32, 33, 35, 63, 64, 65, 96, 99, 100}) {
-        if (limit > budget || inject != (limit == 100))
-            continue;
-        auto frame = make_frame();
-        cuda::minimizer::Minimize min;
-        cuda::minimizer::LBFGS optimizer{5, 0.01, 10};
-        min.set_optimizer_ref(optimizer);
-        min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
-        min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
-        min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
-        StopAfter stop{limit};
-        stop.inject_failure = inject;
-        min.add_criterion_ref(stop);
-        min.build();
-        for (int repeat = 0; repeat < 2; ++repeat) {
-            frame = make_frame();
-            stop.submissions = 0;
-            try {
-                require(min.run(frame, budget) == limit, "move count");
-                require(!inject, "missing injected failure");
-            } catch (const StopAfter::ProbeComplete&) {
-                require(inject && stop.submissions == 96, "injected failure");
-                require(optimizer.trace().size() == 96, "trace before failure");
-                require(optimizer.trace().back().step == 96,
-                        "last delivered step");
-                break;
-            }
-            // The terminal callback can race admission of one more chunk.
-            // Only the budget can truncate either chunk.
-            const BigInt end = 32 * ((limit + 31) / 32);
-            if (budget <= end)
-                require(stop.submissions == budget, "incomplete budget tail");
-            else
-                require(stop.submissions == end
-                            || stop.submissions == std::min(budget, end + 32),
-                        "invalid chunk submission count");
-            std::cout << "stop=" << limit << " budget=" << budget
-                      << " submissions=" << stop.submissions << '\n';
-            require(min.stop_reason() == "stop_after", "min.stop_reason()");
-            require(!min.converged(), "unexpected convergence");
-            require(optimizer.trace().size() == static_cast<size_t>(limit),
-                    "optimizer.trace().size()");
-            require(optimizer.trace().back().step == limit,
-                    "optimizer.trace().back().step");
-            require(optimizer.trace().back().energy == frame.meta.get(kEnergy),
-                    "optimizer.trace().back().energy");
-            require(optimizer.trace().back().max_force == optimizer.max_force(),
-                    "optimizer.trace().back().max_force");
+void check_trace(BigInt budget, BigInt limit, bool inject = false) {
+    const BigInt moves = std::min(budget, limit);
+    auto frame = make_frame();
+    cuda::minimizer::Minimize min;
+    cuda::minimizer::LBFGS optimizer{5, 0.01, 10};
+    min.set_optimizer_ref(optimizer);
+    min.set_neighbor(cuda::NeighborList{kCutoff, kSkin});
+    min.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
+    min.add_criterion(cuda::ForceConverged{0, 0, 0, 0, 0});
+    StopAfter stop{limit};
+    stop.inject_failure = inject;
+    min.add_criterion_ref(stop);
+    min.build();
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        frame = make_frame();
+        stop.submissions = 0;
+        try {
+            require(min.run(frame, budget) == moves, "move count");
+            require(!inject, "missing injected failure");
+        } catch (const StopAfter::ProbeComplete&) {
+            require(inject && stop.submissions == 96, "injected failure");
+            require(optimizer.trace().size() == 96, "trace before failure");
+            require(optimizer.trace().back().step == 96, "last delivered step");
+            break;
         }
+        // The terminal callback can race admission of one more chunk.
+        // Only the budget can truncate either chunk.
+        const BigInt end = 32 * ((limit + 31) / 32);
+        if (budget <= end)
+            require(stop.submissions == budget, "incomplete budget tail");
+        else
+            require(stop.submissions == end
+                        || stop.submissions == std::min(budget, end + 32),
+                    "invalid chunk submission count");
+        std::cout << "stop=" << limit << " budget=" << budget
+                  << " submissions=" << stop.submissions << '\n';
+        require(min.stop_reason() == (limit <= budget ? "stop_after" : ""),
+                "min.stop_reason()");
+        require(!min.converged(), "unexpected convergence");
+        require(optimizer.trace().size() == static_cast<size_t>(moves),
+                "optimizer.trace().size()");
+        require(optimizer.trace().back().step == moves,
+                "optimizer.trace().back().step");
+        require(optimizer.trace().back().energy == frame.meta.get(kEnergy),
+                "optimizer.trace().back().energy");
+        require(optimizer.trace().back().max_force == optimizer.max_force(),
+                "optimizer.trace().back().max_force");
     }
 }
 
@@ -191,13 +189,17 @@ void check_capture(int cadence) {
 } // namespace
 
 int main() {
-    check_trace(96);
-    check_trace(99);
-    check_trace(100);
-    check_trace(35);
-    check_trace(67);
-    check_trace(BigInt{1} << 40);
-    check_trace(BigInt{1} << 40, true);
+    constexpr BigInt wide = BigInt{1} << 40;
+    constexpr BigInt budgets[] = {35, 67, 96, 99, 100, wide};
+    for (BigInt budget : budgets) {
+        for (BigInt limit : {31, 32, 33, 35, 63, 64, 65, 96, 99})
+            if (limit <= budget)
+                check_trace(budget, limit);
+        // A continuing policy must submit every move, including partial tails.
+        if (budget != wide)
+            check_trace(budget, budget + 1);
+    }
+    check_trace(wide, 100, true);
     check_precedence();
     check_capture(1);
     check_capture(3);

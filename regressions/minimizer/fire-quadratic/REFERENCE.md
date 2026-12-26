@@ -139,6 +139,9 @@ FP64 tolerance. Compile `control.cu` as a standalone
 CUDA C++20 client linked to `atomiverse` and run without arguments.
 It checks explicit Stop independently of convergence, including partial
 tails, precedence, host overrides, capture cadence and forced final output.
+For each finite test budget of 35, 67, 96, 99 and 100 moves, a separate
+run places the stop one move beyond the budget. It requires consecutive
+submissions for the entire budget, a complete trace and no stop reason.
 A separate continuing run injects a submission error after 96 moves to
 check trace delivery through shutdown.
 
