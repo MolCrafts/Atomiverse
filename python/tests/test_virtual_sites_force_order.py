@@ -72,3 +72,8 @@ def test_set_observer_requires_one_table():
         sim.set_observer(sites)
     with pytest.raises(ValueError, match="post_force"):
         sim.on("pre_force").add(FixEfield(1.0, 0.0, 0.0))
+
+
+def test_phase_builder_keeps_driver_alive():
+    builder = MD(device="cpu", units="metal").on("post_force")
+    builder.add(FixEfield(1.0, 0.0, 0.0))

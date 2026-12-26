@@ -461,9 +461,11 @@ class MD:
         LJ walls are borrowed so their last diagnostics remain readable.
         Both require a local CPU driver.
         """
-        local = isinstance(component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043))
-        if local:
-            self._require_same_device(type(component).__name__, "cpu")
+        local = isinstance(
+            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
+        )
+        if local and self.device != "cpu":
+            raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if not local and not configurational and type(component) not in (
             _cpp.InitVelocity,

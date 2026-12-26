@@ -1470,14 +1470,10 @@ void bind_md(nb::module_& m) {
                 self.require_configurable_("on");
                 return MdPhaseBuilder{&self, phase};
             },
-            nb::arg("phase"),
-            "Escape hatch: explicit phase binding (prefer categorical "
-            "setters). The returned builder carries add_* methods for six "
-            "components only — PairLJCut, NeighborList, BondHarmonic, "
-            "AngleHarmonic, DihedralMultiHarmonic and Thermo. Every other "
-            "force source, including the whole widened real-space catalogue, "
-            "goes through set_evaluator, where phase and order are the "
-            "driver's business.")
+            nb::arg("phase"), nb::keep_alive<0, 1>(),
+            "Bind PairLJCut, NeighborList, BondHarmonic, AngleHarmonic, "
+            "DihedralMultiHarmonic, Thermo or FixEfield (post_force only). "
+            "Use set_evaluator for other force sources.")
         .def(
             "build", [](MdHandle& self) { self.driver.build(); },
             "Compile the execution plan.")

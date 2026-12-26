@@ -788,7 +788,7 @@ scope = "Ordinary Velocity Verlet with massless independent sites on three physi
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. No live scientific benchmark row."
+reason = "Public CPU and single-GPU CUDA FP64 MD snapshots checked against OpenMM Reference 8.6.1 in regressions/md/virtual-sites. CPU external field and wall checks in regressions/md/virtual-sites-force-order with a paired LAMMPS comparison in benchmarks/compare/virtual-sites-force-order."
 
 [[capabilities]]
 id = "fd-hessian"
