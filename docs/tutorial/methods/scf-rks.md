@@ -251,9 +251,13 @@ ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
 ks.grid = "MatchPySCF"
 ks.init_guess = "minao"
 ks.conv_tol_grad = 1e-8
+ks.level_shift = 0.2  # Hartree
 h = scf.Hessian(ks).run(frame)
 print(ks.energy(), h.shape, h[2, 5])
 ```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
 
 Here `h[2, 5]` couples the first two atoms along z. The array owns its
 data. The call updates the reference energy and leaves all coordinates

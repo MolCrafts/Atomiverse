@@ -84,7 +84,9 @@ Constructors
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. An unconverged SCF raises RuntimeError.
+    is written to the frame. Both signs of every displacement inherit
+    ``ks.level_shift`` in Hartree (default zero). An unconverged SCF raises
+    RuntimeError.
 
 ``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned

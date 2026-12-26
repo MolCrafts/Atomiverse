@@ -1378,8 +1378,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         }
     }
 
-    ATV_INFO("[scf] iterations={} loop_ms={:.3f}", executed,
-             elapsed_ms(loop_start));
+    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed,
+             elapsed_ms(loop_start), level_shift);
     if (!host)
         teardown_pass();
     else
