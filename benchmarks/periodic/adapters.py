@@ -214,6 +214,37 @@ def _check_cp2k_quadrature(output: str, expected: list, inversion_only: bool) ->
         raise ScientificFailure("CP2K fractional k points or weights differ from the reference")
 
 
+def cp2k_uks_levels(output: str) -> dict:
+    """Read final H3 alpha 2, beta 1 and beta 2 in Ha, excluding SCF iterations."""
+    if output.count("SCF run converged") != 1 or "NUMERICAL STRESS" in output:
+        raise ScientificFailure("Expected one unstrained UKS SCF")
+    final = output.split("SCF run converged")[1]
+    blocks = re.split(
+        r"^[ \t]*MO\| (ALPHA|BETA) EIGENVALUES AND OCCUPATION NUMBERS[ \t]*$",
+        final, flags=re.MULTILINE,
+    )
+    if blocks[1::2] != ["ALPHA", "BETA"]:
+        raise ScientificFailure("Missing or ambiguous final UKS spin blocks")
+    lines = []
+    levels = []
+    for block, occupied in zip(blocks[2::2], (2, 1), strict=True):
+        table, end, _ = block.partition("MO| Sum:")
+        rows = [line for line in table.splitlines() if re.match(r"\s*MO\|\s+\d", line)]
+        if not end or len(rows) != occupied + 1 or "Eigenvalue [a.u.]" not in table:
+            raise ScientificFailure("Incomplete CP2K orbital table")
+        for index, line in enumerate(rows, 1):
+            row = re.fullmatch(rf"\s*MO\|\s+{index}\s+{TRIPLE}\s*", line)
+            if not row:
+                raise ScientificFailure("Invalid CP2K orbital index or value")
+            ha, ev, occupation = map(_number, row.groups())
+            if not math.isfinite(ha) or not math.isfinite(ev) or occupation != (index <= occupied):
+                raise ScientificFailure("Invalid CP2K orbital energy or occupation")
+            if index == occupied or (occupied == 1 and index == 2):
+                levels.append(ha)
+            lines.append(line)
+    return {"levels_hartree": levels, "mo_lines": lines}
+
+
 def cp2k_h3_plus_u(output: str, basis: str) -> dict:
     """Read unscaled s diagonals and totals in spin, atom, shell order."""
     for pattern in (
@@ -258,7 +289,7 @@ def cp2k_h3_plus_u(output: str, basis: str) -> dict:
 
 
 def cp2k_observables(
-    output: str, system: System, *, stress_kind: str
+    output: str, system: System, *, stress_kind: str | None
 ) -> tuple[str, dict]:
     version = _required(
         r"CP2K\| version string:\s+CP2K version\s+(\S+)", output, "CP2K version"
@@ -302,6 +333,12 @@ def cp2k_observables(
     if [int(row[0]) for row in rows] != list(range(1, n + 1)):
         raise ScientificFailure("CP2K force rows do not match all ordered atoms")
     forces = [[_number(v) for v in row[1:]] for row in rows]
+    if stress_kind is None:
+        # Unstrained companion deck for the H3 UKS orbital pins.
+        data = _observables(energy, forces, [], n, 0)
+        del data["stress"]
+        data.update(cp2k_uks_levels(output))
+        return version, data
     stress_header = _required(
         rf"STRESS\|\s+{stress_kind} stress tensor \[bar\]", final, "CP2K stress"
     )
@@ -389,6 +426,19 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
         return _observables(values[0], forces, values[1 + 3 * n :], n, lanes)
 
     observables = parse("ATV_PERIODIC_RESULT")
+    if row.model.get("uks_levels"):
+        for source in ("RUN", "FORCES"):
+            records = re.findall(rf"^ATV_UKS_{source} (.+)$", output, re.MULTILINE)
+            if len(records) != 1:
+                raise ScientificFailure(f"Expected one UKS {source} spectrum")
+            values = [_number(v) for v in records[0].split()]
+            bands = (len(values) - 1) // 2
+            if bands < 2 or len(values) != 1 + 2 * bands or not all(map(math.isfinite, values)):
+                raise ScientificFailure("Invalid UKS spectrum")
+            if not compare_values(values[0], observables["energy_hartree"], 1e-10, 0)["pass"]:
+                raise ScientificFailure("UKS spectrum and force energies disagree")
+            key = "run_levels_hartree" if source == "RUN" else "levels_hartree"
+            observables[key] = [values[2], values[bands + 1], values[bands + 2]]
     if any(row.model.get("first_atom_image", ())):
         translated = parse("ATV_PERIODIC_TRANSLATED")
         for check in row.checks:
@@ -497,6 +547,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 tokens.append(model["expected_electrons"])
                 tokens.extend(model["first_atom_image"])
                 tokens.append(model["first_atom_seed_shift_bohr"])
+                if model.get("uks_levels"):
+                    tokens.append("levels")
                 if "plus_u_shells" in model:
                     tokens.extend(("plus_u", "net", model["u_minus_j_ev"]))
                 if points := model.get("explicit_kpoints"):

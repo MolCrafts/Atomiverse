@@ -113,6 +113,16 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "excited-states.direct-rpa"
+chapter = "excited-states.md"
+label = "Molecular direct RPA"
+scope = "All-electron closed-shell RHF, exact Coulomb integrals, correlation and total energies, trace and full singlet spectrum on Cartesian STO-3G H2 and water."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ replay and PySCF response and quadrature pins in regressions/scf/green-function. No live accuracy row."
+
+[[capabilities]]
 id = "forcefield.gasteiger"
 chapter = "multiscale.md"
 label = "Gasteiger–Marsili partial charges"
@@ -930,6 +940,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+
+[[capabilities]]
+id = "rrho"
+chapter = "molecular-dynamics.md"
+label = "RRHO thermochemistry"
+scope = "Hessian thermal corrections and entropy components for atoms, linear and nonlinear rotors with explicit rotational symmetry numbers."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived PySCF 2.15.1 comparisons in regressions/response/vibrations. Live benchmark rows pending."
 
 [[capabilities]]
 id = "multiscale.qeq-population"
