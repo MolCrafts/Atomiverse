@@ -344,7 +344,7 @@ void bind_semiempirical(nb::module_& m) {
         m, "GFN2",
         "Closed-shell molecular GFN2-xTB for H/C/N/O. Use single_point(frame, "
         "method).")
-        .def(nb::init<int>(), "charge"_a = 0)
+        .def(nb::init<int>(), nb::arg("charge") = 0)
         .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
         .def_rw("scc_tol", &GFN2::scc_tol,
                 "Maximum population and multipole change in atomic units.")
