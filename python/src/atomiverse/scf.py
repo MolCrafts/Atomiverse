@@ -91,6 +91,12 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``G0W0(rhf)``
+    After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
+    direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
+    reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
+    The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
+
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
@@ -199,6 +205,11 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result
     __all__ += ["MP3", "MP3Result"]
+
+if hasattr(_cpp, "G0W0") and hasattr(_cpp, "G0W0Result"):
+    G0W0 = _cpp.G0W0
+    G0W0Result = _cpp.G0W0Result
+    __all__ += ["G0W0", "G0W0Result"]
 
 if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     FCI = _cpp.FCI

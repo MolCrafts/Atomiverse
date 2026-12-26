@@ -90,7 +90,7 @@ bool solve_qp(double eps_p, double vx_m_vmf, int p, int n_occ, int n_mo,
     return std::abs(
                w - eps_p
                - (sigma_c_diag(w, p, n_occ, n_mo, eps, Om, tdm) + vx_m_vmf))
-           < 10.0 * kQpeTol;
+           < kQpeTol;
 }
 
 } // namespace
