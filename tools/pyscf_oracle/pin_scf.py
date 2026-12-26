@@ -35,7 +35,7 @@ Examples:
   python tools/pyscf_oracle/pin_scf.py cisd --geom h2co --basis sto-3g --nstates 3
   python tools/pyscf_oracle/pin_scf.py adc2 --geom h2co --basis sto-3g --nstates 3
   python tools/pyscf_oracle/pin_scf.py rks-tda --geom h2 --basis sto-3g --xc b3lyp --nstates 3
-  python tools/pyscf_oracle/pin_scf.py rks-tddft --geom h2 --basis sto-3g --xc b3lyp --nstates 3
+  python tools/pyscf_oracle/pin_scf.py rks-tddft --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --channel singlet --td-conv-tol 1e-9
   python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --nstates 5
   python tools/pyscf_oracle/pin_scf.py uks-tddft --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --nstates 5
   python tools/pyscf_oracle/pin_scf.py sf-tda --geom o2 --basis sto-3g --spin 2 --nstates 5
@@ -82,6 +82,8 @@ H  0.000000 -0.757200 -0.469200
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.740000
 """,
+        "h2-0p9A": "H 0 0 0; H 0 0 0.9",
+        "h2-1p5A": "H 0 0 0; H 0 0 1.5",
         "h2-1A": """
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  1.000000
@@ -218,6 +220,7 @@ def main() -> int:
     p.add_argument("--lowdin", action="store_true", help="Include delta-SCF Löwdin populations")
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
+    p.add_argument("--breaksym-mix", action="store_true", help="Mix UHF frontier orbitals from the core guess")
     p.add_argument("--geom", default="water")
     p.add_argument("--basis", default="sto-3g")
     p.add_argument("--charge", type=int, default=0)
@@ -262,10 +265,10 @@ def main() -> int:
         help="Virtual MO index to populate for delta-scf (default: LUMO)",
     )
     p.add_argument("--conv-tol", type=float, default=1e-12)
-    ump2 = p.add_argument_group("UMP2 reference UHF controls")
-    ump2.add_argument("--conv-tol-grad", type=float)
-    ump2.add_argument("--max-cycle", type=int)
-    ump2.add_argument("--diis-space", type=int)
+    unrestricted = p.add_argument_group("UHF, UKS and UMP2 reference controls")
+    unrestricted.add_argument("--conv-tol-grad", type=float)
+    unrestricted.add_argument("--max-cycle", type=int)
+    unrestricted.add_argument("--diis-space", type=int)
     p.add_argument(
         "--frozen",
         type=int,
@@ -308,7 +311,7 @@ def main() -> int:
         help="Pin matched level-3 RKS quadrature and LDA point values",
     )
     p.add_argument(
-        "--channel", choices=("singlet", "triplet"), help="RHF TDA excitation spin"
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA or RKS TDDFT excitation spin"
     )
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
@@ -318,20 +321,23 @@ def main() -> int:
         for key in ("conv_tol_grad", "max_cycle", "diis_space")
         if getattr(args, key) is not None
     }
-    if controls and args.method != "ump2":
-        p.error("UHF reference controls require ump2")
+    if controls and args.method not in ("ump2", "uhf", "uks"):
+        p.error("Unrestricted reference controls require ump2, uhf or uks")
+    if args.breaksym_mix and args.method != "uhf":
+        p.error("--breaksym-mix requires uhf")
     if args.rks_grid_diagnostics and args.method != "rks":
         p.error("--rks-grid-diagnostics requires rks")
     if args.method != "ip-adc2" and (
         args.ncvs is not None or args.ip_space is not None
     ):
         p.error("--ncvs and --ip-space require ip-adc2")
-    if args.method != "tda" and any(
+    restricted_response = args.method in ("tda", "rks-tddft")
+    if not restricted_response and any(
         x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
     ):
-        p.error("--channel and --td-* require tda")
-    if args.method == "tda" and (args.spin or args.nstates < 1):
-        p.error("RHF TDA requires spin zero and a positive root count")
+        p.error("--channel and --td-* require tda or rks-tddft")
+    if restricted_response and (args.spin or args.nstates < 1):
+        p.error("Restricted response requires spin zero and a positive root count")
 
     try:
         import pyscf
@@ -753,6 +759,14 @@ def main() -> int:
         mf = dft.RKS(mol)
         mf.xc = args.xc
         out["xc"] = args.xc
+        if m == "rks-tddft":
+            mf.grids.level = 3
+            mf.small_rho_cutoff = 0
+            out.update(grid_level=mf.grids.level, radial=mf.grids.radi_method.__name__,
+                       partition=mf.grids.radii_adjust.__name__, prune=mf.grids.prune.__name__,
+                       small_rho_cutoff=mf.small_rho_cutoff,
+                       atomic_numbers=mol.atom_charges().tolist(),
+                       xyz_angstrom=mol.atom_coords(unit="Angstrom").tolist())
     elif m == "b2plyp":
         # Grimme B2PLYP double hybrid (JCP 124, 034108 (2006)):
         #   a_x = 0.53 HF, (1-a_x) B88, (1-a_c) LYP, a_c = 0.27 PT2/MP2.
@@ -1011,10 +1025,17 @@ def main() -> int:
         mf.diis_space = 8
         mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
-    if m == "ump2":
+    if args.breaksym_mix:
+        mf.init_guess = "1e"
+        mf.init_guess_breaksym = "mix"
+    if m in ("ump2", "uhf", "uks"):
         mf.set(**controls)
         out.update(controls)
     e = mf.kernel()
+    if m in ("uhf", "uks"):
+        if not mf.converged:
+            raise RuntimeError(f"{m} did not converge")
+        out.update(iterations=mf.cycles, init_guess=mf.init_guess, breaksym=mf.init_guess_breaksym)
     if args.rks_grid_diagnostics:
         if not mf.converged:
             raise RuntimeError("RKS did not converge")
@@ -1187,11 +1208,11 @@ def main() -> int:
         else:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
-        if m == "tda":
+        if restricted_response:
             import numpy as np
 
             if not mf.converged or not np.isfinite(e):
-                raise RuntimeError("Invalid RHF reference")
+                raise RuntimeError("Invalid restricted reference")
             td.singlet = args.channel != "triplet"
             if args.td_conv_tol is not None:
                 td.conv_tol = args.td_conv_tol
@@ -1203,6 +1224,8 @@ def main() -> int:
                 td_conv_tol=td.conv_tol,
                 td_max_cycle=td.max_cycle,
             )
+        if m == "rks-tddft":
+            out.update(scf_cycles=mf.cycles, grid_points=len(mf.grids.weights))
         td.kernel()
         if m == "uhf-tda":
             if not len(td.e) or not all(td.converged):
@@ -1212,7 +1235,7 @@ def main() -> int:
                        mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
                        transition_dipole_au=td.transition_dipole().tolist(),
                        amplitudes=[[spin.tolist() for spin in x] for x, _ in td.xy])
-        if m == "tda":
+        if restricted_response:
             if (
                 len(td.e) != args.nstates
                 or len(td.converged) != args.nstates
@@ -1222,7 +1245,7 @@ def main() -> int:
                 or np.any(np.diff(td.e) < 0)
             ):
                 raise RuntimeError(
-                    f"Invalid TDA roots: {td.e}, converged={td.converged}"
+                    f"Invalid restricted response roots: {td.e}, converged={td.converged}"
                 )
             out["transition_dipole_au"] = td.transition_dipole().tolist()
         out["excitation_ha"] = [float(x) for x in td.e]
@@ -1231,13 +1254,13 @@ def main() -> int:
             out["td_converged"] = [bool(c) for c in td.converged]
         if hasattr(td, "oscillator_strength"):
             out["oscillator_strength"] = [float(x) for x in td.oscillator_strength()]
-        if m == "tda":
+        if restricted_response:
             for key, shape in (
                 ("transition_dipole_au", (args.nstates, 3)),
                 ("oscillator_strength", (args.nstates,)),
             ):
                 if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
-                    raise RuntimeError(f"Invalid TDA {key}")
+                    raise RuntimeError(f"Invalid restricted response {key}")
     elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("sf-tda", "sf-tddft"):

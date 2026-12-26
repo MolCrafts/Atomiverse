@@ -146,6 +146,20 @@ TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
         }
 }
 
+TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.0);
+    EXPECT_FALSE(engine.coulomb_cache_frobenius_bound());
+    engine.prepare(ints.view(), 4000.0);
+    const auto bound = engine.coulomb_cache_frobenius_bound();
+    ASSERT_TRUE(bound);
+    EXPECT_GT(*bound, 0.0);
+    EXPECT_LT(*bound, ints.n_basis * ints.n_basis
+                          * *engine.coulomb_cache_screening_bound());
+}
+
 TEST(ExactJK, PrepareRejectsNegativeOrNanMemoryBudget) {
     auto f = water();
     internal::IntegralWorkspace ints(f, BasisSet::STO3G);

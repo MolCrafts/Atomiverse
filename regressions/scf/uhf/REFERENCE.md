@@ -587,3 +587,59 @@ threshold to 10⁻⁹. Require each atomic value within 10⁻⁷ of PySCF and
 each sum within 10⁻¹⁰ of both the pinned sum and the molecular charge
 or spin count, in elementary charges or electrons respectively.
 The water 3→5 negative control must reject both ground-state arrays.
+
+## Unrestricted determinant spin squared
+
+PySCF 2.15.1, Cartesian STO-3G, distances in Å along z from the origin.
+The first atom of OH is oxygen. These commands use MINAO except for the
+stretched H₂ core guess. UKS uses Slater exchange and VWN5 correlation on
+the default PySCF level-3 grid. Set `grid = "MatchPySCF"` with `xc="LSDA"`
+for the corresponding Atomiverse calculation.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+pin_spin_square() {
+  python -B tools/pyscf_oracle/pin_scf.py "$1" --basis sto-3g --cart --conv-tol 1e-12 --conv-tol-grad 1e-10 --max-cycle 200 "${@:2}"
+}
+pin_spin_square uhf --geom h2 --spin 0
+pin_spin_square uhf --geom oh --spin 1
+pin_spin_square uhf --geom o2 --spin 2
+pin_spin_square uhf --geom h2-1p5A --spin 0 --breaksym-mix
+pin_spin_square uhf --geom h2 --charge 1 --spin 1
+pin_spin_square uhf --geom h2-0p9A --charge 1 --spin 1
+pin_spin_square uks --geom h2 --spin 0 --xc LDA,VWN
+pin_spin_square uks --geom o2 --spin 2 --xc LDA,VWN
+```
+
+PySCF 2.15.1 printed `converged: true` for every row. The one-electron
+solver diagonalizes directly.
+
+| Method | Molecule | Å | (α, β) | iterations | e_tot_ha | s2 | multiplicity |
+|---|---|---:|---|---:|---:|---:|---:|
+| UHF | H₂ | 0.74 | (1,1) | 2 | -1.1167593073964253 | 0.0 | 1.0 |
+| UHF | OH | 0.96966 | (5,4) | 11 | -74.3626332768421 | 0.7532550319517499 | 2.0032523874457255 |
+| UHF | O₂ | 1.2075 | (9,7) | 7 | -147.6339467854502 | 2.003410857662126 | 3.0022730439865897 |
+| UHF | H₂ | 1.5 | (1,1) | 19 | -0.9577067934055414 | 0.6948935607828768 | 1.9441127135872311 |
+| UHF | H₂⁺ | 0.74 | (1,0) | 0 | -0.5382054475648963 | 0.75 | 2.0 |
+| UHF | H₂⁺ | 0.90 | (1,0) | 0 | -0.5742460086733259 | 0.75 | 2.0 |
+| UKS | H₂ | 0.74 | (1,1) | 2 | -1.1212061157024127 | 0.0 | 1.0 |
+| UKS | O₂ | 1.2075 | (9,7) | 11 | -147.19380592228293 | 2.0002018418085816 | 3.00013455818807 |
+
+Compare `spin_square()` to `s2` with absolute tolerance 1e-9 and energy
+to `e_tot_ha` with absolute tolerance 1e-8 Ha, both with zero relative
+tolerance. Use `tol=1e-12`, `conv_tol_grad=1e-10`, `max_iter=200`, zero
+damping and eight DIIS vectors starting at cycle 1. The live UHF rows
+`uhf.sto3g.minao.spin_square` and `uhf.sto3g.broken.spin_square` also
+check the O₂ MINAO and dissociating H₂ energies against these pins.
+For stretched H₂, Atomiverse mixes the alpha frontier orbitals from
+`init_guess="hcore"`. PySCF uses opposite 45° rotations via
+`_break_dm_spin_symm`. Reject collapse to the symmetric solution with
+zero spin squared even if both programs collapse.
+
+In PySCF `pyscf/scf/uhf.py`, `UHF.spin_square` selects occupied columns
+and calls `spin_square` with the AO overlap S. Write
+O = Cαᵀ S Cβ and m = (Nα − Nβ)/2. Its first return value is
+m² + (Nα + Nβ)/2 − ‖O‖². The determinant already stores Nβ − ‖O‖²
+from `compute_spin_contamination`, so adding signed m(m + 1) gives
+the same result in constant time and space. With either channel empty,
+the cache stores zero by convention and the answer is |m|(|m| + 1).

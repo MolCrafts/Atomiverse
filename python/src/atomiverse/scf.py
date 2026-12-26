@@ -24,6 +24,14 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
+``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
+as a single float. Both classes provide ``spin_contamination()`` for
+⟨S²⟩ − S(S + 1), where S = |Nα − Nβ|/2.
+After a successful ``UHF.delta_scf()``, both diagnostics describe the excited
+determinant. A failed or unconverged solve invalidates the previous
+result. Calling before a valid result is available raises ``RuntimeError``.
+
 Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
 and spin-down (beta) electrons share one set of spatial orbitals, i.e. a
 closed shell with every occupied orbital doubly filled; ``U``
@@ -74,6 +82,15 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    After ``rhf.run(frame)``, request the lowest CIS roots. The returned
+    ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
+    and dimensionless strengths. Triplet moments and strengths vanish.
+``Stability(rhf).run()``
+    Read the latest converged RHF determinant. The returned ``StabilityResult``
+    gives the lowest singlet and triplet roots in Hartree, stability flags
+    and an owned alpha orbital seed in ``rotated_C``.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -83,6 +100,16 @@ Constructors
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
+
+``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
+    Run fresh molecular RHF and one adaptive variational ground state.
+    The result holds Hartree energies, sorted spin masks and amplitudes.
+
+``ADC(rhf)``
+    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
+    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
+    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
+    RHF or changes the Frame energy.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
@@ -119,7 +146,8 @@ memory snapshots are not peak-memory measurements.
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
-``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
+``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
+also accept ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
@@ -172,15 +200,27 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
+TDA = _cpp.TDA
+ExcitationChannel = _cpp.ExcitationChannel
+ExcitedStatesResult = _cpp.ExcitedStatesResult
+Stability = _cpp.Stability
+StabilityResult = _cpp.StabilityResult
+RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
 MomStyle = _cpp.MomStyle
 DeltaScfResult = _cpp.DeltaScfResult
 RKS = _cpp.RKS
+TDDFT = _cpp.TDDFT
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info", "MomStyle", "DeltaScfResult"]
+__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ += ["MomStyle", "DeltaScfResult"]
+__all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
+__all__ += ["Stability", "StabilityResult"]
+__all__ += ["TDDFT"]
+__all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
@@ -196,6 +236,16 @@ if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
 
     MP2Result = _cpp.MP2Result
     __all__ += ["MP2", "MP2Result"]
+
+if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
+    SelectedCI = _cpp.SelectedCI
+    SelectedCIResult = _cpp.SelectedCIResult
+    __all__ += ["SelectedCI", "SelectedCIResult"]
+
+if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
+    ADC = _cpp.ADC
+    IPADC2Result = _cpp.IPADC2Result
+    __all__ += ["ADC", "IPADC2Result"]
 
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3

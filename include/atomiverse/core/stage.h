@@ -126,6 +126,15 @@ constexpr PhaseKind kind_of(Phase phase_tag) {
     return PhaseKind::Evaluate;
 }
 
+namespace internal {
+inline void require_output(const auto& outputs,
+                           void (*throw_missing)(const char*)) {
+    if (!outputs.has_energy && !outputs.has_force
+        && !outputs.has_charge_updater)
+        throw_missing("energy or force source or charge updater");
+}
+} // namespace internal
+
 } // namespace evaluate
 
 /// @brief Self-consistent-field (SCF) iteration phases.
