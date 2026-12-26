@@ -1185,9 +1185,6 @@ def main() -> int:
             td.positive_eig_threshold = 1e-3
         elif m == "tdhf":
             td = tdscf.TDHF(mf)
-            if args.geom == "znh2":
-                # Retain small Davidson corrections through the 1e-10 residual gate.
-                td.lindep = 1e-24
         elif m in ("rks-tddft", "uks-tddft"):
             td = tdscf.TDDFT(mf)
         else:
@@ -1209,7 +1206,12 @@ def main() -> int:
                 td_conv_tol=td.conv_tol,
                 td_max_cycle=td.max_cycle,
             )
-        td.kernel()
+        if m == "tdhf" and args.geom == "znh2":
+            # Span all pairs initially to resolve the nearly degenerate singlets.
+            nocc = mol.nelectron // 2
+            td.kernel(x0=td.get_init_guess(mf, nocc * (mol.nao - nocc)))
+        else:
+            td.kernel()
         if m == "uhf-tda":
             if not len(td.e) or not all(td.converged):
                 raise RuntimeError("UHF-TDA roots did not converge")
