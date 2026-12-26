@@ -100,6 +100,29 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
 }
 
 #ifndef ATV_GPU_HIP
+TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    constexpr int n = 768;
+    work.n = n;
+    ASSERT_EQ(cudaMalloc(&work.matrices, 2 * n * n * sizeof(double)),
+              cudaSuccess);
+    work.f = work.matrices;
+    work.c = work.f + n * n;
+    ASSERT_EQ(cudaMalloc(&work.eigenvalues, n * sizeof(double)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
+    sei::check_solver(cusolverDnCreate(&work.solver));
+    sei::check_solver(cusolverDnSetStream(work.solver, stream));
+    sei::check_blas(cublasCreate(&work.blas));
+    sei::check_blas(cublasSetStream(work.blas, stream));
+    work.setup_solver();
+    ASSERT_EQ(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    EXPECT_NO_THROW(work.diagonalize(stream));
+    cudaGraph_t graph = nullptr;
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    EXPECT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+}
+
 TEST(NddoMetrics, DecideAcceptsBothThresholdsAtTheBudget) {
     sei::NddoMetrics m;
     m.energy_delta = HUGE_VAL;

@@ -50,6 +50,7 @@ struct NddoMetrics {
 };
 
 void check_solver(cusolverStatus_t status);
+void check_blas(cublasStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next,

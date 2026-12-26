@@ -30,12 +30,13 @@ void check_solver(cusolverStatus_t status) {
         throw std::runtime_error("NDDO cuSOLVER failure: "
                                  + std::to_string(status));
 }
-namespace {
+
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("NDDO cuBLAS failure: "
                                  + std::to_string(status));
 }
+namespace {
 int matrix_size(int n) {
     if (n <= 0 || n > std::numeric_limits<int>::max() / n)
         throw std::invalid_argument("NDDO invalid dense matrix extent");

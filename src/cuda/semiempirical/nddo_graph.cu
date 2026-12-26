@@ -2,6 +2,7 @@
 /// @brief Capture one physical NDDO iteration for device-controlled replay.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <cmath>
@@ -18,33 +19,222 @@ __global__ void decide(NddoMetrics* m, NddoMetrics* checks, int cap,
     cudaGraphSetConditional(loop, m->verdict == Verdict::Continue);
 }
 
-} // namespace
+// CUDA 13.0 XsyevBatched synchronizes its stream above this order,
+// even when the reported host workspace is empty.
+constexpr int capture_limit = 512;
+constexpr int width = 128; // two equal block columns per Jacobi pivot
+constexpr int half_width = width / 2;
 
+struct BlockJacobi {
+    int size;
+    double *a, *vectors, *packed, *product, *pivots, *levels;
+    int *info, *round, *more, *order;
+
+    BlockJacobi(int n, double* storage) {
+        size = ((n + width - 1) / width) * width;
+        const std::size_t square = std::size_t(size) * size;
+        a = storage;
+        vectors = a + square;
+        packed = vectors + square;
+        product = packed + 2 * square;
+        pivots = product + 2 * square;
+        levels = pivots + width * size;
+        info = reinterpret_cast<int*>(levels + size);
+        round = info + size / width;
+        more = round + 1;
+        order = more + 1;
+    }
+    static std::size_t bytes(std::size_t size) {
+        return (6 * size * size + (width + 1) * size) * sizeof(double)
+               + (size / width + 2 + size) * sizeof(int);
+    }
+
+    // Round robin with block zero fixed. Keep the smaller eigenvalues
+    // in the lower numbered block regardless of the current pairing.
+    __device__ int index(int k) const {
+        const int ring = 2 * size / width - 1;
+        const int pair = k / width;
+        const int left = pair ? 1 + (*round + pair) % ring : 0;
+        const int right = 1 + (*round + ring - pair) % ring;
+        return (k % width < half_width ? min(left, right) : max(left, right))
+                   * half_width
+               + k % half_width;
+    }
+};
+
+__global__ void start_jacobi(BlockJacobi b, int n, const double* f,
+                             NddoMetrics* metrics,
+                             cudaGraphConditionalHandle loop) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    if (i >= b.size)
+        return;
+    if (!i && !j) {
+        *b.round = 0;
+        *b.more = 0;
+        metrics->eigen_info = 0;
+        cudaGraphSetConditional(loop, 1);
+    }
+    const auto k = i + std::size_t(j) * b.size;
+    b.a[k] =
+        i < n && j < n ? f[max(i, j) + n * min(i, j)] : (i == j ? 1.e10 : 0.);
+    b.vectors[k] = i == j;
+}
+
+__global__ void pack_pairs(BlockJacobi b) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    if (i >= b.size)
+        return;
+    int row = b.index(i), col = b.index(j);
+    const auto k = i + std::size_t(j) * 2 * b.size;
+    double x = b.a[row + std::size_t(col) * b.size];
+    b.packed[k] = x;
+    b.packed[k + b.size] = b.vectors[i + std::size_t(col) * b.size];
+    if (i / width == j / width)
+        b.pivots[i % width + j * width] = x;
+}
+
+__global__ void unpack_pairs(BlockJacobi b, NddoMetrics* m) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    bool more = false;
+    if (i < b.size) {
+        int row = b.index(i), col = b.index(j);
+        const auto k = i + std::size_t(j) * 2 * b.size;
+        // The solved pivot is diagonal. Avoid reintroducing roundoff
+        // from multiplying it by both rotations.
+        const double x =
+            i / width == j / width ? (i == j ? b.levels[i] : 0.) : b.packed[k];
+        b.a[row + std::size_t(col) * b.size] = x;
+        b.vectors[i + std::size_t(col) * b.size] = b.product[k + b.size];
+        if (!isfinite(x) || (i == j && b.info[i / width]))
+            atomicExch(&m->eigen_info, 1);
+        more = i != j && fabs(x) > 1.e-15;
+    }
+    if (__syncthreads_or(more) && !threadIdx.x)
+        atomicExch(b.more, 1);
+}
+
+__global__ void repeat_jacobi(BlockJacobi b, NddoMetrics* m,
+                              cudaGraphConditionalHandle loop) {
+    ++*b.round;
+    if (*b.more && *b.round >= 32 * (2 * b.size / width - 1))
+        m->eigen_info = 1;
+    cudaGraphSetConditional(loop, *b.more && !m->eigen_info);
+    *b.more = 0;
+}
+
+// Rank the diagonal with original column as a tie break. O(N²), like
+// the final gather. All padded columns lie above the molecular spectrum.
+__global__ void rank_levels(BlockJacobi b, double* values, int n) {
+    using Reduce = cub::BlockReduce<int, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage temp;
+    int j = blockIdx.x;
+    double level = b.a[std::size_t(j) * (b.size + 1)];
+    int rank = 0;
+    for (int i = threadIdx.x; i < b.size; i += blockDim.x) {
+        double x = b.a[std::size_t(i) * (b.size + 1)];
+        rank += x < level || (x == level && i < j);
+    }
+    rank = Reduce(temp).Sum(rank);
+    if (!threadIdx.x && rank < n) {
+        values[rank] = level;
+        b.order[rank] = j;
+    }
+}
+
+__global__ void gather_vectors(BlockJacobi b, int n, double* c,
+                               const NddoMetrics* m) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    if (i < n)
+        c[i + j * n] = m->eigen_info
+                           ? 0.
+                           : b.vectors[i + std::size_t(b.order[j]) * b.size];
+}
+
+} // namespace
 void NddoWorkspace::setup_solver() {
-    // Unlike Dsyevd and the large-order DsyevjBatched path, this
-    // solver can be captured without reading a norm on the host.
     check_solver(cusolverDnCreateParams(&solver_params));
+    const int order = n <= capture_limit ? n : width;
+    const int batches = (n + order - 1) / order;
     std::size_t host_bytes = 0;
     check_solver(cusolverDnXsyevBatched_bufferSize(
         solver, solver_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
-        n, CUDA_R_64F, c, n, CUDA_R_64F, eigenvalues, CUDA_R_64F, &eigen_bytes,
-        &host_bytes, 1));
+        order, CUDA_R_64F, c, order, CUDA_R_64F, eigenvalues, CUDA_R_64F,
+        &eigen_bytes, &host_bytes, batches));
     if (host_bytes)
         throw std::runtime_error(
             "CUDA NDDO requires a device-only eigensolver");
-
-    if (eigen_bytes)
-        ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes));
+    const auto extra =
+        n > capture_limit ? BlockJacobi::bytes(order * batches) : 0;
+    if (eigen_bytes + extra)
+        ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes + extra));
 }
 
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
-    const auto bytes = sizeof(double) * n * n;
+    auto solve = [&](int order, int count, double* matrix, double* values,
+                     int* info) {
+        check_solver(cusolverDnXsyevBatched(
+            solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, order, CUDA_R_64F, matrix, order,
+            CUDA_R_64F, values, CUDA_R_64F, eigen_work, eigen_bytes, nullptr, 0,
+            info, count));
+    };
+    if (n <= capture_limit) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n,
+                                       cudaMemcpyDeviceToDevice, stream));
+        solve(n, 1, c, eigenvalues, &metrics->eigen_info);
+        return;
+    }
+    BlockJacobi b(n, eigen_work + eigen_bytes / sizeof(double));
+    const dim3 grid(grid_size(b.size), b.size);
+    cudaStreamCaptureStatus status;
+    cudaGraph_t body = nullptr;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &body));
+    cudaGraphConditionalHandle inner;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+        &inner, body, 0, cudaGraphCondAssignDefault));
+    start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, f, metrics, inner);
+    const cudaGraphNode_t* tails = nullptr;
+    std::size_t count = 0;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
+                                            &tails, nullptr, &count));
+    std::vector<cudaGraphNode_t> deps(tails, tails + count);
+    cudaGraph_t captured = nullptr;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+    cudaGraphNodeParams sweep{};
+    sweep.type = cudaGraphNodeTypeConditional;
+    sweep.conditional.type = cudaGraphCondTypeWhile;
+    sweep.conditional.handle = inner;
+    sweep.conditional.size = 1;
+    cudaGraphNode_t node;
     ATV_CUDA_CHECK(
-        cudaMemcpyAsync(c, f, bytes, cudaMemcpyDeviceToDevice, stream));
-    check_solver(cusolverDnXsyevBatched(
-        solver, solver_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
-        n, CUDA_R_64F, c, n, CUDA_R_64F, eigenvalues, CUDA_R_64F, eigen_work,
-        eigen_bytes, nullptr, 0, &metrics->eigen_info, 1));
+        cudaGraphAddNode(&node, body, deps.data(), nullptr, count, &sweep));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+        stream, sweep.conditional.phGraph_out[0], nullptr, nullptr, 0,
+        cudaStreamCaptureModeThreadLocal));
+    pack_pairs<<<grid, kDefaultBlock, 0, stream>>>(b);
+    const int batches = b.size / width;
+    solve(width, batches, b.pivots, b.levels, b.info);
+    // Right multiply both A and V by the block diagonal rotation.
+    // Left multiply only the upper (A) rows by its transpose.
+    const double one = 1, zero = 0;
+    const int ld = 2 * b.size;
+    check_blas(cublasDgemmStridedBatched(
+        blas, CUBLAS_OP_N, CUBLAS_OP_N, ld, width, width, &one, b.packed, ld,
+        ld * width, b.pivots, width, width * width, &zero, b.product, ld,
+        ld * width, batches));
+    check_blas(cublasDgemmStridedBatched(blas, CUBLAS_OP_T, CUBLAS_OP_N, width,
+                                         b.size, width, &one, b.pivots, width,
+                                         width * width, b.product, ld, width,
+                                         &zero, b.packed, ld, width, batches));
+    unpack_pairs<<<grid, kDefaultBlock, 0, stream>>>(b, metrics);
+    repeat_jacobi<<<1, 1, 0, stream>>>(b, metrics, inner);
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+        stream, body, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
+    rank_levels<<<b.size, kDefaultBlock, 0, stream>>>(b, eigenvalues, n);
+    gather_vectors<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
+        b, n, c, metrics);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan,
