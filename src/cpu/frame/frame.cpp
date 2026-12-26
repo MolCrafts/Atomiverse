@@ -977,12 +977,13 @@ void Frame::build_special_list() {
     const int n = nlocal();
     if (!has_bonded() || n == 0)
         return;
-    const TagInt* tags = span(kAtom_tag).data();
     const int* num_bond = span(kAtom_num_bond).data();
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    std::vector<std::vector<int>> adjacency(static_cast<std::size_t>(n));
+    // Pack the undirected adjacency once for the repeated shell walks.
+    std::vector<std::size_t> offsets(static_cast<std::size_t>(n) + 1);
+    std::vector<int> partners;
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
@@ -992,60 +993,64 @@ void Frame::build_special_list() {
                     + std::to_string(bonds(row, b))
                     + "; build shells on the complete graph before "
                       "distribution");
-            adjacency[static_cast<std::size_t>(row)].push_back(it->second);
-            adjacency[static_cast<std::size_t>(it->second)].push_back(row);
+            partners.push_back(it->second);
+            ++offsets[row + 1];
+            ++offsets[it->second + 1];
+        }
+    }
+    for (std::size_t i = 1; i < offsets.size(); ++i)
+        offsets[i] += offsets[i - 1];
+    std::vector<int> adjacency(offsets.back());
+    auto cursor = offsets;
+    std::size_t bond = 0;
+    for (int row = 0; row < n; ++row) {
+        for (int b = 0; b < num_bond[row]; ++b) {
+            const int next = partners[bond++];
+            adjacency[cursor[row]++] = next;
+            adjacency[cursor[next]++] = row;
         }
     }
 
-    struct SpecialRow {
-        std::vector<TagInt> values;
-        int n12 = 0;
-        int n13 = 0;
-        int n14 = 0;
-    };
-    std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
-    // Stamp visits with the root row so clearing the search state never
-    // requires a scan of the whole system for each atom.
-    std::vector<int> seen(static_cast<std::size_t>(n), -1);
+    std::vector<std::vector<int>> rows(static_cast<std::size_t>(n));
+    auto counts = span(kAtom_nspecial);
+    // Stamp visits by root so a three-bond search touches only its local
+    // neighborhood. Each shell keeps the original row order, even when
+    // tags are permuted or several shortest paths reach the same atom.
+    std::vector<int> visited(static_cast<std::size_t>(n), -1);
     std::vector<int> pending;
     int widest = 0;
     for (int root = 0; root < n; ++root) {
-        auto& out = rows[root];
         pending.clear();
         pending.push_back(root);
-        seen[root] = root;
+        visited[root] = root;
         std::size_t begin = 0;
-        for (int* count : {&out.n12, &out.n13, &out.n14}) {
+        for (int depth = 1; depth <= 3; ++depth) {
             const auto end = pending.size();
-            for (; begin < end; ++begin) {
-                for (int next : adjacency[pending[begin]]) {
-                    if (seen[next] == root)
+            for (auto i = begin; i < end; ++i) {
+                const int row = pending[i];
+                for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
+                    const int next = adjacency[j];
+                    if (visited[next] == root)
                         continue;
-                    seen[next] = root;
+                    visited[next] = root;
                     pending.push_back(next);
                 }
             }
-            // Preserve ascending Frame row order within each shell, even
-            // for unsorted bonds and tags that differ from row indices.
-            std::sort(pending.begin() + end, pending.end());
-            *count = static_cast<int>(pending.size() - 1);
+            begin = end;
+            std::sort(pending.begin() + begin, pending.end());
+            counts(root, depth - 1) = static_cast<int>(pending.size()) - 1;
         }
-        out.values.reserve(out.n14);
-        for (std::size_t i = 1; i < pending.size(); ++i)
-            out.values.push_back(tags[pending[i]]);
-        widest = std::max(widest, out.n14);
+        rows[root].assign(pending.begin() + 1, pending.end());
+        widest = std::max(widest, counts(root, 2));
     }
 
     grow_maxspecial(widest);
-    auto counts = span(kAtom_nspecial);
+    const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
     for (int row = 0; row < n; ++row) {
-        const auto& src = rows[static_cast<std::size_t>(row)];
-        counts(row, 0) = src.n12;
-        counts(row, 1) = src.n13;
-        counts(row, 2) = src.n14;
-        for (std::size_t i = 0; i < src.values.size(); ++i)
-            values(row, static_cast<int>(i)) = src.values[i];
+        const auto& src = rows[row];
+        for (std::size_t i = 0; i < src.size(); ++i)
+            values(row, static_cast<int>(i)) = tags[src[i]];
     }
 }
 

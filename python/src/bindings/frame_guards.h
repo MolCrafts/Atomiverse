@@ -12,6 +12,7 @@
 /// handle, in that loop's vocabulary.
 #pragma once
 
+#include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <variant>
@@ -38,6 +39,20 @@ inline bool has_molpy_column(const molrs::FrameRef& frame, const char* block,
         if (std::string_view{raw.data(), raw.size()} == key)
             return true;
     return false;
+}
+
+/// @brief Check the fixed-charge work inputs before importing a molpy frame.
+/// @param frame Borrowed frame with electrode types.
+/// @param units Active run style. Volt times elementary charge gives eV.
+inline void require_charging_work_inputs(const molrs::FrameRef& frame,
+                                         std::string_view units) {
+    if (units != "metal")
+        throw std::invalid_argument(
+            "ChargingWork requires units='metal' (energy in eV)");
+    if (!has_molpy_column(frame, "atoms", "type_id"))
+        throw std::runtime_error(
+            "ChargingWork requires atoms.type_id. Add a UInt column "
+            "of electrode and other atom types before run().");
 }
 
 /// @brief Is `P` the mirror of an electrostatic evaluator?
