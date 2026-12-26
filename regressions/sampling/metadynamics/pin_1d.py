@@ -40,21 +40,21 @@ for gamma in (1, 10):
             f2 = [radial * i / 5 for i in direction]
             print(
                 json.dumps(
-                    dict(
-                        deck=deck,
-                        gamma=gamma,
-                        pace=pace,
-                        h0=a,
-                        sigma=sigma,
-                        temperature=300,
-                        j=j,
-                        s=s,
-                        displacement=[D(s) * i / 5 for i in direction],
-                        count=count,
-                        height=height,
-                        bias=bias,
-                        forces=[[-x for x in f2], f2],
-                    ),
+                    {
+                        "deck": deck,
+                        "gamma": gamma,
+                        "pace": pace,
+                        "h0": a,
+                        "sigma": sigma,
+                        "temperature": 300,
+                        "j": j,
+                        "s": s,
+                        "displacement": [D(s) * i / 5 for i in direction],
+                        "count": count,
+                        "height": height,
+                        "bias": bias,
+                        "forces": [[-x for x in f2], f2],
+                    },
                     default=str,
                 )
             )
