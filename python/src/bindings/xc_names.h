@@ -31,12 +31,19 @@
 
 #include <stdexcept>
 #include <string>
-#include <utility>
+
+enum class XCScope { Shared, CpuMolecular };
+
+struct XCName {
+    const char* name;
+    ATV::cpu::xc::XCType type;
+    XCScope scope = XCScope::Shared;
+};
 
 /// @brief Supported functional names and the enumerators they resolve to.
 ///
 /// Order is the table's published order and is what the diagnostics list.
-inline constexpr std::pair<const char*, ATV::cpu::xc::XCType> kXCNames[] = {
+inline constexpr XCName kXCNames[] = {
     {"LSDA", ATV::cpu::xc::XCType::LSDA},
     {"PBE", ATV::cpu::xc::XCType::PBE},
     {"PBEsol", ATV::cpu::xc::XCType::PBEsol},
@@ -49,16 +56,21 @@ inline constexpr std::pair<const char*, ATV::cpu::xc::XCType> kXCNames[] = {
     {"B2PLYP", ATV::cpu::xc::XCType::B2PLYP},
     {"CAMB3LYP", ATV::cpu::xc::XCType::CAMB3LYP},
     {"PADE", ATV::cpu::xc::XCType::PADE},
+    {"WB97M", ATV::cpu::xc::XCType::WB97M, XCScope::CpuMolecular},
 };
 
 /// @brief Functional name → `XCType`.
 /// @param name Exchange-correlation functional name, e.g. "PBE" or "B3LYP".
+/// @param scope Names available to the calling method.
 /// @return The matching enumerator.
 /// @throws std::invalid_argument (Python `ValueError`) on an unsupported
 ///         name, listing every supported functional — no fallback.
-inline ATV::cpu::xc::XCType xc_from_name(const std::string& name) {
+inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
+                                         XCScope scope = XCScope::Shared) {
     std::string supported;
-    for (const auto& [key, value] : kXCNames) {
+    for (const auto& [key, value, required] : kXCNames) {
+        if (required != XCScope::Shared && required != scope)
+            continue;
         if (name == key)
             return value;
         if (!supported.empty())
@@ -71,14 +83,16 @@ inline ATV::cpu::xc::XCType xc_from_name(const std::string& name) {
 
 /// @brief `XCType` → the name `xc_from_name` accepts for it.
 /// @param xc A functional enumerator.
+/// @param scope Names available to the calling method.
 /// @return Its published name.
 /// @throws std::invalid_argument when the enumerator is absent from the
 ///         table — that is a binding left behind by a new functional, not a
 ///         user error, and silently returning "unknown" would make the
 ///         property round-trip lie.
-inline std::string xc_name(ATV::cpu::xc::XCType xc) {
-    for (const auto& [key, value] : kXCNames)
-        if (xc == value)
+inline std::string xc_name(ATV::cpu::xc::XCType xc,
+                           XCScope scope = XCScope::Shared) {
+    for (const auto& [key, value, required] : kXCNames)
+        if (xc == value && (required == XCScope::Shared || required == scope))
             return key;
     throw std::invalid_argument(
         "exchange-correlation functional enumerator "
