@@ -187,9 +187,15 @@ frame.box = molpy.Box.cube(20.)
 
 uhf = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
 uhf.conv_tol_grad = 1e-9
-root = uhf.delta_scf(frame, 3, 5, style="imom", lowdin=True)
+root = uhf.with_lowdin().delta_scf(frame, 3, 5, style="imom")
 print(root.delta_e_ev, root.lowdin_charge, root.lowdin_spin)
 ```
+
+The call to `with_lowdin()` returns the same UHF instance and enables
+populations for subsequent `delta_scf` calls. Use `uhf.with_lowdin(False)`
+to turn them off again. Pass `lowdin=True` or `lowdin=False` to
+`delta_scf` to override the setting for one call. Both population fields
+are `None` when disabled, which is the default.
 
 Oxygen carries about +0.01227 e and an alpha minus beta population of
 −0.57439 electrons. The two hydrogens balance both totals. Tighten

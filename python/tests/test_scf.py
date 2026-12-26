@@ -469,7 +469,10 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
     first = method.delta_scf(frame, 4, 5, MomStyle.IMOM, lowdin=True)
     assert first.e_excited == pytest.approx(plain.e_excited, abs=1e-10)
-    second = method.delta_scf(frame, 3, 5, "mom", lowdin=True)
+    assert method.with_lowdin() is method
+    disabled = method.delta_scf(frame, 4, 5, lowdin=False)
+    assert disabled.lowdin_charge is None and disabled.lowdin_spin is None
+    second = method.delta_scf(frame, 3, 5, "mom")
     assert second.converged and second.iterations == method.iterations()
     assert second.e_excited == method.energy()
     assert second.delta_e_ev == pytest.approx(
@@ -484,6 +487,8 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     with pytest.raises(RuntimeError):
         UHF("STO-3G", 5, 5, max_iter=1).delta_scf(frame, 4, 5, lowdin=True)
     assert frame.meta["energy"] == energy
+    plain = method.with_lowdin(False).delta_scf(frame, 4, 5)
+    assert plain.lowdin_charge is None and plain.lowdin_spin is None
     # PySCF 2.15.1, regressions/scf/uhf/delta-scf/lowdin.jsonl
     for result, q, spin in [(first, .09148848491, -.81747774062),
                             (second, .01226983667, -.57438544207)]:

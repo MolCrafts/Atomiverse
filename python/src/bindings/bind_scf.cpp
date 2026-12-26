@@ -46,6 +46,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -57,6 +58,7 @@
 #include "xc_names.h"
 
 #include <cmath>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -92,6 +94,8 @@ template <typename Method>
 class MethodHandle : public ATV::cpu::DriverNode {
   public:
     Method method; ///< Concrete C++ method; parameters are members.
+
+    bool delta_scf_lowdin = false; ///< Default for UHF excited populations.
 
     bool provides_energy() const override { return method.provides_energy(); }
     bool provides_force() const override { return method.provides_force(); }
@@ -421,6 +425,15 @@ void bind_scf(nb::module_& m) {
             "n_beta",
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
+    uhf.def(
+        "with_lowdin",
+        [](MethodHandle<UHF>& self, bool enabled) -> MethodHandle<UHF>& {
+            self.delta_scf_lowdin = enabled;
+            return self;
+        },
+        nb::arg("enabled") = true, nb::rv_policy::reference_internal,
+        "Return this UHF instance and enable excited-state Löwdin charge and "
+        "spin for subsequent delta_scf calls. Pass False to disable.");
     bind_single_point(uhf);
 
     using ATV::cpu::scf::DeltaScfResult;
@@ -441,7 +454,8 @@ void bind_scf(nb::module_& m) {
     uhf.def(
         "delta_scf",
         [](MethodHandle<UHF>& self, nb::object frame, int from, int to,
-           nb::object style, bool lowdin) {
+           nb::object style, std::optional<bool> request_lowdin) {
+            const bool lowdin = request_lowdin.value_or(self.delta_scf_lowdin);
             MomStyle selection;
             if (nb::isinstance<nb::str>(style)) {
                 const auto name = nb::cast<std::string>(style);
@@ -480,10 +494,13 @@ void bind_scf(nb::module_& m) {
             return out;
         },
         nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
-        nb::arg("style") = "imom", nb::kw_only(), nb::arg("lowdin") = false,
+        nb::arg("style") = "imom", nb::kw_only(),
+        nb::arg("lowdin") = nb::none(),
         "Promote one alpha electron (zero-based occupied to virtual MO). "
         "Use 'imom' for a frozen reference or 'mom' to update it each cycle. "
         "Return DeltaScfResult and publish the excited energy on success. "
+        "lowdin=None uses the with_lowdin setting (off by default). "
+        "An explicit bool overrides it for this call only. "
         "lowdin=True adds normalized excited-state charges in frame units and "
         "alpha minus beta electron counts per atom. Invalid promotions raise "
         "ValueError. Failed convergence or root collapse raises RuntimeError.");
