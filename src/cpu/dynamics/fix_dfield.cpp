@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <stdexcept>
@@ -36,18 +37,22 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
             "with positive volume (E_z = D_z - 4*pi*k_e*P_z is ill-defined)");
     }
 
-    // Pass 1 — itinerant polarization P_z = sum q_i z_i^u / V [e/Å²]
-    // (unwrapped z via image flags; Zhang–Sprik constant-D uses the
-    // itinerant, not the wrapped, polarization).
-    double Pz_sum = 0.0;
+    // A uniform field couples to the itinerant dipole. Unwrap each
+    // coordinate once and use the same z moment for feedback and energy.
+    constexpr int kRowsPerThread = 4096;
+    [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
+    double mx = 0.0, my = 0.0, mz = 0.0;
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
+    reduction(+ : mx, my, mz)
     for (int i = 0; i < n; ++i) {
-        const double qi = static_cast<double>(q[i]);
+        const double qi = q[i];
         if (qi == 0.0)
             continue;
-        const double iz = static_cast<double>(img[3 * i + 2]);
-        Pz_sum += qi * (static_cast<double>(z[i]) + iz * Lz);
+        mx += qi * (x[i] + img(i, 0) * Lx);
+        my += qi * (y[i] + img(i, 1) * Ly);
+        mz += qi * (z[i] + img(i, 2) * Lz);
     }
-    const double Pz = (V > 0.0) ? Pz_sum / V : 0.0;
+    const double Pz = (V > 0.0) ? mz / V : 0.0;
 
     // Maxwell field along z: foothold E ≡ D, feedback E = D - 4π k_e P.
     // D and E are in the run's electric-field unit, like FixEfield; their
@@ -60,31 +65,25 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     const double dz = ctx.runtime.units.electric_field(Dz);
     const double ez = polarization_feedback ? dz - four_pi_k * Pz : dz;
 
-    // Pass 2 — forces + field-coupling energy.
-    double U = 0.0;
+#pragma omp parallel for simd schedule(static)                                 \
+    num_threads(team) if (parallel : team > 1)
     for (int i = 0; i < n; ++i) {
-        const double qi = static_cast<double>(q[i]);
+        const double qi = q[i];
         if (qi == 0.0)
             continue;
-        // Unwrapped r (orthorhombic)
-        const double ix = static_cast<double>(img[3 * i + 0]);
-        const double iy = static_cast<double>(img[3 * i + 1]);
-        const double iz = static_cast<double>(img[3 * i + 2]);
-        const double rx = static_cast<double>(x[i]) + ix * Lx;
-        const double ry = static_cast<double>(y[i]) + iy * Ly;
-        const double rz = static_cast<double>(z[i]) + iz * Lz;
         fx[i] += static_cast<AccReal>(qi * dx);
         fy[i] += static_cast<AccReal>(qi * dy);
         fz[i] += static_cast<AccReal>(qi * ez);
-        U -= qi * (dx * rx + dy * ry);
-        if (!polarization_feedback)
-            U -= qi * dz * rz;
     }
+
+    double U = -(dx * mx + dy * my);
     if (polarization_feedback) {
         // Constant-D electric enthalpy U_D = V E_z² / (8π k_e) with
         // E_z = D_z - 4π k_e P_z (forces per charge), so
         // F_iz = -∂U_D/∂z_i = q_i E_z exactly (KE + U_D is conserved).
         U += V * ez * ez / (8.0 * units::pi * k_e);
+    } else {
+        U -= dz * mz;
     }
     last_u_ = U;
     last_Pz_ = Pz;
