@@ -4,6 +4,7 @@
 /// All scientific grid loops run on device — no host loop over grid points
 /// in the force hot path. Formulas match CPU `assemble_gpw_forces` grid
 /// terms (Quickstep GPW forces).
+#include "atomiverse/cpu/gpw/internal/local_pp.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 
@@ -155,16 +156,9 @@ __global__ void local_pp_hf_kernel(int n_atoms, long npts, double w, int n0,
                 d[2] -= L2 * nearbyint(d[2] / L2);
             }
             const double t = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * inv_s2;
-            double poly = 0.0, dpoly = 0.0;
-            double tp = 1.0, tpm1 = 0.0;
-            for (int k = 0; k < a.n_cloc; ++k) {
-                poly += a.cloc[k] * tp;
-                if (k > 0)
-                    dpoly += static_cast<double>(k) * a.cloc[k] * tpm1;
-                tpm1 = tp;
-                tp *= t;
-            }
-            const double dvdt = exp(-0.5 * t) * (dpoly - 0.5 * poly);
+            const double dvdt = exp(-0.5 * t)
+                                * cpu::gpw::internal::local_polynomial<true>(
+                                    a.cloc, a.n_cloc, t);
             const double cc = rg * dvdt * 2.0 * inv_s2;
             sx += cc * d[0];
             sy += cc * d[1];

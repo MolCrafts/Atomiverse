@@ -222,6 +222,10 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
+    bool uses_resident_forces() const {
+        return !is_uks() && ngrids == 1 && !uses_kpath();
+    }
+
     friend struct internal::GpwDftAccess;
     using GpwAtom = cpu::gpw::internal::GpwAtom;
     using GpwGeometry = cpu::gpw::internal::GpwGeometry;

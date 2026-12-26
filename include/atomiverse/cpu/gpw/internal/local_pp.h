@@ -20,6 +20,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gpw_solver.h"
@@ -30,6 +31,30 @@ namespace cpu {
 namespace gpw {
 
 namespace internal {
+
+// Return P(t) for the potential or P'(t) - P(t)/2 for its derivative,
+// before multiplying by exp(-t/2). Carry the preceding power explicitly
+// so the derivative is defined at the nucleus (t = 0).
+template <bool Derivative>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline double local_polynomial(const double* coefficients,
+                                   std::size_t count, double t) {
+    double poly = 0.0, dpoly = 0.0;
+    double power = 1.0, previous = 0.0;
+    for (std::size_t k = 0; k < count; ++k) {
+        poly += coefficients[k] * power;
+        if constexpr (Derivative) {
+            if (k > 0)
+                dpoly += static_cast<double>(k) * coefficients[k] * previous;
+            previous = power;
+        }
+        power *= t;
+    }
+    return Derivative ? dpoly - 0.5 * poly : poly;
+}
+
 /// @brief Collocate Gaussian ionic cores and optionally the GTH short-range potential.
 /// @param grid Real-space grid in Bohr.
 /// @param atoms Ionic charges, radii [Bohr] and local coefficients [Ha].

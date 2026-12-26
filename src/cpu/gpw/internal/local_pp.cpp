@@ -81,12 +81,10 @@ std::vector<double> internal::ionic_density(const UniformGrid& grid,
                     const double gaussian = std::exp(-0.5 * t);
                     density[start + k] += norm[a] * gaussian;
                     if (local && !atom.cloc.empty()) {
-                        double poly = 0.0, tp = 1.0;
-                        for (double c : atom.cloc) {
-                            poly += c * tp;
-                            tp *= t;
-                        }
-                        (*local)[start + k] += gaussian * poly;
+                        (*local)[start + k] +=
+                            gaussian
+                            * local_polynomial<false>(atom.cloc.data(),
+                                                      atom.cloc.size(), t);
                     }
                 }
             }
@@ -129,21 +127,9 @@ void internal::add_ionic_grid_forces(
                         core[k] += vg * d[k];
                     if (!local || (*rho)[g] == 0.0)
                         continue;
-                    // poly(t) = Σ_k C_k t^k and poly'(t) = Σ_k k C_k t^(k-1). Carry
-                    // t^(k-1) explicitly — dividing t^k by t blows up at the
-                    // nucleus (t = 0).
-                    double poly = 0.0, dpoly = 0.0;
-                    double tp = 1.0, tpm1 = 0.0; // t^k, t^(k-1)
-                    for (std::size_t k = 0; k < a.cloc.size(); ++k) {
-                        poly += a.cloc[k] * tp;
-                        if (k > 0)
-                            dpoly += static_cast<double>(k) * a.cloc[k] * tpm1;
-                        tpm1 = tp;
-                        tp *= t;
-                    }
-                    // dV/dt = exp(-t/2) [poly'(t) - ½ poly(t)]; ∂t/∂R_A,k =
-                    // -2 d_k/rloc². F_A,k = -∂/∂R_A,k ∫ρV = ∫ρ · dV/dt · 2 d_k/rloc².
-                    const double dvdt = gaussian * (dpoly - 0.5 * poly);
+                    const double dvdt = gaussian
+                                        * local_polynomial<true>(
+                                            a.cloc.data(), a.cloc.size(), t);
                     const double cc = (*rho)[g] * dvdt * 2.0 * inv_s2;
                     for (int k = 0; k < 3; ++k)
                         pp[k] += cc * d[k];

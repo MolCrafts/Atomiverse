@@ -1576,7 +1576,7 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
     try {
         this->setup_pass(scratch);
         auto& ctx = this->backend_->context();
-        const bool resident = !is_uks() && ngrids == 1 && !uses_kpath();
+        const bool resident = uses_resident_forces();
         solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx,
                this->backend_->frame(), max_iter, resident ? force : nullptr,
                nullptr, resident ? stress : nullptr);
@@ -1703,7 +1703,7 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     const auto assembly = assemble_geometry_(prepare_(geometry));
     GpwWorkspace workspace;
     built_ = true;
-    const bool resident = !is_uks() && ngrids == 1 && !uses_kpath();
+    const bool resident = uses_resident_forces();
     std::array<double, 6> sigma{};
     solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget,
            nullptr, resident && ctx.exec.forces_requested ? &frame : nullptr,
@@ -2596,7 +2596,7 @@ GpwDft::forces_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
     if (!scf.converged)
         throw std::runtime_error(
             "cuda::gpw::GpwDft::forces: SCF did not converge");
-    if (!is_uks() && !uses_kpath() && ngrids == 1) {
+    if (uses_resident_forces()) {
         if (scf.P.size() == 0 || scf.C.size() == 0 || scf.eps.empty())
             throw std::runtime_error(
                 "cuda::gpw::GpwDft::forces: converged result missing P/C/eps");
