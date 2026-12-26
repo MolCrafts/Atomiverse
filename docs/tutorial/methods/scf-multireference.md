@@ -173,6 +173,56 @@ reliable large-CAS / large-virtual-space predictor.
   **69**, 399 (1987). DOI
   [10.1002/9780470142943.ch7](https://doi.org/10.1002/9780470142943.ch7)
 
+## Variational selected CI {#selected-ci}
+
+Use `SelectedCI` for one ground state from a real, closed-shell molecular
+RHF reference with explicit Coulomb integrals. Each call runs RHF afresh,
+then selects alpha and beta occupation strings in the canonical orbital
+basis. The total includes nuclear repulsion and any reference dispersion.
+There is no perturbative correction.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF, SelectedCI
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))  # angstrom
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = RHF("STO-3G", tol=1e-12)
+ci = SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)
+state = ci.run(frame)
+print(state.e_tot, state.e_corr, state.residual)  # Hartree
+print(state.alpha, state.beta, state.coefficients)
+print(frame.meta["energy"])  # eV with electronic units
+```
+
+For this geometry the total is about −1.1372838345 Ha.
+`e_corr` is the total minus `rhf.energy()`. The array properties return
+independent copies. Entry `coefficients[i, j]` multiplies the determinant
+with masks `alpha[i]` and `beta[j]`. Bit zero represents the lowest MO.
+
+Selection compares weighted integrals to `select_cutoff` in Hartree.
+Pruning compares the row or column norm to `ci_coeff_cutoff`. Lowering
+both can enlarge the space. The limit is 56 spatial orbitals and
+`max_strings` per spin (default 512, range 1–4096). Increasing this
+capacity costs quadratic storage. Exceeding it raises an error.
+
+The adaptive tolerance starts at `start_tol=3e-4` Ha and decays by
+`tol_decay_rate=0.3`. The final Davidson solve uses `tol=1e-12` Ha,
+with a residual target of its square root. The denominator shift
+`level_shift` defaults to 0.001 Ha. Each solve uses up to `max_space=12`
+basis vectors and `max_cycle=100` iterations by default. Inspect
+`macrocycles`, `matvecs` and `workspace_bytes` to track the work.
+
 ## cisd-h2co-sto3g — CIS(D), H₂CO / STO-3G {#cisd-h2co-sto3g}
 
 CIS (RHF-TDA) is \(O(N^4)\) but misses dynamical correlation in the excited

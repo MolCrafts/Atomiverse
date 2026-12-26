@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numeric>
 #include <stdexcept>
 #include <vector>
@@ -10,6 +12,12 @@ inline void validate_wilson_step(double inverse, double cap) {
           && std::isfinite(cap)))
         throw std::invalid_argument(
             "Use finite positive inverse curvature and step bound");
+}
+
+// LSQR uses two vectors of length b and three of length x. The transpose
+// swaps those lengths, so reserve the larger layout once per fragment.
+inline std::size_t wilson_workspace(std::size_t n, std::size_t m) {
+    return 2 * (n + m) + std::max(n, m);
 }
 
 // Return the connected component representative of each local atom.
