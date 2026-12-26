@@ -316,7 +316,7 @@ TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles) {
     double* output;
     std::vector<double> got(3 * n * n);
     input.allocate(output, got.size());
-    cuda::scf::launch_dipole_sp(output, ws, input.stream);
+    cuda::scf::launch_position_integrals(output, ws, nullptr, input.stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), output,
                                    got.size() * sizeof(double),

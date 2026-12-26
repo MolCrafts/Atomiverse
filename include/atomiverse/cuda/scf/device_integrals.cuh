@@ -17,7 +17,8 @@ struct SCFWorkspace;
 /// @brief Cartesian position operators from normalized device shells.
 /// @param moments Three consecutive symmetric AO matrices [Bohr].
 /// @param ws Live shell and AO maps.
-/// @param offsets Primitive offsets with a final end sentinel [device].
+/// @param offsets Primitive offsets with an end sentinel [device], or nullptr
+/// for a uniform ws.n_prim primitives per shell.
 /// @param stream Execution stream.
 void launch_position_integrals(double* moments, const SCFWorkspace& ws,
                                const int* offsets, void* stream);
@@ -57,13 +58,6 @@ void launch_1e_integrals(double* S, double* T, double* V,
 void launch_eri(double* ERI, const double* shell_alpha,
                 const double* shell_coeff, const double* shell_centers,
                 int n_shells, int n_prim, void* stream);
-
-struct SCFWorkspace;
-/// @brief Cartesian position integrals for normalized s/p shells.
-/// @param out Three column-major AO matrices [Bohr] on device.
-/// @param ws Molecular basis and AO maps.
-/// @param stream SCF stream.
-void launch_dipole_sp(double* out, const SCFWorkspace& ws, void* stream);
 
 /// @brief Fused 1e integrals for s+p shells (l ≤ 1), AO-indexed matrices.
 ///

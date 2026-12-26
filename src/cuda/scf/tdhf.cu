@@ -200,7 +200,7 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::run(int count) {
     select_roots<<<count, 128, 0, stream>>>(a, w, d, r.info, x, energy);
     ATV_CUDA_CHECK(cudaGetLastError());
 
-    launch_dipole_sp(first, ws, stream);
+    launch_position_integrals(first, ws, nullptr, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     for (Spin s : {alpha, b}) {
         if (!s.size())
