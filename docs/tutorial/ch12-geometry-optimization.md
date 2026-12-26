@@ -516,6 +516,8 @@ accepted = search.run(frame, hops=1)
 print(accepted, search.current_energy, search.best_energy)
 ```
 
+Register evaluators with `local.set_evaluator` that together supply both
+energy and forces. The search checks for both before the first relaxation.
 Each run starts the seed again and relaxes the input even for zero hops.
 Each proposal moves every mobile coordinate independently by up to 0.85 Å
 in either direction. The local minimizer starts fresh and gets up to 250

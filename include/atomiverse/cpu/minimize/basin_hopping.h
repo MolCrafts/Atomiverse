@@ -10,7 +10,8 @@ class Minimize;
 class BasinHopping final : private Driver<ATV::sampling::Phase> {
   public:
     /// @brief Configure uniform Cartesian proposals and independent quenches.
-    /// @param local Borrowed minimizer, which must outlive this search.
+    /// @param local Borrowed minimizer with energy and force sources.
+    /// It must outlive this search.
     /// @param temperature Positive temperature in run units (K in metal).
     /// @param displacement Positive per-coordinate half-width in run length units.
     /// @param seed Random stream seed, reset on each run.

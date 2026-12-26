@@ -61,11 +61,24 @@ BasinHopping::BasinHopping(Minimize& local, double temperature,
 }
 
 void BasinHopping::validate_components() const {
-    for (const auto* component : local_.plan().components())
+    bool has_energy = false;
+    bool has_force = false;
+    for (const auto* component : local_.plan().components()) {
+        has_energy = has_energy || component->provides_energy();
+        has_force = has_force || component->provides_force();
         if (dynamic_cast<const Optimizer*>(component)
             && component->requires_system_stress())
             throw std::invalid_argument(
                 "BasinHopping requires a fixed-cell optimizer");
+    }
+    if (!has_energy)
+        throw std::invalid_argument(
+            "BasinHopping requires energy. Register an energy source with "
+            "Minimize.set_evaluator().");
+    if (!has_force)
+        throw std::invalid_argument(
+            "BasinHopping requires forces. Register a force source with "
+            "Minimize.set_evaluator().");
 }
 
 BigInt BasinHopping::run(Frame& frame, BigInt hops) {

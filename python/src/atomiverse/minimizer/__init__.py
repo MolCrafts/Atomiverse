@@ -374,6 +374,7 @@ MinimizeResult = _cpp.MinimizeResult
 class BasinHopping(_cpp.BasinHopping):
     """Sample relaxed minima with a configured fixed-cell CPU Minimize.
 
+    The local minimizer must supply both energy and forces, even for zero hops.
     Each run restarts the seed. Displace each coordinate uniformly within
     ±displacement (run length units) and quench for at most max_iter steps.
     Temperature uses run units (K in metal). The initial quench must converge.
