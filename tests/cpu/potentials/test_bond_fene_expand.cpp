@@ -24,8 +24,8 @@ class BondFeneExpand : public testing::Test {
         f.add_bond(0, 1, 0);
     }
 
-    void launch(double delta, double epsilon = 1) {
-        cpu::BondFeneExpand bond({30}, {1.5}, {epsilon}, {1}, {delta});
+    void launch(double delta, double epsilon = 1, double r0 = 1.5) {
+        cpu::BondFeneExpand bond({30}, {r0}, {epsilon}, {1}, {delta});
         bond.build({ctx, f});
         f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 0;
         f.meta.get(kStress).fill(0);
@@ -86,6 +86,8 @@ TEST_F(BondFeneExpand, LaunchClampsStretchedSpring) {
 TEST_F(BondFeneExpand, LaunchRejectsSingularOrOverstretchedGeometry) {
     EXPECT_THROW(launch(1), std::runtime_error);
     EXPECT_THROW(launch(-2), std::runtime_error);
+    EXPECT_THROW(launch(-2.5, 1, 1.75), std::runtime_error);
+    EXPECT_THROW(launch(4.5, 1, 1.75), std::runtime_error);
     f.span(kAtom_x)[1] = 0;
     EXPECT_THROW(launch(0.5), std::runtime_error);
     f.span(kAtom_x)[1] = NAN;

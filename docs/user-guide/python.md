@@ -318,7 +318,8 @@ Exclude directly bonded pairs from additional LJ terms with `s12=0` to
 avoid counting repulsion twice. Set `epsilon=0` to omit the bonded core.
 
 For `q = 1 - (s/R0)**2` below 0.1 the component warns and uses 0.1 for
-both spring energy and force. A value of −3 or lower raises an error.
+both spring energy and force. The evaluator rejects `abs(s) >= 2 * R0`
+before clamping, including equality at either limit.
 Coincident atoms, nonfinite distances and `r = delta` also raise errors.
 The virial uses the full minimum-image displacement.
 

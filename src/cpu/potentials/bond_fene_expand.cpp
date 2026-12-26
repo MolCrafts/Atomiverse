@@ -36,7 +36,8 @@ BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0,
                 "and epsilon >= 0");
         const double r02 = R0[t] * R0[t], sigma2 = sigma[t] * sigma[t];
         coeffs_.push_back({K[t], 1 / r02, -0.5 * K[t] * r02, sigma2,
-                           std::cbrt(2.0) * sigma2, 4 * epsilon[t], delta[t]});
+                           std::cbrt(2.0) * sigma2, 4 * epsilon[t], delta[t],
+                           2 * R0[t]});
     }
 }
 
@@ -124,13 +125,14 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
                     invalid.store(true, std::memory_order_relaxed);
                     continue;
                 }
+                // The rounded reciprocal of R0² can put q above -3 at equality.
+                if (std::abs(s) >= a.max_extension) {
+                    overstretched.store(true, std::memory_order_relaxed);
+                    continue;
+                }
                 const double s2 = s * s;
                 double q = 1 - s2 * a.inv_r02;
                 if (q < 0.1) {
-                    if (q <= -3) {
-                        overstretched.store(true, std::memory_order_relaxed);
-                        continue;
-                    }
                     clamped.store(true, std::memory_order_relaxed);
                     q = 0.1;
                 }

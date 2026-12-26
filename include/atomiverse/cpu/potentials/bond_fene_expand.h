@@ -11,7 +11,7 @@ namespace ATV::cpu {
 
 /// @brief FENE spring and repulsive LJ core at signed separation r - delta.
 /// Uses the run's units and zero-based bond types. For q = 1 - ((r-delta)/R0)^2
-/// below 0.1, warn and use 0.1 for energy and force. Reject q <= -3,
+/// below 0.1, warn and use 0.1 for energy and force. Reject |r-delta| >= 2 R0,
 /// coincident atoms and zero shifted separation.
 class BondFeneExpand final : public Bond {
   public:
@@ -39,7 +39,8 @@ class BondFeneExpand final : public Bond {
   private:
     void compute(const LaunchContext& ctx) override;
     struct Coeff {
-        double k, inv_r02, spring, sigma2, cutoff2, four_eps, delta;
+        double k, inv_r02, spring, sigma2, cutoff2, four_eps, delta,
+            max_extension;
     };
     std::vector<Coeff> coeffs_;
     md::BondedTupleCache cache_;
