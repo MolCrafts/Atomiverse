@@ -50,6 +50,7 @@ frame.box = molpy.Box(molpy.core.Cell.matrix(
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
 pw = PW(potentials=[si], ecut_ry=10., k_mesh=2, xc="LSDA")
+pw.smearing = "none"
 pw.fft_grid = [20, 20, 20]
 pw.tol = 1e-10
 pw.max_iter = 200
@@ -67,6 +68,13 @@ and norm-conserving potentials without a nonlinear core correction. Python
 keeps the wavevector at Γ. Set `response_tol` and `response_max_iter` for
 density convergence, and `cg_tol` and `cg_max_iter` for the inner linear solves.
 The input Frame stays unchanged.
+
+Before interpreting the spectrum, check the log for `CG not converged`
+warnings even when both flags are true. `response_converged` covers only
+the outer response density iterations for all 3N perturbations. Inner CG
+failures produce separate warnings. If you see one, increase
+`phonon.cg_max_iter` and rerun at the same `cg_tol`. Use the frequencies
+and force constants only once both flags are true and the warnings are gone.
 
 Each result array is an independent NumPy copy. The sorted frequencies
 (cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
@@ -212,7 +220,7 @@ separate `PW` run stays eV on `kEnergy`).
 | \(C\), \(\mathrm{Re}\,C(q)\) | `force_constants`, shape \([3N,3N]\), index `3·I + α` | eV/Å² |
 | \(\mathrm{Im}\,C(q)\) | `force_constants_imag` (≈0 at Γ) | eV/Å² |
 | \(\max\lvert C-C^\dagger\rvert/2\) | `max_asymmetry` (before Hermitian projection) | eV/Å² |
-| — | `scf_converged`, `response_converged` (GS + all \(3N\) responses) | bool |
+| — | `scf_converged`, `response_converged` (ground state and outer density convergence for all \(3N\) perturbations) | bool |
 
 ### Common system and code
 

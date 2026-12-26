@@ -477,7 +477,9 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "True if all 3N perturbations converged.")
+                "True if the outer response density converged for all 3N "
+                "perturbations. Inner CG failures produce separate warnings. "
+                "Resolve them before interpreting the spectrum.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
                 "Maximum half-difference from the transpose before "
                 "symmetrization [eV/Å²].")
@@ -526,8 +528,11 @@ void bind_pw(nb::module_& m) {
             "compute",
             [](const DfptPhonon& phonon, const PW& method,
                nb::object frame_obj) {
-                if (method.smearing != Smearing::none
-                    && method.smearing != Smearing::methfessel_paxton)
+                if (method.smearing == Smearing::methfessel_paxton)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT does not support signed "
+                        "Methfessel-Paxton occupations. Use smearing='none'.");
+                if (method.smearing != Smearing::none)
                     throw std::invalid_argument(
                         "Python Gamma DFPT requires fixed occupations "
                         "(smearing='none')");
@@ -539,7 +544,8 @@ void bind_pw(nb::module_& m) {
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
             "the periodic Frame. "
-            "No acoustic sum rule is imposed. Check both convergence flags.");
+            "No acoustic sum rule is imposed. Check both convergence flags "
+            "and the log for inner CG warnings.");
 #else
     (void)m;
 #endif

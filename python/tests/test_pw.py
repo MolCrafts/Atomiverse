@@ -717,7 +717,7 @@ class TestDfptPhonon:
             calc.q_frac = [0.5, 0., 0.]
 
     @pytest.mark.parametrize("kind, message", [
-        ("methfessel_paxton", "signed Methfessel-Paxton"),
+        ("methfessel_paxton", "signed Methfessel-Paxton.*smearing='none'"),
         ("fermi_dirac", "fixed occupations"), ("gaussian", "fixed occupations"),
     ])
     def test_compute_rejects_smearing(self, kind, message):
@@ -740,7 +740,9 @@ class TestDfptPhonon:
         frame = _si2_frame(0.0)
         frame.meta["energy"] = 42.0
         x = np.asarray(frame["atoms"]["x"]).copy()
-        result = DfptPhonon().compute(_si2_method("LSDA"), frame)
+        pw = _si2_method("LSDA")
+        pw.smearing = "none"
+        result = DfptPhonon().compute(pw, frame)
         assert isinstance(result, DfptPhononResult)
         assert result.n_atoms == 2 and result.scf_converged and result.response_converged
         assert np.isfinite(result.max_asymmetry)
