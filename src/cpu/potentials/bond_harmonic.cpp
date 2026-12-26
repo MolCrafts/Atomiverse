@@ -82,6 +82,27 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     md::ForcePass forces(ctx);
     const bool do_virial = ctx.stress_requested; // LAMMPS vflag
 
+    // For any nonzero lattice index n, choose i with maximal |n_i|.
+    // Then |(H n)_i| >= |H_ii| - sum_{j != i} |H_ij| when positive.
+    // If each off-diagonal sum is below half its diagonal, a bond
+    // shorter than a quarter of the smallest diagonal is strictly
+    // closer than any translated image. Leave extra room for roundoff.
+    double interior = 0;
+    if (!f.box.is_orthorhombic()) {
+        const auto& h = f.box.cell();
+        interior = 0.2
+                   * std::min({std::abs(h(0, 0)), std::abs(h(1, 1)),
+                               std::abs(h(2, 2))});
+        for (int i = 0; i < 3; ++i) {
+            const double off =
+                std::abs(h(i, (i + 1) % 3)) + std::abs(h(i, (i + 2) % 3));
+            if (off >= 0.5 * std::abs(h(i, i))) {
+                interior = 0;
+                break;
+            }
+        }
+    }
+
     // Stiff bonds contribute significantly to the stress tensor. Each chunk
     // keeps its own energy and virial and stores them once; ForcePass sums
     // the chunks in order (deterministic for a given thread count).
@@ -101,7 +122,9 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
                 double dz = z_ptr[i] - z_ptr[j];
-                f.box.min_image(dx, dy, dz);
+                if (interior == 0
+                    || !(dx * dx + dy * dy + dz * dz < interior * interior))
+                    f.box.min_image(dx, dy, dz);
 
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 const double dr = r - r0_[type];
