@@ -657,6 +657,8 @@ forces).
 ### CUDA displacement and polarization
 
 Start with the two-charge `frame` above, immediately after filling its columns.
+The CUDA reduction covers the owned atoms on one device. Use a single rank
+for whole-cell polarization and feedback.
 Use an orthorhombic cell for both components. Feedback and the observer require
 positive volume. Keep the image flags current because the dipole uses unwrapped
 coordinates.

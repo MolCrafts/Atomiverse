@@ -31,7 +31,12 @@ class ClassicalPolarization : public ::testing::Test {
             host.span(kAtom_y)[i] = 2;
             host.span(kAtom_z)[i] = 3;
             for (int d = 0; d < 3; ++d)
-                host.span(kAtom_image)(i, d) = d - 1;
+                // Opposite image shifts cancel across blocks on all axes.
+                // The final row carries only the small residual image.
+                host.span(kAtom_image)(i, d) = d - 1
+                                               + (i < 256   ? 4096
+                                                  : i < 512 ? -4096
+                                                            : 0);
         }
         device = cpu::to_cuda(host);
         cpu::Context ctx;
