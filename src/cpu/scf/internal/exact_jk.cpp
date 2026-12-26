@@ -314,6 +314,43 @@ std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
     return pairs_.threshold * max_schwarz;
 }
 
+std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const {
+    if (!cached() || omega_ != 0.0)
+        return std::nullopt;
+    if (pairs_.blocks.empty())
+        return 0.0;
+
+    // Count ordered Cartesian pairs. A missing pair has Q <= threshold.
+    // For retained pairs only products below threshold were discarded.
+    const double threshold = pairs_.threshold;
+    double missing = double(pairs_.n_basis) * pairs_.n_basis;
+    double retained_norm2 = 0;
+    std::vector<std::pair<double, double>> weights;
+    weights.reserve(pairs_.pairs.size());
+    for (const auto& p : pairs_.pairs) {
+        const double count = pairs_.blocks[p.si].n_cart
+                             * pairs_.blocks[p.sj].n_cart
+                             * (p.si == p.sj ? 1 : 2);
+        missing -= count;
+        const double weight = count * p.schwarz * p.schwarz;
+        retained_norm2 += weight;
+        weights.emplace_back(p.schwarz, weight);
+    }
+    const double dropped = missing * threshold * threshold;
+    double sum = dropped * (2 * retained_norm2 + dropped);
+    // Descending bra bounds make the discarded ket prefix grow monotonically.
+    std::sort(weights.begin(), weights.end());
+    std::size_t end = 0;
+    double prefix = 0;
+    for (auto bra = weights.rbegin(); bra != weights.rend(); ++bra) {
+        while (end < weights.size()
+               && bra->first * weights[end].first < threshold)
+            prefix += weights[end++].second;
+        sum += bra->second * prefix;
+    }
+    return std::sqrt(sum);
+}
+
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const {
     const auto n = static_cast<std::size_t>(n_);
     std::size_t other = 0;
