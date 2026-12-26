@@ -120,10 +120,10 @@ class DistanceConstraints : public cuda::Constraint,
     /// @brief Number of clusters solved per stage (after `build()`).
     int n_clusters() const;
 
-  protected:
+  private:
+    friend class FixLincs;
     int expansion_order_ = 0; ///< Positive only for LINCS.
 
-  private:
     friend class NoseHooverNH;
     using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
     friend ShakeChain;

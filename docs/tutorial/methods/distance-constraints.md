@@ -93,14 +93,15 @@ of angle type 2. Use the integrator timestep in the same run units.
 #include <utility>
 
 void constrain(ATV::cuda::md::MD& sim, double dt) {
-    ATV::cuda::md::FixLincs fix{dt, 1e-8, 500, 4};
+    ATV::cuda::md::FixLincs fix{dt};
     fix.constrain_bond(1, 1.0969);
     fix.constrain_angle(2, 1.78);
     sim.set_observer(std::move(fix));
 }
 ```
 
-Use a positive order. The GPU tolerance has a floor of 64 times the
+The timestep-only constructor uses `FixLincs::default_tolerance()`, 500 sweeps
+and order 4. Use a positive order. The GPU tolerance has a floor of 64 times the
 integration precision’s machine epsilon. A failed projection raises a
 constraint error when the driver retrieves the result. For a complete
 force-free example with input, see
