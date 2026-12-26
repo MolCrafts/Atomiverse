@@ -22,7 +22,7 @@ __global__ void decide(NddoMetrics* m, NddoMetrics* checks, int cap,
 // CUDA 13.0 XsyevBatched synchronizes its stream above this order,
 // even when the reported host workspace is empty.
 constexpr int capture_limit = 512;
-constexpr int width = 128; // two equal block columns per Jacobi pivot
+constexpr int width = 32; // two equal block columns per Jacobi pivot
 constexpr int half_width = width / 2;
 
 struct BlockJacobi {
@@ -124,7 +124,10 @@ __global__ void repeat_jacobi(BlockJacobi b, NddoMetrics* m,
 
 // Rank the diagonal with original column as a tie break. O(N²), like
 // the final gather. All padded columns lie above the molecular spectrum.
-__global__ void rank_levels(BlockJacobi b, double* values, int n) {
+__global__ void rank_levels(BlockJacobi b, double* values, int n,
+                            const NddoMetrics* metrics) {
+    if (metrics->eigen_info)
+        return;
     using Reduce = cub::BlockReduce<int, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage temp;
     int j = blockIdx.x;
@@ -151,6 +154,7 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c,
 }
 
 } // namespace
+
 void NddoWorkspace::setup_solver() {
     check_solver(cusolverDnCreateParams(&solver_params));
     const int order = n <= capture_limit ? n : width;
@@ -231,10 +235,20 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
         stream, body, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
-    rank_levels<<<b.size, kDefaultBlock, 0, stream>>>(b, eigenvalues, n);
+    rank_levels<<<b.size, kDefaultBlock, 0, stream>>>(b, eigenvalues, n,
+                                                      metrics);
     gather_vectors<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
         b, n, c, metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
+    // One polar Newton step removes first-order loss of orthogonality
+    // accumulated across the rotations, including occupied-virtual overlap.
+    check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n,
+                           c, n, &zero, b.a, n));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(b.vectors, c, sizeof(double) * n * n,
+                                   cudaMemcpyDeviceToDevice, stream));
+    const double minus_half = -0.5, three_halves = 1.5;
+    check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &minus_half,
+                           b.vectors, n, b.a, n, &three_halves, c, n));
 }
 
 void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan,

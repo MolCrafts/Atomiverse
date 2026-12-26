@@ -371,7 +371,7 @@ CUDA delivers the records after the graph completes. They describe SCF
 iterations and cannot be used to intervene in the running graph.
 
 The CUDA graph solves the lower triangle of F in FP64 with
-`cusolverDnXsyevBatched` (one matrix), forms P′ = 2 Cocc Coccᵀ, reduces
+`cusolverDnXsyevBatched`, forms P′ = 2 Cocc Coccᵀ, reduces
 max|P′−P| over all entries and copies P′ back to the fixed input address.
 It then builds F(P′) and evaluates E = ½ Tr[P′(H + F(P′))] + Enuc.
 This is the same restricted occupied-space projector and energy as the CPU
@@ -379,6 +379,25 @@ method. For n orbitals the dense solve and product cost O(n³) per iteration,
 with O(n²) matrix storage. A device decision rejects failed or nonfinite
 iterations before testing convergence and then exhaustion. Accepted and
 pending densities remain outside the captured buffers.
+
+CUDA 13.0 synchronizes inside the batched solve above order 512, which
+invalidates stream capture. For larger Fock matrices, a nested device loop
+uses block Jacobi diagonalization. Each round pairs disjoint block columns
+in a round-robin schedule. The batched solver diagonalizes their principal
+submatrices. For the resulting block rotation Q, update A ← Qᵀ A Q and
+V ← V Q, starting with A = F and V = I. Each sweep visits every pair.
+The graph rejects failed pivots and failure to reduce the maximum
+off-diagonal entry to 1e-15 eV in 32 sweeps. Sort the diagonal and gather
+the matching eigenvectors, discarding padding above the spectrum. One
+polar step V ← V (3I − Vᵀ V) / 2 removes first-order orthogonality error.
+This yields the same occupied-space projector with O(n³) work per sweep
+and O(n²) workspace.
+
+To reproduce the large capture case, use `make_frame(128)[0]` and
+`CONTROLS` from `benchmarks/perf/semiempirical/nddo_forces/run.py`.
+Call each method's `run(frame)` and `forces(frame)` on fresh instances.
+The 384 atoms give 768 orbitals. Check convergence and finite outputs
+for all eight calls.
 
 On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
 37/28/28 (AM1), 38/27/31 (RM1), 36/26/27 (MNDO) and 41/25/29 (PM3).

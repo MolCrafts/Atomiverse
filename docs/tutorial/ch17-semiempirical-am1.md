@@ -75,6 +75,12 @@ If the orbital gap is below 0.5 eV or the correction fails to settle within
 24 rotations, the contraction uses the original SCF density. Check force
 sensitivity to the SCF tolerances for small gaps.
 
+For AM1, RM1, MNDO and PM3 above 512 orbitals, CUDA divides the Fock
+matrix into blocks and diagonalizes pairs of blocks together on the device.
+Use the same `run(frame)` and `forces(frame)` calls. The extra workspace
+grows quadratically with the number of orbitals. The block sweeps are
+internal to one diagonalization and do not count toward `max_iter`.
+
 At electronic stationarity the orbital-response term vanishes. NDDO treats its
 secular orbital basis as orthonormal, so no overlap Pulay term is needed.
 Finite SCF tolerances still affect force accuracy; CPU AM1/RM1 require both
