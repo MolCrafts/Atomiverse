@@ -14,12 +14,13 @@ if __name__ == "__main__":
             for system in row.systems:
                 if "performance" not in system.tiers:
                     continue
-                result = pyscf_adapter(row, system, oracle, 1)()
+                result = pyscf_adapter(row, system, oracle, 8)()
                 meta = result["metadata"]
                 print(
                     json.dumps(
                         dict(
                             pyscf=meta["package_version"],
+                            threads=meta["requested_threads"],
                             row=row.id,
                             task=row.task,
                             system=system.model_dump(exclude={"tiers"}),
