@@ -161,7 +161,8 @@ Current surface:
   `ImproperHarmonic`; the uniform field `FixEfield` (`atomiverse.md`). A
   real-space style has no build flag of its own, so all of them are in every
   native build. The table under *MD driver* below gives the signatures and units.
-- **Electrostatics** — `PairCoulCut` (truncated Coulomb) and the Ewald
+- **Electrostatics** — `PairCoulCut` (truncated Coulomb), the damped
+  alternatives `PairCoulDSF` and `PairCoulWolf`, and the Ewald
   split `CoulLong` + `KSpacePME`. The reciprocal solver needs FFTW3, so
   `KSpacePME` is present only when the `kspace` module is built.
   `PairCoulCut` takes 1-2/1-3/1-4 weights and an explicit Coulomb constant,
@@ -292,7 +293,47 @@ look identical once the frame reaches C++, and the forgotten one produces
 finite, plausible, silently wrong numbers. If you really do mean zero,
 insert an explicit zero column and the check passes.
 
-Two electrostatic models, and they do not mix:
+**Damped electrostatics.** Choose one standalone model for a local
+`Evaluate`, `MD` or `Minimize` run. DSF uses polynomial screening and shifts
+the potential and force toward zero at the cutoff. Wolf shifts the
+energy and force independently. Both include self energy for every charge,
+even an isolated one. Neither takes a reciprocal solver.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+for key, values in zip("xyz", ([2., 3.25], [4., 4.5], [4., 4.75])):
+    atoms.insert(key, np.array(values))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([0.75, -0.5]))
+frame["atoms"] = atoms
+
+for pair in (av.PairCoulDSF, av.PairCoulWolf):
+    sim = av.Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(av.NeighborList(7, 0.5))
+    sim.set_evaluator(pair(alpha=0.32, cutoff=7))
+    sim.run(frame)
+    print(pair.__name__, frame.meta["energy"], frame.meta["stress"])
+```
+
+Use finite `alpha >= 0` in inverse run length and a finite positive
+`cutoff` in run length. The list must cover that cutoff. At and beyond it
+the pair term vanishes. Each of `s12`, `s13` and `s14` defaults to 1 and
+must lie in [0, 1]. For bonded shells a zero weight removes the bare Coulomb
+term and can leave a screened remainder. On repeated calls with a bonded
+Frame, keep bond endpoints aligned with the current rows using atom tags
+if the neighbor list reordered the atoms. See the
+[edited charge replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.py).
+Use `coulomb=None` for the run constant or pass a finite positive value in
+energy × length / charge² including any dielectric divisor.
+
+**Truncation and Ewald.** Choose one of the following instead of a damped model.
 
 ```python
 # 1. Truncated Coulomb — self-contained, no reciprocal partner.
@@ -328,7 +369,8 @@ mesh is (smaller = more accurate and costlier) and `order` is the B-spline
 interpolation order — the width in mesh points of the stencil each charge
 is spread over (≥ 3, default 6).
 
-Deep paths: `av.potentials.pair.CoulCut`, `av.longrange.CoulLong`,
+Deep paths: `av.potentials.pair.CoulDSF`, `av.potentials.pair.CoulWolf`,
+`av.potentials.pair.CoulCut`, `av.longrange.CoulLong`,
 `av.longrange.KSpacePME`.
 
 **How this is checked.** `python/tests/test_md.py` builds a rock-salt NaCl
@@ -1259,7 +1301,9 @@ own.
 | `set_barostat` | `BerendsenBarostat(P, tau_P, dt, bulk_modulus=10.0)` | Berendsen isotropic barostat (`fix press/berendsen iso`) — installed *alongside* `VelocityVerlet` + a thermostat |
 | `set_neighbor` | `NeighborList(cutoff, skin=-1)` | Cell-list pair builder |
 | `set_evaluator` | `PairLJCut(ε, σ, cutoff, s12=1, s13=1, s14=1, energy_shift=True)` or `PairLJCut([LJTypeCoeff(type_i, type_j, ε, σ, cutoff=None), …], cutoff, s12=1, s13=1, s14=1, energy_shift=True)` | Lennard-Jones 12-6, single-type or per-type table |
-| `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=1)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
+| `set_evaluator` | `PairCoulDSF(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Damped shifted force Coulomb with self energy and per-atom charges |
+| `set_evaluator` | `PairCoulWolf(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Wolf Coulomb with self energy and per-atom charges |
+| `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |

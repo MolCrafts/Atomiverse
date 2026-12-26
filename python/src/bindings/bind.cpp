@@ -43,6 +43,7 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
+#include "damped_coulomb_setters.h"
 #include "frame_guards.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -301,6 +302,7 @@ NB_MODULE(_atomiverse, m) {
     auto install = [](EvaluateHandle& self, auto pair) {
         self.driver.set_evaluator(std::move(pair));
     };
+    ATV::python::bind_damped_pairs<true>(evaluate);
     ATV::python::bind_torsions<
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
         ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
