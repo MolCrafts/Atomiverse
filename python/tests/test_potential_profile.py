@@ -1,0 +1,101 @@
+"""Planar Poisson profiles for two unit-width slabs (Jackson, ch. 1)."""
+
+import gc
+
+import molpy
+import numpy as np
+import pytest
+
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MD")
+
+from atomiverse.md import FixEfield, MD, PotentialProfile
+from atomiverse.md.integrator import VelocityVerlet
+
+
+@pytest.fixture
+def capacitor():
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    atoms.insert("mass", np.ones(2))
+    for key in ("x", "y"):
+        atoms.insert(key, np.full(2, 5.0))
+    atoms.insert("z", np.array([5.5, 14.5]))
+    for key in ("vx", "vy", "vz"):
+        atoms.insert(key, np.zeros(2))
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.ortho([10.0, 10.0, 20.0])
+    return frame
+
+
+@pytest.mark.parametrize(
+    "style, gap", [("metal", 1.8095128179806), ("lj", 0.12566370614359174)]
+)
+def test_run_samples_uniform_slabs(capacitor, style, gap):
+    capacitor.meta["units_style"] = style
+    capacitor["atoms"].insert("charge", np.array([1.0, -1.0]))
+    profile = PotentialProfile(n_bins=20, z_min=0.0, z_max=20.0)
+    assert (profile.n_bins, profile.z_min, profile.z_max, profile.dz) == (20, 0, 20, 1)
+    sim = MD(units=style)
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
+    sim.set_observer(profile)
+    sim.run(capacitor, 1)
+
+    z = np.arange(20) + 0.5
+    left, right = z - 5, z - 14
+    rho = np.zeros(20)
+    rho[[5, 14]] = [0.01, -0.01]
+    field = gap * (left.clip(0, 1) - right.clip(0, 1))
+    psi = (
+        -gap
+        * (
+            left.clip(0) ** 2
+            - (left - 1).clip(0) ** 2
+            - right.clip(0) ** 2
+            + (right - 1).clip(0) ** 2
+        )
+        / 2
+    )
+    assert [profile.z_center(i) for i in range(20)] == list(z)
+    assert profile.rho == pytest.approx(rho, abs=1e-12, rel=0)
+    assert profile.field == pytest.approx(field, abs=1e-12, rel=0)
+    assert profile.field[9] == pytest.approx(gap, abs=1e-14, rel=0)
+    snapshot = profile.psi
+    assert snapshot == pytest.approx(psi, abs=1e-12, rel=0)
+    assert profile.potential_drop == pytest.approx(-9 * gap, abs=1e-12, rel=0)
+    assert capacitor.meta["potential_drop"] == pytest.approx(-9 * gap, abs=1e-12, rel=0)
+
+    capacitor["atoms"].insert("charge", np.array([-1.0, 1.0]))
+    sim.run(capacitor, 1)
+    del sim
+    gc.collect()
+    assert profile.rho == pytest.approx(-rho, abs=1e-12, rel=0)
+    assert profile.field == pytest.approx(-field, abs=1e-12, rel=0)
+    assert profile.psi == pytest.approx(-psi, abs=1e-12, rel=0)
+    assert profile.potential_drop == pytest.approx(9 * gap, abs=1e-12, rel=0)
+    assert capacitor.meta["potential_drop"] == pytest.approx(9 * gap, abs=1e-12, rel=0)
+    del profile
+    assert snapshot == pytest.approx(psi, abs=1e-12, rel=0)
+
+
+def test_run_requires_explicit_charges(capacitor):
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_observer(PotentialProfile(20, 0, 20))
+    gc.collect()
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(capacitor, 1)
+    capacitor["atoms"].insert("charge", np.zeros(2))
+    sim.run(capacitor, 1)
+    assert capacitor.meta["potential_drop"] == 0
+
+
+@pytest.mark.parametrize("args", [(0, 0, 20), (-1, 0, 20), (20, 5, 5), (20, 6, 5)])
+def test_constructor_rejects_invalid_bins(args):
+    with pytest.raises(ValueError, match="PotentialProfile"):
+        PotentialProfile(*args)

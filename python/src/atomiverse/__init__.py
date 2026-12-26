@@ -33,6 +33,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
 ``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
 ``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
+``md.PotentialProfile``               ``PotentialProfile``        ``cpu::PotentialProfile``
 ``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
 ``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
 ``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
@@ -329,6 +330,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
+    "PotentialProfile": ("atomiverse.md", "PotentialProfile"),
     "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
@@ -517,6 +519,7 @@ _PUBLIC: tuple[str, ...] = (
     "AngleCharmm",
     "FixEfield",
     "ChargingWork",
+    "PotentialProfile",
     "QEq",
     "ConfigurationalTemperature",
     "DihedralMultiHarmonic",

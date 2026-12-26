@@ -80,6 +80,12 @@ TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop) {
     EXPECT_NEAR(obs.rho()[14], -sigma / obs.dz(), 1e-12);
 }
 
+TEST(PotentialProfile, ZCenterOffsetsFromLeftEdgeByHalfABin) {
+    const PotentialProfile profile(4, -3.0, 5.0);
+    EXPECT_DOUBLE_EQ(profile.z_center(0), -2.0);
+    EXPECT_DOUBLE_EQ(profile.z_center(3), 4.0);
+}
+
 TEST(PotentialProfile, ConstructorRejectsNonPositiveBinsOrEmptyWindow) {
     EXPECT_THROW(PotentialProfile(0, 0.0, 10.0), std::invalid_argument);
     EXPECT_THROW(PotentialProfile(-1, 0.0, 10.0), std::invalid_argument);
