@@ -83,7 +83,7 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     physical_basis = basis.removesuffix("-Cartesian")
     model = dict(method=method, comparison_class="matched_accuracy", basis=physical_basis,
                  cartesian=basis in {"STO-3G", "6-31G", "6-31G*", "def2-TZVPPD-Cartesian"},
-                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-10 if physical_basis == "def2-TZVPPD" else 1e-8, max_cycle=200,
+                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-11 if physical_basis == "def2-TZVPPD" else 1e-8, max_cycle=200,
                  damping=0.7 if method == "GHF" else 0.0,
                  diis_space=6 if method == "GHF" else 8,
                  diis_start_cycle=5 if method == "GHF" else 1,

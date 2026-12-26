@@ -1115,6 +1115,26 @@ The two spaces give different variational energies.
 PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
 1e-12 and 1e-10 with up to 200 cycles. grad/rhf.py grad_elec and grad_nuc supply the gradient.
 
+For matched through-g energy and force benchmarks, use 1e-12 Ha and
+1e-11 for the orbital residual with at most 200 cycles. The historical
+pin command above retains its original thresholds.
+
+The CPU gradient assigns both symmetric entries of each one-electron AO
+pair to one worker. For attraction to nucleus C, translation gives
+∂C V = −(∂A V + ∂B V). Each basis derivative therefore contributes to
+its own atom and with opposite sign to C. If that atom is C the two
+terms cancel before evaluation. This takes at most two center derivatives
+per primitive pair and nucleus. Overlap and kinetic terms on one atom
+likewise vanish.
+
+For a quartet on one atom the total derivative is zero. With three
+shells on one atom and one on another, evaluate only the lone shell
+derivative and subtract it from the other atom. Other quartets share
+one Rys grid for three derivatives. For B Cartesian tuples the bare
+derivative workspace per worker holds at most 9B doubles, reused across
+quartets, or 3B for the lone shell. The density and exchange weights
+and screening thresholds are unchanged.
+
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits

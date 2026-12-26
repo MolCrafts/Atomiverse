@@ -405,6 +405,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
+    // One worker owns both symmetric entries for each Cartesian AO pair.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
     for (int i = 0; i < n_basis; ++i) {
         int atom_i = shell_to_atom[i];
         int a_ang[3];
@@ -415,117 +419,81 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
             int b_ang[3];
             cart_exponents(shells[j], b_ang);
 
-            // Overlap and kinetic derivatives
-            double dS_total[3] = {0, 0, 0};
-            double dT_total[3] = {0, 0, 0};
-
-            for (int p = 0; p < shells[i].n_prim; ++p) {
-                for (int q = 0; q < shells[j].n_prim; ++q) {
-                    double ci = shells[i].coeff[p];
-                    double cj = shells[j].coeff[q];
-
-                    double dS_dA[3], dT_dA[3];
-                    overlap_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dS_dA);
-                    kinetic_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dT_dA);
-
-                    for (int d = 0; d < 3; ++d) {
-                        dS_total[d] += ci * cj * dS_dA[d];
-                        dT_total[d] += ci * cj * dT_dA[d];
-                    }
-                }
-            }
-
-            // Assign to atom_i (derivative w.r.t. center of shell i)
-            for (int d = 0; d < 3; ++d) {
-                dS(atom_i, d, i, j) += static_cast<double>(dS_total[d]);
-                dT(atom_i, d, i, j) += static_cast<double>(dT_total[d]);
-                // Translational invariance: d/dB = -d/dA for S and T
-                dS(atom_j, d, i, j) += static_cast<double>(-dS_total[d]);
-                dT(atom_j, d, i, j) += static_cast<double>(-dT_total[d]);
-                // Symmetry: S(i,j) = S(j,i)
-                if (i != j) {
-                    dS(atom_i, d, j, i) += static_cast<double>(dS_total[d]);
-                    dT(atom_i, d, j, i) += static_cast<double>(dT_total[d]);
-                    dS(atom_j, d, j, i) += static_cast<double>(-dS_total[d]);
-                    dT(atom_j, d, j, i) += static_cast<double>(-dT_total[d]);
-                }
-            }
-
-            // Nuclear attraction derivatives: contributions from each nucleus
-            for (int c = 0; c < natm; ++c) {
-                double dV_center_i[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
+            // A translation of both shells leaves S and T unchanged.
+            if (atom_i != atom_j) {
+                // Overlap and kinetic derivatives
+                double dS_total[3] = {0, 0, 0};
+                double dT_total[3] = {0, 0, 0};
 
                 for (int p = 0; p < shells[i].n_prim; ++p) {
                     for (int q = 0; q < shells[j].n_prim; ++q) {
                         double ci = shells[i].coeff[p];
                         double cj = shells[j].coeff[q];
 
-                        // d/dA (center of shell i) -- angular momentum raising on A
-                        double dV_dA[3];
-                        nuclear_deriv_prim_center_general(
+                        double dS_dA[3], dT_dA[3];
+                        overlap_deriv_prim_general(
                             a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dA);
-
-                        // d/dC (nuclear position) -- via translational invariance
-                        double dV_dC[3];
-                        nuclear_deriv_prim_nuc_general(
+                            shells[j].alpha[q], shells[j].center, dS_dA);
+                        kinetic_deriv_prim_general(
                             a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dC);
+                            shells[j].alpha[q], shells[j].center, dT_dA);
 
                         for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dA[d];
-                            dV_nuc_c[d] += ci * cj * (-atoms[c].Z) * dV_dC[d];
+                            dS_total[d] += ci * cj * dS_dA[d];
+                            dT_total[d] += ci * cj * dT_dA[d];
                         }
                     }
                 }
 
-                // For V, the Gaussian center derivative d/dA_d applies to atom_i.
-                // The derivative d/dB_d (center of shell j) is obtained via
-                // translational invariance: dV/dA + dV/dB + dV/dC = 0
-                // so dV/dB = -(dV/dA + dV/dC).
-                // But we already computed dV/dC via translational invariance too.
-                // Actually: dV_dC above already uses d/dC = -(d/dA + d/dB).
-                // So we need dV/dB separately.
-                //
-                // Compute d/dB (center of shell j) by angular momentum raising on B.
-                double dV_center_j[3] = {0, 0, 0};
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dB uses raising on center B -- swap roles of A and B
-                        double dV_dB[3];
-                        nuclear_deriv_prim_center_general(
-                            b_ang, a_ang, shells[j].alpha[q], shells[j].center,
-                            shells[i].alpha[p], shells[i].center, atoms[c].pos,
-                            dV_dB);
-
-                        for (int d = 0; d < 3; ++d) {
-                            dV_center_j[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dB[d];
-                        }
-                    }
-                }
-
+                // Assign to atom_i (derivative w.r.t. center of shell i)
                 for (int d = 0; d < 3; ++d) {
-                    dV(atom_i, d, i, j) += static_cast<double>(dV_center_i[d]);
-                    dV(atom_j, d, i, j) += static_cast<double>(dV_center_j[d]);
-                    dV(c, d, i, j) += static_cast<double>(dV_nuc_c[d]);
+                    dS(atom_i, d, i, j) += static_cast<double>(dS_total[d]);
+                    dT(atom_i, d, i, j) += static_cast<double>(dT_total[d]);
+                    // Translational invariance: d/dB = -d/dA for S and T
+                    dS(atom_j, d, i, j) += static_cast<double>(-dS_total[d]);
+                    dT(atom_j, d, i, j) += static_cast<double>(-dT_total[d]);
+                    // Symmetry: S(i,j) = S(j,i)
                     if (i != j) {
-                        dV(atom_i, d, j, i) +=
-                            static_cast<double>(dV_center_i[d]);
-                        dV(atom_j, d, j, i) +=
-                            static_cast<double>(dV_center_j[d]);
-                        dV(c, d, j, i) += static_cast<double>(dV_nuc_c[d]);
+                        dS(atom_i, d, j, i) += static_cast<double>(dS_total[d]);
+                        dT(atom_i, d, j, i) += static_cast<double>(dT_total[d]);
+                        dS(atom_j, d, j, i) +=
+                            static_cast<double>(-dS_total[d]);
+                        dT(atom_j, d, j, i) +=
+                            static_cast<double>(-dT_total[d]);
+                    }
+                }
+            }
+
+            // For each attraction center C, dC = -(dA + dB). A shell
+            // carried by C cancels its own term before primitive evaluation.
+            for (int c = 0; c < natm; ++c) {
+                for (int side = 0; side < 2; ++side) {
+                    const int atom = side ? atom_j : atom_i;
+                    if (atom == c)
+                        continue;
+                    const auto& a = shells[side ? j : i];
+                    const auto& b = shells[side ? i : j];
+                    double total[3] = {};
+                    for (int p = 0; p < a.n_prim; ++p) {
+                        for (int q = 0; q < b.n_prim; ++q) {
+                            double dv[3];
+                            nuclear_deriv_prim_center_general(
+                                side ? b_ang : a_ang, side ? a_ang : b_ang,
+                                a.alpha[p], a.center, b.alpha[q], b.center,
+                                atoms[c].pos, dv);
+                            const double weight =
+                                -atoms[c].Z * a.coeff[p] * b.coeff[q];
+                            for (int d = 0; d < 3; ++d)
+                                total[d] += weight * dv[d];
+                        }
+                    }
+                    for (int d = 0; d < 3; ++d) {
+                        dV(atom, d, i, j) += total[d];
+                        dV(c, d, i, j) -= total[d];
+                        if (i != j) {
+                            dV(atom, d, j, i) = dV(atom, d, i, j);
+                            dV(c, d, j, i) = dV(c, d, i, j);
+                        }
                     }
                 }
             }
@@ -946,13 +914,6 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     //      accumulate into per-thread [natm, 3] force arrays.
     //   5. Reduce thread-local arrays into `grad` at the end.
     //
-    // AO canonical ordering inside the block quartet: global indices
-    // (i, j, k, l) must satisfy i≥j, k≥l, (i,j)≥(k,l). When the outer
-    // block pair has si>sj (distinct blocks), i>j is automatic; the
-    // same holds across bra/ket when the block pairs differ. Only
-    // same-block cases (si==sj, or bp_l==bp_r) need explicit AO-level
-    // canonicalization.
-
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-10};
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
 
@@ -1001,6 +962,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         nT, xt::zeros<long double>(
                 {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
 
+    std::vector<std::vector<double>> scratch(nT);
     const auto t_two_e = LogClock::now();
     ATV_DEBUG("[gradient] two_e engine=native block-deriv natm={} basis={} "
               "blocks={} block_pairs={}",
@@ -1037,30 +999,47 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
             const int atom_k = block_to_atom[bp_r.si];
             const int atom_l = block_to_atom[bp_r.sj];
+            // A simultaneous displacement of all four shells is a translation.
+            if (atom_i == atom_j && atom_i == atom_k && atom_i == atom_l)
+                continue;
             const bool diag_ket = (bp_r.si == bp_r.sj);
             const bool same_pair = (left == right);
             const int bra_ket_m = same_pair ? 1 : 2;
             const int block_n = na * nb * nc * nd;
 
-            std::vector<double> deriv_A(3 * block_n, 0.0);
-            std::vector<double> deriv_B(3 * block_n, 0.0);
-            std::vector<double> deriv_C(3 * block_n, 0.0);
-            native::internal::rys_eri_block_deriv_abc(
-                Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
-                deriv_C.data());
-            std::vector<double> lr_A, lr_B, lr_C;
-            if (beta_lr != 0.0) {
-                lr_A.assign(3 * block_n, 0.0);
-                lr_B.assign(3 * block_n, 0.0);
-                lr_C.assign(3 * block_n, 0.0);
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 0, rsh.mu,
-                                                lr_A.data());
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 1, rsh.mu,
-                                                lr_B.data());
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 2, rsh.mu,
-                                                lr_C.data());
+            // For a 3+1 quartet only the lone shell needs differentiation.
+            // The other atom receives its negative by translation invariance.
+            const int lone = atom_i == atom_j   ? (atom_i == atom_k   ? 3
+                                                   : atom_i == atom_l ? 2
+                                                                      : -1)
+                             : atom_k == atom_l ? (atom_k == atom_i   ? 1
+                                                   : atom_k == atom_j ? 0
+                                                                      : -1)
+                                                : -1;
+            const int stride = 3 * block_n;
+            const int count = lone >= 0 ? 1 : 3;
+            auto& buf = scratch[tid];
+            buf.assign(stride * count * (beta_lr != 0.0 ? 2 : 1), 0.0);
+            double* deriv_A = buf.data();
+            double* lr_A = deriv_A + stride * count;
+            if (lone >= 0) {
+                native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, lone, deriv_A);
+                if (beta_lr != 0.0)
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, lone,
+                                                    rsh.mu, lr_A);
+            } else {
+                native::internal::rys_eri_block_deriv_abc(
+                    Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
+                    deriv_A + 2 * stride);
+                if (beta_lr != 0.0) {
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 0,
+                                                    rsh.mu, lr_A);
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 1,
+                                                    rsh.mu, lr_A + stride);
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 2,
+                                                    rsh.mu, lr_A + 2 * stride);
+                }
             }
-
             // Multiplicities are BLOCK-level (matching the libcint
             // branch above and operators.cpp's Fock build): within a
             // canonical shell-block quartet we iterate every AO tuple
@@ -1123,22 +1102,31 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                             const int ao_idx =
                                 ((ia * nb + ib) * nc + ic) * nd + id;
                             for (int axis = 0; axis < 3; ++axis) {
-                                const double dA =
-                                    deriv_A[axis * block_n + ao_idx];
-                                const double dB =
-                                    deriv_B[axis * block_n + ao_idx];
-                                const double dC =
-                                    deriv_C[axis * block_n + ao_idx];
+                                const int idx = axis * block_n + ao_idx;
+                                const double dA = deriv_A[idx];
+                                if (lone >= 0) {
+                                    const int atoms[] = {atom_i, atom_j, atom_k,
+                                                         atom_l};
+                                    double term = factor * dA;
+                                    if (beta_lr != 0.0)
+                                        term += factor_lr * lr_A[idx];
+                                    Gl(atoms[lone], axis) += term;
+                                    Gl(atoms[lone ^ 1], axis) -= term;
+                                    continue;
+                                }
+                                const double dB = deriv_A[stride + idx];
+                                const double dC = deriv_A[2 * stride + idx];
                                 const double dD = -(dA + dB + dC);
                                 Gl(atom_i, axis) += factor * dA;
                                 Gl(atom_j, axis) += factor * dB;
                                 Gl(atom_k, axis) += factor * dC;
                                 Gl(atom_l, axis) += factor * dD;
                                 if (beta_lr != 0.0) {
-                                    const int idx = axis * block_n + ao_idx;
                                     const double a = factor_lr * lr_A[idx];
-                                    const double b = factor_lr * lr_B[idx];
-                                    const double c = factor_lr * lr_C[idx];
+                                    const double b =
+                                        factor_lr * lr_A[stride + idx];
+                                    const double c =
+                                        factor_lr * lr_A[2 * stride + idx];
                                     Gl(atom_i, axis) += a;
                                     Gl(atom_j, axis) += b;
                                     Gl(atom_k, axis) += c;

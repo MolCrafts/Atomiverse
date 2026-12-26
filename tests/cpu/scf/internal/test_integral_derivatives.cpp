@@ -113,3 +113,74 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientRepeatsSphericalSum) {
     omp_set_num_threads(previous);
     EXPECT_TRUE(std::equal(first.begin(), first.end(), second.begin()));
 }
+
+TEST(IntegralDerivPack, ConstructorDifferentiatesMovingAttractionCenters) {
+    using namespace cpu::scf;
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    IntegralDerivPack pack(ints);
+    constexpr double h = 1e-5;
+    auto potential = [](double dz) {
+        auto f = water();
+        f.span(kAtom_z)[1] += dz * units::kBohrInAngstrom;
+        return internal::IntegralWorkspace(f, BasisSet::Def2SVP).V;
+    };
+    const auto plus = potential(h), minus = potential(-h);
+    const auto analytic = xt::view(pack.dV, 1, 2, xt::all(), xt::all());
+    EXPECT_LT(xt::amax(xt::abs(analytic - (plus - minus) / (2 * h)))(), 1e-8);
+}
+
+TEST(IntegralDerivatives,
+     AccumulateTwoElectronGradientCancelsOneCenterExactly) {
+    using namespace cpu::scf;
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 8;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[0] = 0.;
+    f.box = cpu::Box::cubic(50.);
+    internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    xt::xtensor<double, 2> p = xt::ones<double>({n, n});
+    xt::xtensor<double, 2> grad = xt::zeros<double>({1, 3});
+    accumulate_two_electron_gradient(grad, ints.view(), p, {}, {},
+                                     MeanFieldType::HF, SpinType::Restricted,
+                                     cpu::xc::XCType::LSDA);
+    for (double v : grad)
+        EXPECT_EQ(v, 0.);
+}
+
+TEST(IntegralDerivatives,
+     AccumulateTwoElectronGradientMatchesDenseContraction) {
+    using namespace cpu::scf;
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    const int n = ints.n_basis;
+    xt::xtensor<double, 2> p = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            p(i, j) = std::cos(i + j + 0.3);
+    auto energy = [&](double dy) {
+        auto f = water();
+        f.span(kAtom_y)[1] += dy * units::kBohrInAngstrom;
+        internal::IntegralWorkspace displaced(f, BasisSet::STO3G, 0, true);
+        const auto& eri = displaced.ERI;
+        double e = 0.;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                for (int k = 0; k < n; ++k)
+                    for (int l = 0; l < n; ++l)
+                        e += 0.5 * p(i, j) * p(k, l)
+                             * (eri(i, j, k, l) - 0.5 * eri(i, k, j, l));
+        return e;
+    };
+    constexpr double h = 1e-4;
+    const double fd = (energy(h) - energy(-h)) / (2 * h);
+    const int previous = omp_get_max_threads();
+    for (int workers : {1, 4}) {
+        omp_set_num_threads(workers);
+        xt::xtensor<double, 2> grad = xt::zeros<double>({3, 3});
+        accumulate_two_electron_gradient(
+            grad, ints.view(), p, {}, {}, MeanFieldType::HF,
+            SpinType::Restricted, cpu::xc::XCType::LSDA);
+        EXPECT_NEAR(grad(1, 1), fd, 1e-8);
+    }
+    omp_set_num_threads(previous);
+}

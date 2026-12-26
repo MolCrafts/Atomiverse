@@ -98,7 +98,7 @@ def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
     for row in zinc:
         expected = [([30, 1, 1], 0)] if row.model["cartesian"] else [([30, 1], 1), ([30, 1, 1], 0)]
         assert [(s.atomic_numbers, s.charge) for s in row.systems] == expected
-        assert row.model["conv_tol_grad"] == 1e-10
+        assert row.model["conv_tol_grad"] == 1e-11
     assert all(not participant(row, "atv.cuda").available for row in ROHF.rows)
 
 
