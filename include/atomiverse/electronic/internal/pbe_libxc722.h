@@ -43,6 +43,76 @@ ATV_PBE_HD inline double endpoint_cbrt(double value) {
                       exponent / 3);
 }
 
+// Adapted from glibc 2.39 sysdeps/ieee754/dbl-64/s_log1p.c and s_expm1.c.
+// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+// Developed at SunPro, a Sun Microsystems, Inc. business.
+// Permission to use, copy, modify, and distribute this
+// software is freely granted, provided that this notice
+// is preserved.
+inline constexpr double kEndpointLn2Hi = 6.93147180369123816490e-01;
+inline constexpr double kEndpointLn2Lo = 1.90821492927058770002e-10;
+
+// A one-ulp change in PW92 or the majority spin logarithm is amplified
+// by the minority phi derivative. Preserve the residual of 1+x when
+// reducing it to 2^k (1+f), with 1+f between sqrt(1/2) and sqrt(2).
+ATV_PBE_HD inline double endpoint_log1p(double x) {
+#ifdef __CUDA_ARCH__
+    if (x <= -1 || !std::isfinite(x))
+        return std::log1p(x);
+    int k = 0;
+    double f = x, correction = 0;
+    if (x < -0.2928932188134525 || x > 0.4142135623730951) {
+        const double u = 1 + x;
+        double m = std::frexp(u, &k);
+        correction = (u >= 2 ? 1 - (u - x) : x - (u - 1)) / u;
+        if (m < 0.7071067811865476) {
+            m *= 2;
+            --k;
+        }
+        f = m - 1;
+    }
+    const double s = f / (2 + f), z = s * s, z2 = z * z, z4 = z2 * z2;
+    const double r =
+        z * 6.666666666666735130e-01
+        + z2 * (3.999999999940941908e-01 + z * 2.857142874366239149e-01)
+        + z4 * (2.222219843214978396e-01 + z * 1.818357216161805012e-01)
+        + z4 * z2 * (1.531383769920937332e-01 + z * 1.479819860511658591e-01);
+    const double half_square = 0.5 * f * f;
+    return k * kEndpointLn2Hi
+           - ((half_square
+               - (s * (half_square + r) + (k * kEndpointLn2Lo + correction)))
+              - f);
+#else
+    return std::log1p(x);
+#endif
+}
+
+// PBE uses 1-exp(y). For k <= -2 the oracle rounds the reduced
+// exponential before scaling by 2^k and subtracting one. Using exp(y)
+// directly can round to the opposite side of the final midpoint.
+ATV_PBE_HD inline double pbe_ratio(double y) {
+#ifdef __CUDA_ARCH__
+    constexpr double ln2 = kEndpointLn2Hi + kEndpointLn2Lo;
+    if (y < -1.5 * ln2 && y > -56 * ln2) {
+        const int k = static_cast<int>(y / ln2 - 0.5);
+        const double hi = y - k * kEndpointLn2Hi, lo = k * kEndpointLn2Lo;
+        const double x = hi - lo, c = (hi - x) - lo;
+        const double h = 0.5 * x, z = x * h, z2 = z * z;
+        const double r =
+            1 - z * 3.33333333333331316428e-02
+            + z2 * (1.58730158725481460165e-03 - z * 7.93650757867487942473e-05)
+            + z2 * z2
+                  * (4.00821782732936239552e-06
+                     - z * 2.01099218183624371326e-07);
+        const double t = 3 - r * h;
+        const double e = z * ((r - t) / (6 - x * t));
+        const double residual = (x * (e - c) - c) - z;
+        return 1 - std::ldexp(1 - (residual - x), k);
+    }
+#endif
+    return -std::expm1(y);
+}
+
 struct PW92Params {
     double A, alpha1, beta1, beta2, beta3, beta4;
 };
@@ -69,7 +139,7 @@ ATV_PBE_HD inline Pw92Value pw92_log1p(double r, double root, PW92Params p) {
                            ? w + z + y + x
                            : (p.A == kPW92_F.A ? w + x + z + y : w + z + x + y);
     const double q = a * sum, dq = a * (0.5 * x + y + 1.5 * z + 2 * w);
-    const double l = std::log1p((1 / a) / sum), t = p.alpha1 * r;
+    const double l = endpoint_log1p((1 / a) / sum), t = p.alpha1 * r;
     return {(-a * p.alpha1 * r - a) * l,
             -a * (t * l - (1 + t) * dq / (q * (1 + q)))};
 }
@@ -138,9 +208,9 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     // LibXC f_zeta_dev uses log1p on the majority branch to avoid losing
     // the quadratic spin correction around the unpolarized limit.
     const double up =
-        std::expm1((4. / 3) * (p < .5 ? std::log(u) : std::log1p(z)));
+        std::expm1((4. / 3) * (p < .5 ? std::log(u) : endpoint_log1p(z)));
     const double down =
-        std::expm1((4. / 3) * (q < .5 ? std::log(v) : std::log1p(-z)));
+        std::expm1((4. / 3) * (q < .5 ? std::log(v) : endpoint_log1p(-z)));
     constexpr double norm = 1.92366105093153631976;
     const double f = norm * (up + down);
     const double df = norm * (4. / 3)
@@ -165,7 +235,7 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
                      beta = kPbeParameters.beta;
     const double phi2 = phi * phi, phi3 = phi2 * phi, scale = phi3 * gamma;
     const double inverse = (1 / gamma) * (1 / phi3), y = ec * inverse;
-    const double e = std::expm1(-y), ratio = -std::expm1(y);
+    const double e = std::expm1(-y), ratio = pbe_ratio(y);
     const double coefficient = (beta * (1 / gamma)) / e;
     const double reduced = (1 / rs) * (0.0393725328092147864 * (1 / phi2));
     const double dt = reduced * (n13 / (n * n * n));
@@ -173,7 +243,7 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double polynomial = t + coefficient * (t * t);
     const double denom = 1 + coefficient * polynomial;
     const double inv = 1 / denom, inv2 = 1 / (denom * denom);
-    const double arg = ratio * inv, logterm = std::log1p(-arg);
+    const double arg = ratio * inv, logterm = endpoint_log1p(-arg);
     const double corr = scale * logterm, weight = scale * (1 / (1 - arg));
     const double ht =
         (1 + 2 * coefficient * t) * (coefficient * inv2) * (ratio * weight);

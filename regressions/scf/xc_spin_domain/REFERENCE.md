@@ -76,7 +76,14 @@ At zero gradient and majority density 5.83, LibXC gives minority potentials
 of -0.38412595550098455 Ha (empty beta) and -0.38412595549370865 Ha
 (empty alpha). The analytic policy retains the product rule even when the
 gradient denominator rounds to one. The two large spin terms cancel with
-slightly different rounding in the two spin orders.
+slightly different rounding in the two spin orders. A one-ulp error in
+the spin interpolation or PW92 logarithm can change the minority potential
+by more than 1e-12 Ha. The device evaluator follows the glibc 2.39
+`s_log1p.c` reduction of 1+x to a power of two times a near-unit mantissa,
+keeping the addition residual. For the PBE factor 1−exp(y) it uses the
+`s_expm1.c` reduced exponential before subtraction for binary exponents
+of −2 or less, until saturation. Both operations take constant work per
+grid point and leave the native evaluator unchanged.
 
 With Native, both experiments disagree at 40 of 52 points. The ordinary pair and
 its spin swap pass. At a=0.2, b=0, zero gradients, LibXC 7.2.2 correlation
