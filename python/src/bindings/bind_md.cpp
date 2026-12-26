@@ -217,8 +217,8 @@ struct MdHandle {
     // Registration and teardown hold the GIL. keep_alive keeps each
     // borrowed address valid until the owning handle is destroyed.
     inline static std::set<const cpu::md::ConstPotBO*> attached_solvers_;
-    cpu::md::ConstPotBO* electrode_solver_ = nullptr;
-    std::vector<const cpu::Component*> electrode_observers_;
+    const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+    std::set<const cpu::Component*> electrode_observers_;
 
     ~MdHandle() {
         if (electrode_solver_)
@@ -243,11 +243,9 @@ struct MdHandle {
             if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
                     "register the same ConstPotBO with MD.set_observer first");
-            if (std::ranges::find(electrode_observers_, &observer)
-                != electrode_observers_.end())
+            if (!electrode_observers_.insert(&observer).second)
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");
-            electrode_observers_.push_back(&observer);
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
