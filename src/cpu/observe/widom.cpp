@@ -9,7 +9,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -17,7 +16,7 @@ namespace ATV {
 namespace cpu {
 
 namespace {
-/// @brief Cut-and-shifted LJ pair energy (PairLJCut convention) [eV].
+/// @brief Cut-and-shifted LJ pair energy in the run units.
 double lj_pair(double r2, double eps, double sig6, double v_shift,
                double rc_sq) {
     if (r2 == 0.0)
@@ -156,10 +155,9 @@ void Widom::accumulate_frame_(const Frame& frame) {
 
         // Scale by the largest weight across all frames. Every exponent
         // stays nonpositive, and the lowest-energy trial contributes one.
-        if (scaled_sum_ == 0.0) {
+        if (scaled_sum_ == 0.0)
             min_du_ = du;
-            scaled_sum_ = 1.0;
-        } else if (du < min_du_) {
+        if (du < min_du_) {
             scaled_sum_ = scaled_sum_ * std::exp((du - min_du_) / kT) + 1.0;
             min_du_ = du;
         } else if (du == min_du_) {
