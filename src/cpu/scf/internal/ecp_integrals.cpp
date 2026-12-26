@@ -697,14 +697,11 @@ xt::xtensor<double, 2> EcpIntegrals::matrix() {
                 const auto& B = blocks[b];
                 for (const auto& center : centers_) {
                     BlockRadials radial;
-                    for (int ia = 0; ia < A.n_cart; ++ia) {
-                        const int i = A.ao_start + ia;
-                        for (int ib = 0; ib < B.n_cart; ++ib) {
-                            const int j = B.ao_start + ib;
-                            if (j <= i)
-                                U(i, j) += worker.pair_center(
-                                    shells_[i], shells_[j], center, radial);
-                        }
+                    for (int i = A.ao_start; i < A.ao_start + A.n_cart; ++i) {
+                        const int end = std::min(B.ao_start + B.n_cart, i + 1);
+                        for (int j = B.ao_start; j < end; ++j)
+                            U(i, j) += worker.pair_center(
+                                shells_[i], shells_[j], center, radial);
                     }
                 }
             }

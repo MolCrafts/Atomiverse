@@ -36,11 +36,12 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
+basis = "def2-SVP"
 mol = gto.M(
     atom=[(int(a), r) for a, r in zip(z, xyz)],
     unit="Angstrom",
-    basis="def2-svp",
-    ecp={"I": "def2-svp"},
+    basis=basis,
+    ecp={"I": basis},
     cart=False,
     verbose=0,
 )
@@ -69,8 +70,8 @@ print(
     flush=True,
 )
 cpu, oracle = [], []
-for repeat in range(5):
-    method = atomiverse.scf.RHF("def2-SVP", tol=tol, max_iter=limit)
+for _ in range(5):
+    method = atomiverse.scf.RHF(basis, tol=tol, max_iter=limit)
     method.ecp = "def2-ECP"
     method.init_guess = "hcore"
     method.set_threads(threads)
