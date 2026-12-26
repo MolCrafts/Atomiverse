@@ -1041,8 +1041,21 @@ update use the same damped tensor as the CPU calculation. A block maximum
 followed by a device maximum selects the first converged iterate. The
 last walk evaluates the fixed-moment derivative and counts each directed
 virial with weight ½. For N atoms and M candidate directed pairs the
-work is O((N + M)(2 + converged iterations)), plus constant launch
-overhead per scheduled iteration. Temporary storage beyond the list is O(N).
+work is O((N + M)(2 + converged iterations)). One cooperative grid
+runs the entire Jacobi loop. Grid barriers publish the block maxima and
+then the stop decision before the next update can read the new moments.
+Temporary storage beyond the list is O(N).
+
+After the seven dimers the client reads the required bulk pin below.
+It first runs two successive four-step velocity Verlet trajectories of
+an asymmetric three-ion system (1e−5 ps per step). Compare the JSON
+`values` arrays across builds at 1e−9 relative with exact CPU zeros.
+Each contains total and polarization energies, six virials, then the
+moment and force triples in increasing tag order. Iteration counts must
+agree. The two bulk evaluations report first and repeat wall times
+including driver setup and retrieval, and check every axial moment and
+the energy against the pin at 1e−9 relative to the active moment and
+total energy respectively.
 
 ### Periodic PIM energy at liquid density
 

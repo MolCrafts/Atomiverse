@@ -19,7 +19,7 @@ members; there is no `*Config` bag and no factory. Frame is the only I/O token.
 - `cpu::md::ConstPotMaZe(eta)` — mass-zero constrained (MaZe) electrode-charge
   dynamics, default `pre_force` order −50.
 
-All sections run on CPU only. The case also registers the section
+See the [electrode roadmap](../../roadmap/electrodes.md#3-polarizable-coupling) for backend coverage. The archive also contains
 `maze-molten-salt-al` (molten NaCl between Al walls with MaZe charges,
 `REQUIRES KSPACE MD`), which has no section on this page.
 
@@ -43,11 +43,53 @@ Case: `ctest -R '^md/polarizable$'` — sources and oracle record in [`regressio
   1 Ha/a₀ = 51.42208619083 eV/Å; 1 Eh/e = 27.211386245988 V;
   1 fs = 41.341373335182 a.u. (CODATA-2018, the constants MetalWalls prints in
   its own headers).
-- **`units::coulomb` floor.** `core/units.h` has
-  \(k_e = 14.399645\) eV·Å/e², an 8-digit truncation of the exact
-  14.399645478456 eV·Å/e²; every Atomiverse energy and force against an
-  atomic-unit MetalWalls number therefore carries a fixed −3.3227e-08 relative
-  offset (dipoles do not — the SCC runs in Gaussian units).
+- **Coulomb conversion.** The archived gates used 14.399645 eV·Å/e².
+  Current metal units use `units::coulomb` (14.399645478487878 eV·Å/e²).
+  The dimer replay rescales the Gate B energy and force to the archived
+  constant and checks the unscaled results separately.
+
+### Evaluate an induced dipole pair
+
+Use a single device with a cluster neighbor list covering the real-space
+cutoff. This CUDA C++20 example sets a Tang–Toennies range of 1.5 Å⁻¹
+and Thole parameter 0.39. Type zero is unused. The two polarizabilities
+are 1 and 1.5 Å³. The result is about −0.05083657 eV.
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pim_induced_dipole.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = frame.span(kAtom_type)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_charge)[i] = i ? -1 : 1;
+        frame.span(kAtom_x)[i] = 10 + i;
+        frame.span(kAtom_y)[i] = 10 - 2 * i;
+        frame.span(kAtom_z)[i] = 10 + 2 * i;
+    }
+    ATV::cuda::PimInducedDipole pim(20, {0, 1, 1.5}, 0.39, 1e-12, 500);
+    pim.tt_b = 1.5;
+    ATV::cuda::Evaluate eval;
+    eval.set_units("metal");
+    eval.set_neighbor(ATV::cuda::NeighborList{20, 0.5});
+    eval.set_evaluator_ref(pim);
+    eval.build();
+    eval.run(frame);
+    std::cout << pim.last_pol_energy() << " eV" << std::endl;
+}
+```
+
+After the run, match the xyz triples in `last_mu()` to `dipole_tags()`.
+The solver stops at the first update whose largest absolute component
+change is below `pol_tol` in e·Å. A nonfinite update or exhausted
+iteration budget raises an error at retrieval.
 
 ### PIM physics (shared by the three PIM sections)
 
@@ -196,8 +238,7 @@ digits are MetalWalls' own output.
 | E_pol | **−8.9660039191731e-03** Ha | −2.4397739572766e-01 eV | 1e-7 rel | 3.32e-08 |
 | F_A,x = −F_B,x | **+6.7922032485569e-03** Ha/a₀ | +3.4926913376021e-01 eV/Å | 1e-7 rel | 3.32e-08 |
 
-The dipoles match to machine precision (14 SCC iterations); the energy and
-force sit exactly on the `units::coulomb` floor (Common setup). Rescaling
+In the archived comparison the dipoles matched to machine precision (14 SCC iterations). The energy and force differences reflect the historical Coulomb conversion. Rescaling
 MetalWalls by `14.399645 / 14.399645478456` reproduces the Atomiverse energy to
 6e-14 and the force to 2e-14. The 1e-7 tolerance is one decade above that
 floor.

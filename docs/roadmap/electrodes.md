@@ -43,7 +43,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM self-consistent dipoles | ✓ | ◐ | `PimInducedDipole` via C++ Evaluate, including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
+| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
 | XL dipoles | ✓ | ○ | |
 | Dipole ⊕ electrode joint SCF | ✓ | ○ | No Ewald yet |
 | AIM / DAIM | ○ | ○ | Blocked |
