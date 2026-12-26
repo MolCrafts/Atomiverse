@@ -484,8 +484,12 @@ rhf.run(frame);        // Frame in / Frame out; workspace private
 
 - **Role is a bitset**: `FrameImmutable` (does not modify x/v/f/box/topology),
   `Deferred` (optional; unset ⇒ main-loop required), `ExternalIO`. Outputs are
-  Frame keys (no `Capability` set). Validation: `Evaluate` ≥1 energy source,
-  `MD` ≥1 `Integrator`, `Minimize` ≥1 `Optimizer`, `MC` ≥1 `Mover`.
+  Frame keys (no `Capability` set).
+- **Validation** requires at least one energy source, force source or charge
+  updater for `Evaluate`. A standalone `GasteigerCharges` evaluator satisfies
+  this rule by writing atomic charges to the Frame without computing energy
+  or forces. `MD` requires at least one `Integrator`, `Minimize` at least one
+  `Optimizer` and `MC` at least one `Mover`.
 - **Kinds**: one class per header under `component/`, depth ≤ 2. Pipeline glue
   (`NeighborList`, `Zero*`, `Reduce`) inherits `Component` directly; no
   `Infrastructure` kind.
