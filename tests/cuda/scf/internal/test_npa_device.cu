@@ -71,6 +71,17 @@ TEST(NpaDevice, EvaluateRejectsNonorthogonalityBeyondFirstTile) {
     evaluate();
     for (const auto& atom : property.result())
         EXPECT_NEAR(atom[0], 1., 1e-12);
+    // Reuse the output with a beta channel that ends at the tile boundary.
+    UhfBeta beta;
+    beta.n_occ = n - 1;
+    beta.C = ws.C;
+    property.evaluate(ws, &beta);
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+    const auto populations = property.result();
+    for (int i = 0; i < n; ++i) {
+        EXPECT_NEAR(populations[i][0], 1., 1e-12);
+        EXPECT_NEAR(populations[i][1], i < n - 1 ? 1. : 0., 1e-12);
+    }
     // An asymmetric final pair cannot be whitened by a symmetric solve.
     data[n * n - 2] = 1e-5;
     evaluate();

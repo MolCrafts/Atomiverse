@@ -23,6 +23,34 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+Natural population analysis runs the borrowed molecular RHF or UHF
+reference and writes one row per atom. Use an all-electron basis.
+Population and alpha minus beta spin are in electrons. Charge uses the
+Frame charge unit. A deficient overlap or an ambiguous shell partition
+raises an exception. See the [tested bases and references](../roadmap/multiscale.md#1-atomic-charges).
+
+This CUDA example prints the oxygen charge of the OH doublet.
+
+```cpp
+#include "atomiverse/cuda/scf/npa.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame oh(2);
+    oh.box = cpu::Box::cubic(40);
+    oh.span(kAtom_atomic_number)[0] = 8;
+    oh.span(kAtom_atomic_number)[1] = 1;
+    oh.span(kAtom_mass)[0] = 15.999;
+    oh.span(kAtom_mass)[1] = 1.008;
+    oh.span(kAtom_z)[1] = 0.96966;
+    cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
+    cuda::scf::NPA{hf}.run(oh);
+    std::cout << oh.span(cpu::scf::kNpaCharge)[0] << '\n';
+}
+```
+
 ::: ATV::cpu::scf::NPA
 
 ::: ATV::cuda::scf::NPA
