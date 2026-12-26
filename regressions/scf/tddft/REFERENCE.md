@@ -1371,3 +1371,33 @@ Cartesian power gives the integral of r−A with unchanged primitive
 coefficients. Adding A times overlap recovers r. Three batched projections
 per spin form the stacked D×3 matrix for contraction with X. This retains
 the time and storage bounds above.
+
+## Python UKS TDA on O₂ and H₂O⁺
+
+The external pin [uks-tda.jsonl](uks-tda.jsonl) contains the two PySCF
+2.15.1 outputs in command order. Generate them from the repository root
+with one OpenMP and BLAS thread.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+```
+
+PySCF's `tdscf/uks.py:TDA` inherits `tdscf/uhf.py:TDA.kernel`.
+For LDA,VWN the action in `_gen_tda_operation` adds the Coulomb response
+of the total transition density and the two-spin XC response to the
+orbital gaps. Atomiverse diagonalizes the corresponding dense matrix.
+The two calculations preserve spin and include both spin blocks together.
+
+Run `python regressions/scf/tddft/uks-tda.py` with the HF extension.
+The replay uses the same Cartesian geometries (Å), PySCF level 3 quadrature
+and SCF energy tolerance of 1e-12 Ha. Check SCF and all five oracle roots
+for convergence. For an independent check of PySCF's 0.001 Ha filter,
+repeat the commands with `--nstates 30` for oxygen and `--nstates 22` for
+water cation, the entire singles spaces. Require all roots to be returned.
+The replay requires the lowest unfiltered Atomiverse root to exceed that
+threshold before comparing by index, retaining repeated roots.
+
+The O₂ gate stays at 1e-4 eV per root against the five values above.
+For H₂O⁺ use 1e-6 Ha per root (27.211386245988 eV/Ha), the SCF residual
+scale. Both ground-state energies use the O₂ sanity window of 1e-4 Ha.
