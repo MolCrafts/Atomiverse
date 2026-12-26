@@ -15,6 +15,7 @@ from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
+from benchmarks.scf.bench_x2c import SPEC as X2C
 
 METHODS = (RHF, UHF, ROHF, GHF)
 ROWS = [row for method in METHODS for row in method.rows]
@@ -289,3 +290,20 @@ def test_declared_unavailable_ghf_cuda_has_explicit_status_before_engine_import(
     with pytest.raises(hf.CapabilityUnavailable) as failure:
         hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
     assert failure.value.benchmark_status == "not_implemented"
+
+
+def test_x2c_rows_only_request_contracted_cpu_rhf(lightweight_public_engines):
+    assert {(r.model["basis"], r.task) for r in X2C.rows} == {
+        ("STO-3G", "energy"), ("STO-3G", "forces"), ("6-31G", "energy"),
+        ("6-31G", "forces"), ("def2-TZVP", "energy")}
+    for row in X2C.rows:
+        assert row.capability == "hf.x2c" and row.model["x2c"] is True
+        assert not row.cuda_only and [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+        assert checks(row)["energy_hartree"].atol == 1e-8
+        if row.task == "forces":
+            assert checks(row)["forces_hartree_per_bohr"].atol == 1e-6
+        else:
+            for system in row.systems:
+                run = hf.atv_adapter(row, system, participant(row, "atv.cpu"), threads=1)
+                actual = run()["metadata"]["resolved_settings"]
+                assert actual["x2c"] is True and actual["xuncontract"] is False
