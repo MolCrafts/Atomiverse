@@ -41,8 +41,9 @@ PYSCF_XC = {
     "B3LYP": "0.20*HF + 0.08*LDA_X + 0.72*GGA_X_B88,0.19*LDA_C_VWN_RPA + 0.81*GGA_C_LYP",
     # Standard libxc CAM includes attenuated B88 exchange and VWN5.
     # A custom B3LYP + long-range-HF composition is a different model.
-    "WB97M": "wb97m-v",
     "CAMB3LYP": "HYB_GGA_XC_CAM_B3LYP",
+    # PySCF uses the -V name even when nlc=0 excludes VV10.
+    "WB97M": "wb97m-v",
 }
 
 
@@ -286,7 +287,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Asymmetric water requires nine nonzero force components"
                     )
-                if row.model["xc"] == "WB97M" and np.max(np.abs(forces.sum(axis=0))) > 1e-9:
+                if (
+                    row.model["xc"] == "WB97M"
+                    and np.max(np.abs(forces.sum(axis=0))) > 1e-9
+                ):
                     raise ScientificFailure("WB97M raw force sum exceeds 1e-9 Ha/Bohr")
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             resolved = {

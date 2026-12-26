@@ -38,6 +38,10 @@ struct XCName {
     const char* name;
     ATV::cpu::xc::XCType type;
     XCScope scope = XCScope::Shared;
+
+    constexpr bool available_in(XCScope requested) const {
+        return scope == XCScope::Shared || scope == requested;
+    }
 };
 
 /// @brief Supported functional names and the enumerators they resolve to.
@@ -68,14 +72,14 @@ inline constexpr XCName kXCNames[] = {
 inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
                                          XCScope scope = XCScope::Shared) {
     std::string supported;
-    for (const auto& [key, value, required] : kXCNames) {
-        if (required != XCScope::Shared && required != scope)
+    for (const auto& entry : kXCNames) {
+        if (!entry.available_in(scope))
             continue;
-        if (name == key)
-            return value;
+        if (name == entry.name)
+            return entry.type;
         if (!supported.empty())
             supported += ", ";
-        supported += key;
+        supported += entry.name;
     }
     throw std::invalid_argument("unknown exchange-correlation functional '"
                                 + name + "'; supported: " + supported);
@@ -91,9 +95,9 @@ inline ATV::cpu::xc::XCType xc_from_name(const std::string& name,
 ///         property round-trip lie.
 inline std::string xc_name(ATV::cpu::xc::XCType xc,
                            XCScope scope = XCScope::Shared) {
-    for (const auto& [key, value, required] : kXCNames)
-        if (xc == value && (required == XCScope::Shared || required == scope))
-            return key;
+    for (const auto& entry : kXCNames)
+        if (xc == entry.type && entry.available_in(scope))
+            return entry.name;
     throw std::invalid_argument(
         "exchange-correlation functional enumerator "
         + std::to_string(static_cast<int>(xc))
