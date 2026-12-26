@@ -48,6 +48,129 @@ The CP2K PBEsol energy is −1.158385101258297 Ha. An earlier native energy
 just above the gate); with that term included the CPU case agrees to
 6.3e−10 Ha (checked 2026-11-05 on this archive's sources).
 
+### Single-grid Γ RKS derivative check
+
+The FP64 CPU replay used the archived inputs with CP2K 2026.2 (revision
+`9e9476c`) and the public `GpwDft::build`, `forces` and `stress` calls in
+`benchmarks/perf/periodic/periodic_dft.cpp`. The rows below give maximum
+absolute discrepancies against the fresh CP2K output. The original pins
+in `cp2k_rks_pins.h` remain the archived reference.
+
+| Row | Energy (Ha) | Six force components (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | ---: | ---: | ---: |
+| `gpw.h2-rks.pbesol` | 6.30e−10 | 4.54e−10 | 2.34e−9 |
+| `gpw.h2-rks.revpbe` | 6.23e−10 | 1.69e−9 | 2.28e−9 |
+| `gpw.h2-rks.rpbe` | 6.24e−10 | 5.53e−9 | 2.29e−9 |
+
+CP2K builds the energy-weighted density in `qs_energy.F` and evaluates
+ionic derivatives in `qs_force.F::qs_forces`. On CPU, the accepted DIIS
+iterate supplies the energy and effective grid potentials. A final
+unshifted diagonalization of its raw KS matrix supplies the occupied
+orbital c and energy ε. Both derivative paths use P = 2ccᵀ and W = εP.
+The overlap contribution to the force is +Tr(W ∂S/∂R). Each signed force
+component is compared directly because the finite grid breaks continuous
+translation symmetry.
+
+At self-consistency the orbital variation cancels in the first derivative
+of E − Tr(WS). Atomiverse differences this expression at fixed P and W
+with strains ±0.002 and divides by −0.004 times the cell volume. CP2K
+reconverges each strain in `force_env_methods.F::force_env_calc_num_pressure`.
+The CPU solve uses depth-six DIIS, a 100-iteration limit, energy tolerance
+and EPS_DEFAULT of 1e−10, and the default residual tolerance of 1e−5.
+
+### CUDA single-grid Γ RKS projection
+
+Before contraction, the grid builder counts retained samples per point.
+The prefix sum gives each point its first storage slot. Scattering directly
+from the basis buckets in basis order keeps periodic images adjacent for
+summation and avoids copying the full sample list. For M retained samples
+on G points and B basis functions this takes O(M + G + B) work.
+
+At each active point g the CPU compact basis retains a screened vector
+χ(g). The CUDA density and potential projections use that same list of
+nonzero entries. Independent Gaussian product cutoffs change the tails
+of the density and therefore the converged force.
+
+One thread per active point computes ρ(g) = χ(g)ᵀ P χ(g). After the FFT
+and XC operations, a thread adds w V_eff(g) χ(g) χ(g)ᵀ to one triangle
+of the AO potential with FP64 atomics. A second kernel mirrors it. This
+is the adjoint of the density projection under grid quadrature with
+weight w. For k_g entries at g and n basis functions, the two projections
+cost O(Σ_g k_g² + n²) plus clearing the grid. They share the sparse
+basis and density buffer with the local pseudopotential force.
+
+The raw KS eigenvectors produce canonical P and W in separate device
+buffers. The accepted density remains available for the public result.
+CUDA contracts the forces on device. Diagonal stress uses the CPU
+fixed-density strain calculation after retrieval.
+
+Two alternating FP64 CPU and CUDA runs per row used the public periodic
+benchmark above. Across PBEsol, revPBE and RPBE, maximum absolute CUDA
+errors against CP2K 2026.2 were below 6.30e−10 Ha, 5.53e−9 Ha/Bohr and
+2.34e−9 Ha/Bohr³. The table bounds the largest relative error against
+the corresponding CPU component in either run. The gate was 1e−9.
+
+| H₂ functional | Energy | Six force components | Three diagonal stresses |
+| --- | ---: | ---: | ---: |
+| PBEsol | 9.78e−15 | 1.24e−13 | 3.84e−11 |
+| revPBE | 2.25e−15 | 9.49e−14 | 6.39e−12 |
+| RPBE | 3.55e−15 | 1.32e−13 | 3.31e−11 |
+
+### PBEsol with one and eight occupied orbitals
+
+The 2026-12-25 replay used CP2K 2026.2 (9e9476c), without dispersion.
+The inputs are `tools/cp2k_oracle/inputs/gpw-d2/{off,water_off}.inp`.
+[Printed lines and parsed values](pbesol.jsonl) come from the corresponding
+records of `tools/cp2k_oracle/pin_gpw_d2.py` at 6bc74af04, using
+`benchmarks.periodic.adapters.cp2k_observables`. The total energies were
+−1.158385101258298 Ha for H₂ and −34.370427677428729 Ha for the water dimer.
+
+Compile [pbesol.cpp](pbesol.cpp) as C++ and as CUDA, linking each to
+`atomiverse`. Supply the atom count followed by one row of Z x y z per
+atom in deck order and Bohr. Both clients use the same 12 × 11 × 10 Bohr
+cell, one 80 Ry grid and a 200-iteration limit. H₂ uses DZV-GTH-PADE.
+Water uses DZVP-MOLOPT-SR-GTH with GTH-PBE-q1 and GTH-PBE-q6.
+The client checks convergence, Frame energy and all six virial slots
+after public method calls. Compare the printed energy, signed xyz forces
+and xx, yy, zz pressures in atomic units to the corresponding JSON values.
+Require absolute errors ≤5e−6, 5e−5 and 5e−5 respectively and FP64
+CUDA error ≤1e−9 relative to each CPU component (exact for zero).
+
+For multiple occupied orbitals the two densities are sums of 2 cᵢ cᵢᵀ
+and 2 εᵢ cᵢ cᵢᵀ over all occupied columns. Force setup and strain share
+the same GTH integral routine. It selects the projector image nearest
+the Gaussian product center. Near a half-cell tie, contracting the
+multiply and add in only one build can change the selected image and
+reverse an odd derivative. Sharing this host calculation preserves the
+same rounding for the two force paths. CUDA contracts the coefficients
+on device. Fixed-density diagonal strain runs on the host after retrieval.
+
+For each ion A, setup evaluates the same Gaussian exp(−t/2) for the
+core density and the local potential, with t = |r−R_A|²/rloc². Its
+multipliers are Z_A/(2π rloc²)^(3/2) and the GTH polynomial in t,
+respectively. The orthorhombic grid lets each axis reuse squared
+minimum-image distances. For N ions this takes O(N(nx + ny + nz))
+scratch and O(N nx ny nz) work in the worst case. Rows with the first
+two axes already giving t > 1500 contribute zero in FP64. Both backends
+use this host calculation during setup, including for unwrapped ions.
+
+CPU forces use the same per-axis minimum images in one pass per ion.
+With d = r−R_A, s = rloc, G = exp(−t/2), core normalization N and
+local polynomial P, the weighted force contribution at each point is
+w d G [N V_es + ρ (2 P′(t) − P(t))] / s². This follows by differentiating
+the two Gaussian terms with respect to the ion center. The analytic
+local route omits the ρ term here. The work and scratch bounds above
+also apply to the force pass.
+
+Both methods passed both records. The largest absolute errors across
+the two methods and both systems were below 1.58e−8 Ha, 2.64e−5 Ha/Bohr
+and 1.26e−7 Ha/Bohr³. Maximum relative CUDA errors were as follows.
+
+| System | Energy | All force components | Diagonal stress |
+| --- | ---: | ---: | ---: |
+| H₂ | 9.01e−15 | 8.98e−14 | 1.51e−11 |
+| Water dimer | 4.08e−14 | 2.88e−11 | 4.69e−11 |
+
 ## pbe-family-cp2k-uks — H₃ Γ UKS, PBE / PBEsol / revPBE / RPBE (captured 2026-10-28)
 
 Three H atoms, integer Nα = 2 / Nβ = 1, at the PW H₃ geometry (in Å) in the
@@ -60,10 +183,108 @@ density payload: Tr(PαS) = 2 and Tr(PβS) = 1.
 The fixture does not qualify negative raw spin densities or the empty-β
 endpoint; those derivative domains are separate open questions.
 
+### Signed Γ UKS orbital energies
+
+`cp2k_uks_levels.json` records CP2K 2026.2 output for each of the four
+H₃ cases. In order, `levels_hartree` contains α 2 (occupied), β 1 (occupied)
+and β 2 (empty). All three energies retain their sign and absolute reference.
+The indexed `mo_lines` include the additional virtual orbital in each spin.
+CP2K prints the final rows in `qs_mo_io.F:write_mo_set_to_output_unit`.
+A PBE run with the timings threshold set to zero reported 48 calls to
+`cp_fm_syevd_base` for the 24 two-spin SCF steps. The six basis functions
+fall below the printed ELPA threshold of 64.
+
+The companion decks use the original input with local data filenames,
+numerical stress disabled, `ADDED_MOS 1` and the DFT MO print section.
+Only the final tables after convergence enter the pin. The pin generator
+requires the same 2/1 occupations and agreement with the original deck
+within 1e−10 Ha for energy and 1e−8 Ha/Bohr per force component. Energy,
+forces and diagonal stress in the JSON come from the original deck.
+
+Run from the repository root with CP2K data in `CP2K_DATA_DIR` and
+`ATV_BENCH_PERIODIC` pointing to the built `atv_periodic_dft` executable.
+
+```bash
+export OMP_NUM_THREADS=8
+python tools/cp2k_oracle/pin_gpw_uks_levels.py --cp2k cp2k.psmp \
+  --inputs tools/cp2k_oracle/inputs/gpw-uks-screening \
+  --output regressions/gpw/pbe-family/cp2k_uks_levels.json
+python -m benchmarks.periodic.gpw_uks_levels
+```
+
+The participant uses separate methods for `run(frame)` and `forces(frame)`.
+It retains the single-grid local potential, 2/1 fixed occupations,
+`eps_default = tol = 1e−10`, DIIS depth six and 100 iterations. The
+absolute orbital gate is 1e−5 Ha per level, chosen at the scale of
+`residual_tol` before comparison. This is an empirical tolerance.
+The fixed-density diagnostic rebuilds each spin Hamiltonian at the
+published density and checks each element of HC − SCε within 1e−5 Ha and
+CᵀSC − I within 1e−8. Rebuilding H measures finite-SCF consistency because
+the accepted raw Hamiltonian precedes the final density update.
+
+The comparison also applies the original energy, full force, diagonal
+stress and trace limits. With `--cuda` and `ATV_BENCH_PERIODIC_CUDA`
+set, it additionally requires 1e−9 relative FP64 agreement with the CPU
+for every signed component and each selected orbital.
+
+### Empty β at default screening
+
+Use the first two H sites of `h3_fixture.h`, set the local count to two,
+and call `configure(method, 0)` for occupations (2, 0). Keep the 80 Ry
+grid, 1e−10 Gaussian screening and 1e−5 Ha residual threshold. Compare
+the energy and all four levels of each spin from `run(frame)` between
+backends at 1e−9 relative. The external check is the energy within
+5e−6 Ha. With the same data directory as above, run
+
+```bash
+cp2k.psmp -i tools/cp2k_oracle/inputs/gpw-uks-screening/gpw-h2-uks-pbe.inp
+```
+
+CP2K 2026.2 printed
+
+```
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -0.857086624153416
+```
+
+### Compact Γ spin integration
+
+The reference contraction is `collocate_density_spin` and
+`integrate_potential_spin` in `src/cpu/gpw/internal/collocate.cpp`.
+For each active point the device evaluates both
+ρσ = Σᵤ χᵤ² Pσᵤᵤ + 2 Σᵤ χᵤ Σᵥ Pσᵤᵥ χᵥ, with the inner sum over v > u.
+Using the same coalesced basis values in
+Vσᵤᵥ = Σg w Vσ(g) χᵤ(g) χᵥ(g) preserves the energy derivative even when
+several periodic images contribute to one orbital. No product weight
+threshold depends on the trial density.
+
+One warp contracts each active point for density, using CUB reductions
+for both spins. Integration partitions the active list into chunks of
+512 points. Setup marks the support of each group of four AOs with a
+512-bit mask. Intersecting masks identify occupied upper 4×4 tiles.
+Two CUB scans assign storage to occupied groups and tiles. The group
+values are transposed for contiguous reads and missing entries are zero.
+A tile records which 32-point slices contain a common point.
+
+Each warp sums one pair over those slices for both spins. Two FP64
+atomic adds combine its contributions with other chunks. A parallel
+pass mirrors the upper triangles. The reduction order may vary.
+For k nonzeros per point, n basis functions, C chunks, G occupied groups
+and T occupied tiles, setup takes O(Σg k(g) + C n²) work and
+O(C n + 512 G + T) extra storage. Each iteration takes
+O(Σg k(g)² + 512 T + n²) work beyond the grid field calculation.
+The setup uses 32-bit indices for the chunk groups and tile counts.
+
 ## Status
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
+For the four single-grid Γ UKS H₃ cases, both public calls passed the
+signed-level check against CP2K 2026.2 within 6.4e−8 Ha. Maximum CPU–CUDA
+FP64 relative differences were below 1.1e−14 for energies, 9.6e−15 for
+force components, 4.7e−12 for diagonal stress and 2.9e−14 for levels.
+The H₂ empty-β spectrum at default screening agreed within 2.8e−13
+relative. The restricted CUDA replays cover H₂ and water.
+
 The CUDA control replay below uses the periodic JSON Lines records.
 
 ## References

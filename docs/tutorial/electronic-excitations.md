@@ -141,6 +141,43 @@ spectroscopic standards.
 
 ---
 
+## Direct RPA correlation energy
+
+Direct RPA keeps only the Coulomb response of a closed-shell RHF reference.
+The ordered singlet roots give the correlation energy through
+\(E_c=(\sum_s\Omega_s-\mathrm{Tr}\,A)/2\).
+The result includes these roots (`omega_ha`), the trace (`tr_A`), `e_corr` and
+the total energy (`e_tot`), all in Hartree. For H₂ at 0.74 Å with Cartesian
+STO-3G, expect about −0.02063307 Ha of correlation.
+
+For a standalone CUDA calculation, compile this example as a CUDA C++20
+translation unit and link the HF-enabled Atomiverse library. Keep the RHF
+object alive for every response call. A failed RHF run invalidates its
+previous orbitals. The full spectrum requires dense storage for the AO
+integrals and the occupied–virtual response matrix.
+
+```cpp
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/scf/rpa.cuh"
+#include <cstdio>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame h2(2);
+    h2.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 2; ++i) {
+        h2.span(kAtom_atomic_number)[i] = 1;
+        h2.span(kAtom_x)[i] = h2.span(kAtom_y)[i] = 0.;
+        h2.span(kAtom_z)[i] = 0.74 * i;
+    }
+    ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
+    hf.with_gradient(false).run(h2);
+    const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
+    const auto result = response.run();
+    std::printf("Ec = %.12f Ha\n", result.e_corr);
+}
+```
+
 ## Further reading
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).

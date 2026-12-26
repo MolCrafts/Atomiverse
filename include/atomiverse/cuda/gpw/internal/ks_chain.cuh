@@ -16,6 +16,7 @@
 /// stage unit is never promoted to user API.
 #pragma once
 
+#include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
@@ -60,6 +61,8 @@ struct KsEnergyView {
 /// stays on device after products (and optional n_ion / V_loc) are already on
 /// device.
 class KsChainDevice {
+    struct CompactSpin;
+    std::unique_ptr<CompactSpin> compact_;
     CollocateGridDesc coll_grid_{};
     GpwGridDesc poisson_grid_{};
     long ntot_ = 0;
@@ -184,6 +187,25 @@ class KsChainDevice {
                          const double* d_v_loc = nullptr,
                          double* d_acc_a = nullptr, double* d_acc_b = nullptr,
                          cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+
+    /// @brief Upload the Γ compact grid and prepare spin fields before SCF.
+    /// @param grid Screened basis values and quadrature weights in atomic units.
+    /// @param nb Number of atomic orbitals.
+    /// @param xc Spin functional.
+    void prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, int nb,
+                             cpu::xc::XCType xc);
+
+    /// @brief Evaluate both spin channels on the prepared compact support.
+    /// @param pa Alpha density matrix on device.
+    /// @param pb Beta density matrix on device.
+    /// @param ions Ionic density on device [Bohr⁻³], or null.
+    /// @param local Local pseudopotential on device [Ha], or null.
+    /// @param va Output alpha AO potential on device [Ha].
+    /// @param vb Output beta AO potential on device [Ha].
+    /// @return Grid energy terms [Ha].
+    KsEnergyView run_compact_uks(const double* pa, const double* pb,
+                                 const double* ions, const double* local,
+                                 double* va, double* vb);
 
     /// @brief Build spin potentials and energies from two device density grids.
     /// Both densities have length ntot() and are left intact. Ionic density
