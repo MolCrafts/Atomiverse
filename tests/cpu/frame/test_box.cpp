@@ -414,6 +414,41 @@ TEST(Box, FaceHeightIsVolumeOverFaceArea) {
     EXPECT_NEAR(box.face_height(2), box.volume() / a.cross(b).norm(), 1e-13);
 }
 
+TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
+    Mat3 tilted = Mat3::diagonal(16, 20, 24);
+    tilted(0, 1) = 2;
+    tilted(0, 2) = 1;
+    tilted(1, 2) = 3;
+    for (double sign : {-1., 1.}) {
+        double x = sign, y = sign, z = 0;
+        Box(tilted).min_image(x, y, z);
+        EXPECT_EQ(x, sign);
+        EXPECT_EQ(y, sign);
+        EXPECT_EQ(z, 0);
+    }
+
+    Mat3 h = Mat3::diagonal(10, 10, 12);
+    h(0, 1) = 4;
+    const Box box(h);
+    // Babai selects b for the first point and zero for the second.
+    // Enumeration must reverse both choices. At exactly a/2 nearbyint
+    // retains the even seed, independently of the minimum norm.
+    for (auto r : {ATV::Vec3{0, 5.25, 0}, ATV::Vec3{4, 4.875, 0},
+                   ATV::Vec3{std::nextafter(5., 0.), 0, 0}, ATV::Vec3{5, 0, 0},
+                   ATV::Vec3{std::nextafter(5., 6.), 0, 0}}) {
+        double rx = r[0], ry = r[1], rz = r[2];
+        min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
+        double x = r[0], y = r[1], z = r[2];
+        box.min_image(x, y, z);
+        EXPECT_EQ(x * x + y * y + z * z, rx * rx + ry * ry + rz * rz);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+        if (r[0] == 5)
+            EXPECT_EQ(x, 5);
+    }
+}
+
 TEST(Box, MinImageFindsNearestImageWhereFractionalRoundingFails) {
     Mat3 h = Mat3::diagonal(10, 2, 8);
     h(0, 1) = 9;
@@ -598,6 +633,27 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     rotation(1, 1) = std::cos(.47);
     h = rotation * h;
     const Box box(h);
+    for (double tiny : {0., 1e-30}) {
+        double x = 1.125, y = -.375, z = tiny;
+        double rx = x, ry = y, rz = z;
+        min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
+        EXPECT_EQ(rx, x);
+        EXPECT_EQ(ry, y);
+        EXPECT_EQ(rz, z);
+        box.min_image(x, y, z);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+        // Center the same enumeration on the added lattice translation.
+        const auto shifted = h * ATV::Vec3{17, -31, 12} + ATV::Vec3{rx, ry, rz};
+        x = shifted[0];
+        y = shifted[1];
+        z = shifted[2];
+        box.min_image(x, y, z);
+        EXPECT_NEAR(x, rx, 2e-12);
+        EXPECT_NEAR(y, ry, 2e-12);
+        EXPECT_NEAR(z, rz, 2e-12);
+    }
     std::mt19937 rng(147u);
     std::uniform_real_distribution<double> fraction(-1.5, 1.5);
     for (int trial = 0; trial < 80; ++trial) {
