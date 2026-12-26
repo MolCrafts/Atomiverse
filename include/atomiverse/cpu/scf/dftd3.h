@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace ATV::cpu::scf {
-/// @brief Physical dispersion result; Frame entries use eV and eV/Angstrom.
+/// @brief Physical dispersion result; Standalone Frame entries use eV and eV/Angstrom.
 struct D3BJResult {
     double energy = 0; ///< Dispersion energy [Hartree].
     std::vector<std::array<double, 3>>
@@ -65,7 +65,7 @@ class D3BJ final : public cpu::Potential {
     /// @param changes Changed fields. @param ctx Parent-owned setup context.
     void invalidate_inputs(InputChange changes,
                            const BuildContext& ctx) override;
-    /// @brief Accumulate one evaluation; honor the parent's force request.
+    /// @brief Accumulate in run units; honor the parent's force request.
     /// @param ctx Parent-owned execution context.
     void launch(const LaunchContext& ctx) override;
 
@@ -74,7 +74,7 @@ class D3BJ final : public cpu::Potential {
     std::unique_ptr<Impl> impl_;
     const double s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_;
     void prepare_(const Frame& frame);
-    void evaluate_(const Frame& frame);
+    void evaluate_(const Frame& frame, double to_bohr);
     void publish_(Frame& frame, bool force, bool accumulate) const;
 };
 } // namespace ATV::cpu::scf

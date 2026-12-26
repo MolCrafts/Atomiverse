@@ -127,6 +127,8 @@ eval.run(f);
 
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cuda::PairGaussianCoul
+::: ATV::cpu::PimInducedDipole
+::: ATV::cuda::PimInducedDipole
 
 ::: ATV::cpu::PairDpd
 
