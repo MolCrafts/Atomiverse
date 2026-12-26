@@ -50,6 +50,7 @@ class DeviceDensity;
 
 struct FermiState {
     double mu, charge, magnetization, band, entropy_energy;
+    double lower, upper; // FD bisection bounds [Ha]
     double energy, previous, residual;
     int iterations, failure;
     bool converged;
@@ -175,7 +176,8 @@ class DeviceBandSolver {
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
     static void fill_fermi(const double* spectrum, double* occupations,
                            FermiState* state, int bands, int channels,
-                           int electrons, double width, cudaStream_t stream);
+                           int electrons, double width, cudaStream_t stream,
+                           int fixed_alpha = -1);
     void enqueue_scf(DeviceDensity& density, int channels, int electrons,
                      double width, double volume, double ewald,
                      double tolerance, int budget, FermiState* destination,

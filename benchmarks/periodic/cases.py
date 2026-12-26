@@ -23,7 +23,7 @@ ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 PW_FIXTURE_DATA = {
     "al2-rks-local": {
         "asset_dir": "tests/data/pw",
-        "controls": {"cutoff_ry": 16.0, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
+        "controls": {"cutoff_ry": 16.0, "tol": 1e-12, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
         "deck_fft_grid": True,
     },
     "h3-uks-local": {

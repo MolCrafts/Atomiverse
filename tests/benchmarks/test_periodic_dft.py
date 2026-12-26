@@ -433,7 +433,7 @@ def test_pw_pz81_controls_match_geometry_and_occupations():
         assert pz.systems == vwn.systems
         assert set(pz.systems[0].atomic_numbers) == {z}
         assert pz.model["expected_electrons"] == electrons
-        for key in ("cell_vectors_angstrom", "oracle_assets", "cutoff_ry", "extra_bands",
+        for key in ("cell_vectors_angstrom", "oracle_assets", "cutoff_ry", "tol", "extra_bands",
                     "fermi_dirac", "degauss_ry", "mix_beta"):
             assert pz.model[key] == vwn.model[key]
     empty = rows["pw.h2-empty.pz81"]

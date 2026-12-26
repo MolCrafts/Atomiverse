@@ -62,7 +62,8 @@ analytically with the curvature of the polarized fit. This preserves the
 one-sided potential at b = 0 and avoids masking an empty channel.
 
 The five `dft.pw.pz81` rows drive public PW forces and stress at tolerance
-10⁻⁹ with explicit deck grids. Absolute limits are 10⁻⁵ Ha for energy,
+10⁻⁹ for H and 10⁻¹² for Al with explicit deck grids. The tighter Al
+residual resolves the small out-of-plane force. Absolute limits are 10⁻⁵ Ha for energy,
 10⁻⁴ Ha/Bohr per force, 0.002 eV/Å³ per stress, 10⁻⁵ Ry for −TS,
 10⁻⁸ electrons for population and 0.005 μB for signed moment. Each pair
 separates by more than twice the energy limit. The restricted frozen
@@ -81,3 +82,30 @@ sum costs O(bands), with zero entropy and no chemical potential search.
 The energy contracts the input density with its own Hartree and XC
 potentials before Pulay mixing. The convergence norm uses the unmixed
 output minus that input.
+
+## Occupations and qualification
+
+Each thread evaluates one spin orbital. For a trial chemical potential μ
+the block sums of g/(1+exp((ε−μ)/w)) give the population, with g = 2
+for restricted orbitals and 1 for each collinear channel. Bisection uses
+the sum of absolute level energies plus 64w as a symmetric outer bound.
+For x = |ε−μ|/w, each contribution to −TS is
+−gw [log(1+exp(−x)) + x/(1+exp(x))]. This costs linear work per trial
+and avoids logarithms of rounded zero occupations. Fixed spin bypasses
+the search. Only filling fields are reset between iterations so an
+earlier device error remains visible.
+
+Read the measured population from `ATV_PW_OCCUPATIONS` and compare it
+with QE's `number of electrons`. Check FP64 against the corresponding
+CPU sample independently with `compare_values` at zero absolute and
+10⁻⁹ relative tolerance on every observable. Exchanging either pair's
+reference energies must fail. A diagonal XC virial error of 0.01 eV/Å³
+must fail the stress check.
+
+The native performance cases `pw.pz81-derivatives-cpu` and
+`pw.pz81-derivatives` accept `--variant al2` and `--variant h3`.
+For replication factor n (`--size`), the skew cell repeats n times
+along each of its first two vectors. The grid grows to 72n × 72n × 72
+and the band count scales with the number of copies. A sample includes
+method construction, forces and stress. Only n = 1 uses the molecular
+cell's QE energy pin. Replication can change the magnetic ground state.

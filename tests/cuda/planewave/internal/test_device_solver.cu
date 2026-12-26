@@ -79,6 +79,51 @@ TEST(DeviceBandSolver, FillFermiSharesChemicalPotentialAcrossSpinChannels) {
                 1e-13);
 }
 
+TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta) {
+    constexpr int bands = 513;
+    Resources r;
+    auto* levels = r.allocate<double>(2 * bands);
+    auto* occupations = r.allocate<double>(2 * bands);
+    auto* state = r.allocate<dev::FermiState>(1);
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    std::array<double, 2 * bands> data;
+    data.fill(-2);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, data.data(), sizeof(data),
+                                   cudaMemcpyHostToDevice, r.stream));
+    for (int alpha : {-1, bands}) {
+        dev::DeviceBandSolver::fill_fermi(levels, occupations, state, bands, 2,
+                                          bands, 1., r.stream, alpha);
+        dev::FermiState result{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(data.data(), occupations, sizeof(data),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+        ASSERT_EQ(result.failure, 0);
+        EXPECT_NEAR(result.charge, bands, 1e-10);
+        EXPECT_NEAR(result.band, -2 * bands, 1e-10);
+        EXPECT_NEAR(result.magnetization, alpha < 0 ? 0 : bands, 1e-10);
+        if (alpha < 0)
+            EXPECT_NEAR(result.entropy_energy, -2 * bands * std::log(2.),
+                        1e-10);
+        else
+            EXPECT_EQ(result.entropy_energy, 0);
+        for (int i = 0; i < 2 * bands; ++i)
+            EXPECT_NEAR(data[i], alpha < 0 ? .5 : double(i < bands), 1e-13);
+    }
+}
+
+TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
+    for (int alpha : {-2, 0, 3})
+        EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr,
+                                                       nullptr, 2, 2, 3, 1.,
+                                                       nullptr, alpha),
+                     std::invalid_argument);
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 2, 0., nullptr),
+                 std::invalid_argument);
+}
+
 TEST(DeviceBandSolver, FillFermiLatchesNonfiniteSpectrum) {
     Resources resources;
     auto* level = resources.allocate<double>(1);

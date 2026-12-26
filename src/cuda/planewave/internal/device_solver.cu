@@ -206,66 +206,109 @@ __device__ double fermi_fraction(double argument) {
     return (argument > 0 ? tail : 1.) / (1. + tail);
 }
 
-// Fixed collinear occupations are unit prefixes in each spin panel.
-// The packet is cleared once before graph launch, so mu and -TS stay zero.
-__global__ void fill_fixed_spin(const double* spectrum, double* occupations,
-                                FermiState* state, int bands, int electrons,
-                                int alpha) {
-    state->band = 0;
-    state->charge = electrons;
-    state->magnetization = alpha - (electrons - alpha);
-    for (int i = 0; i < 2 * bands; ++i) {
-        const bool occupied =
-            i < bands ? i < alpha : i - bands < electrons - alpha;
-        occupations[i] = occupied;
-        if (occupied)
-            state->band += spectrum[i];
+// Each band contributes once. Only the scalar bracket update depends on
+// the preceding reduction. The SCF convergence and failure fields persist.
+using BandReduction = cub::BlockReduce<double, kBlock>;
+
+__global__ void reset_filling(FermiState* state) {
+    state->mu = state->charge = state->magnetization = state->band =
+        state->entropy_energy = state->lower = state->upper = 0;
+}
+
+__global__ void spectrum_extent(const double* levels, int count,
+                                FermiState* state) {
+    const int i = blockIdx.x * kBlock + threadIdx.x;
+    const double e = i < count ? levels[i] : 0;
+    if (!isfinite(e))
+        atomicExch(&state->failure, 1);
+    __shared__ BandReduction::TempStorage temp;
+    const double bound = BandReduction(temp).Sum(fabs(e));
+    if (!threadIdx.x)
+        atomicAdd(&state->upper, bound);
+}
+
+__global__ void start_search(FermiState* state, double width) {
+    state->upper += 64 * width;
+    state->lower = -state->upper;
+}
+
+__device__ void narrow(FermiState* state, double charge, int electrons) {
+    if (charge == electrons)
+        return;
+    if (charge < electrons)
+        state->lower = state->mu;
+    else
+        state->upper = state->mu;
+    state->mu = (state->lower + state->upper) * .5;
+}
+
+__global__ void update_bracket(FermiState* state, int electrons) {
+    narrow(state, state->charge, electrons);
+    state->charge = 0;
+}
+
+constexpr int kBisections = 80;
+
+__global__ void trial_charge(const double* levels, int count, double scale,
+                             double width, int electrons, FermiState* state) {
+    const int i = blockIdx.x * kBlock + threadIdx.x;
+    const double e = i < count ? levels[i] : 0;
+    __shared__ BandReduction::TempStorage temp;
+    // A panel fitting in one block can update its bracket at a block barrier.
+    for (int step = 0; step < kBisections; ++step) {
+        const double mu = state->mu;
+        const double q =
+            i < count ? scale * fermi_fraction((e - mu) / width) : 0;
+        const double charge = BandReduction(temp).Sum(q);
+        if (gridDim.x > 1) {
+            if (!threadIdx.x)
+                atomicAdd(&state->charge, charge);
+            return;
+        }
+        __syncthreads();
+        if (!threadIdx.x)
+            narrow(state, charge, electrons);
+        __syncthreads();
     }
 }
 
-__global__ void fill_spectrum(const double* spectrum, double* occupations,
+__global__ void fill_spectrum(const double* levels, double* occupations,
                               FermiState* state, int bands, int channels,
-                              int electrons, double width) {
-    const int count = bands * channels;
-    const double degeneracy = 2. / channels;
-    double lower = spectrum[0], upper = lower;
-    for (int index = 0; index < count; ++index) {
-        if (!isfinite(spectrum[index]))
-            state->failure = 1;
-        lower = fmin(lower, spectrum[index]);
-        upper = fmax(upper, spectrum[index]);
+                              int electrons, double width, int alpha) {
+    const int i = blockIdx.x * kBlock + threadIdx.x;
+    double f = 0, band = 0, entropy = 0;
+    if (i < bands * channels) {
+        const double e = levels[i];
+        if (alpha >= 0) {
+            f = i < bands ? i < alpha : i - bands < electrons - alpha;
+        } else {
+            const double x = (e - state->mu) / width;
+            const double distance = fabs(x);
+            const double scale = 2. / channels;
+            f = scale * fermi_fraction(x);
+            entropy =
+                -width * scale
+                * (log1p(exp(-distance)) + distance * fermi_fraction(distance));
+        }
+        occupations[i] = f;
+        band = f * e;
     }
-    lower -= 64 * width;
-    upper += 64 * width;
-    for (int iteration = 0; iteration < 80; ++iteration) {
-        const double middle = (lower + upper) * .5;
-        if (middle == lower || middle == upper)
-            break;
-        double charge = 0;
-        for (int index = 0; index < count; ++index)
-            charge +=
-                degeneracy * fermi_fraction((spectrum[index] - middle) / width);
-        if (charge < electrons)
-            lower = middle;
-        else
-            upper = middle;
-    }
-    state->mu = (lower + upper) * .5;
-    state->charge = state->magnetization = state->band = state->entropy_energy =
-        0;
-    for (int index = 0; index < count; ++index) {
-        const double argument = (spectrum[index] - state->mu) / width;
-        const double occupation = degeneracy * fermi_fraction(argument);
-        occupations[index] = occupation;
-        state->charge += occupation;
-        if (channels == 2)
-            state->magnetization += index < bands ? occupation : -occupation;
-        state->band += occupation * spectrum[index];
-        const double distance = fabs(argument);
-        state->entropy_energy -=
-            width * degeneracy
-            * (log1p(exp(-distance)) + distance * fermi_fraction(distance));
-    }
+    __shared__ BandReduction::TempStorage temp;
+    auto add = [&](double* total, double value) {
+        const double sum = BandReduction(temp).Sum(value);
+        if (!threadIdx.x)
+            atomicAdd(total, sum);
+        __syncthreads();
+    };
+    add(&state->charge, f);
+    add(&state->band, band);
+    if (channels == 2)
+        add(&state->magnetization, i < bands ? f : -f);
+    if (alpha < 0)
+        add(&state->entropy_energy, entropy);
+}
+
+__global__ void check_filling(FermiState* state, int electrons) {
     if (!isfinite(state->band) || !isfinite(state->entropy_energy)
         || fabs(state->charge - electrons) > 1e-9)
         state->failure = 1;
@@ -1324,12 +1367,32 @@ void DeviceBandSolver::initialize_panel(int max_iter, double tolerance,
 void DeviceBandSolver::fill_fermi(const double* spectrum, double* occupations,
                                   FermiState* state, int bands, int channels,
                                   int electrons, double width,
-                                  cudaStream_t stream) {
+                                  cudaStream_t stream, int fixed_alpha) {
     if (bands < 1 || (channels != 1 && channels != 2) || electrons <= 0
-        || electrons > 2 * bands || !std::isfinite(width) || width <= 0)
-        throw std::invalid_argument("invalid FD spectrum or width");
-    fill_spectrum<<<1, 1, 0, stream>>>(spectrum, occupations, state, bands,
-                                       channels, electrons, width);
+        || electrons > 2 * bands || fixed_alpha < -1
+        || (fixed_alpha < 0 && (!std::isfinite(width) || width <= 0))
+        || (fixed_alpha >= 0
+            && (channels != 2 || fixed_alpha > bands || electrons < fixed_alpha
+                || electrons - fixed_alpha > bands)))
+        throw std::invalid_argument("invalid PW spectrum or filling");
+    const int count = bands * channels;
+    const int blocks = n_blocks(count);
+    reset_filling<<<1, 1, 0, stream>>>(state);
+    if (fixed_alpha < 0) {
+        spectrum_extent<<<blocks, kBlock, 0, stream>>>(spectrum, count, state);
+        start_search<<<1, 1, 0, stream>>>(state, width);
+        for (int step = 0; step < kBisections; ++step) {
+            trial_charge<<<blocks, kBlock, 0, stream>>>(
+                spectrum, count, 2. / channels, width, electrons, state);
+            if (blocks == 1)
+                break;
+            update_bracket<<<1, 1, 0, stream>>>(state, electrons);
+        }
+    }
+    fill_spectrum<<<blocks, kBlock, 0, stream>>>(spectrum, occupations, state,
+                                                 bands, channels, electrons,
+                                                 width, fixed_alpha);
+    check_filling<<<1, 1, 0, stream>>>(state, electrons);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1426,13 +1489,8 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
             if (channels == 2)
                 stash_ritz(spin);
         }
-        if (fixed_alpha >= 0)
-            fill_fixed_spin<<<1, 1, 0, stream_>>>(d_levels_, occupations, state,
-                                                  n_bands_, electrons,
-                                                  fixed_alpha);
-        else
-            fill_fermi(d_levels_, occupations, state, n_bands_, channels,
-                       electrons, width, stream_);
+        fill_fermi(d_levels_, occupations, state, n_bands_, channels, electrons,
+                   width, stream_, fixed_alpha);
         for (int spin = 0; spin < channels; ++spin) {
             density.zero_accumulator();
             const auto* panel =
