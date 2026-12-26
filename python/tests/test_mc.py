@@ -906,3 +906,54 @@ def test_mc_constructors_use_explicit_or_current_unit_style():
         assert KMC(seed=1, units="real").units_style == "real"
     finally:
         av.set_units(previous_style)
+
+
+def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic, FixEfield
+
+    for uphill in (False, True):
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        frame.meta["units_style"] = "metal"
+        atoms = frame["atoms"]
+        atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+        atoms.insert("charge", np.array([1.0, 0.0, -1.0]))
+        atoms.insert("type_id", np.array([0, 1, 2], dtype=np.uint32))
+        for key in ("ix", "iy", "iz"):
+            atoms.insert(key, np.array([-1, 0, 1], dtype=np.int32))
+        frame["atoms"] = atoms
+        mc = MC(300.0, 42, units="metal")
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        if uphill:
+            mc.set_evaluator(FixEfield(-1.0, 0.0, 0.0))
+        mc.run(frame, 0)
+        initial = mc.current_energy()
+        for trial in (1, 2):
+            assert mc.run(frame, 1) == 1
+            assert mc.accepts() == (0 if uphill else trial)
+            assert mc.current_energy() == frame.meta["energy"] == initial
+            swapped = not uphill and trial == 1
+            atoms = frame["atoms"]
+            assert list(atoms["x"]) == ([5, 4, 2] if swapped else [2, 4, 5])
+            for key in ("ix", "iy", "iz"):
+                assert list(atoms[key]) == ([1, 0, -1] if swapped else [-1, 0, 1])
+            assert list(atoms["tag"]) == [17, 41, 83]
+            assert list(atoms["type_id"]) == [0, 1, 2]
+            assert list(atoms["charge"]) == [1, 0, -1]
+            assert list(frame["bonds"]["atomi"]) == [0, 1]
+            assert list(frame["bonds"]["atomj"]) == [1, 2]
+
+
+def test_identity_exchange_rejects_invalid_tag_pairs():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic
+
+    with pytest.raises(ValueError, match="distinct tags"):
+        AtomIdentityExchangeMove(pairs=[(0, 0)])
+    for pair, message in [((0, 3), "unknown atom tag"), ((0, 1), "terminal")]:
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        mc = MC(1.0, 42, units="lj")
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[pair]))
+        with pytest.raises(ValueError, match=message):
+            mc.run(frame, 1)
+        assert list(frame["atoms"]["x"]) == [2, 4, 5]
