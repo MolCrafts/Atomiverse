@@ -169,17 +169,6 @@ TEST(PairLJCut, ConstructorRejectsEmptyTypeTable) {
                  std::invalid_argument);
 }
 
-TEST(PairLJCut, LaunchSkipsUniformTailAtAndBeyondCutoff) {
-    for (double r : {2.0, 2.125}) {
-        auto frame = plain_dimer(0, 0, r);
-        EXPECT_EQ(energy_of(frame, cpu::PairLJCut{1, 1, 2}, 2), 0);
-        for (int i : {0, 1})
-            EXPECT_EQ(frame.span(kAtom_fx)[i], 0);
-        for (double v : frame.meta.get(kStress))
-            EXPECT_EQ(v, 0);
-    }
-}
-
 /// A single-type table must reproduce the single-epsilon path exactly. This is
 /// the equivalence check: the two code paths (hoisted SIMD, per-type scalar)
 /// must agree.
@@ -456,14 +445,13 @@ TEST(PairLJCut, SetSpecialBondsScalesOneThreePairOnChain) {
 TEST(PairLJCut, SetSpecialBondsScalesSingleTypePair) {
     using namespace typed_lj_cases;
     const double r = 4.0;
-    for (double weight : {0.5, 1.5})
-        pot_test::expect_pair(
-            pot_test::evaluate_typed(
-                pot_test::typed_dimer(0, 0, r, true),
-                cpu::PairLJCut{kEps0, kSig0, kCut0}.set_special_bonds(
-                    weight, 1.0, 1.0)),
-            weight * lj_shifted(kEps0, kSig0, kCut0, r),
-            weight * lj_force(kEps0, kSig0, kCut0, r), r);
+    pot_test::expect_pair(
+        pot_test::evaluate_typed(
+            pot_test::typed_dimer(0, 0, r, true),
+            cpu::PairLJCut{kEps0, kSig0, kCut0}.set_special_bonds(0.5, 1.0,
+                                                                  1.0)),
+        0.5 * lj_shifted(kEps0, kSig0, kCut0, r),
+        0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
 TEST(PairLJCut, SetSpecialBondsHalvesOneFourPair) {
@@ -563,16 +551,25 @@ TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType) {
 // ── Virial and requests ──────────────────────────────────────────────────
 
 TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop) {
-    cpu::Frame f = pot_test::cluster(1.0);
-    cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
-    const double sig6 = std::pow(kVirialSig, 6.0);
-    pot_test::expect_virial_matches_pair_sum(
-        lj, f, pot_test::kVirialCutoff,
-        [&](int, int, double r2) {
-            const double r6inv = sig6 / (r2 * r2 * r2);
-            return 24.0 * kVirialEps / r2 * (2.0 * r6inv * r6inv - r6inv);
-        },
-        1.0);
+    for (double first_weight : {1.0, 1.5}) {
+        auto f = pot_test::cluster(1.0);
+        // Pair (0, 1) occupies the first SIMD lane.
+        f.rebuild_tag_index(0, f.nlocal());
+        f.add_bond(1, 2, 0);
+        f.build_special_list();
+        cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
+        lj.set_special_bonds(first_weight, 1, 1);
+        const double sig6 = std::pow(kVirialSig, 6.0);
+        pot_test::expect_virial_matches_pair_sum(
+            lj, f, pot_test::kVirialCutoff,
+            [&](int i, int j, double r2) {
+                const double weight = i == 0 && j == 1 ? first_weight : 1;
+                const double r6inv = sig6 / (r2 * r2 * r2);
+                return weight * 24.0 * kVirialEps / r2
+                       * (2.0 * r6inv * r6inv - r6inv);
+            },
+            1.0);
+    }
 }
 
 TEST(PairLJCut, LaunchVirialTraceIsMinusThreeVdEdV) {

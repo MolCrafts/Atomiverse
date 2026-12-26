@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
+#include <memory_resource>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -982,7 +983,10 @@ void Frame::build_special_list() {
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    std::vector<std::vector<int>> adjacency(static_cast<std::size_t>(n));
+    // All adjacency rows die together after the three-shell traversal.
+    std::pmr::monotonic_buffer_resource scratch;
+    std::pmr::vector<std::pmr::vector<int>> adjacency(&scratch);
+    adjacency.resize(n);
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
@@ -998,12 +1002,13 @@ void Frame::build_special_list() {
     }
 
     struct SpecialRow {
-        std::vector<TagInt> values;
+        std::size_t offset;
         int n12 = 0;
         int n13 = 0;
         int n14 = 0;
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
+    std::vector<TagInt> shell_tags;
     // Stamp visits with the root row so clearing the search state never
     // requires a scan of the whole system for each atom.
     std::vector<int> seen(static_cast<std::size_t>(n), -1);
@@ -1030,9 +1035,9 @@ void Frame::build_special_list() {
             std::sort(pending.begin() + end, pending.end());
             *count = static_cast<int>(pending.size() - 1);
         }
-        out.values.reserve(out.n14);
+        out.offset = shell_tags.size();
         for (std::size_t i = 1; i < pending.size(); ++i)
-            out.values.push_back(tags[pending[i]]);
+            shell_tags.push_back(tags[pending[i]]);
         widest = std::max(widest, out.n14);
     }
 
@@ -1044,8 +1049,8 @@ void Frame::build_special_list() {
         counts(row, 0) = src.n12;
         counts(row, 1) = src.n13;
         counts(row, 2) = src.n14;
-        for (std::size_t i = 0; i < src.values.size(); ++i)
-            values(row, static_cast<int>(i)) = src.values[i];
+        for (int i = 0; i < src.n14; ++i)
+            values(row, i) = shell_tags[src.offset + i];
     }
 }
 

@@ -347,24 +347,15 @@ struct LJCutKernel {
 /// xsimd's batch operator+ stays unfused. We measure and report
 /// the actual delta; if it exceeds 1e-12 the spec acceptance gate
 /// (ac-012) will need a tolerance refinement (caller's call).
-template <bool gather>
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
+    bool gather = false; ///< per-pair coefficients / weights: gathered loop
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
-        if (do_virial)
-            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
-        else
-            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
-    }
-
-    template <bool do_virial>
-    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
-                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -394,7 +385,7 @@ struct LJCutSimdKernel : LJCutKernel {
 
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
-            const Row ri = gather ? row(i) : Row{};
+            const Row ri = row(i);
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
             const int* __restrict nb = L.neighbors + entry0;
@@ -765,13 +756,14 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         // generic survivor walk with the scalar kernel.
         sums = loop_.run(walk, rows, base);
     } else {
-        const auto* x = f.span(kAtom_x).data();
-        const auto* y = f.span(kAtom_y).data();
-        const auto* z = f.span(kAtom_z).data();
-        if (table_ || has_partial_special_)
-            sums = loop_.run(walk, rows, LJCutSimdKernel<true>{base, x, y, z});
-        else
-            sums = loop_.run(walk, rows, LJCutSimdKernel<false>{base, x, y, z});
+        LJCutSimdKernel simd{base};
+        simd.px = f.span(kAtom_x);
+        simd.py = f.span(kAtom_y);
+        simd.pz = f.span(kAtom_z);
+        // Per-type coefficients, or partial special weights, vary per pair:
+        // the gathered loop packs each lane's record next to its coordinates.
+        simd.gather = table_.has_value() || has_partial_special_;
+        sums = loop_.run(walk, rows, simd);
     }
     const double energy_total = sums.energy;
 
