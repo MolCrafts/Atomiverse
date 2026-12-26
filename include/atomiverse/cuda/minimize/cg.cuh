@@ -24,8 +24,7 @@
 /// device (a fused dot-product reduction feeds a single-thread β kernel
 /// whose result the step kernel reads by pointer, the same
 /// device-scalar chaining as `cuda::md::NoseHoover`'s scale factor).
-/// The `convergence_check` phase is the shared `ConvCheck`
-/// host-dependent bridge (one pinned D2H + sync per iteration).
+/// The shared `ConvCheck` publishes metrics for device or host policies.
 ///
 /// **Tolerances are not here.** They belong to the termination policy —
 /// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and

@@ -141,6 +141,10 @@ uses a fixed step and restarts along the force on a non-descent direction.
 Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
 `ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
 
+::: ATV::cuda::minimizer::Minimize
+
+::: ATV::cuda::minimizer::LBFGS
+
 ::: ATV::cuda::minimizer::CG
 
 ::: ATV::cuda::minimizer::FIRE
@@ -206,6 +210,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cpu::BondClass2
 
 ::: ATV::cpu::AngleClass2
+
+::: ATV::cpu::DihedralCharmm
+
+::: ATV::cuda::DihedralCharmm
 
 ::: ATV::cpu::DihedralClass2
 

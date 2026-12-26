@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 """Oracle pinning script for hf-capability-gaps-04-charges.
 
 Runs ONLY in the external PySCF venv (~/work/.x86_64/bin/python) — never from
@@ -28,7 +27,9 @@ Grid conventions replicated IDENTICALLY in C++ (esp_charges.cpp):
     F 1.47, Ne 1.54, P 1.80, S 1.80, Cl 1.75, Br 1.85.
 """
 
+import argparse
 import math
+from pathlib import Path
 
 import numpy as np
 import pyscf
@@ -55,7 +56,7 @@ def mk_grid(coords_ang, zs):
     for a in range(natm):
         for s in MK_SCALES:
             r = s * BONDI[zs[a]]
-            n = int(math.ceil(MK_DENSITY * 4.0 * math.pi * r * r))
+            n = math.ceil(MK_DENSITY * 4.0 * math.pi * r * r)
             for k in range(n):
                 z = 1.0 - 2.0 * (k + 0.5) / n
                 phi = k * golden
@@ -138,7 +139,7 @@ def fit_esp(pts_ang, v, coords_ang, q_tot):
     K[natm, :natm] = 1.0
     rhs = np.concatenate([b, [q_tot]])
     sol = np.linalg.solve(K, rhs)
-    return sol[:natm]
+    return sol[:natm], rinv @ sol[:natm] - v
 
 
 def pin_lowdin(mf):
@@ -180,6 +181,11 @@ def pin_lowdin(mf):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Pin PySCF charges and ionization energies")
+    parser.add_argument("--esp-dir", type=Path, help="Write water grids and ESP to this directory")
+    args = parser.parse_args()
+    version = f"PySCF {pyscf.__version__}"
+    print(version)
     # ── H2O RHF/6-31G* (cart) ─────────────────────────────────────────
     coords = np.array([[0.0, 0.0, 0.1173],
                        [0.0, 0.7572, -0.4692],
@@ -189,7 +195,12 @@ def main():
                 basis='6-31g*', cart=True, unit='Angstrom')
     mf = scf.RHF(mol)
     mf.conv_tol = 1e-12
-    mf.kernel()
+    mf.max_cycle = 200
+    e_h2o = mf.kernel()
+    if not mf.converged or not math.isfinite(e_h2o):
+        raise RuntimeError("Water RHF failed to converge")
+    print(f"{version} H2O RHF converged E_Ha {e_h2o:.17g}")
+    print(f"H2O RHF/6-31G* (cart) E = {e_h2o:.12f} Ha")
     pin_lowdin(mf)
 
     water = [scf.RHF(gto.M(atom=mol.atom, basis=basis, cart=True, unit="Angstrom"))
@@ -201,14 +212,37 @@ def main():
         method.kernel()
         pin_lowdin(method)
 
-    dm = mf.make_rdm1()
-    for name, grid in (("MK", mk_grid(coords, zs)),
-                       ("CHELPG", chelpg_grid(coords, zs))):
-        v = esp_at(mol, dm, grid)
-        q = fit_esp(grid, v, coords, 0.0)
-        print(f"{name}: n_pts = {len(grid)}")
-        print(f"{name} q [e]:", " ".join(f"{x:.10f}" for x in q),
-              f"| sum = {q.sum():.2e}")
+    tight = scf.RHF(mol)
+    tight.conv_tol = mf.conv_tol
+    tight.conv_tol_grad = 1e-11
+    tight.max_cycle = mf.max_cycle
+    energy = tight.kernel()
+    if not tight.converged or not math.isfinite(energy):
+        raise RuntimeError("Tight water RHF failed to converge")
+    print(f"{version} H2O tight RHF converged E_Ha {energy:.17g}")
+    for method, suffix in ((mf, ""), (tight, "_tight")):
+        dm = method.make_rdm1()
+        for name, grid, count in (("MK", mk_grid(coords, zs), 364),
+                                  ("CHELPG", chelpg_grid(coords, zs), 8485)):
+            if len(grid) != count:
+                raise ValueError(f"{name} grid has {len(grid)} points, expected {count}")
+            v = esp_at(mol, dm, grid)
+            if not np.isfinite(v).all():
+                raise ValueError(f"Nonfinite {name} ESP")
+            if args.esp_dir:
+                path = args.esp_dir / f"h2o_{name.lower()}{suffix}_pyscf_{pyscf.__version__}.dat"
+                np.savetxt(path, np.column_stack((grid, v)), fmt="%.17g",
+                           header=f"{version} {name}{suffix} x y z [Angstrom] ESP [Hartree/e]")
+            q, residual = fit_esp(grid, v, coords, 0.0)
+            print(f"{version} {name}{suffix}: n_pts = {len(grid)}")
+            print(f"{version} {name}{suffix} q [e]:", " ".join(f"{x:.17g}" for x in q),
+                  f"| sum = {q.sum():.17g}")
+            rms = np.sqrt(np.mean(residual**2))
+            print(f"{version} {name}{suffix} residual [Hartree/e] RMS {rms:.17g} "
+                  f"max {np.max(np.abs(residual)):.17g}")
+            if args.esp_dir:
+                np.savetxt(path.with_suffix(".residual"), residual, fmt="%.17g",
+                           header=f"{version} Dq-V [Hartree/e] q [e] " + " ".join(f"{x:.17g}" for x in q))
 
     # ── N2 RHF/6-31G* (cart): Koopmans + Delta-SCF ────────────────────
     r_nn = 1.0977

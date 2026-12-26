@@ -16,7 +16,7 @@
 ///   - `pyscf.scf.uhf.UHF.init_guess_by_minao` — dma = dmb = ½ P_MINAO
 ///     (open shell: `_break_dm_spin_symm` is a no-op). Hcore is the fallback
 ///     when an element has no MINAO table.
-///   - `pyscf.scf.diis.CDIIS.update` — device CDIIS, one Pulay system per spin
+///   - `pyscf.scf.diis.CDIIS.update` — one Pulay solve for both spin errors
 ///   - `pyscf.grad.uhf.grad_elec` / `get_veff` / `make_rdm1e` — forces
 ///
 /// Not this type: `pyscf.scf.dhf` (Dirac), `pyscf.pbc.scf.khf` (k-point),

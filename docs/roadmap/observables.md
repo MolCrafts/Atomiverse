@@ -6,7 +6,7 @@ Census of `src/cpu/observe/`. Observers **compute**; Recorders write I/O —
 never both. Trajectory math lives in **molpy**; C++ streams frames in.
 Legend: [Roadmap index](index.md).
 
-CUDA counterparts include Mulliken, standalone HF Löwdin populations, RDF and stress.
+CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELPG, RDF and stress.
 
 | Observable | Where | Anchoring |
 | ---------- | ----- | --------- |
@@ -20,7 +20,7 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, RDF and s
 | Configurational temperature T_C1 / T_CONF | `ConfigurationalTemperature` (CPU and CUDA; Python `md.ConfigurationalTemperature(every, device="cpu"\|"cuda")`) | k_B T_C1 = Σ F² / Σ ∇²U of the interaction potential (Petravic & Delhommelle eq. 7; `ExternalDrive` terms such as `FixEfield` excluded) and the run's ⟨N⟩/(k_B⟨D⟩) (eq. 5). Every force term must be a `CurvatureSource` (PairBorn, CoulLong, KSpaceEwald) or an `ExternalDrive`, else the build is refused. Unit tests: each source's Hessian·F, Laplacian and Laplacian gradient against differences of its own forces; the Ewald Coulomb Laplacian equals the background constant −4π k_e Σq²/V; CUDA: per-atom Hessian·F, Laplacian and Laplacian gradient of each source against the CPU (`test_cuda_nacl_terms`). **No standing T_conf = T_kin gate** |
 | Mulliken | CPU + CUDA | MOPAC / GPW DFT+U |
 | Löwdin charge and spin | CPU, CUDA (standalone HF) | PySCF 2.15.1 `lowdin.cpp` — RHF water (6-31G*, STO-3G) and UHF OH (STO-3G), Cartesian |
-| MK / CHELPG | CPU | PySCF `h2o_charges_pyscf` |
+| MK / CHELPG | CPU + CUDA (RHF or supplied potentials) | Analytic point charges. PySCF 2.15.1 `h2o_esp` charges, potentials and residuals. |
 | Widom μ_ex | `Widom` | Analytic HS free volume |
 | Voronoi volume | `VoronoiVolume` | MetalWalls |
 | Ψ(z) profile | `PotentialProfile` | Analytic planar Poisson |

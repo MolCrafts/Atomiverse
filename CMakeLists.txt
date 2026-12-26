@@ -708,6 +708,7 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
+            src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
@@ -883,6 +884,7 @@ if(ATV_BUILD_HF)
     if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
             src/cuda/scf/rhf.cu
+            src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
             src/cuda/scf/lowdin.cu
