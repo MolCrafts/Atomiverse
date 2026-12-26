@@ -958,6 +958,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: CPU Γ UKS H₃ PBE net Mulliken matches CP2K 2026.2 for energy, EU, forces and printed occupations. Multi-k and stress remain gross only |
 | Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
+| PW signed MP1 forces from an empty minority seed | ◐ | ○ | PBE and PBEsol frozen bands pass residual checks at Γ and 2×2×2. Populations and free energies still disagree with QE 7.6 in `regressions/pw/empty-spin/`. Analytic stress remains open. |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
