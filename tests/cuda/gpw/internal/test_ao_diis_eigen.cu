@@ -477,6 +477,10 @@ TEST(AoDiisEigenDevice, StepGivesZeroDensityAndResidualForEmptyChannel) {
 
 namespace ATV::cuda::gpw::internal {
 struct PairedDiisProbe {
+    static const double* gram(const AoDiisEigenDevice& channel) {
+        return channel.d_c_;
+    }
+
     static std::array<int, 2> cursor(const AoDiisEigenDevice& channel) {
         return {channel.hist_count_, channel.hist_start_};
     }
@@ -498,6 +502,31 @@ struct PairedDiisProbe {
     }
 };
 } // namespace ATV::cuda::gpw::internal
+
+TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix S, H, P;
+    int occupied = 0;
+    make_toy(S, H, P, occupied);
+    CanonicalOrth orth(S, 1e-10);
+    const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
+    double expected = 0.;
+    for (double value : residual)
+        expected += 2. * value * value;
+    ASSERT_GT(expected, 0.);
+    AoDiisEigenDevice device;
+    device.build(nullptr, S.shape(0), orth.X.shape(1), 4, occupied, 2., 0.);
+    device.upload_SX(S.data(), orth.X.data());
+    device.upload_P(P.data());
+    device.reset();
+    device.step(H.data());
+    double gram = 0.;
+    ASSERT_EQ(cudaMemcpy(&gram, Probe::gram(device), sizeof(double),
+                         cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_NEAR(gram, expected, 1e-12 * expected);
+}
+
 namespace {
 void paired_require(bool ok, const char* label) {
     if (!ok)

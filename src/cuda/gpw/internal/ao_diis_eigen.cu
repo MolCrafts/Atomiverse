@@ -358,8 +358,12 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
             else
                 channel.hist_start_ = (channel.hist_start_ + 1) % max_vectors_;
         }
+        // CPU DIISMixer duplicates the restricted residual for both spins.
+        // Keep the same Gram scale relative to the unit constraint during
+        // pivoting. Paired UKS already adds each spin separately.
+        const double weight = !beta && channel.occ_factor_ == 2.0 ? 2.0 : 1.0;
         mixer.push(channel.d_H_, channel.d_H_hist_, nn, nn, channel.d_err_,
-                   channel.d_e_hist_, mm, mm, 1., add);
+                   channel.d_e_hist_, mm, mm, weight, add);
     };
     push(*this, false);
     if (beta)
