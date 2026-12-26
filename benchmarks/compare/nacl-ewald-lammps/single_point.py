@@ -23,7 +23,8 @@ def main():
     n = length**3
     grid = np.indices((length,) * 3).reshape(3, -1).T
     q = (-1.0) ** grid.sum(axis=1)
-    xyz = grid + np.random.default_rng(20250722).uniform(0.35, 0.65, (n, 3))
+    # Keep squared distances on table nodes throughout the cutoff sphere.
+    xyz = grid + np.random.default_rng(20250722).integers(3, 6, (n, 3)) / 8
     tags = np.arange(1, n + 1, dtype=np.int32)
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -89,6 +90,9 @@ thermo_modify norm no""")
             start = perf_counter()
             oracle.command("run 0 post no")
             ref = perf_counter() - start
+            np.testing.assert_allclose(
+                frame.meta["energy"], oracle.get_thermo("pe"), rtol=1e-8, atol=0
+            )
             if run:
                 times.append((cpu, ref))
             print(
@@ -104,6 +108,16 @@ thermo_modify norm no""")
                 ),
                 flush=True,
             )
+        atoms = frame["atoms"]
+        forces = np.column_stack([atoms["f" + a] for a in "xyz"])
+        ordered = forces[np.argsort(atoms["tag"])].ravel()
+        pressure = oracle.extract_compute("pv", 0, 1)
+        np.testing.assert_allclose(
+            frame.meta["stress"], np.array(pressure[:6]) * length**3, rtol=1e-8, atol=0
+        )
+        np.testing.assert_allclose(
+            ordered, np.array(oracle.gather_atoms("f", 1, 3)), rtol=1e-8, atol=0
+        )
         print(
             json.dumps(
                 dict(
