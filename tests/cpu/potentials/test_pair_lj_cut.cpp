@@ -169,10 +169,7 @@ TEST(PairLJCut, ConstructorRejectsEmptyTypeTable) {
                  std::invalid_argument);
 }
 
-/// A single-type table must reproduce the single-epsilon path exactly. This is
-/// the equivalence check: the two code paths (hoisted SIMD, per-type scalar)
-/// must agree.
-TEST(PairLJCut, LaunchMasksUniformTailAtAndBeyondCutoff) {
+TEST(PairLJCut, LaunchSkipsUniformTailAtAndBeyondCutoff) {
     for (double r : {2.0, 2.125}) {
         auto frame = plain_dimer(0, 0, r);
         EXPECT_EQ(energy_of(frame, cpu::PairLJCut{1, 1, 2}, 2), 0);
@@ -183,6 +180,9 @@ TEST(PairLJCut, LaunchMasksUniformTailAtAndBeyondCutoff) {
     }
 }
 
+/// A single-type table must reproduce the single-epsilon path exactly. This is
+/// the equivalence check: the two code paths (hoisted SIMD, per-type scalar)
+/// must agree.
 TEST(PairLJCut, LaunchTypedSingleRowMatchesSingleTypeForm) {
     const double eps = 0.0104, sigma = 3.4, rc = 8.5, r = 4.0;
 

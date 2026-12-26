@@ -275,15 +275,6 @@ struct LJCutKernel {
                     : 0};
     }
 
-    // Mask both the reciprocal and the offset so skin entries contribute
-    // exactly zero without a data-dependent branch in the uniform tail.
-    md::PairTerm uniform(double r2, double sc, double active) const {
-        const double r2inv = active / r2;
-        const double r6inv = r2inv * r2inv * r2inv * sig6;
-        return {sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv),
-                sc * (eps4 * (r6inv * r6inv - r6inv) - active * vshift)};
-    }
-
     md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
         const double sc = (scales != nullptr) ? scales[entry] : double(1);
         double fpair, epair;
@@ -312,7 +303,10 @@ struct LJCutKernel {
             fpair *= sc;
             epair *= sc;
         } else {
-            return uniform(r2, sc, 1.0);
+            const double r2inv = double(1) / r2;
+            const double r6inv = r2inv * r2inv * r2inv * sig6;
+            fpair = sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv);
+            epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
         }
         return {fpair, epair};
     }
@@ -362,6 +356,15 @@ struct LJCutSimdKernel : LJCutKernel {
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (do_virial)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+    }
+
+    template <bool do_virial>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -391,7 +394,7 @@ struct LJCutSimdKernel : LJCutKernel {
 
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
-            const Row ri = row(i);
+            const Row ri = gather ? row(i) : Row{};
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
             const int* __restrict nb = L.neighbors + entry0;
@@ -644,14 +647,9 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double dy = yi - y[j];
                 const double dz = zi - z[j];
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                md::PairTerm t;
-                if constexpr (gather) {
-                    if (r2 >= rc_sq)
-                        continue;
-                    t = term(ri, j, entry0 + jj, r2);
-                } else {
-                    t = uniform(r2, 1.0, double(r2 < rc_sq));
-                }
+                if (r2 >= rc_sq)
+                    continue;
+                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
                 const double fzp = t.fpair * dz;
