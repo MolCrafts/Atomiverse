@@ -150,6 +150,7 @@ def test_build_rejects_invalid_splits(real):
         ([mesh], "real-space partner"),
         ([real, mesh, mesh], "duplicate reciprocal"),
         ([real, real, mesh], "duplicate real"),
+        ([real, KSpacePME(0.4)], "alpha mismatch"),
         ([real, KSpacePPPM(0.4)], "alpha mismatch"),
     ):
         driver = Evaluate().set_neighbor(NeighborList(3, 0.5))
