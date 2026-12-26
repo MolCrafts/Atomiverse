@@ -1,6 +1,6 @@
 # sampling/free-energy
 
-One case; every section below is run by `atv_regressions --case sampling/free-energy` and keeps its own oracle record.
+Archived Kirkwood integration, paired perturbation windows and steered ion pull.
 
 
 ## Reference — Kirkwood TI on soft LJ dimer
@@ -14,7 +14,7 @@ Fixed-geometry soft-core LJ dimer:
 - Kirkwood, *J. Chem. Phys.* **3**, 300 (1935)
 - Soft map: Beutler et al., *Chem. Phys. Lett.* **222**, 529 (1994)
 
-Parameters: ε=0.5 eV, σ=3 Å, r=3 Å, r_c=8 Å, α=0.5, p=1. Trapezoid N=40.
+Parameters: ε=0.5 eV, σ=3 Å, r=3 Å, r_c=8 Å, α=0.5, p=1. Trapezoid N=400.
 
 
 ## Reference — constant-force steered ion pull
@@ -110,3 +110,35 @@ step's natural recompute.
 - Source: `src/fix_addforce.cpp` (constant force path).
 - Queue: shared classical MD ○ / EDL transport twin (`constant-force-pull-ion`).
 - Not `fix smd` (spring / constant-velocity CV) — deferred.
+
+## Paired soft-core perturbation windows
+
+Run `python tools/openmm_oracle/pin_fep.py --platform Reference --format jsonl`
+from the repository root to reproduce the records below. Replay them with
+`python regressions/sampling/free-energy/fep_public.py`. Each values array
+gives U(A), U(B), U(B) − U(A), U′(A), U′(B) in eV. Distances are in Å,
+charges in e and the box is cubic. Every value must be finite and within
+1e-8 relative error, with exact agreement for prescribed zeros.
+
+OpenMM revision b399af4725573963b46d6c1083fdcf7a37615857 uses
+`CustomNonbondedForce::addEnergyParameterDerivative` in
+`openmmapi/src/CustomNonbondedForce.cpp` and
+`ReferenceCalcCustomNonbondedForceKernel::createExpressions` in
+`platforms/reference/src/ReferenceKernels.cpp` to differentiate the deck.
+For 0 < r < cutoff the appearance energy is λ times the difference between
+the softened potential and the **unsoftened** cutoff value. The shift
+therefore contributes to both derivatives. The Coulomb constant is
+14.399645478487878 eV Å/e² and 1 eV converts to 96.48533212331002 kJ/mol.
+
+```jsonl
+{"version": "8.6.1.dev-b399af4", "case": "dimer", "platform": "Reference", "positions": [[0, 0, 0], [3, 0, 0]], "box": 50, "charges": null, "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 1, "values": [0.0, 0.005546361644517713, 0.005546361644517713, -0.4388980827999251, 1.0055463616445142]}
+{"version": "8.6.1.dev-b399af4", "case": "interior", "platform": "Reference", "positions": [[0, 0, 0], [2.8, 1, 0.3]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.2, "b": 0.7, "values": [-0.06949251727856352, -0.02541035386351822, 0.044082163415045304, -0.24429756136868544, 0.34873191012778065]}
+{"version": "8.6.1.dev-b399af4", "case": "interior", "platform": "Reference", "positions": [[0, 0, 0], [2.8, 1, 0.3]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.7, "b": 0.2, "values": [-0.02541035386351822, -0.06949251727856352, -0.044082163415045304, 0.34873191012778065, -0.24429756136868544]}
+{"version": "8.6.1.dev-b399af4", "case": "interior", "platform": "Reference", "positions": [[0, 0, 0], [2.8, 1, 0.3]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.7, "b": 1, "values": [-0.02541035386351822, 0.05407195557440314, 0.07948230943792137, 0.34873191012778065, 0.05407195557440314]}
+{"version": "8.6.1.dev-b399af4", "case": "interior", "platform": "Reference", "positions": [[0, 0, 0], [2.8, 1, 0.3]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.7, "b": 0.7, "values": [-0.02541035386351822, -0.02541035386351822, 0.0, 0.34873191012778065, 0.34873191012778065]}
+{"version": "8.6.1.dev-b399af4", "case": "image", "platform": "Reference", "positions": [[0, 0, 0], [47, 1, 1]], "box": 50, "charges": null, "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.1, "b": 0.8, "values": [-0.04871108804509983, -0.39496891652665655, -0.34625782848155673, -0.48945069107978684, -0.48539860492180004]}
+{"version": "8.6.1.dev-b399af4", "case": "cut", "platform": "Reference", "positions": [[0, 0, 0], [8, 0, 0]], "box": 50, "charges": null, "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 1, "values": [0.0, 0.0, 0.0, 0.0, 0.0]}
+{"version": "8.6.1.dev-b399af4", "case": "outside", "platform": "Reference", "positions": [[0, 0, 0], [8.1, 0, 0]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.2, "b": 0.9, "values": [0.0, 0.0, 0.0, 0.0, 0.0]}
+{"version": "8.6.1.dev-b399af4", "case": "opposite", "platform": "Reference", "positions": [[0, 0, 0], [47, 1, 0]], "box": 50, "charges": [1, -0.5], "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 1, "values": [0.0, -1.3768060181428505, -1.3768060181428505, -1.2618754281982523, -1.515120637671163]}
+{"version": "8.6.1.dev-b399af4", "case": "like", "platform": "Reference", "positions": [[0, 0, 0], [3, 1, 2]], "box": 50, "charges": [-1, -0.25], "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.2, "b": 1, "values": [0.09982653781141711, 0.5121278622170781, 0.412301324405661, 0.5053299308695623, 0.5121278622170781]}
+```

@@ -91,6 +91,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("PM3", "atomiverse.semiempirical", "PM3"),
     ("PM3Result", "atomiverse.semiempirical", "PM3Result"),
     ("Evaluate", "atomiverse.driver", "Evaluate"),
+    ("SoftCorePerturbation", "atomiverse.perturbation", "SoftCorePerturbation"),
     ("single_point", "atomiverse.driver", "single_point"),
     # Vibrational analysis (spec py-vib): unconditional, ATV_BUILD_VIB
     # defaults ON. `cpu/vibration/` is a backend-root directory, so the
