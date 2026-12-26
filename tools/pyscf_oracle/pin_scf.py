@@ -215,6 +215,7 @@ def main() -> int:
         "method",
         choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "uhf-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "fci", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
+    p.add_argument("--lowdin", action="store_true", help="Include delta-SCF Löwdin populations")
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
     p.add_argument("--geom", default="water")
@@ -644,6 +645,14 @@ def main() -> int:
         out.update(mom_style=args.mom_style, ground_converged=ground.converged,
                    ao_labels=mol.ao_labels(), mo_occ=mfu.mo_occ.tolist(),
                    mo_energy=mfu.mo_energy.tolist(), density=mfu.make_rdm1().tolist())
+        if args.lowdin:
+            from tools.pin_charges_oracle import lowdin_populations
+
+            q, spin, *_ = lowdin_populations(mfu)
+            ground_q, ground_spin, *_ = lowdin_populations(ground)
+            out.update(lowdin_charge=q.tolist(), lowdin_spin=spin.tolist(),
+                       charge_sum=float(q.sum()), spin_sum=float(spin.sum()),
+                       ground_charge=ground_q.tolist(), ground_spin=ground_spin.tolist())
         de_ha = e1 - e0
         out["e_ground_ha"] = e0
         out["e_excited_ha"] = e1
