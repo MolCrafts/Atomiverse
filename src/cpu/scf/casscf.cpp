@@ -20,6 +20,7 @@
 /// This file does not assign a converged flag; `casscf_energy` only records
 /// whether the residual met `orb_tol` for the NEVPT2 integral entry.
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
@@ -236,8 +237,10 @@ void CasscfCycle::rotate() {
 }
 
 void CasscfCycle::casci() {
+    const auto start = LogClock::now();
     h_mo = mo_hcore(ints.Hcore, C, n_mo);
     g_mo = ao2mo_full(ints.ERI, C, n_mo);
+    const auto transformed = LogClock::now();
 
     // Frozen-core energy (closed-shell).
     double e_core = ints.V_nuc;
@@ -269,8 +272,11 @@ void CasscfCycle::casci() {
         }
     }
 
+    const auto solve = LogClock::now();
     ci = dense_ci_solve(h_eff, g_act, e_core, n_act, n_act);
     e_cas = ci.energy;
+    ATV_DEBUG("[casci] transform_ms={:.4f} ci_ms={:.4f}",
+              elapsed_ms(start, transformed), elapsed_ms(solve));
 }
 
 void CasscfCycle::gradient() {

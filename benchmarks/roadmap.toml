@@ -171,6 +171,18 @@ cuda = "implemented"
 reason = "PySCF 2.15.1 energy pins and a standalone public client are archived in regressions/scf/coupled-cluster. No live benchmark row exists."
 
 [[capabilities]]
+id = "post-hf.nevpt2.energy"
+chapter = "post-hf.md"
+label = "Strongly contracted NEVPT2 energy"
+scope = "Closed-shell RHF and state-specific CAS(2,2) on H2 and water, Cartesian STO-3G."
+rows = ["nevpt2.sto3g.energy"]
+cpu_rows = ["nevpt2.sto3g.energy"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Compare total and PT2 correction relative to CASSCF independently with PySCF."
+
+[[capabilities]]
 id = "post-hf.fci.energy"
 chapter = "post-hf.md"
 label = "Closed-shell full CI energy"
