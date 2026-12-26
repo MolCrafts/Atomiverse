@@ -24,6 +24,7 @@ def main():
     geometry = json.loads((pins / "gaussian_complete_water.json").read_text())[
         "geometry"
     ]
+    lines = (pins / "wb97m_gradient.h").read_text().splitlines()
     for name in args.systems.split(","):
         charge = {"water": 0, "water-cation": 1}[name]
         mol = gto.M(
@@ -66,7 +67,6 @@ def main():
         grad.grid_response = args.grid_response
         gradient = grad.kernel()
         prefix = "uks" if charge else "rks"
-        lines = (pins / "wb97m_gradient.h").read_text().splitlines()
         line = next(s for s in lines if f" {prefix}_gradient[]" in s)
         original = np.fromstring(line.split("{")[1].split("}")[0], sep=",")
         np.testing.assert_allclose(gradient.ravel(), original, atol=3e-6, rtol=0)
