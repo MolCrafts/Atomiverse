@@ -53,3 +53,10 @@ For reactions and all six virial components run the
 [fixed-atom client](../fixed-atom/REFERENCE.md) in both languages.
 Both anchor systems use α = 9 and mass 12 in reduced units (s = 3/4).
 Apply the original fixed-atom tolerances and require force_converged.
+
+For the CPU executable named `sd`, check every printed state in order
+from the repository root. The checker rejects missing and extra states.
+
+```sh
+./sd | python -B regressions/minimizer/sd/check.py
+```
