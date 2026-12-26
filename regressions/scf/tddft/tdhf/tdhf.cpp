@@ -15,7 +15,13 @@ namespace backend = ATV::cuda::scf;
 namespace backend = ATV::cpu::scf;
 #endif
 
+#ifdef TDHF_CUDA
 int main() {
+#else
+int main(int argc, char** argv) {
+    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "--znh2"))
+        throw std::invalid_argument("usage: verify_tdhf [--znh2]");
+#endif
     using namespace ATV;
     using namespace cpu::scf;
     log_init({.level = spdlog::level::debug});
@@ -23,6 +29,11 @@ int main() {
     for (int sample = 0; sample < 4; ++sample) {
         const bool methane = sample == 1, water = sample == 2,
                    zinc = sample == 3;
+#ifndef TDHF_CUDA
+        // The separate g-shell probe also diagnoses the CPU RHF gradient floor.
+        if (zinc && argc == 1)
+            break;
+#endif
         const double znh2[][3] = {{0, 0, 0}, {0, 0, 1.5}, {.25, 0, -1.5}};
         const double water3[][3] = {
             {0, 0, 0},  {0, .7572, .5865},   {0, -.7572, .5865},

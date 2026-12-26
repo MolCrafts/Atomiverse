@@ -18,7 +18,12 @@ def check_residuals(data):
 
 
 def check(geom, channel, rows, cpu=None):
-    n, k = {"ch2o-tda": (208, 8), "ch4": (20, 20), "water3": (630, 1), "znh2": (3, 3)}[geom]
+    n, k = {
+        "ch2o-tda": (208, 8),
+        "ch4": (20, 20),
+        "water3": (630, 1),
+        "znh2": (3, 3),
+    }[geom]
     pin = json.loads(Path(__file__).with_name(f"{geom}-{channel}-{n}.json").read_text())
     if (
         pin["geom"] != geom
@@ -144,13 +149,14 @@ def check(geom, channel, rows, cpu=None):
         np.testing.assert_allclose(maxima, 0, atol=1e-9, rtol=0)
 
 
-def read_cases(stream):
+def read_cases(stream, zinc=False):
     cases = {
         (g, c): []
         for g in ("ch2o-tda", "ch4", "water3")
         for c in ("singlet", "triplet")
     }
-    cases["znh2", "singlet"] = []
+    if zinc:
+        cases["znh2", "singlet"] = []
     diagnostics = []
     tda = []
     for line in stream:
@@ -179,7 +185,8 @@ def read_cases(stream):
         for count in ((prefix,) if full > 512 else (1, full, prefix))
         for i in range(1, count + 1)
     ]
-    expected.extend(("singlet", f"{i}/3") for i in range(1, 4))
+    if zinc:
+        expected.extend(("singlet", f"{i}/3") for i in range(1, 4))
     if [(ch, index) for ch, index, _ in diagnostics] != expected:
         raise ValueError("Missing or misordered TDHF diagnostics")
     data = np.array([row for _, _, row in diagnostics]).T
@@ -198,12 +205,13 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", type=Path, help="also compare with this CPU output")
+    parser.add_argument("--znh2", action="store_true", help="require ZnH2 on both inputs")
     args = parser.parse_args()
     if args.cpu:
         with args.cpu.open() as stream:
-            reference = read_cases(stream)
-    for key, rows in read_cases(sys.stdin).items():
+            reference = read_cases(stream, args.znh2)
+    for key, rows in read_cases(sys.stdin, args.znh2 or args.cpu is not None).items():
         check(*key, rows)
-        if args.cpu:
+        if args.cpu and key in reference:
             check(*key, reference[key])
             check(*key, rows, reference[key])

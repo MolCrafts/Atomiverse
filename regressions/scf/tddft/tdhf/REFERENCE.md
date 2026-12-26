@@ -20,9 +20,10 @@ for channel in singlet triplet; do
     pin_tdhf ch4 sto-3g 20 "$channel"
     pin_tdhf water3 '6-31g*' 630 "$channel"
 done
+pin_tdhf znh2 def2-tzvppd 3 singlet
 ```
 
-Both channels return the full occupied–virtual dimension in positive,
+For the first three molecules both channels return the full occupied–virtual dimension in positive,
 metric-normalized roots. This checks for missing modes and lets the replay
 verify that the eight-root formaldehyde prefix ends between multiplets.
 Compare all 20 methane roots. The [older pins](../REFERENCE.md) independently
@@ -129,3 +130,19 @@ ATV_LOG_LEVEL=debug "$build/verify_tdhf" > cpu.log
 ATV_LOG_LEVEL=debug "$build/verify_tdhf_cuda" > cuda.log
 python regressions/scf/tddft/tdhf/check.py --cpu cpu.log < cuda.log
 ```
+
+### Cartesian g-shell probe
+
+The CUDA replay additionally requires the first three singlets of bent
+ZnH₂ (119 Cartesian AOs, 16 occupied). PySCF starts from all 1,648 pair
+directions. The checker compares each dipole up to an overall sign and
+each oscillator strength with the PySCF pin at the bounds above. The
+primitive check uses the sixth Gaussian moment for ⟨xxxx|x|x⟩ and the
+eighth moment for ⟨zzzz|z|zzzz⟩ centered at z = 1. Raising the left
+power through five against a right power of four needs 6 × 5 entries.
+
+The shared CPU comparison covers formaldehyde, methane and the water
+trimer. To reproduce the separate CPU ZnH₂ convergence check, run
+`verify_tdhf --znh2` and pass `--znh2` to the checker as well. The CPU
+RHF gradient failed to reach 1e-13 for this basis even after 1,200
+iterations. The ZnH₂ evidence here is against PySCF only.
