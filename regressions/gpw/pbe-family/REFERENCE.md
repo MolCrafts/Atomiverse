@@ -163,6 +163,23 @@ criterion reduction takes O(number of registered policies) per submission.
 Trace the interval from the first phase launch through the final
 composition, excluding setup, result retrieval and derivatives.
 
+### Bounded SCF submission
+
+After each group of C = 4 submissions (including a short final group),
+copy the device enable flag into a pinned slot. A callback on that stream
+publishes the slot in order. The producer waits on a host condition variable
+only with W = 2 outstanding groups. It drains completed slots before reuse.
+A terminal iteration s can be first in its group, so the last submitted
+iteration is at most min(max_iter, s + WC − 1). No later vote can alter s.
+Trace storage costs O(CW) and verdict traffic costs one integer per group.
+
+For a control replay, register a required criterion that stays unsatisfied
+and a guard that stops on iteration 3, 4 or 5 (one-based). Compare the
+device policy with host polling and an exact budget for each stop. Check
+the first reason, energy, residual, iteration count and ordered trace.
+A budget ending before the guard must report only the completed prefix.
+The same checks apply at Γ for both spins and with multiple k-points.
+
 ### Dense Hermitian eigensolve
 
 A zero host workspace query alone does not guarantee residency. The
