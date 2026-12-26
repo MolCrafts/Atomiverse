@@ -1477,7 +1477,7 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
                                       col = b.ao_start + j;
                             if (row < col)
                                 continue;
-                            double w =
+                            const double w =
                                 prefactor
                                 * (density(row, col)
                                    + (row == col ? 0. : density(col, row)));
@@ -1530,7 +1530,7 @@ electronic_potential(std::span<const native::ShellBlock> blocks,
                 r[0] = f[pair.order];
                 for (int m = pair.order - 1; m >= 0; --m) {
                     const Batch delta[] = {x, y, z};
-                    for (int j = offset(pair.order - m) - 1; j > 0; --j) {
+                    for (int j = offset(pair.order - m + 1) - 1; j > 0; --j) {
                         const auto& step = raises[j];
                         r[j] = delta[step.axis] * r[step.lower];
                         if (step.factor)
