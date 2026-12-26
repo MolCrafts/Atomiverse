@@ -330,7 +330,8 @@ void CasscfCycle::gradient() {
                         const int V = ncore + v;
                         d += act1(u, v) * (2 * g(q, q, U, V) - g(q, U, q, V))
                              + act2(t, t, u, v) * g(i, i, U, V)
-                             + 2 * act2(t, u, t, v) * g(i, U, i, V);
+                             + (act2(t, u, t, v) + act2(t, u, v, t))
+                                   * g(i, U, i, V);
                     }
                 }
                 if (2 * d < lowest) {
