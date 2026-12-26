@@ -68,6 +68,7 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
+#include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
