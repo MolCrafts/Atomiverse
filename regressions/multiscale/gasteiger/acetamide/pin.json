@@ -1,0 +1,87 @@
+{
+  "name": "ambertools",
+  "version": "26.0",
+  "build": "cuda_None_nompi_py312h6f73be3_101",
+  "sha256": {
+    "ATOMTYPE_GAS.DEF": "1f04f756c2113ee2ed2e9d0ef7f696ddabbf4f5cff106439ab96073cac90a5f8",
+    "GASPARM.DAT": "044e0814eb6e2cbf2e6177f494c795bffcc990924d0749fff71d8874eaa71a1d"
+  },
+  "command": [
+    "antechamber",
+    "-i",
+    "input.mol2",
+    "-fi",
+    "mol2",
+    "-o",
+    "gas.mol2",
+    "-fo",
+    "mol2",
+    "-c",
+    "gas",
+    "-nc",
+    "0",
+    "-eq",
+    "0",
+    "-pf",
+    "n",
+    "-s",
+    "2"
+  ],
+  "net_charge": 0,
+  "atoms": [
+    {
+      "id": 1,
+      "name": "C1",
+      "gas": "c3",
+      "charge_e": "0.012462"
+    },
+    {
+      "id": 2,
+      "name": "C2",
+      "gas": "c2",
+      "charge_e": "0.205915"
+    },
+    {
+      "id": 3,
+      "name": "O3",
+      "gas": "o2",
+      "charge_e": "-0.278314"
+    },
+    {
+      "id": 4,
+      "name": "N4",
+      "gas": "na",
+      "charge_e": "-0.329398"
+    },
+    {
+      "id": 5,
+      "name": "H5",
+      "gas": "h",
+      "charge_e": "0.032797"
+    },
+    {
+      "id": 6,
+      "name": "H6",
+      "gas": "h",
+      "charge_e": "0.032797"
+    },
+    {
+      "id": 7,
+      "name": "H7",
+      "gas": "h",
+      "charge_e": "0.032797"
+    },
+    {
+      "id": 8,
+      "name": "H8",
+      "gas": "h",
+      "charge_e": "0.145472"
+    },
+    {
+      "id": 9,
+      "name": "H9",
+      "gas": "h",
+      "charge_e": "0.145472"
+    }
+  ]
+}
