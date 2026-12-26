@@ -47,7 +47,7 @@ void run_once(cpu::md::QEq& qeq, cpu::Frame& f) {
 
 TEST(QEq, ConstructorRejectsInvalidCutoff) {
     EXPECT_THROW(cpu::md::QEq(-1.0), std::invalid_argument);
-    EXPECT_THROW(cpu::md::QEq(std::numeric_limits<double>::infinity()),
+    EXPECT_THROW(cpu::md::QEq{std::numeric_limits<double>::infinity()},
                  std::invalid_argument);
 }
 
