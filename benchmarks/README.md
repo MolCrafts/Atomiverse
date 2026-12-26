@@ -7,7 +7,7 @@ of them is registered with CTest. The tree has one axis per directory:
 benchmarks/
   README.md  __init__.py  __main__.py  framework/  roadmap.toml
   systems/      hf.json dft.json gaff.json
-  scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3}.py  hf.py  dft.py
+  scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3,fci}.py  hf.py  dft.py
   periodic/     bench_{pw,gpw}.py
   forcefield/   bench_gaff.py
   perf/         CMakeLists.txt  harness/  md/  minimize/  scf/  pw/  periodic/
