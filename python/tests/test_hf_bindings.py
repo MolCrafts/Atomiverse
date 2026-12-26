@@ -464,3 +464,44 @@ def test_nevpt2_rejects_invalid_reference_and_active_space():
     for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4), (2**31 - 1, 0)]:
         with pytest.raises(ValueError):
             method.run(h2_frame(), *dimensions)
+
+
+def test_adc_retains_completed_rhf_and_preserves_frame():
+    import atomiverse
+
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G")
+    adc = atomiverse.ADC(rhf=rhf)
+    assert isinstance(adc, scf.ADC)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        adc.ip_adc2()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    result = adc.ip_adc2()
+    assert isinstance(result, atomiverse.IPADC2Result)
+    assert len(result.energy_ev) == 1
+    for field in ("energy_ev", "e_corr_mp2_ha"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, getattr(result, field))
+    del rhf
+    gc.collect()
+    projected = adc.cvs_ip_adc2(n_core=1)
+    assert projected.energy_ev == pytest.approx(result.energy_ev)
+    assert projected.e_corr_mp2_ha == pytest.approx(result.e_corr_mp2_ha)
+    assert adc.ip_adc2(n_states=1).energy_ev == pytest.approx(result.energy_ev)
+    assert frame.meta["energy"] == energy
+
+
+def test_adc_rejects_invalid_projection_and_root_counts():
+    rhf = scf.RHF("STO-3G")
+    rhf.run(h2_frame())
+    adc = scf.ADC(rhf)
+    for count in (0, 2):
+        with pytest.raises(ValueError):
+            adc.ip_adc2(count)
+        with pytest.raises(ValueError):
+            adc.cvs_ip_adc2(count)
+    assert len(adc.cvs_ip_adc2(1, n_states=2).energy_ev) == 2
+    for count in (0, 3):
+        with pytest.raises(ValueError):
+            adc.cvs_ip_adc2(1, count)

@@ -35,7 +35,7 @@ struct IpeaElement {
     double zeff = 0;    ///< Repulsive effective charge (dimensionless).
     double alpha = 0;   ///< Repulsive exponent α [1/Bohr].
     double en = 0;      ///< Pauling electronegativity (dimensionless).
-    double rad = 0;     ///< Pyykkö covalent radius [Å]; converted to Bohr in Π.
+    double rad = 0;     ///< xtb shell-polynomial atomic radius [Å]; converted to Bohr in Π.
     int n_val = 0;      ///< Valence electron count (refocc sum of valence shells).
     int n_ao = 0;       ///< AO count (s=1, p=3 per shell).
 };
@@ -129,7 +129,7 @@ inline constexpr IpeaElement kIpeaElements[] = {
      5.178714,
      2.002624,
      3.44,
-     0.63,
+     0.64, // xtb 6.8.0 src/param/atomicrad.f90, distinct from D3 CN.
      6,
      5},
 };

@@ -33,10 +33,12 @@ class ExactJK {
     /// Rebuild for a geometry. Budget is process memory in MB (95% admission);
     /// zero selects the automatic engine's bounded-memory execution.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
-    /// @throws std::invalid_argument for a negative/nonfinite budget or
+    /// @param threshold Schwarz cutoff for shell pairs and quartets.
+    /// @throws std::invalid_argument for a negative/nonfinite budget, cutoff or
     ///         omega, or omega > 0 with only dense ERIs available.
     void prepare(const IntegralView& ints, double memory_mb = 4000.0,
-                 bool mpi = false, double omega = 0.0);
+                 bool mpi = false, double omega = 0.0,
+                 double threshold = 1e-13);
 
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.
@@ -77,6 +79,9 @@ class ExactJK {
     /// Return false and leave the destination untouched if any shell pair
     /// or quartet was screened, or the cache is absent or attenuated.
     bool expand_unscreened_coulomb(xt::xtensor<double, 4>& eri) const;
+
+    /// Frobenius bound on discarded Cartesian integrals of a bare cache.
+    [[nodiscard]] std::optional<double> coulomb_cache_frobenius_bound() const;
 
     /// Expand one canonical AO pair's row into an n × n working-basis matrix.
     /// Requires an admitted bare Coulomb cache and space for n² doubles.

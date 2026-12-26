@@ -405,6 +405,11 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
+    // Each row owns (i,j) and its mirror (j,i) for every atom and axis.
+    // Balance the triangular rows and differing primitive counts dynamically.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
     for (int i = 0; i < n_basis; ++i) {
         int atom_i = shell_to_atom[i];
         int a_ang[3];

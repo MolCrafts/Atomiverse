@@ -104,6 +104,12 @@ Constructors
     Run fresh molecular RHF and one adaptive variational ground state.
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
+``ADC(rhf)``
+    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
+    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
+    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
+    RHF or changes the Frame energy.
+
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
@@ -144,7 +150,8 @@ memory snapshots are not peak-memory measurements.
 ``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
-``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
+``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
+also accept ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
@@ -202,6 +209,7 @@ ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 Stability = _cpp.Stability
 StabilityResult = _cpp.StabilityResult
+RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 TDDFT = _cpp.TDDFT
@@ -213,6 +221,7 @@ __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
 __all__ += ["TDDFT"]
+__all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
@@ -233,6 +242,11 @@ if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
     SelectedCI = _cpp.SelectedCI
     SelectedCIResult = _cpp.SelectedCIResult
     __all__ += ["SelectedCI", "SelectedCIResult"]
+
+if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
+    ADC = _cpp.ADC
+    IPADC2Result = _cpp.IPADC2Result
+    __all__ += ["ADC", "IPADC2Result"]
 
 if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
