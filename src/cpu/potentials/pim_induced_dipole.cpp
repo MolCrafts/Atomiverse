@@ -84,6 +84,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
 
     // Permanent field E^perm [e/Å²] (Gaussian electrostatics, damped).
     std::fill_n(e_perm_.begin(), 3 * count, 0.0);
+#pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         if (alpha_[i] == 0)
             continue;
@@ -123,6 +124,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
         std::copy_n(e_perm_.begin(), 3 * count, next_mu_.begin());
 
         // Accumulate the field in the next dipole buffer, then scale by α.
+#pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
             const double ai = alpha_[i];
             if (!(ai > 0.0))
@@ -213,6 +215,8 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     // Barostats (NoseHooverNH, PR-NPT, Berendsen, NPH) read this trace,
     // so PIM under NPT barostats on the full polarization pressure.
     double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
+#pragma omp parallel for schedule(static)                                      \
+    reduction(+ : v_xx, v_yy, v_zz, v_xy, v_xz, v_yz)
     for (int i = 0; i < n; ++i) {
         const double qi = charge[i];
         const double* mui = last_mu_.data() + 3 * i;
