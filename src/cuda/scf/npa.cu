@@ -99,6 +99,7 @@ __global__ void squared_residual(double* gram, int n) {
     }
 }
 
+constexpr int occupied_tile = 32;
 __global__ void populations(const int* offsets, const int* columns,
                             const double* a, const double* b, int n, int na,
                             int nb, double* out, const int* error,
@@ -106,16 +107,23 @@ __global__ void populations(const int* offsets, const int* columns,
     __shared__ Sum::TempStorage storage;
     const int atom = blockIdx.x, spin = blockIdx.y;
     const int start = offsets[atom], count = offsets[atom + 1] - start;
+    const int first = blockIdx.z * occupied_tile;
+    const int occupied = spin ? nb : na;
+    const int width = min(occupied_tile, occupied - first);
     double value = 0;
-    for (int i = threadIdx.x; i < count * (spin ? nb : na); i += blockDim.x) {
+    for (int i = threadIdx.x; i < count * width; i += blockDim.x) {
         const double y =
-            (spin ? b : a)[columns[start + i % count] + n * (i / count)];
+            (spin ? b
+                  : a)[columns[start + i % count] + n * (first + i / count)];
         value += y * y;
     }
     const double total = Sum(storage).Sum(value);
     if (threadIdx.x == 0) {
-        out[atom * 2 + spin] = total;
-        if (!atom && !spin) {
+        if (gridDim.z == 1)
+            out[atom * 2 + spin] = total;
+        else if (width > 0)
+            atomicAdd(out + atom * 2 + spin, total);
+        if (!atom && !spin && !blockIdx.z) {
             constexpr double tol = Basis::orthogonality_tolerance;
             out[2 * gridDim.x] = *error | (*norm_squared < tol * tol ? 0 : 8);
         }
@@ -359,7 +367,12 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
     if (beta && nb)
         check(cublasDgemm(blas_, T, N, n, nb, n, &one, q, n, down, n, &zero, p,
                           n));
-    populations<<<dim3(atoms_, 2), threads, 0, stream>>>(
+    const int tiles =
+        (std::max({na, nb, 1}) + occupied_tile - 1) / occupied_tile;
+    if (tiles > 1)
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(output_, 0, 2 * atoms_ * sizeof(double), stream));
+    populations<<<dim3(atoms_, 2, tiles), threads, 0, stream>>>(
         indices_ + 3 * n, indices_ + 2 * n, s, beta ? p : s, n, na, nb, output_,
         error, eig);
     ATV_CUDA_CHECK(cudaGetLastError());

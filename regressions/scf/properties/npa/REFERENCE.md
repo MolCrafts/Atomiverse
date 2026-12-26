@@ -66,8 +66,9 @@ weights. Each Gram inverse square root uses the resident SCF eigensolver
 and scales its eigenvectors in parallel over matrix elements. For the
 final check, threads square the entries of CᵀSC − I in place and CUB
 sums the entire matrix using the radial solver workspace. The square
-root of this sum must be below 1e-9. A block sums squared projections for
-each atom and spin. Only the spin traces and a status word return to the
+root of this sum must be below 1e-9. Each block sums squared projections
+for one atom, one spin and up to 32 occupied columns. When several
+tiles contribute, FP64 atomic additions combine their partial sums. Only the spin traces and a status word return to the
 host. The extra radial work is O(Σ r³) for group sizes r. Matrix products
 and storage retain the dense costs above.
 
