@@ -1,5 +1,5 @@
 /// @file cpu/scf/casscf.cpp
-/// @brief Closed-shell CASSCF: dense active-space CI + Newton orbital steps.
+/// @brief Closed-shell CASSCF: dense active-space CI + quasi-Newton orbital steps.
 ///
 /// Spin-summed RDM convention (matches the Slater–Condon energy used by FCI /
 /// CASCI in `fci.cpp`):
@@ -15,7 +15,7 @@
 /// - `casci` is the active-space CI
 /// - `gen_g_hop` is the orbital gradient (antisymmetric generalized Fock)
 /// - `rotate_mo` applies the stored rotation
-/// The generator itself is the existing diagonal Newton step, not
+/// The generator itself is an inverse BFGS step, not
 /// `rotate_orb_cc`. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
 /// This file does not assign a converged flag; `casscf_energy` only records
 /// whether the residual met `orb_tol` for the NEVPT2 integral entry.
@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -145,23 +146,6 @@ xt::xtensor<double, 2> exp_antisymmetric(const xt::xtensor<double, 2>& K) {
     for (int k = 0; k < s; ++k)
         U = xt::linalg::dot(U, U);
     return U;
-}
-
-/// @brief Approximate diagonal orbital Hessian for pair (p<q).
-/// H_pq,pq ≈ 2 (F_pp − F_qq)(γ_qq − γ_pp)/something — use simple
-/// 4*(ε_q − ε_p) style with F diagonal as orbital energies.
-double approx_hess(const xt::xtensor<double, 2>& F, double dg, int p, int q) {
-    // Standard approx for CASSCF: H_{pq} ≈ 2 (γ_qq − γ_pp)(F_pp/γ − …);
-    // practical robust form used by many codes for tiny systems:
-    // H ≈ 4 * max(0.1, |F_qq − F_pp|) when rotation mixes occupied-like with
-    // virtual-like. Fall back to 1.0 to avoid division by zero.
-    const double dF = F(q, q) - F(p, p);
-    double h = 2.0 * dF * dg;
-    // For core→virtual, γ_pp=2, γ_qq=0 → h = 2*(Fqq−Fpp)*(2) = 4(Fqq−Fpp)
-    // which is the HF-like Hessian piece. Clamp away from zero.
-    if (std::abs(h) < 0.1)
-        h = (h >= 0.0) ? 0.1 : -0.1;
-    return h;
 }
 
 } // namespace
@@ -305,25 +289,68 @@ void CasscfCycle::gradient() {
         gmax = std::max(gmax, std::abs(grad[k]));
     }
 
-    // Diagonal Newton, applied on the next rotate. A converged gradient
-    // is published before the step is taken.
-    const auto n = static_cast<std::size_t>(n_mo);
-    K = xt::zeros<double>({n, n});
-    for (std::size_t k = 0; k < pairs.size(); ++k) {
-        const int p = pairs[k].first;
-        const int q = pairs[k].second;
-        const double H = approx_hess(F, occupation(p) - occupation(q), p, q);
-        // κ = K_qp. dE/dκ = −grad, so κ = −(dE/dκ)/H = grad/H.
-        double kap = grad[k] / H;
-        // Trust: |κ| ≤ 0.5.
-        if (kap > 0.5)
-            kap = 0.5;
-        if (kap < -0.5)
-            kap = -0.5;
-        // Antisymmetric generator: K_qp = κ, K_pq = −κ with κ = κ_{p→q}.
+    // K(q,p) is the displacement and grad is the negative derivative.
+    // Retry uphill steps from the last accepted orbitals. Keep each trial
+    // visible to the driver's macroiteration budget. Ignore energy changes
+    // at roundoff, where only the gradient resolves progress.
+    const auto m = pairs.size();
+    if (!previous_gradient.empty()
+        && e_cas > accepted_energy
+                       + 64 * std::numeric_limits<double>::epsilon()
+                             * std::max(1.0, std::abs(accepted_energy))) {
+        C = accepted_C;
+        K *= 0.5;
+        have_step = true;
+        return;
+    }
+    if (previous_gradient.empty()) {
+        inverse_hessian = xt::zeros<double>({m, m});
+        for (std::size_t k = 0; k < m; ++k) {
+            const auto [p, q] = pairs[k];
+            const double h =
+                2 * (F(q, q) - F(p, p)) * (occupation(p) - occupation(q));
+            inverse_hessian(k, k) = 1 / std::max(0.1, std::abs(h));
+        }
+    } else {
+        // Inverse BFGS in the moving MO basis. Positive secant curvature
+        // preserves a descent direction even for nearly filled active MOs.
+        std::vector<double> step(m), y(m), by(m);
+        for (std::size_t k = 0; k < m; ++k) {
+            const auto [p, q] = pairs[k];
+            step[k] = K(q, p);
+            y[k] = previous_gradient[k] - grad[k];
+        }
+        const double sy =
+            std::inner_product(step.begin(), step.end(), y.begin(), 0.0);
+        if (sy > 0) {
+            for (std::size_t k = 0; k < m; ++k)
+                by[k] = std::inner_product(y.begin(), y.end(),
+                                           &inverse_hessian(k, 0), 0.0);
+            const double scale =
+                1
+                + std::inner_product(y.begin(), y.end(), by.begin(), 0.0) / sy;
+            for (std::size_t i = 0; i < m; ++i)
+                for (std::size_t j = 0; j < m; ++j)
+                    inverse_hessian(i, j) +=
+                        (scale * step[i] * step[j] - by[i] * step[j]
+                         - step[i] * by[j])
+                        / sy;
+        }
+    }
+    double largest = 0;
+    for (std::size_t k = 0; k < m; ++k) {
+        const auto [p, q] = pairs[k];
+        const double kap = std::inner_product(grad.begin(), grad.end(),
+                                              &inverse_hessian(k, 0), 0.0);
+        largest = std::max(largest, std::abs(kap));
         K(q, p) = kap;
         K(p, q) = -kap;
     }
+    if (largest > 0.5)
+        K *= 0.5 / largest;
+    accepted_C = C;
+    accepted_energy = e_cas;
+    previous_gradient = std::move(grad);
     have_step = true;
 }
 

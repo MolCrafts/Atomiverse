@@ -5,7 +5,7 @@
 /// is the engine that loop calls. The step order is PySCF
 /// `pyscf/mcscf/mc1step.py` `kernel`: `rotate_mo`, then `casci`, then the
 /// orbital gradient `gen_g_hop` packs from the generalized Fock. The
-/// rotation generator is the existing diagonal Newton step (trust-clamped),
+/// rotation generator is the damped inverse BFGS step,
 /// not `rotate_orb_cc`'s augmented-Hessian micro-iterations.
 ///
 /// Nothing here sets a converged flag.
@@ -51,7 +51,7 @@ struct CasscfCycle {
     void casci();
 
     /// @brief Generalized-Fock orbital gradient (`gen_g_hop`). Stores the
-    ///        diagonal-Newton step for the next `rotate`. Sets `gmax`.
+    ///        quasi-Newton step for the next `rotate`. Sets `gmax`.
     void gradient();
 
     /// @brief max |g_pq| from the last `gradient` [Hartree].
@@ -77,6 +77,9 @@ struct CasscfCycle {
     int ncore = 0;
     int n_mo = 0;
     int n_act = 0;
+    xt::xtensor<double, 2> inverse_hessian, accepted_C;
+    std::vector<double> previous_gradient;
+    double accepted_energy = 0.0;
     bool have_step = false;
 };
 
