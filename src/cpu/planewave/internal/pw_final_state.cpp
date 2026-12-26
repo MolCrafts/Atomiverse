@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -277,6 +278,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         result.auxiliary_mu_ha = electronic::find_fermi_level(
             spectrum, weights, AccReal(ions.n_elec), width, method.smearing,
             method.mp_order, degeneracy);
+        if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
+            result.auxiliary_mu_ha = RestrictedBands::refine_mu(
+                spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);
         const auto fill = electronic::fill_occupations(
             spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
             method.mp_order, degeneracy);

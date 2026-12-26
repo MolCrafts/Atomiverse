@@ -109,3 +109,12 @@ along each of its first two vectors. The grid grows to 72n × 72n × 72
 and the band count scales with the number of copies. A sample includes
 method construction, forces and stress. Only n = 1 uses the molecular
 cell's QE energy pin. Replication can change the magnetic ground state.
+
+At the QE population threshold of 10⁻¹⁰ electrons the Al₂ out-of-plane
+force still resolves the occupation error. Restricted PW refines the
+bracketed FD chemical potential once in both the SCF and the final
+derivative solve. With f the spinless fraction, the correction is
+w (N − Σ 2g f) / Σ 2g f(1−f), where g is the k-point weight.
+Skip it if the slope vanishes or the proposed step reaches 10⁻³ w,
+so a saturated insulating spectrum keeps its original chemical potential.
+This costs one linear pass and no orbital work.
