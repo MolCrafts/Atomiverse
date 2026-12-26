@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../core/bias/geometry.h"
+#include "../../core/minimize/wilson_fragments.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -75,28 +76,10 @@ struct WilsonLayout {
                  std::span<const int> fixed) {
         if (n < 0 || (!fixed.empty() && fixed.size() != size_t(n)))
             throw std::invalid_argument("Supply one fixed flag per atom");
-        std::vector<int> parent(n), group(n, -1), local(n);
-        std::iota(parent.begin(), parent.end(), 0);
-        auto root = [&](int a) {
-            while (a != parent[a]) {
-                parent[a] = parent[parent[a]];
-                a = parent[a];
-            }
-            return a;
-        };
-        for (auto& r : ordered) {
-            if (r.count < 2 || r.count > 4)
-                throw std::invalid_argument(
-                    "Expected a bond, angle or proper torsion");
-            for (int j = 0; j < r.count; ++j) {
-                int a = r.atom[j];
-                if (a < 0 || a >= n)
-                    throw std::invalid_argument("Supply local bonded atoms");
-                parent[root(a)] = root(r.atom[0]);
-            }
-        }
+        std::vector<int> group(n, -1), local(n);
+        const auto roots = ATV::minimizer::internal::fragment_roots(n, ordered);
         for (int i = 0; i < n; ++i) {
-            int& id = group[root(i)];
+            int& id = group[roots[i]];
             if (id < 0) {
                 id = fragments.size();
                 fragments.push_back({});
@@ -104,7 +87,7 @@ struct WilsonLayout {
             local[i] = fragments[id].atoms++;
         }
         for (auto& r : ordered)
-            ++fragments[group[root(r.atom[0])]].rows;
+            ++fragments[group[roots[r.atom[0]]]].rows;
         int a = 0, m = 0;
         for (auto& f : fragments) {
             f.first_atom = a;
@@ -116,12 +99,12 @@ struct WilsonLayout {
         }
         atoms.resize(n);
         for (int i = 0; i < n; ++i)
-            atoms[fragments[group[root(i)]].first_atom + local[i]] = i;
+            atoms[fragments[group[roots[i]]].first_atom + local[i]] = i;
         offsets.resize(n + 1);
         rows.resize(m);
         std::vector<int> next(fragments.size());
         for (auto r : ordered) {
-            int id = group[root(r.atom[0])];
+            int id = group[roots[r.atom[0]]];
             auto& f = fragments[id];
             for (int j = 0; j < r.count; ++j) {
                 int i = r.atom[j];

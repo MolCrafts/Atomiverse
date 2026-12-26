@@ -1,5 +1,6 @@
 #pragma once
 #include "../harness/perf.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include <cmath>
 
@@ -57,5 +58,47 @@ ATV::cpu::Frame chains(int side) {
     }
     start.build_special_list();
     return start;
+}
+template <class Run, class... Args>
+void measure_chains(atv_perf::Session& s, Args... args) {
+    using namespace atv_perf;
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const int side = s.size(23);
+    const BigInt steps = s.steps(10);
+    auto start = chains(side);
+    const int n = start.nlocal();
+    s.warmup([&] {
+        Run run(start, args...);
+        run.driver.run(run.frame, steps);
+    });
+    std::vector<std::unique_ptr<Run>> runs;
+    for (int i = 0; i < s.repeats(); ++i)
+        runs.push_back(std::make_unique<Run>(start, args...));
+    int next = 0;
+    s.measure(steps, "iteration", [&] {
+        auto& run = *runs[next++];
+        if (run.driver.run(run.frame, steps) != steps
+            || run.driver.stop_reason() == "internal_line_search_failed")
+            throw std::runtime_error(
+                "Incomplete internal-coordinate minimization");
+    });
+    auto& last = *runs.back();
+    s.metric("atoms", n, "count");
+    if constexpr (requires { last.count.calls; })
+        s.metric("force_evaluations", last.count.calls, "count");
+    else
+        s.metric("moves", steps, "count");
+    s.metric("inner_iterations", last.optimizer.inner_iterations(), "count");
+    cpu::Evaluate eval;
+    interactions(eval);
+    double final = last.frame.meta.get(kEnergy);
+    eval.run(start);
+    eval.run(last.frame);
+    s.check_cpu_twin("energy", final, last.frame.meta.get(kEnergy),
+                     1e-10 * std::max(1., std::abs(final)), 0., "eV",
+                     "Fresh Evaluate with rebuilt neighbors");
+    s.check_invariant("energy_increase",
+                      std::max(0., final - start.meta.get(kEnergy)), 0., "eV",
+                      "Global energy must decrease");
 }
 } // namespace

@@ -1,11 +1,11 @@
 #include "atomiverse/cpu/minimize/internal_coordinates.h"
 #include "../../core/minimize/internal_coordinates.h"
+#include "../../core/minimize/wilson_fragments.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include <limits>
-#include <numeric>
 #include <unordered_map>
 
 namespace ATV::cpu::minimizer {
@@ -106,10 +106,7 @@ struct InternalCoordinates::State {
 
 InternalCoordinates::InternalCoordinates(double inverse, double cap)
     : inverse_(inverse), cap_(cap) {
-    if (!(inverse > 0 && cap > 0 && std::isfinite(inverse)
-          && std::isfinite(cap)))
-        throw std::invalid_argument(
-            "Use finite positive inverse curvature and step bound");
+    ATV::minimizer::internal::validate_wilson_step(inverse, cap);
 }
 InternalCoordinates::~InternalCoordinates() = default;
 InternalCoordinates::InternalCoordinates(InternalCoordinates&&) noexcept =
@@ -155,15 +152,7 @@ void InternalCoordinates::build(const BuildContext& ctx) {
             throw std::invalid_argument("Supply unique local atom tags");
     // Partition once by connectivity. Unconnected atoms use the Cartesian
     // complement directly. Only acceptance couples different fragments.
-    std::vector<int> parent(n), local(n), block(n, -1);
-    std::iota(parent.begin(), parent.end(), 0);
-    auto root = [&](int i) {
-        while (parent[i] != i) {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        return i;
-    };
+    std::vector<int> local(n), block(n, -1);
     std::vector<Primitive> rows;
     auto add = [&](int count, auto numbers, auto partners) {
         for (int i = 0; i < n; ++i) {
@@ -177,7 +166,6 @@ void InternalCoordinates::build(const BuildContext& ctx) {
                         throw std::invalid_argument(
                             "Supply all bonded tags locally");
                     row.atom[k] = it->second;
-                    parent[root(it->second)] = root(i);
                 }
                 if (count > 2)
                     std::swap(row.atom[0], row.atom[1]);
@@ -188,15 +176,16 @@ void InternalCoordinates::build(const BuildContext& ctx) {
     add(2, f.span(kAtom_num_bond), f.span(kAtom_bond_atom));
     add(3, f.span(kAtom_num_angle), f.span(kAtom_angle_atom));
     add(4, f.span(kAtom_num_dihedral), f.span(kAtom_dihedral_atom));
+    const auto roots = fragment_roots(n, rows);
     for (auto& row : rows) {
-        int& id = block[root(row.atom[0])];
+        int& id = block[roots[row.atom[0]]];
         if (id < 0) {
             id = s.blocks.size();
             s.blocks.emplace_back();
         }
     }
     for (int i = 0; i < n; ++i) {
-        int id = block[root(i)];
+        int id = block[roots[i]];
         if (id < 0)
             continue;
         auto& a = s.blocks[id].atoms;
@@ -204,7 +193,7 @@ void InternalCoordinates::build(const BuildContext& ctx) {
         a.push_back(i);
     }
     for (auto& row : rows) {
-        int id = block[root(row.atom[0])];
+        int id = block[roots[row.atom[0]]];
         for (int j = 0; j < row.count; ++j)
             row.atom[j] = local[row.atom[j]];
         s.blocks[id].matrix.rows.push_back(row);

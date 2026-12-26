@@ -5,7 +5,6 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "replay.h"
-#include <bit>
 #include <numbers>
 
 using namespace ATV;
@@ -43,18 +42,6 @@ int main() {
         print(f, "minimum");
         if (!driver.converged() || steps >= 1000)
             return 3;
-        for (int i = 0; i < anchors; ++i) {
-            int d = 0;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-                if (std::bit_cast<uint64_t>(double(f.span(key)[i]))
-                        != std::bit_cast<uint64_t>(initial[i][d])
-                    || f.span(kAtom_image)(i, d) != i + d)
-                    return 4;
-                ++d;
-            }
-        }
-        eval.run(f);
-        print(f, "replay");
-        return 0;
+        return check_replay(eval, f, anchors, initial);
     });
 }

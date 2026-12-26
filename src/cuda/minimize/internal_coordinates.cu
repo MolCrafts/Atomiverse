@@ -364,10 +364,7 @@ struct InternalCoordinates::State {
 
 InternalCoordinates::InternalCoordinates(double inverse, double cap)
     : inverse_(inverse), cap_(cap) {
-    if (!(inverse > 0 && cap > 0 && std::isfinite(inverse)
-          && std::isfinite(cap)))
-        throw std::invalid_argument(
-            "Use finite positive inverse curvature and step bound");
+    ATV::minimizer::internal::validate_wilson_step(inverse, cap);
 }
 InternalCoordinates::~InternalCoordinates() = default;
 InternalCoordinates::InternalCoordinates(InternalCoordinates&&) noexcept =

@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include <bit>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -18,6 +19,22 @@ void print(cpu::Frame& f, const char* stage) {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             std::cout << ' ' << f.span(key)[i];
     std::cout << '\n';
+}
+int check_replay(auto& eval, cpu::Frame& f, int anchors,
+                 const double initial[][3]) {
+    for (int i = 0; i < anchors; ++i) {
+        int d = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            if (std::bit_cast<uint64_t>(double(f.span(key)[i]))
+                    != std::bit_cast<uint64_t>(initial[i][d])
+                || f.span(kAtom_image)(i, d) != i + d)
+                return 4;
+            ++d;
+        }
+    }
+    eval.run(f);
+    print(f, "replay");
+    return 0;
 }
 int replay(auto run) {
     std::cout << std::setprecision(17);
