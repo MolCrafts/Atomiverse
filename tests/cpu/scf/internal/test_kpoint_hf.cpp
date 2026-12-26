@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/internal/test_kpoint_hf.cpp
 /// @brief Unit tests of the FFTDF k-point HF free functions of
 ///        cpu/scf/internal/kpoint_hf.h: `ewald_nuclear`,
-///        `fft_mesh_orthorhombic`, `monkhorst_kpts` and `fft3` (no SCF loop).
+///        `fft_mesh_orthorhombic`, `monkhorst_kpts` and `KpointFft` (no SCF loop).
 ///
 /// Ewald and the FFT mesh are the PySCF 2.14.0 numbers for the H₂
 /// cell used by regressions/scf/periodic-hf (4 Bohr cube).
@@ -21,8 +21,8 @@
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 using ATV::cpu::scf::internal::ewald_nuclear;
-using ATV::cpu::scf::internal::fft3;
 using ATV::cpu::scf::internal::fft_mesh_orthorhombic;
+using ATV::cpu::scf::internal::KpointFft;
 using ATV::cpu::scf::internal::monkhorst_kpts;
 using ATV::cpu::scf::internal::PgtoSpec;
 
@@ -66,12 +66,13 @@ TEST(KpointHf, MonkhorstKptsListsGammaThenHalfReciprocalVector) {
 }
 
 // Forward transform of a constant: all weight in the zero-frequency bin.
-TEST(KpointHf, Fft3MapsConstantToZeroFrequency) {
+TEST(KpointFft, TransformMapsConstantToZeroFrequency) {
     const int n = 8;
     std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n),
                                         {2.5, 0.0});
     auto g = f;
-    fft3(g, n, n, n, false);
+    KpointFft fft({n, n, n});
+    fft.transform(g, false);
     EXPECT_NEAR(g[0].real(), 2.5 * n * n * n, 1e-9);
     EXPECT_NEAR(g[0].imag(), 0.0, 1e-9);
     double rest = 0.0;
@@ -81,17 +82,34 @@ TEST(KpointHf, Fft3MapsConstantToZeroFrequency) {
 }
 
 // Forward then inverse restores the input.
-TEST(KpointHf, Fft3InverseUndoesForward) {
+TEST(KpointFft, TransformInverseUndoesForward) {
     const int n = 8;
     std::vector<std::complex<double>> f(static_cast<std::size_t>(n * n * n),
                                         {2.5, 0.0});
     auto g = f;
-    fft3(g, n, n, n, false);
-    fft3(g, n, n, n, true);
+    KpointFft fft({n, n, n});
+    fft.transform(g, false);
+    fft.transform(g, true);
     for (std::size_t i = 0; i < f.size(); ++i) {
         EXPECT_NEAR(g[i].real(), f[i].real(), 1e-9);
         EXPECT_NEAR(g[i].imag(), 0.0, 1e-9);
     }
+}
+
+TEST(KpointFft, TransformReusesWorkspaceAcrossUnequalAxesAndSlices) {
+    constexpr int ng = 16 * 17 * 19;
+    KpointFft fft({16, 17, 19});
+    std::vector<std::complex<double>> grid(2 * ng);
+    grid[0] = {1, 2};
+    grid[2 * ng - 1] = {-3, 4};
+    const auto original = grid;
+    for (int offset : {0, ng}) {
+        auto slice = std::span(grid).subspan(offset, ng);
+        fft.transform(slice, false);
+        fft.transform(slice, true);
+    }
+    for (std::size_t i = 0; i < grid.size(); ++i)
+        EXPECT_LT(std::abs(grid[i] - original[i]), 1e-9);
 }
 
 namespace {
@@ -156,6 +174,19 @@ TEST(KpointHf, KuhfAssembleRejectsInconsistentSpinCounts) {
     EXPECT_THROW(
         cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 2, 0, -1),
         std::runtime_error);
+}
+
+TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity) {
+    using namespace cpu::scf::internal;
+    HydrogenCell h;
+    const int mesh[3]{1, 1, 2};
+    auto cycle = krhf_cycle_open(h.frame, h.basis, mesh, 0, 0.1);
+    krhf_cycle_fock(*cycle);
+    const double first = krhf_cycle_energy(*cycle);
+    // With unchanged orbitals, neither density nor J/K may accumulate.
+    krhf_cycle_density(*cycle);
+    krhf_cycle_fock(*cycle);
+    EXPECT_NEAR(krhf_cycle_energy(*cycle), first, 1e-12);
 }
 
 TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask) {

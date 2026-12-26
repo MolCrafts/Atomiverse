@@ -23,6 +23,7 @@
 #include <array>
 #include <complex>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -74,8 +75,22 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.
-void fft3(std::vector<std::complex<double>>& data, int nx, int ny, int nz,
-          bool inverse);
+class KpointFft {
+  public:
+    /// @brief Prepare both transform directions and one line per worker.
+    /// @param mesh Grid dimensions in x, y, z order.
+    explicit KpointFft(std::array<int, 3> mesh);
+    /// @brief Transform a grid in place using the prepared scratch space.
+    /// @param data Complex grid in C order.
+    /// @param inverse Apply the normalized inverse when true.
+    void transform(std::span<std::complex<double>> data, bool inverse);
+
+  private:
+    std::array<int, 3> mesh_;
+    int workers_, width_;
+    std::vector<std::complex<double>> lines_;
+    std::vector<std::complex<double>> phase_[3][2];
+};
 
 /// @brief Density-independent k-point HF quantities (geometry, basis, Hcore, AO).
 ///        The SCF step consumes these; it does not rebuild them.
