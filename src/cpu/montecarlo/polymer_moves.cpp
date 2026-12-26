@@ -907,12 +907,16 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     // bonded_path already established every consecutive edge. Any extra
     // edge within the selection is a duplicate or a chord. Off-path beads
     // stay fixed and contribute only through the full trial energy.
-    const std::unordered_set<int> selected(path.begin(), path.end());
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto& edges = topology.neighbors[path[i]];
         const auto degree =
             std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
-                return selected.contains(edge.first);
+                const int neighbor = edge.first;
+                if ((i > 0 && neighbor == path[i - 1])
+                    || (i + 1 < path.size() && neighbor == path[i + 1]))
+                    return true;
+                return std::find(path.begin(), path.end(), neighbor)
+                       != path.end();
             });
         if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
