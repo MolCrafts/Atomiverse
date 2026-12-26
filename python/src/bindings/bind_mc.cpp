@@ -473,10 +473,11 @@ void bind_mc(nb::module_& m) {
         .def("reset", &cpu::Widom::reset,
              "Clear the totals and restart the seeded sequence.")
         .def_prop_ro("boltzmann_avg", &cpu::Widom::boltzmann_avg,
-                     "Mean insertion weight, zero before sampling.")
+                     "Mean insertion weight, zero before sampling. May "
+                     "underflow to zero or overflow to infinity.")
         .def_prop_ro("mu_ex", &cpu::Widom::mu_ex,
                      "Excess chemical potential in reduced energy units, NaN "
-                     "for zero mean weight.")
+                     "until a finite insertion energy is sampled.")
         .def_prop_ro("n_insertions", &cpu::Widom::n_insertions,
                      "Total attempts, including overlaps.");
 

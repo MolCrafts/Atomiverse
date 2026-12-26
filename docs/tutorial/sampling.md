@@ -127,7 +127,12 @@ Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
 sigma=1.0, cutoff=2.5, n_trials=1000, seed=1)` on the same frame.
 
 Each call reads the current snapshot and adds another batch to the running
-mean weight. Overlaps count as attempts with zero weight. The estimator
+mean weight. Hard-sphere overlaps and exact Lennard-Jones coincidences count
+as attempts with zero weight. The estimator
 reports $\mu_\mathrm{ex}=-T\log(A)$ in reduced energy
-units, where $A$ is `w.boltzmann_avg`. A zero mean gives NaN, including before the first sample. Call
+units, where $A$ is the mean insertion weight. At low temperatures,
+`w.boltzmann_avg` can round to zero or infinity. The estimator scales the
+weights by the largest weight before summing, so `w.mu_ex` remains finite
+for finite insertion energies. It returns NaN until at least one insertion
+has finite energy. Call
 `w.reset()` to clear both totals and replay the seeded sequence.

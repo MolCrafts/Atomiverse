@@ -95,12 +95,12 @@ class Widom : public Observer {
     void reset();
 
     /// @brief Excess chemical potential μ_ex [energy].
-    /// @return −kT ln⟨e^{−βΔU}⟩; NaN if no successful Boltzmann mass
-    ///         (⟨e⟩ = 0, e.g. all HS insertions overlap).
+    /// @return −kT ln⟨e^{−βΔU}⟩; NaN until a finite insertion energy is sampled.
     double mu_ex() const;
 
     /// @brief Running average ⟨exp(−β ΔU)⟩ (dimensionless).
-    /// @return Mean weight or zero before sampling.
+    /// @return Mean weight or zero before sampling. Finite energies can give
+    ///         zero or infinity by rounding without affecting mu_ex().
     double boltzmann_avg() const;
 
     /// @brief Number of ghost insertions accumulated so far.
@@ -116,7 +116,8 @@ class Widom : public Observer {
     double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};
     long long n_insertions_ = 0;
-    double sum_boltz_ = 0; ///< Σ exp(−β ΔU)
+    double min_du_ = 0;     ///< Lowest finite insertion energy.
+    double scaled_sum_ = 0; ///< Σ exp(−β (ΔU − min_du_))
 };
 
 } // namespace cpu

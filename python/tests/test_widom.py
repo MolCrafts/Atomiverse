@@ -31,6 +31,35 @@ def test_lj_empty_host():
             setattr(w, name, 1)
 
 
+@pytest.mark.parametrize("r", [0.0, 0.5, 1.125])
+def test_lj_seeded_insertion_at_low_temperature(r):
+    frame = _host()
+    frame.box = molpy.Box.cube(8.0)
+    # First three mt19937_64 draws for seed 1, scaled to the box.
+    draws = (2469588189546311528, 2516265689700432462, 8323445853463659930)
+    atoms = molpy.Block()
+    for axis, draw in zip("xyz", draws):
+        atoms.insert(axis, np.array([draw / 2**61 + (r if axis == "x" else 0)]))
+    frame["atoms"] = atoms
+    w = av.Widom(0.001, 1.0, 1.0, 2.5, 1, 1)
+    w.sample(frame)
+    assert w.n_insertions == 1
+    energy = math.inf
+    if r == 0:
+        assert w.boltzmann_avg == 0
+        assert math.isnan(w.mu_ex)
+    else:
+        # One finite trial gives the shifted pair energy even if exp(-U/T)
+        # is outside the range of double precision.
+        energy = 4 * (r**-12 - r**-6 - 2.5**-12 + 2.5**-6)
+        assert w.boltzmann_avg == (0 if energy > 0 else math.inf)
+        assert w.mu_ex == pytest.approx(energy, rel=1e-14)
+
+    w.sample(_host(0))
+    assert w.n_insertions == 2
+    assert w.mu_ex == pytest.approx(min(0, energy) + 0.001 * math.log(2), abs=1e-14)
+
+
 def test_hard_sphere_free_volume_and_seeded_reset():
     frame = _host()
     w = av.Widom(
