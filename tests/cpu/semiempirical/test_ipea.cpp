@@ -31,11 +31,18 @@ TEST(IPEA, ProvidesEnergyIsTrue) {
     EXPECT_TRUE(ipea.provides_energy());
 }
 
-TEST(IPEA, LaunchRejectsUnsupportedElement) {
+TEST(IPEA, BuildRejectsUnsupportedElement) {
     IPEA ipea;
-    ipea.with_forces = false;
-    qm::expect_launch_rejects_fluorine(ipea,
-                                       {"unsupported element", "H/C/N/O"});
+    auto f = qm::make_fluorine_atom();
+    cpu::Context ctx;
+    try {
+        ipea.build({ctx, f});
+        FAIL() << "expected throw for unsupported Z";
+    } catch (const std::runtime_error& e) {
+        const std::string message(e.what());
+        EXPECT_NE(message.find("unsupported element"), std::string::npos);
+        EXPECT_NE(message.find("H/C/N/O"), std::string::npos);
+    }
 }
 
 TEST(IPEA, LaunchConvergesSccOnWater) {
@@ -79,4 +86,34 @@ TEST(IPEA, LaunchForceMatchesCentralFiniteDifference) {
 
 TEST(IPEA, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<IPEA>(qm::make_water);
+}
+
+TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
+    cpu::Context ctx;
+    IPEA method;
+    auto f = qm::make_ch4();
+    method.with_forces = true;
+    method.build({ctx, f});
+    method.launch({ctx, f, 0, 0});
+    const double initial = method.last_energy();
+
+    auto displaced = qm::make_ch4();
+    displaced.span(kAtom_x)[1] += 0.01;
+    auto reference = displaced;
+    method.compute_vip = method.compute_vea = true;
+    method.launch({ctx, displaced, 0, 1});
+    IPEA fresh;
+    fresh.with_forces = true;
+    fresh.build({ctx, reference});
+    fresh.launch({ctx, reference, 0, 0});
+    EXPECT_NE(initial, method.last_energy());
+    EXPECT_DOUBLE_EQ(fresh.last_energy(), method.last_energy());
+    for (int i = 0; i < displaced.nlocal(); ++i) {
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fx)[i],
+                         reference.span(kAtom_fx)[i]);
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fy)[i],
+                         reference.span(kAtom_fy)[i]);
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_fz)[i],
+                         reference.span(kAtom_fz)[i]);
+    }
 }

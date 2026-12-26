@@ -592,7 +592,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 const SCFWorkspace& RHF::reference_() const {
     if (!energy_available_ || !loop_ || !loop_->reference.C)
         throw std::runtime_error(
-            "CUDA TDA requires a converged standalone RHF run");
+            "CUDA response requires a converged standalone RHF run");
     return loop_->reference;
 }
 
