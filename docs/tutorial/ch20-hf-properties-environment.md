@@ -194,8 +194,9 @@ Regression: `h2o_charges_pyscf`.
 
 ### Hirshfeld charges from a density grid
 
-With HF enabled, link this C++20 example to `atomiverse`. Two hydrogen
-atoms share one electron equally by symmetry. The single sample represents
+CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
+header also requires a GPU build. Link this C++20 example to `atomiverse`.
+Two hydrogen atoms share one electron equally by symmetry. The single sample represents
 a voxel of one cubic bohr at the midpoint, so each charge is +0.5 e.
 
 ```cpp
