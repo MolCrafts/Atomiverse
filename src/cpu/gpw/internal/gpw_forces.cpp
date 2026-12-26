@@ -182,7 +182,7 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
 /// @param with_local Include the analytic per-pair V_loc^SR. Must be false when
 ///        the SCF put V_loc^SR on the grid (cfg.local_pp_on_grid): the grid
 ///        V_eff term then already carries its basis-derivative part, and
-///        `add_local_pp_hf_forces` carries the operator-center part. Including it
+///        `add_ionic_grid_forces` carries the operator-center part. Including it
 ///        here as well double-counts and differentiates the wrong functional.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
@@ -657,39 +657,9 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
 
     const auto force_grid =
         profile ? ForceClock::now() : ForceClock::time_point{};
-    // ── Ionic Hellmann–Feynman: + ∫ V_es ∂n_c^A/∂R_A,k (min-image, matches SCF) ─
-#pragma omp parallel for schedule(static)
-    for (int A = 0; A < na; ++A) {
-        const GpwAtom& Aatom = atoms[A];
-        const double s2 = Aatom.rloc * Aatom.rloc;
-        const double norm = Aatom.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-        std::array<double, 3> acc = {0.0, 0.0, 0.0};
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1],
-                           r[2] - Aatom.pos[2]};
-            if (periodic)
-                for (int k = 0; k < 3; ++k)
-                    d[k] -= grid.L[k] * std::nearbyint(d[k] / grid.L[k]);
-            const double gauss =
-                norm
-                * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                           / (2.0 * s2));
-            const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
-            for (int k = 0; k < 3; ++k)
-                acc[k] += vg * d[k];
-        }
-        for (int k = 0; k < 3; ++k)
-            forces[A][k] += wgt * acc[k];
-    }
-
-    // ── Local-PP Hellmann–Feynman: the grid V_loc^SR moves with its atom ───────
-    // The counterpart of dropping gth_local_sr from the Pulay terms. Only for the
-    // grid route: in the analytic route this contribution is already inside the
-    // per-pair operator-center derivative above.
-    if (!analytic_loc)
-        add_local_pp_hf_forces(grid, atoms, periodic, rho, forces);
+    // The analytic local operator already contributes through the Pulay terms.
+    add_ionic_grid_forces(grid, atoms, periodic, v_es,
+                          analytic_loc ? nullptr : &rho, forces);
 
     // Restore the point-ion interaction removed by Gaussian core smearing.
     // This density-independent term also applies to fixed-density forces.
@@ -1409,35 +1379,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
-    // ── Ionic Hellmann–Feynman ────────────────────────────────────────────
-    // Parallel over atoms (each A writes only forces[A][*]).
-#pragma omp parallel for schedule(static) if (na > 1)
-    for (int A = 0; A < na; ++A) {
-        const GpwAtom& Aatom = atoms[A];
-        const double s2 = Aatom.rloc * Aatom.rloc;
-        const double norm = Aatom.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-        std::array<double, 3> acc = {0.0, 0.0, 0.0};
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1],
-                           r[2] - Aatom.pos[2]};
-            for (int kk = 0; kk < 3; ++kk)
-                d[kk] -= grid.L[kk] * std::nearbyint(d[kk] / grid.L[kk]);
-            const double gauss =
-                norm
-                * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                           / (2.0 * s2));
-            const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
-            for (int kk = 0; kk < 3; ++kk)
-                acc[kk] += vg * d[kk];
-        }
-        for (int kk = 0; kk < 3; ++kk)
-            forces[A][kk] += wgt * acc[kk];
-    }
-
-    // Local-PP HF (grid route).
-    add_local_pp_hf_forces(grid, atoms, /*periodic=*/true, rho, forces);
+    add_ionic_grid_forces(grid, atoms, true, v_es, &rho, forces);
 
     const auto core_overlap =
         make_core_overlap_model(atoms, geometry.cell.data(), true);

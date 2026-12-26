@@ -148,6 +148,14 @@ scratch and O(N nx ny nz) work in the worst case. Rows with the first
 two axes already giving t > 1500 contribute zero in FP64. Both backends
 use this host calculation during setup, including for unwrapped ions.
 
+CPU forces use the same per-axis minimum images in one pass per ion.
+With d = r−R_A, s = rloc, G = exp(−t/2), core normalization N and
+local polynomial P, the weighted force contribution at each point is
+w d G [N V_es + ρ (2 P′(t) − P(t))] / s². This follows by differentiating
+the two Gaussian terms with respect to the ion center. The analytic
+local route omits the ρ term here. The work and scratch bounds above
+also apply to the force pass.
+
 Both methods passed both records. The largest absolute errors across
 the two methods and both systems were below 1.58e−8 Ha, 2.64e−5 Ha/Bohr
 and 1.26e−7 Ha/Bohr³. Maximum relative CUDA errors were as follows.

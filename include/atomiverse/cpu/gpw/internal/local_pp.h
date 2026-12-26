@@ -11,7 +11,7 @@
 /// The two functions here MUST stay together. The energy takes V_loc^SR from
 /// `ionic_density`, so the gradient of that same energy needs (a) the grid V_eff
 /// to carry V_loc^SR (which makes the ∂χ/∂R grid term cover the basis-derivative
-/// part) and (b) `add_local_pp_hf_forces` for the term where the potential itself
+/// part) and (b) `add_ionic_grid_forces` for the term where the potential itself
 /// moves with its atom. Assembling the force from the *analytic* per-pair
 /// derivative instead differentiates a different (undiscretized) functional than
 /// the SCF converged: the two agree only up to the grid discretization error of
@@ -39,25 +39,20 @@ namespace internal {
 std::vector<double> ionic_density(const UniformGrid& grid,
                                   const std::vector<GpwAtom>& atoms,
                                   bool periodic, std::vector<double>* local);
-} // namespace internal
 
-/// @brief Add the Hellmann-Feynman force of the grid-collocated local PP.
-///
-/// F_A += ∫ ρ(r) · exp(-t/2)·[poly'(t) - ½·poly(t)] · 2(r-R_A)/rloc² dr, i.e.
-/// -∂/∂R_A of ∫ρ V_loc^SR at fixed ρ. Pairs with `ionic_density`; call it exactly
-/// when V_loc^SR was put on the grid (and then keep the analytic per-pair
-/// `gth_local_sr` out of the Pulay terms, or the basis-derivative part is counted
-/// twice).
-///
-/// @param grid     Same grid the potential was collocated on.
-/// @param atoms    Atoms carrying `rloc` [Bohr] and `cloc` [Ha].
-/// @param periodic Apply the minimum image convention to r - R_A.
-/// @param rho      Electron density on the grid [e/Bohr³], length grid.npts().
-/// @param forces   Accumulator, one 3-vector per atom [Hartree/Bohr]; added to.
-void add_local_pp_hf_forces(const UniformGrid& grid,
-                            const std::vector<internal::GpwAtom>& atoms,
-                            bool periodic, const std::vector<double>& rho,
-                            std::vector<std::array<double, 3>>& forces);
+/// @brief Add the ionic core and optional local GTH Hellmann-Feynman forces.
+/// @param grid Real-space mesh [Bohr].
+/// @param atoms Ionic charges, radii [Bohr] and local coefficients [Ha].
+/// @param periodic Use minimum-image displacements.
+/// @param v_es Electrostatic potential [Ha] on the mesh.
+/// @param rho Electron density [e/Bohr³], or nullptr for analytic local integrals.
+/// @param forces Force accumulators [Ha/Bohr], one per atom.
+void add_ionic_grid_forces(const UniformGrid& grid,
+                           const std::vector<GpwAtom>& atoms, bool periodic,
+                           const std::vector<double>& v_es,
+                           const std::vector<double>* rho,
+                           std::vector<std::array<double, 3>>& forces);
+} // namespace internal
 
 } // namespace gpw
 } // namespace cpu

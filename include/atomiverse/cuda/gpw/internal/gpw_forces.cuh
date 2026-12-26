@@ -92,7 +92,7 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
 
 /// @brief Local GTH short-range PP Hellmann–Feynman on the grid.
 ///
-/// Twin of `cpu::gpw::add_local_pp_hf_forces`. Skips atoms with n_cloc==0.
+/// Local term of `cpu::gpw::internal::add_ionic_grid_forces`. Skips atoms with n_cloc==0.
 ///
 /// @param grid    Orthorhombic grid.
 /// @param d_atoms Device atoms, length n_atoms.

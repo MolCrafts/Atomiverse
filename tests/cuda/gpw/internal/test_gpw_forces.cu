@@ -180,7 +180,8 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost) {
     }
 
     std::vector<std::array<double, 3>> F_host(1, {0.0, 0.0, 0.0});
-    ATV::cpu::gpw::add_local_pp_hf_forces(grid, atoms, true, rho, F_host);
+    ATV::cpu::gpw::internal::add_ionic_grid_forces(
+        grid, atoms, true, std::vector<double>(ng, 0.0), &rho, F_host);
 
     DeviceForceAtom ha{};
     ha.pos[0] = a.pos[0];
