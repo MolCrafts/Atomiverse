@@ -3942,7 +3942,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         // Triplet is spin-forbidden for electric dipole → f = 0.
         if (channel != TdDftbChannel::singlet || !(w > 0.0))
             continue;
-        // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  f = (2/3) |t|² / ω
+        // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  μ_s = t / √ω
         // (Casida ΩF=ω²F normalisation, length form).
         double t[3] = {0, 0, 0};
         for (int p = 0; p < n_pair; ++p) {
@@ -3952,12 +3952,15 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
             t[1] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 1];
             t[2] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 2];
         }
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 0] = t[0] / w;
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 1] = t[1] / w;
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 2] = t[2] / w;
+        const double inv_sqrt_w = 1.0 / std::sqrt(w);
+        for (int axis = 0; axis < 3; ++axis)
+            out.transition_dipole[static_cast<std::size_t>(s) * 3 + axis] =
+                t[axis] * inv_sqrt_w;
+        // f = (2/3) ω |μ_s|² in atomic units. |t|² is in eV Å².
         const double t2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
         out.oscillator_strength[static_cast<std::size_t>(s)] =
-            (2.0 / 3.0) * t2 / w;
+            (2.0 / 3.0) * t2 * units::kEvInHartree * units::kAngstromInBohr
+            * units::kAngstromInBohr;
     }
 
     std::vector<double> de_sorted = de;

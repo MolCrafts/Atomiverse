@@ -64,6 +64,9 @@ def pin(args, case, channel):
         )
         tags = (work / "results.tag").read_text()
         shape, squared = tagged(tags, "exc_energies_sqr")
+        osc_shape, strengths = tagged(tags, "exc_oscillator")
+        if osc_shape != shape:
+            raise ValueError("Oscillator strength count differs from root count")
         lines = [
             line.split()
             for line in (work / "EXC.DAT").read_text().splitlines()
@@ -85,6 +88,7 @@ def pin(args, case, channel):
             sha256=hashes,
             squared_ha2=squared,
             energy_ev=energies,
+            oscillator_strength=strengths,
             eigenvalues_ha=tagged(tags, "eigenvalues")[1],
             charges_e=tagged(tags, "gross_atomic_charges")[1],
         )

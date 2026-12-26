@@ -254,6 +254,22 @@ TEST(DFTB2, TdCasidaUsesRestrictedFullResponse) {
     EXPECT_NEAR(t.casida_ev2.at(0), gap * (gap + 4 * k), 1e-12);
 }
 
+TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength) {
+    auto f = qm::make_h2(0.74);
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    const auto s = d.td_casida(f, 1);
+    const double dipole =
+        0.74 * std::abs(s.transition_charge.at(0))
+        * std::sqrt(2 * s.ks_gap_ev.at(0) / s.energy_ev.at(0));
+    const auto& mu = s.transition_dipole;
+    EXPECT_NEAR(std::hypot(mu.at(0), mu.at(1), mu.at(2)), dipole, 1e-12);
+    const double au = dipole * units::kAngstromInBohr;
+    EXPECT_NEAR(s.oscillator_strength.at(0),
+                (2.0 / 3.0) * s.energy_ev.at(0) * units::kEvInHartree * au * au,
+                1e-12);
+}
+
 TEST(DFTB2, TdCasidaRejectsTripletWithoutSpinConstants) {
     auto f = qm::make_h2();
     DFTB2 d{DftbSkSet::MioSketch};
