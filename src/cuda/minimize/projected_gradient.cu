@@ -58,14 +58,14 @@ struct Workspace {
             const auto& e = edges[abs(id) - 1];
             double v = (id > 0 ? 1 : -1) * (direction ? e.direction : e.lambda);
             for (int a = 0; a < 3; ++a)
-                sum[a] += v * e.r[a];
+                sum[a] = fma(v, e.r[a], sum[a]);
         }
         return sum;
     }
 };
 
 __device__ double dot(Vector a, Vector b) {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return fma(a[2], b[2], fma(a[1], b[1], a[0] * b[0]));
 }
 __device__ bool linearize(Workspace w, Edge& e, Box box, bool tangent) {
     auto& i = w.rows[e.i];
@@ -110,7 +110,7 @@ __global__ void dimers(Workspace w, int count, Box box, bool tangent) {
                         / (w.mobile(e.i) + w.mobile(e.j));
         Vector v{};
         for (int a = 0; a < 3; ++a)
-            v[a] = factor * e.r[a];
+            v[a] = fma(factor, e.r[a], 0.0);
         correct(w, e.i, v);
         for (int a = 0; a < 3; ++a)
             v[a] = -v[a];
@@ -135,7 +135,7 @@ __device__ bool factor(Workspace w, Edge* edges, int n) {
                        + w.mobile(a.j) * ((a.j == b.j) - (a.j == b.i));
             v = sign * dot(a.r, b.r);
             for (int k = 0; k < j; ++k)
-                v -= L[i][k] * L[j][k];
+                v = fma(-L[i][k], L[j][k], v);
             if (i == j) {
                 L[j][j] = v > 1e-14 * a.diag ? sqrt(v) : 0;
                 if (L[j][j] > 0)
@@ -147,7 +147,7 @@ __device__ bool factor(Workspace w, Edge* edges, int n) {
             return false;
         if (i > j && i < n) {
             L[i][j] = v / L[j][j];
-            edges[i].lambda -= L[i][j] * edges[j].lambda;
+            edges[i].lambda = fma(-L[i][j], edges[j].lambda, edges[i].lambda);
         }
         __syncthreads();
     }
@@ -156,7 +156,7 @@ __device__ bool factor(Workspace w, Edge* edges, int n) {
             edges[j].lambda /= L[j][j];
         __syncthreads();
         if (i < j)
-            edges[i].lambda -= L[j][i] * edges[j].lambda;
+            edges[i].lambda = fma(-L[j][i], edges[j].lambda, edges[i].lambda);
         __syncthreads();
     }
     return true;
@@ -326,7 +326,7 @@ __global__ void propose(Workspace w) {
         return;
     auto& r = w.rows[i];
     for (int d = 0; d < 3; ++d)
-        r.trial[d] = mixed_t(r.origin[d] + s.alpha * r.step[d]);
+        r.trial[d] = mixed_t(fma(s.alpha, r.step[d], r.origin[d]));
 }
 __global__ void place(Workspace w, Frame::Atoms a, bool rollback) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;

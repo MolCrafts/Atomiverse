@@ -68,6 +68,11 @@ void ProjectedGradient::build(const BuildContext& ctx) {
     internal::declare_distance_outputs(f);
 }
 
+// Preserve the low bits of the bond projection near stationarity.
+static double dot(const Vec3& a, const Vec3& b) {
+    return std::fma(a[2], b[2], std::fma(a[1], b[1], a[0] * b[0]));
+}
+
 // Solve JWJ^T lambda = residual. The small component factorization also
 // detects dependent constraints when the right-hand side happens to vanish.
 bool ProjectedGradient::solve(std::span<Edge> edges) {
@@ -86,9 +91,9 @@ bool ProjectedGradient::solve(std::span<Edge> edges) {
                 auto& b = edges[j];
                 const int sign = mobile_[a.i] * ((a.i == b.i) - (a.i == b.j))
                                  + mobile_[a.j] * ((a.j == b.j) - (a.j == b.i));
-                double v = sign * a.r.dot(b.r);
+                double v = sign * dot(a.r, b.r);
                 for (int k = 0; k < j; ++k)
-                    v -= L[i][k] * L[j][k];
+                    v = std::fma(-L[i][k], L[j][k], v);
                 if (i == j) {
                     if (!(v > 1e-14 * a.diag))
                         throw std::domain_error(
@@ -97,13 +102,14 @@ bool ProjectedGradient::solve(std::span<Edge> edges) {
                     a.lambda /= L[i][i];
                 } else {
                     L[i][j] = v / L[j][j];
-                    a.lambda -= L[i][j] * b.lambda;
+                    a.lambda = std::fma(-L[i][j], b.lambda, a.lambda);
                 }
             }
         }
         for (int i = n - 1; i >= 0; --i) {
             for (int j = i + 1; j < n; ++j)
-                edges[i].lambda -= L[j][i] * edges[j].lambda;
+                edges[i].lambda =
+                    std::fma(-L[j][i], edges[j].lambda, edges[i].lambda);
             edges[i].lambda /= L[i][i];
         }
         return true;
@@ -164,15 +170,15 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
                 auto& r = e.r;
                 r = x_[e.i] - x_[e.j];
                 box.min_image(r[0], r[1], r[2]);
-                const double q = r.norm_squared(), d2 = e.target * e.target;
+                const double q = dot(r, r), d2 = e.target * e.target;
                 e.diag = (mobile_[e.i] + mobile_[e.j]) * q;
                 if (!positive(e.diag))
                     throw std::domain_error(
                         "Singular distance constraint direction");
                 feasible &= q >= d2 * (1 - tol_) * (1 - tol_)
                             && q <= d2 * (1 + tol_) * (1 + tol_);
-                e.residual = tangent ? r.dot(force_[e.i] * mobile_[e.i]
-                                             - force_[e.j] * mobile_[e.j])
+                e.residual = tangent ? dot(r, force_[e.i] * mobile_[e.i]
+                                                  - force_[e.j] * mobile_[e.j])
                                      : 0.5 * (q - d2);
             }
             if (tangent && !feasible)
@@ -184,8 +190,8 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
                 if (iter == projections_)
                     return false;
                 auto& e = group.front();
-                e.lambda =
-                    (1 - e.target / e.r.norm()) / (mobile_[e.i] + mobile_[e.j]);
+                e.lambda = (1 - e.target / std::sqrt(dot(e.r, e.r)))
+                           / (mobile_[e.i] + mobile_[e.j]);
             } else {
                 if (!solve(group))
                     return false;
@@ -199,9 +205,10 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
             for (const auto& e : group)
                 work_[e.i] = work_[e.j] = {0, 0, 0};
             for (const auto& e : group) {
-                auto delta = e.r * e.lambda;
-                work_[e.i] = work_[e.i] + delta;
-                work_[e.j] = work_[e.j] - delta;
+                for (int a = 0; a < 3; ++a) {
+                    work_[e.i][a] = std::fma(e.r[a], e.lambda, work_[e.i][a]);
+                    work_[e.j][a] = std::fma(e.r[a], -e.lambda, work_[e.j][a]);
+                }
             }
             for (const auto& e : group)
                 for (int i : {e.i, e.j}) {
@@ -261,17 +268,20 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx) {
     double residual = fixed_residual_;
     for (const auto& e : edges_) {
         auto v = e.r * (-e.lambda);
-        reaction_[e.i] = reaction_[e.i] + v;
-        reaction_[e.j] = reaction_[e.j] - v;
+        for (int a = 0; a < 3; ++a) {
+            reaction_[e.i][a] = std::fma(e.r[a], -e.lambda, reaction_[e.i][a]);
+            reaction_[e.j][a] = std::fma(e.r[a], e.lambda, reaction_[e.j][a]);
+        }
         virial.add_pair(e.r[0], e.r[1], e.r[2], v[0], v[1], v[2]);
-        residual = std::max(residual, std::abs(e.r.norm() / e.target - 1));
+        residual = std::max(residual,
+                            std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
     }
     virial.flush_to(f.meta.get(kStress));
     slope_ = max_force_ = 0;
     for (int i = 0; i < f.nlocal(); ++i) {
         step_[i] = (force_[i] + reaction_[i]) * mobile_[i];
-        slope_ += step_[i].norm_squared();
-        max_force_ = std::max(max_force_, step_[i].norm());
+        slope_ += dot(step_[i], step_[i]);
+        max_force_ = std::max(max_force_, std::sqrt(dot(step_[i], step_[i])));
         for (int d = 0; d < 3; ++d) {
             reaction(i, d) = reaction_[i][d];
             gradient(i, d) = -step_[i][d];
@@ -334,7 +344,8 @@ void ProjectedGradient::search(const LaunchContext& ctx) {
     line.active = evaluation.active = true;
     const auto trial = [&](double alpha, bool) -> LsSample {
         for (int i = 0; i < f.nlocal(); ++i)
-            x_[i] = origin_[i] + step_[i] * alpha;
+            for (int a = 0; a < 3; ++a)
+                x_[i][a] = std::fma(step_[i][a], alpha, origin_[i][a]);
         try {
             if (!project(f.box, false))
                 return {std::numeric_limits<double>::infinity()};
