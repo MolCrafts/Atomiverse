@@ -29,6 +29,12 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
+namespace internal {
+/// Lower bounds for A−B eigenvalues [Ha] and squared frequencies [Ha²].
+inline constexpr double kAmBFloor = 1e-10;
+inline constexpr double kOmega2Tol = 1e-10;
+} // namespace internal
+
 /// @brief Direct RPA correlation energy of a closed-shell RHF reference.
 struct DirectRPAResult {
     /// @brief dRPA correlation energy \(E_{\mathrm{c}}\) [Hartree].
