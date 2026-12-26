@@ -784,7 +784,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     work_t one = work_t(1);
     detail::axpy(handle, nn, &one, d_V_, 1, scf.Hcore, 1);
 
-    // ── 5. Löwdin X = S^{-1/2} on device ──────────────────────────────
+    // ── 5. Orthogonalization on device ──────────────────────────────
     cusolverDnHandle_t solver;
     cusolverDnCreate(&solver);
     cusolverDnSetStream(solver, stream);

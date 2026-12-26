@@ -184,3 +184,29 @@ TEST(IntegralDerivatives,
     }
     omp_set_num_threads(previous);
 }
+
+TEST(IntegralDerivatives, AccumulateTwoElectronGradientRetainsWeakShellPair) {
+    using namespace cpu::scf;
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(50.);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_atomic_number)[i] = 1;
+        f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = 0.;
+        f.span(kAtom_z)[i] = i * 16. * units::kBohrInAngstrom;
+    }
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    // The odd part in P_AB isolates d(AA|AB)/dz_B in the RHF half-trace.
+    // PySCF 2.15.1, H2 at 16 Bohr, -mol.intor("int2e_ip1")[2,1,0,0,0].
+    xt::xtensor<double, 2> p = {{1., 1.}, {1., 0.}};
+    xt::xtensor<double, 2> grad = xt::zeros<double>({2, 3});
+    accumulate_two_electron_gradient(grad, ints.view(), p, {}, {},
+                                     MeanFieldType::HF, SpinType::Restricted,
+                                     cpu::xc::XCType::LSDA);
+    const double plus = grad(1, 2);
+    p(0, 1) = p(1, 0) = -1.;
+    grad.fill(0.);
+    accumulate_two_electron_gradient(grad, ints.view(), p, {}, {},
+                                     MeanFieldType::HF, SpinType::Restricted,
+                                     cpu::xc::XCType::LSDA);
+    EXPECT_NEAR((plus - grad(1, 2)) / 2., -2.804598407587943e-11, 1e-17);
+}

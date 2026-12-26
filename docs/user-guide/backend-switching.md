@@ -52,7 +52,8 @@ the tighter check requires more iterations.
 CUDA `RHF.forces(frame)` uses the same convergence checks as CUDA RHF
 energy calculations. The density residual and the absolute energy
 change in Hartree must each fall below `tol`, and the orbital residual
-must fall below `sqrt(tol)`. For example, `tol=1e-12` gives an orbital
+must fall below `sqrt(tol)`. Both def2-TZVPPD conventions further cap
+the commutator norm at `1e-11`. For other bases, `tol=1e-12` gives an orbital
 residual limit of `1e-6`.
 
 For all-electron CUDA RHF through g, count Cartesian functions even

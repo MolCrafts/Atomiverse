@@ -904,7 +904,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     //      accumulate into per-thread [natm, 3] force arrays.
     //   5. Reduce thread-local arrays into `grad` at the end.
     //
-    const ShellBlockPairList bpl{integrals, /*thr=*/1e-10};
+    // Keep weak pairs until the quartet check. Even (AA|AB) can have
+    // a measurable derivative when the AB Schwarz factor is below 1e-10.
+    const ShellBlockPairList bpl{integrals, /*thr=*/1e-15};
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
 
     // Shell-block → atom mapping (each block is single-centered).
@@ -938,7 +940,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         if (D_max < 1.0)
             D_max = 1.0; // keep Schwarz conservative at startup
     }
-    const double schwarz_tol = 1e-13;
+    const double schwarz_tol = 1e-15;
 
     // Same-center terms can dwarf the net gradient. Keep guard digits through
     // cancellation and assign shell-pair rows cyclically for repeatable sums.
