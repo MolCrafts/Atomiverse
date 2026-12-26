@@ -264,7 +264,9 @@ cooperative launch for the device Jacobi solver.
 
 The SCF interval excludes geometry setup, final result retrieval and
 derivatives. A nested invocation borrows the parent stream and retrieves
-geometry for setup. Single-grid Γ RKS forces use the accepted density on
+geometry for setup. At Γ the accepted density fixes the energy and KS potential. The reported
+density matrix and derivatives use the occupied orbitals of that final
+physical Hamiltonian. Single-grid Γ RKS forces stay on
 that stream. Other force paths, multi-k orbital output and stress still
 involve host work.
 

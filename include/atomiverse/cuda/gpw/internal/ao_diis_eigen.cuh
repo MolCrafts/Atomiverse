@@ -122,12 +122,15 @@ class AoDiisEigenDevice {
     const double* d_eig() const { return d_eig_; }
 
     /// Reserve immutable-force handoff scratch during cold geometry setup.
-    /// W is n*n, and one n*n backup protects the accepted SCF density.
+    /// P and W are n*n matrices from the same physical eigenspace.
     void reserve_force_state();
     /// Canonicalize the supplied physical KS H without DIIS/level shift,
-    /// construct W=f C_occ eps C_occ^T on device, and restore accepted P.
+    /// construct W=f C_occ eps C_occ^T on device, preserving the accepted SCF density.
     /// No scientific payload is downloaded; only cuSOLVER status is a scalar.
     void finalize_physical_force_state(const double* d_H);
+    /// @brief Occupied projector of the final physical H, paired with W.
+    /// @return Device matrix in AO order after finalize_physical_force_state.
+    const double* d_physical_P() const { return d_physical_P_; }
     const double* d_W() const { return d_W_; }
 
     // ── Test / oracle surface (host ↔ device single-shot) ───────────────
@@ -186,17 +189,17 @@ class AoDiisEigenDevice {
     double* d_S_ = nullptr; ///< n×n
     double* d_X_ = nullptr; ///< n×m
     double* d_W_ = nullptr; ///< n*n physical energy-weighted density
-    double* d_P_saved_ =
-        nullptr;              ///< n*n accepted density during canonical eigen
-    double* d_P_ = nullptr;   ///< n×n
-    double* d_H_ = nullptr;   ///< n×n work / extrapolated H
-    double* d_C_ = nullptr;   ///< n×m AO MOs
-    double* d_Cp_ = nullptr;  ///< m×m orthonormal eigenvectors (syevd)
-    double* d_eig_ = nullptr; ///< m
-    double* d_err_ = nullptr; ///< m×m DIIS residual
-    double* d_t1_ = nullptr;  ///< scratch max(n×n, n×m, m×m)
-    double* d_t2_ = nullptr;  ///< scratch
-    double* d_t3_ = nullptr;  ///< scratch n×n (PH copy / commutator aux)
+    double* d_physical_P_ =
+        nullptr; ///< n*n occupied projector from the final physical Hamiltonian
+    double* d_P_ = nullptr;      ///< n×n
+    double* d_H_ = nullptr;      ///< n×n work / extrapolated H
+    double* d_C_ = nullptr;      ///< n×m AO MOs
+    double* d_Cp_ = nullptr;     ///< m×m orthonormal eigenvectors (syevd)
+    double* d_eig_ = nullptr;    ///< m
+    double* d_err_ = nullptr;    ///< m×m DIIS residual
+    double* d_t1_ = nullptr;     ///< scratch max(n×n, n×m, m×m)
+    double* d_t2_ = nullptr;     ///< scratch
+    double* d_t3_ = nullptr;     ///< scratch n×n (PH copy / commutator aux)
     double* d_H_hist_ = nullptr; ///< max_vectors × n×n
     double* d_e_hist_ = nullptr; ///< max_vectors × m×m
     double* d_c_ = nullptr;      ///< Pulay workspace

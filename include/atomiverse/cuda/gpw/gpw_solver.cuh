@@ -20,7 +20,7 @@
 ///     `AoDiisEigenDevice` DIIS/eigen/density, final `eigen_from_device`
 ///     payload (no host re-diag). The method owns typed GPW stages; standalone
 /// execution owns a Backend, nested execution borrows the parent stream.
-/// Gamma RKS single-grid force contractions consume accepted device P,
+/// Gamma RKS single-grid force contractions consume the physical projector,
 /// physical final-H W and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
 ///

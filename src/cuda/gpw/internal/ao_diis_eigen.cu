@@ -211,7 +211,7 @@ void AoDiisEigenDevice::destroy() {
     free_p(d_X_);
     free_p(d_P_);
     free_p(d_W_);
-    free_p(d_P_saved_);
+    free_p(d_physical_P_);
     free_p(d_H_);
     free_p(d_C_);
     free_p(d_Cp_);
@@ -604,47 +604,49 @@ void AoDiisEigenDevice::eigen_to_host(const double* H_host, double* eig_host,
 
 void AoDiisEigenDevice::reserve_force_state() {
     ensure_built_();
-    if (d_W_ && d_P_saved_)
+    if (d_W_ && d_physical_P_)
         return;
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
     double* physical_W = nullptr;
-    double* accepted_P = nullptr;
+    double* physical_P = nullptr;
     try {
         check_cuda(ATV::cuda::device_malloc(&physical_W, bytes),
                    "malloc physical W");
-        check_cuda(ATV::cuda::device_malloc(&accepted_P, bytes),
-                   "malloc accepted P backup");
+        check_cuda(ATV::cuda::device_malloc(&physical_P, bytes),
+                   "malloc physical P");
     } catch (...) {
         if (physical_W)
             cudaFree(physical_W);
-        if (accepted_P)
-            cudaFree(accepted_P);
+        if (physical_P)
+            cudaFree(physical_P);
         throw;
     }
     d_W_ = physical_W;
-    d_P_saved_ = accepted_P;
+    d_physical_P_ = physical_P;
 }
 
 void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H) {
     ensure_built_();
-    if (!d_W_ || !d_P_saved_)
+    if (!d_W_ || !d_physical_P_)
         throw std::logic_error(
             "AoDiisEigenDevice: reserve force state before SCF");
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
-    check_cuda(cudaMemcpyAsync(d_P_saved_, d_P_, bytes,
-                               cudaMemcpyDeviceToDevice, stream_),
-               "protect accepted density");
-    eigen_from_device(d_H, nullptr, nullptr);
-    check_cuda(cudaMemcpyAsync(d_P_, d_P_saved_, bytes,
-                               cudaMemcpyDeviceToDevice, stream_),
-               "restore accepted density");
+    // Keep the accepted SCF density intact. Direct the canonical solve
+    // into a separate projector even when the stream reports an error.
+    std::swap(d_P_, d_physical_P_);
+    try {
+        eigen_from_device(d_H, nullptr, nullptr);
+    } catch (...) {
+        std::swap(d_P_, d_physical_P_);
+        throw;
+    }
+    std::swap(d_P_, d_physical_P_);
     if (n_occ_ == 0) {
         check_cuda(cudaMemsetAsync(d_W_, 0, bytes, stream_), "zero physical W");
         return;
     }
     const auto handle = static_cast<cublasHandle_t>(cublas_);
-    // The final raw-H eigenspace supplies W, while P remains the accepted
-    // variational density. d_t1_ is available after the canonical eigen.
+    // d_t1_ is available after the canonical eigen.
     check_cublas(cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, n_, n_occ_, d_C_, n_,
                              d_eig_, 1, d_t1_, n_),
                  "weight physical occupied orbitals");

@@ -38,7 +38,7 @@
 ///     DIIS (cuda-gpw-uks-device-diis);
 ///     **device P→weight + acc→V_AO scatter** via
 ///     `internal::ProductWeightPackDevice` (cuda-gpw-device-weight-pack);
-///     Gamma RKS single-grid forces consume accepted P, raw physical-H W,
+///     Gamma RKS single-grid forces consume physical-H P and W,
 ///     resident V_eff/V_es and cold sparse AO/grid tables on the same stream.
 /// Gamma single-grid final scientific payload is retrieved only after its
 /// force contractions complete. Other paths retain their stated host boundary.
@@ -2330,8 +2330,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         // payload. Device eigen of d_Ha/d_Hb replaces host store_converged_state_uks
         // → dual diagonalize_fock (cuda-gpw-uks-payload-device).
         {
-            ao_a.download_P(Pa.data());
-            ao_b.download_P(Pb.data());
             build_uks_energy_device(ao_a.d_P(), ao_b.d_P(),
                                     /*store_grids=*/true);
             result_.e_total = energies.download(result_);
@@ -2344,6 +2342,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             ao_a.eigen_from_device(d_Ha, result_.eps.data(), result_.C.data());
             ao_b.eigen_from_device(d_Hb, result_.eps_beta.data(),
                                    result_.C_beta.data());
+            // Match CPU store_converged_state_uks. The public projector
+            // belongs to the final physical orbitals, even for a partial SCF.
+            ao_a.download_P(Pa.data());
+            ao_b.download_P(Pb.data());
             // H_ks: boundary D2H of assembled device H (no host H0+V rebuild).
             result_.H_ks = xt::zeros<double>({nb, nb});
             result_.H_ks_beta = xt::zeros<double>({nb, nb});
@@ -2585,7 +2587,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             {
                 ForceProfileRange profile(stream);
                 ao_scf.finalize_physical_force_state(d_H_work);
-                force_workspace->evaluate(ao_scf.d_P(), ao_scf.d_W(),
+                force_workspace->evaluate(ao_scf.d_physical_P(), ao_scf.d_W(),
                                           ks_sg->d_veff(), ks_sg->d_v_es(),
                                           local_pp_on_grid);
             } // End capture before all final Frame / last_result retrieval.
@@ -2599,16 +2601,21 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                        "final v_es payload");
         }
         result_.e_total = energies.download(result_);
-        // Accepted P is retained independently of the final raw-H eigenspace.
-        ao_scf.download_P(P.data());
+        // CPU store_converged_state publishes the raw-H projector.
+        // The accepted density determined the energy and potential above.
         result_.C = xt::zeros<double>({nb, n_mo});
         result_.eps.assign(static_cast<std::size_t>(n_mo), 0.0);
         if (live_force) {
+            check_cuda(cudaMemcpyAsync(P.data(), ao_scf.d_physical_P(),
+                                       mat_bytes, cudaMemcpyDeviceToHost,
+                                       stream),
+                       "final physical projector");
             ao_scf.download_eig(result_.eps.data());
             ao_scf.download_C(result_.C.data());
         } else {
             ao_scf.eigen_from_device(d_H_work, result_.eps.data(),
                                      result_.C.data());
+            ao_scf.download_P(P.data());
         }
         result_.H_ks = xt::zeros<double>({nb, nb});
         check_cuda(cudaMemcpyAsync(result_.H_ks.data(), d_H_work, mat_bytes,

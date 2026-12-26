@@ -195,3 +195,15 @@ An odd rank uses an idle partner. A sweep without a pivot above
 2.22e−16 max(1, |Aᵢᵢ|, |Aⱼⱼ|) ends the solve. Failure to settle in
 48 sweeps latches an error. Each sweep costs O(m³) and the vectors
 occupy O(m²) scratch. Stable diagonal ranks order the eigenpairs.
+
+### Final Γ projector
+
+The accepted density sets the energy and grid potential. As in CPU
+`store_converged_state` and `store_converged_state_uks`, diagonalize that
+physical Hamiltonian without extrapolation or level shift. For occupied
+columns C and occupations f, publish P = C f Cᵀ and use it alongside
+W = C f ε Cᵀ in the derivatives. At finite residual P can differ from
+the density used to build the potential. The resident force path keeps
+that input intact and stores the final projector separately. The canonical
+solve already forms both the occupied columns and P, so this takes one
+additional n × n buffer and no extra diagonalization.
