@@ -46,8 +46,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
-| DFTB3 | ◐ | ○ | Energy + analytic F + Γ-PBC F are implemented, but present gates are internal snapshots/FD consistency, not an external DFTB3 Hamiltonian match; no k / stress / spin / 3ob / D3 |
-| DFTB3 γ^h (DampXH) | ○ | ○ | ζ = 4 X–H damping; MioSketch DFTB3 runs undamped |
+| DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [evidence](../../regressions/semiempirical/dftb3) |
+| DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 Ewald γ | ○ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald |
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
 | Shell-resolved collinear spin | ○ | ○ | DFTB+ `ShellResolvedSpin = Yes` throws |

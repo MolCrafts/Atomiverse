@@ -40,5 +40,6 @@ void analytic_forces_3ob(
     const linalg::RealMatrix& C, const linalg::RealVector& eps, AccReal* fx,
     AccReal* fy, AccReal* fz, bool want_forces,
     double* stress_voigt /* nullable, length 6 */, double vol_a3,
-    const Dftb3Scc* third, const std::vector<double>& dV);
+    const Dftb3Scc* third, const std::vector<double>& dV,
+    const linalg::RealMatrix& P);
 } // namespace ATV::cpu::semiempirical::internal

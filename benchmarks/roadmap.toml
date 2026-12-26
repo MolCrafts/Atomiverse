@@ -986,6 +986,16 @@ cuda = "implemented"
 reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. Live benchmark rows pending."
 
 [[capabilities]]
+id = "dftb3-dampxh"
+chapter = "semiempirical.md"
+label = "Molecular DFTB3 with DampXH"
+scope = "Neutral closed-shell CHNO with 3ob-3-1, explicit Hubbard derivatives, energy, gross charges and signed forces."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "DFTB+ 26.1 archive and public Python client in regressions/semiempirical/dftb3. No live benchmark row."
+
+[[capabilities]]
 id = "semiempirical.gfn0"
 chapter = "semiempirical.md"
 label = "GFN0-xTB molecular energy, EEQ charges and analytic forces"

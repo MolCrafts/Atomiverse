@@ -53,14 +53,29 @@ def check():
         ref_f = np.loadtxt(tags[2].splitlines()[1:-1]) * HA / BOHR
         ref_q = np.fromstring(" ".join(tags[3].splitlines()[1:]), sep=" ")
         assert q.shape == ref_q.shape and force.shape == ref_f.shape
-        errors = dict(energy_ev=abs(energy - ref_e), charge_e=max(abs(q - ref_q)),
-                      force_ev_a=np.max(abs(force - ref_f)), net_e=abs(q.sum()),
-                      net_ev_a=max(abs(force.sum(axis=0))))
-        print(json.dumps(dict(case=case, oracle="DFTB+ 26.1", atoms=len(q),
-                              iterations=d.last_scc_iterations(),
-                              residual=d.last_scc_residual(), **errors)))
-        passed &= all(x <= limit for x, limit in zip(
-            errors.values(), (1e-6, 1e-7, 1e-5, 1e-10, 1e-10)))
+        errors = dict(
+            energy_ev=abs(energy - ref_e),
+            charge_e=max(abs(q - ref_q)),
+            force_ev_a=np.max(abs(force - ref_f)),
+            net_e=abs(q.sum()),
+            net_ev_a=max(abs(force.sum(axis=0))),
+        )
+        print(
+            json.dumps(
+                dict(
+                    case=case,
+                    oracle="DFTB+ 26.1",
+                    atoms=len(q),
+                    iterations=d.last_scc_iterations(),
+                    residual=d.last_scc_residual(),
+                    **errors,
+                )
+            )
+        )
+        passed &= all(
+            x <= limit
+            for x, limit in zip(errors.values(), (1e-6, 1e-7, 1e-5, 1e-10, 1e-10))
+        )
     assert passed, "DFTB3 molecular comparison failed"
 
 

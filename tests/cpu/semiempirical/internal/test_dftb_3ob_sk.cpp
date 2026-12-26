@@ -33,3 +33,9 @@ TEST(Dftb3obSk, FillSkBlockDeriv3obMatchesBothSpDirections) {
         EXPECT_NEAR(ds[0](i, j), (s(i, j) - t(i, j)) / (2 * d), 1e-8);
     }
 }
+
+TEST(Dftb3obSk, SkCutoff3obIncludesHeteronuclearTaper) {
+    const auto& pair = pair_3ob(7, 1);
+    EXPECT_DOUBLE_EQ(sk_cutoff_3ob(7, 1), pair.n_grid * pair.grid + 1.);
+    EXPECT_GT(sk_cutoff_3ob(7, 1), sk_cutoff_3ob(1, 1));
+}

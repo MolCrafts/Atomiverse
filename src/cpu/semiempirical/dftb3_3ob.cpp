@@ -100,10 +100,10 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
         if (!accumulate)
             for (auto col : {fx, fy, fz})
                 std::fill_n(col.data(), n, 0.);
-        internal::analytic_forces_3ob(n, m, occ, el, offset, species, x, y, bz,
-                                      q, eigen.eigenvectors(),
-                                      eigen.eigenvalues(), fx.data(), fy.data(),
-                                      fz.data(), true, nullptr, 0, &kernel, v);
+        internal::analytic_forces_3ob(
+            n, m, occ, el, offset, species, x, y, bz, q, eigen.eigenvectors(),
+            eigen.eigenvalues(), fx.data(), fy.data(), fz.data(), true, nullptr,
+            0, &kernel, v, p);
     }
     auto charge = f.span(kAtom_charge);
     for (int a = 0; a < n; ++a)

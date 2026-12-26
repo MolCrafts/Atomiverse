@@ -639,17 +639,6 @@ constexpr const char* kDftbSkSetHowto =
 void DFTB3::build(const BuildContext& /*ctx*/) {}
 
 void DFTB3::launch(const LaunchContext& ctx) {
-    if (units::needs_conversion(ctx.frame, "electronic")) {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step,
-                    ctx.forces_requested, ctx.stress_requested});
-        });
-        return;
-    }
-
     evaluate(ctx.frame, with_forces && ctx.forces_requested, true,
              ctx.runtime.exec.runtime);
 }
@@ -661,6 +650,9 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
                      Runtime* host) {
     if (units::needs_conversion(f, "electronic")) {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
+            std::optional<Runtime::ScopedFrame> binding;
+            if (host)
+                binding.emplace(*host, native);
             evaluate(native, want_forces, accumulate, host);
         });
         return;
@@ -686,7 +678,6 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
     const auto type = f.span(kAtom_atomic_number);
     // U^d completeness before element_row so unsupported Z (e.g. 9) still
     // reports hubbard_du_ha rather than "unsupported element".
-    std::vector<double> hubbard_du_ev(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a) {
         const int z = type[a];
         if (z < 0 || z >= static_cast<int>(hubbard_du_ha.size())
@@ -695,8 +686,6 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
             throw std::invalid_argument(
                 std::string("DFTB3::launch: hubbard_du_ha is unset for Z=")
                 + std::to_string(z) + " — " + kDftbHubbardDerivHowto);
-        hubbard_du_ev[static_cast<std::size_t>(a)] =
-            hubbard_du_ha[static_cast<std::size_t>(z)] * units::kHartreeInEv;
     }
 
     auto publish_energy = [&] {
@@ -711,6 +700,9 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
         return;
     }
 
+    std::vector<double> hubbard_du_ev(n_at);
+    for (int a = 0; a < n_at; ++a)
+        hubbard_du_ev[a] = hubbard_du_ha[type[a]] * units::kHartreeInEv;
     if (!warned_mixed_set_) {
         ATV_WARN("[dftb3] 3ob-3-1 README: 3ob supersedes the MIO parameter "
                  "set; MioSketch SK + 3ob HubbardDerivs is a mixed-set pairing "

@@ -2511,7 +2511,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
         analytic_forces_3ob(n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb, zb,
                             out_dq, *res.C, *res.eps, fx, fy, fz, with_forces,
                             with_stress ? stress_buf : nullptr, f.box.volume(),
-                            nullptr, dV);
+                            nullptr, dV, P);
         if (with_stress) {
             for (int v = 0; v < 6; ++v) {
                 out_stress[static_cast<std::size_t>(v)] = stress_buf[v];

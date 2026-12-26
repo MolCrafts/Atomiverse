@@ -33,21 +33,11 @@ void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ,
            &n_ao, &beta, P.data(), &n_ao);
 }
 
-/// @brief Density \f$P=f\,C_{occ}C_{occ}^{\mathsf T}\f$ and its
-///        energy-weighted partner \f$W=f\,C_{occ}\,\mathrm{diag}(\varepsilon)
-///        \,C_{occ}^{\mathsf T}\f$ [e], [eV·e].
-///
-/// Two GEMMs sharing one scaled copy of the occupied block. As scalar triple
-/// loops the pair costs `2 * n_occ * n_ao^2` strided accesses per spin channel
-/// — 2.9e10 for a 1088-atom cell, which was 83% of a single-point run.
-void build_density_weighted(const linalg::RealMatrix& C,
-                            const linalg::RealVector& eps_orb, int n_ao,
-                            int n_occ, double fill, linalg::RealMatrix& P,
-                            linalg::RealMatrix& W,
-                            std::vector<double>& scaled) {
-    const double beta = 0.0;
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(),
-           &n_ao, &beta, P.data(), &n_ao);
+static void weighted_density(const linalg::RealMatrix& C,
+                             const linalg::RealVector& eps_orb, int n_ao,
+                             int n_occ, double fill, linalg::RealMatrix& W,
+                             std::vector<double>& scaled) {
+    const double beta = 0;
     scaled.resize(static_cast<std::size_t>(n_ao)
                   * static_cast<std::size_t>(n_occ));
     for (int o = 0; o < n_occ; ++o) {
@@ -63,6 +53,22 @@ void build_density_weighted(const linalg::RealMatrix& C,
     }
     dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao,
            C.data(), &n_ao, &beta, W.data(), &n_ao);
+}
+
+/// @brief Density \f$P=f\,C_{occ}C_{occ}^{\mathsf T}\f$ and its
+///        energy-weighted partner \f$W=f\,C_{occ}\,\mathrm{diag}(\varepsilon)
+///        \,C_{occ}^{\mathsf T}\f$ [e], [eV·e].
+///
+/// Two GEMMs sharing one scaled copy of the occupied block. As scalar triple
+/// loops the pair costs `2 * n_occ * n_ao^2` strided accesses per spin channel
+/// — 2.9e10 for a 1088-atom cell, which was 83% of a single-point run.
+void build_density_weighted(const linalg::RealMatrix& C,
+                            const linalg::RealVector& eps_orb, int n_ao,
+                            int n_occ, double fill, linalg::RealMatrix& P,
+                            linalg::RealMatrix& W,
+                            std::vector<double>& scaled) {
+    build_density(C, n_ao, n_occ, fill, P);
+    weighted_density(C, eps_orb, n_ao, n_occ, fill, W, scaled);
 }
 
 /// @brief Diagonal of \f$PS\f$ — the Mulliken AO populations.
@@ -116,28 +122,37 @@ const Dftb3obPair& pair_3ob(int za, int zb) {
 
 // Uniform eight-point Lagrange interpolation. Accumulate all eight
 // channels together so each point is read exactly once.
-void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8]) {
+static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8],
+                          double* derivative = nullptr) {
+    if (derivative)
+        std::fill_n(derivative, 8, 0.);
     std::fill_n(out, 8, 0.);
     const double end = p.n_grid * p.grid;
     if (r >= end + 1)
         return;
     int last = std::clamp(static_cast<int>(r / p.grid) + 4, 8, p.n_grid);
-    auto sample = [&](double distance, double* y) {
+    auto sample = [&](double distance, double* y, double* slope = nullptr) {
         const double x = distance / p.grid - (last - 7);
         for (int i = 0; i < 8; ++i) {
-            double w = 1;
+            // Product rule without division by x-j, including exact knots.
+            double w = 1, dw = 0;
             for (int j = 0; j < 8; ++j)
-                if (i != j)
+                if (i != j) {
+                    dw = (dw * (x - j) + w) / (i - j);
                     w *= (x - j) / (i - j);
+                }
             const auto& t = p.sk[last - 8 + i];
             const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp,
                                 t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
             for (int k = 0; k < 8; ++k)
                 y[k] += w * v[k];
+            if (slope)
+                for (int k = 0; k < 8; ++k)
+                    slope[k] += dw * v[k] / p.grid;
         }
     };
     if (r < end) {
-        sample(r, out);
+        sample(r, out, derivative);
         return;
     }
     // Quintic continuation to zero over the last Bohr, matching value,
@@ -155,19 +170,9 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8]) {
         const double b = -15 * m[k] + 7 * d - dd;
         const double c = 6 * m[k] - 3 * d + 0.5 * dd;
         out[k] = ((c * x + b) * x + a) * x * x * x;
+        if (derivative)
+            derivative[k] = -((5 * c * x + 4 * b) * x + 3 * a) * x * x;
     }
-}
-
-/// d(channel)/dR [1/Bohr] via central difference of the same interpolant.
-void interp_3ob_sk_dr(const Dftb3obPair& p, double r_bohr, double dout[8]) {
-    constexpr double h = 1.0e-5; // Bohr
-    const double rp = r_bohr + h;
-    const double rm = std::max(r_bohr - h, 1.0e-8);
-    double op[8], om[8];
-    interp_3ob_sk(p, rp, op);
-    interp_3ob_sk(p, rm, om);
-    for (int i = 0; i < 8; ++i)
-        dout[i] = (op[i] - om[i]) / (rp - rm);
 }
 
 double rep_3ob(const Dftb3obPair& p, double r_bohr) {
@@ -291,8 +296,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
 
     const Dftb3obPair& p_ab = pair_3ob(za, zb);
     double ch[8], dch[8];
-    interp_3ob_sk(p_ab, r, ch);
-    interp_3ob_sk_dr(p_ab, r, dch);
+    interp_3ob_sk(p_ab, r, ch, dch);
     double Hsp = ch[1], Hpps = ch[2], Hppp = ch[3];
     double Ssp = ch[5], Spps = ch[6], Sppp = ch[7];
     double dHss = dch[0], dHsp = dch[1], dHpps = dch[2], dHppp = dch[3];
@@ -303,8 +307,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     if (ea.n_ao == 4 && za != zb) {
         const Dftb3obPair& p_ba = pair_3ob(zb, za);
         double rev[8], drev[8];
-        interp_3ob_sk(p_ba, r, rev);
-        interp_3ob_sk_dr(p_ba, r, drev);
+        interp_3ob_sk(p_ba, r, rev, drev);
         Hps = rev[1];
         Sps = rev[5];
         dHps = drev[1];
@@ -377,7 +380,8 @@ void analytic_forces_3ob(
     const linalg::RealMatrix& C, const linalg::RealVector& eps, AccReal* fx,
     AccReal* fy, AccReal* fz, bool want_forces,
     double* stress_voigt /* nullable, length 6 */, double vol_a3,
-    const Dftb3Scc* third, const std::vector<double>& dV) {
+    const Dftb3Scc* third, const std::vector<double>& dV,
+    const linalg::RealMatrix& P) {
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx =
             x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
@@ -388,15 +392,15 @@ void analytic_forces_3ob(
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
 
-    linalg::RealMatrix P = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
     {
         std::vector<double> scaled;
-        build_density_weighted(C, eps, n_ao, n_occ, 2.0, P, W, scaled);
+        weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
     }
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
-    const double fscale = kHa2eV / kBohr2A;
+    const double fscale =
+        third ? units::kHartreePerBohrInEvPerAngstrom : kHa2eV / kBohr2A;
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
