@@ -1,4 +1,4 @@
-"""SHAKE/RATTLE/LINCS configuration is shared by the drivers and task replay."""
+"""Distance constraints, including local SETTLE water registration."""
 import pytest
 from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
@@ -56,15 +56,22 @@ def test_lincs_registers_on_cpu_and_is_refused_on_cuda():
 
 def test_settle_registration_validates_geometry_and_tags():
     for bad in (0, -1, float("inf"), float("nan")):
-        for args in ((bad,), (1, bad), (1, 1, bad), (1, 1, 2)):
+        for args in ((bad,), (1, bad), (1, 1, bad)):
             with pytest.raises(ValueError):
                 FixSettle(*args)
+    with pytest.raises(ValueError):
+        FixSettle(1, 1, 2)
     fix = FixSettle(1)
     with pytest.raises(ValueError, match="distinct"):
         fix.add_water(12, 13, 12)
-    if hasattr(_cpp, "_CudaMD"):
-        with pytest.raises(ValueError, match="cpu"):
-            MD(device="cuda").set_observer(fix)
+
+
+def test_settle_device_guard_rejects_cuda(monkeypatch):
+    # Exercise the Python guard before native dispatch, even in a CPU build.
+    sim = MD(device="cpu")
+    monkeypatch.setattr(sim, "device", "cuda")
+    with pytest.raises(ValueError, match="FixSettle.*cpu"):
+        sim.set_observer(FixSettle(1))
 
 
 def test_settle_run_owns_tag_snapshot():

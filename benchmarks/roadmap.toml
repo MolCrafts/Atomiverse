@@ -690,6 +690,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "md.settle-python"
+chapter = "molecular-dynamics.md"
+label = "Python SETTLE rigid water"
+scope = "Local MD.set_observer(FixSettle) with stable water tags, positions and tangent velocities through 100 steps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS RATTLE snapshots and free translation in regressions/md/constraints/settle_python.py. CUDA SETTLE has a native C++ interface."
+
+[[capabilities]]
 id = "md.lincs"
 chapter = "molecular-dynamics.md"
 label = "LINCS distance constraints"

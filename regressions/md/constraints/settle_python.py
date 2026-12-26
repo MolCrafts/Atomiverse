@@ -46,7 +46,9 @@ def columns(frame, prefix):
 
 
 def replay():
-    for line in Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines():
+    for line in (
+        Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines()
+    ):
         pin = json.loads(line)
         target = (np.array(pin["x"]) + 24 * np.array(pin["image"])).reshape(-1, 3)
         velocity = np.array(pin["v"]).reshape(-1, 3)
@@ -66,10 +68,19 @@ def replay():
         error = np.max(abs(length / [OH, HH, OH] - 1))
         residual = np.max(abs(np.sum(dr * dv, axis=2) / length))
         assert error <= 1e-10 and residual <= 1e-10
-        print(json.dumps(dict(case=pin["case"], step=pin["step"], version=pin["version"],
-                              x_rel=np.max(abs((x-target)/target)),
-                              v_rel=np.max(abs((v-velocity)/velocity)),
-                              distance=error, residual=residual)))
+        print(
+            json.dumps(
+                dict(
+                    case=pin["case"],
+                    step=pin["step"],
+                    version=pin["version"],
+                    x_rel=np.max(abs((x - target) / target)),
+                    v_rel=np.max(abs((v - velocity) / velocity)),
+                    distance=error,
+                    residual=residual,
+                )
+            )
+        )
 
     half = 1.5139 / 2
     x = 5 + np.array([[0, np.sqrt(OH**2 - half**2), 0], [-half, 0, 0], [half, 0, 0]])
