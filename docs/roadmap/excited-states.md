@@ -10,7 +10,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | ΔSCF / MOM / IMOM | ✓ | ✓ | `UHF::delta_scf` with frozen (IMOM) or updated (MOM) occupied orbitals. Both backends match PySCF 2.15.1 for N₂ and water in STO-3G. |
-| CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness |
+| CIS / TDA (RHF) | ✓ | ◐ | CUDA supports dense Cartesian spaces up to 512 orbital pairs. `TDA<RHF>::run` after `RHF::run`. Singlet and triplet energies, transition dipoles and strengths verified for Cartesian CH₂O/6-31G* and CH₄/STO-3G against PySCF 2.15.1 in double, mixed and single modes with FP64 electronic arithmetic. The `regressions/scf/tddft/cis` replay checks complete methane multiplets and exact triplet darkness [evidence](../../regressions/scf/tddft/cis/cis.py) CPU Python exposes both channels through `TDA(rhf).run(n_states, channel)`. |
 | Spin-conserving CIS / TDA (UHF) | ✓ | ✓ | `TDA<UHF>::run` after `UHF::run`. PySCF 2.15.1, Cartesian STO-3G, triplet O₂ and doublet H₂O⁺, all 30 and 22 roots. Dense limit 512 singles |
 | TDHF / RPA (RHF) | ✓ | ○ | `TDHF<RHF>::run` after `RHF::run` (`pyscf.tdscf.rhf.TDHF`) |
 | CIS(D) | ✓ | ○ | `CISD<RHF>::run` after `RHF::run`. Not an `RHF` member |

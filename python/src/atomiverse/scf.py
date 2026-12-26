@@ -74,6 +74,11 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    After ``rhf.run(frame)``, request the lowest CIS roots. The returned
+    ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
+    and dimensionless strengths. Triplet moments and strengths vanish.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each

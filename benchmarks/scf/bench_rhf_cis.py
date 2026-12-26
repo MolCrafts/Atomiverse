@@ -1,7 +1,7 @@
 """Closed-shell singlet and triplet spectra from one fresh RHF per participant."""
 
 from benchmarks.framework.specification import Check, Method, Row, System
-from benchmarks.scf.hf import eight_water_chain, row, systems
+from benchmarks.scf.hf import eight_water_chain, row
 
 _h = 0.629118
 _methane = System(
@@ -31,7 +31,7 @@ SPEC = Method(id="rhf-cis", rows=[])
 for suffix, basis, molecules, roots in (
     ("methane", "STO-3G", [_methane], 20),
     ("formaldehyde", "6-31G*", [_formaldehyde], 208),
-    ("water", "STO-3G", [eight_water_chain(), *systems("water_chain16")], 8),
+    ("water", "STO-3G", [eight_water_chain()], 640),
 ):
     rhf = row("RHF", suffix, "cis", basis, [], guess="minao", energy_atol=1e-6)
     SPEC.rows.append(

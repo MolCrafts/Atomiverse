@@ -206,3 +206,19 @@ Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
 have different representations and require their own validation. This command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
+
+## RHF CIS
+
+Run `python -m benchmarks run --method rhf-cis --tier performance --threads 1 --repeats 5`
+with the HF extension and PySCF. Each call converges a fresh Cartesian RHF
+reference, then reuses it for the full singlet and triplet spectra. Methane
+and formaldehyde use the [archived inputs](../../regressions/scf/tddft/cis/REFERENCE.md).
+The eight-water chain has 56 STO-3G functions and 640 occupied–virtual pairs.
+Requesting the full space avoids truncating multiplets and exhausting the
+Davidson subspace on a cluster of low roots. Both engines use an energy
+threshold of 1e-12 Ha and an orbital gradient threshold of 1e-8, with a
+1e-9 residual threshold for iterative TDA. Neither applies a separate density
+threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
+sum of strengths and the dipole product MᵀM. These quantities are unchanged
+by signs or orthogonal mixing within the group. The archived replay also
+checks the individual aligned vectors.
