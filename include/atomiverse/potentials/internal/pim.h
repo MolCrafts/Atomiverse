@@ -1,5 +1,6 @@
 #pragma once
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 
 namespace ATV::potentials::internal {
@@ -20,6 +21,21 @@ inline void validate_pim(const auto& pim) {
             throw std::invalid_argument("PimInducedDipole: alpha_by_type "
                                         "entries must be finite and >= 0");
     }
+}
+
+struct PimSite {
+    double alpha, inv_root;
+};
+
+// Unlisted types and padding lanes have no induced moment.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline PimSite pim_site(int type, const double* types, std::size_t count) {
+    if (type < 0 || static_cast<std::size_t>(type) >= count)
+        return {0, 0};
+    const double alpha = types[type];
+    return {alpha, alpha > 0 ? 1 / std::sqrt(alpha) : 0};
 }
 
 // λ3 and λ5 multiply the permanent and induced fields. The force

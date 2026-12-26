@@ -23,12 +23,6 @@ PimInducedDipole::PimInducedDipole(double cutoff_,
     potentials::internal::validate_pim(*this);
 }
 
-double PimInducedDipole::alpha_of(int type) const {
-    if (type < 0 || static_cast<std::size_t>(type) >= alpha_by_type.size())
-        return 0.0;
-    return alpha_by_type[static_cast<std::size_t>(type)];
-}
-
 void PimInducedDipole::build(const BuildContext& ctx) {
     potentials::internal::validate_pim(*this);
     // Match Frame::grow's initial allocation for small, growing systems.
@@ -69,10 +63,11 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     const double a3 = thole_a * thole_a * thole_a;
     bool any_pol = false;
     for (int i = 0; i < n; ++i) {
-        const double ai = alpha_of(static_cast<int>(type[i]));
-        alpha_[i] = ai;
-        inv_root_[i] = ai > 0 ? 1 / std::sqrt(ai) : 0;
-        any_pol |= ai > 0;
+        const auto site = potentials::internal::pim_site(
+            type[i], alpha_by_type.data(), alpha_by_type.size());
+        alpha_[i] = site.alpha;
+        inv_root_[i] = site.inv_root;
+        any_pol |= site.alpha > 0;
     }
 
     if (!any_pol) {
@@ -194,14 +189,10 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
 
     // E_pol = −½ Σ μ · E^perm  [eV]
     double e = 0.0;
-    for (int i = 0; i < n; ++i) {
+    for (std::size_t i = 0; i < 3 * count; i += 3) {
         e -= 0.5
-             * (last_mu_[static_cast<std::size_t>(3 * i + 0)]
-                    * e_perm_[static_cast<std::size_t>(3 * i + 0)]
-                + last_mu_[static_cast<std::size_t>(3 * i + 1)]
-                      * e_perm_[static_cast<std::size_t>(3 * i + 1)]
-                + last_mu_[static_cast<std::size_t>(3 * i + 2)]
-                      * e_perm_[static_cast<std::size_t>(3 * i + 2)]);
+             * (last_mu_[i] * e_perm_[i] + last_mu_[i + 1] * e_perm_[i + 1]
+                + last_mu_[i + 2] * e_perm_[i + 2]);
     }
     e_pol_ = k * e;
     f.meta.get(kEnergy) += e_pol_;

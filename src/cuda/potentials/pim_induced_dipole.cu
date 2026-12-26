@@ -52,17 +52,17 @@ __global__ void reset_status(Status* status) {
     }
 }
 __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
-                       int count, const double* seed) {
+                       std::size_t count, const double* seed) {
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= t.clusters * width || w.status->error != Failure::None)
         return;
     const int i = t.index[s];
     const int type = i >= 0 ? atoms.type[i] : -1;
-    const double a = type >= 0 && type < count ? types[type] : 0;
-    w.alpha[s] = a;
-    w.root[s] = a > 0 ? 1 / sqrt(a) : 0;
+    const auto site = potentials::internal::pim_site(type, types, count);
+    w.alpha[s] = site.alpha;
+    w.root[s] = site.inv_root;
     w.charge[s] = i >= 0 ? atoms.charge[i] : 0;
-    if (a > 0)
+    if (site.alpha > 0)
         atomicExch(&w.status->active, 1);
     for (int c = 0; c < 3; ++c) {
         w.mu[0][c][s] =
