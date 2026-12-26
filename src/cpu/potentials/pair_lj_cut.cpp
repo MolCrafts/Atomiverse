@@ -333,23 +333,8 @@ struct LJCutKernel {
 /// Excluded / out-of-cutoff lanes are masked to zero contributions
 /// via xsimd::select — branch-free.
 ///
-/// Bit-identicality: per-lane SIMD ops on NEON / AVX use plain
-/// (non-FMA) multiplies and adds (xsimd 11.2.0 routes operator*/+
-/// to vmulq/vaddq, not vfmaq), and division uses vdivq_f64 (full
-/// IEEE divide). The horizontal accumulation into per-atom force
-/// (`fi_x`), per-thread force buffers (`fxt_ptr[j]`), energy and
-/// virial is performed by extracting lanes one at a time and
-/// adding them in the *same* linear order as the original scalar
-/// loop. This preserves the exact summation tree, so per-pair
-/// contributions are bit-identical iff the per-lane intermediates
-/// (`r2`, `fpair`, `fxp`, etc.) are bit-identical to scalar.
-///
-/// The one residual ULP risk is `-ffp-contract=on` (clang default):
-/// the *scalar* baseline may emit a fused multiply-add for
-/// `dx*dx + dy*dy + dz*dz` written in a single statement, while
-/// xsimd's batch operator+ stays unfused. We measure and report
-/// the actual delta; if it exceeds 1e-12 the spec acceptance gate
-/// (ac-012) will need a tolerance refinement (caller's call).
+/// The batch reduction changes the summation order. The lattice-sum
+/// virial test in test_pair_lj_cut.cpp checks the stress specialization.
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
@@ -711,7 +696,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
 
-    // The exclusion-filtered CSR (scale-0 pairs dropped, weights per slot),
+    // Filtered CSR without excluded pairs (optional weights per slot),
     // or the upstream CSR directly — no copy, no per-pair branch.
     const md::PairRows rows = use_filtered
                                   ? md::PairRows{filtered_inum_,
