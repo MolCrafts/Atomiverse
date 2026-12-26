@@ -2,9 +2,10 @@
 
 from copy import deepcopy
 
+import numpy as np
 import pytest
 
-from benchmarks.periodic.gpw_spectra import check, deck, parity
+from benchmarks.periodic.gpw_spectra import check, deck, gaussian_window, parity
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
 
@@ -134,3 +135,14 @@ def test_check_requires_one_finite_mesh_edge_pair(edges):
         records["ATV_EDGES"] = edges
     with pytest.raises(ValueError, match="ATV_EDGES"):
         check("si-mesh", records, pin)
+
+
+def test_gaussian_window_counts_half_a_peak_at_the_cutoff():
+    grid = np.linspace(-1, 1, 401)
+    levels = [[0], [-0.5]]
+    total, bound = gaussian_window(levels, [0.75, 0.25], grid, 0)
+    assert total == pytest.approx(1.25, abs=1e-12)
+    assert 0 < bound < 0.01
+    assert gaussian_window(levels, [0.75, 0.25], grid[::2], 0)[1] == pytest.approx(
+        4 * bound
+    )

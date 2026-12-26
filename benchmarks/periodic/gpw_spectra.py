@@ -111,6 +111,23 @@ def parity(case, records, cpu):
     return failures
 
 
+def gaussian_window(levels, weights, grid, cutoff):
+    """Integrate the spin-degenerate Si spectrum and bound linear interpolation."""
+    sigma = 0.025
+    scale = math.sqrt(2) * sigma
+    integral = math.fsum(
+        weight * (math.erf((cutoff - e) / scale) - math.erf((grid[0] - e) / scale))
+        for weight, row in zip(weights, levels, strict=True)
+        for e in row
+    )
+    # The interpolation error kernel is bounded by h²/8 even on
+    # the clipped last interval. Integral |Gaussian''| = 4 φ(1) / σ².
+    h = np.diff(grid).max()
+    curvature = 4 / (math.sqrt(2 * math.pi * math.e) * sigma**2)
+    mass = 2 * sum(w * len(row) for w, row in zip(weights, levels, strict=True))
+    return integral, mass * h**2 * curvature / 8
+
+
 def check(case, records, pin):
     """Evaluate external and historical gates separately, with no energy alignment."""
     path = "path" in case
@@ -148,6 +165,7 @@ def check(case, records, pin):
     values = rows[:, 4:]
     delta = compare_values(values[:, :count], levels[:, :count], 1e-3, 0)
     mesh = np.asarray(records["ATV_QUADRATURE"])
+    diagnostics = {}
     checks = {
         "quadrature": compare_values(mesh, pin["weight_kfrac"], 1e-12, 0)["pass"]
         and abs(mesh[:, 0].sum() - 1) <= 1e-12,
@@ -175,7 +193,7 @@ def check(case, records, pin):
                 )
 
             expected = crossings(levels, pin["fermi_ha"])
-            checks["crossing"] = expected.size > 0 and np.array_equal(
+            checks["crossing"] = np.array_equal(expected, [9, 10]) and np.array_equal(
                 crossings(values, mu), expected
             )
         else:
@@ -212,6 +230,28 @@ def check(case, records, pin):
             occupations, [8, 8] if uks else [18 if na else 16], 1e-6, 0
         )["pass"]
         checks["integral"] = abs(details[0] - occupations.sum()) <= (2 if na else 1.5)
+        if not na and not uks and len(mesh) == 2:
+            # Fixed occupations in the Si RKS decks. Compare the weighted
+            # count independently of the broadened spectrum through the VBM.
+            count = sum(
+                w * sum(row["occupation"])
+                for w, row in zip(mesh[:, 0], ref, strict=True)
+            )
+            checks["weighted_electrons"] = abs(count - 16) <= 1e-12
+            lower = bins[0, 0]
+            upper = records["ATV_EDGES"][0][0]
+            checks["vbm"] = abs(upper - values[:, 7].max()) <= 1e-12
+            exact, bound = gaussian_window(values, mesh[:, 0], bins[:, 0], upper)
+            checks["finite_window"] = (
+                lower < upper <= bins[-1, 0] and abs(details[0] - exact) <= bound
+            )
+            diagnostics.update(
+                cp2k_electrons=float(occupations.sum()),
+                weighted_electrons=count,
+                integral=details[0],
+                analytic=exact,
+                bound=bound,
+            )
         if not na:
             checks["mesh_gap"] = gap * HARTREE_IN_EV >= 0.1
         if uks:
@@ -221,6 +261,7 @@ def check(case, records, pin):
             checks["closure"] = abs(sum(details[1:]) - details[0]) <= 0.05
     return {
         "failures": [key for key, ok in checks.items() if not ok],
+        **diagnostics,
         "energy_error_ha": energy - pin["energy_ha"],
         "level_error_ha": delta["max_abs_error"],
     }

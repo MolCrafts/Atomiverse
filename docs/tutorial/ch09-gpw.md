@@ -347,6 +347,29 @@ The full anchor suite (H₂ / Ar / H₂O / ZnO / NaCl single points, forces vs t
 FD oracle, geoopt, AIMD, OT-vs-diag) lives in `/* benchmarks removed; re-add later */ gpw/validation/` —
 every case is a minimal textbook system and runs in minutes.
 
+## Frozen bands and Gaussian DOS
+
+With GPW and benchmarks enabled in a build directory named `build`, run
+these Si comparisons from the repository root.
+
+```bash
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path si-weighted uks-mesh
+```
+
+The first case converges a density on a 2 × 2 × 2 mesh, then solves the
+frozen Hamiltonian at 16 path points. `Bands::set_diamond_path(4)` counts
+both endpoints of each segment. CP2K counts three intervals. The other
+two cases use the SCF mesh itself. Set `Dos::use_method_k_list` to keep
+explicit weights. Otherwise a successful DOS calculation replaces the
+method mesh with a uniform cubic one. Exceptions restore the input mesh.
+
+Read energies in Hartree and the DOS in states per Hartree. Spin rows
+follow each k point in alpha, beta order. The Gaussian curve has width
+0.025 Ha. Its integral through the valence edge can exclude occupied
+tails. Compare the electron count using weighted occupations and check
+the finite window separately. CP2K prints a normalized histogram.
+See the [spectral checks](../roadmap/dft.md) for coverage and limits.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

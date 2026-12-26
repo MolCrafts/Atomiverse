@@ -1076,7 +1076,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open |
 | PW bands / DOS | ✓ | ○ | [pw/bands-dos][pw-bands] |
-| GPW bands / DOS | ◐ | ○ | [Si and Na spectral checks][gpw-bands]. CUDA projects supplied spin potentials and integrates supplied mesh levels in internal tests. Public spectra need device-resident multi-k convergence and metallic occupations. |
+| GPW bands / DOS | ◐ | ○ | [Si and Na spectral checks][gpw-bands]. CUDA projects supplied spin potentials and integrates supplied mesh levels in internal tests. Public spectra need device-resident multi-k convergence and metallic occupations. The device tests above belong to a separate experimental branch. CP2K checks still miss 150 Ry Na spectra and the ordinary-screening 600 Ry Na path. |
 
 ## 7. Validation gaps
 

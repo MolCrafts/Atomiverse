@@ -583,25 +583,21 @@ The two curves have different normalization and cannot be compared binwise.
 For future FP64 backend comparisons require identical dimensions and spin
 labels and relative error at most 1e-9 with a 1e-12 absolute floor at zero.
 
-### Device Gaussian reduction
+### Unequal Si weights
 
-Two blocks find the highest occupied and lowest empty levels in linear
-work over the spin and k rows. They compare energy first and prefer the
-earlier spin and k row on ties, preserving the CPU scan order. Row ranks
-and the reporting cap exclude padded entries. An absent conduction edge
-has index −1 so the caller can distinguish it from a zero energy.
-
-The internal DOS operation takes sorted mesh levels and a device cutoff.
-A block scans the first and last retained level in each spin and k row
-to set the common grid when no window is specified. Each (spin, bin)
-block reduces the Gaussian sum above over the retained levels using CUB.
-The final blocks integrate the summed curve and each spin channel separately. If the
-cutoff lies a fraction `t` across an interval of width `h`, the contribution
-is `t h [2 D_i + t (D_{i+1} - D_i)] / 2`, the integral of the linear
-interpolant. Work scales as spins × bins × k points × retained bands.
-Only the output curves, grid and count need global storage beyond the inputs.
-The kernel comparison checks broadening and integration given levels.
-It does not validate the SCF, occupations or path eigensystem.
+Use the occupations printed for each SCF mesh point and the normalized
+weights from the same solve. Require \(\sum_{kn}w_k f_{kn}=16\) within
+\(10^{-12}\) and independently sum the CP2K DOS occupation column.
+For a finite window from the first bin to the VBM, integrate each Gaussian
+analytically with the normal CDF. The reference is
+\(2\sum_{kn} w_k [\Phi((b-\epsilon_{nk})/\sigma)-\Phi((a-\epsilon_{nk})/\sigma)]\).
+For linear interpolation on a grid with maximum spacing \(h\), the
+integrated error kernel is at most \(h^2/8\), including a clipped final
+interval. Each normalized Gaussian has integrated absolute second derivative
+\(4\phi(1)/\sigma^2\), where \(\phi\) is the standard normal density.
+Multiply these bounds by the total spectral weight. The historical
+[14.5, 17.5] check remains visible separately. The 3:1 case gives about
+14.32 below the VBM versus 16 CP2K electrons over all occupied states.
 
 ### Frozen path and parity checks
 
@@ -609,11 +605,10 @@ CP2K 2026.2 uses `do_calculate_band_structure` and `calculate_kp_orbitals`
 in `qs_band_structure.F` to reuse the converged potential. As in
 `do_general_diag_kp` in `qs_scf_diagonalization.F`, each point solves
 the generalized Hermitian problem. For a supplied frozen grid potential,
-the device workspace integrates Bloch AOs and adds the fixed Hamiltonian,
+the CPU method integrates Bloch AOs and adds the fixed Hamiltonian,
 `H = H0 + w χ† diag(V) χ`. The prepared canonical transform satisfies
 `X† S X = I`, so the retained eigenvalues equal those of `X† H X`.
-Adjacent points with equal rank share an eigenvalue-only batch on supported
-toolkits. Each row keeps its original path position. For N AOs, G grid
+Each row keeps its original path position. For N AOs, G grid
 points and rank M the cost per point is O(G N² + N² M + M³).
 The basis, H0 and X persist across spins. No path density is formed.
 
@@ -624,24 +619,11 @@ python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path > 
 python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path --cpu-records si.jsonl
 ```
 
-The second command checks the CPU replay for repeatability. For a device
-comparison add `--backend cuda` to that command. It sends `gpw.cuda` to
-the client and fails if the client cannot run the requested calculation.
-The replay requires one complete, finite set of spectral records per case,
-including the edge pair even for a metallic mesh.
-
-For FP64 comparisons, pass the CPU JSON lines to `--cpu-records`.
-The checker compares every level, edge energy, count and grid sample
-using |device − CPU| ≤ 1e-12 + 1e-9 |CPU|. A zero CPU reference
-therefore admits an absolute difference up to 1e-12. Spin labels
-and path edge indices must match exactly. The internal solve checks a
-supplied potential independently of multi-k SCF convergence.
-
-`FrozenPath` prepares the path AO table and canonical transforms at setup,
-then projects each supplied spin potential on the same stream. `MeshDos`
-uses the SCF mesh weights and retained ranks. The device VBM or supplied
-chemical potential sets its cutoff. Retrieval returns the device integrals
-for both spin channels. These stages are tested with supplied inputs only.
+The second command checks repeatability. It requires one complete,
+finite set of spectral records per case, including the edge pair even for
+a metallic mesh. Every level, edge energy, count and grid sample must agree
+within 1e-12 + 1e-9 times the absolute reference value. Spin labels and
+path edge indices must match exactly.
 
 ### External records and limits
 
