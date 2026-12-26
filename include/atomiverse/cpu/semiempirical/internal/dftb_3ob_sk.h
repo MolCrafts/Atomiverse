@@ -18,6 +18,11 @@ void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S,
 double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b);
 const Dftb3obElement& element_3ob(int z);
 const Dftb3obPair& pair_3ob(int za, int zb);
+// Pair grids can extend beyond both homoatomic grids (N-H, N-O).
+inline double sk_cutoff_3ob(int a, int b) {
+    const auto& pair = pair_3ob(a, b);
+    return pair.grid * pair.n_grid + 1.;
+}
 double rep_3ob(const Dftb3obPair& p, double r_bohr);
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
                        int za, int zb, double dx, double dy, double dz,

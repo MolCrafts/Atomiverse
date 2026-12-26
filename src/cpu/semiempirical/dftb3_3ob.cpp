@@ -44,7 +44,7 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
             dist[a * species.size() + b] = dist[b * species.size() + a] = r;
             if (!std::isfinite(r))
                 throw std::invalid_argument("DFTB3: nonfinite distance");
-            if (r > std::max(el[a]->r_cut, el[b]->r_cut) + 1)
+            if (r > internal::sk_cutoff_3ob(z[a], z[b]))
                 continue;
             internal::fill_sk_block_3ob(*el[a], *el[b], z[a], z[b], dx, dy, dz,
                                         r, h0, s, offset[a], offset[b]);

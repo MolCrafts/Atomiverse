@@ -427,7 +427,7 @@ void analytic_forces_3ob(
             const double dir[3] = {dx / r, dy / r, dz / r};
             double dE_dbond[3] = {0, 0, 0}; // ∂E/∂bond [Ha/Bohr]
 
-            if (r <= std::max(ea.r_cut, eb.r_cut) + 1) {
+            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b])) {
                 fill_sk_block_deriv_3ob(ea, eb, Z[static_cast<std::size_t>(a)],
                                         Z[static_cast<std::size_t>(b)], dx, dy,
                                         dz, r, dH0, dS, 0, 0);

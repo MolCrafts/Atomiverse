@@ -2322,7 +2322,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
             const auto& eb = *el[static_cast<std::size_t>(b)];
             double dx, dy, dz;
             const double r = dist(a, b, dx, dy, dz);
-            if (r > std::max(ea.r_cut, eb.r_cut) + 1)
+            if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
                 continue;
             fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)],
                               Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
