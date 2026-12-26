@@ -161,10 +161,12 @@ id = "post-hf.fci.energy"
 chapter = "post-hf.md"
 label = "Closed-shell full CI energy"
 scope = "All-electron, full spatial RHF basis with up to 14 orbitals and 2000 determinants. Total and correlation energies for He, H2, water and its dication in Cartesian STO-3G."
-rows = []
+rows = ["fci.sto3g.energy"]
+cpu_rows = ["fci.sto3g.energy"]
+cuda_rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "The public CPU and CUDA FCI replay in regressions/scf/multireference matches PySCF 2.15.1 within 1e-6 Ha. No live benchmark row exists."
+reason = "CPU Python compares with live PySCF at 1e-8 Ha. Native CUDA evidence remains in regressions/scf/multireference at 1e-6 Ha."
 
 [[capabilities]]
 id = "hf.rhf.energy"
@@ -609,6 +611,16 @@ cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
 
 [[capabilities]]
+id = "dft.xdm.molecular"
+chapter = "dft.md"
+label = "Molecular XDM(BJ)"
+scope = "Neutral restricted H/O STO-3G determinants and supplied free-atom data. Two-body energies and explicit forces at fixed density-derived parameters."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived postg comparisons in regressions/scf/dispersion/molecular-xdm. No live benchmark comparison row."
+
+[[capabilities]]
 id = "dft.d3zero.forces"
 chapter = "dft.md"
 label = "Isolated molecular PBE-D3(0)"
@@ -616,6 +628,18 @@ scope = "Two-body correction energy and analytic forces for water and eight wate
 rows = ["d3zero.pbe.forces"]
 cpu_rows = ["d3zero.pbe.forces"]
 cuda_rows = ["d3zero.pbe.forces"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public Evaluate client and s-dftd3 must be on PATH."
+
+[[capabilities]]
+id = "dft.d3bj.forces"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D3(BJ)"
+scope = "Two-body correction energy and analytic forces for water and eight waters against live simple-dftd3 1.7.0. No ATM or stress."
+rows = ["d3bj.pbe.forces"]
+cpu_rows = ["d3bj.pbe.forces"]
+cuda_rows = ["d3bj.pbe.forces"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
@@ -698,6 +722,16 @@ cuda_rows = [
 cpu = "implemented"
 cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
+
+[[capabilities]]
+id = "md.lincs"
+chapter = "molecular-dynamics.md"
+label = "LINCS distance constraints"
+scope = "One force-free Verlet step with coupled bonds and a 1–3 distance, orders 1, 4 and 8. Includes periodic images and the initial and step virials of a rotating square."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."
 
 [[capabilities]]
 id = "excited-states.uhf-tda"
@@ -878,6 +912,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "electrodes.pim.scf"
+chapter = "electrodes.md"
+label = "Self-consistent induced dipoles"
+scope = "C++ Evaluate with minimum-image bulk polarization, optional Thole and Tang–Toennies damping, forces and virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
 
 [[capabilities]]
 id = "longrange.ewald-2d"
