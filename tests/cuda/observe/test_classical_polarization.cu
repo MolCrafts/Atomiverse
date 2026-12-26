@@ -34,15 +34,16 @@ class ClassicalPolarization : public ::testing::Test {
             const int shift = i == 512 ? 0 : (i < 256 ? 4096 : -4096);
             for (int d = 0; d < 3; ++d)
                 host.span(kAtom_image)(i, d) = d - 1 + shift;
-            device = cpu::to_cuda(host);
-            cpu::Context ctx;
-            ref.launch({ctx, host, 0, 0});
         }
-        void TearDown() override {
-            observer.destroy({runtime, empty});
-            ATV::cuda::destroy(device);
-        }
-    };
+        device = cpu::to_cuda(host);
+        cpu::Context ctx;
+        ref.launch({ctx, host, 0, 0});
+    }
+    void TearDown() override {
+        observer.destroy({runtime, empty});
+        ATV::cuda::destroy(device);
+    }
+};
 } // namespace
 
 TEST_F(ClassicalPolarization, LaunchReturnsZeroForEmptyFrame) {
