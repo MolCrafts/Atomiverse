@@ -52,6 +52,9 @@
 #ifdef ATV_HAS_HF
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
@@ -429,6 +432,18 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmOniom;
+    nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
+        .def(
+            "set_engine",
+            [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
+                return self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::rv_policy::reference_internal,
+            nb::keep_alive<1, 2>(),
+            "Borrow a restricted Hartree-Fock engine for the vacuum model.");
+#endif
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;

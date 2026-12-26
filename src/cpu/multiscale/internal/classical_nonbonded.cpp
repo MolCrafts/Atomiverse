@@ -4,7 +4,6 @@
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
-#include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -47,7 +46,9 @@ ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti,
     auto it = table_.find(key_(ti, tj));
     if (it != table_.end())
         return it->second;
-    return {};
+    throw std::invalid_argument(
+        "ClassicalNonbonded: missing LJ pair coefficient (supply diagonals or "
+        "an explicit pair)");
 }
 
 double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
@@ -57,15 +58,7 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
     if (n == 0)
         return 0.0;
 
-    std::vector<int> atoms;
-    if (rows.empty()) {
-        atoms.resize(static_cast<std::size_t>(n));
-        for (int i = 0; i < n; ++i)
-            atoms[static_cast<std::size_t>(i)] = i;
-    } else {
-        atoms = rows;
-    }
-    const int m = static_cast<int>(atoms.size());
+    const int m = rows.empty() ? n : static_cast<int>(rows.size());
     if (m < 2)
         return 0.0;
 
@@ -86,11 +79,11 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
     const double ke = qqrd2e;
     double e = 0.0;
     for (int a = 0; a < m; ++a) {
-        const int i = atoms[static_cast<std::size_t>(a)];
+        const int i = rows.empty() ? a : rows[a];
         const int ti = type[i];
         const double qi = static_cast<double>(charge[i]);
         for (int b = a + 1; b < m; ++b) {
-            const int j = atoms[static_cast<std::size_t>(b)];
+            const int j = rows.empty() ? b : rows[b];
             const int tj = type[j];
             double dx = x[j] - x[i];
             double dy = y[j] - y[i];

@@ -116,6 +116,8 @@ See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestr
 
 ::: ATV::cpu::gpw::PlusUOccupation
 
+::: ATV::cpu::QmmmOniom
+
 ::: ATV::cpu::semiempirical::AM1
 
 ::: ATV::cpu::semiempirical::AM1BCCCharges
