@@ -80,11 +80,20 @@ with the same pins and bounds. The client reconstructs the input by tag
 after priming, then orders forces by Frame tag and radii by `radius_tags`.
 It converts the extensive `stress` components from kcal/mol to kJ/mol.
 
-For timing with OpenMM installed, run
-`OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py`.
-This uses the periodic `md.gb-obc2-cpu` lattice with 37 sites per side,
-a 10 Å cutoff and a 0.5 Å skin. After one warmup, five alternating
-single points move the species in opposite directions. Each measurement
+With OpenMM installed, choose either timing input from the repository root.
+
+```sh
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --system villin
+```
+
+The default is the periodic `md.gb-obc2-cpu` lattice with 37 sites per side.
+The second command replicates OpenMM's solvated Villin `test.pdb` twice
+along each axis. Amber99SB and TIP3P supply charges only. Both engines
+evaluate just OBC-II with ACE using the same element radii and scales.
+Both inputs use a 10 Å cutoff and Atomiverse uses a 0.5 Å skin. After one
+warmup, five alternating single points move even and odd type IDs in
+opposite directions by 0.0037 Å per step along x. Each measurement
 includes energy and force retrieval. Input preparation and the separate
 Reference radius probes are outside the timer. OpenMM's CPU platform
 uses approximate arithmetic, so use the Reference replay for accuracy.
