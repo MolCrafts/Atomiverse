@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -117,24 +118,42 @@ std::complex<double> overlap_det(const internal::GVectorList& bra,
     return det_lu(S, n_occ);
 }
 
+// A common gap must separate occupied and empty states across all
+// requested strings and both spin channels, even for fixed occupations.
+struct BandEdges {
+    AccReal valence = -std::numeric_limits<AccReal>::infinity();
+    AccReal conduction = std::numeric_limits<AccReal>::infinity();
+};
+
 /// String-averaged Berry phase for one spin channel on frozen V_eff.
 double string_phase_for_channel(const internal::PWKMesh& mesh,
                                 internal::PWWorkspace& ws,
                                 const std::vector<std::array<double, 3>>& kf,
                                 int dir, int k_string, int k_perp, int n_occ,
-                                double tol, double two_pi) {
+                                double tol, double two_pi, BandEdges& edges) {
     using internal::DavidsonSolver;
 
     const int n_k = static_cast<int>(kf.size());
     std::vector<std::vector<std::complex<AccReal>>> coef(
         static_cast<std::size_t>(n_k));
-    DavidsonSolver davidson(n_occ, internal::band_residual_target(tol), 50);
+    DavidsonSolver davidson(n_occ + 1, internal::band_residual_target(tol), 50);
     davidson.prepare(ws);
     const auto saved_point = ws.point();
     for (int ik = 0; ik < n_k; ++ik) {
         ws.bind(mesh.point(static_cast<std::size_t>(ik)));
 
+        if (ws.n_g <= n_occ)
+            throw std::invalid_argument("BerryPolarization::compute: increase "
+                                        "ecut_ry to resolve an empty band");
         davidson.step(ws);
+        if (n_occ > 0)
+            edges.valence = std::max(edges.valence, ws.eigenvalues[n_occ - 1]);
+        edges.conduction = std::min(edges.conduction, ws.eigenvalues[n_occ]);
+        if (edges.conduction - edges.valence
+            <= 2 * internal::band_residual_target(tol))
+            throw std::invalid_argument(
+                "BerryPolarization::compute: an insulator requires a positive "
+                "band gap resolved on the sampled strings");
 
         auto& c = coef[static_cast<std::size_t>(ik)];
         c.resize(static_cast<std::size_t>(n_occ * ws.n_g));
@@ -143,6 +162,9 @@ double string_phase_for_channel(const internal::PWKMesh& mesh,
                 c[static_cast<std::size_t>(b * ws.n_g + ig)] = ws.wfc(b, ig);
     }
     ws.bind(saved_point);
+
+    if (n_occ == 0)
+        return 0.0;
 
     const int J = k_string;
     const int n_strings = k_perp * k_perp;
@@ -288,6 +310,7 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
 
     const double two_pi = 2.0 * units::pi;
     BerryPolarizationResult out;
+    BandEdges edges;
 
     if (!method.spin_polarized) {
         // ── Closed-shell restricted path (spin factor f = 2) ───────────
@@ -312,8 +335,9 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
                                 static_cast<AccReal>(f[2])});
             const auto mesh = internal::make_pw_k_mesh(prob.ions, frame.box,
                                                        method.ecut_ry, kvec);
-            const double phase = string_phase_for_channel(
-                mesh, ws, kf, dir, k_string, k_perp, n_occ, method.tol, two_pi);
+            const double phase =
+                string_phase_for_channel(mesh, ws, kf, dir, k_string, k_perp,
+                                         n_occ, method.tol, two_pi, edges);
             out.phase_el[static_cast<std::size_t>(dir)] = phase;
             out.p_el_frac[static_cast<std::size_t>(dir)] = 2.0 * phase / two_pi;
             out.computed[static_cast<std::size_t>(dir)] = true;
@@ -366,14 +390,12 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
 
         double phase_sum = 0.0;
         for (int s = 0; s < 2; ++s) {
-            if (n_occ[s] <= 0)
-                continue;
             // Bind frozen H_σ.
             for (int i = 0; i < ws.nr; ++i)
                 ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
             const double phi_s =
                 string_phase_for_channel(mesh, ws, kf, dir, k_string, k_perp,
-                                         n_occ[s], method.tol, two_pi);
+                                         n_occ[s], method.tol, two_pi, edges);
             phase_sum += phi_s;
             ATV_DEBUG_CAT("pw", "berry-spin dir={} spin={} phi={:+.6f}", dir, s,
                           phi_s);

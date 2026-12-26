@@ -98,7 +98,8 @@ class BerryPolarization {
     std::vector<std::array<double, 3>> string_kpoints(int dir) const;
 
     /// @brief SCF + Berry-phase strings for a fixed-occupation insulator.
-    /// No band-gap check. Omitted directions retain only the ionic sum.
+    /// Requires a resolved indirect gap across the selected strings and spins.
+    /// Omitted directions retain only the ionic sum.
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).

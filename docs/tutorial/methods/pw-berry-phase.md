@@ -46,7 +46,13 @@ print(result.p_ion_frac[2], result.p_el_frac[2], result.p_frac[2])
 only the axes marked in `computed`. Omitted phases, electronic components and
 totals are zero. The ionic sum always includes all axes.
 
-Keep fixed occupations and check the insulating gap separately. For a
+Use fixed occupations. On the selected strings, `compute` compares the
+lowest empty level with the highest occupied level across all k-points
+and spin channels. It raises `ValueError` if the gap is at most twice the
+band residual target (0.1 × `method.tol` Ha per level). A coarse mesh can
+miss a crossing, so check the gap with denser sampling.
+
+For a
 collinear singlet set `method.spin_polarized = True` and
 `method.multiplicity = 1` before calling `compute`. Compare differences
 modulo the polarization quantum. For example, −1 and +1 e represent

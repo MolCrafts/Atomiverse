@@ -725,6 +725,26 @@ class TestBerryPolarization:
         with pytest.raises(AttributeError):
             result.energy_ry = 0.
 
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_fixed_occupation_band_overlap(self, spin):
+        from atomiverse.pw import UpfPseudopotential
+
+        # QE 7.6, fixed occupations, six bands: VBM 14.8209 eV, CBM 8.7278 eV.
+        frame = _si2_frame(0.)
+        cell = 2.85 * np.diag([1., 1.04, 1.09])
+        frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+        for axis, value in zip("xyz", cell @ [.46, .48, .49]):
+            frame["atoms"][axis][1] = value
+        path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
+        method = PW(potentials=[UpfPseudopotential(str(path))], ecut_ry=15, k_mesh=2, xc="LSDA")
+        method.fft_grid = [24] * 3
+        method.mix_beta = 0.3
+        method.max_iter = 100
+        method.tol = 1e-6
+        method.spin_polarized = spin
+        with pytest.raises(ValueError, match="band gap"):
+            BerryPolarization().compute(method, frame)
+
     def test_compute_refuses_missing_cell_and_smearing(self):
         method = _si2_method()
         berry = BerryPolarization()

@@ -250,7 +250,8 @@ void bind_pw(nb::module_& m) {
                 "SCF energy [Ry].");
     nb::class_<BerryPolarization>(m, "BerryPolarization",
                                   "Formal polarization for fixed-occupation "
-                                  "insulators. No band-gap check.")
+                                  "insulators. Requires a resolved gap across "
+                                  "the sampled strings and spins.")
         .def(nb::init<>())
         .def_rw("k_perp", &BerryPolarization::k_perp,
                 "Transverse mesh size per axis (>= 1).")
