@@ -2178,8 +2178,11 @@ ion tiles across electrodes and sum disjoint ion strips into the potential
 and optional field with FP64 atomics. Only the first electrode counts the
 electrolyte charge. Each constrained site scatters to its indicator column
 for each response and once for the right-hand side, costing O(mc) and
-O(m) respectively. Charging work adds one partial sum per atom block. The final
-charge correction, raw residual and group totals precede publication.
+O(m) respectively. A cuBLAS matrix-vector product adds
+the response times the multipliers to the unconstrained charges in O(mc).
+The raw residual and group totals precede publication. Charging work
+binary-searches a sorted table of g applied types in O(log(g + 1)) per
+atom and adds one partial sum per atom block.
 The arithmetic and storage orders are those given above. When the
 electrodes move, rebuilding both factors costs O(m³) per step. The
 Gaussian pair evaluator reads each charge from the current Frame row,

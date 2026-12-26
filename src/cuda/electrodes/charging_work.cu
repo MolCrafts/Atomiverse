@@ -4,14 +4,20 @@
 #include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include <algorithm>
 #include <set>
 #include <stdexcept>
+#include <thrust/binary_search.h>
+#include <thrust/execution_policy.h>
 
 namespace ATV::cuda::electrodes {
 namespace {
 struct Applied {
     int type;
     double psi;
+    __host__ __device__ bool operator<(const Applied& other) const {
+        return type < other.type;
+    }
 };
 __global__ void work(Frame::Atoms a, int n, const Applied* groups, int count,
                      double* last, EnergyTerm sink) {
@@ -19,12 +25,14 @@ __global__ void work(Frame::Atoms a, int n, const Applied* groups, int count,
     __shared__ Reduce::TempStorage tmp;
     double local = 0;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n)
-        for (int g = 0; g < count; ++g)
-            if (a.type[i] == groups[g].type) {
-                local -= groups[g].psi * a.charge[i];
-                break;
-            }
+    if (i < n) {
+        const int type = a.type[i];
+        const auto end = groups + count;
+        const auto it =
+            thrust::lower_bound(thrust::seq, groups, end, Applied{type, 0});
+        if (it != end && it->type == type)
+            local = -it->psi * a.charge[i];
+    }
     double sum = Reduce(tmp).Sum(local);
     if (!threadIdx.x) {
         atomicAdd(last, sum);
@@ -63,6 +71,7 @@ void ChargingWork::build(const BuildContext& ctx) {
         groups.push_back(
             {types_[g], ctx.runtime.units.electric_potential(volts_[g])});
     if (!groups.empty()) {
+        std::sort(groups.begin(), groups.end());
         auto bytes = groups.size() * sizeof(Applied);
         ATV_CUDA_CHECK(device_malloc(&state_->groups, bytes));
         ATV_CUDA_CHECK(cudaMemcpy(state_->groups, groups.data(), bytes,
@@ -73,6 +82,8 @@ void ChargingWork::build(const BuildContext& ctx) {
 void ChargingWork::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(state_->last, 0, sizeof(double), stream));
+    if (types_.empty() || !ctx.frame.n_local())
+        return;
     work<<<grid_size(ctx.frame.n_local()), kDefaultBlock, 0, stream>>>(
         ctx.frame.atoms, ctx.frame.n_local(), state_->groups, types_.size(),
         state_->last,

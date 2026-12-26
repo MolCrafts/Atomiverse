@@ -14,7 +14,7 @@ TEST(ChargingWork, LaunchSumsOnlyAppliedPotentials) {
         f.span(kAtom_charge)[i] = i % 3 + 1;
     }
     atv_test::dynamics::StreamDeviceInput input(f);
-    ChargingWork work({1, 2}, {.5, -1});
+    ChargingWork work({4, 2, 1}, {9, -1, .5});
     work.build({input.context, input.frame});
     work.launch({input.context, input.frame, 0, 0});
     work.launch({input.context, input.frame, 0, 0});
@@ -22,5 +22,19 @@ TEST(ChargingWork, LaunchSumsOnlyAppliedPotentials) {
     work.on_retrieve({input.context, input.frame});
     EXPECT_DOUBLE_EQ(work.last_work(),
                      input.context.units.electric_potential(342 * 1.5));
+}
+TEST(ChargingWork, LaunchClearsWorkWithoutAppliedGroups) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(32);
+    f.span(kAtom_type)[0] = 1;
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_charge)[0] = 2;
+    atv_test::dynamics::StreamDeviceInput input(f);
+    ChargingWork work({}, {});
+    work.build({input.context, input.frame});
+    work.launch({input.context, input.frame, 0, 0});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    work.on_retrieve({input.context, input.frame});
+    EXPECT_EQ(work.last_work(), 0);
 }
 } // namespace

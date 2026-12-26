@@ -214,15 +214,12 @@ __global__ void finish_rhs(System s) {
                             + s.field.y * p.y + s.field.z * p.z;
     }
 }
-__global__ void correct(System s) {
+__global__ void validate_charges(System s) {
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= s.m)
         return;
-    double q = s.q[i];
-    for (int e = 0; e < s.c; ++e)
-        q += s.response[size_t(e) * s.m + i] * s.lambda[e];
-    s.q[i] = q;
-    const auto g = s.gradient[i];
+    const double q = s.q[i];
+    const auto g = s.forces ? s.gradient[i] : double3{};
     if (!isfinite(force_t(q))
         || (s.forces
             && (!isfinite(q * g.x) || !isfinite(q * g.y)
@@ -541,8 +538,11 @@ void ConstPotBO::launch(const LaunchContext& ctx) {
         project<<<grid_size(s.m), B, 0, stream>>>(s, false);
         finish_projection<<<grid_size(s.c), B, 0, stream>>>(s, false);
         st.solve(s.c, 1, s.schur, s.lambda);
+        constexpr double one = 1;
+        check(cublasDgemv(st.blas, CUBLAS_OP_N, s.m, s.c, &one, s.response, s.m,
+                          s.lambda, 1, &one, s.q, 1));
     }
-    correct<<<grid_size(s.m), B, 0, stream>>>(s);
+    validate_charges<<<grid_size(s.m), B, 0, stream>>>(s);
     ATV_CUDA_CHECK(cudaMemsetAsync(s.residual, 0, sizeof(double), stream));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.totals, 0, groups_.size() * sizeof(double), stream));
