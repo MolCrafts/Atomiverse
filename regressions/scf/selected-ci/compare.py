@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 
-def compare(line, ref, orbitals):
+def compare(line, ref, orbitals, result=None):
     data = np.fromstring(line[4:], sep=" ")
     energy, residual, cycles, matvecs = data[:4]
     na, nb = map(int, data[4:6])
@@ -16,6 +16,17 @@ def compare(line, ref, orbitals):
         data[6:],
         [na, na + nb, -3 * n * n - n**4, -2 * n * n - n**4, -n * n - n**4, -(n**4)],
     )
+    if result is not None:
+        # Use native MO diagnostics only for the same physical state.
+        np.testing.assert_array_equal(result.alpha, a)
+        np.testing.assert_array_equal(result.beta, b)
+        amplitudes = result.coefficients.ravel()
+        phase = np.sign(np.vdot(amplitudes, vector))
+        np.testing.assert_allclose(amplitudes * phase, vector, atol=1e-6, rtol=0)
+        np.testing.assert_allclose(result.e_tot, energy, atol=1e-12, rtol=0)
+        energy, residual = result.e_tot, result.residual
+        cycles, matvecs = result.macrocycles, result.matvecs
+        a, b, vector = result.alpha, result.beta, amplitudes
     for strings, expected, count in zip((a, b), ref["strings"], orbitals["sector"]):
         np.testing.assert_array_equal(strings, expected)
         if any(int(s).bit_count() != count for s in strings):
