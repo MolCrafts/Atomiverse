@@ -4,6 +4,7 @@ import sys
 from itertools import product
 from pathlib import Path
 
+options = sys.argv[2:]
 base = Path(__file__).with_name('empty-spin.in').read_text()
 mesh = 'K_POINTS crystal\n8\n' + '\n'.join(
     f'{first} {second} {third} 0.125' for first, second, third in product((0, .5), repeat=3)
@@ -45,27 +46,25 @@ for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
             cases[gamma] = source
             cases[full] = source.replace('K_POINTS gamma', mesh)
     for label, text in cases.items():
-        if "--stable" in sys.argv[2:]:
+        if '--stable' in options:
             text = text.replace("4.2 0.0 0.0", "4.21 0.0 0.0")
-        if '--explicit' in sys.argv[2:]:
-            if label not in ('gamma', 'short', 'rotated'):
-                continue
+        if ('--explicit' in options or '--crystal' in options) and label not in ('gamma', 'short', 'rotated'):
+            continue
+        if '--explicit' in options:
             text = text.replace("occupations='fixed', tot_magnetization=2",
                                 "occupations='from_input', starting_magnetization(1)=1.0")
             text += 'OCCUPATIONS\n1 1\n0 0\n'
             label += '-explicit'
-        elif '--crystal' in sys.argv[2:]:
-            if label not in ('gamma', 'short', 'rotated'):
-                continue
+        elif '--crystal' in options:
             text = text.replace('K_POINTS gamma', crystal_gamma)
             text = text.replace('&ELECTRONS', "&ELECTRONS\n startingpot='file',")
             label += '-crystal'
-        elif '--seed' in sys.argv[2:]:
+        elif '--seed' in options:
             if model == 'lsda' or label not in ('gamma', 'mesh', 'rotated'):
                 continue
             text = text.replace('&ELECTRONS', "&ELECTRONS\n startingpot='file',")
             label += '-seed'
-        elif '--stable' in sys.argv[2:] and model == 'lsda' and label == 'gamma':
+        elif '--stable' in options and model == 'lsda' and label == 'gamma':
             # The packed Gamma solver varies in the last printed H2 force digits.
             text = text.replace('K_POINTS gamma', crystal_gamma)
         (Path(sys.argv[1]) / f'{model}-{label}.in').write_text(text)

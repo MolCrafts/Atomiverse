@@ -39,10 +39,14 @@ def compare(binary, source, output):
     if run.returncode:
         result['error'] = run.stderr[-250:]
         return result
-    lines = stdout.splitlines()
+    rows = {label: [] for label in ('STRESS', 'FORCES', 'ANALYTIC', 'FD', 'BLOCK')}
+    for line in stdout.splitlines():
+        label, _, fields = line.partition(' ')
+        if label in rows:
+            rows[label].append(fields.split())
 
     def row(label):
-        fields, = [line.split()[1:] for line in lines if line.startswith(label + ' ')]
+        fields, = rows[label]
         return list(map(float, fields))
 
     stress_energy, *public_stress = row('STRESS')
@@ -50,8 +54,8 @@ def compare(binary, source, output):
     values = row('ANALYTIC')
     energy, magnetization, empty = values[:3]
     forces, stress = values[3:-6], values[-6:]
-    samples = [list(map(float, line.split()[1:])) for line in lines if line.startswith('FD ')]
-    blocks = [line.split()[1:] for line in lines if line.startswith('BLOCK ')]
+    samples = [list(map(float, fields)) for fields in rows['FD']]
+    blocks = rows['BLOCK']
     coverage = {(int(block[0]), int(block[1])) for block in blocks}
     required = {(k, spin) for k in range(mesh**3) for spin in (0, 1)}
     if ([sample[0] for sample in samples] != [2e-5, 1e-5]
