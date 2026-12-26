@@ -571,7 +571,8 @@ void bind_semiempirical(nb::module_& m) {
             nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
             nb::arg("coupling_scale") = 1.0,
             "Return the lowest closed-shell mio Gamma excitations [eV] without "
-            "writing to frame. Windows count frontier orbitals (0 means all, "
+            "writing to frame. Geometry uses Frame units (Å if unspecified). "
+            "Windows count frontier orbitals (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "spin_w_ha.")
         .def("last_energy", &DFTB2::last_energy,

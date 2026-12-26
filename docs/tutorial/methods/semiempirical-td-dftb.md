@@ -2,7 +2,10 @@
 
 Use `DFTB2.td_casida` to compute vertical excitations of a closed-shell
 molecule. Each call converges a fresh restricted SCC ground state and leaves
-the input Frame unchanged. See the [roadmap](../../roadmap/semiempirical.md)
+the input Frame unchanged. Set `frame.meta["units_style"]` to `"electronic"`
+for positions and box lengths in Å or `"electron"` for bohr. If the field is
+absent, lengths default to Å. Excitation energies are always in eV.
+See the [roadmap](../../roadmap/semiempirical.md)
 for backend coverage.
 
 ## Water in Python

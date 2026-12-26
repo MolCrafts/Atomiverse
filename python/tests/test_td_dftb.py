@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import atomiverse as av
+from atomiverse import units
 from _domains import needs
 
 pytestmark = needs("ATV_BUILD_SEMIEMPIRICAL")
@@ -52,6 +53,17 @@ def test_td_casida_default_result_preserves_frame(water):
     assert set(frame["atoms"].keys()) == set(before)
     for key, values in before.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
+def test_td_casida_respects_frame_length_units(water):
+    method, frame = water
+    bohr = units.convert(frame, "electron")
+    before = np.array(bohr["atoms"]["x"])
+    expected = method.td_casida(frame, 2)
+    result = method.td_casida(bohr, 2)
+    np.testing.assert_allclose(result.energy_ev, expected.energy_ev, atol=1e-10, rtol=0)
+    assert bohr.meta["units_style"] == "electron"
+    np.testing.assert_array_equal(bohr["atoms"]["x"], before)
 
 
 def test_td_casida_triplet_requires_spin_constants(water):

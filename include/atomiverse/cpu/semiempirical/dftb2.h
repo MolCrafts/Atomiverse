@@ -508,7 +508,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// For DFTB+/mio-1-1 excitation energy checks see
     /// `regressions/semiempirical/td-dftb/`.
     ///
-    /// @param frame          Geometry [Å] + atomic number Z in the atomic_number column.
+    /// @param frame          Geometry in Frame units (Å if unspecified) and
+    ///                       atomic number Z in the atomic_number column.
     ///                       Read-only; nothing is written to it.
     /// @param n_states       Number of lowest excitations to return
     ///                       (dimensionless), 1 ≤ n_states ≤ n_pair.

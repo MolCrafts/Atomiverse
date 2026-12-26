@@ -3719,6 +3719,10 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                               TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const {
+    if (units::needs_conversion(frame, "electronic"))
+        return td_casida(units::convert(frame, "electronic"), n_states, channel,
+                         n_occ_window, n_virt_window, coupling_scale);
+
     // Dense Casida path only; matches the RKS::tddft n_ov cap.
     constexpr int kMaxPairs = 512;
 
