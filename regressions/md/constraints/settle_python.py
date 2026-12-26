@@ -1,0 +1,85 @@
+"""Replay LAMMPS RATTLE and the archived 1 ps drift through public SETTLE."""
+
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixSettle
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut, LJTypeCoeff
+
+OH = 0.9572
+HH = 2 * OH * np.sin(np.deg2rad(104.52 / 2))
+
+
+def prepare(x, v, length=24.0, dt=1.0, hh=HH):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "real"
+    frame.box = molpy.Box.cube(length)
+    atoms = molpy.Block()
+    tags = np.arange(1, len(x) + 1, dtype=np.int32)
+    atoms.insert("tag", tags)
+    atoms.insert("type_id", np.tile([1, 2, 2], len(x) // 3).astype(np.uint64))
+    atoms.insert("mass", np.tile([15.9994, 1.008, 1.008], len(x) // 3))
+    for axis, pos, vel in zip("xyz", x.T, v.T, strict=True):
+        atoms.insert(axis, pos.copy())
+        atoms.insert("v" + axis, vel.copy())
+    frame["atoms"] = atoms
+    sim = MD(device="cpu", units="real")
+    sim.set_integrator(VelocityVerlet(dt))
+    sim.set_neighbor(NeighborList(8.5, 2.0))
+    sim.set_evaluator(LJCut([LJTypeCoeff(1, 1, 0.1521, 3.1507)], 8.5))
+    fix = FixSettle(dt, OH, hh)
+    for i in range(1, len(x) + 1, 3):
+        fix.add_water(i, i + 1, i + 2)
+    sim.set_observer(fix)
+    return sim, frame
+
+
+def columns(frame, prefix):
+    atoms = frame["atoms"]
+    rows = np.argsort(atoms["tag"])
+    np.testing.assert_array_equal(atoms["tag"][rows], np.arange(1, len(rows) + 1))
+    return np.column_stack([atoms[prefix + axis] for axis in "xyz"])[rows]
+
+
+def replay():
+    for line in Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines():
+        pin = json.loads(line)
+        target = (np.array(pin["x"]) + 24 * np.array(pin["image"])).reshape(-1, 3)
+        velocity = np.array(pin["v"]).reshape(-1, 3)
+        if pin["step"] == 0:
+            start = np.array(pin["x"]).reshape(-1, 3), velocity
+        sim, frame = prepare(*start)
+        sim.run(frame, pin["step"])
+        x, v = columns(frame, ""), columns(frame, "v")
+        x += 24 * np.rint((target - x) / 24)
+        np.testing.assert_allclose(x, target, rtol=1e-8, atol=0)
+        np.testing.assert_allclose(v, velocity, rtol=1e-8, atol=0)
+        bonds = x.reshape(-1, 3, 3)
+        speeds = v.reshape(-1, 3, 3)
+        dr = bonds - np.roll(bonds, -1, axis=1)
+        dv = speeds - np.roll(speeds, -1, axis=1)
+        length = np.linalg.norm(dr, axis=2)
+        error = np.max(abs(length / [OH, HH, OH] - 1))
+        residual = np.max(abs(np.sum(dr * dv, axis=2) / length))
+        assert error <= 1e-10 and residual <= 1e-10
+        print(json.dumps(dict(case=pin["case"], step=pin["step"], version=pin["version"],
+                              x_rel=np.max(abs((x-target)/target)),
+                              v_rel=np.max(abs((v-velocity)/velocity)),
+                              distance=error, residual=residual)))
+
+    half = 1.5139 / 2
+    x = 5 + np.array([[0, np.sqrt(OH**2 - half**2), 0], [-half, 0, 0], [half, 0, 0]])
+    v = np.tile([0.002, -0.001, 0.0015], (3, 1))
+    sim, frame = prepare(x, v, dt=2.0, hh=1.5139)
+    sim.run(frame, 500)
+    drift = np.max(abs(columns(frame, "") - (x + 1000 * v)))
+    assert drift <= 1e-9
+    print(json.dumps(dict(case="drift", step=500, error=drift)))
+
+
+if __name__ == "__main__":
+    replay()
