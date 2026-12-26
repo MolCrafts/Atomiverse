@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -19,7 +20,8 @@ namespace {
 /// The band this component is coupling. Throws rather than returning null: a coupling
 /// component registered on anything but a PathDriver has no replicas to couple, and the
 /// alternative to throwing is silently computing a tangent from one image and itself.
-cpu::ReplicaSet& band_of(const cpu::LaunchContext& ctx, const char* who) {
+template <class Context>
+cpu::ReplicaSet& band_of(const Context& ctx, const char* who) {
     cpu::ReplicaSet* b = ctx.runtime.path.replicas;
     if (!b) {
         throw std::runtime_error(
@@ -45,6 +47,7 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
     // The climbing image is the highest-energy one — but only once the band has had a
     // few iterations to relax. See the ctor doc: climbing from a raw interpolation sends
     // the wrong image uphill in the wrong direction.
+    undefined_tangent_ = false;
     climb_idx_ = -1;
     if (climbing_ && ctx.step >= climb_after_) {
         int hi = 1;
@@ -137,8 +140,10 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
         for (const double t : tangent_)
             norm += t * t;
         norm = std::sqrt(norm);
-        if (norm < 1e-12)
-            continue; // coincident images — nothing to couple along
+        if (norm < 1e-12 || !std::isfinite(norm)) {
+            undefined_tangent_ = true;
+            continue; // Preserve the native coincident-image convention.
+        }
         for (double& t : tangent_)
             t /= norm;
 
@@ -186,36 +191,23 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
 }
 
 void BandLBFGS::build(const cpu::BuildContext& ctx) {
-    // The band's dimension is not knowable from one Frame, so the buffers are sized on
-    // the first launch, when ctx.path.replicas exists. build() only clears state.
-    (void)ctx;
-    hist_.reset();
-    x_.clear();
-    g_.clear();
-    dir_.clear();
-    image_max_force_.clear();
+    auto& band = band_of(ctx, "BandLBFGS");
+    const int dim = band.size() * band.frame(0).nlocal() * 3;
+    // Each rank has the complete band, so the reduction is the identity.
+    hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(
+        memory_, dim, [](double v) { return v; });
+    x_.resize(dim);
+    g_.resize(dim);
+    dir_.resize(dim);
+    image_max_force_.resize(band.size());
     max_force_ = 0.0;
 }
 
 void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
-    cpu::ReplicaSet& band = band_of(ctx, "BandLBFGS");
+    auto& band = band_of(ctx, "BandLBFGS");
     const int n_img = band.size();
     const int n = band.frame(0).nlocal();
     const int dim = n_img * n * 3;
-
-    if (!hist_) {
-        // The band vector is complete on every rank in this v1 (the band is replicated,
-        // and the spatial decomposition lives INSIDE each image), so the reduction is
-        // the identity. A future one-partition-per-replica layout would pass a
-        // replica-communicator all-reduce here — and would need one, which does not
-        // exist anywhere in the tree today. @see PathDriver
-        hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(
-            memory_, dim, [](double v) { return v; });
-        x_.assign(dim, 0.0);
-        g_.assign(dim, 0.0);
-        dir_.assign(dim, 0.0);
-        image_max_force_.assign(n_img, 0.0);
-    }
 
     if (ctx.at(ATV::path::Phase::convergence_check)) {
         // Judged on the forces evaluated this iteration — i.e. on the geometry as it was
@@ -255,7 +247,9 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx) {
             g_[b + 2] = -f_fz[i];
             const double fm = std::sqrt(f_fx[i] * f_fx[i] + f_fy[i] * f_fy[i]
                                         + f_fz[i] * f_fz[i]);
-            im_max = std::max(im_max, fm);
+            im_max = std::isfinite(fm)
+                         ? std::max(im_max, fm)
+                         : std::numeric_limits<double>::infinity();
         }
         image_max_force_[im] = im_max;
         if (im > 0 && im < n_img - 1)

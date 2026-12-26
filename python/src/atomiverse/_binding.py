@@ -135,6 +135,7 @@ DOMAINS: dict[str, tuple[str, str]] = {
     "potentials": ("ATV_BUILD_POTENTIALS", "PairLJCut"),
     "md": ("ATV_BUILD_MD", "MD"),
     "minimize": ("ATV_BUILD_MINIMIZER", "Minimize"),
+    "path": ("ATV_BUILD_PATH", "NEB"),
     "mc": ("ATV_BUILD_MC", "MC"),
     "vib": ("ATV_BUILD_VIB", "Hessian"),
     "fem": ("ATV_BUILD_FEM", "StaticProblem"),

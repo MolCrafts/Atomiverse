@@ -117,10 +117,19 @@ class PathDriver : public Driver<ATV::path::Phase> {
         // setup_pass binds the backend to replica 0's frame. Every replica has the same
         // atom count and topology (they are expansions of ONE frame), so components size
         // their buffers once and stay valid as the active frame is swapped underneath.
-        setup_pass(band.frame(0));
-
+        if (!this->backend_)
+            this->backend_ = std::make_unique<cpu::Runtime>();
         auto& ctx = this->backend_->context();
+        // Band-wide components need the dimension while building workspaces.
+        struct BandScope {
+            cpu::Context& context;
+            ~BandScope() {
+                context.path.active = -1;
+                context.path.replicas = nullptr;
+            }
+        } scope{ctx};
         ctx.path.replicas = &band;
+        setup_pass(band.frame(0));
 
         int iters = 0;
         for (int s = 0; s < max_iter; ++s) {
@@ -160,7 +169,6 @@ class PathDriver : public Driver<ATV::path::Phase> {
         }
 
         band.collapse_into(frame, expansion);
-        ctx.path.replicas = nullptr;
         teardown_pass();
         return iters;
     }

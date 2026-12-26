@@ -542,6 +542,7 @@ atv_unit_test(cpu/observe/test_widom.cpp)
 # ── cpu/path ──────────────────────────────────────────────────────────
 atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
+atv_unit_test(cpu/path/test_neb.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_path_driver.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_pimd.cpp REQUIRES PATH MD)
 atv_unit_test(cpu/path/test_remd.cpp REQUIRES PATH MD NEIGHBOR POTENTIALS)
