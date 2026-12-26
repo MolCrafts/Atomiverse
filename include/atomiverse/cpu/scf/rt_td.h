@@ -7,6 +7,12 @@ class Frame;
 namespace scf {
 class RHF;
 /// @brief Closed-shell real-time TDHF after a length-gauge impulse at fixed nuclei.
+/// Use converged, field-free molecular RHF in vacuum with integral Aufbau
+/// occupations, direct Coulomb and exact exchange. RI, X2C, ECPs, ghost atoms,
+/// embedded charges and solvent are unsupported.
+/// RHF::max_memory_mb (4000 MB by default) covers the dense ERIs, complex
+/// work matrices, samples and saved densities. Set it before run(), for
+/// example to 22000 MB for the 30-water STO-3G replay.
 class RTTDHF {
   public:
     /// @brief Configure exponential midpoint propagation.
@@ -20,6 +26,7 @@ class RTTDHF {
            std::array<double, 3> kick, bool frozen = false, BigInt stride = 1);
     /// @brief Solve RHF and propagate the occupied orbitals.
     /// @param frame Molecular geometry in run units. Retains ground-state RHF results.
+    /// @throws std::length_error If the estimated trajectory and workspace exceed the RHF memory budget.
     /// @return Dipole, invariant and density history in atomic units.
     ATV::scf::RTTrajectory run(Frame& frame) const;
 

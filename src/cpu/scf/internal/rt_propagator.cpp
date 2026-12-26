@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu::scf::internal {
 namespace {
@@ -56,9 +57,25 @@ void RTPropagator::fock() {
             double coulomb = 0;
             for (int k = 0; k < n; ++k) {
                 const auto* g = &eri_(i, j, k, 0);
-                double re = 0, im = 0;
-#pragma omp simd reduction(+ : coulomb, re, im)
-                for (int l = 0; l < n; ++l) {
+                // Column-major P and the last ERI index are contiguous.
+                // Reduction order may vary within the 1e-10 trajectory floor.
+                using V = xsimd::batch<double>;
+                using C = xsimd::batch<Complex>;
+                V direct(0.), real(0.), imag(0.);
+                int l = 0;
+                constexpr int width = V::size;
+                for (; l <= n - width; l += width) {
+                    const auto integrals = V::load_unaligned(g + l);
+                    const auto exchange = C::load_unaligned(&p(l, j));
+                    direct = xsimd::fma(
+                        integrals, C::load_unaligned(&p(l, k)).real(), direct);
+                    real = xsimd::fma(integrals, exchange.real(), real);
+                    imag = xsimd::fma(integrals, exchange.imag(), imag);
+                }
+                coulomb += xsimd::reduce_add(direct);
+                double re = xsimd::reduce_add(real),
+                       im = xsimd::reduce_add(imag);
+                for (; l < n; ++l) {
                     coulomb += g[l] * p(l, k).real();
                     re += g[l] * p(l, j).real();
                     im += g[l] * p(l, j).imag();

@@ -170,8 +170,20 @@ void check_blas(cublasStatus_t status) {
                                  + std::to_string(int(status)));
 }
 
-struct Propagator {
+// Advance and sample together so each physical step replays one graph.
+struct Propagator final : cuda::Component {
+    Propagator(const SCFWorkspace& ws, double dt, BigInt steps, double3 kick,
+               bool frozen, BigInt stride)
+        : ws(ws), dt(dt), kick(kick), frozen(frozen), layout{steps, stride} {}
+
+    std::string name() const override { return "rt_tdhf_advance_and_sample"; }
     const SCFWorkspace& ws;
+    const double dt;
+    const double3 kick;
+    const bool frozen;
+    const ATV::scf::internal::RTSnapshots layout;
+    const BigInt count = layout.steps + 2, saved = layout.size();
+    size_t bytes{};
     cudaStream_t stream;
     const int n = ws.n, nn = n * n, no = ws.n_occ,
               blocks = (nn + threads - 1) / threads;
@@ -186,7 +198,7 @@ struct Propagator {
     Control* host{};
     GraphRing graph;
 
-    ~Propagator() {
+    ~Propagator() override {
         graph.reset();
         if (handle)
             cublasDestroy(handle);
@@ -214,19 +226,17 @@ struct Propagator {
                                n, b, n, &beta, out, n));
     }
 
-    ATV::scf::RTTrajectory run(double dt, BigInt steps, double3 kick,
-                               bool frozen, BigInt stride) {
+    void build(const cuda::BuildContext& ctx) override {
+        stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         if (n <= 0 || n > threads || no <= 0 || no > n)
             throw std::invalid_argument(
                 "RTTDHF inconsistent RHF basis or occupation");
-        const ATV::scf::internal::RTSnapshots layout{steps, stride};
-        const BigInt count = steps + 2, saved = layout.size();
         constexpr size_t limit = std::numeric_limits<size_t>::max() / 2;
         if (count > limit / (6 * sizeof(double))
             || saved > (limit - sizeof(Control)) / (nn * sizeof(Z)))
             throw std::length_error("RTTDHF output too large");
-        const size_t bytes = sizeof(Control) + saved * nn * sizeof(Z)
-                             + 6 * count * sizeof(double);
+        bytes = sizeof(Control) + saved * nn * sizeof(Z)
+                + 6 * count * sizeof(double);
         ATV_CUDA_CHECK(device_malloc(&control, bytes));
         ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&host), bytes));
         ATV_CUDA_CHECK(cudaMemsetAsync(control, 0, sizeof(Control), stream));
@@ -366,11 +376,14 @@ struct Propagator {
         cudaGraphDestroy(initial);
         ATV_CUDA_CHECK(status);
         ATV_CUDA_CHECK(cudaGraphLaunch(impulse, stream));
-        if (steps)
-            graph.build([&](int) { return capture(false); });
-        for (BigInt i = 0; i < steps; ++i)
-            ATV_CUDA_CHECK(graph.launch(stream));
+        graph.build([&](int) { return capture(false); });
+    }
 
+    void launch(const cuda::LaunchContext&) override {
+        ATV_CUDA_CHECK(graph.launch(stream));
+    }
+
+    ATV::scf::RTTrajectory retrieve() {
         ATV_CUDA_CHECK(cudaMemcpyAsync(host, control, bytes,
                                        cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -400,6 +413,28 @@ struct Propagator {
         return trace;
     }
 };
+
+class Propagation final : public cuda::Driver<ATV::scf::Phase> {
+    void validate_components() const override {}
+
+  public:
+    void run(cuda::Backend& backend, Propagator& step,
+             ATV::scf::RTTrajectory& result) {
+        auto& ctx = backend.context();
+        auto& frame = backend.frame();
+        on(ATV::scf::Phase::density).add_ref(step);
+        build_borrowed_(ctx, frame);
+        try {
+            for (BigInt i = 0; i < step.layout.steps; ++i)
+                step_borrowed_(ctx, frame, i);
+            result = step.retrieve();
+        } catch (...) {
+            destroy_borrowed_(ctx, frame);
+            throw;
+        }
+        destroy_borrowed_(ctx, frame);
+    }
+};
 } // namespace
 #endif
 
@@ -420,9 +455,10 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const {
             "RTTDHF requires unshifted canonical orbitals");
 #if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
     ATV::scf::RTTrajectory result;
-    reference_.run_(frame, [&](const SCFWorkspace& ws, void* stream) {
-        result = Propagator{ws, static_cast<cudaStream_t>(stream)}.run(
-            dt_, steps_, {kick_[0], kick_[1], kick_[2]}, frozen_, stride_);
+    reference_.run_(frame, [&](const SCFWorkspace& ws, void*) {
+        Propagator step{ws,      dt_,    steps_, {kick_[0], kick_[1], kick_[2]},
+                        frozen_, stride_};
+        Propagation{}.run(*reference_.backend_, step, result);
     });
     return result;
 #else

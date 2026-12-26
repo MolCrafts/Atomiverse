@@ -137,6 +137,37 @@ steps, at both zero times and at the last step. Increase the stride to
 reduce memory use. Set the preceding flag to `true` to freeze the initial
 orbital energies instead of rebuilding the Fock matrix at each midpoint.
 
+### Choosing a CPU reference and memory budget
+
+For `ATV::cpu::scf::RTTDHF`, use a converged, all-electron molecular RHF
+reference with integral Aufbau occupations. Keep direct Coulomb and exact
+exchange (`Coulomb::Direct`, `RI::None`). Omit X2C, effective core potentials,
+ghost atoms, external fields, embedding charges and solvent. The impulse
+enters through the kick argument.
+
+The default `RHF::max_memory_mb` is 4000 MB. The estimate includes every
+sample, complex work matrices and 16 bytes per AO pair per saved density.
+Self-consistent propagation also needs dense electron repulsion integrals.
+For 30 STO-3G waters, 210 Cartesian orbitals require about 15.6 GB for
+the integral tensor alone (8 × 210⁴ bytes). Spherical transformation can
+require up to six Cartesian tensors. Increasing the stride saves snapshot
+space only. If the estimate exceeds the budget, `run` throws
+`std::length_error`.
+
+For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/rt-td),
+allow 22000 MB on a host with enough free memory. With a populated CPU
+`frame` and the CPU headers `atomiverse/cpu/scf/rhf.h` and
+`atomiverse/cpu/scf/rt_td.h`, use
+
+```cpp
+using namespace ATV::cpu::scf;
+RHF hf(BasisSet::STO3G, 0, 1e-10, 200);
+hf.conv_tol_grad = 1e-12;
+hf.max_memory_mb = 22000;
+RTTDHF rt(hf, .01, 10, {0., 0., 1e-4}, false, 10);
+auto trace = rt.run(frame);
+```
+
 ## Further reading
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).
