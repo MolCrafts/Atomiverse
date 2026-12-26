@@ -599,6 +599,16 @@ cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
 
 [[capabilities]]
+id = "dft.xdm.molecular"
+chapter = "dft.md"
+label = "Molecular XDM(BJ)"
+scope = "Neutral restricted H/O STO-3G determinants and supplied free-atom data. Two-body energies and explicit forces at fixed density-derived parameters."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived postg comparisons in regressions/scf/dispersion/molecular-xdm. No live benchmark comparison row."
+
+[[capabilities]]
 id = "dft.d3zero.forces"
 chapter = "dft.md"
 label = "Isolated molecular PBE-D3(0)"
@@ -606,6 +616,18 @@ scope = "Two-body correction energy and analytic forces for water and eight wate
 rows = ["d3zero.pbe.forces"]
 cpu_rows = ["d3zero.pbe.forces"]
 cuda_rows = ["d3zero.pbe.forces"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public Evaluate client and s-dftd3 must be on PATH."
+
+[[capabilities]]
+id = "dft.d3bj.forces"
+chapter = "dft.md"
+label = "Isolated molecular PBE-D3(BJ)"
+scope = "Two-body correction energy and analytic forces for water and eight waters against live simple-dftd3 1.7.0. No ATM or stress."
+rows = ["d3bj.pbe.forces"]
+cpu_rows = ["d3bj.pbe.forces"]
+cuda_rows = ["d3bj.pbe.forces"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
@@ -878,6 +900,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
+
+[[capabilities]]
+id = "electrodes.pim.scf"
+chapter = "electrodes.md"
+label = "Self-consistent induced dipoles"
+scope = "C++ Evaluate with minimum-image bulk polarization, optional Thole and Tang–Toennies damping, forces and virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
 
 [[capabilities]]
 id = "longrange.ewald-2d"
