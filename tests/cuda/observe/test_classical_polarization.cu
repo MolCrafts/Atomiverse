@@ -30,23 +30,19 @@ class ClassicalPolarization : public ::testing::Test {
             host.span(kAtom_x)[i] = 1;
             host.span(kAtom_y)[i] = 2;
             host.span(kAtom_z)[i] = 3;
+            // Opposite image shifts cancel across blocks on all axes.
+            const int shift = i == 512 ? 0 : (i < 256 ? 4096 : -4096);
             for (int d = 0; d < 3; ++d)
-                // Opposite image shifts cancel across blocks on all axes.
-                // The final row carries only the small residual image.
-                host.span(kAtom_image)(i, d) = d - 1
-                                               + (i < 256   ? 4096
-                                                  : i < 512 ? -4096
-                                                            : 0);
+                host.span(kAtom_image)(i, d) = d - 1 + shift;
+            device = cpu::to_cuda(host);
+            cpu::Context ctx;
+            ref.launch({ctx, host, 0, 0});
         }
-        device = cpu::to_cuda(host);
-        cpu::Context ctx;
-        ref.launch({ctx, host, 0, 0});
-    }
-    void TearDown() override {
-        observer.destroy({runtime, empty});
-        ATV::cuda::destroy(device);
-    }
-};
+        void TearDown() override {
+            observer.destroy({runtime, empty});
+            ATV::cuda::destroy(device);
+        }
+    };
 } // namespace
 
 TEST_F(ClassicalPolarization, LaunchReturnsZeroForEmptyFrame) {
