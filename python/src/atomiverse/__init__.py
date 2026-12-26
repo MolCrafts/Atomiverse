@@ -61,6 +61,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
 ``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
 ``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
+``longrange.Ewald2D``                 ``Ewald2D``                 ``cpu::Ewald2D``
 ``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
 ``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
@@ -323,6 +324,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
     "CoulLong": ("atomiverse.longrange", "CoulLong"),
+    "Ewald2D": ("atomiverse.longrange", "Ewald2D"),
     "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
     "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
@@ -335,6 +337,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
     "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
+    "ConstPotBO": ("atomiverse.md", "ConstPotBO"),
+    "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
+    "ElastanceObserver": ("atomiverse.md", "ElastanceObserver"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
@@ -378,6 +383,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
+    "IPEA": ("atomiverse.semiempirical", "IPEA"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
@@ -516,6 +522,7 @@ _PUBLIC: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "CoulLong",
+    "Ewald2D",
     "KSpaceEwald",
     "NeighborList",
     "BondHarmonic",
@@ -527,6 +534,9 @@ _PUBLIC: tuple[str, ...] = (
     "ChargingWork",
     "QEq",
     "ConfigurationalTemperature",
+    "ConstPotBO",
+    "ChargeChargeAutocorr",
+    "ElastanceObserver",
     "DihedralMultiHarmonic",
     "DihedralCharmm",
     "DihedralFourier",
@@ -569,6 +579,7 @@ _PUBLIC: tuple[str, ...] = (
     "RM1Result",
     "MNDOResult",
     "PM3Result",
+    "IPEA",
     "DFTB0",
     "DFTB2",
     "DftbBoundary",
