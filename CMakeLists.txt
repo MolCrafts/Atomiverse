@@ -872,6 +872,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
         src/cpu/scf/d3_zero.cpp
+        src/cpu/scf/xdm.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -896,6 +897,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
@@ -919,6 +921,7 @@ if(ATV_BUILD_HF)
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_sources(atomiverse PRIVATE src/cuda/scf/xdm.cu)
             target_sources(atomiverse PRIVATE src/cuda/scf/fci.cu)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
