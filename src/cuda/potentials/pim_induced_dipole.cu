@@ -74,11 +74,12 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
 // One lane owns the complete directed sum. Like GbObc2, broadcast even
 // from padding lanes, and ignore special-bond masks on this field walk.
 template <Pass pass>
-__device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
+__device__ double walk(Tiles t, Work w, int s, Frame::Atoms atoms,
                        ForceFault* fault, bool forces) {
     using warp::shuffle_converged;
     const int ci = s / width, lane = s % width;
-    const int source = pass == Pass::Force ? w.status->accepted : old;
+    const int source =
+        pass == Pass::Force ? w.status->accepted : w.status->iterations % 2;
     const auto box = t.box.current();
     double e = 0, v[6] = {}, delta = 0;
     if (ci < t.clusters && t.rows[t.clusters] <= t.capacity) {
@@ -159,7 +160,7 @@ __device__ double walk(Tiles t, Work w, int old, int s, Frame::Atoms atoms,
                     w.field[c][s] = sum[c];
                 if constexpr (pass == Pass::Update) {
                     const double next = ai * (w.field[c][s] + sum[c]);
-                    w.mu[1 - old][c][s] = next;
+                    w.mu[1 - source][c][s] = next;
                     const double diff = fabs(next - mi[c]);
                     delta = isfinite(diff) ? fmax(delta, diff) : INFINITY;
                 }
@@ -203,7 +204,7 @@ template <Pass pass>
 __global__ void evaluate(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
                          bool forces) {
     if (w.status->error == Failure::None)
-        walk<pass>(t, w, 0, blockIdx.x * threads + threadIdx.x, atoms, fault,
+        walk<pass>(t, w, blockIdx.x * threads + threadIdx.x, atoms, fault,
                    forces);
 }
 
@@ -229,8 +230,7 @@ __global__ void solve(Tiles t, Work w, int budget, double tol) {
         double delta = 0;
         for (int base = blockIdx.x * threads; base < t.clusters * width;
              base += gridDim.x * threads)
-            delta = fmax(delta, walk<Pass::Update>(t, w, status.iterations % 2,
-                                                   base + threadIdx.x, {},
+            delta = fmax(delta, walk<Pass::Update>(t, w, base + threadIdx.x, {},
                                                    nullptr, false));
         const double maximum = Reduce(temp).Reduce(delta, ::cuda::maximum<>{});
         if (!threadIdx.x)
@@ -351,7 +351,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             s.k,
             ctx.runtime.host_box};
     auto w = s.work;
-    const int blocks = (n + threads - 1) / threads;
+    const int blocks = grid_size(n, threads);
     const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     reset_status<<<1, 1, 0, stream>>>(w.status);
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(),

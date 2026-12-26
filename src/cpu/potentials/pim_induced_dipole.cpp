@@ -88,6 +88,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
     for (int i = 0; i < n; ++i) {
         if (alpha_[i] == 0)
             continue;
+        double* field = e_perm_.data() + 3 * i;
         for (int j = 0; j < n; ++j) {
             if (i == j)
                 continue;
@@ -102,9 +103,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             const auto d =
                 pim_damping(r, a3 * inv_root_[i] * inv_root_[j], tt_b);
             const double fac = d.l3 * d.f3 * charge[j] / (r2 * r);
-            e_perm_[static_cast<std::size_t>(3 * i + 0)] += fac * dx;
-            e_perm_[static_cast<std::size_t>(3 * i + 1)] += fac * dy;
-            e_perm_[static_cast<std::size_t>(3 * i + 2)] += fac * dz;
+            field[0] += fac * dx;
+            field[1] += fac * dy;
+            field[2] += fac * dz;
         }
     }
 
@@ -129,6 +130,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
             const double ai = alpha_[i];
             if (!(ai > 0.0))
                 continue;
+            double* next = next_mu_.data() + 3 * i;
             for (int j = 0; j < n; ++j) {
                 if (i == j)
                     continue;
@@ -151,12 +153,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx) {
                 const double f5 = d.l5 * d.f5 / r5;
                 const double* muj = last_mu_.data() + 3 * j;
                 const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
-                next_mu_[static_cast<std::size_t>(3 * i + 0)] +=
-                    3.0 * f5 * mdotr * dx - f3 * muj[0];
-                next_mu_[static_cast<std::size_t>(3 * i + 1)] +=
-                    3.0 * f5 * mdotr * dy - f3 * muj[1];
-                next_mu_[static_cast<std::size_t>(3 * i + 2)] +=
-                    3.0 * f5 * mdotr * dz - f3 * muj[2];
+                next[0] += 3.0 * f5 * mdotr * dx - f3 * muj[0];
+                next[1] += 3.0 * f5 * mdotr * dy - f3 * muj[1];
+                next[2] += 3.0 * f5 * mdotr * dz - f3 * muj[2];
             }
         }
 
