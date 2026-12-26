@@ -65,6 +65,10 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -366,6 +370,36 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+        m, "QmmmMechanical",
+        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Use with Evaluate. Energies and cutoff follow run units.")
+        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(),
+             nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        .def(
+            "set_engine",
+            [](QmmmMechanical& self, MethodHandle<RHF>& engine) {
+                self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Borrow an RHF method and retain it for the coupling lifetime.")
+        .def_prop_rw(
+            "link_scale",
+            [](QmmmMechanical& self) { return self.link_scale(); },
+            [](QmmmMechanical& self, double g) { self.link_scale() = g; },
+            "Fraction along each cut from QM to MM, between zero and one.")
+        .def("last_qm_energy", &QmmmMechanical::last_qm_energy,
+             "Vacuum energy of the capped QM region.")
+        .def("last_mm_energy", &QmmmMechanical::last_mm_energy,
+             "Sum of classical cross energies.")
+        .def("last_coul_energy", &QmmmMechanical::last_coul_energy,
+             "Classical cross Coulomb energy.")
+        .def("last_n_links", &QmmmMechanical::last_n_links,
+             "Number of link hydrogens.");
+#endif
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)

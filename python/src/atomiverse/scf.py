@@ -200,3 +200,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+
+if hasattr(_cpp, "QmmmMechanical"):
+    QmmmMechanical = _cpp.QmmmMechanical
+    __all__.append("QmmmMechanical")

@@ -2,6 +2,7 @@
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <array>
@@ -39,18 +40,19 @@ std::string as_string(const rust::String& value) {
 }
 
 void validate_columns(const molrs::FrameRef& src, const char* block,
-                      std::initializer_list<std::string_view> allowed) {
+                      std::initializer_list<std::string_view> allowed,
+                      bool qm_mask = false) {
     if (!molrs::frame_has_block(src, block))
         return;
     for (const rust::String& raw : molrs::frame_block_columns(src, block)) {
         const std::string column = as_string(raw);
-        if (!contains(column, allowed))
+        if (!(qm_mask && column == "qm") && !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
                                      + std::string(block) + "." + column + "'");
     }
 }
 
-void validate_exchange_schema(const molrs::FrameRef& src) {
+void validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -76,7 +78,8 @@ void validate_exchange_schema(const molrs::FrameRef& src) {
                       "fz",      "mass",        "charge",  "atomic_number",
                       "type_id", "type",        "element", "formal_charge",
                       "h_count", "is_aromatic", "tag",     "ix",
-                      "iy",      "iz"});
+                      "iy",      "iz"},
+                     qm_mask);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -199,8 +202,8 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 /// @brief The body of from_molpy; its molpy reads may raise `rust::Error`
 /// (a column of another dtype), which from_molpy names.
-Frame materialize(const molrs::FrameRef& src) {
-    validate_exchange_schema(src);
+Frame materialize(const molrs::FrameRef& src, bool qm_mask) {
+    validate_exchange_schema(src, qm_mask);
     auto x = require_f64(src, "atoms", "x");
     auto y = require_f64(src, "atoms", "y");
     auto z = require_f64(src, "atoms", "z");
@@ -234,6 +237,13 @@ Frame materialize(const molrs::FrameRef& src) {
             static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
+
+    if (qm_mask && has_column(src, "atoms", "qm")) {
+        frame.block("atoms").insert(kAtomQm.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, "qm", 1, frame.span(kAtomQm), n);
+    }
 
     copy_optional_f64(src, "vx", frame.span(kAtom_vx), n);
     copy_optional_f64(src, "vy", frame.span(kAtom_vy), n);
@@ -350,14 +360,18 @@ Frame materialize(const molrs::FrameRef& src) {
     return frame;
 }
 
-} // namespace
-
-Frame from_molpy(const molrs::FrameRef& src) {
+Frame import_frame(const molrs::FrameRef& src, bool qm_mask) {
     try {
-        return materialize(src);
+        return materialize(src, qm_mask);
     } catch (const ::rust::Error& e) {
         throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
     }
+}
+
+} // namespace
+
+Frame from_molpy(const molrs::FrameRef& src) {
+    return import_frame(src, false);
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
@@ -366,7 +380,13 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile) {
-    auto work = from_molpy(src);
+    return internal::from_molpy_for_run(src, target_profile, false);
+}
+
+Frame internal::from_molpy_for_run(const molrs::FrameRef& src,
+                                   std::string_view target_profile,
+                                   bool qm_mask) {
+    auto work = import_frame(src, qm_mask);
     // The materializer requires a source declaration; matching run units
     // avoid a second traversal of the newly materialized buffers.
     if (ATV::units::has_frame_units(work)

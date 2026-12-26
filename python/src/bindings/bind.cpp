@@ -12,6 +12,10 @@
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
@@ -208,6 +212,7 @@ NB_MODULE(_atomiverse, m) {
           });
 
     struct EvaluateHandle {
+        bool qm_mask = false;
 #ifdef ATV_HAS_POTENTIALS
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
@@ -263,6 +268,13 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Component& method) {
                 self.driver.set_evaluator_ref(method);
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge = true;
+                }
+#endif
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def("build", [](EvaluateHandle& self) { self.driver.build(); })
@@ -282,8 +294,8 @@ NB_MODULE(_atomiverse, m) {
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
 #endif
-                auto work = ATV::cpu::from_molpy_for_run(
-                    *frame, self.driver.units().name());
+                auto work = ATV::cpu::internal::from_molpy_for_run(
+                    *frame, self.driver.units().name(), self.qm_mask);
                 {
                     nb::gil_scoped_release release;
                     self.driver.run(work);

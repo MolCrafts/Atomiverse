@@ -111,7 +111,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     if (!engine_)
         throw std::runtime_error(
             "QmSubsystem: no engine — call set_engine(...) before build()");
-    embedding_ = engine_->as_embedding();
+    embedding_ = require_embedding ? engine_->as_embedding() : nullptr;
     if (require_embedding) {
         if (!embedding_) {
             throw std::runtime_error(
@@ -159,7 +159,6 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     for (int i = 0; i < n; ++i)
         tag_to_row[tags[i]] = i;
 
-    std::unordered_set<int> qm_row_set(qm_rows_.begin(), qm_rows_.end());
     resolved_links_.clear();
     link_mm_tags_.clear();
     // Dedupe unordered tag pairs (bonds may be listed once on min-tag owner).
@@ -276,8 +275,12 @@ void QmSubsystem::refresh_(Frame& frame) {
 void QmSubsystem::collect_sites_(const Frame& frame) {
     sites_.clear();
     site_user_rows_.clear();
-    if (!embedding_)
-        return; // mechanical path — no embedding sites
+    if (!embedding_) {
+        // A borrowed engine may have just evaluated an embedded region.
+        if (auto* capable = engine_->as_embedding())
+            capable->set_embedding_sites({});
+        return;
+    }
     const int n = static_cast<int>(frame.nlocal());
     const auto tags = frame.span(kAtom_tag);
     const auto charge = frame.span(kAtom_charge);

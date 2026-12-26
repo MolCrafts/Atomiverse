@@ -72,3 +72,25 @@ TEST(QmMmVdw, LaunchShiftsEnergyToZeroAtCutoff) {
     EXPECT_NEAR(e_in, 0.0, 1e-6);
     EXPECT_DOUBLE_EQ(e_out, 0.0);
 }
+
+TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces) {
+    QmMmVdw pairs({{1, 1, 1, 1}, {2, 2, 1, 1}, {2, 1, 0.5, 2}}, 4);
+    cpu::Frame f(4);
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_type)[i] = i == 1 ? 1 : 2;
+        f.span(kAtom_x)[i] = 2. * i;
+        f.span(kAtom_charge)[i] = i == 1 ? -1 : 1;
+    }
+    // Rows 0 and 1 are QM. Only 1–2 lies strictly inside the cutoff.
+    auto [lj, coul] = pairs.cross(f, {0, 1}, true, 2);
+    EXPECT_DOUBLE_EQ(lj, 2. * (1. / 64 - 1. / 4096));
+    EXPECT_DOUBLE_EQ(coul, -1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -5.5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[3], 0);
+    f.span(kAtom_charge)[2] = 0;
+    auto neutral = pairs.cross(f, {0, 1}, false, 2);
+    EXPECT_DOUBLE_EQ(neutral.second, 0);
+    EXPECT_DOUBLE_EQ(neutral.first, lj);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
+}

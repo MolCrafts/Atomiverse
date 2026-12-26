@@ -18,7 +18,7 @@ namespace cpu {
 
 /// @brief Mechanical embedding: E_QM(vacuum) + E_QM–MM^{LJ} + E_QM–MM^{Coul}.
 ///
-/// Any `QmEngine` (embedding never probed). QM region from `kAtomQm`.
+/// Any `QmEngine` (external sites cleared before evaluation). QM region from `kAtomQm`.
 /// Classical cross-Coulomb reads both sides' `kAtom_charge` (QM charges may
 /// be nonzero — unlike electrostatic embedding).
 class QmmmMechanical : public Potential {
@@ -61,7 +61,6 @@ class QmmmMechanical : public Potential {
   private:
     multiscale::internal::QmSubsystem sub_;
     multiscale::internal::QmMmVdw vdw_;
-    double coul_cutoff_ = 0;
     double e_qm_ = 0, e_vdw_ = 0, e_coul_ = 0;
 };
 

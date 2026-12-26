@@ -67,6 +67,12 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile);
 
+namespace internal {
+/// Run import with the optional unsigned atoms.qm region column.
+Frame from_molpy_for_run(const molrs::FrameRef& src,
+                         std::string_view target_profile, bool qm_mask);
+} // namespace internal
+
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
 /// Round-trip field contract (arch-refactor-06-frame; the golden test in
