@@ -475,6 +475,53 @@ writes steps 0, 3, 6 and 7; `OptLog` (every iteration) writes rows 0–7.
 All three are MPI-aware (rank-0-only writes) and respect the same
 build/launch/destroy lifecycle as every other component.
 
+## Finding a saddle with a dimer
+
+Start near a candidate transition state. The dimer samples forces on either
+side of the current geometry, rotates toward a direction of low curvature
+and reverses the force along that direction. This example searches the
+surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+`ATV_BUILD_PATH=ON` and link against `atomiverse`.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/path/dimer.h"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_tag)[0] = 1;
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_x)[0] = .35;
+    frame.span(kAtom_y)[0] = .25;
+
+    cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
+    search.use_inverted_harmonic();
+    int steps = search.run(frame, 300);
+    return search.converged() && steps == 16 ? 0 : 1;
+}
+```
+
+The first two arguments set the half-separation and maximum translation in
+Å. The search allows 12 rotations per midpoint. It accepts negative curvature
+when the perpendicular endpoint force difference falls below 0.001 eV/Å
+and the reflected force norm falls below 0.02 eV/Å. The last argument seeds
+the initial mode for user forces. The planar example starts along y.
+
+For physical forces, replace `use_inverted_harmonic()` with
+`set_force_fn(callback)`. The callback writes energy and forces on the
+supplied Frame without moving atoms. For a CUDA build, include
+`atomiverse/cuda/path/dimer.cuh` and use `cuda::path::Dimer` with the same
+constructor and planar example. Mount physical forces with `set_evaluator`
+and any required neighbor list with `set_neighbor`. Each force evaluation
+must support graph capture, preserve row order and run at every probe.
+
+The iteration count includes the accepting midpoint. Check `converged()`
+even if the count equals the budget. The returned Frame holds the physical
+midpoint energy and forces, including after a final translation. Calling
+`run` again starts from that geometry with a fresh initial mode.
+
 ## Related workflows
 
 The exact same recipe — `Minimize` driver, `RHF` at the force

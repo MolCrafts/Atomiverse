@@ -138,6 +138,9 @@ bool translated(Trace* device, bool coupled) {
     ok &= close(-dot / .02, -2) && close(residual, 0)
           && close(energy, coupled ? -.0585 : -.0175)
           && close(f.meta.get(kEnergy), coupled ? -.0453024 : -.013552);
+    // The restart assumes the translated midpoint passed every check.
+    if (!ok)
+        return false;
     if (coupled) {
         d.f_tol = 1e-10;
         int restart = d.run(f, 300);

@@ -795,10 +795,10 @@ reason = "Archived analytic replay in regressions/longrange/ewald-2d and native 
 id = "optimization.dimer"
 chapter = "optimization.md"
 label = "Dimer saddle search"
-scope = "Cartesian mode rotation, reflected translation and negative-curvature convergence with a physical force callback."
+scope = "Cartesian mode rotation, reflected translation and negative-curvature convergence with a force callback or graph-capturable evaluators."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public Dimer::run on planar, signed and coupled quadratic surfaces in regressions/path/saddle-search. No live benchmark row."
 
 [[capabilities]]

@@ -86,6 +86,29 @@ multiplies both coordinates and forces by 0.88 and energy by its square.
 The displacements differ by 0.006 Å. Restart there with force tolerance
 1e−10 eV/Å and require convergence at the origin.
 
+### Device replay and stop checks
+
+Compile `dimer_saddle_cuda.cu` as CUDA C++20 with PATH and CUDA enabled
+in double precision and link to `atomiverse`. The evaluator records the
+initial midpoint, three pairs of endpoints (initial, trial and accepted)
+and the translated midpoint. Recover the accepted mode from
+\((R_+-R_-)/(2δ)\) and use one sign for all coordinates. Recompute curvature,
+residual and reflected force from the recorded samples with the gates above.
+At the signed restart with force tolerance 0.45 eV/Å, require acceptance on
+iteration one even with an INT_MAX budget. The stored xx virial must be
+\(xF_x=0.132(-0.264)\) eV. The coupled restart begins 0.22 Å from the
+origin. Seven steps of 0.03 Å and one of 0.01 Å reach it, so acceptance
+occurs on iteration nine. The planar example accepts on iteration 16.
+
+The device evaluates the rotation and translation loops with nested
+conditional graphs. Each verdict controls the next evaluation directly.
+No future iterations are queued after acceptance. The midpoint retains its
+packed forces and physical scalars while the endpoints are sampled. Parallel
+dot products feed products directly into CUB reductions. Reducing the squared
+projected components directly avoids cancellation near zero residual.
+Work and storage per rotation are linear in atom count apart from the
+physical force evaluations.
+
 ## Reference — IRC on Müller–Brown
 
 - Fukui, *Acc. Chem. Res.* **14**, 363 (1981)
