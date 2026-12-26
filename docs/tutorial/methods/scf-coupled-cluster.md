@@ -95,6 +95,16 @@ for the PySCF 2.15.1 checks on H₂ and water and the analytic helium limit. See
 [roadmap](../../roadmap/post-hf.md) for requirements. The sections below
 describe archived cases.
 
+CUDA CCSD accepts at most **215 Cartesian atomic orbitals**. For a basis
+of size \(N\), the dense electron repulsion integrals require \(N^4\)
+entries, and their count must fit in a signed 32-bit integer. The RHF
+reference checks the Cartesian count even when using spherical functions.
+
+If the reference has virtual orbitals, the CCSD workspace and temporary
+storage for reductions must together fit within **80% of the GPU memory
+still free** after reference setup. If the calculation exceeds either
+limit, use a smaller basis or system.
+
 ## Common setup and oracle
 
 - **Oracle:** offline PySCF **2.14.0** (`docs/tutorial/appendix-pyscf-oracle.md`);
