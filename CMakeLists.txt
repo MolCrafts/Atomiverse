@@ -543,6 +543,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
         src/cpu/path/string_method.cpp
@@ -1518,6 +1519,9 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_MD)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_md.cpp)
+        if(ATV_BUILD_PATH)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+        endif()
     endif()
     if(ATV_BUILD_MC)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_mc.cpp)

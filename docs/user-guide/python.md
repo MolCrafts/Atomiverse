@@ -1727,6 +1727,51 @@ argument optional and already at its C++ default:
 | Temperature | K |
 | Force | eV/Å |
 
+## Free and trapped ring polymers
+
+Build the `path` and `md` modules together. Each atom describes one independent
+ring polymer. Supply at least one atom, equal finite positive masses and
+at least two beads. This example uses reduced LJ units.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Pimd
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items():
+    atoms.insert(name, np.array([value]))
+frame["atoms"] = atoms
+
+polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
+               seed=42, k_external=0.0, units="lj")
+polymer.run(frame, n_blocks=2)
+print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
+polymer.run(frame, n_blocks=2)
+print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
+```
+
+The initial positions and velocities set the centroid. Missing velocities
+start at zero. The seed selects independent Gaussian internal coordinates
+and velocities at the requested temperature. Each call advances the exact
+harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
+positions back to the Frame. Reuse the same unchanged Frame to continue.
+Start a fresh `Pimd` with a different seed for an independent sample.
+
+Zero `k_external` gives a free particle. A positive value K adds
+`K * |r|² / 2` about the origin **per bead**. To average a physical oscillator
+over P beads use `k_external=k_physical/P`. Both `spring_constant()` and K use
+energy per squared length. `mean_bead_spread()` and `radius_of_gyration_sq()`
+give the same squared distance from the centroid averaged over beads and atoms
+in run units. Both use the internal normal modes, so translating a free polymer
+leaves its measured spread unchanged even at large unwrapped coordinates.
+After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
+expectation at that mass, even if a trap was used. The propagation assumes
+unwrapped positions and includes no thermostat or interactions between atoms.
+
 ## Plane-wave DFT (`pw` module)
 
 ```python

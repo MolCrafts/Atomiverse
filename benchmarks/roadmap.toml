@@ -751,6 +751,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "md.pimd"
+chapter = "molecular-dynamics.md"
+label = "Free and harmonically trapped ring polymers"
+scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Pimd replay against closed forms in regressions/path/pimd."
+
+[[capabilities]]
 id = "md.lincs"
 chapter = "molecular-dynamics.md"
 label = "LINCS distance constraints"
