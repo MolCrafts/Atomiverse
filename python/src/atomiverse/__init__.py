@@ -97,6 +97,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>``
 ``scf.ExcitationChannel``             ``ExcitationChannel``       ``cpu::scf::ExcitationChannel``
 ``scf.ExcitedStatesResult``           ``ExcitedStatesResult``     ``cpu::scf::ExcitedStatesResult``
+``scf.Stability``                     ``Stability``               ``cpu::scf::Stability<RHF>``
+``scf.StabilityResult``               ``StabilityResult``         ``cpu::scf::StabilityResult``
 ``scf.MP2``                           ``MP2``                     ``cpu::scf::MP2<RHF>`` or ``cuda::scf::MP2``
 ``scf.MP2Result``                     ``MP2Result``               ``cpu::scf::MP2Result``
 ``scf.MP3``                           ``MP3``                     ``cpu::scf::MP3<RHF>``
@@ -385,6 +387,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
     "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential"),
     "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential"),
+    "Stability": ("atomiverse.scf", "Stability"),
+    "StabilityResult": ("atomiverse.scf", "StabilityResult"),
     "RHF": ("atomiverse.scf", "RHF"),
     "TDA": ("atomiverse.scf", "TDA"),
     "ExcitationChannel": ("atomiverse.scf", "ExcitationChannel"),
@@ -545,6 +549,8 @@ _PUBLIC: tuple[str, ...] = (
     "BandCholesky",
     "single_point",
     "Evaluate",
+    "Stability",
+    "StabilityResult",
     "RHF",
     "TDA",
     "ExcitationChannel",

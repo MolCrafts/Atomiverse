@@ -78,6 +78,10 @@ Constructors
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
     and dimensionless strengths. Triplet moments and strengths vanish.
+``Stability(rhf).run()``
+    Read the latest converged RHF determinant. The returned ``StabilityResult``
+    gives the lowest singlet and triplet roots in Hartree, stability flags
+    and an owned alpha orbital seed in ``rotated_C``.
 
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
@@ -180,6 +184,8 @@ RHF = _cpp.RHF
 TDA = _cpp.TDA
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
+Stability = _cpp.Stability
+StabilityResult = _cpp.StabilityResult
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 UKS = _cpp.UKS
@@ -188,6 +194,7 @@ GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
+__all__ += ["Stability", "StabilityResult"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

@@ -272,6 +272,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     observables.update(_cis_observables(
                         channel.name, count, spectrum.energy_ev, spectrum.oscillator_strength,
                         spectrum.transition_dipole_au))
+            if row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import atomiverse_stability
+                observables.update(atomiverse_stability(solver))
             if correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
@@ -397,7 +400,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
         correlation = None
-        if correlation_method is not None or tdscf is not None:
+        if correlation_method is not None or tdscf is not None or row.task == "stability":
             mf.chkfile = None
         try:
             dm0 = None
@@ -488,7 +491,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)
-            elif correlation is not None:
+            if row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import pyscf_stability
+                roots, diagnostics = pyscf_stability(mf, row.model, participant)
+                observables.update(roots)
+                settings.update(davidson=diagnostics, **participant.options)
+            if correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
                                 frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
             elif mp3 is not None:

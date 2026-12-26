@@ -13,6 +13,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::FCIResult
 
+After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
+stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
+shows the Python equivalent.
+
+::: ATV::cpu::scf::Stability
+
+::: ATV::cpu::scf::StabilityResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult
