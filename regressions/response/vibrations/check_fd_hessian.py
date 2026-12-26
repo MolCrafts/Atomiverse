@@ -119,7 +119,14 @@ def check(case, pins, client):
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
-    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+    return (
+        np.array(samples.split(), float),
+        h,
+        freq,
+        modes,
+        groups,
+        float(abs(h - exact).max()),
+    )
 
 
 def report(case, h, freq, modes, exact_error):
@@ -148,12 +155,19 @@ if __name__ == "__main__":
             other, matrix, values, vectors, _, _ = check(fixture, pins, sys.argv[2])
             weights = np.repeat(np.sqrt(fixture["mass"]), 3)
             mw = np.outer(weights, weights)
-            for a, b in [(other, samples), (matrix, h), (matrix / mw, h / mw), (values, freq)]:
+            for a, b in [
+                (other, samples),
+                (matrix, h),
+                (matrix / mw, h / mw),
+                (values, freq),
+            ]:
                 np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-12)
             start = 0
             for _, basis in groups:
                 end = start + basis.shape[1]
                 a, b = vectors[:, start:end], modes[:, start:end]
-                np.testing.assert_array_less(np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9)
+                np.testing.assert_array_less(
+                    np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9
+                )
                 start = end
         report(fixture, h, freq, modes, error)
