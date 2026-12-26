@@ -136,12 +136,34 @@ the gates above. Check FP64 CUDA against CPU separately at relative
 error 1e−9 per component, including the diagonal virial. Zero reference
 components require exact zeros.
 
-The 27 periodic rows with a CUDA participant passed the CP2K 2026.2
-gates and the CPU energy comparison. At the separate 1e−9 CPU parity
-gate, 25 rows missed at least one force component and 22 missed at
-least one diagonal stress component. All 236 component failures also
-occurred before device control at `47963dd4e`. Error magnitudes moved
-in both directions. These results establish SCF energy parity only.
+#### Multigrid repeatability (owner, 2026-12-26)
+
+Keep the CP2K checks and FP64 energy comparison above for every case.
+For single-grid runs require 1e−9 relative agreement on every force and
+stress component. For multigrid, report each component that misses this
+comparison under `gpw-multigrid-repeatability`. Its absolute difference
+must fit within the CPU range for that component on at least five identical
+runs. The range is the maximum minus the minimum. This replaces comparison
+against the change in error from a previous revision, which could be
+smaller than the variation between two CPU calculations.
+
+These ranges come from 16 independent four-thread CPU replays of each
+archived case with one BLAS thread. Read force entries in atom order,
+xyz per atom (Ha/Bohr), and stress entries as xx, yy, zz (Ha/Bohr³).
+The values are rounded for display. Use unrounded replay data to check
+each component. The benchmark tolerances are unchanged.
+
+| Case | Force ranges | Stress ranges |
+| --- | --- | --- |
+| `gpw.h2-rks-multigrid.pbesol` | 2.48737e-08, 1.13045e-08, 9.03858e-09, 2.48705e-08, 1.13032e-08, 9.03763e-09 | 3.99001e-12, 8.83258e-13, 7.61596e-13 |
+| `gpw.h2-rks-commensurate-multigrid.pbesol` | 8.60778e-08, 3.91206e-08, 3.12569e-08, 8.60803e-08, 3.91218e-08, 3.12578e-08 | 1.45381e-11, 3.21748e-12, 3.68075e-12 |
+| `gpw.h2-rks-manual-multigrid.pbesol` | 2.93153e-08, 1.33231e-08, 1.06526e-08, 2.93116e-08, 1.33216e-08, 1.06515e-08 | 4.70003e-12, 1.03894e-12, 8.88031e-13 |
+| `gpw.h2-rks-small-relative-multigrid.pbesol` | 2.44665e-14, 9.79772e-15, 8.13932e-15, 2.39392e-14, 1.07969e-14, 8.44116e-15 | 4.41555e-16, 5.25674e-16, 5.04647e-16 |
+| `gpw.h2-rks-zero-relative-multigrid.pbesol` | 2.05252e-14, 9.64853e-15, 7.23380e-15, 1.95954e-14, 8.78464e-15, 7.29625e-15 | 2.94374e-16, 3.78485e-16, 4.20539e-16 |
+| `gpw.h2-rks-negative-relative-multigrid.pbesol` | 2.89491e-14, 1.30590e-14, 1.03147e-14, 3.13083e-14, 1.36141e-14, 1.05436e-14 | 3.99508e-16, 4.20538e-16, 3.57458e-16 |
+| `gpw.h2-rks-default-multigrid.pbesol` | 1.00025e-07, 4.54589e-08, 3.63469e-08, 1.00012e-07, 4.54538e-08, 3.63432e-08 | 1.60302e-11, 3.55046e-12, 3.04277e-12 |
+| `gpw.h2-rks-implicit-multigrid.pbesol` | 1.77021e-10, 8.04518e-11, 6.43092e-11, 1.76881e-10, 8.03950e-11, 6.42721e-11 | 2.95218e-14, 5.08852e-15, 7.17019e-15 |
+| `gpw.si4-rks-kpoints-multigrid.pbe` | 4.06793e-15, 1.26461e-15, 2.16038e-15, 2.43490e-15, 2.51318e-15, 1.76757e-15, 4.42701e-15, 2.23064e-15, 1.70491e-15, 5.15321e-15, 1.88217e-15, 2.03375e-15 | 9.86483e-15, 1.31530e-14, 9.86472e-15 |
 
 The device stores Hamiltonians with stride n² per k-point and residuals
 with stride max(mₖ)², where mₖ is the retained overlap rank. Only the
@@ -149,7 +171,9 @@ first mₖ² residual entries participate. An interleaved real dot product
 computes the real part of the complex inner product. The newest row of
 the circular Gram matrix costs O(d Σₖ mₖ²) for history depth d. Partial
 pivoting solves the unscaled bordered equations Bc − λ1 = 0, 1ᵀc = 1
-in O(d³). Mixing costs O(d Σₖ n²). The eigenproblem uses X†HX and
+in O(d³). At Γ the restricted Gram matrix counts both identical spin
+residuals, as in CPU `DIISMixer`. The unrestricted solve sums the two
+distinct contributions. Mixing costs O(d Σₖ n²). The eigenproblem uses X†HX and
 reconstructs the occupied projector in the AO basis. Solver information
 is latched before committing the trial.
 
@@ -230,18 +254,3 @@ those sums in fixed strides and applies the quadrature weight after a
 fixed tree reduction. This removes block arrival order from the energy
 difference used for stopping. Work is linear in the grid size and scratch
 holds one double per contributing block per term, allocated at setup.
-
-### Periodic multigrid density replay
-
-For ρ(g) = Σᵢ wᵢ χᵢ(g), the periodic KS chain assigns contiguous
-product ranges to private density grids. Each block visits products in
-order. A window wider than the periodic cell is split into tiles at most
-one period wide per axis. Each tile therefore writes any wrapped grid
-point at most once, and successive tiles retain all image contributions.
-A final kernel sums partial grids in chunk order before prolongation.
-This prevents scheduling differences from perturbing the residual history.
-
-For N points, q chunks and W total product window volume, work is
-O(W + qN). The workspace is reused across levels. As in CPU
-`multigrid.cpp`, the 64 MiB chunk budget has an eight-grid minimum
-for parallelism and a 64-grid maximum. Empty levels need no scatter.

@@ -7,12 +7,10 @@
 /// `gradient` / `divergence` conventions). Multigrid path reuses
 /// `MultigridTransferDevice` (CPU `prolong_fft` / `restrict_fft`).
 
-#include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
 #include "grid_energy.cuh"
-#include "product_window.cuh"
 
 #if defined(ATV_HAS_PW)
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
@@ -172,69 +170,6 @@ __global__ void xc_partials(const double* alpha, const double* beta,
     const double total = Sum(storage).Sum(value);
     if (threadIdx.x == 0)
         partial[blockIdx.x] = total;
-}
-
-// Match the accumulator budget of cpu::gpw::internal::scatter_chunks.
-long density_chunks(size_t bytes) {
-    return std::max(8L, cpu::device::block_reduce_chunks(bytes));
-}
-
-struct AddDensity {
-    double* rho;
-    double weight;
-
-    __device__ void operator()(long i, double shape) {
-        rho[i] += weight * shape;
-    }
-};
-
-// A block owns a contiguous range of products and a private density grid.
-// Split broad windows into tiles no wider than a period on each axis, so
-// wrapped images within one tile never race for the same grid point.
-__global__ void collocate_chunks(CollocateGridDesc grid,
-                                 const DeviceProduct* products, long count,
-                                 double* partial, long points) {
-    __shared__ ProductAxisPoint cache[kProductAxisCacheSize];
-    __shared__ ProductWindow window;
-    const long end = count * (blockIdx.x + 1) / gridDim.x;
-    for (long q = count * blockIdx.x / gridDim.x; q < end; ++q) {
-        const auto product = products[q];
-        if (product.weight == 0.0)
-            continue;
-        if (threadIdx.x == 0)
-            window = product_window(grid, product,
-                                    product.mag > 0.0 ? product.mag
-                                                      : fabs(product.weight));
-        __syncthreads();
-        const auto bounds = window;
-        __syncthreads();
-        if (!(bounds.radius2 > 0.0))
-            continue;
-        AddDensity add{partial + blockIdx.x * points, product.weight};
-        for (long x = 0; x < bounds.length[0]; x += grid.n[0])
-            for (long y = 0; y < bounds.length[1]; y += grid.n[1])
-                for (long z = 0; z < bounds.length[2]; z += grid.n[2]) {
-                    const long offset[] = {x, y, z};
-                    auto tile = bounds;
-                    for (int d = 0; d < 3; ++d) {
-                        tile.start[d] += offset[d];
-                        const long left = bounds.length[d] - offset[d];
-                        tile.length[d] = left < grid.n[d] ? left : grid.n[d];
-                    }
-                    visit_periodic_product(grid, product, tile, cache, add);
-                    __syncthreads();
-                }
-    }
-}
-
-__global__ void fold_density(double* partial, long points, int chunks) {
-    const long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i >= points)
-        return;
-    double total = partial[i];
-    for (int c = 1; c < chunks; ++c)
-        total += partial[c * points + i];
-    partial[i] = total;
 }
 
 GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
@@ -567,7 +502,7 @@ KsMultiGridChainDevice::KsMultiGridChainDevice(const MultigridDesc& mg,
         throw std::runtime_error(
             "cuda::gpw KsMultiGridChainDevice: need ≥1 multigrid level");
     fine_ = std::make_unique<KsChainDevice>(mg.fine(), stream);
-    size_t density_bytes = 0;
+    d_rho_level_.assign(static_cast<std::size_t>(nlev_), nullptr);
     d_v_level_.assign(static_cast<std::size_t>(nlev_), nullptr);
 
     try {
@@ -577,16 +512,14 @@ KsMultiGridChainDevice::KsMultiGridChainDevice(const MultigridDesc& mg,
                 throw std::runtime_error(
                     "cuda::gpw KsMultiGridChainDevice: empty level grid");
             const size_t bytes = static_cast<size_t>(nl) * sizeof(double);
-            const auto chunks =
-                mg.level(l).periodic ? density_chunks(bytes) : 1L;
-            density_bytes = std::max(density_bytes, bytes * chunks);
+            check_cuda(ATV::cuda::device_malloc(
+                           &d_rho_level_[static_cast<std::size_t>(l)], bytes),
+                       "malloc rho_level");
             if (l > 0)
                 check_cuda(ATV::cuda::device_malloc(
                                &d_v_level_[static_cast<std::size_t>(l)], bytes),
                            "malloc v_level");
         }
-        check_cuda(ATV::cuda::device_malloc(&d_rho_level_, density_bytes),
-                   "malloc level density chunks");
         const long nfine = mg.fine().npts();
         const size_t fbytes = static_cast<size_t>(nfine) * sizeof(double);
         check_cuda(ATV::cuda::device_malloc(&d_rho_fine_, fbytes),
@@ -601,7 +534,8 @@ KsMultiGridChainDevice::KsMultiGridChainDevice(const MultigridDesc& mg,
                                                           mg.fine(), stream);
         }
     } catch (...) {
-        cudaFree(d_rho_level_);
+        for (double* p : d_rho_level_)
+            cudaFree(p);
         for (double* p : d_v_level_)
             cudaFree(p);
         cudaFree(d_rho_fine_);
@@ -611,7 +545,8 @@ KsMultiGridChainDevice::KsMultiGridChainDevice(const MultigridDesc& mg,
 }
 
 KsMultiGridChainDevice::~KsMultiGridChainDevice() {
-    cudaFree(d_rho_level_);
+    for (double* p : d_rho_level_)
+        cudaFree(p);
     for (double* p : d_v_level_)
         cudaFree(p);
     cudaFree(d_rho_fine_);
@@ -652,28 +587,11 @@ KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
         const CollocateGridDesc& g = mg_.level(l);
         const long nl = g.npts();
         const size_t bytes = static_cast<size_t>(nl) * sizeof(double);
-        const int count = nprod_by_level[l];
-        if (!count)
-            continue;
-        double* d_rl = d_rho_level_;
-        const int chunks =
-            g.periodic
-                ? static_cast<int>(std::min<long>(count, density_chunks(bytes)))
-                : 1;
-        check_cuda(cudaMemsetAsync(d_rl, 0, bytes * chunks, stream_),
-                   "zero rho_level");
-        if (g.periodic) {
-            auto grid = g;
-            if (!(grid.eps_win > 0.0))
-                grid.eps_win = 1e-14;
-            collocate_chunks<<<chunks, kProductWindowBlock, 0, stream_>>>(
-                grid, d_prods_by_level[l], count, d_rl, nl);
-            fold_density<<<(nl + kBlock - 1) / kBlock, kBlock, 0, stream_>>>(
-                d_rl, nl, chunks);
-            check_cuda(cudaGetLastError(), "collocate level density");
-        } else {
-            collocate_products(g, d_prods_by_level[l], count, d_rl, stream_);
-        }
+        double* d_rl = d_rho_level_[static_cast<std::size_t>(l)];
+        check_cuda(cudaMemsetAsync(d_rl, 0, bytes, stream_), "zero rho_level");
+        if (nprod_by_level[l] > 0)
+            collocate_products(g, d_prods_by_level[l], nprod_by_level[l], d_rl,
+                               stream_);
         if (l == 0) {
             device_axpy_add(d_rl, d_rho_fine_, nfine, stream_);
         } else {

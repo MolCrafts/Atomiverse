@@ -508,6 +508,7 @@ TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
     RealMatrix S, H, P;
     int occupied = 0;
     make_toy(S, H, P, occupied);
+    H(0, 0) += 0.1; // P commutes with the unperturbed generalized problem.
     CanonicalOrth orth(S, 1e-10);
     const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
     double expected = 0.;

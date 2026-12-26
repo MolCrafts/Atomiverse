@@ -997,36 +997,6 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment) {
     EXPECT_NEAR(a1, acc1[0], 1e-8 * std::max(1.0, std::abs(acc1[0])) + 1e-11);
 }
 
-TEST(KsMultiGridChainDevice, RunReplaysWrappedDensityInProductOrder) {
-    const auto grid = cubic_grid(7, 3.5);
-    MultigridDesc mg;
-    mg.levels = {to_desc(grid)};
-    mg.levels[0].eps_win = 1e-8;
-    KsMultiGridChainDevice chain(mg);
-    const double center[3] = {};
-    const std::vector<DeviceProduct> products(131, make_ss(1.0, center, 1.0));
-    const auto bytes = products.size() * sizeof(DeviceProduct);
-    auto* device = static_cast<DeviceProduct*>(dmalloc(bytes));
-    check_cuda(
-        cudaMemcpy(device, products.data(), bytes, cudaMemcpyHostToDevice),
-        "upload products");
-    const DeviceProduct* levels[] = {device};
-    const int counts[] = {static_cast<int>(products.size())};
-    std::vector<double> first(grid.npts()), next(grid.npts());
-    for (auto* density : {&first, &next}) {
-        chain.run(levels, counts).download();
-        check_cuda(cudaMemcpy(density->data(), chain.fine_chain().d_rho(),
-                              density->size() * sizeof(double),
-                              cudaMemcpyDeviceToHost),
-                   "read density");
-    }
-    cudaFree(device);
-    // The cutoff radius sqrt(-log(1e-8)) includes just the six nearest images.
-    EXPECT_NEAR(first[0], products.size() * (1.0 + 6.0 * std::exp(-3.5 * 3.5)),
-                1e-12);
-    EXPECT_EQ(first, next);
-}
-
 // ── Single-level multigrid reduces to fine-only path ──────────────────────
 TEST(KsMultiGridChainDevice, RunMatchesFineOnlyChainForSingleLevel) {
     const UniformGrid fine = cubic_grid(12, 6.0);
