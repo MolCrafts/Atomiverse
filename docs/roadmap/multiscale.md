@@ -14,7 +14,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) |
 | Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
-| Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. |
+| Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
 | NPA / RESP / Gasteiger | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 

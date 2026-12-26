@@ -42,4 +42,4 @@ for level in (3, 5, 7, 9):
     if last is not None:
         delta = np.max(np.abs(q - last))
     last = q
-assert delta <= 1e-9
+assert delta <= 1e-10

@@ -9,7 +9,7 @@ per atom for analytic cases. Require absolute errors at most 1e-9 e for
 analytic charges, integrated electron counts and charge sums against both
 the sampled density and integer total charge, and 1e-10 e for neutral zeros.
 For the external case independently refine PySCF and Cartesian grids to
-changes at most 1e-9 e, then compare charges within 1e-8 e absolute.
+changes at most 1e-10 e, then compare charges within 1e-8 e absolute.
 Refine further if necessary. For inverse permutations and future FP64
 backend comparisons require relative population errors at most 1e-9
 (absolute 1e-12 electrons at zero). Never rescale the resulting populations.
@@ -112,12 +112,19 @@ With CUDA and HF enabled, the same client compares every grid and permutation
 against the CPU populations and applies the checks above to the charges from
 `ATV::cuda::hirshfeld_charge`. All three storage modes use FP64 here.
 
-For each point, scan shared tiles of atomic log densities. Maintain the
-peak $m$ and sum $s=\sum_A \exp(\log f_A-m)$. When a new peak $m'$ arrives,
-rescale the old sum by $\exp(m-m')$ before adding one. Store the peak and
-$\rho\Delta V/s$ for a bounded batch. A second pass multiplies this factor
-by each shifted exponential and reduces consecutive point tiles per atom.
-A fixed tree sums the partials in stream order across batches, then subtracts
-the population from the nuclear charge. The shift cancels in the ratio.
-For $P$ points and $A$ atoms the work is $O(PA)$, with $O(B+A\lceil B/128\rceil)$
-scratch for at most $B=65536$ points in addition to the input and output.
+Each block processes up to 128 consecutive points against a shared
+tile of 32 atoms. Each point has a local peak $m$ and shifted sum
+$s=\sum_A \exp(\log f_A-m)$ within that tile. A CUB reduction combines
+tiles at the larger peak $M=\max(m_1,m_2)$ by adding
+$s_1\exp(m_1-M)+s_2\exp(m_2-M)$. This represents the same denominator
+because the common factor $\exp(M)$ cancels in the stockholder ratio.
+Zero-density samples contribute nothing. A second pass recomputes each
+shifted exponential, multiplies by $\rho\Delta V/s$ and reduces point
+tiles per atom before accumulating batches and converting the charges.
+
+For $P$ points and $A$ atoms this takes $O(PA)$ work. Scratch holds up to
+$B=65536$ points, $B\lceil A/32\rceil$ peak/sum pairs for multiple tiles
+and $A\lceil B/128\rceil$ population partials, plus per-atom totals.
+For the CUDA negative control, include only `j == 0` in the tile sum
+while leaving the population pass unchanged. Require the same charge
+and conservation failures as for the CPU control.

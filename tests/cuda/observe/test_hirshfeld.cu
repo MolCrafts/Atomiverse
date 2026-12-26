@@ -54,6 +54,27 @@ TEST(Hirshfeld, HirshfeldChargePreservesTailAcrossAtomTilesInFrameUnits) {
                     1e-9 * std::abs(units::elementary_charge_si - ref[i]));
 }
 
+TEST(Hirshfeld, HirshfeldChargeCombinesUnequalPeaksAcrossPartialTiles) {
+    for (int n : {31, 32, 33, 99, 1025}) {
+        SCOPED_TRACE(n);
+        cpu::Frame frame(n);
+        for (int i = 0; i < n; ++i) {
+            frame.span(kAtom_atomic_number)[i] = i == n - 1 ? 2 : 1;
+            frame.span(kAtom_x)[i] = (1 - double(i) / n) * b;
+        }
+        cpu::DensityGrid grid{1,  1, 131, 0,     0,
+                              -b, b, b,   2 * b, std::vector<double>(131, 1.)};
+        grid.rho[0] = 0;
+        const auto ref = cpu::hirshfeld_charge(frame, grid, beta);
+        const auto q = ATV::cuda::hirshfeld_charge(frame, grid, beta);
+        ASSERT_EQ(q.size(), ref.size());
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(
+                q[i], ref[i],
+                1e-9 * std::abs(frame.span(kAtom_atomic_number)[i] - ref[i]));
+    }
+}
+
 TEST(Hirshfeld, HirshfeldChargeRejectsInvalidSamplesInAnyBatch) {
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 1;

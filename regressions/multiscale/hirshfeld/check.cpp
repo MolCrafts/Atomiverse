@@ -126,7 +126,7 @@ int main() {
                 std::cerr << c.name << " conservation failure\n";
                 ok = false;
             }
-            if (!(change <= (c.external ? 1e-9 : 1e-10))) {
+            if (!(change <= 1e-10)) {
                 std::cerr << c.name << " unconverged\n";
                 ok = false;
             }

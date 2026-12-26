@@ -28,11 +28,33 @@ struct Point {
     }
 };
 
+constexpr int atom_tile = 32;
+struct Partition {
+    double peak, sum;
+};
+
+struct Combine {
+    __device__ Partition operator()(Partition a, Partition b) const {
+        if (a.sum == 0)
+            return b;
+        if (b.sum == 0)
+            return a;
+        if (a.peak < b.peak)
+            return {b.peak, b.sum + a.sum * exp(a.peak - b.peak)};
+        return {a.peak, a.sum + b.sum * exp(b.peak - a.peak)};
+    }
+};
+
 __global__ void normalize(Grid grid, const Atom* atoms, int n,
                           const double* rho, std::size_t offset, int count,
-                          Point* points, unsigned* invalid) {
-    __shared__ Atom tile[threads];
-    const int i = blockIdx.x * threads + threadIdx.x;
+                          Point* points, Partition* parts, unsigned* invalid) {
+    __shared__ Atom tile[atom_tile];
+    const int base = blockIdx.x * atom_tile;
+    const int width = min(atom_tile, n - base);
+    if (threadIdx.x < width)
+        tile[threadIdx.x] = atoms[base + threadIdx.x];
+    __syncthreads();
+    const int i = blockIdx.y * threads + threadIdx.x;
     Point p{};
     double density = 0;
     if (i < count) {
@@ -47,30 +69,37 @@ __global__ void normalize(Grid grid, const Atom* atoms, int n,
             density = 0;
         }
     }
-    // All lanes load the tile, including inactive lanes in the final block.
-    double sum = 0;
-    for (unsigned base = 0; base < n; base += threads) {
-        const unsigned a = base + threadIdx.x;
-        if (a < n)
-            tile[threadIdx.x] = atoms[a];
-        __syncthreads();
-        if (density > 0) {
-            const int size = min(threads, n - static_cast<int>(base));
-            for (int j = 0; j < size; ++j) {
-                const double w = p.log_density(tile[j]);
-                if (sum == 0 || w > p.peak) {
-                    sum = sum == 0 ? 1 : sum * exp(p.peak - w) + 1;
-                    p.peak = w;
-                } else {
-                    sum += exp(w - p.peak);
-                }
-            }
+    if (i >= count)
+        return;
+    Partition part{};
+    if (density > 0) {
+        for (int j = 0; j < width; ++j) {
+            const double w = p.log_density(tile[j]);
+            part = Combine{}(part, {w, 1});
         }
-        __syncthreads();
     }
-    if (i < count) {
-        p.scale = density > 0 ? density * grid.volume / sum : 0;
+    if (gridDim.x > 1)
+        parts[std::size_t(i) * gridDim.x + blockIdx.x] = part;
+    if (blockIdx.x == 0) {
+        p.peak = part.peak;
+        p.scale = density * grid.volume;
+        if (gridDim.x == 1 && density > 0)
+            p.scale /= part.sum;
         points[i] = p;
+    }
+}
+
+__global__ void merge_tiles(Point* points, const Partition* parts, int tiles) {
+    using Merge = cub::BlockReduce<Partition, 32>;
+    __shared__ Merge::TempStorage storage;
+    const auto i = blockIdx.x;
+    Partition local{};
+    for (int t = threadIdx.x; t < tiles; t += blockDim.x)
+        local = Combine{}(local, parts[std::size_t(i) * tiles + t]);
+    const Partition total = Merge(storage).Reduce(local, Combine{});
+    if (threadIdx.x == 0 && total.sum > 0) {
+        points[i].peak = total.peak;
+        points[i].scale /= total.sum;
     }
 }
 
@@ -123,6 +152,9 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
     const auto n = host.atoms.size();
     const auto size = g.rho.size();
     const auto capacity = std::min<std::size_t>(size, batch_size);
+    const int tiles_per_point = (n + atom_tile - 1) / atom_tile;
+    auto parts =
+        buffer<Partition>(tiles_per_point > 1 ? capacity * tiles_per_point : 1);
     auto atoms = buffer<Atom>(n);
     auto density = buffer<double>(size);
     auto points = buffer<Point>(capacity);
@@ -149,9 +181,13 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
     for (std::size_t offset = 0; offset < size; offset += capacity) {
         const int count = std::min(capacity, size - offset);
         const int tiles = (count + threads - 1) / threads;
-        normalize<<<tiles, threads, 0, stream>>>(grid, atoms.get(), n,
-                                                 density.get(), offset, count,
-                                                 points.get(), invalid.get());
+        normalize<<<dim3(tiles_per_point, tiles), threads, 0, stream>>>(
+            grid, atoms.get(), n, density.get(), offset, count, points.get(),
+            parts.get(), invalid.get());
+        ATV_CUDA_CHECK(cudaGetLastError());
+        if (tiles_per_point > 1)
+            merge_tiles<<<count, 32, 0, stream>>>(points.get(), parts.get(),
+                                                  tiles_per_point);
         ATV_CUDA_CHECK(cudaGetLastError());
         populations<<<dim3(n, tiles), threads, 0, stream>>>(
             atoms.get(), points.get(), count, partial.get());
