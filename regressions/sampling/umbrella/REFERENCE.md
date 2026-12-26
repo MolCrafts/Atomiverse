@@ -166,3 +166,24 @@ the C++ client. The OpenMM Reference comparators are the
 `ReferenceCalcCustom{Bond,Angle,Torsion}ForceKernel` implementations in
 `platforms/reference/src/ReferenceKernels.cpp` and their `calculateBondIxn`
 routines in `platforms/reference/src/SimTKReference/ReferenceCustom*Ixn.cpp`.
+
+The two `tilted_trans` tuples use dyadic coordinates with B at the origin
+and D = C − 3A/2 before the lattice translation. OpenMM Reference
+(`ReferenceBondIxn::getDihedralAngleBetweenThreeVectors`) negates the
+angle only for a strictly negative triple product. Both endpoints give
++π. Any homogeneous strain preserves planarity, so all six virials are
+analytic zeros even though the raw records contain roundoff. The paired
+`tilted_branch` cases displace D along z by ±2⁻⁵ or ±2⁻¹² Å and put the
+center across the cut. The previous normal-cross calculation returned
+−π for `tilted_trans_31`, changing the energy by 10.995574287564278 eV.
+
+For CPU bias, (n1 × n2) · v = |v|² u · (v × w) for the successive imaged
+bonds u, v, w. Use the latter determinant times |v|/(|n1||n2|) as the
+sine in atan2. Each determinant term incurs at most five binary64
+roundings. Four machine epsilons times the sum of absolute monomials
+bounds the error including rounding of that sum. Inside this bound,
+split each product with FMA and accumulate its parts with TwoSum.
+The leading nonzero part gives the sign, with an empty expansion giving
++0. The bound selects extra precision only. No angular interval is
+treated as planar. This takes constant work and at most 24 stack doubles
+for the expansion.

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -14,8 +15,8 @@ using namespace ATV;
 
 namespace {
 
-// Planar cis: i(1,0,0), j(0,0,0), k(0,1,0), l(-1,1,0) → φ = π (or −π)
-// Planar trans-ish: l at (1,1,0) → φ = 0
+// Planar trans: i(1,0,0), j(0,0,0), k(0,1,0), l(-1,1,0) → φ = +π
+// Planar cis: l at (1,1,0) → φ = 0
 cpu::Frame planar_dihedral(double lx, double ly) {
     cpu::Frame f(4);
     f.span(kAtom_x)[0] = 1;
@@ -41,19 +42,44 @@ cpu::Frame planar_dihedral(double lx, double ly) {
 
 } // namespace
 
-TEST(DihedralCV, EvaluateReturnsZeroForPlanarTrans) {
+TEST(DihedralCV, EvaluateReturnsZeroForPlanarCis) {
     auto f = planar_dihedral(1.0, 1.0);
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
     EXPECT_NEAR(cv.evaluate(f, nullptr), 0.0, 1e-12);
 }
 
-TEST(DihedralCV, EvaluateReturnsPiForPlanarCis) {
+TEST(DihedralCV, EvaluateReturnsPiForPlanarTrans) {
     auto f = planar_dihedral(-1.0, 1.0);
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
     const double phi = cv.evaluate(f, nullptr);
     EXPECT_NEAR(phi, units::pi, 1e-12);
+}
+
+TEST(DihedralCV, EvaluateDistinguishesAdjacentSidesOfTiltedTrans) {
+    auto f = planar_dihedral(-1, 1);
+    auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    x[0] = 1.125 + 10 * 0x1p-30;
+    y[0] = 0.5;
+    z[0] = 1.25;
+    x[2] = 0.75;
+    y[2] = 1.5;
+    z[2] = -0.5;
+    x[3] = x[2] - 1.5 * x[0];
+    y[3] = y[2] - 1.5 * y[0];
+    const StorageReal trans = z[2] - 1.5 * z[0];
+    cpu::bias::DihedralCV cv(1, 2, 3, 4);
+    cv.build(f);
+    double gradient[12];
+    for (StorageReal h : {std::nextafter(trans, StorageReal(-3)), trans,
+                          std::nextafter(trans, StorageReal(-2))}) {
+        z[3] = h;
+        const double expected = h > trans ? -units::pi : units::pi;
+        const double tolerance = std::numeric_limits<StorageReal>::epsilon();
+        EXPECT_NEAR(cv.evaluate(f, nullptr), expected, tolerance);
+        EXPECT_NEAR(cv.evaluate(f, gradient), expected, tolerance);
+    }
 }
 
 TEST(DihedralCV, EvaluateGradientMatchesFiniteDifference) {

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <typeinfo>
 
@@ -11,6 +13,61 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV::cpu::bias::internal {
+
+// Resolve cancellation in a·(b×c) with a nonoverlapping expansion.
+// Each of the six signed products contributes at most four doubles.
+inline double expanded_triple(const double* a, const double* b,
+                              const double* c) {
+    double parts[24];
+    int size = 0;
+    auto add = [&](double x) {
+        int kept = 0;
+        for (int i = 0; i < size; ++i) {
+            // Knuth TwoSum, growing from the least significant part.
+            const double y = parts[i], sum = x + y;
+            const double v = sum - x;
+            const double error = (x - (sum - v)) + (y - v);
+            if (error != 0)
+                parts[kept++] = error;
+            x = sum;
+        }
+        if (x != 0)
+            parts[kept++] = x;
+        size = kept;
+    };
+    auto product = [&](double x, double y, double z) {
+        const double xy = x * y;
+        for (double factor : {std::fma(x, y, -xy), xy}) {
+            const double high = factor * z;
+            add(std::fma(factor, z, -high));
+            add(high);
+        }
+    };
+    for (int i = 0; i < 3; ++i) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        product(a[i], b[j], c[k]);
+        product(-a[i], b[k], c[j]);
+    }
+    return size ? parts[size - 1] : 0.0;
+}
+
+inline double torsion_sine(const dihedral_geom::Geometry& t) {
+    const double a[] = {t.b1x, t.b1y, t.b1z};
+    const double b[] = {t.b2x, t.b2y, t.b2z};
+    const double c[] = {t.b3x, t.b3y, t.b3z};
+    double triple = a[0] * t.n2x + a[1] * t.n2y + a[2] * t.n2z;
+    // At most five roundings per monomial (including the dot sum).
+    // Bound their absolute errors even when the normal itself cancels.
+    double scale = 0;
+    for (int i = 0; i < 3; ++i) {
+        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        scale +=
+            std::abs(a[i]) * (std::abs(b[j] * c[k]) + std::abs(b[k] * c[j]));
+    }
+    if (std::abs(triple) <= 4 * std::numeric_limits<double>::epsilon() * scale)
+        triple = expanded_triple(a, b, c);
+    return triple * t.b2_len * t.n1_inv * t.n2_inv;
+}
 
 struct Tuple {
     ATV::bias::internal::Geometry geometry;
@@ -69,7 +126,8 @@ Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         r[i][1] = y[row];
         r[i][2] = z[row];
     }
-    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true>(
+    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true,
+                                       torsion_sine>(
             r,
             [&](double& dx, double& dy, double& dz) {
                 frame.box.min_image(dx, dy, dz);

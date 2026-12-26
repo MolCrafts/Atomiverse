@@ -48,7 +48,8 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 
 // Distance and angle share the vertex-to-first leg. A collinear angle
 // retains its value and zero gradients, as in the dense CV protocol.
-template <bool CrossProductAngle = false, int N, class MinImage>
+template <bool CrossProductAngle = false, auto TorsionSine = nullptr, int N,
+          class MinImage>
 ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
                         bool derivatives, Geometry& out) {
     static_assert(N >= 2 && N <= 4);
@@ -61,8 +62,11 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
                                  r[1][2], r[2][0], r[2][1], r[2][2], r[3][0],
                                  r[3][1], r[3][2], image, t))
             return false;
+        double sine = t.sin_phi;
+        if constexpr (TorsionSine != nullptr)
+            sine = TorsionSine(t);
         // Choose +pi for either signed zero on the negative real axis.
-        out.value = atan2(t.sin_phi == 0 ? 0.0 : t.sin_phi, t.cos_phi);
+        out.value = atan2(sine == 0 ? 0.0 : sine, t.cos_phi);
         if (!derivatives)
             return true;
         const double first[] = {t.b1x, t.b1y, t.b1z};

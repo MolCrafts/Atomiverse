@@ -30,6 +30,18 @@ def cases():
         yield f"branch_{sign}", axes + [(1, -1, sign * 0.0001)], -sign * 3.1
         yield f"near_zero_{sign}", axes + [(1, 1, sign * 0.0001)], 0.7
 
+    # Dyadic coordinates with D = C - 3A/2. Both normals are tilted.
+    c = (0.75, 1.5, -0.5)
+    for index, center in ((31, 0.7), (10, -0.7)):
+        a = (1.125 + index * 2**-30, 0.5, 1.25)
+        d = tuple(x - 1.5 * y for x, y in zip(c, a))
+        tilted = [a, (0, 0, 0), c]
+        yield f"tilted_trans_{index}", tilted + [d], center
+    for sign in (-1, 1):
+        for power in (5, 12):
+            endpoint = (d[0], d[1], d[2] + sign * 2**-power)
+            yield f"tilted_branch_{sign}_{power}", tilted + [endpoint], sign * 3.1
+
 
 def pin(platform, name, points, center):
     count = len(points)

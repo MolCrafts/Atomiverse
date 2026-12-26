@@ -4,6 +4,7 @@ import gc
 import importlib
 from math import pi
 
+import molpy
 import numpy as np
 import pytest
 
@@ -99,3 +100,24 @@ def test_planar_torsion(tagged):
     av.Evaluate(units="lj").set_evaluator(bias).run(tagged)
     assert bias.last_cv() == pytest.approx(0, abs=1e-14)
     assert bias.last_bias_energy() == pytest.approx(0.25)
+
+
+@needs("ATV_BUILD_PATH")
+def test_tilted_trans_torsion(tagged):
+    a = np.array([1.125 + 10 * 2**-30, 0.5, 1.25])
+    c = np.array([0.75, 1.5, -0.5])
+    xyz = np.array([a, np.zeros(3), c, c - 1.5 * a])
+    bias = av.HarmonicBias(av.DihedralCV(10, 11, 12, 13), 2, -0.5)
+    driver = av.Evaluate(units="lj").set_evaluator(bias)
+    for stride in (1, -1):
+        atoms = molpy.Block()
+        atoms.insert("tag", np.arange(10, 14, dtype=np.int32)[::stride].copy())
+        atoms.insert("mass", np.ones(4))
+        atoms.insert("atomic_number", np.full(4, 18, dtype=np.uint32))
+        atoms.insert("type_id", np.ones(4, dtype=np.uint32))
+        for axis, values in zip("xyz", xyz[::stride].T):
+            atoms.insert(axis, values.copy())
+        tagged["atoms"] = atoms
+        driver.run(tagged)
+        assert bias.last_cv() == pi
+        assert tagged.meta["energy"] == pytest.approx((pi + 0.5) ** 2)

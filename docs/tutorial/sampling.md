@@ -76,7 +76,8 @@ torsion with two defined planes is valid.
 The window adds $k(ξ-ξ_0)^2/2$ to the energy. Use a positive `k` in run
 energy per squared coordinate unit. In metal units the coordinate and
 `center` use Å for distance or radians for angles and torsions. The signed
-torsion lies in (−π, π]. Its difference from the center is direct, so
+torsion lies in (−π, π]. Exactly planar trans gives +π even when the
+plane is tilted. Its difference from the center is direct, so
 opposite sides of the cut can be nearly 2π apart.
 
 Each window copies its CV. Register multiple windows with repeated

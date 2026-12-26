@@ -27,6 +27,9 @@ def replay(case, md):
     ]
     if case["name"].endswith("_center"):
         expected[1:] = 0  # exactly centered, including OpenMM distance roundoff
+    if case["name"].startswith("tilted_trans_"):
+        # Every affine strain preserves coplanarity, so all six moments vanish.
+        expected[-6:] = 0
     for stride in (1, -1):
         frame = molpy.Frame()
         frame.meta["units_style"] = "metal"
