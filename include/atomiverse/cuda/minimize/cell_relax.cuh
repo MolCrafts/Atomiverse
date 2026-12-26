@@ -71,21 +71,17 @@ class StressConverged final : public Criterion {
 namespace minimizer {
 namespace internal {
 enum class CellMode { iso, aniso, joint };
-struct CellRule {
-    enum Kind { pressure, stress, force } kind;
-    double target, tolerance;
-    bool axes[3]{};
-    double max_force{}, rms_force{}, max_disp{}, rms_disp{}, energy{};
-};
 struct CellState;
+struct CellRule {
+    double target, tolerance;
+    bool axes[3]{}; // No axes selects the mean pressure.
+    Criterion::DevicePolicy bind(const CellState* state) const;
+};
 struct CellRun {
-    std::vector<CellRule> rules;
     CellState* device = nullptr;
     double pressure = 0, residual = 0;
     ConvergenceMetrics metrics{};
-    BigInt steps = 0;
-    const StopOnNaN* guard = nullptr;
-    Verdict verdict = Verdict::Continue;
+    bool stop_on_nan = false;
 };
 template <CellMode>
 struct CellOptions {};

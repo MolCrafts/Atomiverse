@@ -1,4 +1,5 @@
 // Standalone public client. Pipe stdout (logging disabled) to check.py.
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -46,7 +47,7 @@ enum class Fault {
 };
 
 template <class Cell>
-void replay(std::string_view name, Cell& cell, int budget,
+void replay(std::string_view name, Cell& cell, BigInt budget,
             Fault fault = Fault::none) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(16);
@@ -113,6 +114,14 @@ void replay(std::string_view name, Cell& cell, int budget,
     }
     if (fault != Fault::none)
         throw std::logic_error("invalid input accepted");
+    if (name == "minimum" || name == "zero") {
+        const BigInt terminal = name == "zero" ? 2 : 1;
+        if (steps != std::min(budget, terminal)
+            || opt.converged() != (budget >= terminal))
+            throw std::logic_error("wrong first terminal step");
+        if (budget != (BigInt{1} << 40))
+            return;
+    }
     std::cout << name << ' ' << steps << ' ' << opt.converged() << ' '
               << f.meta.get(kEnergy) << ' ' << cell.pressure() << ' '
               << cell.pressure_residual();
@@ -137,7 +146,7 @@ void replay(std::string_view name, Cell& cell, int budget,
 }
 // Three independent bonds with known equilibrium lengths. The masked z
 // bond remains compressed and must not prevent convergence.
-void masked_equilibrium() {
+void masked_equilibrium(BigInt budget) {
     cpu::Frame f(6);
     f.box = cpu::Box::cubic(16);
     for (int i = 0; i < 6; ++i) {
@@ -161,10 +170,15 @@ void masked_equilibrium() {
     opt.set_evaluator(backend::BondHarmonic{{2, 2, 2}, {2.25, 1.75, 2.5}});
     opt.add_criterion(backend::StressConverged{0, 1e-12, true, true, false});
     opt.build();
-    if (opt.run(f, 8) != 1 || !opt.converged() || cell.pressure_residual() != 0
-        || f.box.length(0) != 18 || f.box.length(1) != 14
-        || f.box.length(2) != 16 || f.meta.get(kEnergy) != 0.5
-        || f.meta.get(kStress)[2] != 4)
+    if (!budget) {
+        if (opt.run(f, budget) || opt.converged() || f.box.length(0) != 16)
+            throw std::logic_error("unexpected zero-budget move");
+        return;
+    }
+    if (opt.run(f, budget) != 1 || !opt.converged()
+        || cell.pressure_residual() != 0 || f.box.length(0) != 18
+        || f.box.length(1) != 14 || f.box.length(2) != 16
+        || f.meta.get(kEnergy) != 0.5 || f.meta.get(kStress)[2] != 4)
         throw std::logic_error("incorrect masked equilibrium");
 }
 
@@ -180,14 +194,15 @@ void reject_invalid() {
 } // namespace
 
 int main() {
-    masked_equilibrium();
+    constexpr BigInt wide = BigInt{1} << 40;
+    masked_equilibrium(wide);
     std::cout << std::setprecision(17);
     IsotropicCellRelax iso(0, 256);
     iso.max_scale = 0.125;
     replay("initial", iso, 0);
     replay("iso", iso, 1);
     iso.alpha0 = 512;
-    replay("minimum", iso, 8);
+    replay("minimum", iso, wide);
     AnisotropicCellRelax aniso(1602176.634 / 4096, 12);
     aniso.relax_z = false;
     replay("aniso", aniso, 1);
@@ -197,7 +212,12 @@ int main() {
     joint.alpha0 = 256;
     joint.max_scale = 0.125;
     replay("joint", joint, 1);
-    replay("zero", joint, 8);
+    for (BigInt budget : {0, 1, 8, 31, 32, 33, 64, 65}) {
+        replay("minimum", iso, budget);
+        replay("zero", joint, budget);
+        masked_equilibrium(budget);
+    }
+    replay("zero", joint, wide);
     joint.alpha0 = 0;
     joint.atom_step = 1.25;
     replay("uphill", joint, 1);

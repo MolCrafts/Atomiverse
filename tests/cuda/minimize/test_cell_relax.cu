@@ -87,7 +87,7 @@ TEST(JointIsotropicRelax, LaunchMatchesCpuCombinedStep) {
         stopped.add_criterion(cuda::StopOnNaN{});
         stopped.on(minimizer::Phase::convergence_check).add(StopProbe{nan}, -1);
         stopped.build();
-        EXPECT_EQ(stopped.run(device, 1), 1);
+        EXPECT_EQ(stopped.run(device, BigInt{1} << 40), 1);
         EXPECT_FALSE(stopped.converged());
         EXPECT_EQ(stopped.stop_reason(), nan ? "stop_on_nan" : "stop_probe");
     }

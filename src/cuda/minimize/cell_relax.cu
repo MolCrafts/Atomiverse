@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/cell_relax.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 
 namespace ATV::cuda::minimizer {
 namespace internal {
@@ -10,11 +11,12 @@ struct CellState {
     double scale[3], candidate[9], diagonal[3], pressure, residual;
     ConvergenceMetrics metrics;
     BigInt steps;
-    Verdict verdict;
+    double maximum, sum;
+    bool guarded;
     bool invalid;
 
-    __device__ bool frozen(const ForceFault* fault) const {
-        return invalid || verdict != Verdict::Continue || state_frozen(fault);
+    __device__ bool frozen(const ForceFault* fault, const State* batch) const {
+        return !batch->enabled || invalid || guarded || state_frozen(fault);
     }
 };
 } // namespace internal
@@ -22,6 +24,7 @@ namespace {
 using internal::CellMode;
 using internal::CellRule;
 using internal::CellState;
+using internal::State;
 struct Parameters {
     double target, gain, limit, bulk, conversion, atom_step;
     bool stop_on_nan, anisotropic, active[3];
@@ -44,9 +47,9 @@ __device__ Norm reduce(Norm local) {
 // the affine step costs one more streaming read but avoids a 3N snapshot.
 enum class Pass { force, trial, commit };
 template <Pass pass>
-__global__ void atoms_k(Frame::Atoms a, int n, CellState* state, Norm* partial,
+__global__ void atoms_k(Frame::Atoms a, int n, CellState* state, State* batch,
                         double atom_step, const ForceFault* fault) {
-    if (state->frozen(fault))
+    if (state->frozen(fault, batch))
         return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     Norm local{};
@@ -81,24 +84,23 @@ __global__ void atoms_k(Frame::Atoms a, int n, CellState* state, Norm* partial,
     }
     if constexpr (pass != Pass::commit) {
         Norm total = reduce(local);
-        if (!threadIdx.x)
-            partial[blockIdx.x] = total;
+        if (!threadIdx.x) {
+            atomic_max_nonneg(&state->maximum, total.maximum);
+            atomicAdd(&state->sum, total.sum);
+        }
     }
 }
 
 template <bool displacement>
-__global__ void finish_norm(CellState* state, const Norm* partial, int count,
-                            int n, const ForceFault* fault) {
-    if (state->frozen(fault))
+__global__ void finish_norm(CellState* state, State* batch, int n,
+                            const ForceFault* fault) {
+    if (state->frozen(fault, batch))
         return;
-    Norm local{};
-    for (int i = threadIdx.x; i < count; i += blockDim.x)
-        local = Merge{}(local, partial[i]);
-    Norm total = reduce(local);
-    if (threadIdx.x)
-        return;
+    Norm total{state->maximum, state->sum};
+    state->maximum = state->sum = 0;
     if (!isfinite(total.sum)) {
         state->invalid = true;
+        batch->enabled = 0;
         return;
     }
     double rms = sqrt(total.sum / (3.0 * (n ? n : 1)));
@@ -113,35 +115,25 @@ __global__ void finish_norm(CellState* state, const Norm* partial, int count,
     }
 }
 
-// Stop-only guards are checked before this AND of convergence rules.
-__device__ Verdict judge(const CellState* state, const CellRule* rules,
-                         int count) {
-    const auto& m = state->metrics;
-    for (int i = 0; i < count; ++i) {
-        const auto& r = rules[i];
-        if (r.kind == CellRule::force) {
-            if (!(m.max_force < r.max_force && m.rms_force < r.rms_force
-                  && m.max_displacement < r.max_disp
-                  && m.rms_displacement < r.rms_disp
-                  && m.energy_change < r.energy))
-                return Verdict::Continue;
-        } else if (r.kind == CellRule::pressure) {
-            if (!(fabs(state->pressure - r.target) < r.tolerance))
-                return Verdict::Continue;
-        } else {
-            for (int d = 0; d < 3; ++d)
-                if (r.axes[d]
-                    && !(fabs(state->diagonal[d] - r.target) < r.tolerance))
-                    return Verdict::Continue;
-        }
+__global__ void cell_vote(const CellState* state, CellRule rule,
+                          const int* enabled, Verdict* vote) {
+    if (!*enabled)
+        return;
+    double delta = 0;
+    if (rule.axes[0] || rule.axes[1] || rule.axes[2]) {
+        for (int d = 0; d < 3; ++d)
+            if (rule.axes[d])
+                delta = fmax(delta, fabs(state->diagonal[d] - rule.target));
+    } else {
+        delta = fabs(state->pressure - rule.target);
     }
-    return Verdict::Converged;
+    *vote = delta < rule.tolerance ? Verdict::Converged : Verdict::Continue;
 }
 
 __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
-                           Box box, Parameters p, const CellRule* rules,
-                           int count, const ForceFault* fault) {
-    if (state->frozen(fault))
+                           Box box, Parameters p, State* batch, bool search,
+                           const ForceFault* fault) {
+    if (state->frozen(fault, batch))
         return;
     box = box.current();
     double volume = box.volume();
@@ -166,7 +158,7 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
             ? (state->diagonal[0] + state->diagonal[1] + state->diagonal[2]) / 3
             : mean;
     bad |= !isfinite(reported) || !isfinite(mean);
-    if (!rules) {
+    if (search) {
         for (int j = 0; j < 9; ++j) {
             box.cell[j] *= state->scale[j / 3];
             state->candidate[j] = box.cell[j];
@@ -178,13 +170,16 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
     // Geometry and force errors stay fatal even with an energy guard.
     const bool nonfinite = !isfinite(scalars->energy);
     state->invalid = bad || (nonfinite && !p.stop_on_nan);
-    if (state->invalid)
+    if (state->invalid) {
+        batch->enabled = 0;
         return;
+    }
     if (nonfinite) {
-        state->verdict = Verdict::Stop;
+        state->guarded = true;
+        batch->metrics.energy = scalars->energy;
         state->metrics.energy = scalars->energy;
     }
-    if (rules) {
+    if (!search) {
         state->pressure = reported;
         state->residual = residual;
         auto& m = state->metrics;
@@ -192,19 +187,28 @@ __global__ void pressure_k(CellState* state, const SystemScalars* scalars,
             state->steps ? fabs(m.energy - scalars->energy) : 1e30;
         m.energy = scalars->energy;
         ++state->steps;
-        if (!nonfinite)
-            state->verdict = judge(state, rules, count);
+        batch->metrics = m;
     }
 }
 __global__ void commit_cell(const CellState* state, geom_t* box,
-                            const ForceFault* fault) {
-    if (state->frozen(fault))
+                            const State* batch, const ForceFault* fault) {
+    if (state->frozen(fault, batch))
         return;
     for (int j = 0; j < 9; ++j)
         box[j] = state->candidate[j];
 }
 
 } // namespace
+
+Criterion::DevicePolicy internal::CellRule::bind(const CellState* state) const {
+    return
+        [state, rule = *this](const ConvergenceMetrics*, BigInt,
+                              const int* enabled, Verdict* vote, void* stream) {
+            cell_vote<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                state, rule, enabled, vote);
+        };
+}
+
 template <CellMode mode>
 void CellRelax<mode>::build(const BuildContext& ctx) {
     double bulk = units::resolve_style_default(
@@ -224,17 +228,8 @@ void CellRelax<mode>::build(const BuildContext& ctx) {
         if (!(this->atom_step > 0) || !std::isfinite(this->atom_step))
             throw std::invalid_argument("Invalid joint atom step");
     }
-    if (run_.rules.empty())
-        throw std::logic_error("Use CUDA Minimize with cell criteria");
-    const auto size = run_.rules.size() * sizeof(CellRule);
-    ATV_CUDA_CHECK(device_malloc(
-        &run_.device, sizeof(CellState)
-                          + grid_size(ctx.frame.n_atoms()) * sizeof(Norm)
-                          + size));
-    auto* partial = reinterpret_cast<Norm*>(run_.device + 1);
+    ATV_CUDA_CHECK(device_malloc(&run_.device, sizeof(CellState)));
     ATV_CUDA_CHECK(cudaMemset(run_.device, 0, sizeof(CellState)));
-    ATV_CUDA_CHECK(cudaMemcpy(partial + grid_size(ctx.frame.n_atoms()),
-                              run_.rules.data(), size, cudaMemcpyHostToDevice));
 }
 
 template <CellMode mode>
@@ -244,8 +239,9 @@ void CellRelax<mode>::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     int n = f.n_atoms(), grid = grid_size(n);
     auto* state = run_.device;
-    auto* partial = reinterpret_cast<Norm*>(state + 1);
-    auto* rules = reinterpret_cast<CellRule*>(partial + grid);
+    if (!ctx.runtime.opt.batch)
+        throw std::logic_error("Cell relaxation requires CUDA Minimize");
+    auto* batch = ctx.runtime.opt.batch->device;
     auto* fault = f.force_fault;
     Parameters p{P_target,
                  alpha0,
@@ -254,7 +250,7 @@ void CellRelax<mode>::launch(const LaunchContext& ctx) {
                      bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom()),
                  ctx.runtime.units.pressure.scale(),
                  0,
-                 run_.guard != nullptr,
+                 run_.stop_on_nan,
                  mode == Mode::aniso,
                  {true, true, true}};
     if constexpr (mode == Mode::joint)
@@ -266,23 +262,20 @@ void CellRelax<mode>::launch(const LaunchContext& ctx) {
     }
     if (ctx.at(Phase::line_search)) {
         atoms_k<Pass::trial><<<grid, kDefaultBlock, 0, stream>>>(
-            f.atoms, n, state, partial, p.atom_step, fault);
-        finish_norm<true>
-            <<<1, kDefaultBlock, 0, stream>>>(state, partial, grid, n, fault);
+            f.atoms, n, state, batch, p.atom_step, fault);
+        finish_norm<true><<<1, 1, 0, stream>>>(state, batch, n, fault);
         atoms_k<Pass::commit><<<grid, kDefaultBlock, 0, stream>>>(
-            f.atoms, n, state, partial, p.atom_step, fault);
-        commit_cell<<<1, 1, 0, stream>>>(state, f.box, fault);
+            f.atoms, n, state, batch, p.atom_step, fault);
+        commit_cell<<<1, 1, 0, stream>>>(state, f.box, batch, fault);
     } else {
         bool search = ctx.at(Phase::search_direction);
         if (!search || mode == Mode::joint) {
             atoms_k<Pass::force><<<grid, kDefaultBlock, 0, stream>>>(
-                f.atoms, n, state, partial, 0, fault);
-            finish_norm<false><<<1, kDefaultBlock, 0, stream>>>(state, partial,
-                                                                grid, n, fault);
+                f.atoms, n, state, batch, 0, fault);
+            finish_norm<false><<<1, 1, 0, stream>>>(state, batch, n, fault);
         }
         pressure_k<<<1, 1, 0, stream>>>(state, f.scalars, ctx.runtime.host_box,
-                                        p, search ? nullptr : rules,
-                                        run_.rules.size(), fault);
+                                        p, batch, search, fault);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -295,8 +288,6 @@ void CellRelax<mode>::on_retrieve(const BuildContext&) {
         throw std::runtime_error("Nonfinite cell step or invalid volume");
     run_.pressure = result.pressure;
     run_.residual = result.residual;
-    run_.steps = result.steps;
-    run_.verdict = result.verdict;
     run_.metrics = result.metrics;
 }
 template <CellMode mode>
