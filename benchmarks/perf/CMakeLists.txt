@@ -105,6 +105,8 @@ atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
                REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES minimize/cell_cuda.cu
+               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 # vibration
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
@@ -113,10 +115,12 @@ atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/uhf_tda_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
 # pw
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)

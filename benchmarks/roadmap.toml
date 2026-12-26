@@ -672,6 +672,45 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "excited-states.uhf-tda"
+chapter = "excited-states.md"
+label = "Spin-conserving UHF TDA"
+scope = "Triplet O2 and doublet water cation in Cartesian STO-3G. Full positive spectra, spin amplitudes and length-gauge transition properties."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public C++ replay against PySCF 2.15.1 in regressions/scf/tddft. The live benchmark framework has no UHF-TDA adapter."
+[[capabilities]]
+id = "cell-iso"
+chapter = "optimization.md"
+label = "Isotropic cell relaxation"
+scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-aniso"
+chapter = "optimization.md"
+label = "Anisotropic cell relaxation"
+scope = "Independent orthorhombic edge updates, masked stress convergence and nonzero targets in metal and reduced units."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
+id = "cell-joint"
+chapter = "optimization.md"
+label = "Joint atomic and isotropic cell relaxation"
+scope = "Force-normalized displacement followed by affine scaling, including zero force and atom-only steps."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+
+[[capabilities]]
 id = "dft.gpw.plus-u"
 chapter = "dft.md"
 label = "GPW net Mulliken DFT+U"
