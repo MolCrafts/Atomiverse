@@ -1003,3 +1003,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "OpenMM Reference force moments and affine energy derivatives in regressions/sampling/rmsd. No live benchmark row exists."
+
+[[capabilities]]
+id = "sampling.widom.snapshot"
+chapter = "sampling.md"
+label = "Widom snapshot insertion"
+scope = "Public Python single-species hard-sphere and cut-and-shifted Lennard-Jones insertions in orthorhombic reduced-unit snapshots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
