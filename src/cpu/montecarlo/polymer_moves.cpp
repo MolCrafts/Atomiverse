@@ -836,8 +836,6 @@ std::vector<DefaultBinding> AtomIdentityExchangeMove::default_bindings() const {
 void AtomIdentityExchangeMove::build(const BuildContext& ctx) {
     auto& frame = ctx.frame;
     const auto& index = frame.meta.get(kTagIndex);
-    if (index.empty())
-        frame.rebuild_tag_index(0, frame.nlocal());
     if (index.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error(
             "Polymer moves require unique owned atom tags");

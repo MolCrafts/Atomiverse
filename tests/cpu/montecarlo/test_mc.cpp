@@ -325,7 +325,7 @@ TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
         const auto expected = frame.meta.get(cpu::kTagIndex);
         frame.box = cpu::Box::cubic(10);
         TrialMover mover;
-        mover.clear_index = true;
+        mover.clear_index = indexed != 0;
         TrialEnergy energy;
         TrialObserver observer;
         cpu::mc::MC mc(1.0, 1);
