@@ -6,6 +6,7 @@
 /// Ewald and the FFT mesh are the PySCF 2.14.0 numbers for the H₂
 /// cell used by regressions/scf/periodic-hf (4 Bohr cube).
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -116,6 +117,29 @@ TEST(KpointHf, KuhfAssembleAllowsOddMeshPopulation) {
     EXPECT_EQ(packed.ao.size(), packed.ng);
     EXPECT_EQ(packed.H.size(), 1u);
     EXPECT_EQ(packed.X.size(), 1u);
+}
+
+TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary) {
+    using namespace cpu::scf::internal;
+    HydrogenCell h;
+    const double a = units::kBohrInAngstrom;
+    h.frame.box = cpu::Box::orthorhombic(4 * a, 4 * a, 6 * a);
+    const int mesh[3]{1, 1, 2};
+    const auto origin = krhf_assemble(h.frame, h.basis, mesh, 0);
+    h.frame.span(kAtom_z)[0] = 6 * a;
+    const auto shifted = krhf_assemble(h.frame, h.basis, mesh, 0);
+    // Moving the center by L multiplies its Bloch sum by exp(-ikL).
+    for (int k = 0; k < 2; ++k) {
+        const double phase = k == 0 ? 1.0 : -1.0;
+        double error = 0;
+        for (int g = 0; g < origin.ng; ++g) {
+            const auto i = k * origin.ng + g;
+            error =
+                std::max(error, std::abs(shifted.ao[i] - phase * origin.ao[i]));
+        }
+        EXPECT_LT(error, 1e-10);
+        EXPECT_LT(std::abs(shifted.H[k] - origin.H[k]), 1e-10);
+    }
 }
 
 TEST(KpointHf, KrhfAssembleRejectsOddMeshPopulation) {

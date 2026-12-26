@@ -113,14 +113,15 @@ void dft_1d(std::complex<double>* v, int n, int stride, bool inverse) {
     }
 }
 
-std::vector<std::array<double, 3>> image_vectors(const double L[3],
-                                                 double rcut) {
+std::vector<std::array<double, 3>>
+image_vectors(const double L[3], double rcut,
+              const std::array<double, 3>& reach) {
     int m[3];
     for (int d = 0; d < 3; ++d) {
         if (!(L[d] > 0.0))
             throw std::runtime_error(
                 "k-point HF: orthorhombic edge must be positive");
-        m[d] = static_cast<int>(std::ceil(rcut / L[d]));
+        m[d] = static_cast<int>(std::ceil((rcut + reach[d]) / L[d]));
     }
     std::vector<std::array<double, 3>> ts;
     ts.reserve(static_cast<std::size_t>((2 * m[0] + 1) * (2 * m[1] + 1)
@@ -129,9 +130,15 @@ std::vector<std::array<double, 3>> image_vectors(const double L[3],
         for (int iy = -m[1]; iy <= m[1]; ++iy)
             for (int iz = -m[2]; iz <= m[2]; ++iz) {
                 const double t[3] = {ix * L[0], iy * L[1], iz * L[2]};
-                const double r =
-                    std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
-                if (r <= rcut + 1e-12)
+                // PySCF pbc.tools.pbc.get_lattice_Ls accounts for the
+                // extent of the cell. Bound the distance to any relevant
+                // pair by the distance to its displacement box.
+                double r2 = 0;
+                for (int d = 0; d < 3; ++d) {
+                    const double gap = std::max(0.0, std::abs(t[d]) - reach[d]);
+                    r2 += gap * gap;
+                }
+                if (std::sqrt(r2) <= rcut + 1e-12)
                     ts.push_back({t[0], t[1], t[2]});
             }
     if (ts.empty())
@@ -426,7 +433,15 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm,
     // pyscf get_ewald_params, dimension 3: eta = vol^{-1/6}.
     const double eta = 1.0 / std::pow(vol, 1.0 / 6.0);
     const double ew_cut = estimate_rcut_one(eta * eta, 0, 1.0, precision);
-    const auto images = image_vectors(L_bohr, ew_cut);
+    std::array<double, 3> span{};
+    for (int d = 0; d < 3; ++d) {
+        const auto [lo, hi] =
+            std::minmax_element(R, R + natm, [d](const auto& a, const auto& b) {
+                return a[d] < b[d];
+            });
+        span[d] = (*hi)[d] - (*lo)[d];
+    }
+    const auto images = image_vectors(L_bohr, ew_cut, span);
 
     double ewovrl = 0.0;
     for (const auto& T : images) {
@@ -762,7 +777,21 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         L, prims.data(), static_cast<int>(prims.size()), kPrecision);
     const double rcut =
         lattice_rcut(prims.data(), static_cast<int>(prims.size()), kPrecision);
-    const auto images = image_vectors(L, rcut);
+    // Bloch integrals pair two shell centers. Collocation pairs a shell
+    // with a point on the origin-centered FFT grid, including negative bins.
+    std::array<double, 3> reach{};
+    for (int d = 0; d < 3; ++d) {
+        const auto [lo, hi] =
+            std::minmax_element(shells.shells.begin(), shells.shells.end(),
+                                [d](const auto& a, const auto& b) {
+                                    return a.center[d] < b.center[d];
+                                });
+        reach[d] = std::max(
+            hi->center[d] - lo->center[d],
+            0.5 * L[d]
+                + std::max(std::abs(lo->center[d]), std::abs(hi->center[d])));
+    }
+    const auto images = image_vectors(L, rcut, reach);
 
     std::vector<std::array<double, 3>> kpts;
     monkhorst_kpts(k_mesh, L, kpts);
