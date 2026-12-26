@@ -198,7 +198,8 @@ def _lj_dimer_minimize(optimizer: object, criterion: object) -> Minimize:
 # ── ac-001: CG and FIRE reach the analytic LJ minimum ───────────────
 
 
-def test_cg_minimizes_dimer_to_rmin() -> None:
+@pytest.mark.parametrize("replace_fixed", [False, True])
+def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     """Polak-Ribiere+ CG drives a stretched Ar dimer onto r* = 2^(1/6) sigma.
 
     Recipe and gates are regressions/minimizer/geometry (the LBFGS twin):
@@ -212,11 +213,13 @@ def test_cg_minimizes_dimer_to_rmin() -> None:
 
     frame = _dimer_frame(1.2 * _R_STAR)
     opt = _lj_dimer_minimize(
-        CG(),
+        CG(fixed_fletcher_reeves=True) if replace_fixed else CG(),
         ForceConverged(
             ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
         ),
     )
+    if replace_fixed:
+        opt.set_optimizer(CG())
     result = opt.run(frame, 200)
 
     assert abs(_separation(frame) - _R_STAR) < _R_TOL, (
@@ -225,6 +228,52 @@ def test_cg_minimizes_dimer_to_rmin() -> None:
     )
     assert result.converged
     assert "force_converged" in result.stop_reason
+
+
+def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
+    """A refused registration must leave the launcher payload unchanged."""
+    from atomiverse.minimizer import CG
+
+    opt = _lj_dimer_minimize(LBFGS(), ForceConverged())
+    with pytest.raises(ValueError, match="set_optimizer already configured"):
+        opt.set_optimizer(CG(fixed_fletcher_reeves=True))
+    assert opt.run(_dimer_frame(1.2 * _R_STAR), 1).iterations == 1
+
+
+@pytest.mark.parametrize(
+    "alpha, initial, expected",
+    [
+        (0.25, 1.0, [1.0, 0.75, 0.421875]),
+        (1.0, 1.0, [1.0, 0.0]),
+        (1.0, 0.0, [0.0, 0.0]),
+        (3.0, 1.0, [1.0, -2.0, 4.0]),
+    ],
+)
+def test_cg_fixed_steps_and_fresh_history(alpha, initial, expected) -> None:
+    """Each endpoint feels -u at separation 8 + 2u. Repeat the first step."""
+    from atomiverse.minimizer import CG
+
+    assert av.CG is CG
+    opt = Minimize(device="cpu", units="metal")
+    opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
+    opt.set_evaluator(BondHarmonic([0.25], [8.0]))
+    frame = _dimer_frame(8 + 2 * initial, 40)
+    frame.meta["units_style"] = "metal"
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    for budget in [*range(len(expected)), 1]:
+        sample = frame.copy()
+        assert opt.run(sample, budget).iterations == budget
+        assert _separation(sample) / 2 - 4 == expected[budget]
+
+    if alpha == 0.25:
+        control = Minimize(device="cpu", units="metal")
+        control.set_optimizer(CG(alpha))
+        control.set_evaluator(BondHarmonic([0.25], [8.0]))
+        control.run(frame, 2)
+        assert _separation(frame) / 2 - 4 != expected[2]
 
 
 def test_fire_minimizes_dimer_to_rmin() -> None:
