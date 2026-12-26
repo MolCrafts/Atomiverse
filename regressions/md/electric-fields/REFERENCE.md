@@ -532,12 +532,14 @@ and force to the totals. The direct configurational virial is zero by
 convention. The six checks exclude kinetic stress.
 
 The device evaluates μ with one FP64 vector reduction per block of
-owned atoms and a final block that sums strided partials. Factoring the
+owned atoms. Each block atomically adds its three components to a private
+FP64 accumulator. A scalar kernel consumes and clears it on the same stream
+without clearing the sticky volume error. Factoring the
 uniform field out of the sum gives the same energy above with a single
 scalar addition per fix. A separate pass adds q(d_x, d_y, e_z) to each
 owned force when requested. The observer repeats only the reductions
 at its own phase so it samples the current positions and charges.
-Each sample takes O(N) work and one three-double partial per block.
+Each sample takes O(N) work and O(1) global scratch space.
 
 For the positive-minus-negative separation s the two half kicks give
 s(n+1) − 2s(n) + s(n−1) = −ω² Δt² (s(n) − s*) along feedback z,

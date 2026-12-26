@@ -37,7 +37,5 @@ class Polarization {
 
   private:
     std::unique_ptr<Record<Result>, FreeDevice> device_;
-    std::unique_ptr<void, FreeDevice> partials_;
-    int blocks_ = 0;
 };
 } // namespace ATV::cuda::md::internal

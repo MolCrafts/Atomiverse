@@ -42,6 +42,12 @@ TEST(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows) {
     ref.launch({ctx, host, 0, 0});
     EXPECT_EQ(observer.dipole(), ref.dipole());
     EXPECT_EQ(observer.P(), ref.P());
+    // Reusing the accumulator without retrieval must not double the dipole.
+    observer.launch({runtime, device, 0, 1});
+    observer.launch({runtime, device, 0, 2});
+    observer.on_retrieve({runtime, device});
+    EXPECT_EQ(observer.dipole(), ref.dipole());
+    EXPECT_EQ(observer.P(), ref.P());
     auto copy = observer;
     EXPECT_EQ(copy.P(), ref.P());
     copy.build({runtime, empty});

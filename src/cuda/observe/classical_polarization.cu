@@ -10,7 +10,7 @@ template class Polarization<PolarizationSample>;
 void FreeDevice::operator()(void* ptr) const noexcept { cudaFree(ptr); }
 
 __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
-                                   Moment* partials) {
+                                   Moment* moment) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     Moment m{};
     if (i < n) {
@@ -30,7 +30,8 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg,
     __shared__ MomentReduce::TempStorage storage;
     const Moment sum = MomentReduce(storage).Reduce(m, MomentAdd{});
     if (threadIdx.x == 0)
-        partials[blockIdx.x] = sum;
+        for (int d = 0; d < 3; ++d)
+            atomicAdd(&(*moment)[d], sum[d]);
 }
 
 } // namespace internal
