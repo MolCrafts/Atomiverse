@@ -115,7 +115,7 @@ void expect_filtered_source_change(Pair pair) {
         f.span(kAtom_charge)[i] = 1;
         f.span(kAtom_x)[i] = i == 0 ? 0 : 2;
     }
-    f.rebuild_tag_index(0, 12);
+    f.rebuild_tag_index(0, f.nlocal());
     for (int i = 0; i < 3; ++i)
         f.add_bond(i, i + 1, 0);
     f.build_special_list();

@@ -359,6 +359,17 @@ struct LJCutSimdKernel : LJCutKernel {
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (do_virial)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+    }
+
+    // Dispatch once per chunk. A runtime guard inside the SIMD reduction
+    // lost virial terms with GCC 14.3 at -O3 -march=native.
+    template <bool Virial>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -470,39 +481,14 @@ struct LJCutSimdKernel : LJCutKernel {
                 acc_fix = acc_fix + v_fxp;
                 acc_fiy = acc_fiy + v_fyp;
                 acc_fiz = acc_fiz + v_fzp;
-                // UNCONDITIONAL — do NOT put `if (do_virial)` back here.
-                //
-                // These six batch reduction chains used to sit inside that
-                // loop-invariant branch. Under the project's own Release
-                // flags (GCC 14.3, `-O3 -march=native`, AVX-512 ⇒ W = 8) the
-                // optimizer then dropped most of the accumulation: on a 64-ion
-                // jittered lattice the ket loop contributed −0.294 eV to the
-                // virial trace where the same registers, summed lane-serially,
-                // give −4.168 eV. Energy and forces stayed exact to 1e-17, so
-                // nothing looked wrong — the total pair virial was simply 60 %
-                // short, and every pressure, stress and barostat number taken
-                // from the default single-type LJ path with it. `-O2`,
-                // `-Os`, `-O3` without `-march=native`, and
-                // `-O3 -march=native -fno-tree-vectorize` all produced the
-                // correct value; only the shipped combination did not.
-                //
-                // The branch was a micro-optimisation (skip 6 batch FMAs in a
-                // plain NVE run). Correct stress outranks it, and a
-                // branch-free accumulation is the form the auto-vectorizer
-                // cannot reassociate away. `do_virial` still gates the
-                // horizontal reduce, the scalar tail and the flush below — all
-                // of which are outside this innermost loop.
-                //
-                // Pinned by tests/cpu/potentials/test_potentials_pair_virial.cpp
-                // (`PairLJCut.SimdKetLoopVirialMatchesLatticeSum`), which
-                // compares against an independent brute-force image sum and so
-                // catches the miscompilation whatever produces it.
-                acc_vxx = acc_vxx + v_dx * v_fxp;
-                acc_vyy = acc_vyy + v_dy * v_fyp;
-                acc_vzz = acc_vzz + v_dz * v_fzp;
-                acc_vxy = acc_vxy + v_dx * v_fyp;
-                acc_vxz = acc_vxz + v_dx * v_fzp;
-                acc_vyz = acc_vyz + v_dy * v_fzp;
+                if constexpr (Virial) {
+                    acc_vxx = acc_vxx + v_dx * v_fxp;
+                    acc_vyy = acc_vyy + v_dy * v_fyp;
+                    acc_vzz = acc_vzz + v_dz * v_fzp;
+                    acc_vxy = acc_vxy + v_dx * v_fyp;
+                    acc_vxz = acc_vxz + v_dx * v_fzp;
+                    acc_vyz = acc_vyz + v_dy * v_fzp;
+                }
                 acc_e = acc_e
                         + xsimd::select(mask,
                                         v_eps4 * (v_r6inv * v_r6inv - v_r6inv)
@@ -594,13 +580,14 @@ struct LJCutSimdKernel : LJCutKernel {
                 acc_fix = acc_fix + v_fxp;
                 acc_fiy = acc_fiy + v_fyp;
                 acc_fiz = acc_fiz + v_fzp;
-                // Unconditional, as in the hoisted loop above (see there).
-                acc_vxx = acc_vxx + v_dx * v_fxp;
-                acc_vyy = acc_vyy + v_dy * v_fyp;
-                acc_vzz = acc_vzz + v_dz * v_fzp;
-                acc_vxy = acc_vxy + v_dx * v_fyp;
-                acc_vxz = acc_vxz + v_dx * v_fzp;
-                acc_vyz = acc_vyz + v_dy * v_fzp;
+                if constexpr (Virial) {
+                    acc_vxx = acc_vxx + v_dx * v_fxp;
+                    acc_vyy = acc_vyy + v_dy * v_fyp;
+                    acc_vzz = acc_vzz + v_dz * v_fzp;
+                    acc_vxy = acc_vxy + v_dx * v_fyp;
+                    acc_vxz = acc_vxz + v_dx * v_fzp;
+                    acc_vyz = acc_vyz + v_dy * v_fzp;
+                }
                 acc_e = acc_e + xsimd::select(mask, v_epair, v_zero);
                 v_fxp.store_aligned(fxp_buf);
                 v_fyp.store_aligned(fyp_buf);
@@ -621,7 +608,7 @@ struct LJCutSimdKernel : LJCutKernel {
             fi_y += xsimd::reduce_add(acc_fiy);
             fi_z += xsimd::reduce_add(acc_fiz);
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
+            if constexpr (Virial) {
                 a_xx = xsimd::reduce_add(acc_vxx);
                 a_yy = xsimd::reduce_add(acc_vyy);
                 a_zz = xsimd::reduce_add(acc_vzz);
@@ -652,7 +639,7 @@ struct LJCutSimdKernel : LJCutKernel {
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
+                if constexpr (Virial) {
                     a_xx += dx * fxp;
                     a_yy += dy * fyp;
                     a_zz += dz * fzp;

@@ -150,15 +150,8 @@ class PairLJCut : public Pair {
     /// The pair virial (6 Voigt components) feeds the pressure / barostat
     /// path only; a plain NVE run never consumes it. Disabling it when no
     /// stress consumer is active mirrors LAMMPS's per-step `vflag` gating and
-    /// skips the horizontal reduce per atom, the scalar-tail products and the
-    /// flush to `kStress`. Forces and energy are unaffected — bit-identical
-    /// either way. Default: enabled.
-    ///
-    /// The six **batch** products inside the xsimd ket loop are computed
-    /// regardless: the branch that used to skip them made GCC 14.3 at
-    /// `-O3 -march=native` drop most of the reduction (see the comment at that
-    /// site in `pair_lj_cut.cpp`). A 60 %-short stress is not a trade worth
-    /// six FMAs.
+    /// skips both SIMD and scalar virial products. Forces and energy are
+    /// unaffected. Enabled by default.
     PairLJCut& set_compute_stress(bool on) &;
     PairLJCut set_compute_stress(bool on) &&;
 
@@ -200,8 +193,8 @@ class PairLJCut : public Pair {
     /// @brief Rebuild `filtered_{numneigh,firstneigh,neighbors}` from
     /// `pairs` by walking each owner i's neighbors, resolving partner
     /// tags, and dropping any pair (i,j) whose j_tag appears in i's
-    /// excluded set. Called from `compute()` only when `pairs.version`
-    /// has advanced past the last snapshot we filtered.
+    /// excluded set. Called from `compute()` when the source list or its
+    /// version changes.
     void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
 
     double epsilon_, sigma_;

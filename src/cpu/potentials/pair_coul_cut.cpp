@@ -162,6 +162,17 @@ struct CoulCutKernel {
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (do_virial)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+    }
+
+    // Dispatch once per chunk. A runtime guard inside the SIMD reduction
+    // lost virial terms with GCC 14.3 at -O3 -march=native.
+    template <bool Virial>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -221,14 +232,14 @@ struct CoulCutKernel {
                 acc_fy = acc_fy + v_fyp;
                 acc_fz = acc_fz + v_fzp;
                 acc_e = acc_e + v_pref;
-                // Unconditional batch virial: see PairLJCut's ket loop for why a
-                // branch here is not worth its risk.
-                acc_xx = acc_xx + v_dx * v_fxp;
-                acc_yy = acc_yy + v_dy * v_fyp;
-                acc_zz = acc_zz + v_dz * v_fzp;
-                acc_xy = acc_xy + v_dx * v_fyp;
-                acc_xz = acc_xz + v_dx * v_fzp;
-                acc_yz = acc_yz + v_dy * v_fzp;
+                if constexpr (Virial) {
+                    acc_xx = acc_xx + v_dx * v_fxp;
+                    acc_yy = acc_yy + v_dy * v_fyp;
+                    acc_zz = acc_zz + v_dz * v_fzp;
+                    acc_xy = acc_xy + v_dx * v_fyp;
+                    acc_xz = acc_xz + v_dx * v_fzp;
+                    acc_yz = acc_yz + v_dy * v_fzp;
+                }
                 if (do_forces) {
                     v_fxp.store_aligned(fxp_buf);
                     v_fyp.store_aligned(fyp_buf);
@@ -246,7 +257,7 @@ struct CoulCutKernel {
             double fi_z = xsimd::reduce_add(acc_fz);
             double e_i = xsimd::reduce_add(acc_e);
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
+            if constexpr (Virial) {
                 a_xx = xsimd::reduce_add(acc_xx);
                 a_yy = xsimd::reduce_add(acc_yy);
                 a_zz = xsimd::reduce_add(acc_zz);
@@ -275,7 +286,7 @@ struct CoulCutKernel {
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
+                if constexpr (Virial) {
                     a_xx += dx * fxp;
                     a_yy += dy * fyp;
                     a_zz += dz * fzp;
