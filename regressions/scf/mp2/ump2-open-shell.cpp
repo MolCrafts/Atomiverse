@@ -110,7 +110,9 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
                 uhf.iterations());
     bool ok = uhf.converged() && consistent(frame, uhf.energy(), result);
 #ifdef ATV_HAS_CUDA
-    ok &= device.last_scf_on_device()
+    std::printf("%s CUDA converged=%d iterations=%d\n", name,
+                device.converged(), device.iterations());
+    ok &= device.converged() && device.last_scf_on_device()
           && consistent(device_input, device.energy(), gpu);
 #endif
     for (int i = 0; i < 5; ++i) {
