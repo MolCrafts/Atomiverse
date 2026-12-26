@@ -210,6 +210,12 @@ struct MdHandle {
         driver.set_integrator_ref(integrator);
     }
 
+    void set_local_observer_(const cpu::md::FixSettle& fix) {
+        require_configurable_("set_observer");
+        unmirrored_.push_back(fix.name());
+        driver.set_observer(cpu::md::FixSettle(fix));
+    }
+
     /// @brief Borrow a live `ConfigurationalTemperature` observer.
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
@@ -1296,9 +1302,7 @@ void bind_md(nb::module_& m) {
         .def(
             "set_observer",
             [](MdHandle& self, const cpu::md::FixSettle& fix) {
-                self.require_configurable_("set_observer");
-                self.unmirrored_.push_back(fix.name());
-                self.driver.set_observer(cpu::md::FixSettle(fix));
+                self.set_local_observer_(fix);
             },
             nb::arg("comp"), "Copy the water list for local execution.")
         .def(
