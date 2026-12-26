@@ -31,7 +31,7 @@ TEST(Metadynamics1D, LaunchDepositsHillsAndAddsBiasEnergy) {
         f.meta.get(kEnergy) = 0;
         meta.launch({ctx, f, 0, i});
     }
-    EXPECT_GE(meta.n_hills(), 3);
+    EXPECT_EQ(meta.n_hills(), 4);
     EXPECT_GT(meta.last_bias_energy(), 0.0);
 }
 
@@ -74,6 +74,87 @@ TEST(Metadynamics1D,
         EXPECT_NEAR(f.span(kAtom_fx)[0], -2.5 * expected_energy, 1e-13);
     }
     evaluate(false);
+    EXPECT_NEAR(f.span(kAtom_fx)[1], 2.5 * expected_energy, 1e-13);
     EXPECT_EQ(meta.n_hills(), 2);
     EXPECT_NEAR(f.meta.get(kEnergy), expected_energy + 0.1, 1e-13);
+}
+
+TEST(Metadynamics1D, ConstructorRejectsInvalidParameters) {
+    using cpu::bias::DistanceCV;
+    using cpu::bias::Metadynamics1D;
+    EXPECT_THROW(Metadynamics1D(nullptr, .1, .2, 300), std::invalid_argument);
+    EXPECT_THROW(Metadynamics1D(std::make_unique<DistanceCV>(1, 2), 0, .2, 300),
+                 std::invalid_argument);
+    EXPECT_THROW(Metadynamics1D(std::make_unique<DistanceCV>(1, 2), .1, 0, 300),
+                 std::invalid_argument);
+    EXPECT_THROW(Metadynamics1D(std::make_unique<DistanceCV>(1, 2), .1, .2, 0),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        Metadynamics1D(std::make_unique<DistanceCV>(1, 2), .1, .2, 300, .9),
+        std::invalid_argument);
+    EXPECT_THROW(
+        Metadynamics1D(std::make_unique<DistanceCV>(1, 2), .1, .2, 300, 1, 0),
+        std::invalid_argument);
+    EXPECT_THROW(
+        Metadynamics1D(std::make_unique<DistanceCV>(1, 2), INFINITY, .2, 300),
+        std::invalid_argument);
+}
+
+TEST(Metadynamics1D, LaunchEnergyOnlyTrialsPreserveClockAndForces) {
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.span(kAtom_x)[1] = 2;
+    f.box = cpu::Box::cubic(20);
+    cpu::Context ctx;
+    cpu::bias::Metadynamics1D meta(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .2, 300, 10, 2);
+    meta.build({ctx, f});
+    for (int i = 0; i < 4; ++i)
+        meta.launch({ctx, f, 0, i});
+    f.span(kAtom_x)[1] = 2.1;
+    f.span(kAtom_fx)[1] = 17;
+    ctx.exec.trial_evaluation = true;
+    f.meta.get(kEnergy) = 0;
+    meta.launch({ctx, f, 0, 4, false});
+    const double old = .1 * std::exp(-.125);
+    EXPECT_NEAR(f.meta.get(kEnergy), old, 1e-13);
+    EXPECT_EQ(meta.n_hills(), 1);
+    ctx.exec.trial_evaluation = false;
+    meta.launch({ctx, f, 0, 4, false});
+    EXPECT_EQ(meta.n_hills(), 2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 17);
+    const double kB = 1.380649e-23 / 1.602176634e-19;
+    EXPECT_NEAR(meta.last_bias_energy(),
+                old + .1 * std::exp(-old / (9 * kB * 300)), 1e-12);
+}
+
+TEST(Metadynamics1D, BuildClearsHistoryAndDiagnostics) {
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_tag)[1] = 2;
+    f.span(kAtom_x)[1] = 2;
+    f.box = cpu::Box::cubic(20);
+    cpu::Context ctx;
+    cpu::bias::Metadynamics1D meta(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .2, 300, 1, 1);
+    meta.build({ctx, f});
+    meta.launch({ctx, f, 0, 0});
+    meta.launch({ctx, f, 0, 1});
+    ASSERT_EQ(meta.n_hills(), 1);
+    meta.build({ctx, f});
+    EXPECT_EQ(meta.n_hills(), 0);
+    EXPECT_DOUBLE_EQ(meta.last_cv(), 0);
+    EXPECT_DOUBLE_EQ(meta.last_bias_energy(), 0);
+    meta.launch({ctx, f, 0, 0});
+    EXPECT_EQ(meta.n_hills(), 0);
+}
+
+TEST(Metadynamics1D, BuildRejectsMultipleRanks) {
+    cpu::Context ctx;
+    ctx.mpi_size = 2;
+    cpu::Frame f(2);
+    cpu::bias::Metadynamics1D meta(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .2, 300);
+    EXPECT_THROW(meta.build({ctx, f}), std::invalid_argument);
 }
