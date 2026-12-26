@@ -633,3 +633,30 @@ for system in row.systems:
         assert settings["ncore"] == 0 and settings["macroiterations"] == 1
         assert abs(total + 1.1372838344885028) <= 1e-10
 ```
+
+#### Orbital gradient contraction
+
+For core indices \(i,j\), active indices \(u,v,x,y\) and arbitrary
+\(p\), let \(B_{pu}=h_{pu}+\sum_i[2(pu|ii)-(pi|ui)]\).
+In the spin-summed convention of `src/cpu/scf/casscf.cpp`, substituting
+the doubly occupied core into the full density contraction gives
+
+\[
+F_{pi}=2B_{pi}+\sum_{uv}\gamma_{uv}[2(pi|uv)-(pu|iv)],\qquad
+F_{pv}=\sum_u B_{pu}\gamma_{uv}+\sum_{uxy}(pu|xy)\Gamma_{uvxy}.
+\]
+
+External columns vanish. The implementation packs the two terms of the
+active columns into a single dot product per element and uses BLAS for
+the rectangular blocks. Within each orbital group only diagonal entries
+enter the Newton denominator. For \(n\) orbitals, \(c\) core and \(a\)
+active, the contraction costs at most
+\(O(n(c^2+ca^2+a^4))\) operations and \(O(n^2+na^3)\) scratch,
+excluding the existing MO integrals. This avoids the full four-index
+density and five-index loop. The unit check builds full determinant
+densities independently and compares every required entry within 1e-12 Ha.
+
+For a larger orbital optimization, use the same water geometry and add
+32 helium atoms at \((\pm(3.2+3i),0,0)\) Å for \(i=0,\ldots,15\).
+Keep the same CAS(2,2) row parameters with a 150-macroiteration cap in
+both programs. Compare all three energies at the same absolute tolerances.
