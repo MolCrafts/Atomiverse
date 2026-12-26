@@ -528,8 +528,9 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         rem &= rem - 1;
                         rdm2(q, p, r, r) += w;
                         rdm2(q, r, r, p) -= w;
-                        rdm2(r, p, q, r) -= w; // careful — may overcount; use
-                        // only the two standard spin-summed slots:
+                        // Swapping the two electron labels preserves the sign.
+                        rdm2(r, r, q, p) += w;
+                        rdm2(r, p, q, r) -= w;
                     }
                     // Opposite spin occupied in β.
                     for (int r : occ_list(Bb)) {
@@ -557,6 +558,9 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         rem &= rem - 1;
                         rdm2(q, p, r, r) += w;
                         rdm2(q, r, r, p) -= w;
+                        // Swapping the two electron labels preserves the sign.
+                        rdm2(r, r, q, p) += w;
+                        rdm2(r, p, q, r) -= w;
                     }
                     for (int r : occ_list(Aa)) {
                         rdm2(q, p, r, r) += w;
