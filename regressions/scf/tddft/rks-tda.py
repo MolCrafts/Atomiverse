@@ -1,4 +1,4 @@
-"""Replay the H2 singlets and complete CH4 Tamm-Dancoff spectra."""
+"""Replay the H2 and benzene singlets and complete CH4 Tamm-Dancoff spectra."""
 
 import json
 from pathlib import Path
@@ -14,10 +14,12 @@ ARCHIVED_H2_EV = {"lda,vwn": 26.44300291, "b3lyp": 25.928364822972}
 def replay(pin):
     xc = {"lda,vwn": "LSDA", "b3lyp": "B3LYP"}[pin["xc"]]
     h2 = pin["geom"] == "h2"
-    n = 1 if h2 else 20
+    n = {"h2": 1, "ch4": 20, "benzene": 1}[pin["geom"]]
     assert pin["method"] == "rks-tda" and pin["nstates"] == n
     assert pin["td_converged"] == [True] * n
-    tol = (1e-9 if xc == "LSDA" else 1e-10) if h2 else pin["conv_tol"]
+    tol = pin["conv_tol"]
+    if h2:
+        tol = 1e-9 if xc == "LSDA" else 1e-10
     mf = RKS(pin["basis"].upper(), xc, tol=tol)
     mf.grid = "SG0" if h2 else "MatchPySCF"
     mf.run(frame_for(pin))

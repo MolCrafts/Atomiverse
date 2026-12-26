@@ -51,6 +51,29 @@ solves the Hermitian reduction
 `internal/orbital_hessian.h`). Full RPA
 lies below TDA on these systems when de-excitation is kept.
 
+### Compare singlets and triplets in Python
+
+Use the [closed-shell example](../../user-guide/python.md#closed-shell-excitation-spectra)
+to prepare the H₂ Frame. With a global hybrid, the exchange fraction enters
+the excitation block even when you omit de-excitations.
+
+```python
+from atomiverse import ExcitationChannel, RKS, RKSTDA
+
+mf = RKS("STO-3G", "B3LYP", tol=1e-10)
+mf.run(frame)
+response = RKSTDA(mf)
+singlet = response.run(1)
+triplet = response.run(1, ExcitationChannel.triplet)
+print(singlet.energy_ev[0], triplet.energy_ev[0])
+print(triplet.oscillator_strength[0])  # zero by spin symmetry
+```
+
+The singlet is about 25.93 eV. Both results have `tda=True`. Only LSDA
+sets `alda=True`. A missing or unconverged reference raises `RuntimeError`.
+Local, GGA and global hybrid kernels are supported. Range-separated
+exchange raises `ValueError`.
+
 ### Systems
 
 - **H₂** (closed shell): \(r(\mathrm{H–H})=0.74\) Å, `Box::cubic(20.0)`.

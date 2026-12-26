@@ -741,6 +741,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "excited-states.rks-tda"
+chapter = "excited-states.md"
+label = "TDA-TDDFT (RKS)"
+scope = "Public Python LSDA and B3LYP H2 singlets and complete CH4 singlet and triplet spectra in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tda.py. The benchmark framework has no live RKS TDA adapter."
+
+[[capabilities]]
 id = "excited-states.rks-tddft"
 chapter = "excited-states.md"
 label = "Full LR-TDDFT (RKS)"

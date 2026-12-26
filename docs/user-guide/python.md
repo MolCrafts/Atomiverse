@@ -745,14 +745,14 @@ previous result.
 
 ### Closed-shell excitation spectra
 
-Run RKS first, then use full linear-response TDDFT to compute vertical
+Run RKS first, then use Tamm–Dancoff or full linear response to compute vertical
 excitations at that geometry. This example uses H₂ at 0.74 Å and requests
 the only occupied-to-virtual transition in STO-3G.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import ExcitationChannel, RKS, TDDFT
+from atomiverse import ExcitationChannel, RKS, RKSTDA, TDDFT
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -767,19 +767,24 @@ frame["atoms"] = atoms
 mf = RKS("STO-3G", "PBE", tol=1e-12)
 mf.grid = "MatchPySCF"
 mf.run(frame)
+tda = RKSTDA(mf)
+print(tda.run(1).energy_ev, tda.run(1, ExcitationChannel.triplet).energy_ev)
 td = TDDFT(mf)
 result = td.run(1)
 print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
 print(td.run(1, ExcitationChannel.triplet).energy_ev)
 ```
 
-`TDDFT` retains the reference. Its latest RKS run must have converged.
+`RKSTDA` solves the excitation block alone (`tda=True`). Full `TDDFT` also
+includes de-excitations. Both retain the reference and raise `RuntimeError`
+if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid
 functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
 providers without a response kernel raise `ValueError`.
 
 Request from one through the number of occupied orbitals times the number
-of virtual orbitals. The default channel is `ExcitationChannel.singlet`.
+of virtual orbitals. Counts outside this interval raise `ValueError`.
+The default channel is `ExcitationChannel.singlet`.
 The returned `ExcitedStatesResult` contains independent arrays of ascending
 energies in eV, dimensionless oscillator strengths and length-gauge dipoles
 in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state

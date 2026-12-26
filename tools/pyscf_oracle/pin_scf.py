@@ -69,9 +69,16 @@ def _as_float(x) -> float:
 
 
 def _mol(geom: str, basis: str, charge: int, spin: int, cart: bool | None):
+    from math import cos, pi, sin
+
     from pyscf import gto
 
     presets = {
+        "benzene": [
+            (symbol, (r * cos(i * pi / 3), r * sin(i * pi / 3), 0.0))
+            for symbol, r in (("C", 1.397), ("H", 2.481))
+            for i in range(6)
+        ],
         "water": """
 O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
@@ -1215,6 +1222,11 @@ def main() -> int:
                 td_conv_tol=td.conv_tol,
                 td_max_cycle=td.max_cycle,
             )
+        if m == "rks-tda":
+            # Davidson tests squared norms. Keep independent corrections
+            # through the requested residual tolerance.
+            td.lindep = min(td.lindep, (td.conv_tol * 1e-3) ** 2)
+            out["td_lindep"] = td.lindep
         if m in ("rks-tda", "rks-tddft"):
             out.update(scf_cycles=mf.cycles, grid_points=len(mf.grids.weights))
         td.kernel()
