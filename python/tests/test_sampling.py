@@ -116,7 +116,17 @@ def test_bidirectional_work_invalid_input(frame):
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize(
     "change",
-    ["atom", "bond", "bond_type", "units", "energy", "missing", "added", "incomplete"],
+    [
+        "atom",
+        "bond",
+        "bond_type",
+        "units",
+        "unannotated",
+        "energy",
+        "missing",
+        "added",
+        "incomplete",
+    ],
 )
 def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     frame, device, change
@@ -137,6 +147,9 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     elif change == "bond_type":
         reverse["bonds"]["type_id"][0] = 0
         error = "topology"
+    elif change == "unannotated":
+        del reverse.meta["units_style"]
+        error = "snapshot unit"
     elif change == "units":
         reverse.meta["units_style"] = "real"
         error = "snapshot unit"

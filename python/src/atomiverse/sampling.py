@@ -100,8 +100,10 @@ def bidirectional_work(
             if key in seen:
                 raise ValueError(f"duplicate snapshot ID {key!r} for {source}")
             seen.add(key)
-            if frame.meta.get("units_style", style) != style:
-                raise ValueError("snapshot unit style must match the endpoints")
+            if frame.meta.get("units_style") != style:
+                raise ValueError(
+                    "declare the snapshot unit style with annotate to match the endpoints"
+                )
             current_reference = _reference(frame) if style == "lj" else None
             current = _topology(frame)
             if topology is None:

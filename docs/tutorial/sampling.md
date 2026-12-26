@@ -102,7 +102,8 @@ Prepare two fixed Hamiltonians and supply equilibrium samples drawn separately
 at the same temperature. Pair each snapshot ID with a molpy Frame.
 This example uses two illustrative dimer configurations in real units.
 For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
-support the selected device. Python copies each snapshot and computes
+support the selected device. The CUDA Python build requires MD, minimization
+or semiempirical support to expose Evaluate. Python copies each snapshot and computes
 signed work from the two energies returned by Evaluate.
 
 ```python
@@ -110,8 +111,10 @@ import molpy
 import numpy as np
 from atomiverse import BondHarmonic, Evaluate
 from atomiverse.sampling import bidirectional_work
+from atomiverse.units import annotate
 
 frame = molpy.Frame()
+annotate(frame, "real")
 frame.box = molpy.Box.cube(32.0)
 atoms = molpy.Block()
 atoms.insert("x", np.array([2.0, 4.0]))
@@ -138,7 +141,7 @@ for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
 ```
 
 Use the same device, unit style, atom order, identities and bonded tables
-throughout. An unannotated Frame is interpreted in the run style. Supply tags
+throughout. Declare the unit style on every Frame with `annotate`. Supply tags
 to distinguish otherwise identical atoms. Use a unique integer or nonempty
 string ID per source. The optional `endpoint_a` and `endpoint_b` labels
 default to `"A"` and `"B"`. The record retains `step` and `trajectory_id`
