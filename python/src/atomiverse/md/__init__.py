@@ -490,6 +490,10 @@ class MD:
         types are whatever this extension binds; an unsupported one raises
         ``TypeError`` listing them.
 
+        ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
+        Use metal units without the MPI launcher. The work [eV] contributes
+        to ``energy`` and ``energy_charging_work`` and is available as ``last_work``.
+
         Gaussian methods (``RHF``, ``UHF``, ``RKS``, ``UKS``) and ``DFTB2``
         are borrowed as live native nodes/components. This driver keeps their
         Python owners alive; their diagnostics remain on the original object.

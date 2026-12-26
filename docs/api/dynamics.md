@@ -13,6 +13,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixLincs
 
+::: ATV::cpu::electrodes::ChargingWork
+
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq

@@ -192,6 +192,32 @@ Absolute \(1\times 10^{-12}\) eV (exact rational arithmetic).
 
 via public `cpu::Evaluate` + `cpu::electrodes::ChargingWork` only.
 
+### Public Python MD replay
+
+Run `python -m pytest -q python/tests/test_charging_work.py` with the MD
+extension. The plate uses `MD(device="cpu", units="metal")` with
+`VelocityVerlet(0.001)`, `set_evaluator(ChargingWork([1, 2], [0.5, -0.5]))`
+and `run(frame, 0)`. Check total energy, `energy_charging_work` and
+`last_work` twice with absolute tolerance 1e-12 eV and zero relative tolerance.
+
+For the mixed case, types 1, 2 and 3 carry +0.25, −0.5 and +3 e.
+The applied potentials are +0.75 and −0.25 V for types 1 and 2.
+The unlisted case keeps only type 3 with +3 e and the same mapping.
+At fixed charge this term has no position derivative. Adding it to a
+uniform field must leave every force unchanged.
+
+Offline literature pin from equation (6), using electrode totals in e
+
+```sh
+{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"1990958:Sun Dec 27 02:59:05 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"4cd063375225489e91b8697136e684ed","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"4cd063375225489e91b8697136e684ed"}
+```
+
+```text
+MetalWalls JOSS 5, 2373 (2020), eq. 6 | plate, 8 atoms | eV -0.4
+MetalWalls JOSS 5, 2373 (2020), eq. 6 | mixed, 3 atoms | eV -0.3125
+MetalWalls JOSS 5, 2373 (2020), eq. 6 | unlisted, 1 atom | eV 0
+```
+
 ### Perf
 
 perf_exempt: true
