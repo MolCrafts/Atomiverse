@@ -650,6 +650,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void run(const Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
+    /// RHF with Cartesian g shells caps the DIIS residual tolerance at
+    /// 1e-11 for forces, preserving tighter user settings.
     /// @param frame  Geometry; forces written to fx/fy/fz and energy to meta.
     /// @param guess  Optional density-matrix guess for the SCF (needed for
     ///               multi-minima / continuous FD paths such as ROHF Hessian).

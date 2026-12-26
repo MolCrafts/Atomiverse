@@ -22,6 +22,7 @@ enum class BasisSet {
     AugCcPVDZ,   ///< aug-cc-pVDZ (Dunning DZ + diffuse augmentation).
     CcPVDZ,      ///< cc-pVDZ (Dunning DZ). Table is hydrogen only.
     Def2TZVPPD,  ///< def2-TZVPPD (diffuse triple-zeta with polarization).
+    Def2TZVPPDCartesian, ///< Same def2-TZVPPD contractions in Cartesian AOs.
 };
 
 /// @brief Human-readable name for a BasisSet (logs / reports).
@@ -51,6 +52,7 @@ enum class AuxBasis {
 ///
 /// STO-3G / 6-31G / 6-31G* / 6-31+G* are Cartesian (6d by definition);
 /// def2-SVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
+/// Def2TZVPPDCartesian retains all Cartesian components (6d/10f/15g).
 /// cc-pVDZ is tabulated for H only. Throws on an
 /// unknown enum value.
 /// @param basis Basis-set identifier.

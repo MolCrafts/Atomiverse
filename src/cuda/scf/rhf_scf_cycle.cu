@@ -195,7 +195,7 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
     built_ = true;
 }
 
-void RhfScfCycle::begin(void* stream) {
+void RhfScfCycle::begin(void* stream, double gradient_limit) {
     if (!built_) {
         throw std::runtime_error(
             "cuda::scf::RHF: RhfScfCycle::begin before build()");
@@ -213,7 +213,7 @@ void RhfScfCycle::begin(void* stream) {
                         cu_stream);
     if (diis_)
         diis_->reset();
-    convergence_->reset(stream);
+    convergence_->reset(stream, gradient_limit);
 }
 
 void RhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {

@@ -31,6 +31,16 @@ cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
 
 [[capabilities]]
+id = "forcefield.charmm-weighted-14"
+chapter = "force-fields.md"
+label = "Weighted CHARMM 1–4 interactions"
+scope = "Evaluate and MD with per-type endpoint weights, cutoff-free LJ14 and Coulomb on a complete frame."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/charmm-weighted-14. Native timing cases md.charmm-cpu and md.charmm-cuda."
+
+[[capabilities]]
 id = "forcefield.coulomb.special"
 chapter = "force-fields.md"
 label = "Standalone cut and screened Coulomb special pairs"
@@ -130,10 +140,10 @@ reason = "The public CPU and CUDA FCI replay in regressions/scf/multireference m
 id = "hf.rhf.energy"
 chapter = "hartree-fock.md"
 label = "RHF molecular energy"
-scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP; canonical 16-water STO-3G energy is performance tier only."
-rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
-cpu_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
-cuda_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
+cpu_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
+cuda_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
@@ -142,10 +152,10 @@ reason = "Live independent oracle and actual participant results determine accep
 id = "hf.rhf.gradient"
 chapter = "hartree-fock.md"
 label = "RHF analytic gradient"
-scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP; canonical 16-water STO-3G energy is performance tier only."
-rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces"]
-cpu_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces"]
-cuda_rows = ["rhf.sto3g.forces"]
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
+cpu_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
+cuda_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
@@ -414,11 +424,11 @@ reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
 id = "hf.spherical"
 chapter = "hartree-fock.md"
 label = "Spherical AO transformations"
-scope = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+scope = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+cpu = "implemented"
+cuda = "implemented"
+reason = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 
 [[capabilities]]
 id = "hf.ri_j"
@@ -454,21 +464,21 @@ reason = "CFMM accuracy/resource/scaling rows not migrated."
 id = "hf.native_rys"
 chapter = "hartree-fock.md"
 label = "Native Rys ERI"
-scope = "Public integral-level scientific and resource rows not migrated."
+scope = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
-reason = "Public integral-level scientific and resource rows not migrated."
+reason = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 
 [[capabilities]]
 id = "hf.device_eri"
 chapter = "hartree-fock.md"
 label = "Device ERI"
-scope = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+scope = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 rows = []
 cpu = "not_implemented"
-cuda = "pending_migration"
-reason = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+cuda = "implemented"
+reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 
 [[capabilities]]
 id = "hf.ecp"
@@ -732,6 +742,26 @@ cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
 
 [[capabilities]]
+id = "mk"
+chapter = "multiscale.md"
+label = "Merz–Kollman ESP charges"
+scope = "C++ RHF/6-31G* water and supplied potentials."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
+
+[[capabilities]]
+id = "chelpg"
+chapter = "multiscale.md"
+label = "CHELPG ESP charges"
+scope = "C++ RHF/6-31G* water and supplied potentials."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."
+
+[[capabilities]]
 id = "multiscale.point-charge"
 chapter = "multiscale.md"
 label = "Fixed point-charge embedding"
@@ -760,6 +790,16 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."
+
+[[capabilities]]
+id = "optimization.internal-coordinates"
+chapter = "optimization.md"
+label = "Redundant internal-coordinate minimization"
+scope = "Single-rank fixed-cell C++ Minimize with ordered bonds, angles, proper torsions and optional fixed atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived OpenMM and analytical cases in regressions/minimizer/internal-coordinates and native minimize.internal_coordinates.cpu and minimize.internal_coordinates.cuda timing cases."
 
 [[capabilities]]
 id = "dftb0-energy"

@@ -231,6 +231,92 @@ opt.build();
 opt.run(frame, 100);
 ```
 
+### Minimizing in molecular coordinates
+
+For a metal-unit Frame with type-0 bonds, this example relaxes lengths
+toward 1 Å. Each bond contributes 0.5 eV/Å² times the squared extension.
+
+```cpp
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+
+ATV::BigInt relax_bonds(ATV::cpu::Frame& frame) {
+    ATV::cuda::minimizer::InternalCoordinates method{0.8, 0.2};
+    ATV::cuda::minimizer::Minimize opt;
+    opt.set_units("metal");
+    opt.set_optimizer_ref(method);
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{0.5}, {1.0}});
+    opt.add_criterion(ATV::cuda::ForceConverged{1e-6});
+    opt.build();
+    return opt.run(frame, 100);
+}
+```
+
+The arguments set initial inverse curvature and a step cap. The cap
+applies to lengths in run units and to angular increments in radians.
+Frame bonds, angles and signed proper torsions define the coordinates.
+Add evaluators for the physical energy terms you need. Use a fixed cell
+on one device with stable local atom rows and nonsingular geometry.
+Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
+Anchors retain their reactions and contribute to the virial. Only mobile
+atoms enter the Cartesian convergence test.
+
+Each fragment takes a Wilson step plus Cartesian descent in directions
+missing from the topology. All fragments share one backtracking decision.
+After 24 unsuccessful trials the optimizer restores the previous state and
+reports `internal_line_search_failed` through `opt.stop_reason()`. Check
+`opt.converged()` for success. After the run, `method.inner_iterations()`
+gives the total LSQR iterations across fragments and trials.
+
+### Stopping a CUDA minimization
+
+Register criteria before calling `build()`. For example, given a metal-unit
+Frame with Lennard-Jones atoms and a box wider than twice the cutoff,
+
+```cpp
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/minimize/lbfgs.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+ATV::BigInt relax(ATV::cpu::Frame& frame) {
+    ATV::cuda::minimizer::Minimize opt;
+    opt.set_units("metal");
+    opt.set_neighbor(ATV::cuda::NeighborList{8.5});
+    opt.set_evaluator(ATV::cuda::PairLJCut{0.0103, 3.4, 8.5});
+    ATV::cuda::minimizer::LBFGS method{5, 0.01, 10};
+    method.line_search();
+    opt.set_optimizer_ref(method);
+    opt.add_criterion(ATV::cuda::ForceConverged{0.01});
+    opt.add_criterion(ATV::cuda::StopOnNaN{});
+    opt.build();
+    return opt.run(frame, 400);
+}
+```
+
+With FIRE, CG, steepest descent, internal coordinates or L-BFGS and
+predicate-aware forces (`BondHarmonic`, `AngleHarmonic`, `DihedralFourier`
+or `PairLJCut`), the driver submits up to 32 moves at a time
+and keeps at most two chunks in flight. The device decides after every
+move. Once a completed chunk reports a stop, the driver submits no more
+chunks. For example, convergence at move 35 returns 35 even with a budget
+of `BigInt{1} << 40`, with at most 96 moves submitted. CG, steepest descent
+and L-BFGS stream trace records through fixed-size buffers. Host trace
+storage grows with completed moves. FIRE and internal coordinates keep only
+the latest metrics.
+The first terminal vote freezes the state. Only completed moves count toward
+the return value, trace and output cadence. A zero budget evaluates the
+initial forces without polling criteria. Armijo backtracking preserves the
+first accepted trial and restores the origin before reporting a failed search.
+
+A custom CUDA criterion can override `device_policy()` to bind a callback
+once per run. Enqueue a kernel on the supplied stream that reads the metrics
+and writes one vote only when the enable flag is set. The first move has
+index zero. All requirements must converge and the first stop takes priority.
+Keep `verdict()` equivalent. A host-only criterion or a component without
+predicate support selects the synchronous slow path for the whole run.
+
 See [Chapter 12](../tutorial/ch12-geometry-optimization.md).
 
 ## Monte Carlo

@@ -59,7 +59,10 @@ Default criteria exhaust the budgets. A separate four-move run with
 thresholds (2,1,1,1,2) must stop at move two with force_converged.
 
 For CUDA, compile the same client as CUDA C++20 with `FIRE_CUDA` defined.
-The client samples the last published metrics with a neutral criterion.
+On both backends a neutral criterion checks consecutive zero-based indices
+and samples the last published metrics. Require exactly one poll per completed
+move, including the terminal move, and no poll for the initial evaluation.
+The CPU trace independently checks every checkpoint.
 Independent prefix runs cover each checkpoint without requiring a device
 optimizer to keep a trajectory. Both clients also check the extensive
 virial in eV. Each bond contributes (4 + 2q) times the right force to
@@ -72,4 +75,78 @@ thread computes coefficients (1−α, α|v|/|F|) before updating α and h.
 On reversal the coefficients are (0,0) and h shrinks. A cold start keeps
 h. Each atom applies the coefficients to (v,F), adds hF, saves that
 velocity and clips only the drift h v. Periodic wrapping updates image
-counts. The shared convergence check still reads metrics on the host.
+counts. The CUDA replay also runs the early stop with a host-only sampler.
+
+### Device decisions and bounded trace transfers
+
+The policy sampler counts completed moves on device, verifies consecutive
+indices and retains the last metrics. Its host-only counterpart takes the
+synchronous path. Both must return the same two-move state. Each active
+move reduces the four force and displacement statistics, normalizes by
+the mobile degrees of freedom and differences consecutive energies before
+the registered policies vote. Success requires at least one requirement,
+every requirement satisfied and no stop. The first stop overrides a success.
+A terminal vote disables all subsequent moves, including force initialization,
+neighbor updates and trial evaluation. Invalid capture tickets retire without
+recording. With device policies and predicate-aware components, the driver
+admits at most two chunks of 32 moves each. A host-only criterion or
+component without predicate support selects synchronous polling.
+
+CG, steepest descent and L-BFGS append one record per active move to a
+32-record device block. Each chunk, including a partial tail, copies the
+enable word and any trace block asynchronously to pinned memory. The
+stream resets the device count and calls one host function to append the
+written prefix and retire the chunk. FIRE needs only the word. Stream
+order protects slot reuse. The producer waits on a host condition variable
+only at a full window. A terminal word or delivery error closes admission.
+Final retrieval reports the device verdict or raises the error. Control
+storage costs O(number of criteria + 1), retained records O(completed moves).
+
+For stop s and budget B, let C = `32 * ceil(s / 32)`. The replay requires
+exactly `min(B, C)` or `min(B, C + 32)` submissions. The host finishes
+the admitted chunk and may admit one more before the terminal callback.
+Only the budget can shorten a chunk. For s = 35, a budget of 35 requires
+35 submissions, while budgets of 100 and 2^40 allow only 64 or 96.
+
+### Fixed-step CG convergence
+
+Use the same single bond with K = 1 and PR+ at α = 1/128 Å²/eV.
+The gradient shrinks along its original axis, so the PR numerator is
+negative and β clips to zero. Thus q_j = (31/32)^j. Set the maximum-force
+threshold halfway between 4q_(j−1) and 4q_j, with the other thresholds 10.
+The force and displacement maxima are 4q_j and q_(j−1) − q_j.
+Divide each by √3 for RMS. The energy, virial, first energy sentinel and
+successive energy differences follow the FIRE formulas above. The same
+FP64 limits apply to every trace row and final state, including exact zeros.
+
+Run `python -B pin.py input.json` in this directory. The additional rows are
+
+```text
+Python 3.12.16 CG 31 ftol 1.519049871260633 q 0.3737344921355526 E 0.5587098824472776 Fx_right -1.4949379685422104
+Python 3.12.16 CG 32 ftol 1.4715795627837382 q 0.3620552892563166 E 0.5243361299139002 Fx_right -1.4482211570252663
+Python 3.12.16 CG 33 ftol 1.4255927014467464 q 0.3507410614670567 E 0.4920771687961505 Fx_right -1.4029642458682268
+Python 3.12.16 CG 35 ftol 1.3378853379788314 q 0.32916226569320456 E 0.43339118862513515 Fx_right -1.3166490627728182
+Python 3.12.16 CG 63 ftol 0.5499800405340389 q 0.13531254965520007 E 0.07323794437676392 Fx_right -0.5412501986208003
+Python 3.12.16 CG 64 ftol 0.5327931642673502 q 0.13108403247847505 E 0.06873209428327161 Fx_right -0.5243361299139002
+Python 3.12.16 CG 65 ftol 0.5161433778839956 q 0.1269876564635227 E 0.06450345957639064 Fx_right -0.5079506258540908
+```
+
+Run the same `replay.cpp` clients with budgets j, 100 and 2^40 twice
+on fresh frames with the same driver. The CUDA replay also runs fixed-step
+CPU CG from each initial frame and compares termination, coordinates, forces,
+energy, all six virial components and every trace field directly at the same
+FP64 tolerance. Compile `control.cu` as a standalone
+CUDA C++20 client linked to `atomiverse` and run without arguments.
+It checks explicit Stop independently of convergence, including partial
+tails, precedence, host overrides, capture cadence and forced final output.
+For each finite test budget of 35, 67, 96, 99 and 100 moves, a separate
+run places the stop one move beyond the budget. It requires consecutive
+submissions for the entire budget, a complete trace and no stop reason.
+A separate continuing run injects a submission error after 96 moves to
+check trace delivery through shutdown.
+
+L-BFGS uses the same gate around trials. From the saved origin x and slope
+g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and recomputes
+the wrapped position from x. On failure the optimizer restores the saved
+images, coordinates, force words and scalar bundle. The snapshot costs O(N)
+work and storage. The pair ring and cluster tile traversal are unchanged.

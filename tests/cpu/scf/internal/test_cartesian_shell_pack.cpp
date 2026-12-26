@@ -157,7 +157,7 @@ TEST(CartesianShellPack, PackCartesianShellsRejectsElementWithoutData) {
 
 /// On the first d exponent of 6-31G* water and the first f exponent of
 /// def2-TZVP water.
-TEST(CartesianShellPack, ContractionNormMatchesPhysNormOfDAndF) {
+TEST(CartesianShellPack, ContractionNormMatchesPhysNormThroughG) {
     const CartesianShellPack d_pack =
         pack_cartesian_shells(BasisSet::Pople631Gs, kWaterZ, 3);
     const int d_shell = first_shell_of(d_pack, 2);
@@ -171,8 +171,15 @@ TEST(CartesianShellPack, ContractionNormMatchesPhysNormOfDAndF) {
     ASSERT_GE(f_shell, 0);
     const double alpha_f = first_alpha_of(f_pack, f_shell);
     EXPECT_DOUBLE_EQ(contraction_norm(3, alpha_f), ATV::phys_norm_f(alpha_f));
+    const int zn[] = {30};
+    const auto pack = pack_cartesian_shells(BasisSet::Def2TZVPPD, zn, 1);
+    ASSERT_EQ(pack.max_l, 4);
+    ASSERT_EQ(pack.ao_cart.back(), 14);
+    EXPECT_DOUBLE_EQ(pack.alpha.back(), 3.617);
+    EXPECT_DOUBLE_EQ(contraction_norm(4, pack.alpha.back()),
+                     ATV::phys_norm_g(3.617));
 }
 
-TEST(CartesianShellPack, ContractionNormRejectsG) {
-    EXPECT_THROW(contraction_norm(4, 1.0), std::invalid_argument);
+TEST(CartesianShellPack, ContractionNormRejectsH) {
+    EXPECT_THROW(contraction_norm(5, 1.0), std::invalid_argument);
 }

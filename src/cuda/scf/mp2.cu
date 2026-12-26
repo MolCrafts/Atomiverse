@@ -1,7 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 /// @file cuda/scf/mp2.cu
-/// @brief Device-only RHF-to-RMP2 handoff, occupied-tiled AO-to-MO and energies.
+/// @brief Device-only Hartree-Fock to MP2 handoff, occupied-tiled AO-to-MO and energies.
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/scf/mp2.cuh"
@@ -19,7 +19,10 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/mp2_device.cuh"
+#include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <algorithm>
 
 namespace ATV::cuda::scf::internal {
 namespace {
@@ -50,7 +53,10 @@ struct AddChannels {
 // transpose read; no second ovov array or global atomic is needed.
 struct EnergyTerm {
     const double* tile;
-    const double* energies;
+    const double *ei, *ej;
+    int oj;
+    bool restricted;
+    bool same_spin;
     int i;
     int n_occ;
     int first_occ;
@@ -63,12 +69,19 @@ struct EnergyTerm {
         const int j = jb % n_active;
         const int b = jb / n_active;
         const double direct = tile[index];
-        const double exchange = tile[b + j * n_vir + a * n_vir * n_active];
-        const double denom = energies[i] + energies[first_occ + j]
-                             - energies[n_occ + a] - energies[n_occ + b];
-        if (!(denom < 0.0) || !isfinite(denom) || !isfinite(direct)
-            || !isfinite(exchange))
+        const double denom =
+            ei[i] + ej[first_occ + j] - ei[n_occ + a] - ej[oj + b];
+        if (!(denom < 0.0) || !isfinite(denom) || !isfinite(direct))
             return {0.0, 0.0, 1};
+        if (!same_spin)
+            return {direct * direct / denom, 0.0, 0};
+        const double exchange = tile[b + j * n_vir + a * n_vir * n_active];
+        if (!isfinite(exchange))
+            return {0.0, 0.0, 1};
+        if (!restricted) {
+            const double diff = direct - exchange;
+            return {0.0, 0.25 * diff * diff / denom, 0};
+        }
         const double os = direct * direct / denom;
         return {os, os - direct * exchange / denom, 0};
     }
@@ -161,7 +174,8 @@ void MP2Device::clear_() noexcept {
 
 void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
                       double ss_scale, std::size_t budget, cuda::Frame& frame,
-                      bool accumulate, cudaStream_t stream) {
+                      bool accumulate, cudaStream_t stream,
+                      const UhfBeta* beta) {
     if (ws.n <= 0 || ws.n_occ < 0 || ws.n_occ > ws.n || frozen < 0
         || frozen > ws.n_occ || !ws.C || !ws.eig || !ws.ERI || !frame.scalars)
         throw std::invalid_argument(
@@ -177,27 +191,50 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
     frozen_ = frozen;
     os_scale_ = os_scale;
     ss_scale_ = ss_scale;
-    const int nv = n_ - n_occ_;
-    const int no = n_occ_ - frozen_;
-    std::size_t first_count = 0, second_count = 0;
-    if (nv && no) {
-        const std::size_t n2 = multiply(n_, n_);
-        first_count = multiply(n2, n_);
-        second_count = multiply(n2, nv);
-        if (first_count
-            > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-            throw std::length_error(
-                "cuda::scf::MP2: AO cube exceeds cuBLAS int dimensions");
-        Terms terms(thrust::counting_iterator<int>(0),
-                    EnergyTerm{nullptr, nullptr, 0, n_occ_, frozen_, no, nv});
+    count_ = 0;
+    // UMP2 has two antisymmetrized blocks and one rectangular direct block.
+    // RMP2 computes both channels from a single spatial block.
+    auto append = [&](const auto& left, const auto& right, bool same) {
+        const int min_count = beta && same ? 2 : 1;
+        if (left.n_occ - frozen_ < min_count || n_ - left.n_occ < min_count
+            || right.n_occ - frozen_ < min_count
+            || n_ - right.n_occ < min_count)
+            return;
+        blocks_[count_++] = {left.C,     right.C,     left.eig, right.eig,
+                             left.n_occ, right.n_occ, same};
+    };
+    append(ws, ws, true);
+    if (beta) {
+        if (frozen || !beta->C || !beta->eig || beta->n_occ < 0
+            || beta->n_occ > n_)
+            throw std::invalid_argument("cuda::scf::MP2: require all-electron "
+                                        "UHF with valid beta orbitals");
+        append(*beta, *beta, true);
+        append(ws, *beta, false);
+    }
+    restricted_ = !beta;
+    const std::size_t n2 = count_ ? multiply(n_, n_) : 0;
+    const std::size_t first_count = multiply(n2, n_);
+    if (first_count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::length_error(
+            "cuda::scf::MP2: AO cube exceeds cuBLAS int dimensions");
+    std::size_t second_count = 0;
+    for (int k = 0; k < count_; ++k) {
+        const auto& block = blocks_[k];
+        const int nv = n_ - block.oi;
+        second_count = std::max(second_count, multiply(n2, nv));
+        Terms terms(thrust::counting_iterator<int>(0), EnergyTerm{});
+        std::size_t bytes = 0;
         ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
-            nullptr, reduction_bytes_, terms, static_cast<Channels*>(nullptr),
-            nv * no * nv, AddChannels{}, Channels{}, stream));
+            nullptr, bytes, terms, static_cast<Channels*>(nullptr),
+            nv * (block.oj - frozen_) * (n_ - block.oj), AddChannels{},
+            Channels{}, stream));
+        reduction_bytes_ = std::max(reduction_bytes_, bytes);
     }
     const std::size_t first_bytes = multiply(first_count, sizeof(double));
     const std::size_t second_bytes = multiply(second_count, sizeof(double));
     const std::size_t pointer_bytes =
-        first_count ? multiply(multiply(n_, 3), sizeof(double*)) : 0;
+        first_count ? multiply(multiply(n_, 3 * count_), sizeof(double*)) : 0;
     // Pointer arrays are bounded by the already-checked n^3 int dimension.
     const std::size_t fixed_bytes =
         sizeof(Packet) + sizeof(Channels) + sizeof(unsigned) + pointer_bytes;
@@ -232,16 +269,22 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
             check_blas(cublasCreate(&blas_));
             check_blas(cublasSetStream(blas_, stream));
             check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST));
-            auto* bytes = static_cast<unsigned char*>(batch_pointers_);
-            auto* left = reinterpret_cast<const double**>(bytes);
-            auto* coeff =
-                reinterpret_cast<const double**>(bytes + n_ * sizeof(double*));
-            auto* output =
-                reinterpret_cast<double**>(bytes + 2 * n_ * sizeof(double*));
-            constexpr int block = 128;
-            initialize_batches<<<(n_ + block - 1) / block, block, 0, stream>>>(
-                left, coeff, output, second_, first_,
-                ws.C + static_cast<std::size_t>(frozen_) * n_, n_, nv, no);
+            for (int k = 0; k < count_; ++k) {
+                auto& spin = blocks_[k];
+                auto* bytes = static_cast<unsigned char*>(batch_pointers_)
+                              + k * 3 * n_ * sizeof(double*);
+                spin.left = reinterpret_cast<const double**>(bytes);
+                spin.coeff = reinterpret_cast<const double**>(
+                    bytes + n_ * sizeof(double*));
+                spin.output = reinterpret_cast<double**>(
+                    bytes + 2 * n_ * sizeof(double*));
+                constexpr int block = 128;
+                initialize_batches<<<(n_ + block - 1) / block, block, 0,
+                                     stream>>>(
+                    spin.left, spin.coeff, spin.output, second_, first_,
+                    spin.cj + static_cast<std::size_t>(frozen_) * n_, n_,
+                    n_ - spin.oi, spin.oj - frozen_);
+            }
             ATV_CUDA_CHECK(cudaGetLastError());
         }
         initialize_packet<<<1, 1, 0, stream>>>(static_cast<Packet*>(packet_),
@@ -258,44 +301,45 @@ void MP2Device::evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
     if (!packet_ || ws.n != n_ || ws.n_occ != n_occ_)
         throw std::logic_error(
             "cuda::scf::MP2: correlation workspace not prepared");
-    const int nv = n_ - n_occ_;
-    const int no = n_occ_ - frozen_;
+
     const int n2 = first_ ? n_ * n_ : 0;
     const int n3 = first_ ? n2 * n_ : 0;
     const double one = 1.0, zero = 0.0;
-    for (int i = frozen_; nv && i < n_occ_; ++i) {
-        // ERI is column-major [mu,nu,lambda,sigma]. Contract mu with C_i
-        // without transposing the n^4 AO tensor: first[nu,lambda,sigma].
-        check_blas(cublasDgemv(blas_, CUBLAS_OP_T, n_, n3, &one, ws.ERI, n_,
-                               ws.C + static_cast<std::size_t>(i) * n_, 1,
-                               &zero, first_, 1));
-        // second[a,lambda,sigma] = Cv^T * first[nu,lambda,sigma].
-        const double* cv = ws.C + static_cast<std::size_t>(n_occ_) * n_;
-        check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, nv, n2, n_,
-                               &one, cv, n_, first_, n_, &zero, second_, nv));
-        // first[a,j,sigma]. Each sigma slab shares the occupied C block.
-        auto* bytes = static_cast<unsigned char*>(batch_pointers_);
-        const auto* left = reinterpret_cast<const double* const*>(bytes);
-        const auto* coeff = reinterpret_cast<const double* const*>(
-            bytes + n_ * sizeof(double*));
-        auto* output =
-            reinterpret_cast<double**>(bytes + 2 * n_ * sizeof(double*));
-        check_blas(cublasDgemmBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv, no,
-                                      n_, &one, left, nv, coeff, n_, &zero,
-                                      output, nv, n_));
-        // second[a,j,b], the only MO block materialized for this i tile.
-        check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv * no, nv, n_,
-                               &one, first_, nv * no, cv, n_, &zero, second_,
-                               nv * no));
-        Terms terms(thrust::counting_iterator<int>(0),
-                    EnergyTerm{second_, ws.eig, i, n_occ_, frozen_, no, nv});
-        ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
-            reduction_scratch_, reduction_bytes_, terms,
-            static_cast<Channels*>(channels_), nv * no * nv, AddChannels{},
-            Channels{}, stream));
-        accumulate_channels<<<1, 1, 0, stream>>>(
-            static_cast<Packet*>(packet_), static_cast<Channels*>(channels_));
-        ATV_CUDA_CHECK(cudaGetLastError());
+    for (int k = 0; k < count_; ++k) {
+        const auto& spin = blocks_[k];
+        const int nv = n_ - spin.oi, no = spin.oj - frozen_, nb = n_ - spin.oj;
+        for (int i = frozen_; i < spin.oi; ++i) {
+            // ERI is column-major [mu,nu,lambda,sigma]. Contract mu with C_i
+            // without transposing the n^4 AO tensor: first[nu,lambda,sigma].
+            check_blas(cublasDgemv(blas_, CUBLAS_OP_T, n_, n3, &one, ws.ERI, n_,
+                                   spin.ci + static_cast<std::size_t>(i) * n_,
+                                   1, &zero, first_, 1));
+            // second[a,lambda,sigma] = Cv^T * first[nu,lambda,sigma].
+            const double* cv = spin.ci + static_cast<std::size_t>(spin.oi) * n_;
+            check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, nv, n2, n_,
+                                   &one, cv, n_, first_, n_, &zero, second_,
+                                   nv));
+            // first[a,j,sigma]. Each sigma slab shares the occupied C block.
+            check_blas(cublasDgemmBatched(
+                blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv, no, n_, &one, spin.left,
+                nv, spin.coeff, n_, &zero, spin.output, nv, n_));
+            // second[a,j,b], the only MO block materialized for this i tile.
+            check_blas(cublasDgemm(
+                blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv * no, nb, n_, &one, first_,
+                nv * no, spin.cj + spin.oj * n_, n_, &zero, second_, nv * no));
+            Terms terms(thrust::counting_iterator<int>(0),
+                        EnergyTerm{second_, spin.ei, spin.ej, spin.oj,
+                                   restricted_, spin.same_spin, i, spin.oi,
+                                   frozen_, no, nv});
+            ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
+                reduction_scratch_, reduction_bytes_, terms,
+                static_cast<Channels*>(channels_), nv * no * nb, AddChannels{},
+                Channels{}, stream));
+            accumulate_channels<<<1, 1, 0, stream>>>(
+                static_cast<Packet*>(packet_),
+                static_cast<Channels*>(channels_));
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
     }
     publish_energy<<<1, 1, 0, stream>>>(static_cast<Packet*>(packet_),
                                         frame.scalars, os_scale_, ss_scale_,
@@ -331,18 +375,28 @@ namespace ATV::cuda::scf {
 MP2::MP2(RHF& mf, std::size_t budget)
     : workspace_budget_bytes(budget), mf_(&mf) {}
 
+MP2::MP2(UHF& mf, std::size_t budget)
+    : workspace_budget_bytes(budget), uhf_(&mf) {}
+
 MP2::~MP2() = default;
 
 MP2::MP2(MP2&& other) noexcept
     : frozen(other.frozen), os_scale(other.os_scale), ss_scale(other.ss_scale),
-      workspace_budget_bytes(other.workspace_budget_bytes), mf_(other.mf_),
-      device_(std::move(other.device_)), result_(other.result_) {
+      workspace_budget_bytes(other.workspace_budget_bytes), uhf_(other.uhf_),
+      mf_(other.mf_), device_(std::move(other.device_)),
+      result_(other.result_) {
+    other.uhf_ = nullptr;
     other.mf_ = nullptr;
 }
 
-int MP2::default_budget() const { return mf_ ? mf_->max_iter : 0; }
+int MP2::default_budget() const {
+    return uhf_ ? uhf_->max_iter : (mf_ ? mf_->max_iter : 0);
+}
 
 void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame) {
+    if (uhf_)
+        throw std::invalid_argument(
+            "cuda::scf::MP2: UMP2 requires standalone run(frame)");
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->build_on(ctx, frame);
@@ -398,11 +452,18 @@ double MP2::retrieve_result_(cuda::Context& ctx) {
     return reference;
 }
 
-cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write) {
+cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write,
+                                const cpu::scf::SCFInitialGuess* guess) {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
-            return solve_(native, write);
+            return solve_(native, write, guess);
         });
+    if (uhf_) {
+        uhf_->solve_(frame, this, guess);
+        return result_;
+    }
+    if (guess)
+        throw std::invalid_argument("cuda::scf::MP2: spin guess requires UHF");
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->energy_available_ = false;
@@ -433,6 +494,11 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write) {
 }
 
 cpu::scf::MP2Result MP2::run(cpu::Frame& frame) { return solve_(frame, true); }
+
+cpu::scf::MP2Result MP2::run(cpu::Frame& frame,
+                             const cpu::scf::SCFInitialGuess* guess) {
+    return solve_(frame, true, guess);
+}
 
 cpu::scf::MP2Result MP2::run(const cpu::Frame& frame) {
     cpu::Frame scratch(frame);

@@ -81,18 +81,19 @@ TEST(RHF, RunRejectsSphericalLowdinBeforeIteration) {
     EXPECT_THROW(rhf.result_handle(), std::logic_error);
 }
 
-TEST(RHF, ForcesRejectsBasisOutsideDeviceCoverage) {
-    // def2-SVP is outside the device s/p STO-3G envelope. Must throw a
-    // how-to, not silently grade cpu::scf::RHF::forces as CUDA.
+TEST(RHF, ForcesRejectsUnsupportedEcp) {
     auto frame = make_h2o();
-    cuda::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP, 0, 1e-8, 20};
-    try {
-        (void)rhf.forces(frame);
-        FAIL() << "expected invalid_argument for def2-SVP device forces";
-    } catch (const std::invalid_argument& e) {
-        const std::string msg(e.what());
-        EXPECT_NE(msg.find("cpu::scf::RHF"), std::string::npos) << msg;
-        EXPECT_NE(msg.find("STO-3G"), std::string::npos) << msg;
+    frame.span(kAtom_atomic_number)[0] = 53;
+    for (auto basis : {cpu::scf::BasisSet::Def2TZVPPD,
+                       cpu::scf::BasisSet::Def2TZVPPDCartesian}) {
+        cuda::scf::RHF rhf{basis};
+        try {
+            (void)rhf.forces(frame);
+            FAIL() << "expected invalid_argument for def2-ECP device forces";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string(e.what()).find("def2-ECP"),
+                      std::string::npos);
+        }
     }
 }
 

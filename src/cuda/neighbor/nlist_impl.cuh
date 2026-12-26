@@ -219,6 +219,7 @@ void launch_scatter_and_aabb(
 /// (the slot map, the slot-ordered reference positions of the last rebuild)
 /// and publishes (live slot positions, per-cluster images).
 struct ClusterSlots {
+    const int* enabled = nullptr;
     const int* orig_index = nullptr;
     int num_slots = 0; ///< num_clusters * kClusterSize.
     const pos_t* ref_x = nullptr;

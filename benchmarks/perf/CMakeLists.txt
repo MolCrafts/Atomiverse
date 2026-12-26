@@ -69,7 +69,7 @@ function(atv_perf_cases)
 endfunction()
 
 # md
-atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp
+atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp md/charmm_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/lj_pme_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
@@ -83,7 +83,7 @@ atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu
+atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu md/charmm_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/lj_pme_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE FP64)
@@ -99,6 +99,10 @@ atv_perf_cases(SOURCES md/residency.cu
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
 # minimize
+atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp
+               REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
+               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 # vibration
@@ -112,6 +116,7 @@ atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
 # pw
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)

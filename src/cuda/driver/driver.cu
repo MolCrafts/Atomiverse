@@ -29,12 +29,55 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
+#include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#endif
 namespace ATV {
 namespace cuda {
+
+namespace {
+template <class Policy>
+__global__ void vote_kernel(Policy policy, const ConvergenceMetrics* metrics,
+                            const int* enabled, Verdict* result) {
+    if (*enabled)
+        *result = policy(*metrics);
+}
+
+struct FiniteEnergy {
+    __device__ Verdict operator()(const ConvergenceMetrics& metrics) const {
+        return isfinite(metrics.energy) ? Verdict::Continue : Verdict::Stop;
+    }
+};
+} // namespace
+
+Criterion::DevicePolicy ForceConverged::device_policy() const {
+    // A derived class can override verdict without replacing this method.
+    if (typeid(*this) != typeid(ForceConverged))
+        return {};
+    return [thresholds = thresholds_](const ConvergenceMetrics* metrics, BigInt,
+                                      const int* enabled, Verdict* result,
+                                      void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            thresholds, metrics, enabled, result);
+    };
+}
+
+Criterion::DevicePolicy StopOnNaN::device_policy() const {
+    if (typeid(*this) != typeid(StopOnNaN))
+        return {};
+    return [](const ConvergenceMetrics* metrics, BigInt, const int* enabled,
+              Verdict* result, void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            FiniteEnergy{}, metrics, enabled, result);
+    };
+}
 
 // ── Backend ────────────────────────────────────────────────────────
 
@@ -162,7 +205,10 @@ __global__ void set_step_k(long long* step, long long value) { *step = value; }
 // launch. Preserve any earlier refusal and stamp a late fault before the
 // device counter advances, including on graph replay.
 __global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
-                              long long* step, long long setup_step) {
+                              long long* step, long long setup_step,
+                              const int* enabled = nullptr) {
+    if (enabled && !*enabled)
+        return;
     forces_consumable(fault, tag, step, setup_step);
     if (step)
         ++*step;
@@ -330,6 +376,13 @@ void Backend::build_components() {
 }
 
 void Backend::build_plan(const Plan<Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    ATV::internal::Charmm14::check_plan<DihedralCharmm, Pair, PairLJCut,
+                                        PairCoulCut>(
+        plan, frame_, context_.units, [](const PairCoulCut& pair) {
+            return std::pair{pair.excludes_14(), pair.constant_};
+        });
+#endif
     evaluation_.reserve(plan.components().size());
     BuildContext build{context_, frame_};
     DestroyContext destroy{context_, frame_};
@@ -455,6 +508,10 @@ void Backend::final_output(BigInt step_idx) {
     // Corporation. GPL-2.0-only. A minimization that stops before MAXITER
     // sets next_dump / next_thermo to the current timestep and calls
     // output->write: the final state is written once (never twice).
+    if (context_.opt.batch) {
+        // Speculative slots after a terminal vote did not advance the device.
+        loop_steps_ = device_step_next_ = step_idx;
+    }
     output_pass_(step_idx, /*final=*/true);
 }
 
@@ -637,7 +694,8 @@ void Backend::step(BigInt step_idx) {
         sync();
         throw_if_force_fault(frame_);
     }
-    observe_fault_(step_idx);
+    if (!context_.opt.batch)
+        observe_fault_(step_idx);
     ++loop_steps_;
     evaluation.accept();
 }
@@ -1018,7 +1076,8 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
         return;
     case Builtin::advance_step:
         finish_step_k<<<1, 1, 0, stream>>>(frame_.force_fault, frame_.atoms.tag,
-                                           device_step_, 0);
+                                           device_step_, 0,
+                                           context_.opt.enabled);
         break;
     case Builtin::respa_load:
         ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,
