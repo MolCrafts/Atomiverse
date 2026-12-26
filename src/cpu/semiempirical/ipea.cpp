@@ -922,7 +922,7 @@ void IPEA::launch(const LaunchContext& ctx) {
     const auto out = solve(0., do_f);
     gpw::D3MolecularWorkspace d3;
     d3.resize(n_at);
-    d3.z.assign(type, type + n_at);
+    std::copy_n(type.data(), n_at, d3.z.begin());
     d3.pos = sys.xyz;
     double dispersion = 0;
     std::vector<std::array<double, 3>> forces(n_at);
