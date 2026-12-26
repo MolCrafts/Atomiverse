@@ -278,16 +278,6 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
                                    work_t inv2g, work_t E[kDeviceMDEDim]) {
     for (int t = 0; t < kDeviceMDEDim; ++t)
         E[t] = work_t(0);
-    // Expand the first raise on each center directly. Only derivatives
-    // with a raised p function need the higher-order recurrence below.
-    if (ai <= 1 && bj <= 1) {
-        const work_t a0 = ai ? PA : 1;
-        const work_t a1 = ai ? inv2g : 0;
-        E[0] = bj ? PB * a0 + a1 : a0;
-        E[1] = bj ? inv2g * a0 + PB * a1 : a1;
-        E[2] = bj ? inv2g * a1 : 0;
-        return;
-    }
     work_t E_buf[kDeviceMDEIDim][kDeviceMDEDim];
     for (int i = 0; i < kDeviceMDEIDim; ++i)
         for (int t = 0; t < kDeviceMDEDim; ++t)
@@ -323,6 +313,16 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
     }
     for (int t = 0; t <= ai + bj && t < kDeviceMDEDim; ++t)
         E[t] = W[cur][t];
+}
+
+/// Thin l≤1 wrapper used by energy kernels (E[0..2] only).
+__device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB,
+                                        work_t inv2g, work_t E[3]) {
+    work_t full[kDeviceMDEDim];
+    md_e_coeffs_device(ai, bj, PA, PB, inv2g, full);
+    E[0] = full[0];
+    E[1] = full[1];
+    E[2] = full[2];
 }
 
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
@@ -964,6 +964,8 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
+constexpr work_t kSpUnderflow = 840;
+
 // Group pairs with the same Cartesian recurrence and similar Gaussian
 // attenuation. The key affects scheduling only, never integral screening.
 __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
@@ -981,11 +983,21 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
     const double* A = centers + 3 * a;
     const double* B = centers + 3 * b;
     const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
-    const double attenuation =
-        distance2 / (1 / alpha[a * np] + 1 / alpha[b * np]);
+    // The most diffuse primitives give the slowest decay. Group fully
+    // attenuated pairs together even when contraction order differs.
+    double left = alpha[a * np], right = alpha[b * np];
+    for (int k = 1; k < np; ++k) {
+        left = fmin(left, alpha[a * np + k]);
+        right = fmin(right, alpha[b * np + k]);
+    }
+    const double attenuation = distance2 / (1 / left + 1 / right);
     const int index = j * (j + 1) / 2 + i;
     keys[index] =
-        kind + (isfinite(attenuation) ? attenuation / (1 + attenuation) : 1.);
+        attenuation > kSpUnderflow
+            ? 16
+            : kind
+                  + (isfinite(attenuation) ? attenuation / (1 + attenuation)
+                                           : 1.);
     pairs[index] = pair;
 }
 
@@ -1049,7 +1061,6 @@ __global__ void __launch_bounds__(256, 2)
         }
         const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
         const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
-        constexpr work_t underflow = 840;
         work_t result = 0;
         for (int p = 0; p < n_prim; ++p) {
             work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
@@ -1058,7 +1069,7 @@ __global__ void __launch_bounds__(256, 2)
                 work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
                 work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
                 const work_t ab = ap * aq / (ap + aq) * ab2;
-                if (bounded && ab > underflow)
+                if (bounded && ab > kSpUnderflow)
                     continue;
                 for (int r = 0; r < n_prim; ++r) {
                     work_t ar =
@@ -1071,7 +1082,7 @@ __global__ void __launch_bounds__(256, 2)
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
                         if (bounded
-                            && ab + ar * as / (ar + as) * cd2 > underflow)
+                            && ab + ar * as / (ar + as) * cd2 > kSpUnderflow)
                             continue;
                         result +=
                             cp * cq * cr * cs
