@@ -109,10 +109,42 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::semiempirical::GFN1::forces
 
+::: ATV::cpu::semiempirical::GFN1::last_occupations
+
+::: ATV::cpu::semiempirical::GFN1::last_charges
+
+::: ATV::cpu::semiempirical::GFN1::last_electron_count
+
+::: ATV::cpu::semiempirical::GFN1::last_entropy
+
+::: ATV::cpu::semiempirical::GFN1::last_internal_energy
+
+::: ATV::cpu::semiempirical::GFN1::last_energy
+
+::: ATV::cpu::semiempirical::GFN1::last_scc_residual
+
+::: ATV::cpu::semiempirical::GFN1::last_scc_iterations
+
 ::: ATV::cuda::semiempirical::GFN1
 
 ::: ATV::cuda::semiempirical::GFN1::run
 
 ::: ATV::cuda::semiempirical::GFN1::forces
+
+::: ATV::cuda::semiempirical::GFN1::last_occupations
+
+::: ATV::cuda::semiempirical::GFN1::last_charges
+
+::: ATV::cuda::semiempirical::GFN1::last_electron_count
+
+::: ATV::cuda::semiempirical::GFN1::last_entropy
+
+::: ATV::cuda::semiempirical::GFN1::last_internal_energy
+
+::: ATV::cuda::semiempirical::GFN1::last_energy
+
+::: ATV::cuda::semiempirical::GFN1::last_scc_residual
+
+::: ATV::cuda::semiempirical::GFN1::last_scc_iterations
 
 ::: ATV::electronic::XcFunctional

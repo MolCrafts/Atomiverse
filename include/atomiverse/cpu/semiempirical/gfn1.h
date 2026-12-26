@@ -2,6 +2,7 @@
 /// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -78,6 +79,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    void destroy(const DestroyContext& ctx) override;
 
     std::string qm_engine_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
@@ -107,6 +109,8 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    struct Workspace;
+    std::shared_ptr<Workspace> work_;
     std::vector<double> occupations_, charges_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;

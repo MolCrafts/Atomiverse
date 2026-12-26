@@ -101,3 +101,27 @@ TEST(GFN1, LaunchRejectsElectronCountsOutsideBasis) {
         EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::invalid_argument);
     }
 }
+
+TEST(GFN1, LaunchReusesThermalStorageAndRefreshesGeometry) {
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    GFN1 g(0, 1, 10000);
+    g.with_forces = true;
+    g.build({ctx, f});
+    g.launch({ctx, f, 0, 0});
+    const auto* occupations = g.last_occupations().data();
+    const auto* charges = g.last_charges().data();
+    const auto initial = g.last_energy();
+    auto* x = f.span(kAtom_x);
+    auto saved = x[1];
+    x[1] += 0.1;
+    g.launch({ctx, f, 0, 1});
+    EXPECT_EQ(occupations, g.last_occupations().data());
+    EXPECT_EQ(charges, g.last_charges().data());
+    EXPECT_NE(g.last_energy(), initial);
+    x[1] = saved;
+    g.launch({ctx, f, 0, 2});
+    EXPECT_NEAR(g.last_energy(), initial, 1e-12);
+    EXPECT_NEAR(g.last_electron_count(), 8., 1e-11);
+    g.destroy({ctx, f});
+}

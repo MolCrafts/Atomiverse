@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/evaluate/single_point.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
@@ -46,7 +47,9 @@ struct State {
     unsigned rejected;
     int error, iterations, count, first;
     bool more;
-    double residual, entropy, trace, internal, energy, nuclear;
+    ConvergenceMetrics metrics;
+    Verdict vote;
+    double entropy, trace, internal, energy, nuclear;
     double gram[depth][depth], coef[depth + 1];
 };
 struct System {
@@ -239,7 +242,7 @@ __global__ void residual(System s, double beta) {
         double d = s.out[i] - s.q[i];
         if (!isfinite(d))
             atomicCAS(&st.error, 0, -3);
-        atomic_max_nonneg(&st.residual, fabs(d));
+        atomic_max_nonneg(&st.metrics.residual, fabs(d));
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
         int slot = row * m + i;
         s.diff[slot] = d;
@@ -295,16 +298,56 @@ __device__ bool coefficients(State& st) {
     }
     return true;
 }
-__global__ void decide(State* state, double tolerance, int budget,
-                       cudaGraphConditionalHandle again) {
+struct ResidualThreshold {
+    double tolerance;
+    __host__ __device__ Verdict operator()(double residual) const {
+        return residual > tolerance ? Verdict::Continue : Verdict::Converged;
+    }
+};
+
+__global__ void vote_residual(ResidualThreshold threshold,
+                              const ConvergenceMetrics* metrics,
+                              const int* active, Verdict* vote) {
+    if (!active || *active)
+        *vote = threshold(metrics->residual);
+}
+
+class SccResidual final : public cuda::Criterion {
+    ResidualThreshold threshold_;
+
+  public:
+    explicit SccResidual(double tolerance) : threshold_{tolerance} {}
+    std::string name() const override { return "scc_residual"; }
+    bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& state) override {
+        return threshold_(state.metrics.residual);
+    }
+    DevicePolicy device_policy() const override {
+        return [threshold = threshold_](const ConvergenceMetrics* metrics,
+                                        BigInt, const int* active,
+                                        Verdict* vote, void* stream) {
+            vote_residual<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                threshold, metrics, active, vote);
+        };
+    }
+};
+
+__global__ void finish_iteration(State* state, int budget, bool required,
+                                 cudaGraphConditionalHandle again) {
     auto& st = *state;
     ++st.iterations;
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
-    if (!st.error && st.residual > tolerance && st.iterations >= budget)
+    driver::internal::DeviceVerdict decision;
+    decision.stopped = st.error != 0;
+    decision.add(0, st.vote, required);
+    if (decision.result() == Verdict::Continue && st.iterations >= budget)
         st.error = -4;
-    st.more = !st.error && st.residual > tolerance;
+    st.more = !st.error && decision.result() == Verdict::Continue;
     cudaGraphSetConditional(again, st.more);
+}
+__global__ void prepare_mix(State* state) {
+    auto& st = *state;
     if (!st.more)
         return;
     const int row = (st.iterations - 1) % depth;
@@ -323,7 +366,7 @@ __global__ void decide(State* state, double tolerance, int budget,
     // The next row is overwritten only after the current solve has used it.
     for (double& dot : st.gram[st.iterations % depth])
         dot = 0;
-    st.residual = st.trace = 0;
+    st.metrics.residual = st.trace = 0;
 }
 __global__ void mix(System s) {
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
@@ -399,6 +442,89 @@ void check(cublasStatus_t status) {
         throw std::runtime_error("GFN1: cuBLAS failure "
                                  + std::to_string(status));
 }
+class SccStage final : public cuda::Component {
+    const char* name_;
+    std::function<void()> submit_;
+
+  public:
+    SccStage(const char* name, std::function<void()> submit)
+        : name_(name), submit_(std::move(submit)) {}
+    std::string name() const override { return name_; }
+    void launch(const LaunchContext&) override { submit_(); }
+};
+
+// Capture one traversal of the borrowed SCC plan. The stream replays only
+// complete iterations, and never queues another one after a terminal vote.
+class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    cudaGraphConditionalHandle again{};
+    int budget = 0;
+    void validate_components() const override {
+        if (criteria_.size() != 1 || !has_convergence_criterion())
+            throw std::logic_error(
+                "GFN1 requires one charge residual criterion");
+    }
+
+  public:
+    ~SccDriver() {
+        if (exec)
+            cudaGraphExecDestroy(exec);
+        if (graph)
+            cudaGraphDestroy(graph);
+    }
+    void check(State* state, cudaStream_t stream) {
+        auto* criterion = criteria_.front();
+        criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote,
+                                   stream);
+        finish_iteration<<<1, 1, 0, stream>>>(
+            state, budget, criterion->contributes_to_convergence(), again);
+    }
+    void capture(const BuildContext& ctx, int max_scc) {
+        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        budget = max_scc;
+        build_borrowed_(ctx.runtime, ctx.frame);
+        try {
+            // WHILE dispatches exactly one more step per positive device verdict.
+            ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
+
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                &again, graph, 1, cudaGraphCondAssignDefault));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.type = cudaGraphCondTypeWhile;
+            params.conditional.size = 1;
+            params.conditional.handle = again;
+            cudaGraphNode_t node;
+            ATV_CUDA_CHECK(
+                cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
+            auto body = params.conditional.phGraph_out[0];
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, body, nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
+            cudaGraph_t result{};
+            try {
+                step_borrowed_(ctx.runtime, ctx.frame, 0);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            } catch (...) {
+                cudaStreamEndCapture(stream, &result);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &result));
+            ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+        } catch (...) {
+            destroy_borrowed_(ctx.runtime, ctx.frame);
+            throw;
+        }
+    }
+    void solve(cudaStream_t stream) {
+        ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+    }
+    void release(const DestroyContext& ctx) {
+        destroy_borrowed_(ctx.runtime, ctx.frame);
+    }
+};
+
 } // namespace
 
 struct GFN1::Workspace {
@@ -409,15 +535,10 @@ struct GFN1::Workspace {
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Gfn1Scc> scc;
     cublasHandle_t blas{};
-    cudaGraph_t graph{};
-    cudaGraphExec_t exec{};
+    SccDriver loop;
     int* info;
     double *u, *x, *h, *tmp, *p, *w, *c, *orth, *scratch;
     ~Workspace() {
-        if (exec)
-            cudaGraphExecDestroy(exec);
-        if (graph)
-            cudaGraphDestroy(graph);
         if (blas)
             cublasDestroy(blas);
         for (auto ptr : allocations)
@@ -566,50 +687,42 @@ struct GFN1::Workspace {
         constexpr size_t blas_bytes = 4 << 20;
         check(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         eigen.build(n, u, s.eps, stream);
-        capture(method, stream);
-    }
-    void capture(const GFN1& method, cudaStream_t stream) {
-        // WHILE dispatches exactly one more step per positive device verdict.
-        ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
-        cudaGraphConditionalHandle again;
-        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-            &again, graph, 1, cudaGraphCondAssignDefault));
-        cudaGraphNodeParams params{};
-        params.type = cudaGraphNodeTypeConditional;
-        params.conditional.type = cudaGraphCondTypeWhile;
-        params.conditional.size = 1;
-        params.conditional.handle = again;
-        cudaGraphNode_t node;
-        ATV_CUDA_CHECK(
-            cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
-        auto body = params.conditional.phGraph_out[0];
-        ATV_CUDA_CHECK(
-            cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0,
-                                          cudaStreamCaptureModeThreadLocal));
-        cudaGraph_t result{};
-        try {
-            scc->hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap,
-                             s.g.h0, s.v, h, stream);
-            product(h, x, tmp);
-            product(x, tmp, orth);
-            eigen.launch(s.n, orth, u, s.eps, stream, info, &s.state->error);
-            product(x, u, c);
-            filling->fill(s.eps, s.occ, &s.state->entropy, stream);
-            filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
-            filling->excess(2 * s.atoms, s.offset, s.neutral, p, s.g.overlap,
-                            s.out, stream);
-            residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0,
-                       stream>>>(s, method.mix_beta);
-            decide<<<1, 1, 0, stream>>>(s.state, method.scc_tol, method.max_scc,
-                                        again);
-            mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
-            ATV_CUDA_CHECK(cudaGetLastError());
-        } catch (...) {
-            cudaStreamEndCapture(stream, &result);
-            throw;
-        }
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &result));
-        ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+        using Phase = ATV::scc::Phase;
+        loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
+                                               scc->hamiltonian(
+                                                   s.q, s.g.gamma, s.cubic,
+                                                   s.ao_shell, s.g.overlap,
+                                                   s.g.h0, s.v, h, stream);
+                                           }});
+        loop.on(Phase::diagonalize)
+            .add(SccStage{
+                "scc_diagonalize", [this, stream] {
+                    product(h, x, tmp);
+                    product(x, tmp, orth);
+                    eigen.launch(s.n, orth, u, s.eps, stream, info,
+                                 &s.state->error);
+                    product(x, u, c);
+                    filling->fill(s.eps, s.occ, &s.state->entropy, stream);
+                    filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
+                }});
+        loop.on(Phase::charges)
+            .add(
+                SccStage{"scc_charges", [this, stream, beta = method.mix_beta] {
+                             filling->excess(2 * s.atoms, s.offset, s.neutral,
+                                             p, s.g.overlap, s.out, stream);
+                             residual<<<grid_size(2 * s.atoms, shell_threads),
+                                        shell_threads, 0, stream>>>(s, beta);
+                         }});
+        loop.on(Phase::mix)
+            .add(SccStage{
+                "scc_mix", [this, stream] {
+                    loop.check(s.state, stream);
+                    prepare_mix<<<1, 1, 0, stream>>>(s.state);
+                    mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
+                        s);
+                }});
+        loop.add_criterion(SccResidual{method.scc_tol});
+        loop.capture(ctx, method.max_scc);
     }
     void evaluate(Frame frame, cudaStream_t stream, bool forces,
                   double kelvin) {
@@ -624,7 +737,7 @@ struct GFN1::Workspace {
         inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u,
                                                                          tmp);
         product(tmp, u, x, true);
-        ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+        loop.solve(stream);
         scc->electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
                                kelvin * units::kB_ev_per_k
                                    * units::kEvInHartree,
@@ -707,7 +820,11 @@ void GFN1::on_retrieve(const BuildContext&) {
     entropy_ = st.entropy;
     electron_count_ = st.trace;
     scc_iterations_ = st.iterations;
-    scc_residual_ = st.residual;
+    scc_residual_ = st.metrics.residual;
 }
-void GFN1::destroy(const DestroyContext&) { work_.reset(); }
+void GFN1::destroy(const DestroyContext& ctx) {
+    if (work_)
+        work_->loop.release(ctx);
+    work_.reset();
+}
 } // namespace ATV::cuda::semiempirical
