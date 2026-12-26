@@ -1,7 +1,10 @@
+#include "atomiverse/cpu/scf/internal/orbital_hessian.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cuda/scf/internal/rpa_device.cuh"
 #include <gtest/gtest.h>
 #include <limits>
 #include <thrust/device_vector.h>
+#include <vector>
 
 namespace {
 using namespace ATV::cuda::scf;
@@ -57,11 +60,52 @@ TEST_F(RpaDevice, DirectRpaContractsNonsymmetricCoefficientColumns) {
     EXPECT_NEAR(result.omega_ha[0], std::sqrt(5. - std::sqrt(9.5)), 1e-13);
     EXPECT_NEAR(result.omega_ha[1], std::sqrt(5. + std::sqrt(9.5)), 1e-13);
 }
+TEST_F(RpaDevice, DirectRpaMatchesCpuForUnequalPairStrides) {
+    namespace cpu = ATV::cpu::scf;
+    // Both pair indices vary. A cyclic permutation exposes a transposed C,
+    // and distinct gaps expose a mismatch between the gap and ERI strides.
+    constexpr int n = 5;
+    cpu::RealMatrix coeff = xt::zeros<double>({n, n});
+    std::vector<double> columns(n * n);
+    for (int j = 0; j < n; ++j) {
+        const int row = (j + 1) % n;
+        coeff(row, j) = columns[row + n * j] = 1.;
+    }
+    const cpu::RealVector energies = {-1., -0.7, -0.2, 0.4, 1.2};
+    const cpu::SlaterDeterminant det{coeff, energies,
+                                     cpu::RealVector{1., 1., 1., 0., 0.}, 3};
+    // Symmetric rank-one Coulomb tensor, invariant under axis reversal.
+    xt::xtensor<double, 4> ao = xt::zeros<double>({n, n, n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            for (int k = 0; k < n; ++k)
+                for (int l = 0; l < n; ++l)
+                    ao(i, j, k, l) = (1 + i + j) * (1 + k + l) / 256.;
+    const cpu::internal::OrbitalHessian h{det, ao};
+    const auto reference = h.direct_rpa(cpu::internal::Channel::singlet, 0.);
+    c.assign(columns.begin(), columns.end());
+    eps.assign(energies.data(), energies.data() + n);
+    eri.assign(ao.data(), ao.data() + ao.size());
+    ws.C = c.data().get();
+    ws.eig = eps.data().get();
+    ws.ERI = eri.data().get();
+    ws.n = n;
+    ws.n_occ = 3;
+    const auto result = internal::direct_rpa(ws, -4.);
+    ASSERT_EQ(result.omega_ha.size(), reference.omega.size());
+    for (size_t p = 0; p < reference.omega.size(); ++p)
+        EXPECT_NEAR(result.omega_ha[p], reference.omega(p), 1e-13);
+    EXPECT_NEAR(result.tr_A, reference.tr_A, 1e-13);
+    EXPECT_NEAR(result.e_corr, reference.e_c, 1e-13);
+    EXPECT_NEAR(result.e_tot, -4. + reference.e_c, 1e-13);
+}
 TEST_F(RpaDevice, DirectRpaRejectsUnstableAndNonfiniteResponse) {
     eps[1] = 1e-10;
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
     eps[1] = 1.;
     eri[10] = -0.25;
+    EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
+    eri[10] = -0.25 + 1e-12; // Positive squared root below the stability floor.
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
     eri[10] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);
