@@ -361,6 +361,10 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForSSProductPade) {
 
     const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
 
+    const auto replay = run_device(grid, prods, n_ion, v_loc, true);
+    EXPECT_EQ(dev.e.e_hartree, replay.e.e_hartree);
+    EXPECT_EQ(dev.e.e_xc, replay.e.e_xc);
+
     // Energies
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree,
                 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));

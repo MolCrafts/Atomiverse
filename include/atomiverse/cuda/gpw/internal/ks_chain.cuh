@@ -75,8 +75,8 @@ class KsChainDevice {
     double* d_vxc_ = nullptr;   ///< XC potential (RKS; UKS: V_xc^α)
     double* d_exc_ = nullptr;   ///< per-electron ε_xc
     double* d_veff_ = nullptr;  ///< V_es + V_xc [+ V_loc] (RKS; UKS: V_eff^α)
-    double* d_e_xc_ = nullptr;  ///< scalar E_xc
-    double* d_e_loc_ = nullptr; ///< scalar ∫ρ V_loc / then ×w
+    double* d_e_xc_ = nullptr;  ///< XC partials, result at index 0
+    double* d_e_loc_ = nullptr; ///< local partials, result at index 0
     // GGA scratch: ∇ρ / flux components + divergence of flux.
     double* d_gx_ = nullptr;
     double* d_gy_ = nullptr;

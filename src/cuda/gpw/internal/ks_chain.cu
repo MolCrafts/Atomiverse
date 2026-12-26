@@ -10,6 +10,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
+#include "grid_energy.cuh"
 
 #if defined(ATV_HAS_PW)
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
@@ -96,7 +97,7 @@ __global__ void assemble_veff_kernel(const double* __restrict__ v_es,
             __syncthreads();
         }
         if (threadIdx.x == 0)
-            atomicAdd(e_loc_acc, s[0]);
+            e_loc_acc[blockIdx.x] = s[0];
     }
 }
 
@@ -128,7 +129,7 @@ __global__ void assemble_veff_uks_kernel(
             __syncthreads();
         }
         if (threadIdx.x == 0)
-            atomicAdd(e_loc_acc, s[0]);
+            e_loc_acc[blockIdx.x] = s[0];
     }
 }
 
@@ -158,7 +159,18 @@ __global__ void vxc_sub_div_kernel(double* __restrict__ vxc,
         vxc[i] -= div[i];
 }
 
-__global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
+// PBE uses the prepared spin densities before V_eff replaces them.
+__global__ void xc_partials(const double* alpha, const double* beta,
+                            const double* exc, int nr, double* partial) {
+    using Sum = cub::BlockReduce<double, kBlock, cub::BLOCK_REDUCE_RAKING>;
+    __shared__ Sum::TempStorage storage;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const double value =
+        i < nr ? (alpha[i] + (beta ? beta[i] : 0.0)) * exc[i] : 0.0;
+    const double total = Sum(storage).Sum(value);
+    if (threadIdx.x == 0)
+        partial[blockIdx.x] = total;
+}
 
 GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
     GpwGridDesc g;
@@ -184,9 +196,10 @@ KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     check_cuda(ATV::cuda::device_malloc(&d_vxc_, bytes), "malloc vxc");
     check_cuda(ATV::cuda::device_malloc(&d_exc_, bytes), "malloc exc");
     check_cuda(ATV::cuda::device_malloc(&d_veff_, bytes), "malloc veff");
-    check_cuda(ATV::cuda::device_malloc(&d_e_xc_, sizeof(double)),
+    const auto partial_bytes = ((ntot_ + kBlock - 1) / kBlock) * sizeof(double);
+    check_cuda(ATV::cuda::device_malloc(&d_e_xc_, partial_bytes),
                "malloc e_xc");
-    check_cuda(ATV::cuda::device_malloc(&d_e_loc_, sizeof(double)),
+    check_cuda(ATV::cuda::device_malloc(&d_e_loc_, partial_bytes),
                "malloc e_loc");
     check_cuda(ATV::cuda::device_malloc(&d_gx_, bytes), "malloc gx");
     check_cuda(ATV::cuda::device_malloc(&d_gy_, bytes), "malloc gy");
@@ -275,15 +288,11 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
     const int nr = static_cast<int>(ntot_);
     if (xc == cpu::xc::XCType::PADE) {
         ::ATV::cuda::xc::xc_lda_grid(d_rho_, d_vxc_, d_exc_, nr, stream_);
-        ::ATV::cuda::xc::xc_energy(d_rho_, d_exc_, nr, weight_, d_e_xc_,
-                                   stream_);
     } else if (pbe) {
 #if defined(ATV_HAS_PW)
         spectral_.gradient(d_rho_, d_gx_, d_gy_, d_gz_);
         ::ATV::cuda::xc::xc_pbe_grid(xc, d_veff_, d_gx_, d_gy_, d_gz_, d_vxc_,
                                      d_exc_, nr, stream_);
-        ::ATV::cuda::xc::xc_energy(d_veff_, d_exc_, nr, weight_, d_e_xc_,
-                                   stream_);
         spectral_.divergence(d_gx_, d_gy_, d_gz_, d_div_);
         vxc_sub_div_kernel<<<grid_dim, kBlock, 0, stream_>>>(d_vxc_, d_div_,
                                                              ntot_);
@@ -298,15 +307,18 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
                                     "unsupported cpu::xc::XCType");
     }
 
+    xc_partials<<<grid_dim, kBlock, 0, stream_>>>(pbe ? d_veff_ : d_rho_,
+                                                  nullptr, d_exc_, nr, d_e_xc_);
+    finish_grid_energy<kBlock>
+        <<<1, kBlock, 0, stream_>>>(d_e_xc_, grid_dim, weight_);
+
     // 5. Assemble V_eff; optional ∫ρ V_loc
-    if (d_v_loc != nullptr)
-        check_cuda(cudaMemsetAsync(d_e_loc_, 0, sizeof(double), stream_),
-                   "zero e_loc");
     assemble_veff_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_v_loc, d_rho_, d_veff_,
         (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        scale_scalar_kernel<<<1, 1, 0, stream_>>>(d_e_loc_, weight_);
+        finish_grid_energy<kBlock>
+            <<<1, kBlock, 0, stream_>>>(d_e_loc_, grid_dim, weight_);
 
     // 6. Optional integrate on this grid
     if (d_acc != nullptr) {
@@ -449,18 +461,19 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
         check_cuda(cudaGetLastError(), "beta spin GGA divergence subtraction");
 #endif
     }
-    ::ATV::cuda::xc::xc_energy_lsd(xc_a, xc_b, d_exc_, nr, weight_, d_e_xc_,
-                                   stream_);
+
+    xc_partials<<<grid_dim, kBlock, 0, stream_>>>(xc_a, xc_b, d_exc_, nr,
+                                                  d_e_xc_);
+    finish_grid_energy<kBlock>
+        <<<1, kBlock, 0, stream_>>>(d_e_xc_, grid_dim, weight_);
 
     // 5. Dual V_eff; optional ∫ρ V_loc on total ρ
-    if (d_v_loc != nullptr)
-        check_cuda(cudaMemsetAsync(d_e_loc_, 0, sizeof(double), stream_),
-                   "zero e_loc");
     assemble_veff_uks_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_vxc_b_, d_v_loc, d_rho_a_, d_rho_b_, d_veff_,
         d_veff_b_, (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        scale_scalar_kernel<<<1, 1, 0, stream_>>>(d_e_loc_, weight_);
+        finish_grid_energy<kBlock>
+            <<<1, kBlock, 0, stream_>>>(d_e_loc_, grid_dim, weight_);
     check_cuda(cudaGetLastError(), "assemble_veff_uks");
 }
 

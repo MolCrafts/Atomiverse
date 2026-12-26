@@ -220,3 +220,13 @@ make DIIS sensitive to rounding. With kₐ active functions at point a
 and q chunks the cost is O(Σₐ kₐ² + q n²), with q n² scratch doubles
 allocated at setup. The CPU chunk policy caps scratch at 64 MiB or one
 matrix, whichever is larger.
+
+### Grid energy and the stop decision
+
+The Hartree, local and XC terms integrate ρV/2, ρV_loc and ρ ε_xc
+respectively, using the same charge and spin densities as the corresponding
+potentials. Each grid block writes one partial sum. A final block reads
+those sums in fixed strides and applies the quadrature weight after a
+fixed tree reduction. This removes block arrival order from the energy
+difference used for stopping. Work is linear in the grid size and scratch
+holds one double per contributing block per term, allocated at setup.
