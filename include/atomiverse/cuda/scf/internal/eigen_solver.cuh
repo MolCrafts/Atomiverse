@@ -60,6 +60,9 @@ class EigenSolver {
     static void launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,
                               int blocks, double* work, int* status,
                               bool sorted);
+    // Above one warp, CUDA 13 batched syevj synchronizes between sweeps
+    // to download the off-diagonal norm.
+    static constexpr int library_limit = 32;
     static constexpr int jacobi_limit = 215;
 
     /// @brief Free cuSOLVER handle and workspace.

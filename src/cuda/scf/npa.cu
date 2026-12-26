@@ -270,7 +270,7 @@ void NpaDevice::build(const Basis& basis) {
         ws.H = scratch_ + 5 * nn;
         ws.C = scratch_ + 6 * nn;
         ws.eig = scratch_ + 9 * nn;
-        if (ws.n > 32)
+        if (ws.n > EigenSolver::library_limit)
             gram_blocks_[i] = EigenSolver::jacobi_blocks(ws.n);
         else
             gram_[i].build(ctx_, ws);

@@ -27,10 +27,6 @@ namespace scf {
 namespace internal {
 namespace {
 constexpr int kThreads = 256;
-// Above one warp, batched syevj downloads the off-diagonal norm and
-// synchronizes the stream between sweeps on CUDA 13.
-constexpr int kLibraryLimit = 32;
-constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxSweeps = 100;
 // Stored off-diagonal entries can be annihilated below this relative norm;
 // this is an algorithm stop criterion, not a replacement for physical gates.
@@ -320,13 +316,13 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     n_ = ws.n;
     try {
-        if (n_ <= kLibraryLimit || n_ > kDenseLimit) {
+        if (n_ <= library_limit || n_ > jacobi_limit) {
             cusolverDnHandle_t handle = nullptr;
             check_solver(cusolverDnCreate(&handle), "cusolverDnCreate");
             cusolver_handle_ = handle;
             check_solver(cusolverDnSetStream(handle, stream),
                          "cusolverDnSetStream");
-            if (n_ <= kLibraryLimit) {
+            if (n_ <= library_limit) {
                 syevjInfo_t params = nullptr;
                 check_solver(cusolverDnCreateSyevjInfo(&params),
                              "cusolverDnCreateSyevjInfo");
@@ -397,13 +393,13 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
         throw std::logic_error(
             "CUDA SCF eigensolver: missing or changed workspace");
     auto stream = static_cast<cudaStream_t>(ctx.stream);
-    if (n_ <= kLibraryLimit || n_ > kDenseLimit) {
+    if (n_ <= library_limit || n_ > jacobi_limit) {
         auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
         check_solver(cusolverDnSetStream(handle, stream),
                      "cusolverDnSetStream");
         pack_lower_kernel<<<1, kThreads, 0, stream>>>(ws.H, ws.C, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
-        if (n_ <= kLibraryLimit) {
+        if (n_ <= library_limit) {
             auto params = static_cast<syevjInfo_t>(jacobi_params_);
             check_solver(cusolverDnDsyevjBatched(
                              handle, CUSOLVER_EIG_MODE_VECTOR,
