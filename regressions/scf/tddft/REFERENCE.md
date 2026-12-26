@@ -1431,3 +1431,54 @@ one P × P partial matrix and O(B P) pair data for a B-point grid block.
 The matrix-free solver still differences the integrated potential along
 the trial direction. The water unit test compares these independent ways
 of applying K in both spin channels.
+
+## Restricted TDA from Python
+
+PySCF 2.15.1 supplies the external reference. The seven lines of
+[`rks-tda.jsonl`](rks-tda.jsonl) record the coordinates in Å, Cartesian basis,
+spin channel, quadrature, convergence, energies in Ha and eV, transition
+dipoles in atomic units and dimensionless oscillator strengths. Regenerate
+from the repository root with PySCF installed.
+
+```bash
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+{
+  for xc in lda,vwn b3lyp; do
+    for spec in 'h2 1 singlet' 'ch4 20 singlet' 'ch4 20 triplet'; do
+      set -- $spec
+      python tools/pyscf_oracle/pin_scf.py rks-tda --geom "$1" --basis sto-3g \
+        --cart --charge 0 --spin 0 --xc "$xc" --nstates "$2" --channel "$3" \
+        --conv-tol 1e-12 --td-conv-tol 1e-9 --td-max-cycle 200
+    done
+  done
+  python tools/pyscf_oracle/pin_scf.py rks-tda --geom benzene --basis '6-31g*' \
+    --cart --charge 0 --spin 0 --xc lda,vwn --nstates 1 --channel singlet \
+    --conv-tol 1e-10 --td-conv-tol 1e-9 --td-max-cycle 300
+} | jq -c . > regressions/scf/tddft/rks-tda.jsonl
+```
+
+With Atomiverse and molpy installed, run
+`python regressions/scf/tddft/rks-tda.py`. PySCF uses level 3 with
+`small_rho_cutoff=0`. Map `lda,vwn` to LSDA. For H₂ at 0.74 Å, retain the
+SG0 checks against the archived PySCF 2.14.0 singlets (26.44300291 eV
+for LSDA and 25.928364822972 eV for B3LYP) and require absolute errors
+below 0.05 eV against both versions. Use MatchPySCF and less than 1e-4 eV
+absolute error per ordered root for methane (all 20 per spin and functional)
+and benzene (LSDA first singlet, 5.402168391636374 eV). Triplets are dark.
+
+PySCF `tdscf/rks.py:TDA` inherits `tdscf/rhf.py:TDA.kernel`. Its
+`gen_tda_operation` uses the spin-adapted response of
+`scf/_response_functions.py:_gen_rhf_response`. In the notation above,
+solve AX = ωX with Y = 0. For singlets A is the diagonal orbital gap
+plus 2(ia|jb) − α(ij|ab) and the sum of same- and opposite-spin XC
+kernels. Triplets omit the Coulomb term and subtract the opposite-spin
+kernel. Convert ω with 27.211386245988 eV/Ha.
+
+Benzene has 102 orbitals and 1701 occupied–virtual pairs. It exercises
+the matrix-free Davidson path above 512 pairs. Like PySCF's
+`TDA.get_init_guess`, start with all gaps within 0.001 Ha of or below
+the last requested gap. An isolated seed can converge to an excited
+symmetry sector while missing the lowest root. This changes only the
+starting subspace. The per-root residual threshold remains 1e-9 Ha.
+PySCF tests squared correction norms, so the pin uses a linear-dependence
+cutoff of 1e-24 to retain directions down to that residual.
