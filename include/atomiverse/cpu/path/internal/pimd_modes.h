@@ -14,7 +14,8 @@ class PimdModes {
     PimdModes(const Frame& initial, int beads, double mass,
               double thermal_energy, double spring, double trap,
               std::uint64_t seed);
-    void advance(double time, ReplicaSet& band);
+    void advance(double time);
+    void reconstruct(ReplicaSet& band);
 
     // Internal numerical boundary for deterministic mode tests.
     std::vector<double> q, v;

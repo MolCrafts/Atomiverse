@@ -74,13 +74,9 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass,
     }
 }
 
-void PimdModes::advance(double time, ReplicaSet& band) {
-    if (band.size() != beads_ || !std::isfinite(time)
-        || !std::isfinite(time * frequency_[beads_ / 2]))
-        throw std::invalid_argument("Pimd: invalid band or elapsed time");
-    for (int s = 0; s < beads_; ++s)
-        if (3ULL * band.frame(s).nlocal() != width_)
-            throw std::invalid_argument("Pimd: inconsistent replica size");
+void PimdModes::advance(double time) {
+    if (!std::isfinite(time) || !std::isfinite(time * frequency_[beads_ / 2]))
+        throw std::invalid_argument("Pimd: invalid elapsed time");
     for (int j = 0; j < beads_; ++j) {
         const double w = frequency_[j], phase = w * time;
         const double c = std::cos(phase), sine = std::sin(phase);
@@ -93,12 +89,17 @@ void PimdModes::advance(double time, ReplicaSet& band) {
             v[i] = kick * old + c * v[i];
         }
     }
+}
+
+void PimdModes::reconstruct(ReplicaSet& band) {
+    if (band.size() != beads_)
+        throw std::invalid_argument("Pimd: invalid band");
+    for (int s = 0; s < beads_; ++s)
+        if (3ULL * band.frame(s).nlocal() != width_)
+            throw std::invalid_argument("Pimd: inconsistent replica size");
     for (int s = 0; s < beads_; ++s) {
         std::fill(position_.begin(), position_.end(), 0.);
         std::fill(velocity_.begin(), velocity_.end(), 0.);
-        for (int s = 0; s < beads_; ++s)
-            if (3ULL * band.frame(s).nlocal() != width_)
-                throw std::invalid_argument("Pimd: inconsistent replica size");
         for (int j = 0; j < beads_; ++j) {
             const double b = basis[static_cast<std::size_t>(s) * beads_ + j];
             for (std::size_t i = 0; i < width_; ++i) {

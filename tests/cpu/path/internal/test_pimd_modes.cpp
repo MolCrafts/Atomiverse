@@ -27,7 +27,7 @@ TEST(PimdModes, ConstructorRejectsNonfiniteInput) {
     EXPECT_THROW(PimdModes(f, 3, 1, 1, 1, 0, 1), std::invalid_argument);
 }
 
-TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift) {
+TEST(PimdModes, ReconstructMatchesFourierImpulseAndFreeDrift) {
     // Independent x and vx pins from regressions/path/pimd/analytic.jsonl.
     struct Impulse {
         double mass, thermal, spring, trap, time;
@@ -85,7 +85,8 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift) {
             modes.q[3 * j] = 0.4 * projection;
             modes.v[3 * j] = -0.35 * projection;
         }
-        modes.advance(pin.time, band);
+        modes.advance(pin.time);
+        modes.reconstruct(band);
         for (int s = 0; s < p; ++s) {
             EXPECT_NEAR(band.frame(s).span(kAtom_x)[0], pin.x[s], 1e-12);
             EXPECT_NEAR(band.frame(s).span(kAtom_vx)[0], pin.vx[s], 1e-12);
@@ -95,11 +96,9 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift) {
 
 TEST(PimdModes, AdvanceConservesTrappedEnergyAndReverses) {
     cpu::Frame f(1);
-    cpu::IdentityReplication replication({0, 1, 2, 3});
-    cpu::ReplicaSet band(f, replication);
     PimdModes modes(f, 4, 2, 1, 3, 4, 1);
     const auto q = modes.q, v = modes.v;
-    modes.advance(.37, band);
+    modes.advance(.37);
     for (int i = 0; i < 12; ++i) {
         const double a[] = {4, 10, 16, 10};
         EXPECT_NEAR(a[i / 3] * q[i] * q[i] + 2 * v[i] * v[i],
@@ -107,7 +106,7 @@ TEST(PimdModes, AdvanceConservesTrappedEnergyAndReverses) {
                         + 2 * modes.v[i] * modes.v[i],
                     1e-12);
     }
-    modes.advance(-.37, band);
+    modes.advance(-.37);
     for (int i = 0; i < 12; ++i) {
         EXPECT_NEAR(modes.q[i], q[i], 1e-13);
         EXPECT_NEAR(modes.v[i], v[i], 1e-13);

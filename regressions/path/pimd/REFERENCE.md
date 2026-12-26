@@ -43,9 +43,10 @@ by \(\cos(2\pi js/P)/P\). The impulse unit test checks every bead for all four c
 
 The engine keeps real mode coordinates between observations. The centroid
 and even-P Nyquist columns have normalization \(1/\sqrt P\), the paired
-sine and cosine columns \(\sqrt{2/P}\). One rotation per interval costs
-O(NP) for N atoms. Reconstructing all replicas costs O(NP²), with
-O(P² + NP) storage. Their arithmetic position average returns the centroid.
+sine and cosine columns \(\sqrt{2/P}\). Only the constant column survives
+the bead average, so the centroid is \(Q_0/\sqrt P\). The rotation and
+internal norm cost O(NP) per observation for N atoms, with O(P² + NP)
+storage. Only the impulse test needs O(NP²) replica reconstruction.
 
 ## Public checks
 

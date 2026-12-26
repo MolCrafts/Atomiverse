@@ -219,6 +219,25 @@ void Pimd::propagate_() {
 void Pimd::collapse_centroid_(cpu::Frame& out) {
     const int P = band_->size();
     const int n = out.nlocal();
+    if (modes_) {
+        // The orthonormal transform preserves the squared norm. Skip the
+        // centroid row before small displacements round away in bead space.
+        const auto& q = modes_->q;
+        // Only the constant column survives averaging over beads.
+        const double scale = modes_->basis.front();
+        std::size_t offset = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto axis = out.span(key);
+            for (int i = 0; i < n; ++i)
+                axis[i] = scale * q[offset++];
+        }
+        const auto first = q.begin() + offset;
+        mean_spread_ = std::inner_product(first, q.end(), first, 0.0)
+                       / (static_cast<double>(P) * n);
+        rg2_ = mean_spread_;
+        return;
+    }
+
     auto ox = out.span(kAtom_x);
     auto oy = out.span(kAtom_y);
     auto oz = out.span(kAtom_z);
@@ -243,17 +262,6 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
         ox[i] *= invP;
         oy[i] *= invP;
         oz[i] *= invP;
-    }
-
-    if (modes_) {
-        // The orthonormal transform preserves the squared norm. Skip the
-        // centroid row before small displacements round away in bead space.
-        const auto& q = modes_->q;
-        const auto first = q.begin() + q.size() / P;
-        mean_spread_ = std::inner_product(first, q.end(), first, 0.0)
-                       / (static_cast<double>(P) * n);
-        rg2_ = mean_spread_;
-        return;
     }
 
     // Custom Verlet programs evolve the beads directly.
@@ -295,7 +303,7 @@ void Pimd::run(cpu::Frame& frame, int n_blocks) {
         throw std::invalid_argument("Pimd::run: n_blocks must be ≥ 1");
     ensure_built_(frame);
     if (modes_)
-        modes_->advance(dt * steps_per_block * n_blocks, *band_);
+        modes_->advance(dt * steps_per_block * n_blocks);
     else
         for (int b = 0; b < n_blocks; ++b)
             propagate_();
