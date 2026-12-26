@@ -108,40 +108,66 @@ Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_,
       steps_per_block(steps_per_block_), seed(seed_), k_external(k_external_) {
     if (n_beads < 2)
         throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
-    if (!(temperature > 0.0))
+    if (!(temperature > 0.0) || !std::isfinite(temperature))
         throw std::invalid_argument("Pimd: temperature must be > 0");
-    if (!(dt > 0.0))
+    if (!(dt > 0.0) || !std::isfinite(dt))
         throw std::invalid_argument("Pimd: dt must be > 0");
     if (steps_per_block < 1)
         throw std::invalid_argument("Pimd: steps_per_block must be ≥ 1");
-    if (!(k_external >= 0.0))
+    if (!(k_external >= 0.0) || !std::isfinite(k_external))
         throw std::invalid_argument("Pimd: k_external must be ≥ 0");
-
-    std::vector<double> bead_ids(static_cast<std::size_t>(n_beads));
-    for (int i = 0; i < n_beads; ++i)
-        bead_ids[static_cast<std::size_t>(i)] = static_cast<double>(i);
-    expansion_ = std::make_unique<IdentityReplication>(std::move(bead_ids));
 }
 
 void Pimd::set_program_builder(ProgramBuilder builder, void* user) {
+    if (built_)
+        throw std::logic_error("Pimd: set the builder before run");
     builder_ = builder;
     builder_user_ = user;
 }
 
 void Pimd::ensure_built_(cpu::Frame& frame) {
-    if (built_)
+    const auto n = frame.nlocal();
+    if (n <= 0)
+        throw std::invalid_argument("Pimd: supply at least one atom");
+    const auto masses = frame.span(kAtom_mass);
+    const double mass = masses[0];
+    for (int i = 0; i < n; ++i)
+        if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
+            throw std::invalid_argument(
+                "Pimd: supply equal finite positive atom masses");
+    const double spring = compute_k_spring_(temperature, n_beads, mass, units);
+    if (n_beads < 2 || !(temperature > 0) || !(dt > 0) || !std::isfinite(dt)
+        || steps_per_block < 1 || !(spring > 0) || !std::isfinite(spring)
+        || !(k_external >= 0) || !std::isfinite(k_external))
+        throw std::invalid_argument("Pimd: invalid run parameters");
+    if (built_) {
+        const auto& first = band_->frame(0);
+        if (owner_ != &frame || n != first.nlocal() || n_beads != band_->size()
+            || mass != mass_amu_ || spring != k_spring_ || k_external != trap_
+            || !std::equal(frame.span(kAtom_tag).data(),
+                           frame.span(kAtom_tag).data() + n,
+                           first.span(kAtom_tag).data()))
+            throw std::invalid_argument("Pimd: continue with the same Frame, "
+                                        "atom order and parameters");
         return;
-
-    // Spring mass from first atom (uniform-mass skeleton).
-    double mass = 1.0;
-    if (frame.nlocal() > 0)
-        mass = static_cast<double>(frame.span(kAtom_mass)[0]);
-    if (!(mass > 0.0))
-        throw std::invalid_argument("Pimd: atom mass must be > 0 amu");
+    }
+    owner_ = &frame;
+    trap_ = k_external;
     mass_amu_ = mass;
-    k_spring_ = compute_k_spring_(temperature, n_beads, mass, units);
+    k_spring_ = spring;
+    std::vector<double> bead_ids(static_cast<std::size_t>(n_beads));
+    for (int i = 0; i < n_beads; ++i)
+        bead_ids[static_cast<std::size_t>(i)] = static_cast<double>(i);
+    IdentityReplication expansion(std::move(bead_ids));
 
-    band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
+    band_ = std::make_unique<ReplicaSet>(frame, expansion);
+    if (!builder_) {
+        modes_ = std::make_unique<internal::PimdModes>(
+            frame, band_->size(), units.kinetic_energy.scale() * mass,
+            units.thermal_energy(temperature), spring, k_external, seed);
+        built_ = true;
+        return;
+    }
     const int P = band_->size();
     programs_.clear();
     springs_.clear();
@@ -239,23 +265,25 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
 
 double Pimd::free_particle_rg2_analytic() const {
     // 3D free ring polymer (single particle):
-    // ⟨R_g²⟩ = (ℏ² β² / (4 m_eff)) (1 − 1/P²), run's units.
+    // ⟨R_g²⟩ = (ℏ² β / (4 m_eff)) (1 − 1/P²), run's units.
     // Ref: Tuckerman, Statistical Mechanics; Chandler & Wolynes (1981).
     const double hbar = units.planck_constant() / (2.0 * units::pi);
     const double kT = units.boltzmann_constant() * temperature;
     const double beta = 1.0 / kT;
     const double m_eff = units.kinetic_energy.scale() * mass_amu_;
     const double P = static_cast<double>(n_beads);
-    const double hb = hbar * beta;
-    return (hb * hb / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
+    return (hbar * hbar * beta / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
 }
 
 void Pimd::run(cpu::Frame& frame, int n_blocks) {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd::run: n_blocks must be ≥ 1");
     ensure_built_(frame);
-    for (int b = 0; b < n_blocks; ++b)
-        propagate_();
+    if (modes_)
+        modes_->advance(dt * steps_per_block * n_blocks, *band_);
+    else
+        for (int b = 0; b < n_blocks; ++b)
+            propagate_();
     collapse_centroid_(frame);
 }
 

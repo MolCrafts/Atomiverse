@@ -1,19 +1,5 @@
 /// @file cpu/path/pimd.h
-/// @brief PIMD skeleton — ring-polymer MD over IdentityReplication.
-///
-/// Budget-terminating preset (like Remd): expands one Frame into P identical
-/// beads, runs P owned `cpu::md::MD` trees with ring-polymer springs, collapses
-/// to the **centroid**. Second real consumer of IdentityReplication after REMD.
-///
-/// Free-particle path: program builder may install nothing (springs only).
-/// Optional external isotropic harmonic trap k_ext (style energy / length²).
-///
-/// Out of scope (v1 skeleton): RPMD estimators, PILE thermostat, ring-polymer
-/// contraction, multi-rank bead parallel, Trotter-factor tables.
-///
-/// Spring constant (Tuckerman / Ceriotti), lj row:
-///   k = m_eff * P / (β² ℏ²),  m_eff = mvv2e * m,  ℏ = hplanck/(2π),
-///   β = 1/(boltz * T), in the factors of `units`.
+/// @brief Free and harmonically trapped ring polymers over IdentityReplication.
 #pragma once
 
 #include "atomiverse/core/unit_system.h"
@@ -24,6 +10,7 @@
 
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/path/internal/pimd_modes.h"
 #include "atomiverse/cpu/path/ring_polymer_spring.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include "atomiverse/cpu/replica/replica_set.h"
@@ -34,46 +21,59 @@ namespace path {
 
 /// @brief Ring-polymer MD preset over IdentityReplication (bead indices).
 ///
-/// Not a new Driver category — owns N `MD` programs + `ReplicaSet`, like Remd.
-/// No `PimdConfig` bag — parameters are constructor args / public members.
+/// Internal modes start in the conditional canonical distribution. The input
+/// supplies centroid positions and velocities. Only positions are written back.
+/// A custom program builder selects nested Verlet MD instead of exact modes.
 class Pimd {
   public:
     /// @brief Trotter number P (≥ 2).
     int n_beads = 4;
-    /// @brief Temperature in the lj style (> 0).
+    /// @brief Temperature in run units (> 0).
     double temperature = 300.0;
     /// @brief LAMMPS `units` of every bead program (default lj).
     units::UnitSystem units = units::UnitSystem::lj();
-    /// @brief Nested MD timestep in the lj style (> 0).
+    /// @brief Nested MD timestep in run units (> 0).
     double dt = 0.5;
     /// @brief MD steps between outer bookkeeping.
     int steps_per_block = 10;
-    /// @brief InitVelocity seeds.
+    /// @brief Thermal seeds.
     std::uint64_t seed = 1;
-    /// @brief Optional external harmonic trap k |r|²/2 in the lj style; 0 = free.
+    /// @brief Optional external harmonic trap k |r|²/2 in run units; 0 = free.
     double k_external = 0.0;
 
+    /// @brief Set the parameters for one polymer trajectory.
     /// @param n_beads Trotter number P (≥ 2).
-    /// @param temperature Physical T [K] (> 0).
-    /// @param dt Nested MD timestep [fs] (> 0).
+    /// @param temperature Temperature [run units] (> 0).
+    /// @param dt Nested MD timestep [run time units] (> 0).
     /// @param steps_per_block MD steps between outer blocks.
-    /// @param seed InitVelocity seed.
-    /// @param k_external External trap [eV/Å²]; 0 = free particle.
+    /// @param seed Thermal seed.
+    /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
     explicit Pimd(int n_beads = 4, double temperature = 300.0, double dt = 0.5,
                   int steps_per_block = 10, std::uint64_t seed = 1,
                   double k_external = 0.0);
 
+    /// @brief Callback adding forces to each nested MD program.
     using ProgramBuilder = void (*)(cpu::md::MD& md, int bead_index,
                                     void* user);
+    /// @brief Select custom nested MD before the first run.
+    /// @param builder Callback or null for exact harmonic propagation.
+    /// @param user Borrowed callback data.
     void set_program_builder(ProgramBuilder builder, void* user = nullptr);
 
-    /// @brief Expand, build P MD programs, run `n_blocks` blocks, collapse centroid.
+    /// @brief Advance a polymer, continuing on the same Frame and parameters.
+    /// @param frame Nonempty equal-mass system in run units, receiving centroid positions.
+    /// @param n_blocks Positive number of blocks to advance.
     void run(cpu::Frame& frame, int n_blocks);
 
-    int n_beads_count() const { return n_beads; }
+    /// @return Actual replica count after expansion, requested count before.
+    int n_beads_count() const { return band_ ? band_->size() : n_beads; }
+    /// @return Link stiffness [energy/length²].
     double spring_constant() const { return k_spring_; }
+    /// @return Mean squared bead displacement from the centroid [length²].
     double mean_bead_spread() const { return mean_spread_; }
+    /// @return Squared gyration radius averaged over atoms [length²].
     double radius_of_gyration_sq() const { return rg2_; }
+    /// @return Free finite-bead expectation for the run mass [length²].
     double free_particle_rg2_analytic() const;
 
   private:
@@ -86,7 +86,9 @@ class Pimd {
 
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;
-    std::unique_ptr<IdentityReplication> expansion_;
+    std::unique_ptr<internal::PimdModes> modes_;
+    const Frame* owner_ = nullptr;
+    double trap_ = 0;
     std::unique_ptr<ReplicaSet> band_;
     std::vector<std::unique_ptr<RingPolymerSpring>> springs_;
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
