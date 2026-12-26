@@ -95,18 +95,26 @@ TEST_F(HermiteIntegrals, BuildMatchesCpuRysFourGShells) {
 TEST_F(HermiteIntegrals, ForcesMatchesCpuFourthCenterDerivative) {
     // Zero nuclear charges, W = 0 and two unit diagonal populations
     // leave only the cross term (aa|bb) - (ab|ab)/2 in the derivative.
-    matrices[3 * nn] = 1;
-    matrices[3 * nn + nc * (n + 1)] = 1;
-    engine.forces(ws, nullptr);
-    thrust::host_vector<double> got = matrices;
     std::vector<double> direct(3 * block), exchange(3 * block);
     cpu::scf::native::rys_eri_block_deriv(a, a, b, b, 3, direct.data());
     cpu::scf::native::rys_eri_block_deriv(a, b, a, b, 3, exchange.data());
-    for (int d = 0; d < 3; d++) {
-        double gradient = 2 * direct[d * block] - exchange[d * block];
-        double force = -gradient * units::kHartreePerBohrInEvPerAngstrom;
-        EXPECT_NEAR(got[5 * nn + 2 * d + 1], force, 1e-9 * std::abs(force));
-        EXPECT_NEAR(got[5 * nn + 2 * d], -force, 1e-9 * std::abs(force));
+    // Exercise both ends of the Cartesian batch range and reuse the same
+    // reduction workspace with a changed density.
+    for (int component : {0, nc - 1}) {
+        matrices[3 * nn + component * (n + 1)] = 1;
+        matrices[3 * nn + (nc + component) * (n + 1)] = 1;
+        engine.forces(ws, nullptr);
+        thrust::host_vector<double> got = matrices;
+        int index = component * (block - 1) / (nc - 1);
+        for (int d = 0; d < 3; d++) {
+            double gradient =
+                2 * direct[d * block + index] - exchange[d * block + index];
+            double force = -gradient * units::kHartreePerBohrInEvPerAngstrom;
+            EXPECT_NEAR(got[5 * nn + 2 * d + 1], force, 1e-9 * std::abs(force));
+            EXPECT_NEAR(got[5 * nn + 2 * d], -force, 1e-9 * std::abs(force));
+        }
+        matrices[3 * nn + component * (n + 1)] = 0;
+        matrices[3 * nn + (nc + component) * (n + 1)] = 0;
     }
 }
 
