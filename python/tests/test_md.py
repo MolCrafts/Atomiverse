@@ -90,6 +90,13 @@ class TestComponentConstruction:
 
 
 class TestMDDriverBuild:
+    def test_set_evaluator_lists_supported_types(self):
+        with pytest.raises(TypeError, match="PairLJCut") as exc:
+            MD(units="lj").set_evaluator(object())
+        supported = str(exc.value).split("Supported: ")[1].split(", ")
+        assert {"PairLJSoft", "PairCoulSoft", "ChargingWork", "FixOscillatingEfield"} <= set(supported)
+        assert supported.count("PairLJPME") == int(_HAS_KSPACE)
+
     def test_dt_shorthand_builds(self, full_lj_md):
         full_lj_md.build()
 

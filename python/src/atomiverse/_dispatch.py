@@ -74,34 +74,37 @@ CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
 )
 
 
-def unsupported_evaluator_message(component: object) -> str:
-    """Return the ``TypeError`` text for a component no facade accepts.
-
-    One message for both facades, for the same reason as one table: the
-    supported list must not go stale on one side. It names the NDDO methods
-    too, since ``bind_evaluator`` accepts them.
+def unsupported_evaluator_message(
+    component: object, *, direct_types: tuple[type, ...] = ()
+) -> str:
+    """List the shared evaluators and the calling driver's direct overloads.
 
     @param component: The object handed to ``set_evaluator``.
+    @param direct_types: Additional types accepted by this driver's native setter.
     @return Message naming the rejected type and every accepted one.
     """
     accepted = [
         *EVALUATOR_DISPATCH,
         *(t for t in CONCRETE_METHOD_TYPES if not t.__name__.startswith("_")),
+        *direct_types,
     ]
-    supported = ", ".join(t.__name__ for t in accepted)
+    supported = ", ".join(dict.fromkeys(t.__name__ for t in accepted))
     return (
         f"set_evaluator does not support {type(component).__name__}. "
         f"Supported: {supported}, native Component or DriverNode"
     )
 
 
-def bind_evaluator(driver: object, component: object) -> None:
+def bind_evaluator(
+    driver: object, component: object, *, direct_types: tuple[type, ...] = ()
+) -> None:
     """Register mirrored parameters or borrow a native component/loop node.
 
+    Driver-specific ``direct_types`` use the native setter like concrete methods.
     Existing mirror entries retain their MPI transport behavior. Other live
     objects use the C++ registration protocol and remain owned by Python.
     """
-    if isinstance(component, CONCRETE_METHOD_TYPES):
+    if isinstance(component, direct_types) or isinstance(component, CONCRETE_METHOD_TYPES):
         driver.set_evaluator(component)
         return
     method = EVALUATOR_DISPATCH.get(type(component))
@@ -110,7 +113,7 @@ def bind_evaluator(driver: object, component: object) -> None:
     elif isinstance(component, (_cpp._Component, _cpp._DriverNode)):
         driver.set_evaluator(component)
     else:
-        raise TypeError(unsupported_evaluator_message(component))
+        raise TypeError(unsupported_evaluator_message(component, direct_types=direct_types))
 
 
 __all__ = [

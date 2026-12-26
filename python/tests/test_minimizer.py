@@ -611,8 +611,9 @@ def test_minimize_dispatch_covers_every_md_type() -> None:
 
 def test_set_evaluator_still_rejects_unknown_type() -> None:
     """Generalizing the dispatch must not make it an accept-all."""
-    with pytest.raises(TypeError, match="PairLJCut"):
+    with pytest.raises(TypeError, match="PairLJCut") as exc:
         Minimize().set_evaluator(object())
+    assert "PairLJPME" not in str(exc.value)
 
 
 # ── A chargeless frame under a Coulomb model is refused ─────────────

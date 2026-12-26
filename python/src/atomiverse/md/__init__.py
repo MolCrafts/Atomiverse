@@ -45,11 +45,15 @@ _PHASE_MAP: dict[str, object] = {
     "end_of_step": _cpp.Phase.end_of_step,
 }
 
-# Evaluator types → typed C++ setter (plural set_evaluator). Imported, not
-# built here: `atomiverse._dispatch` owns THE table and `atomiverse.minimizer`
-# imports the same object, so a force source bound for one driver is bound for
-# both. A second copy would be free to drift, accepting a component here and
-# refusing it there.
+# CPU MD overloads outside the typed setter table shared with Minimize.
+_DIRECT_EVALUATORS: tuple[type, ...] = (
+    _cpp.PairLJSoft,
+    _cpp.PairCoulSoft,
+    _cpp.ChargingWork,
+    _cpp.FixOscillatingEfield,
+)
+if has_domain("kspace"):
+    _DIRECT_EVALUATORS += (_cpp.PairLJPME,)
 
 # Recorder types accepted by MD.set_record. All three are unconditional:
 # the wheel forces ATV_BUILD_IO=ON through the CMake module DAG, so the
@@ -545,12 +549,10 @@ class MD:
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
-        if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, _cpp.ChargingWork, FixOscillatingEfield)
-        ) or (has_domain("kspace") and isinstance(component, _cpp.PairLJPME)):
+        if self.device == "cuda":
             self._cpp.set_evaluator(component)
         else:
-            _bind_evaluator(self._cpp, component)
+            _bind_evaluator(self._cpp, component, direct_types=_DIRECT_EVALUATORS)
         self._built = False
         return self
 
