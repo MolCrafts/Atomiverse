@@ -6,11 +6,14 @@ A molpy-built Atomistic system exports via ``to_frame()`` to the
 
 from __future__ import annotations
 
-import sys
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from _domains import skip_module_unless
+
+if TYPE_CHECKING:
+    import molpy
 
 skip_module_unless("ATV_BUILD_MD")
 
