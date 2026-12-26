@@ -149,28 +149,80 @@ TEST(Bands, ComputeRejectsDispersion) {
     EXPECT_THROW(bands.compute(disp, h2), std::invalid_argument);
 }
 
+namespace {
+struct UnbuiltHydrogen {
+    GpwDft method{{Kind{molrs::Element::H,
+                        GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                        GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
+                  50.0,
+                  ATV::cpu::xc::XCType::PADE};
+    ATV::cpu::Frame frame{2};
+    UnbuiltHydrogen() {
+        method.n_occ = 1;
+        method.local_pp_on_grid = true;
+        frame.box = ATV::cpu::Box::cubic(8.0);
+        for (int i = 0; i < 2; ++i) {
+            frame.span(ATV::kAtom_atomic_number)[i] = 1;
+            frame.span(ATV::kAtom_x)[i] = i * 0.74;
+            frame.span(ATV::kAtom_y)[i] = frame.span(ATV::kAtom_z)[i] = 0;
+        }
+    }
+};
+} // namespace
+
+TEST(Bands, ComputeRestoresGammaAfterFailedRun) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    Bands bands;
+    bands.n_bands = 2;
+    // An unbuilt method fails inside run, after explicit Gamma selection.
+    try {
+        bands.compute(method, frame);
+        FAIL() << "expected unbuilt method";
+    } catch (const std::logic_error& error) {
+        EXPECT_NE(std::string(error.what()).find("before build"),
+                  std::string::npos);
+    }
+    EXPECT_TRUE(method.k_points.empty());
+    EXPECT_TRUE(method.k_point_weights.empty());
+}
+
 // ── Dos ───────────────────────────────────────────────────────────────────
 
 TEST(Dos, ComputeRejectsGammaOnlyMesh) {
-    GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/50.0,
-                  ATV::cpu::xc::XCType::PADE};
-    method.n_occ = 1;
-    // No atoms needed for the multi-k gate — compute throws before run when
-    // mesh is Γ-only. Still need a non-empty atom list for API contract if it
-    // got past the gate; the gate fires first.
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.k_points = {{0.25, 0.25, 0.25}};
+    method.k_point_weights = {3.0};
+    method.k_mesh[1] = 3;
+    const auto points = method.k_points;
     Dos dos;
-    dos.k_mesh = 1; // forces Γ after clear of explicit list
-    dos.sigma_ha = 0.025;
-    ATV::cpu::Frame atoms(0); // empty ok — gate is before run
-    EXPECT_THROW(dos.compute(method, atoms), std::invalid_argument);
+    dos.k_mesh = 1;
+    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
+    EXPECT_EQ(method.k_points, points);
+    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
+    EXPECT_EQ(method.k_mesh[1], 3);
+}
+
+TEST(Dos, ComputeUsesExplicitPointsInsteadOfGammaMesh) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.k_points = {{0.25, 0.25, 0.25}};
+    method.k_point_weights = {3.0};
+    Dos dos;
+    dos.k_mesh = 1;
+    dos.use_method_k_list = true;
+    try {
+        dos.compute(method, frame);
+        FAIL() << "expected unbuilt method";
+    } catch (const std::logic_error& error) {
+        EXPECT_NE(std::string(error.what()).find("before build"),
+                  std::string::npos);
+    }
+    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
 }
 
 TEST(Dos, ComputeRejectsNonPositiveSigma) {
     Dos dos;
     dos.k_mesh = 2;
     dos.sigma_ha = 0.0;
-    GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    ATV::cpu::Frame atoms(0);
-    EXPECT_THROW(dos.compute(method, atoms), std::invalid_argument);
+    auto [method, frame] = UnbuiltHydrogen{};
+    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
 }

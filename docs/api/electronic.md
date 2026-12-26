@@ -79,6 +79,12 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::gpw::GpwDft
 
+Call `build(frame)` on the configured method before computing spectra.
+`Bands::compute` preserves the SCF mesh, including when a Γ-only solve
+fails. For DOS, set `use_method_k_list = true` to retain explicit points
+and weights. Otherwise a successful call replaces them with the selected
+cubic mesh. A failed call restores the original mesh and weights.
+
 ::: ATV::cpu::gpw::Bands
 
 ::: ATV::cpu::gpw::BandsResult

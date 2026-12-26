@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -30,6 +31,30 @@ namespace {
 using internal::CplxMatrix;
 using internal::KPoint;
 using Cplx = std::complex<double>;
+
+// Bands always borrows the mesh. Dos commits its replacement on success.
+struct MeshOverride {
+    GpwDft& method;
+    int mesh[3];
+    std::vector<std::array<double, 3>> points;
+    std::vector<double> weights;
+    bool commit = false;
+
+    explicit MeshOverride(GpwDft& m)
+        : method(m), mesh{m.k_mesh[0], m.k_mesh[1], m.k_mesh[2]} {
+        points.swap(m.k_points);
+        weights.swap(m.k_point_weights);
+    }
+    ~MeshOverride() {
+        if (!commit) {
+            std::copy_n(mesh, 3, method.k_mesh);
+            points.swap(method.k_points);
+            weights.swap(method.k_point_weights);
+        }
+    }
+    MeshOverride(const MeshOverride&) = delete;
+    MeshOverride& operator=(const MeshOverride&) = delete;
+};
 
 constexpr double kBuildScreen = 1e-12;
 
@@ -296,22 +321,14 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     // the k path via an explicit Γ point so the density lives on P_k.
     const bool pure_gamma = method.k_points.empty() && method.k_mesh[0] == 1
                             && method.k_mesh[1] == 1 && method.k_mesh[2] == 1;
-    std::vector<std::array<double, 3>> saved_kpts = method.k_points;
-    std::vector<double> saved_kw = method.k_point_weights;
-    int saved_mesh[3] = {method.k_mesh[0], method.k_mesh[1], method.k_mesh[2]};
+    std::optional<MeshOverride> override_mesh;
     if (pure_gamma) {
+        override_mesh.emplace(method);
         method.k_points = {{0.0, 0.0, 0.0}};
         method.k_point_weights = {1.0};
     }
-
-    const GpwResult scf = method.run(frame);
-
-    // Restore method k settings (path is independent of the SCF mesh).
-    method.k_points = saved_kpts;
-    method.k_point_weights = saved_kw;
-    method.k_mesh[0] = saved_mesh[0];
-    method.k_mesh[1] = saved_mesh[1];
-    method.k_mesh[2] = saved_mesh[2];
+    const GpwResult& scf = method.run(frame);
+    override_mesh.reset();
 
     if (scf.P_k.empty() || scf.k_frac.empty()
         || static_cast<int>(scf.P_k.size()) != scf.n_kpts)
@@ -644,9 +661,9 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
     if (n_bands < 0)
         throw std::invalid_argument("Dos::compute: n_bands must be >= 0");
 
+    std::optional<MeshOverride> override_mesh;
     if (!use_method_k_list) {
-        method.k_points.clear();
-        method.k_point_weights.clear();
+        override_mesh.emplace(method);
         method.k_mesh[0] = k_mesh;
         method.k_mesh[1] = k_mesh;
         method.k_mesh[2] = k_mesh;
@@ -662,7 +679,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
             "pass use_method_k_list with a non-Γ GpwDft::k_mesh / k_points). "
             "Example: dos.k_mesh = 2; dos.compute(method, frame);");
 
-    const GpwResult scf = method.run(frame);
+    const GpwResult& scf = method.run(frame);
 
     if (scf.eps_k.empty() || scf.k_weights.empty() || scf.n_kpts < 1)
         throw std::runtime_error(
@@ -736,6 +753,8 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
 
         const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
         out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+        if (override_mesh)
+            override_mesh->commit = true;
         return out;
     }
 
@@ -819,6 +838,8 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
 
     const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
     out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+    if (override_mesh)
+        override_mesh->commit = true;
     return out;
 }
 
