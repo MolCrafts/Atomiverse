@@ -100,6 +100,9 @@ print(
         {
             "atoms": n,
             "threads": int(threads),
+            "platform": context.getPlatform().getName(),
+            "precision": "Atomiverse FP64, OpenMM CPU float GBSA buffers",
+            "cutoff_nm": 1.0,
             "atomiverse": av.__version__,
             "openmm": mm.version.full_version,
             "cpu_setup_s": cpu_setup,
@@ -132,9 +135,12 @@ for step in range(6):
     ref_forces = state.getForces(asNumpy=True).value_in_unit(
         mm.unit.kilojoules_per_mole / mm.unit.nanometer
     )
-    # Same six force moments for timing only (wrapped bulk coordinates).
+    # Six wrapped force moments cost a tensor reduction. Periodic image
+    # corrections are unavailable from getState, so do not use them as pins.
     moments = (xyz.T @ ref_forces / 10)[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
     oracle = perf_counter() - start
+    if not (np.isfinite(virial).all() and np.isfinite(moments).all()):
+        raise ValueError("nonfinite force moment")
     delta = forces - ref_forces[np.asarray(frame["atoms"]["tag"])]
     print(
         json.dumps(

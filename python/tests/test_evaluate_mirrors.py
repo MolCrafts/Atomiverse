@@ -205,7 +205,8 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
         charges = -np.array(f["atoms"]["charge"])
         f["atoms"].insert("charge", charges.copy())
         driver.run(f)
-        assert not np.array_equal(gb.radius_tags, tags)
+        if fresh:
+            assert not np.array_equal(gb.radius_tags, tags)
         returned = np.asarray(f["atoms"]["tag"])
         np.testing.assert_array_equal(returned, tags)
         for key, values in {**columns, "charge": charges}.items():

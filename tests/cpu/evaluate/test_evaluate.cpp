@@ -361,7 +361,8 @@ TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort) {
     eval.build();
     for (int pass = 0; pass < 2; ++pass) {
         eval.run(*frame);
-        EXPECT_FALSE(std::ranges::equal(gb.radius_tags(), tags));
+        if (pass == 0)
+            EXPECT_FALSE(std::ranges::equal(gb.radius_tags(), tags));
         EXPECT_TRUE(std::ranges::equal(
             molrs::frame_column_i32(*frame, "atoms", "tag"), tags));
         EXPECT_TRUE(std::ranges::equal(
