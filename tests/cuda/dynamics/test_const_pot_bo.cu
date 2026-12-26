@@ -54,6 +54,15 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
     for (int step = 0; step < 3; ++step) {
         const cuda::pos_t x = 2 + 0.25 * step;
         f.span(kAtom_x)[0] = x;
+        // Exchange the two same-type sites between graph replays. Their
+        // different z coordinates distinguish the two charges in the field.
+        auto tags = f.span(kAtom_tag);
+        std::swap(tags[0], tags[1]);
+        f.rebuild_tag_index(0, 4);
+        const std::int64_t moved[] = {tags[0], tags[1]};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(input.frame.atoms.tag, moved,
+                                       sizeof(moved), cudaMemcpyHostToDevice,
+                                       input.stream));
         ref.launch({ctx, f, 0, step});
         ATV_CUDA_CHECK(cudaMemcpyAsync(input.frame.atoms.x, &x, sizeof(x),
                                        cudaMemcpyHostToDevice, input.stream));
@@ -64,6 +73,13 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
         for (int i = 0; i < 3; ++i)
             EXPECT_NEAR(device.charges()[i], ref.charges()[i],
                         1e-9 * std::abs(ref.charges()[i]));
+        cuda::force_t published[4];
+        ATV_CUDA_CHECK(cudaMemcpy(published, input.frame.atoms.charge,
+                                  sizeof(published), cudaMemcpyDeviceToHost));
+        for (int row = 0; row < 3; ++row)
+            EXPECT_EQ(published[row],
+                      cuda::force_t(device.charges()[tags[row] - 8]));
+        EXPECT_EQ(published[3], .25);
         EXPECT_NEAR(device.total_charge(1), -.125, 1e-12);
         EXPECT_NEAR(device.electrode_potential(1), ref.electrode_potential(1),
                     1e-9 * std::abs(ref.electrode_potential(1)));

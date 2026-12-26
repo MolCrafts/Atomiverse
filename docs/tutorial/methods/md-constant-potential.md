@@ -20,8 +20,13 @@ Build fixes membership by `kAtom_tag`. Rows may reorder while the same sites
 remain owned. By default the solver reuses the original geometry. Set
 `rebuild_matrix_every_step = true` before building for moving walls or a
 changing cell. This refreshes the numerical factors without changing groups.
-For CUDA use a single GPU with all atoms local, no ghosts and populated
-`kAtom_type`, `kAtom_tag` and `kAtom_charge` columns.
+
+Use `cuda::md::ConstPotBO` on one GPU with all atoms local, no ghosts and
+populated `kAtom_type`, `kAtom_tag` and `kAtom_charge` columns. Each tag must
+be unique. The CUDA solver uses dense FP64 Cholesky factors and reserves
+the workspace at build time. The CG solver and its predictor are CPU options.
+After a row reorder, `charges()` remains in increasing tag order and the
+Frame charge column follows the current rows.
 
 The public surface is a set of **Components** on `cpu::md::MD`, never a Driver
 category and never a charge solve inside `KSpace*`:
