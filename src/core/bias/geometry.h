@@ -48,7 +48,7 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 
 // Distance and angle share the vertex-to-first leg. A collinear angle
 // retains its value and zero gradients, as in the dense CV protocol.
-template <int N, class MinImage>
+template <bool CrossProductAngle = false, int N, class MinImage>
 ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
                         bool derivatives, Geometry& out) {
     static_assert(N >= 2 && N <= 4);
@@ -104,6 +104,31 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
             const double rb = sqrt(dot(b, b));
             if (!(rb > 0))
                 return false;
+            if constexpr (CrossProductAngle) {
+                // The cosine can round to ±1 while the plane is still defined.
+                double n[3];
+                dihedral_geom::cross(a[0], a[1], a[2], b[0], b[1], b[2], n[0],
+                                     n[1], n[2]);
+                const double area = sqrt(dot(n, n));
+                out.value = atan2(area, dot(a, b));
+                if (!derivatives || area == 0)
+                    return true;
+                for (double& component : n)
+                    component /= area;
+                // With unit normal n, the endpoint derivatives are
+                // (a × n)/|a|² and (n × b)/|b|².
+                dihedral_geom::cross(a[0], a[1], a[2], n[0], n[1], n[2],
+                                     g[0][0], g[0][1], g[0][2]);
+                dihedral_geom::cross(n[0], n[1], n[2], b[0], b[1], b[2],
+                                     g[2][0], g[2][1], g[2][2]);
+                const double aa = dot(a, a), bb = dot(b, b);
+                for (int d = 0; d < 3; ++d) {
+                    g[0][d] /= aa;
+                    g[2][d] /= bb;
+                    g[1][d] = -g[0][d] - g[2][d];
+                }
+                return true;
+            }
             const double c = fmax(-1.0, fmin(1.0, dot(a, b) / (ra * rb)));
             out.value = acos(c);
             if (!derivatives)

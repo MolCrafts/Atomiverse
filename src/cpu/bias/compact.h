@@ -69,7 +69,7 @@ Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         r[i][1] = y[row];
         r[i][2] = z[row];
     }
-    if (!ATV::bias::internal::evaluate(
+    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true>(
             r,
             [&](double& dx, double& dy, double& dz) {
                 frame.box.min_image(dx, dy, dz);
