@@ -137,6 +137,8 @@ double gap_from_spin_spectrum(const std::vector<std::vector<double>>& evals_a,
                     throw std::invalid_argument(
                         "gap_from_spin_spectrum: band count < n_occ");
                 const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
+                if (!std::isfinite(v))
+                    throw std::invalid_argument("Nonfinite band edge");
                 if (!have_vbm || v > e_vbm) {
                     e_vbm = v;
                     vbm_k = static_cast<int>(ik);
@@ -147,6 +149,8 @@ double gap_from_spin_spectrum(const std::vector<std::vector<double>>& evals_a,
             }
             if (nb > n_occ) {
                 const double c = evals[ik][static_cast<std::size_t>(n_occ)];
+                if (!std::isfinite(c))
+                    throw std::invalid_argument("Nonfinite band edge");
                 if (!have_cbm || c < e_cbm) {
                     e_cbm = c;
                     cbm_k = static_cast<int>(ik);
@@ -190,7 +194,11 @@ double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
             throw std::invalid_argument(
                 "gap_from_spectrum: inconsistent band count");
         const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
+        if (!std::isfinite(v))
+            throw std::invalid_argument("Nonfinite band edge");
         const double c = evals[ik][static_cast<std::size_t>(n_occ)];
+        if (!std::isfinite(c))
+            throw std::invalid_argument("Nonfinite band edge");
         if (v > e_vbm) {
             e_vbm = v;
             vbm_k = static_cast<int>(ik);
@@ -347,8 +355,9 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
         int n_occ = n_valence_est;
         if (use_smear) {
             // Metallic SCF: fractional occupations; empty states for μ.
-            const int n_scf_bands = std::max(
-                n_bands, n_valence_est + std::max(method.extra_bands, 0));
+            // NSCF output size must never change the SCF occupations.
+            const int n_scf_bands =
+                n_valence_est + std::max(method.extra_bands, 0);
             internal::PoissonSolver poisson;
             internal::XCBuilder xc;
             internal::VeffBuilder veff;
@@ -418,8 +427,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     internal::PWWorkspace ws;
     PWResult scf{};
     if (use_smear) {
-        scf =
-            internal::run_collinear_smear_scf(frame, method, prob, ws, n_bands);
+        scf = internal::run_collinear_smear_scf(frame, method, prob, ws);
         out.e_fermi_ry = scf.e_fermi;
     } else {
         scf = internal::run_collinear_scf(frame, method, prob, ws, n_alpha,
@@ -512,6 +520,9 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
     for (const auto& k : kg.kpoints)
         bands.kfrac.push_back(vec_to_arr(k));
     const auto spectrum = bands.compute(method, frame);
+    if (!use_smear
+        && (spectrum.vbm_band < 0 || !std::isfinite(spectrum.e_vbm_ry)))
+        throw std::invalid_argument("Dos::compute: missing occupied edge");
     DosResult out;
     out.scf_converged = spectrum.scf_converged;
     out.scf_energy_ry = spectrum.energy_ry;

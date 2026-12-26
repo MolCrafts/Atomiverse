@@ -69,8 +69,8 @@ struct BandsResult {
     double gap_ry = 0;   ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ry].
     int vbm_k = 0;       ///< k-index of VBM.
     int cbm_k = 0;       ///< k-index of CBM.
-    int vbm_band = 0;    ///< Band index of VBM (0-based).
-    int cbm_band = 0;    ///< Band index of CBM (0-based).
+    int vbm_band = -1;   ///< Zero-based VBM band or -1 if no gap was evaluated.
+    int cbm_band = -1;   ///< Zero-based CBM band or -1 if no gap was evaluated.
     /// Spin channel of VBM/CBM (0=α, 1=β); 0 when restricted.
     int vbm_spin = 0;
     int cbm_spin = 0;

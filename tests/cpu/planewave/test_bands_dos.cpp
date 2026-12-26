@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 
 namespace ATV::cpu::pw {
@@ -41,6 +42,26 @@ TEST(BandsDos, GapFromSpectrumSelectsIndirectExtrema) {
     EXPECT_EQ(gap_from_spectrum({{1, 4}, {0, 3}}, 1, v, c, vk, ck, vb, cb), 2);
     EXPECT_EQ(vk, 0);
     EXPECT_EQ(ck, 1);
+}
+
+TEST(BandsDos, GapFromSpectrumAllowsZeroValenceEdge) {
+    double v, c;
+    int vk, ck, vb, cb;
+    EXPECT_EQ(gap_from_spectrum({{0, 1}}, 1, v, c, vk, ck, vb, cb), 1);
+    EXPECT_EQ(v, 0);
+    EXPECT_EQ(vb, 0);
+}
+
+TEST(BandsDos, GapFromSpectrumRejectsMissingEdges) {
+    double v, c;
+    int vk, ck, vb, cb;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    for (const auto& row :
+         std::vector<std::vector<double>>{{}, {0}, {nan, 1}, {0, nan}})
+        EXPECT_THROW(gap_from_spectrum({row}, 1, v, c, vk, ck, vb, cb),
+                     std::invalid_argument);
+    EXPECT_THROW(gap_from_spectrum({{0, 1}}, 0, v, c, vk, ck, vb, cb),
+                 std::invalid_argument);
 }
 
 TEST(Dos, ComputeRejectsFullyOccupiedRestrictedSpectrum) {

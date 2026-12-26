@@ -62,6 +62,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/bands_dos.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -467,6 +468,86 @@ void bind_pw(nb::module_& m) {
             "Before the first solve this is a default PWResult (energy 0, "
             "converged "
             "False, iterations 0).");
+
+    using ATV::cpu::pw::BandsResult;
+    nb::class_<BandsResult>(m, "BandsResult",
+                            "Path eigenvalues [Ry] indexed by k point and "
+                            "band, with SCF chemical potential.")
+        .def_ro("kfrac", &BandsResult::kfrac)
+        .def_ro("eigenvalues_ry", &BandsResult::eigenvalues_ry)
+        .def_ro("eigenvalues_beta_ry", &BandsResult::eigenvalues_beta_ry)
+        .def_ro("nspin", &BandsResult::nspin)
+        .def_ro("magnetization", &BandsResult::magnetization)
+        .def_ro("e_vbm_ry", &BandsResult::e_vbm_ry)
+        .def_ro("e_cbm_ry", &BandsResult::e_cbm_ry)
+        .def_ro("gap_ry", &BandsResult::gap_ry)
+        .def_ro("vbm_k", &BandsResult::vbm_k)
+        .def_ro("cbm_k", &BandsResult::cbm_k)
+        .def_ro("vbm_band", &BandsResult::vbm_band)
+        .def_ro("cbm_band", &BandsResult::cbm_band)
+        .def_ro("vbm_spin", &BandsResult::vbm_spin)
+        .def_ro("cbm_spin", &BandsResult::cbm_spin)
+        .def_ro("scf_converged", &BandsResult::scf_converged)
+        .def_ro("energy_ry", &BandsResult::energy_ry)
+        .def_ro("e_fermi_ry", &BandsResult::e_fermi_ry);
+
+    using ATV::cpu::pw::DosResult;
+    nb::class_<DosResult>(
+        m, "DosResult",
+        "Gaussian DOS [states/Ry/cell] and mesh chemical potential [Ry].")
+        .def_ro("energy_ry", &DosResult::energy_ry)
+        .def_ro("dos", &DosResult::dos)
+        .def_ro("dos_alpha", &DosResult::dos_alpha)
+        .def_ro("dos_beta", &DosResult::dos_beta)
+        .def_ro("nspin", &DosResult::nspin)
+        .def_ro("magnetization", &DosResult::magnetization)
+        .def_ro("n_elec_to_vbm", &DosResult::n_elec_to_vbm)
+        .def_ro("e_vbm_ry", &DosResult::e_vbm_ry)
+        .def_ro("e_cbm_ry", &DosResult::e_cbm_ry)
+        .def_ro("gap_ry", &DosResult::gap_ry)
+        .def_ro("e_fermi_ry", &DosResult::e_fermi_ry)
+        .def_ro("scf_converged", &DosResult::scf_converged)
+        .def_ro("scf_energy_ry", &DosResult::scf_energy_ry);
+
+    using ATV::cpu::pw::Bands;
+    nb::class_<Bands>(m, "Bands",
+                      "Band structure on fractional reciprocal coordinates.")
+        .def(nb::init<>())
+        .def_rw("n_bands", &Bands::n_bands)
+        .def_rw("kfrac", &Bands::kfrac)
+        .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
+             "Set the diamond path with shared segment endpoints.")
+        .def(
+            "compute",
+            [](const Bands& self, const PW& method, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return self.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and compute the BandsResult on its frozen potential.");
+
+    using ATV::cpu::pw::Dos;
+    nb::class_<Dos>(m, "Dos",
+                    "Gaussian density of states with width and window in Ry.")
+        .def(nb::init<>())
+        .def_rw("k_mesh", &Dos::k_mesh)
+        .def_rw("n_bands", &Dos::n_bands)
+        .def_rw("sigma_ry", &Dos::sigma_ry)
+        .def_rw("n_bins", &Dos::n_bins)
+        .def_rw("e_min_ry", &Dos::e_min_ry)
+        .def_rw("e_max_ry", &Dos::e_max_ry)
+        .def(
+            "compute",
+            [](const Dos& self, const PW& method, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return self.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and compute the DosResult on its frozen potential.");
 
 #else
     (void)m;
