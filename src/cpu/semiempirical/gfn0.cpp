@@ -16,7 +16,9 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "gfn0_basis.h"
@@ -505,19 +507,18 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     if (!want_grad)
         return e_ha;
 
-    linalg::RealMatrix P = xt::zeros<double>({nao, nao});
-    linalg::RealMatrix W = xt::zeros<double>({nao, nao});
+    const auto P = linalg::build_density_matrix(C, n_occ, nao, 2.0);
+    // H and S are dead after diagonalization. Reuse their storage for
+    // 2 C_occ diag(eps in Hartree) and its product W with C_occ^T.
+    auto& weighted = H;
+    auto& W = S;
     for (int o = 0; o < n_occ; ++o) {
-        const double wfac = 2.0 * eps(o) * kGfn0EvToAu;
-        for (int mu = 0; mu < nao; ++mu) {
-            const double cmu = C(mu, o);
-            for (int nu = 0; nu < nao; ++nu) {
-                const double cc = cmu * C(nu, o);
-                P(mu, nu) += 2.0 * cc;
-                W(mu, nu) += wfac * cc;
-            }
-        }
+        const double weight = 2.0 * eps(o) * kGfn0EvToAu;
+        for (int mu = 0; mu < nao; ++mu)
+            weighted(mu, o) = weight * C(mu, o);
     }
+    linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao,
+                           C.data(), nao, 0.0, W.data(), nao);
 
     std::vector<double> dHdcn(static_cast<std::size_t>(n_at), 0.0);
     std::vector<double> dHdq(static_cast<std::size_t>(n_at), 0.0);
