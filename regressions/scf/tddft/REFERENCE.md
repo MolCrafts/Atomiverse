@@ -1482,3 +1482,39 @@ symmetry sector while missing the lowest root. This changes only the
 starting subspace. The per-root residual threshold remains 1e-9 Ha.
 PySCF tests squared correction norms, so the pin uses a linear-dependence
 cutoff of 1e-24 to retain directions down to that residual.
+
+### Eight-water LSDA/STO-3G Davidson restart
+
+The [input](../../../benchmarks/scf/bench_rks_tda.py) takes the first 24 atoms
+of `water_chain16` from [hf.json](../../../benchmarks/systems/hf.json).
+Run the independent participant from the repository root to regenerate the
+reference. Compare each of the eight lowest energies per spin within 1e-4 eV
+and the ground-state total within 1e-8 Ha.
+
+```python
+import pyscf
+from benchmarks.scf.bench_rks_tda import SPEC
+from benchmarks.scf.dft import pyscf_adapter
+
+row = SPEC.rows[0]
+oracle = next(p for p in row.participants if p.id == row.reference)
+run = pyscf_adapter(row, row.systems[0], oracle, threads=8)
+print(pyscf.__version__, run()["observables"])
+```
+
+PySCF 2.15.1, Cartesian, level 3, no density pruning, both channels converged
+
+```text
+energy_hartree = -597.8471072633135
+singlet_energy_ev = [9.986709810816853, 9.986828082307989, 9.994114881008999, 9.994412581048643, 9.999343160121029, 9.999551576998064, 10.007657425760637, 10.008318363196478]
+triplet_energy_ev = [9.485857990151167, 9.487061145926864, 9.488251712096714, 9.488992394410737, 9.491597751099263, 9.491606245037723, 9.530610022122223, 9.53061002212264]
+```
+
+With 640 occupied–virtual pairs, the initial 13 trial vectors and 88
+corrections can fill the workspace before convergence. At capacity, retain
+the lowest (2k) Ritz vectors for (k) requested roots. For basis (V),
+cached products (W=AV) and retained projected eigenvectors (S), replace
+the pair by (VS,WS). Since (A(VS)=(AV)S), the restart preserves the
+retained response without new kernel evaluations. The two rotations cost
+(O(nmk)) for (n) pairs and (m) trial vectors. Continue with the same
+1e-9 Ha residual threshold and the original 300-iteration budget.
