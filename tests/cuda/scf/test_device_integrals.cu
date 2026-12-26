@@ -375,6 +375,33 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
     }
 }
 
+TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = 3;
+    ws.n_prim = 1;
+    const std::array<double, 3> alpha{.5, .5, .5}, coeff{1, 1, 1};
+    const std::array<double, 9> centers{0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const std::array<int, 3> shells{0, 1, 2}, angular{1, 4, 4}, cart{0, 0, 14};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(coeff);
+    ws.d_shell_center = q.copy(centers);
+    ws.d_ao_shell = q.copy(shells);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(cart);
+    double* out;
+    q.allocate(out, 27);
+    cuda::scf::launch_position_integrals(out, ws, nullptr, q.stream);
+    std::array<double, 27> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // <xxxx|x|x> at the origin and <zzzz|z|zzzz> at z = 1.
+    const double volume = std::pow(units::pi, 1.5);
+    EXPECT_NEAR(moments[1], 15 * volume / 8, 1e-12);
+    EXPECT_NEAR(moments[26], 105 * volume / 16, 1e-12);
+}
+
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);

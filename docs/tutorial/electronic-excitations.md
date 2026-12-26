@@ -118,7 +118,9 @@ int main() {
 ```
 
 Keep the standalone RHF object alive. Each response uses its latest
-converged Cartesian reference. Request between one and the number of
+converged Cartesian reference. Singlet transition moments include all 15
+Cartesian g components for bases such as `BasisSet::Def2TZVPPDCartesian`.
+Request between one and the number of
 occupied–virtual pairs. The molecular limit is 215 basis functions and
 the response needs device memory quadratic in the pair count even for
 one root. An unstable reference or failed solve raises an exception.
