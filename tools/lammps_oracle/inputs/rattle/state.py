@@ -22,5 +22,15 @@ def state(case):
         (1, x + 1.4, 5.6, 6.2, -0.11, 0.16, -0.13),
     ]
     if trimer:
-        atoms.append((2, x - 0.8, 4.36, 5.48, 0.28 if rigid else 0.22, 0.18, 0.18))
+        atoms.append(
+            (
+                2,
+                x - 0.8,
+                4.36,
+                5.48,
+                0.28 if rigid else 0.22,
+                0.18 if rigid else 0.10,
+                0.18 if rigid else 0.14,
+            )
+        )
     return atoms
