@@ -3724,6 +3724,12 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
 // names stay visible for the rest of the TU) rather than extracted into
 // one-shot helpers or duplicated in a second method.
 
+extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
+                        double*, const int*, const double*, const double*,
+                        const int*, const int*, const double*, int*, double*,
+                        double*, const int*, int*, double*, const int*, int*,
+                        const int*, int*);
+
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                               TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const {
@@ -3915,12 +3921,33 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     for (int p = 0; p < n_pair; ++p)
         out.casida_ev2[p * n_pair + p] += de[p] * de[p];
 
-    linalg::RealMatrix omega = xt::empty<double>({n_pair, n_pair});
-    for (int p = 0; p < n_pair; ++p)
-        for (int r = 0; r < n_pair; ++r)
-            omega(p, r) = out.casida_ev2[p * n_pair + r];
-    // Full eigh: eigenvalues (ascending) + orthonormal eigenvectors F.
-    auto [lambda, F] = xt::linalg::eigh(omega);
+    // DSYEVR overwrites its input. Keep the public matrix intact and read
+    // its row-major lower triangle as column-major upper. Only singlet
+    // dipoles need eigenvectors, and only for the requested lowest roots.
+    auto omega = out.casida_ev2;
+    const bool singlet = channel == TdDftbChannel::singlet;
+    const char job = singlet ? 'V' : 'N';
+    constexpr int first = 1, query = -1;
+    std::vector<double> lambda(n_pair);
+    std::vector<double> F(singlet ? n_pair * n_states : 1);
+    std::vector<int> support(2 * n_states);
+    int found = 0, info = 0, liwork = 0;
+    double worksize = 0;
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &n_states, &zero, &found, lambda.data(), F.data(), &n_pair,
+            support.data(), &worksize, &query, &liwork, &query, &info);
+    if (info)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR workspace query failed");
+    const int lwork = static_cast<int>(worksize);
+    std::vector<double> work(lwork);
+    std::vector<int> iwork(liwork);
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &n_states, &zero, &found, lambda.data(), F.data(), &n_pair,
+            support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
+    if (info || found != n_states)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR failed to return requested roots");
 
     // Pair transition dipoles μ_ia = Σ_A q^{ia}_A R_A [e·Å].
     std::vector<double> mu_pair(static_cast<std::size_t>(n_pair) * 3, 0.0);
@@ -3941,7 +3968,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     out.oscillator_strength.assign(static_cast<std::size_t>(n_states), 0.0);
     out.transition_dipole.assign(static_cast<std::size_t>(n_states) * 3, 0.0);
     for (int s = 0; s < n_states; ++s) {
-        const double lam = lambda(s);
+        const double lam = lambda[s];
         if (lam < 0.0)
             throw std::runtime_error(
                 "DFTB2::td_casida: negative Casida root omega^2 = "
@@ -3952,13 +3979,13 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         out.energy_ev[static_cast<std::size_t>(s)] = w;
 
         // Triplet is spin-forbidden for electric dipole → f = 0.
-        if (channel != TdDftbChannel::singlet || !(w > 0.0))
+        if (!singlet || !(w > 0.0))
             continue;
         // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  μ_s = t / √ω
         // (Casida ΩF=ω²F normalisation, length form).
         double t[3] = {0, 0, 0};
         for (int p = 0; p < n_pair; ++p) {
-            const double amp = std::sqrt(2.0) * F(p, s)
+            const double amp = std::sqrt(2.0) * F[s * n_pair + p]
                                * std::sqrt(de[static_cast<std::size_t>(p)]);
             t[0] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 0];
             t[1] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 1];

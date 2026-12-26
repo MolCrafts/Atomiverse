@@ -302,6 +302,25 @@ TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength) {
                 1e-12);
 }
 
+TEST(DFTB2, TdCasidaLowestRootsMatchFullSpectrum) {
+    auto f = qm::make_water();
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    for (auto channel : {TdDftbChannel::singlet, TdDftbChannel::triplet}) {
+        const auto low = d.td_casida(f, 2, channel);
+        const auto full = d.td_casida(f, low.n_pair, channel);
+        ASSERT_EQ(low.energy_ev.size(), 2u);
+        ASSERT_EQ(low.oscillator_strength.size(), 2u);
+        EXPECT_EQ(low.casida_ev2, full.casida_ev2);
+        for (int i = 0; i < 2; ++i) {
+            EXPECT_NEAR(low.energy_ev[i], full.energy_ev.at(i), 1e-11);
+            EXPECT_NEAR(low.oscillator_strength[i],
+                        full.oscillator_strength.at(i), 1e-11);
+        }
+    }
+}
+
 TEST(DFTB2, TdCasidaRejectsTripletWithoutSpinConstants) {
     auto f = qm::make_h2();
     DFTB2 d{DftbSkSet::MioSketch};
