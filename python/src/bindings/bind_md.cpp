@@ -49,6 +49,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
@@ -201,11 +202,11 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
-    /// @brief Borrow a live `GearPC`: its diagnostics (constraint drift,
-    ///        ξ, T_C1) stay readable on the Python object.
-    void set_gear_pc_(cpu::md::GearPC& integrator) {
+    /// @brief Borrow a Python-owned integrator without an MPI task payload.
+    template <typename Integrator>
+    void set_local_integrator_(Integrator& integrator) {
         require_configurable_("set_integrator");
-        unmirrored_.push_back("gear_pc");
+        unmirrored_.push_back(integrator.name());
         driver.set_integrator_ref(integrator);
     }
 
@@ -579,6 +580,16 @@ void bind_md(nb::module_& m) {
         .value("end_of_step", md::Phase::end_of_step);
 
     // ── Component params (TaskSpec allow-list = binding surface) ──
+
+    nb::class_<cpu::md::Brownian, cpu::Component>(
+        m, "Brownian",
+        "Overdamped Gaussian position steps in run units. Velocities stay "
+        "unchanged. Noise depends on seed, atom tag and absolute step.")
+        .def(nb::init<double, double, double, std::uint64_t>(), nb::arg("dt"),
+             nb::arg("D"), nb::arg("temperature") = 300.0, nb::arg("seed") = 1)
+        .def_prop_ro("dt", &cpu::md::Brownian::dt, "Timestep [time].")
+        .def_prop_ro("D", &cpu::md::Brownian::D,
+                     "Diffusion coefficient [length²/time].");
 
     nb::class_<cpu::task::VelocityVerletParams>(
         m, "VelocityVerlet", "Symplectic velocity-Verlet integrator.")
@@ -1274,14 +1285,15 @@ void bind_md(nb::module_& m) {
                                      cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "LAMMPS-style set_thermostat (CSVR).")
-        .def(
-            "set_integrator",
-            [](MdHandle& self, cpu::md::GearPC& integrator) {
-                self.set_gear_pc_(integrator);
-            },
-            nb::arg("comp"), nb::keep_alive<1, 2>(),
-            "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
-            "into the MPI task payload.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::Brownian>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a Brownian integrator for a local run.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::GearPC>, nb::arg("comp"),
+             nb::keep_alive<1, 2>(),
+             "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
+             "into the MPI task payload.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {

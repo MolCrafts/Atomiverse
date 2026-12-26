@@ -106,6 +106,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "set_units",
         "units_style",
         "VelocityVerlet",
+        "Brownian",
         "NoseHooverNH",
         "ParrinelloRahmanNPT",
         "NvtSllod",

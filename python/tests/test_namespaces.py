@@ -45,6 +45,7 @@ _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("MD", "atomiverse.md", "MD"),
     ("VelocityVerlet", "atomiverse.md.integrator", "VelocityVerlet"),
+    ("Brownian", "atomiverse.md.integrator", "Brownian"),
     ("NoseHoover", "atomiverse.md.thermostat", "NoseHoover"),
     ("InitVelocity", "atomiverse.md", "InitVelocity"),
     ("Minimize", "atomiverse.minimizer", "Minimize"),

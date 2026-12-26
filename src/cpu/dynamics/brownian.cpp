@@ -40,6 +40,7 @@ void Brownian::launch(const cpu::LaunchContext& ctx) {
     // Reject before moving any atom. Every spatial rank participates so a bad
     // force cannot leave the other ranks proceeding into the next halo exchange.
     int invalid = 0;
+#pragma omp parallel for schedule(static) reduction(| : invalid) if (n >= 1024)
     for (int i = 0; i < n; ++i)
         invalid |= !std::isfinite(fx[i]) || !std::isfinite(fy[i])
                    || !std::isfinite(fz[i]);
@@ -51,13 +52,14 @@ void Brownian::launch(const cpu::LaunchContext& ctx) {
     if (invalid)
         throw std::runtime_error("Brownian: non-finite force on an owned atom");
 
-    // D [A^2/fs] / kT [eV] * F [eV/A] * dt [fs] is a displacement [A].
+    // D F dt / kT is a displacement in the run length unit.
     const double mobility_dt =
         D_ * dt_ / (ctx.runtime.units.boltzmann_constant() * temperature_);
     const double noise = std::sqrt(2.0 * D_ * dt_);
     const std::uint64_t base =
         seed_ * 0x9E3779B97F4A7C15ULL
         + static_cast<std::uint64_t>(ctx.step) * 0xBF58476D1CE4E5B9ULL;
+#pragma omp parallel for schedule(static) if (n >= 1024)
     for (int i = 0; i < n; ++i) {
         internal::GaussStream random{
             base + static_cast<std::uint64_t>(tags[i]) * 0xD6E8FEB86659FD93ULL};
