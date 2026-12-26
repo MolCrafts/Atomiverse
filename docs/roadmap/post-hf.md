@@ -17,7 +17,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | UMP2 | ✓ | ✓ | All-electron energy via `MP2<UHF>{uhf}.run(frame, &guess)` and `cuda::scf::MP2{cuda_uhf}.run(frame, &guess)`. UHF, same-spin, opposite-spin, correlation and total energies match tight PySCF 2.15.1 pins for O₂, OH and H₂O⁺ in Cartesian STO-3G (FP64, 1e-9 relative, 1e-12 Ha for zero). See `regressions/scf/mp2/REFERENCE.md`. CUDA contracts device orbitals and integrals on the GPU. UHF still polls convergence on the host. |
 | ROMP2 | ✓ | ○ | UMP2 on ROHF reference |
 | Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable |
-| RI-MP2 | ◐ | ○ | `ri = RI::{J,JK}` + aux; RHF only. No external pin; self-pinned case removed |
+| RI-MP2 | ✓ | ○ | Closed-shell RHF with RI-J or RI-JK, def2-universal-jkfit and optional frozen core. Five energies pinned to PySCF DFRMP2. [evidence](../../regressions/scf/ri-mp2) |
 | SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
 | ROMP2 gradient | ○ | ○ | |

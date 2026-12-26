@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -222,6 +223,9 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     // contiguous n_ao² slice — exactly the M_P matrix k_fitted walks.
     const std::size_t n2 =
         static_cast<std::size_t>(n_ao_) * static_cast<std::size_t>(n_ao_);
+    if (n2 > std::numeric_limits<int>::max())
+        throw std::overflow_error(
+            "DensityFitting: AO pair count exceeds BLAS integer range");
     RealMatrix M3 = xt::zeros<double>({n2, std::size_t(n_aux_)});
 
     // Canonical orbital block pairs (bi >= bj); each pair writes a
@@ -383,11 +387,11 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const {
     //   the same memory read as Z (n, nb·ncol), Z(μ, P + nb i) = T^P_μi,
     //   gives K ±= Z Zᵀ = Σ_P T^P (T^P)ᵀ over the positive / negative
     //   column ranges i < n_pos / i ≥ n_pos.
-    // The block bounds the half-transformed buffer to ~256 MB.
-    constexpr std::size_t kBufferDoubles = std::size_t(1) << 25;
+    // Keep the half-transform near cache size for immediate reuse by SYRK.
+    constexpr std::size_t kBufferDoubles = std::size_t(1) << 20;
     const std::size_t nb_block =
         std::min(naux, std::max<std::size_t>(1, kBufferDoubles / (n * ncol)));
-    std::vector<double> S(n * nb_block * ncol);
+    auto S = RealVector::from_shape({n * nb_block * ncol});
     const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
     for (std::size_t p0 = 0; p0 < naux; p0 += nb_block) {

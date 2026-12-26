@@ -24,7 +24,7 @@
 ///   * the Cholesky factorization V = L·Lᵀ and its whitening factor
 ///     W = L⁻¹ (W·V·Wᵀ = I, V⁻¹ = Wᵀ·W) — the "V^{-1/2}" of the RI-K
 ///     B route; a near-singular metric throws per `lindep_threshold`,
-///   * B^P_μν = Σ_Q W_PQ (μν|Q), stored (n_aux × n_ao²).
+///   * B^P_μν = Σ_Q W_PQ (μν|Q), stored (n_ao² × n_aux).
 ///
 /// Auxiliary angular convention: def2-universal-jkfit is a SPHERICAL
 /// basis family, so the auxiliary index P is transformed to real
@@ -88,7 +88,7 @@ class DensityFitting {
     ///        rows [Hartree^1/2] — `RealMatrix` is column-major, so each
     ///        auxiliary column is one contiguous n_ao² slice (the M_P
     ///        matrix). Σ_P B_{μν,P} B_{λσ,P} is the fitted (μν|λσ).
-    ///        Exposed for unit-level inspection.
+    ///        Borrowed by RI-MP2 after SCF convergence.
     const RealMatrix& b_tensor() const { return B_; }
 
     /// @brief The whitening factor W = L⁻¹ of V = L·Lᵀ: lower-triangular,
