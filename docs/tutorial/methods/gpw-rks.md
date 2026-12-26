@@ -1070,6 +1070,9 @@ preserved. For both quantities, `forces` runs one SCF, writes energy and
 `fx`, `fy`, `fz` in Frame units and returns an independent N × 3 array in
 eV/Å. Unconverged forces raise `RuntimeError` without publishing results.
 
+For concurrent calculations, give each worker its own `GpwDft` and Frame.
+Each calling thread reuses its integration buffers across SCF iterations.
+
 Reuse the method at new positions. Call `build` again if the ordered atomic
 numbers change. The Python interface assumes a neutral closed shell with
 even valence, fixed occupations, Γ sampling, a periodic orthorhombic cell

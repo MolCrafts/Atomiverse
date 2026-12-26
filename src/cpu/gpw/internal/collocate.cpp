@@ -311,7 +311,8 @@ build_compact_basis_grid(const UniformGrid& grid,
 namespace {
 // Grow-only flat chunk pool for integrate_potential (CSR + dense-phi paths).
 // Levels / SCF iters reuse capacity; only the active nc·nn prefix is zeroed.
-// Entry points are not nested concurrent (one integrate at a time per process).
+// Each caller owns its pool. OpenMP workers share the returned pointer
+// and accumulate into disjoint chunks for that call.
 struct IntegratePartPool {
     std::vector<double> data;
     double* ensure(long nc, std::size_t nn) {
@@ -323,9 +324,10 @@ struct IntegratePartPool {
         return data.data();
     }
 };
-IntegratePartPool g_cbg_integrate_part;
-IntegratePartPool g_cbg_integrate_part_b; // dual-spin β accumulators
-IntegratePartPool g_dense_integrate_part;
+thread_local IntegratePartPool g_cbg_integrate_part;
+thread_local IntegratePartPool
+    g_cbg_integrate_part_b; // dual-spin β accumulators
+thread_local IntegratePartPool g_dense_integrate_part;
 
 // Symmetrize a packed nb×nb upper-triangle matrix (incl. diagonal) into a full
 // symmetric matrix in place. Used after triangle-only integrate accumulate.
