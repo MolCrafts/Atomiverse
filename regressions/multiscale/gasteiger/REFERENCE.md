@@ -69,10 +69,11 @@ need no atomics. For a bond (i, j), the contribution to i is
 `(χ_j − χ_i) × 2^−(k+1) / d_lower`. Reversing the indices preserves
 the divisor and negates the numerator. Ties transfer zero. This gives
 the same two updates as the unordered AmberTools pair traversal. Each
-sweep uses a grid barrier after freezing χ and another after CUB block
-reductions atomically accumulate squared changes. One thread checks
-the RMS and clears the sum. A third barrier publishes the stop flag to
-the entire grid. The grid
+row also writes the next χ into a second array. A single grid barrier
+publishes that array and the sum of squared changes accumulated by
+atomic addition of CUB block reductions. Every thread tests the same
+RMS. Three rotating sums let a thread clear the next accumulator while
+other threads may still read the previous one. The grid
 scales to the occupancy limit and strides over larger molecules. Work per
 sweep and storage are linear in atoms plus bonds. When force storage is FP32, the component also
 retains the FP64 result for Frame retrieval, so molecular charge checks

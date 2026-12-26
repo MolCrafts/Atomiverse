@@ -161,6 +161,14 @@ void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m,
     }
 }
 
+__device__ double electronegativity(unsigned char type, double q) {
+    const auto& row = parameters.rows[type];
+    // Keep the CPU polynomial's rounding, including its exact-zero guard.
+    const double value = __dadd_rn(__dadd_rn(row.a, __dmul_rn(row.b, q)),
+                                   __dmul_rn(__dmul_rn(row.c, q), q));
+    return value == 0.0 ? 1e-10 : value;
+}
+
 template <class Output>
 __global__ void peoe(std::size_t n, const unsigned char* types,
                      const std::size_t* offsets, const std::size_t* neighbors,
@@ -172,27 +180,23 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
     const auto stride = grid.size();
     double* q = workspace;
     double* chi = q + n;
-    double* sum = chi + n;
-    double* done = sum + 1;
-    if (rank == 0) {
-        *sum = 0;
-        *done = 0;
-    }
-    for (auto i = rank; i < n; i += stride)
+    double* next_chi = chi + n;
+    double* sums = next_chi + n;
+    if (rank < 3)
+        sums[rank] = 0;
+    for (auto i = rank; i < n; i += stride) {
         q[i] = parameters.rows[types[i]].seed;
+        chi[i] = electronegativity(types[i], q[i]);
+    }
+    grid.sync();
 
+    // Each row writes the next frozen field while gathering from the
+    // current one. Rotate three RMS slots so accumulation, reading the
+    // last verdict and clearing a retired sum never share a slot.
     double damping = 0.5;
     for (int sweep = 0; sweep < 500; ++sweep, damping *= 0.5) {
-        for (auto i = rank; i < n; i += stride) {
-            const auto& row = parameters.rows[types[i]];
-            // Keep the CPU polynomial's rounding, including its exact-zero guard.
-            const double value =
-                __dadd_rn(__dadd_rn(row.a, __dmul_rn(row.b, q[i])),
-                          __dmul_rn(__dmul_rn(row.c, q[i]), q[i]));
-            chi[i] = value == 0.0 ? 1e-10 : value;
-        }
-        grid.sync();
-
+        if (rank == 0)
+            sums[(sweep + 1) % 3] = 0;
         double squared = 0;
         for (auto i = rank; i < n; i += stride) {
             const double previous = q[i];
@@ -206,20 +210,18 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
                                         * damping);
             }
             q[i] = next;
+            next_chi[i] = electronegativity(types[i], next);
             squared += (next - previous) * (next - previous);
         }
         const double partial = Reduction(reduction).Sum(squared);
         if (threadIdx.x == 0)
-            atomicAdd(sum, partial);
+            atomicAdd(sums + sweep % 3, partial);
         grid.sync();
-        if (rank == 0) {
-            if (sqrt(*sum / n) <= 1e-5)
-                *done = 1;
-            *sum = 0;
-        }
-        grid.sync();
-        if (*done)
+        if (sqrt(sums[sweep % 3] / n) <= 1e-5)
             break;
+        auto* old = chi;
+        chi = next_chi;
+        next_chi = old;
     }
     for (auto i = rank; i < n; i += stride) {
         const double charge = q[i] * charge_scale;
@@ -274,7 +276,7 @@ void GasteigerCharges::build(const BuildContext& ctx) {
     // unrounded charges for retrieval, reusing q after the final sweep.
     constexpr bool narrow = std::is_same_v<force_t, float>;
     blocks_ = resident_blocks<force_t>(n);
-    scratch_.resize(2 * n + 2);
+    scratch_.resize(3 * n + 3);
     if constexpr (narrow)
         ctx.frame.atoms.charge_result = scratch_.data().get();
 }
@@ -326,7 +328,7 @@ std::vector<double> equalize(const std::vector<std::string>& labels,
     b = second;
     prepare(nullptr, n, input.data().get(), first.size(), a.data().get(),
             b.data().get(), types, starts, edges, graph);
-    work.resize(2 * n + 2);
+    work.resize(3 * n + 3);
     equalize_rows(resident_blocks<double>(n), nullptr, n, types.data().get(),
                   starts.data().get(), edges.data().get(), work.data().get(),
                   work.data().get(), 1.0);
