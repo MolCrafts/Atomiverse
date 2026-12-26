@@ -540,6 +540,7 @@ atv_unit_test(cpu/observe/test_voronoi_volume.cpp)
 atv_unit_test(cpu/observe/test_widom.cpp)
 
 # ── cpu/path ──────────────────────────────────────────────────────────
+atv_unit_test(cpu/path/test_dimer.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_path_driver.cpp REQUIRES PATH)
@@ -910,6 +911,9 @@ atv_unit_test(cuda/minimize/test_internal_coordinates.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
+if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/path/test_dimer.cu REQUIRES PATH EVALUATE)
+endif()
 atv_unit_test(cuda/minimize/test_cell_relax.cu REQUIRES MINIMIZER)
 
 # ── cuda/neighbor ─────────────────────────────────────────────────────
