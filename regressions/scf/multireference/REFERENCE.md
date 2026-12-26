@@ -542,3 +542,38 @@ visits every pair once in O(D³) work. A sweep without a pivot exceeding
 1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
 The minimum diagonal selects the column of V for the independent residual
 and population checks above. No determinant is discarded.
+
+## Public Python CASCI on fixed RHF orbitals
+
+Run `python regressions/scf/multireference/casci.py`. The absolute bound is
+1e-8 Ha per energy. The internal H₂ FCI versus CASCI bound stays 1e-12 Ha.
+Both inputs are neutral singlets in Cartesian STO-3G with coordinates in Å.
+H₂ lies on z at 0 and 0.74. Water has O at (0, 0, 0.1173) and H at
+(0, ±0.7572, −0.4692). Freeze zero and four spatial orbitals respectively.
+Water excludes one virtual orbital.
+
+Reproduce the pins with PySCF 2.15.1 from the repository root.
+
+```bash
+for geom in h2 water; do
+  python -B tools/pyscf_oracle/pin_scf.py casci --geom "$geom" --basis sto-3g --cart --charge 0 --spin 0 --ncas 2 --nelecas 2 --conv-tol 1e-12
+done
+python -B tools/pyscf_oracle/pin_scf.py fci --geom h2 --basis sto-3g --cart --charge 0 --spin 0 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 (Ha) | e_hf_ha | e_cas_ha | e_casci_ha | e_corr_ha |
+|---|---:|---:|---:|---:|
+| h2 | -1.1167593073964253 | -1.852388173569584 | -1.1372838344885028 | -0.020524527092077527 |
+| water | -74.96302313846287 | -1.6638811684638029 | -74.96427167302302 | -0.0012485345601476183 |
+
+H₂ FCI gave `e_fci_ha = -1.1372838344885028` in the four-determinant
+(1, 1) sector with residual 6.823133296902813e-16 Ha. Both RHF references
+and FCI converged.
+
+PySCF's `mcscf/casci.py` uses `h1e_for_cas` and `CASCI.get_h2eff` to
+separate the frozen shift from the active Hamiltonian. Atomiverse transforms
+only the first m = ncore + ncas columns. All core and active indices lie
+below m, so omitting the external virtuals preserves every term and reduces
+the final MO integral storage from nmo⁴ to m⁴ doubles. The shift includes
+nuclear repulsion. Subtracting it from the total gives the PySCF active
+energy. The Python replay checks RHF, total and correlation energies.
