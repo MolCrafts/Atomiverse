@@ -302,7 +302,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc b3lyp --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'b3lyp'`, then
@@ -473,7 +473,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc pbe --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc pbe --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'pbe'`, then
