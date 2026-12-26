@@ -108,6 +108,12 @@ Reuse the transformed MO integrals and scale the eigenvectors directly
 to \(Z_{ia,s}=\sqrt{2D_{ia}/\Omega_s}U_{ia,s}\). This is PySCF's
 \(2(X+Y)\) with its half-norm amplitudes. For each external orbital
 \(p\), a matrix product forms \(T_{ms}=\sum_{ia}(ia|pm)Z_{ia,s}\).
+Since real orbital products satisfy \((ia|pm)=(ia|mp)\), the contraction
+needs only \(N(N+1)/2\) orbital pairs. After the Casida solve, the lower
+triangle of each MO integral block is redundant. Store \(T_{ms}\) for
+\(m>p\) at row \(m\), column \(p\) of block \(s\) and read it when
+orbital \(m\) becomes the external orbital. There are exactly \(K\)
+blocks and \(K\) poles, so this needs no extra tensor.
 The real self-energy is \(\sum_{ms}T_{ms}^2 d/(d^2+\eta^2)\), with
 \(d=\omega-\epsilon_m+\Omega_s\) for occupied and
 \(d=\omega-\epsilon_m-\Omega_s\) for virtual orbitals. Exchange cancels

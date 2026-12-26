@@ -20,6 +20,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -130,7 +131,7 @@ G0W0Result G0W0<Method>::run() const {
     // Coulomb-only singlet Casida reduction (PySCF CasidaTDDFT.gen_vind).
     // A-B = D is diagonal. Reuse the full MO integrals needed below for
     // sqrt(D) [D + 4(ia|jb)] sqrt(D), without forming exchange or X-Y.
-    const auto eri = ao2mo_full(eri_ao, C, n_mo);
+    auto eri = ao2mo_full(eri_ao, C, n_mo);
     const int nov = n_occ * n_vir;
     RealVector scale = RealVector::from_shape({nov});
     for (int u = 0; u < nov; ++u) {
@@ -165,15 +166,25 @@ G0W0Result G0W0<Method>::run() const {
     out.mf_energy_ha.assign(eps_raw.begin(), eps_raw.end());
     out.qp_energy_ha = out.mf_energy_ha;
     out.converged = true;
-    // Contract one external orbital at a time. The two OV x MO blocks
-    // replace the OV x MO x MO tensor and keep each pole scan contiguous.
+    // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
+    // result in the redundant lower triangle of the MO tensor. Once Casida
+    // is built, its OV index can serve as the pole index in those slots.
     RealMatrix pairs = RealMatrix::from_shape({n_mo, nov});
+    RealMatrix tdm = RealMatrix::from_shape({n_mo, nov});
     for (int p = 0; p < n_mo; ++p) {
-        for (int i = 0; i < n_occ; ++i)
-            for (int a = 0; a < n_vir; ++a)
-                for (int m = 0; m < n_mo; ++m)
-                    pairs(m, i * n_vir + a) = eri(i, n_occ + a, p, m);
-        const RealMatrix tdm = xt::linalg::dot(pairs, modes);
+        for (int u = 0; u < nov; ++u) {
+            const int i = u / n_vir, a = n_occ + u % n_vir;
+            for (int m = 0; m < p; ++m)
+                tdm(m, u) = eri(i, a, p, m);
+            for (int m = p; m < n_mo; ++m)
+                pairs(m, u) = eri(i, a, p, m);
+        }
+        linalg::internal::gemm('N', 'N', n_mo - p, nov, nov, 1.0,
+                               pairs.data() + p, n_mo, modes.data(), nov, 0.0,
+                               tdm.data() + p, n_mo);
+        for (int s = 0; s < nov; ++s)
+            for (int m = p + 1; m < n_mo; ++m)
+                eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
         if (!solve_qp(eps_raw(p), n_occ, eps_raw, Om, tdm,
                       out.qp_energy_ha[static_cast<std::size_t>(p)]))
             out.converged = false;
