@@ -1185,13 +1185,18 @@ Components register through **categorical setters**, mirroring the C++
 - `sim.set_record(MrecRecorder(path, every))` — molrec (`*.mrec`)
   trajectory on CPU **and** CUDA (see *Trajectories: MrecRecorder* below)
 
-Escape hatch for custom phase/order: `sim.on(phase).add(comp, order=0)`. It
-covers exactly the six components listed under `_PHASE_DISPATCH` in
-`atomiverse/md/__init__.py` — `PairLJCut`, `NeighborList`, `BondHarmonic`,
-`AngleHarmonic`, `DihedralMultiHarmonic` and `Thermo` — and raises `TypeError`
-naming that list for anything else, including every style of the widened
-catalogue below. Those go through `set_evaluator`, which is where phase and
-order are the driver's business anyway.
+Use `sim.on(phase).add(component, order=...)` to choose a phase and execution
+order. The default order is 0 for `PairLJCut`, `NeighborList`, `BondHarmonic`,
+`AngleHarmonic`, `DihedralMultiHarmonic` and `Thermo`.
+
+For a uniform field, `sim.on("post_force").add(FixEfield(Ex, Ey, Ez))`
+defaults to order 100, before virtual sites redistribute forces to their
+parents at order 110. Explicitly registering `FixEfield` at any other phase
+raises `ValueError`. To apply the field during the `force` phase, use
+`sim.set_evaluator(FixEfield(Ex, Ey, Ez))` instead.
+
+Passing any other component type to `sim.on(phase).add(...)` raises
+`TypeError` and lists the supported types.
 
 The `set_evaluator` slot is plural, so a force field is several calls. Only
 `PairLJCut` and the electrostatic styles consume a `NeighborList` — every
