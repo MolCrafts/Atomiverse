@@ -5,9 +5,11 @@
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
@@ -288,14 +290,26 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             image(i, d) = values[i];
     }
 
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, n);
-    if (frame.meta.get(kTagIndex).size() != x.size())
-        throw std::runtime_error(
-            "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
-    const TagInt* atom_tags = frame.span(kAtom_tag).data();
-    const std::vector<TagInt> tags(atom_tags, atom_tags + n);
     const int nb = topology_rows(src, "bonds");
+    const int na = topology_rows(src, "angles");
+    const int nd = topology_rows(src, "dihedrals");
+    const int ni = topology_rows(src, "impropers");
+    const TagInt* atom_tags = frame.span(kAtom_tag).data();
+    // Strictly increasing tags prove uniqueness without a hash table. For
+    // topology-free QM/MM runs the runtime builds an index on demand if a
+    // mounted component requires one. Standalone imports keep their index.
+    const bool topology = nb || na || nd || ni;
+    if (!qm_mask || topology
+        || std::adjacent_find(atom_tags, atom_tags + n, std::greater_equal<>())
+               != atom_tags + n) {
+        frame.rebuild_tag_index(0, n);
+        if (frame.meta.get(kTagIndex).size() != x.size())
+            throw std::runtime_error(
+                "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
+    }
+    std::vector<TagInt> tags;
+    if (topology)
+        tags.assign(atom_tags, atom_tags + n);
     if (nb > 0) {
         auto atomi = endpoint_tags(src, "bonds", "atomi", nb, tags);
         auto atomj = endpoint_tags(src, "bonds", "atomj", nb, tags);
@@ -304,7 +318,6 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.add_bond(atomi[k], atomj[k],
                            checked_int(kind[k], "topology type_id"));
     }
-    const int na = topology_rows(src, "angles");
     if (na > 0) {
         auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
         auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
@@ -314,7 +327,6 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.add_angle(atomi[k], atomj[k], atomk[k],
                             checked_int(kind[k], "topology type_id"));
     }
-    const int nd = topology_rows(src, "dihedrals");
     if (nd > 0) {
         auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
         auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
@@ -325,7 +337,6 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
                                checked_int(kind[k], "topology type_id"));
     }
-    const int ni = topology_rows(src, "impropers");
     if (ni > 0) {
         auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
         auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);

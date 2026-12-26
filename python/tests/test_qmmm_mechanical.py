@@ -57,6 +57,15 @@ def test_evaluate_rejects_invalid_mask(mask):
         av.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
+def test_evaluate_rejects_duplicate_tags_without_topology():
+    frame = helium(np.array([1, 0], np.uint64))
+    frame["atoms"].insert("tag", np.array([7, 7], np.int32))
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+
+
 def test_other_evaluations_keep_strict_schema():
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
         av.Evaluate(units="metal").set_evaluator(av.RHF("STO-3G")).run(
