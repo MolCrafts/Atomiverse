@@ -90,6 +90,7 @@ _PHASE_DISPATCH: dict[type, str] = {
     _cpp.AngleHarmonic: "add_angle_harmonic",
     _cpp.DihedralMultiHarmonic: "add_dihedral_multi_harmonic",
     _cpp.Thermo: "add_thermo",
+    _cpp.FixEfield: "add_efield",
 }
 
 
@@ -104,8 +105,8 @@ class PhaseBuilder:
     def __init__(self, cpp_builder: object) -> None:
         self._cpp = cpp_builder
 
-    def add(self, component: object, order: int = 0) -> PhaseBuilder:
-        """Add *component* at this phase with the given execution *order*."""
+    def add(self, component: object, order: int | None = None) -> PhaseBuilder:
+        """Add *component* at this phase with *order* (100 for FixEfield, otherwise 0)."""
         method_name = _PHASE_DISPATCH.get(type(component))
         if method_name is None:
             supported = ", ".join(t.__name__ for t in _PHASE_DISPATCH)
@@ -113,7 +114,11 @@ class PhaseBuilder:
                 f"Cannot add {type(component).__name__} to a phase. "
                 f"Supported: {supported}"
             )
-        getattr(self._cpp, method_name)(component, order)
+        add = getattr(self._cpp, method_name)
+        if order is None:
+            add(component)
+        else:
+            add(component, order)
         return self
 
 
@@ -465,9 +470,18 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
+
+        A single ``VirtualSites`` table is copied on registration. Fixed
+        LJ walls are borrowed so their last diagnostics remain readable.
+        Both require a local CPU driver.
         """
+        local = isinstance(
+            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
+        )
+        if local and self.device != "cpu":
+            raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if not configurational and type(component) not in (
+        if not local and not configurational and type(component) not in (
             _cpp.InitVelocity,
             _cpp.ZeroMomentum,
             _cpp.FixShake,
@@ -476,7 +490,7 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                f"FixLincs or ConfigurationalTemperature, got "
+                f"FixLincs, VirtualSites, a fixed LJ wall or ConfigurationalTemperature, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -780,6 +794,11 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 
 #: Electrode work in eV from fixed potentials [V] and current charges [e].
 ChargingWork = _cpp.ChargingWork
+FixWallLJ1043 = _cpp.FixWallLJ1043
+FixWallLJ126 = _cpp.FixWallLJ126
+FixWallLJ93 = _cpp.FixWallLJ93
+VirtualSites = _cpp.VirtualSites
+QEq = _cpp.QEq
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -802,6 +821,11 @@ __all__ = [
     "FixEfield",
     "ChargingWork",
     "FixOscillatingEfield",
+    "FixWallLJ1043",
+    "FixWallLJ126",
+    "FixWallLJ93",
+    "VirtualSites",
+    "QEq",
     "ConfigurationalTemperature",
     "PhaseBuilder",
     "FixShake",

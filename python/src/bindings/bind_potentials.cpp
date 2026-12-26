@@ -20,9 +20,12 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
+#include "result_array.h"
 #include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
@@ -68,6 +71,43 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Gb = cpu::GbObc2;
+    auto gb = nb::class_<Gb>(
+        m, "GbObc2",
+        "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
+        "screening scales by type_id. Cutoff uses run lengths, solute and "
+        "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+        "Cutoff modes include the boundary. Use a half list with cutoff plus "
+        "skin strictly greater than the OBC-II cutoff. "
+        "Read results after a successful run and before the next evaluation.");
+    nb::enum_<Gb::Mode>(gb, "Mode")
+        .value("NoCutoff", Gb::Mode::NoCutoff)
+        .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
+        .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    gb.def(nb::init<std::vector<double>, std::vector<double>, Gb::Mode, double,
+                    double, double, double>(),
+           nb::arg("radii"), nb::arg("scales"),
+           nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = 0.,
+           nb::arg("solute") = 1., nb::arg("solvent") = 78.3,
+           nb::arg("gamma") = 2.25936)
+        .def_prop_ro(
+            "born_radii",
+            [](const Gb& term) { return to_vector_array(term.born_radii()); },
+            nb::rv_policy::move,
+            "Copy of Born radii in run lengths, aligned with radius_tags.")
+        .def_prop_ro(
+            "radius_tags",
+            [](const Gb& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
+                auto tags = term.radius_tags();
+                return to_owned_array<Tags>(tags, {tags.size()});
+            },
+            nb::rv_policy::move, "Copy of atom tags paired with born_radii.")
+        .def_prop_ro("polar_energy", &Gb::polar_energy,
+                     "Polar energy in run units.")
+        .def_prop_ro("ace_energy", &Gb::ace_energy,
+                     "Surface energy in run units.");
+
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
         "One Lennard-Jones type-pair row (LAMMPS `pair_coeff i j eps sigma "
@@ -1034,6 +1074,14 @@ void bind_potentials(nb::module_& m) {
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
+
+    nb::class_<cpu::AngleCharmm, cpu::Component>(
+        m, "AngleCharmm",
+        "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
+        "(energy/length²), r0 (length) per type, including half factors.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
