@@ -60,6 +60,6 @@ TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance) {
     optimizer.launch({ctx, initial, slot_of(Phase::convergence_check), 0});
     EXPECT_DOUBLE_EQ(optimizer.max_force(), 5.);
     EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.75);
-    EXPECT_NEAR(band.frame(1).span(kAtom_fy)[0], 0.05, 1e-7);
+    EXPECT_NEAR(band.frame(1).span(kAtom_y)[0], 0.05, 1e-7);
 }
 } // namespace

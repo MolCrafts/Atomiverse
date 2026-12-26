@@ -116,6 +116,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "Langevin",
         "CSVR",
         "Minimize",
+        "NEB",
         "SteepestDescent",
         "LBFGS",
         "CG",
