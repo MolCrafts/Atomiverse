@@ -150,3 +150,25 @@ block. Two passes of block Gram–Schmidt use zero inactive basis columns.
 The projection costs \(O(S^2 m + m^3)\) per iteration including the Jacobi
 solve, with \(O(S^2 m)\) vector storage. At restart the normalized Ritz
 state seeds the next subspace. Only the final retrieval adds nuclear energy.
+
+## Python replay
+
+With the HF extension and molpy installed, use the same native output as above.
+
+```sh
+python regressions/scf/selected-ci/replay.py < selected-ci.out
+```
+
+The replay runs a fresh public `SelectedCI(RHF(...)).run(frame)` for each
+deck entry. It checks the correlation identity and the Frame energy in eV.
+Before using the native orbital and integral diagnostics it requires identical
+ordered masks, the same total within 1e-12 Ha and amplitudes within 1e-6
+after aligning the global sign. The coefficient overlap must be finite and
+nonzero. For single-determinant H₂ the replay also zeros the sole native
+amplitude and requires that comparison to fail.
+The archived comparison then uses the Python
+energies, residuals, masks and coefficients with the bounds above. Changing
+either the first mask or one amplitude in the native output must fail this
+cross-check. The live benchmark omits the independent FCI solves and residual
+reconstruction. PySCF's `lib.linalg_helper.davidson1` checks the residual
+against the square root of the energy tolerance during the final solve.
