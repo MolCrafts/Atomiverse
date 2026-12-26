@@ -21,8 +21,12 @@ For a standalone comparison configure with HF enabled and
 `-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/properties/npa/client.cmake"`.
 Build `verify_npa` and, with CUDA enabled, `verify_npa_cuda`. Run both
 from the repository root. The CPU client tightens the gradient threshold
-to 1e-11 for backend comparison. CUDA uses its native HF initial guess
-and the same energy tolerance.
+to 1e-11 for backend comparison. CUDA uses the same energy tolerance.
+For uniform s/p shells the restricted NPA reference starts from the
+device MINAO projection used by UHF. With cross overlap B, solve SX = B
+and seed the total density X diag(f) Xᵀ using neutral atomic occupations f.
+This costs O(n³) once and avoids repeated Fock builds from a poor core
+guess. Hermite shells and elements without MINAO data retain the core start.
 Its rows give case, zero-based atom, energy in Ha, alpha, beta, total,
 charge and spin in electrons. Match by case and atom to the output below.
 The last geometry cycles the asymmetric water rows to (2, 0, 1).

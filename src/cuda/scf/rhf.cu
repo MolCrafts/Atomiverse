@@ -9,6 +9,7 @@
 
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/npa_device.cuh"
+#include "atomiverse/cuda/scf/internal/uhf_guess.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "internal/esp_fit.cuh"
 
@@ -518,6 +519,15 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
     loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
+
+    // The device MINAO overlap projector supports the uniform s/p route.
+    // Seed the total density before the first Fock build, after begin clears P.
+    const auto& ws = loop_->slot.cycle->workspace();
+    if (npa && !ws.hermite) {
+        internal::UhfMinaoGuess guess(host_Z_.data(), ws.natm);
+        guess.build(ws, ctx.stream);
+        guess.seed(ws, nullptr, ctx.stream);
+    }
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
