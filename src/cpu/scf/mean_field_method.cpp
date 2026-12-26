@@ -772,8 +772,9 @@ template <typename D>
 internal::IntegralView
 MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame, bool compute_pvp) {
     // Fill into a temporary, then move into method-owned **fields** (no bag kept).
-    internal::IntegralWorkspace fill{frame, basis,       charge,     false,
-                                     ecp,   ghost_atoms, compute_pvp};
+    internal::IntegralWorkspace fill{
+        frame, basis,       charge,      false,
+        ecp,   ghost_atoms, compute_pvp, std::is_same_v<D, UHF>};
     if constexpr (requires { static_cast<const D*>(this)->periodic; }) {
         if (static_cast<const D*>(this)->periodic) {
             if (method_ != MeanFieldType::HF || spin_ != SpinType::Restricted)
