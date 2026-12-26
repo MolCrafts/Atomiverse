@@ -1,6 +1,5 @@
 #include "atomiverse/cpu/observe/resp_charges.h"
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/internal/esp_units.h"
@@ -48,6 +47,7 @@ RESPCharges::fit_potential(const std::vector<double>& values,
     const auto species = frame.span(kAtom_atomic_number);
     std::vector<double> sx(n), sy(n), sz(n);
     std::vector<double> weights(n);
+    std::vector<int> exempt;
     for (int i = 0; i < n; ++i) {
         if (species[i] < 1 || species[i] > 118)
             throw std::invalid_argument(
@@ -56,9 +56,11 @@ RESPCharges::fit_potential(const std::vector<double>& values,
         sy[i] = site(y[i]);
         sz[i] = site(z[i]);
         weights[i] = ihfree_ && species[i] == 1 ? 0. : qwt_;
+        if (weights[i] == 0.)
+            exempt.push_back(i);
     }
-    const bool restrained =
-        std::ranges::any_of(weights, [](double a) { return a > 0; });
+    const auto h = exempt.size();
+    const bool restrained = h < weights.size();
     const int dim = n + 1;
     const std::size_t size = static_cast<std::size_t>(dim) * dim;
     std::vector<double> gram(restrained ? size : 0);
@@ -113,29 +115,23 @@ RESPCharges::fit_potential(const std::vector<double>& values,
                                          1., gram.data(), dim);
     }
 
-    auto check_total = [&](const std::vector<double>& q) {
-        const double sum = std::accumulate(q.begin(), q.end(), 0.);
+    auto check_total = [total](double sum) {
         if (!std::isfinite(sum) || std::abs(sum - total) > 1e-10)
             throw std::runtime_error("RESP failed the total charge constraint");
     };
     if (!restrained) {
         auto q = MKCharges{}.fit_potential(values, grid, frame, q_tot,
                                            potential_unit, grid_unit);
-        auto atomic = q;
-        for (double& qi : atomic)
-            qi = charge(qi);
-        check_total(atomic);
+        double sum = 0.;
+        for (double qi : q)
+            sum += charge(qi);
+        check_total(sum);
         return q;
     }
 
     // Only exempt charges can vary along a null direction. Append the
     // total-charge row to their probe matrix A, giving Gram A^T A + 11^T.
     // LU alone can accept a roundoff-sized pivot in a singular system.
-    std::vector<int> exempt;
-    for (int i = 0; i < n; ++i)
-        if (weights[i] == 0.)
-            exempt.push_back(i);
-    const auto h = exempt.size();
     if (h > 1) {
         if (grid.size() < h - 1)
             throw std::runtime_error("Singular RESP system");
@@ -182,9 +178,8 @@ RESPCharges::fit_potential(const std::vector<double>& values,
             delta2 += diff * diff;
             q[i] = rhs[i];
         }
-        check_total(q);
+        check_total(std::accumulate(q.begin(), q.end(), 0.));
         if (iteration > 1 && std::sqrt(delta2) / n < 1e-6) {
-            logger().debug("RESP converged in {} iterations", iteration);
             for (double& qi : q)
                 qi = charge.inverse(qi);
             return q;

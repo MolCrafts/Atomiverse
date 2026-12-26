@@ -20,7 +20,8 @@ def main():
     (meta,) = (exe.parents[1] / "conda-meta").glob("ambertools-*.json")
     version = json.loads(meta.read_text())["version"]
     for deck in sorted(args.cases.resolve().glob("*.in")):
-        esp = deck.with_name(deck.read_text().splitlines()[0] + ".esp")
+        text = deck.read_text()
+        esp = deck.with_name(text.splitlines()[0] + ".esp")
         with tempfile.TemporaryDirectory(dir=args.scratch) as work:
             shutil.copyfile(deck, Path(work) / "case.in")
             shutil.copyfile(esp, Path(work) / "case.esp")
@@ -52,7 +53,7 @@ def main():
             )
         }
         if settings != {
-            k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", deck.read_text())
+            k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", text)
         }:
             raise ValueError(f"{deck}: inconsistent control parameters")
         converged = re.search(r"Convergence in\s+(\d+) iterations", report)
@@ -63,9 +64,9 @@ def main():
         charges = [
             float(row[i : i + 10]) for row in rows for i in range(0, len(row), 10)
         ]
-        if len(charges) != int(esp.read_text()[:5]) or not all(
-            map(math.isfinite, charges)
-        ):
+        with esp.open() as stream:
+            atoms = int(stream.read(5))
+        if len(charges) != atoms or not all(map(math.isfinite, charges)):
             raise ValueError(f"{deck}: invalid qout")
         print(
             json.dumps(
