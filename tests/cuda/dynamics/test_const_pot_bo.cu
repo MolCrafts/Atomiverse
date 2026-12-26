@@ -58,6 +58,7 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
         // different z coordinates distinguish the two charges in the field.
         auto tags = f.span(kAtom_tag);
         std::swap(tags[0], tags[1]);
+        f.clear_tag_index();
         f.rebuild_tag_index(0, 4);
         const std::int64_t moved[] = {tags[0], tags[1]};
         ATV_CUDA_CHECK(cudaMemcpyAsync(input.frame.atoms.tag, moved,
