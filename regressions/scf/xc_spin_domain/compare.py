@@ -18,7 +18,7 @@ for line in (case / "libxc.jsonl").read_text().splitlines():
     ):
         raise ValueError(key)
     pins[key] = row
-if len(pins) != 208:
+if len(pins) != 216:
     raise ValueError("incomplete pin set")
 
 policy = sys.argv[1:] or ["analytic"]
@@ -30,7 +30,7 @@ if policy not in (["analytic"], ["native"]) or sys.stdin.readline().split() != [
 native = policy == ["native"]
 deck = (case / "points.tsv").read_text().splitlines()
 width = {line.split()[0]: 12 for line in deck}
-if len(width) != 52 or len(deck) != 52:
+if len(width) != 54 or len(deck) != 54:
     raise ValueError("invalid point deck")
 width.update(signed=5, kink=5, raw=2)
 
@@ -58,6 +58,12 @@ failed = False
 channels = ["energy", "va", "vb", "saa", "sab", "sbb"]
 for mode in ("default", "adjusted"):
     errors = 0
+    dense_cases = {
+        "flat_dense",
+        "flat_dense_swap",
+        "gradient_dense",
+        "gradient_dense_swap",
+    }
     dense_errors = set()
     points = {}
     for line in deck:
@@ -76,12 +82,12 @@ for mode in ("default", "adjusted"):
         dx = disagreements(channels, observed[6:], exchange)
         if mismatch or (dx and not native):
             errors += 1
-            if name in {"flat_dense", "flat_dense_swap"}:
+            if name in dense_cases:
                 dense_errors.add(name)
             print(mode, name, "total", mismatch, "exchange", dx)
     print(mode, errors, "of", len(points), "points disagree")
     failed |= errors - len(dense_errors) != (38 if native else 0)
-    failed |= dense_errors != ({"flat_dense", "flat_dense_swap"} if native else set())
+    failed |= dense_errors != (dense_cases if native else set())
 
     for field in ("signed", "kink"):
         # Work per volume along constant and cosine directions in each spin.

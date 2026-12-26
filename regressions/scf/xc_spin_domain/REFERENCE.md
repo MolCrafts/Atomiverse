@@ -28,7 +28,7 @@ The comparison exits nonzero for any failed point or field. Absolute
 or relative tolerance is 1e-12 per component with exact structural zeros.
 The default probe checks the analytic total from public
 `cpu::xc::evaluate_xc` and the exchange tuple separately. The native replay
-requires the historical 38 disagreements plus the two dense cases in each mode, with both
+requires the historical 38 disagreements plus the four dense cases in each mode, with both
 field checks and the raw slope retained. In a CUDA build with the same
 project include, build `spin_cuda` and pipe its output for the same deck to
 `compare.py`. It evaluates exact Gram triples on device and contracts the
@@ -85,7 +85,15 @@ keeping the addition residual. For the PBE factor 1−exp(y) it uses the
 of −2 or less, until saturation. Both operations take constant work per
 grid point and leave the native evaluator unchanged.
 
-With Native, both experiments disagree at 40 of 52 points. The ordinary pair and
+At majority density 1.705 and majority squared gradient 0.01, with the
+other inputs zero, LibXC 7.2.2 gives a minority potential of
+0.43948179790358077 Ha in both spin orders. The analytic policy forms
+the reduced gradient from the density-scaled Gram sum. It differentiates
+the denominator with respect to the reduced gradient and the PBE
+coefficient separately, as in `tp2_dev_k` and `pbe_H_g_dev_k`. Combining
+these terms before rounding shifts the potential by 1.82e-12 Ha.
+
+With Native, both experiments disagree at 42 of 54 points. The ordinary pair and
 its spin swap pass. At a=0.2, b=0, zero gradients, LibXC 7.2.2 correlation
 gives vb=-0.24797588864295025 Ha. With aa=0.02 it gives
 118.17896142791409 Ha. Exchange vb is zero in both cases. The native
@@ -240,9 +248,6 @@ This is the single-log form in LibXC 7.2.2 `f_pbe_p_dev_k`. Differentiate
 the radius and polarization separately and use the gradient sum to obtain
 the correlation sigma ratio 1:2:1. No outer floor derivative enters.
 
-When the denominator rounds to unity, the leading gradient correction
-$H=\beta\phi^3 t+O(t^2)$ gives a spin derivative correction of
-$\beta\phi^2t\,d\phi/dz$. This retains the PW92 limit without cancellation
-of large minority derivatives. Only the analytic grid uses separate
-multiply and add operations for this endpoint convention. The native
-grid retains its usual compiler settings.
+Even when the denominator rounds to unity, the analytic grid retains
+both spin terms in the product rule and uses separate multiply and add
+operations. The native grid retains its usual compiler settings.

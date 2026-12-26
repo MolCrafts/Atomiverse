@@ -238,8 +238,8 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double e = std::expm1(-y), ratio = pbe_ratio(y);
     const double coefficient = (beta * (1 / gamma)) / e;
     const double reduced = (1 / rs) * (0.0393725328092147864 * (1 / phi2));
-    const double dt = reduced * (n13 / (n * n * n));
-    const double t = (aa + 2 * ab + bb) * dt;
+    const double xt2 = (n13 / (n * n * n)) * (aa + 2 * ab + bb);
+    const double t = reduced * xt2;
     const double polynomial = t + coefficient * (t * t);
     const double denom = 1 + coefficient * polynomial;
     const double inv = 1 / denom, inv2 = 1 / (denom * denom);
@@ -248,15 +248,26 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double ht =
         (1 + 2 * coefficient * t) * (coefficient * inv2) * (ratio * weight);
     const double expy = std::exp(y);
-    const double phi_weight =
-        1.5 * ((1 / (phi2 * phi2)) * ((1 / gamma) * expy));
-    const double dratio =
-        1.5 * du * ec * (1 / gamma) * expy * (1 / (phi2 * phi2))
-        - spin * (inverse * expy) - phi_weight * (dv * ec);
-    const double dy = inverse * (spin - 1.5 * ec * (du - dv) / phi);
-    const double dc = coefficient * (1 + 1 / e) * dy;
-    const double dinv = -inv2 * (1 + 2 * coefficient * t)
-                        * (t * dc - coefficient * t * (du - dv) / phi);
+    // Both -expm1(y) and expm1(-y) have spin derivative -exp(±y) dy/dz.
+    // Keep LibXC's product order for the two spin fractions.
+    const auto spin_derivative = [&](double exponential) {
+        const double inv_phi4 = 1 / (phi2 * phi2);
+        const double phi_weight =
+            1.5 * (inv_phi4 * ((1 / gamma) * exponential));
+        return 1.5 * du * ec * (1 / gamma) * exponential * inv_phi4
+               - spin * (inverse * exponential) - phi_weight * (dv * ec);
+    };
+    const double dratio = spin_derivative(expy);
+    const double dc =
+        -spin_derivative(std::exp(-y)) * ((beta * (1 / gamma)) * (1 / (e * e)));
+    // tp2_dev_k and pbe_H_g_dev_k differentiate t and the coefficient
+    // separately. Factoring out t changes rounding before cancellation.
+    const double gradient_scale = 0.0393725328092147864 * (1 / phi3);
+    const double dt = ((dv * (1 / rs)) * gradient_scale) * xt2
+                      - (du * (gradient_scale * (1 / rs))) * xt2;
+    const double dinv =
+        dt * (-(1 + 2 * coefficient * t) * (coefficient * inv2))
+        + inv2 * (-coefficient * (dc * (t * t)) - dc * polynomial);
     const double prefactor = 1.5 * (logterm * gamma);
     // Retain LibXC's product rule even when denom rounds to one. Reducing
     // to PW92 there loses the rounding of the large minority phi terms.
