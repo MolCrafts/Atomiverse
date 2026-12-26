@@ -259,18 +259,26 @@ class TestSpinSquare:
         solver = method("STO-3G", *counts, charge=1)
         with pytest.raises(RuntimeError, match="converged"):
             solver.spin_square()
+        with pytest.raises(RuntimeError, match="converged"):
+            solver.spin_contamination()
         solver.run(frame)
         assert solver.spin_square() == solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
         with pytest.raises(RuntimeError):
             solver.forces(molpy.Frame())
         with pytest.raises(RuntimeError, match="converged"):
             solver.spin_square()
+        with pytest.raises(RuntimeError, match="converged"):
+            solver.spin_contamination()
         solver.forces(frame)
         assert solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
         with pytest.raises(RuntimeError, match="molpy.Frame"):
             solver.run(object())
         with pytest.raises(RuntimeError, match="converged"):
             solver.spin_square()
+        with pytest.raises(RuntimeError, match="converged"):
+            solver.spin_contamination()
 
     @pytest.mark.parametrize("method", [UHF, UKS])
     def test_nonconvergence(self, method):
@@ -279,6 +287,8 @@ class TestSpinSquare:
         assert not solver.converged()
         with pytest.raises(RuntimeError, match="converged"):
             solver.spin_square()
+        with pytest.raises(RuntimeError, match="converged"):
+            solver.spin_contamination()
 
     def test_spin_exchange_preserves_contaminated_doublet(self):
         frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
@@ -288,6 +298,9 @@ class TestSpinSquare:
             solver.init_guess = "minao"
             solver.run(frame)
             values.append(solver.spin_square())
+            assert solver.spin_contamination() == pytest.approx(
+                0.7532550319517499 - 0.75, rel=0, abs=1e-9
+            )
         assert values[0] > 0.75
         assert values[1] == pytest.approx(values[0], rel=0, abs=1e-9)
 
@@ -296,6 +309,7 @@ class TestSpinSquare:
 
         for cls in (RHF, ROHF, RKS, GHF):
             assert not hasattr(cls, "spin_square")
+            assert not hasattr(cls, "spin_contamination")
 
 
 # ── UHF: open-shell doublet cation ──────────────────────────────────

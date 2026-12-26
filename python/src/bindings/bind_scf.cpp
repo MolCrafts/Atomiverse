@@ -300,27 +300,37 @@ void bind_single_point(
             });
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
+        const auto spin_square = [](const Handle& self) {
+            const auto& method = self.method;
+            if (!self.completed || !method.converged()
+                || !std::isfinite(method.energy()))
+                throw std::runtime_error(
+                    "spin diagnostic requires a converged solve");
+            // The cached term is N_beta - ||C_alpha^T S C_beta||^2,
+            // so m must stay signed unless the empty-channel shortcut ran.
+            const double m = 0.5 * (method.n_alpha - method.n_beta);
+            if (method.n_alpha == 0 || method.n_beta == 0)
+                return std::abs(m) * (std::abs(m) + 1);
+            const double s2 =
+                m * (m + 1) + method.determinant().spin_contamination();
+            if (!std::isfinite(s2))
+                throw std::runtime_error("spin_square is not finite");
+            return s2;
+        };
+        cls.def("spin_square", spin_square,
+                "Return the dimensionless determinant expectation <S^2> as a "
+                "float. "
+                "Raises RuntimeError unless the latest solve completed and "
+                "converged.");
         cls.def(
-            "spin_square",
-            [](const Handle& self) {
-                const auto& method = self.method;
-                if (!self.completed || !method.converged()
-                    || !std::isfinite(method.energy()))
-                    throw std::runtime_error(
-                        "spin_square requires a converged solve");
-                // The cached term is N_beta - ||C_alpha^T S C_beta||^2,
-                // so m must stay signed unless the empty-channel shortcut ran.
-                const double m = 0.5 * (method.n_alpha - method.n_beta);
-                if (method.n_alpha == 0 || method.n_beta == 0)
-                    return std::abs(m) * (std::abs(m) + 1);
-                const double s2 =
-                    m * (m + 1) + method.determinant().spin_contamination();
-                if (!std::isfinite(s2))
-                    throw std::runtime_error("spin_square is not finite");
-                return s2;
+            "spin_contamination",
+            [spin_square](const Handle& self) {
+                const double s2 = spin_square(self);
+                const double spin =
+                    0.5 * std::abs(self.method.n_alpha - self.method.n_beta);
+                return s2 - spin * (spin + 1);
             },
-            "Return the dimensionless determinant expectation <S^2> as a "
-            "float. "
+            "Return <S^2> - S(S+1) for S = abs(n_alpha - n_beta)/2. "
             "Raises RuntimeError unless the latest solve completed and "
             "converged.");
     }

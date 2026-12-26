@@ -644,7 +644,9 @@ grades this same geometry against the same number and window.
 `UHF.spin_square()` and `UKS.spin_square()` return one dimensionless float,
 the determinant expectation ⟨S²⟩ in units of ℏ². A pure spin state has
 ⟨S²⟩ = S(S + 1). For a doublet the target is 0.75. A larger value
-indicates higher-spin admixture. For UKS this describes the auxiliary
+indicates higher-spin admixture. Both methods expose `spin_contamination()`,
+which returns ⟨S²⟩ − S(S + 1) with S = |Nα − Nβ|/2. Swapping the spin
+channels leaves this value unchanged. For UKS this describes the auxiliary
 Kohn–Sham determinant.
 
 For example, compute the spin of the OH radical at 0.96966 Å.
@@ -669,11 +671,12 @@ oh = UHF("STO-3G", n_alpha=5, n_beta=4, tol=1e-12)
 oh.init_guess = "minao"
 oh.run(frame)
 print(oh.spin_square())  # about 0.753255
+print(oh.spin_contamination())  # about 0.003255
 ```
 
-You can read the value repeatedly after `run(frame)` or `forces(frame)`.
+You can read both values repeatedly after `run(frame)` or `forces(frame)`.
 Before the first converged calculation and after a failed or unconverged
-attempt, the method raises `RuntimeError`. Each new attempt invalidates the
+attempt, either call raises `RuntimeError`. Each new attempt invalidates the
 previous result.
 
 ## CPU geometry minimization
