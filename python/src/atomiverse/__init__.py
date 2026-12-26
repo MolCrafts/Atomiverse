@@ -192,7 +192,8 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 ``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
+``BondFene``, ``AngleHarmonic`` / ``AngleCosine`` / ``AngleCosineSquared``,
+``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
 ``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's

@@ -318,6 +318,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cuda::md::NoseHooverNH
 
+## Squared cosine angles
+
+::: ATV::cpu::AngleCosineSquared
+
 ## Harmonic impropers
 
 ::: ATV::cpu::ImproperHarmonic
