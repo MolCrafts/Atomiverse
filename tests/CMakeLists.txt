@@ -528,6 +528,7 @@ atv_unit_test(cpu/observe/test_constant_count_gate.cpp)
 atv_unit_test(cpu/observe/test_electrode_charge.cpp)
 atv_unit_test(cpu/observe/test_esp_charges.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_lowdin.cpp REQUIRES HF)
+atv_unit_test(cpu/observe/test_hirshfeld.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_msd.cpp REQUIRES ANALYSIS MOLPY)
 atv_unit_test(cpu/observe/test_multipole.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_potential_profile.cpp)
@@ -915,6 +916,7 @@ atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
+atv_unit_test(cuda/observe/test_hirshfeld.cu REQUIRES HF)
 atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────

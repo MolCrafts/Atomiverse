@@ -37,11 +37,12 @@ function(atv_install_headers target)
     endif()
     if(NOT ATV_BUILD_HF)
         list(APPEND excluded "^(cpu|cuda)/scf/"
-            "^cpu/observe/(multipole|lowdin|esp_charges|mulliken|density)\\.h$"
+            "^cpu/observe/(multipole|lowdin|esp_charges|mulliken|density|hirshfeld)\\.h$"
+            "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
             "^cpu/multiscale/qmmm_electrostatic\\.h$"
             "^cpu/electronic/cpmd\\.h$"
-            "^cuda/observe/(mulliken|lowdin|esp_charges)\\.cuh$")
+            "^cuda/observe/(mulliken|lowdin|esp_charges|hirshfeld)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_PW)
         list(APPEND excluded "^(cpu|cuda)/planewave/" "^electronic/norm_conserving_potential\\.h$")
