@@ -468,7 +468,8 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                f"FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, ChargeChargeAutocorr or ElastanceObserver, got "
+                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "ChargeChargeAutocorr or ElastanceObserver, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:

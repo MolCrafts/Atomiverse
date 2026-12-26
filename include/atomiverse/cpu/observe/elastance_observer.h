@@ -1,5 +1,5 @@
 /// @file cpu/observe/elastance_observer.h
-/// @brief Empty-capacitance / elastance \(\mathrm{cond}(A)\) debug observer.
+/// @brief Integral capacitance and elastance \(\mathrm{cond}(A)\) debug observer.
 #pragma once
 
 #include <stdexcept>
@@ -20,6 +20,8 @@ class ConstPotBO;
 /// @brief Samples \(\kappa(A)\) and integral \(C=|Q|/|\Delta\Psi|\) from ConstPotBO.
 class ElastanceObserver : public cpu::Observer {
   public:
+    /// @brief Observe a solver registered earlier on the driver.
+    /// @param conp Borrowed solver that outlives this observer.
     explicit ElastanceObserver(md::ConstPotBO* conp) : conp_(conp) {
         if (!conp_)
             throw std::invalid_argument("ElastanceObserver: null ConstPotBO");

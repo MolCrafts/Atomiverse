@@ -1,6 +1,6 @@
 # md/electrode-observables
 
-One case; every section below is run by `atv_regressions --case md/electrode-observables` and keeps its own oracle record.
+Archived case sources and independent oracle records. The Python response case runs with the command below.
 
 
 ## Reference — capacitance from electrode charge fluctuations (parallel plate)
@@ -332,4 +332,74 @@ center-to-center plate separation (\(9\) Å).
 ```text
 perf_exempt: true
 perf_exempt_reason: Analysis Observer is O(N_atoms) charge binning + O(n_bins) planar Poisson integration on a 2-atom synthetic capacitor. No MetalWalls or LAMMPS twin binary for this named potential-profile post-process on the agent host; fair wall vs an oracle binary is not applicable.
+```
+
+## Gaussian electrode response through Python MD
+
+Oracle follows the constant-potential quadratic energy of Scalfi et al.,
+PCCP **22**, 10480 (2020), [arXiv:1911.09351](https://arxiv.org/abs/1911.09351).
+This is an analytic pin evaluated with CPython 3.12.3 standard-library
+math. It has no reference executable to time (`perf_exempt`).
+
+```bash
+cd regressions/md/electrode-observables
+python3 -B pin_electrode_response.py | python3 -B check_electrode_response.py
+```
+
+Use metal units and a 40 Å cube, unit masses and x = y = 20 Å.
+Types 1 and 2 at z = 18 and 22 Å are stationary Gaussian electrodes,
+initially uncharged, at 0 and 1 V with inverse widths 1 and 1.5 Å⁻¹.
+No image sum, Thomas–Fermi correction, applied field or mechanical forces.
+In the driven case a type 3 point charge of 0.5 e starts at z = 19 Å
+with velocity 1 Å/ps along z. After drift at step s its z is
+19 + 0.1(s + 1) Å. Project neutrality on the electrodes alone.
+
+With k = 8.9875517923e9 × 1.602176634e−19 / 1e−10 in V Å/e,
+convolution of two normalized Gaussians at separation r gives
+b = k erf(r η₀ η₁ / hypot(η₀,η₁)) / r. Its equal-width limit at
+zero distance gives a,d = k √(2/π) ηᵢ. The two eigenvalues are
+(a+d ± hypot(a−d,2b))/2. Their ratio includes the coupling b.
+The diagonal proxy is max(a,d)/min(a,d).
+
+Putting (Q,−Q) into the energy gives (a+d−2b)Q²/2 minus
+(Ψ₀−Ψ₁−φ₀+φ₁)Q, where φᵢ = k Σⱼ qⱼ erf(ηᵢ rᵢⱼ)/rᵢⱼ.
+Minimizing fixes Q as the linear coefficient in parentheses divided
+by a+d−2b. The observed |Q|/|ΔΨ| [e/V] equals 1/(a+d−2b) in vacuum.
+The ion changes the ratio even at fixed differential response.
+
+Retain the last three group-zero samples at s divisible by the stride.
+For n retained samples use their mean μ and sum (Qᵢ−μ)(Qᵢ₊ₗ−μ)
+over n−l pairs, dividing by n−l. Return zero for unavailable lags.
+The pin uses direct finite sums. The observer stores a ring with O(1)
+insertion and O(n) work per lag, caching the centered window's mean.
+The spectral observer reuses a dense scratch copy and computes only
+eigenvalues in O(m³) once per matrix assembly for m sites.
+
+Compare each nonzero value to 1e−9 relative, each zero to 1e−12 absolute.
+The pin prints JSON Lines including accepted indices and the retained window.
+Below are the printed observables (charge in e, capacitance in e/V and
+covariances in e²). Condition = 1.944092713109559 and proxy = 1.5 throughout.
+C0 is also the population variance. Identical vacuum records are grouped.
+
+```text
+ion stride step Q capacitance C0 C1 C2
+0 1 0-8 -0.04646120690863767 0.04646120690863767 0.0 0.0 0.0
+1 1 0 -0.19878441024004548 0.19878441024004548 0.0 0.0 0.0
+1 1 1 -0.18075194264916772 0.18075194264916772 8.12924718540142e-05 -8.129247185401419e-05 0.0
+1 1 2 -0.16290408339300227 0.16290408339300227 0.0002145682024549552 -1.893346513625043e-09 -0.0003218485169894055
+1 1 3 -0.14533916974312114 0.14533916974312114 0.00020901519516121087 -4.447678673088549e-09 -0.00031351389738447014
+1 1 4 -0.12810570943732175 0.12810570943732175 0.00020182724173319207 -6.103406627942901e-09 -0.0003027286557865323
+1 1 5 -0.11120650088568794 0.11120650088568794 0.00019417938745715184 -6.206901953487501e-09 -0.0002912566673818208
+1 1 6 -0.09460361193082348 0.09460361193082348 0.00018706996762823234 -4.87807241275293e-09 -0.000280595195297523
+1 1 7 -0.07822338467625141 0.07822338467625141 0.00018131708016046451 -2.754346265394253e-09 -0.000271970111548166
+1 1 8 -0.06196077506458927 0.06196077506458927 0.0001775932349964812 -7.68550551315912e-10 -0.00026638831539361915
+1 2 0 -0.19878441024004548 0.19878441024004548 0.0 0.0 0.0
+1 2 1 -0.18075194264916772 0.18075194264916772 0.0 0.0 0.0
+1 2 2 -0.16290408339300227 0.16290408339300227 0.00032184946366266233 -0.00032184946366266233 0.0
+1 2 3 -0.14533916974312114 0.14533916974312114 0.00032184946366266233 -0.00032184946366266233 0.0
+1 2 4 -0.12810570943732175 0.12810570943732175 0.0008326448257523306 -6.503455884045109e-08 -0.001248837169510815
+1 2 5 -0.11120650088568794 0.11120650088568794 0.0008326448257523306 -6.503455884045109e-08 -0.001248837169510815
+1 2 6 -0.09460361193082348 0.09460361193082348 0.0007775857521389114 -9.335181292803125e-08 -0.001166191924582511
+1 2 7 -0.07822338467625141 0.07822338467625141 0.0007775857521389114 -9.335181292803125e-08 -0.001166191924582511
+1 2 8 -0.06196077506458927 0.06196077506458927 0.0007292330754648425 -4.101826932816534e-08 -0.0010937675766586076
 ```

@@ -13,6 +13,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::FixLincs
 
+::: ATV::cpu::md::ConstPotBO
+
+::: ATV::cpu::ChargeChargeAutocorr
+
+::: ATV::cpu::ElastanceObserver
+
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq

@@ -4,10 +4,12 @@
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include <gtest/gtest.h>
 
-using namespace ATV;
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
+
+using namespace ATV;
 
 TEST(ChargeChargeAutocorr, ConstructorRejectsInvalidSourceAndWindow) {
     cpu::md::ConstPotBO bo(1);

@@ -19,7 +19,9 @@ def check(actual, reference):
         raise AssertionError((actual, reference))
 
 
+prefixes = 0
 for line in sys.stdin:
+    prefixes += 1
     pin = json.loads(line)
     if pin["step"] == 0:
         n = 3 if pin["ion"] else 2
@@ -70,3 +72,6 @@ for line in sys.stdin:
             )
         )
     )
+
+if prefixes != 27:
+    raise ValueError(f"Expected 27 pinned prefixes, received {prefixes}")

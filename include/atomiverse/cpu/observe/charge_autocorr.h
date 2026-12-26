@@ -19,9 +19,11 @@ class ConstPotBO;
 /// @brief Streaming \(C_{QQ}(\tau)=\langle \delta Q(t)\delta Q(t+\tau)\rangle\).
 ///
 /// Borrows a non-owning `ConstPotBO*` (caller keeps it alive). Samples
-/// the charge on group zero every `every` end_of_step launches. Both products and mean use only the last max_lag + 1 samples.
+/// the charge on group zero every `every` end_of_step launches.
+/// Both products and mean use only the last max_lag + 1 samples.
 class ChargeChargeAutocorr : public cpu::Observer {
   public:
+    /// @brief Allocate a finite charge history.
     /// @param conp Non-owning pointer to const-pot solver (must outlive this).
     /// @param every Sample stride in MD steps (≥1).
     /// @param max_lag Maximum lag in samples (≥1).
