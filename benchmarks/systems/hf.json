@@ -1,4 +1,11 @@
 {
+  "he": {
+    "id": "he",
+    "label": "Helium",
+    "atomic_numbers": [2],
+    "positions_angstrom": [[0, 0, 0]],
+    "tiers": ["smoke", "acceptance"]
+  },
   "h2": {
     "id": "h2",
     "label": "H2, 0.74 Angstrom",

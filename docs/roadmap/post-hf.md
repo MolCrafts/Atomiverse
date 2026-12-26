@@ -30,7 +30,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| FCI (determinant-driven) | ✓ | ✓ | `FCI<RHF>{mf}.run(frame)` in `cpu::scf` and `cuda::scf` uses all orbitals and electrons up to 14 spatial orbitals and 2,000 determinants. PySCF checks in `regressions/scf/multireference/REFERENCE.md` cover He, H₂, H₂O and H₂O²⁺ in Cartesian STO-3G. |
+| FCI (determinant-driven) | ✓ | ✓ | `FCI<RHF>{mf}.run(frame)` in `cpu::scf` and `cuda::scf` uses all orbitals and electrons up to 14 spatial orbitals and 2,000 determinants. PySCF checks in `regressions/scf/multireference/REFERENCE.md` cover He, H₂, H₂O and H₂O²⁺ in Cartesian STO-3G. CPU Python `scf.FCI(rhf).run(frame)` is checked by `fci.sto3g.energy` within 1e-8 Ha. |
 | Variational selected CI | ◐ | ◐ | C++ `SelectedCI{rhf}.run(frame)` and CPU Python [`SelectedCI(rhf).run(frame)`](../tutorial/methods/scf-multireference.md#selected-ci) compute one real closed-shell ground state with up to 56 orbitals. [PySCF 2.15.1 pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/selected-ci/REFERENCE.md) cover H₂, H₆ and H₈. CUDA 12.4+ conditional graphs support up to 32 Davidson columns in C++. No perturbative correction. |
 | Heat-bath CI | ○ | ○ | |
 

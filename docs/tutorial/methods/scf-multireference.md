@@ -20,6 +20,43 @@ The sections cover CPU only and energies only: CIS(D) on formaldehyde, the
 full-valence CAS(2e,2o) family on H₂, and CASSCF(2,2) on H₂O (core and one
 virtual, so the orbital step runs), all in STO-3G.
 
+### Full CI from Python
+
+This example computes the ground-state energy of H₂ at 0.74 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
+result = scf.FCI(rhf).run(frame)
+print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
+print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
+```
+
+Each call solves RHF afresh. Read the total from `FCIResult.e_fci` and
+the difference from RHF from `FCIResult.e_corr`. Both are read-only and
+in Hartree. The Frame retains the RHF energy in the Frame's units.
+
+FCI uses every orbital and electron of a closed-shell RHF reference.
+For M spatial orbitals and a electrons of each spin, there are
+`comb(M, a) ** 2` determinants. H₂ here has four. A failed SCF, more
+than 14 spatial orbitals or more than 2,000 determinants raises
+`ValueError` before any result is written to the Frame. For a smaller
+active space see CASCI below.
+
 ### Call
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as

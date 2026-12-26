@@ -97,6 +97,11 @@ STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+`--method fci` compares fresh closed-shell RHF and full CI for He, H₂,
+water and the water dication in Cartesian STO-3G. Each RHF, total and
+correlation energy must agree with PySCF within 1e-8 Ha. The largest
+case has seven spatial orbitals and 1,225 determinants.
+
 `--method rmp3` uses the same Cartesian STO-3G systems and times fresh RHF and
 all-electron canonical MP3. It compares the RHF, total, correlation, second-order
 and third-order energies against PySCF RHF and MO integrals with the NumPy
