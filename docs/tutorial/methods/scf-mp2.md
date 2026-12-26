@@ -25,7 +25,7 @@ double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
-Case: `ctest -R '^scf/mp2$'` — sources and oracle record in [`regressions/scf/mp2/`](../../../regressions/scf/mp2/). One section of the case per `##` heading below: `atv_regressions --case scf/mp2 --section <name>`.
+Case: `ctest -R '^scf/mp2$'` — sources and oracle record in [`regressions/scf/mp2/`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/mp2/). One section of the case per `##` heading below: `atv_regressions --case scf/mp2 --section <name>`.
 
 ## CUDA closed-shell MP2
 
