@@ -8,8 +8,8 @@ solves for occupied states on strings of k-points. It returns an owned
 ## Displace one Si atom along the third lattice vector
 
 Run this from the repository root with the PW Python extension installed.
-The displacement adds 0.08 e to the third ionic component. The electronic
-component should change by about −0.08 e.
+The displacement adds 0.04 e to the third ionic component. The electronic
+component should change by about −0.04 e.
 
 ```python
 import molpy
@@ -21,7 +21,7 @@ frame.meta["units_style"] = "electronic"
 cell = 2.715 * (np.ones((3, 3)) - np.eye(3))
 frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
 atoms = molpy.Block()
-for axis, value in zip("xyz", cell @ [0.25, 0.25, 0.27]):
+for axis, value in zip("xyz", cell @ [0.25, 0.25, 0.26]):
     atoms.insert(axis, np.array([0., value]))
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
@@ -52,8 +52,7 @@ and spin channels. It raises `ValueError` if the gap is at most twice the
 band residual target (0.1 × `method.tol` Ha per level). A coarse mesh can
 miss a crossing, so check the gap with denser sampling.
 
-For a
-collinear singlet set `method.spin_polarized = True` and
+For a collinear singlet set `method.spin_polarized = True` and
 `method.multiplicity = 1` before calling `compute`. Compare differences
 modulo the polarization quantum. For example, −1 and +1 e represent
 the same restricted Si total. The quantum is 2 e for restricted calculations
@@ -167,7 +166,13 @@ insulator.
 \(Z_\mathrm{val}=4\) — same family as [pw-lda-si](pw-rks.md#pw-lda-si),
 `berry-polarization` and [bands-dos-si](pw-bands-dos.md#bands-dos-si).
 
-#### Geometry and settings
+#### Archived geometry and settings
+
+The archived 0.02 displacement closes the indirect gap at these settings.
+With six bands, QE 7.6 reports occupied and empty edges of 6.7149 and
+6.6625 eV. The displacement results below describe the historical
+fixed-occupation calculation. `compute` now rejects this geometry in both
+spin modes. The runnable example above uses a displacement of 0.01.
 
 | Setting | Value |
 | ------- | ----- |
