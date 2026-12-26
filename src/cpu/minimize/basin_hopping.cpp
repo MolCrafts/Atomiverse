@@ -93,8 +93,9 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops) {
     std::uniform_real_distribution<double> move(-displacement_, displacement_);
     for (BigInt i = 0; i < hops; ++i) {
         Frame trial(current);
-        const auto* fixed = masked ? trial.span(internal::kAtomFixed) : nullptr;
-        for (auto* axis :
+        const auto* fixed =
+            masked ? trial.span(internal::kAtomFixed).data() : nullptr;
+        for (auto axis :
              {trial.span(kAtom_x), trial.span(kAtom_y), trial.span(kAtom_z)})
             for (int atom = 0; atom < trial.nlocal(); ++atom)
                 if (!fixed || !fixed[atom])
