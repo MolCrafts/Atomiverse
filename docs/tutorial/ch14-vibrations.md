@@ -128,11 +128,9 @@ and the central difference of the force gives one row of the Hessian. For $N$
 atoms that is $6N$ force evaluations plus one reference — a fixed budget with
 no convergence loop.
 
-That fixed-budget, no-early-stop structure is what
-[`cpu::vib::Hessiancpu::Driver<vib::Phase>`), like
-`MD` and `Minimize`, but with its own phase enum and **no termination
-criterion at all** — the displacement schedule *is* the budget, and there is
-nothing to converge. Its phase order —
+`cpu::vib::Hessian` derives from `cpu::Driver<vib::Phase>`. Its displacement
+schedule fixes the number of steps, so it needs no termination criterion.
+The phases run in this order.
 
 ```text
 setup → displace → force → accumulate → diagonalize → thermochem → end_of_step
@@ -233,6 +231,28 @@ water, 3 for ammonia, 12 for methane).
 Pressure follows the run units. In metal units, pass 1.01325 bar for
 one atmosphere. Each successful call replaces `driver.last_result()`.
 Copy the returned result to keep an earlier spectrum and its corrections.
+
+### Replaying the oxygen spring example
+
+For a fixed-geometry check, use the [standalone Hessian client](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds)
+built as `fd_gpu`. It calls `ATV::cuda::vib::Hessian(350, 2.5, 3, 2)` for
+triplet oxygen at 350 K and 2.5 bar. The two sites are 1.25 Å apart.
+The zero-rest-length spring has curvature 4 eV/Å².
+
+```bash
+./fd_gpu --rrho <<'EOF'
+2 1 4 0
+8 0 0 0
+8 0 0 1.25
+0 1
+350 2.5 3 2
+EOF
+```
+
+The second line gives the stretch frequency (368.747133 cm⁻¹).
+The last value on the third line is `g_thermal` (−0.022573196 Eh).
+A negative frequency counts as an imaginary mode and contributes
+nothing to the oscillator sums.
 
 **The electronic energy $E_0$ is carried as zero** inside the port
 ([`thermochem.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/src/cpu/vibration/thermochem.cpp)):
