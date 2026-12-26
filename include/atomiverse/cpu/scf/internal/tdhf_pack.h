@@ -14,7 +14,7 @@
 /// negative ω² is exactly the link-08 instability of the channel's (A+B)
 /// block (triplet instability ⇒ imaginary ω) and throws — no fallback.
 ///
-/// Small rotation spaces solve densely; above `dense_threshold` both solvers
+/// Small rotation spaces and full RPA spectra solve densely. Other requests
 /// run a deterministic matrix-free Davidson over σ± products only (the RPA
 /// path is the reduced-subspace scheme of Stratmann, Scuseria & Frisch,
 /// J. Chem. Phys. 109, 8218 (1998), DOI 10.1063/1.477483: (A−B) is
@@ -49,7 +49,7 @@ class TDHFPack {
         : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc) {}
 
     /// @brief Rotation-space size at or below which the solvers build the
-    ///        dense matrices; above it, the matrix-free Davidson path
+    ///        dense matrices. Full RPA spectra always use dense matrices.
     ///        (dimensionless; member, not a config bag —
     ///        `StabilityAnalysis::dense_threshold` precedent).
     int dense_threshold = 512;

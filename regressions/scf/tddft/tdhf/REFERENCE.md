@@ -115,7 +115,9 @@ workspace. This avoids polling a convergence scalar after each Jacobi
 sweep. It trades the smaller projected Davidson problem for full spectral
 checks and matrix products across the entire response space.
 For n basis functions and m pairs, transformation costs O(n⁵),
-the eigensystems O(m³), and storage O(n⁴ + m²). The CPU uses Davidson
+the eigensystems O(m³), and storage O(n⁴ + m²). The CPU uses the same
+dense reduction for complete spectra, since a Davidson basis seeded with
+every root already spans the full space. For partial spectra it uses Davidson
 above 512 pairs. The asymmetric water trimer (57 Cartesian functions,
 15 occupied, 42 virtual) checks its isolated first root in both channels.
 The full PySCF pin records the next gap as well.

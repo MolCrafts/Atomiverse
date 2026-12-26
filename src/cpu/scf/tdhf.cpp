@@ -5,6 +5,7 @@
 ///        `TDHF` (`pyscf.tdscf.rhf.TDHF`), `TDDFT` (`rks.TDDFT` /
 ///        `uks.TDDFT`), `SfTDA` / `SfTDHF`. @see internal/tdhf_pack.h, tdhf.h.
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 
 #include <algorithm>
@@ -98,17 +99,12 @@ std::vector<int> seed_indices(const RealVector& diag, int k) {
     return order;
 }
 
-/// (A−B)^{p} for the Hermitian RPA reduction (p = ±1/2). The shared
-/// `linalg::sym_power` CLAMPS eigenvalues at the floor, but the reduction
-/// needs (A−B) genuinely positive definite — preserve the pre-refactor
-/// throw-on-λ_min≤floor guard here, then defer the power to the shared
-/// primitive (bit-identical on a PD reference; the extra symmetrization the
-/// old copy did is absorbed downstream when M = TᵀMpT is symmetrized).
-RealMatrix checked_sym_power(const RealMatrix& M, double p, double floor,
-                             const char* what) {
-    auto [s, U] = xt::linalg::eigh(M);
-    (void)U;
-    if (s(0) <= floor)
+// The Hermitian reduction requires a positive definite A−B even when
+// the lowest eigenvalue is close to zero. Never clamp an unstable mode.
+auto checked_modes(const RealMatrix& M, const char* what) {
+    auto modes = xt::linalg::eigh(M);
+    const auto& s = std::get<0>(modes);
+    if (s(0) <= kAmBFloor)
         throw std::runtime_error(
             std::string(what)
             + ": (A - B) is not positive definite "
@@ -116,7 +112,7 @@ RealMatrix checked_sym_power(const RealMatrix& M, double p, double floor,
             + std::to_string(s(0))
             + " Ha) — the Hermitian RPA reduction is undefined for this "
               "reference (no fallback)");
-    return linalg::sym_power(M, p, floor, what);
+    return modes;
 }
 
 /// The reduced-RPA ω² gate: negative beyond tolerance ⇒ channel instability
@@ -167,8 +163,10 @@ TDHFPack::Roots TDHFPack::tda(int n_states) const {
 
 TDHFPack::Roots TDHFPack::rpa(int n_states) const {
     check_n_states_(n_states);
-    return (hessian_.n_ov() <= dense_threshold) ? rpa_dense_(n_states)
-                                                : rpa_davidson_(n_states);
+    // A complete spectrum would seed Davidson with the entire basis.
+    return (n_states == hessian_.n_ov() || hessian_.n_ov() <= dense_threshold)
+               ? rpa_dense_(n_states)
+               : rpa_davidson_(n_states);
 }
 
 TDHFPack::Roots TDHFPack::tda_dense_(int n_states) const {
@@ -194,39 +192,50 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states) const {
     RealMatrix Mp = hessian_.dense_plus(ch_, alpha_hf_);
     if (fxc_)
         Mp += 2.0 * fxc_->dense();
-    const RealMatrix Mm = hessian_.dense_minus(ch_, alpha_hf_);
-    const RealMatrix T = checked_sym_power(Mm, 0.5, kAmBFloor, "TDHFPack::rpa");
-    const RealMatrix Ti =
-        checked_sym_power(Mm, -0.5, kAmBFloor, "TDHFPack::rpa");
-
-    RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
-    const std::size_t n = M.shape()[0];
-    for (std::size_t r = 0; r < n; ++r)
-        for (std::size_t c = r + 1; c < n; ++c) {
+    // With A−B = U D Uᵀ, solve in its eigenbasis. Batching all roots
+    // needs only the factors U√D and U/√D, never a full inverse.
+    using linalg::internal::gemm;
+    auto [d, U] =
+        checked_modes(hessian_.dense_minus(ch_, alpha_hf_), "TDHFPack::rpa");
+    const int n = hessian_.n_ov();
+    RealMatrix factor = U;
+    for (int j = 0; j < n; ++j) {
+        const double scale = std::sqrt(d(j));
+        for (int i = 0; i < n; ++i) {
+            factor(i, j) *= scale;
+            U(i, j) /= scale;
+        }
+    }
+    RealMatrix M = RealMatrix::from_shape(Mp.shape());
+    gemm('N', 'N', n, n, n, 1., Mp.data(), n, factor.data(), n, 0., M.data(),
+         n);
+    gemm('T', 'N', n, n, n, 1., factor.data(), n, M.data(), n, 0., Mp.data(),
+         n);
+    std::swap(M, Mp);
+    for (int r = 0; r < n; ++r)
+        for (int c = r + 1; c < n; ++c) {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
     auto [w2, Z] = xt::linalg::eigh(M); // ascending ω²
 
-    const std::size_t k = static_cast<std::size_t>(n_states);
     Roots out;
-    out.omega = xt::zeros<double>({k});
-    out.X = xt::zeros<double>({k, n});
-    out.Y = xt::zeros<double>({k, n});
-    for (std::size_t s = 0; s < k; ++s) {
-        check_omega2(w2(s), static_cast<int>(s));
-        const double omega = std::sqrt(w2(s));
-        out.omega(s) = omega;
-        // (X+Y) = ω^{-1/2} T z, (X−Y) = ω^{1/2} T^{-1} z ⇒ XᵀX − YᵀY = zᵀz = 1.
-        for (std::size_t r = 0; r < n; ++r) {
-            double xpy = 0.0, xmy = 0.0;
-            for (std::size_t c = 0; c < n; ++c) {
-                xpy += T(r, c) * Z(c, s);
-                xmy += Ti(r, c) * Z(c, s);
-            }
-            xpy /= std::sqrt(omega);
-            xmy *= std::sqrt(omega);
+    out.omega = xt::zeros<double>({n_states});
+    out.X.resize({n_states, n});
+    out.Y.resize({n_states, n});
+    // Store (X±Y)ᵀ in the output buffers before combining the two.
+    gemm('T', 'T', n_states, n, n, 1., Z.data(), n, factor.data(), n, 0.,
+         out.X.data(), n_states);
+    gemm('T', 'T', n_states, n, n, 1., Z.data(), n, U.data(), n, 0.,
+         out.Y.data(), n_states);
+    for (int s = 0; s < n_states; ++s) {
+        check_omega2(w2(s), s);
+        out.omega(s) = std::sqrt(w2(s));
+        const double scale = std::sqrt(out.omega(s));
+        for (int r = 0; r < n; ++r) {
+            const double xpy = out.X(s, r) / scale;
+            const double xmy = out.Y(s, r) * scale;
             out.X(s, r) = 0.5 * (xpy + xmy);
             out.Y(s, r) = 0.5 * (xpy - xmy);
         }
@@ -386,10 +395,11 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
                 Q(p, q) = sm;
                 Q(q, p) = sm;
             }
+        checked_modes(Q, "TDHFPack::rpa(davidson)");
         const RealMatrix Qh =
-            checked_sym_power(Q, 0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
+            linalg::sym_power(Q, 0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
         const RealMatrix Qih =
-            checked_sym_power(Q, -0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
+            linalg::sym_power(Q, -0.5, kAmBFloor, "TDHFPack::rpa(davidson)");
         RealMatrix M = xt::linalg::dot(Qh, RealMatrix(xt::linalg::dot(P, Qh)));
         for (int r = 0; r < m; ++r)
             for (int c = r + 1; c < m; ++c) {
