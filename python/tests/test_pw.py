@@ -127,6 +127,7 @@ def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.) -> "mol
 
     @param stretch: Displacement of atom 1 along x [Å]; 0 is the ideal
         diamond geometry.
+    @param a3: Additional fractional displacement along the third cell vector.
     @param with_box: When false the cell is left unset — the reachable
         degenerate case for the fail-loud gate (molpy itself refuses a
         singular cell matrix, raising ValueError("SingularCell")).

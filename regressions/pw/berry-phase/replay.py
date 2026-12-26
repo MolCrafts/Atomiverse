@@ -25,7 +25,11 @@ def system(name, spin, displacement):
     if name == "h2":
         z, mass, potential = 1, 1.008, GthPseudopotential(1, "GTH-PBE-q1")
     else:
-        z, mass, potential = 14, 28.0855, UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+        z, mass, potential = (
+            14,
+            28.0855,
+            UpfPseudopotential("tests/data/pw/Si_lda_nc.upf"),
+        )
     atoms.insert("atomic_number", np.full(len(frac), z, dtype=np.uint32))
     atoms.insert("mass", np.full(len(frac), mass))
     frame["atoms"] = atoms
@@ -53,16 +57,32 @@ def check(pin, result, cell):
     el_error = distance(result.p_el_frac - electronic, 2 if pin["spin"] == 1 else 1)
     total_error = distance(result.p_frac - total, quantum)
     energy_error = abs(result.energy_ry - pin["energy_ry"]) / 2
-    print(json.dumps(dict(cell=pin["cell"], spin=pin["spin"], delta=pin["displacement"],
-                          qe=pin["version"], error_ha=energy_error,
-                          electronic_error_e=el_error.tolist(), total_error_e=total_error.tolist(),
-                          converged=result.scf_converged, total_e=result.p_frac)), flush=True)
+    print(
+        json.dumps(
+            dict(
+                cell=pin["cell"],
+                spin=pin["spin"],
+                delta=pin["displacement"],
+                qe=pin["version"],
+                error_ha=energy_error,
+                electronic_error_e=el_error.tolist(),
+                total_error_e=total_error.tolist(),
+                converged=result.scf_converged,
+                total_e=result.p_frac,
+            )
+        ),
+        flush=True,
+    )
     assert result.scf_converged and all(result.computed)
     assert energy_error <= 1e-5
-    assert max(el_error) <= .01 and max(total_error) <= .01
+    assert max(el_error) <= 0.01 and max(total_error) <= 0.01
     assert all(-quantum / 2 < v <= quantum / 2 for v in result.p_frac)
-    np.testing.assert_allclose(np.array(result.phase_el) / np.pi, result.p_el_frac, atol=1e-12, rtol=0)
-    np.testing.assert_allclose(result.dipole_e_ang, result.p_frac @ cell, atol=1e-9, rtol=0)
+    np.testing.assert_allclose(
+        np.array(result.phase_el) / np.pi, result.p_el_frac, atol=1e-12, rtol=0
+    )
+    np.testing.assert_allclose(
+        result.dipole_e_ang, result.p_frac @ cell, atol=1e-9, rtol=0
+    )
 
 
 if __name__ == "__main__":
@@ -77,12 +97,12 @@ if __name__ == "__main__":
             continue
         if not delta:
             ideal[spin] = result
-            np.testing.assert_allclose(result.p_ion_frac, [1]*3, atol=1e-9, rtol=0)
-            assert max(distance(result.p_frac, .5)) < .05
+            np.testing.assert_allclose(result.p_ion_frac, [1] * 3, atol=1e-9, rtol=0)
+            assert max(distance(result.p_frac, 0.5)) < 0.05
         else:
             initial = ideal[spin]
-            assert abs(result.p_ion_frac[2] - initial.p_ion_frac[2] - .08) <= 1e-9
+            assert abs(result.p_ion_frac[2] - initial.p_ion_frac[2] - 0.08) <= 1e-9
             q = pin["phases"][2]["modulus"]
-            assert distance(result.p_frac[2] - initial.p_frac[2], q) / delta < .5
+            assert distance(result.p_frac[2] - initial.p_frac[2], q) / delta < 0.5
             # Negative control: dropping the electronic term must fail the total gate.
-            assert distance(result.p_ion_frac[2] - pin["phases"][2]["total"], q) > .01
+            assert distance(result.p_ion_frac[2] - pin["phases"][2]["total"], q) > 0.01
