@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/minimize/basin_hopping.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
+#include "cpu/driver/driver_test_helpers.h"
 #include <gtest/gtest.h>
 
 namespace ATV::cpu::minimizer {
@@ -11,6 +13,28 @@ TEST(BasinHopping, ConstructorRejectsInvalidParameters) {
         EXPECT_THROW(BasinHopping(local, 1, bad, 0, 1), std::invalid_argument);
     }
     EXPECT_THROW(BasinHopping(local, 1, 1, 0, 0), std::invalid_argument);
+}
+
+TEST(BasinHopping, RunRejectsIncompleteSourcesBeforeInitialQuench) {
+    atv_test::StubProbeEnergy energy;
+    atv_test::StubProbeForce force;
+    Component* sources[] = {&energy, &force};
+    for (auto* source : sources) {
+        Minimize local;
+        local.set_optimizer(SteepestDescent(0.01));
+        local.set_evaluator_ref(*source);
+        BasinHopping search(local, 1, 0.1, 42, 50);
+        auto frame = atv_test::make_trivial_frame();
+        try {
+            search.run(frame, 0);
+            ADD_FAILURE() << source->name() << " alone was accepted";
+        } catch (const std::invalid_argument& error) {
+            const auto missing = source == &energy ? "force" : "energy";
+            EXPECT_NE(std::string(error.what()).find(missing),
+                      std::string::npos)
+                << error.what();
+        }
+    }
 }
 
 class BasinAcceptance : public ::testing::Test {
