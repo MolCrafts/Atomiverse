@@ -795,6 +795,16 @@ cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
 
 [[capabilities]]
+id = "optimization.path.ci-neb"
+chapter = "optimization.md"
+label = "CI-NEB"
+scope = "Python NEB with tagged harmonic or Class2 bonds, Cartesian interpolation and band L-BFGS."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+
+[[capabilities]]
 id = "excited-states.ip-adc2"
 chapter = "excited-states.md"
 label = "Closed-shell IP-ADC(2)"

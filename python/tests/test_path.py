@@ -77,6 +77,9 @@ def test_run_rejects_invalid_inputs():
         band.run(endpoint(kind=1), 1)
     with pytest.raises(ValueError, match="tangent"):
         band.run(endpoint(), 1)
+    band.set_evaluator(BondHarmonic([], []))
+    with pytest.raises(ValueError, match="bond type"):
+        band.run(endpoint(1.0), 1)
     for field in ("units", "boxes", "identities"):
         start = endpoint(1.0)
         if field == "units":

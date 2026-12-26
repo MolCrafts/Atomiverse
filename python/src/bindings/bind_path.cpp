@@ -22,12 +22,13 @@ using namespace ATV;
 namespace ATV::cpu::path {
 
 // The optimizer already packs the evaluated coordinates and negative projected
-// forces before moving. Retain just the matching energies until Python export.
+// forces before moving. Keep matching physical metadata for export.
 class EvaluatedBand final : public Component {
   public:
     EvaluatedBand(const NebCoupling& coupling, const BandLBFGS& optimizer,
                   int count)
-        : coupling_(coupling), optimizer_(optimizer), energies_(count) {}
+        : coupling_(coupling), optimizer_(optimizer), energies_(count),
+          stresses_(count) {}
     std::string name() const override { return "evaluated_band"; }
     void launch(const LaunchContext& ctx) override {
         auto& band = *ctx.runtime.path.replicas;
@@ -38,6 +39,7 @@ class EvaluatedBand final : public Component {
             band.set_converged(1, false);
         for (int i = 0; i < band.size(); ++i) {
             energies_[i] = band.frame(i).meta.get(kEnergy);
+            stresses_[i] = band.frame(i).meta.get(kStress);
             if (!std::isfinite(energies_[i])
                 || !std::isfinite(optimizer_.image_max_force_[i]))
                 throw std::runtime_error("NEB: nonfinite energy or force");
@@ -46,6 +48,8 @@ class EvaluatedBand final : public Component {
 
     void write(int image, Frame& f) const {
         f.meta.get(kEnergy) = energies_[image];
+        f.meta.get(kEnergyBond) = energies_[image];
+        f.meta.get(kStress) = stresses_[image];
         constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
         constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
         for (int d = 0; d < 3; ++d) {
@@ -63,6 +67,7 @@ class EvaluatedBand final : public Component {
     const NebCoupling& coupling_;
     const BandLBFGS& optimizer_;
     std::vector<double> energies_;
+    std::vector<MetaF64x6> stresses_;
 };
 } // namespace ATV::cpu::path
 
@@ -170,7 +175,8 @@ struct NEB {
         };
         check_identity(kAtom_type);
         check_identity(kAtom_atomic_number);
-        if (bonds(initial) != bonds(end))
+        const auto topology = bonds(initial);
+        if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
 
         using path::Phase;
@@ -191,6 +197,13 @@ struct NEB {
         {
             const auto& p =
                 nb::cast<const cpu::task::BondHarmonicParams&>(evaluator);
+            for (const auto& bond : topology) {
+                const auto type = static_cast<std::size_t>(bond[2]);
+                if (type >= p.K.size() || type >= p.r0.size()
+                    || !std::isfinite(p.K[type]) || !std::isfinite(p.r0[type]))
+                    throw std::invalid_argument(
+                        "NEB requires finite K and r0 for each bond type");
+            }
             driver.on(Phase::force).add(cpu::BondHarmonic{p.K, p.r0});
         }
         driver.on(Phase::couple).add_ref(coupling);
