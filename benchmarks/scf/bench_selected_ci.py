@@ -21,6 +21,14 @@ for label, (select, prune) in zip(
             tiers.append("performance")
         systems.append(System(id=name, label=name, atomic_numbers=[1] * len(xyz),
                               positions_angstrom=xyz, tiers=tiers))
+    if label == "default":
+        # Extend the asymmetric chain by three dimers for the larger timing case.
+        xyz = _deck["hydrogen"]["H8"] + [
+            [0.04, 0.5, 8.1], [0.14, 0.6, 8.88], [0.8, 0.4, 10.0],
+            [0.9, 0.4, 10.74], [0.3, 0.6, 12.1], [0.4, 0.5, 12.88],
+        ]
+        systems.append(System(id="H14", label="Asymmetric H14", atomic_numbers=[1] * len(xyz),
+                              positions_angstrom=xyz, tiers=["performance"]))
     ci = dict(select_cutoff=select, ci_coeff_cutoff=prune, tol=1e-12, start_tol=3e-4,
               tol_decay_rate=0.3, level_shift=1e-3, max_space=12, max_cycle=100)
     _rows.append(Row(
