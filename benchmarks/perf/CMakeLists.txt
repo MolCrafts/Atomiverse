@@ -105,11 +105,14 @@ atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
                REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES minimize/cell_cuda.cu
+               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 # vibration
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 atv_perf_cases(SOURCES vibration/hessian_lj_cpu.cpp REQUIRES VIB POTENTIALS NEIGHBOR EVALUATE FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
