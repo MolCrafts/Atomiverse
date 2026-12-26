@@ -184,3 +184,23 @@ TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs) {
     EXPECT_THROW(cpu::lowdin_charge(sys.handle(), frame),
                  std::invalid_argument);
 }
+
+// At 12 bohr S12 = exp(-72). Only the second alpha MO is occupied.
+TEST(Lowdin, LowdinChargeAndSpinFollowPromotedOccupation) {
+    SyntheticSystem sys{{{0, 0, 0}, {0, 0, 12}}};
+    cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
+    cpu::linalg::RealVector eps = {-1., 1.};
+    cpu::linalg::RealVector alpha = {0., 1.}, beta = {1., 0.};
+    sys.det =
+        std::make_shared<SlaterDeterminant>(C, eps, alpha, 1, C, eps, beta, 1);
+    auto frame =
+        frame_at({{0, 0, 0}, {0, 0, 12 * units::kBohrInAngstrom}}, {1, 1});
+    const auto q = cpu::lowdin_charge(sys.handle(), frame);
+    const auto spin = cpu::lowdin_spin(sys.handle(), frame);
+    ASSERT_EQ(q.size(), 2u);
+    ASSERT_EQ(spin.size(), 2u);
+    EXPECT_NEAR(q[0], 0., 1e-12);
+    EXPECT_NEAR(q[1], 0., 1e-12);
+    EXPECT_NEAR(spin[0], -1., 1e-12);
+    EXPECT_NEAR(spin[1], 1., 1e-12);
+}

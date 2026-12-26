@@ -65,6 +65,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -421,6 +422,71 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     bind_single_point(uhf);
+
+    using ATV::cpu::scf::DeltaScfResult;
+    using ATV::cpu::scf::MomStyle;
+    nb::enum_<MomStyle>(m, "MomStyle")
+        .value("IMOM", MomStyle::IMOM)
+        .value("MOM", MomStyle::MOM);
+    nb::class_<DeltaScfResult>(
+        m, "DeltaScfResult", nb::dynamic_attr(),
+        "Ground and excited energies [Ha], gap [eV], excited convergence and "
+        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
+        "None.")
+        .def_ro("e_ground", &DeltaScfResult::e_ground)
+        .def_ro("e_excited", &DeltaScfResult::e_excited)
+        .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
+        .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("iterations", &DeltaScfResult::iterations);
+    uhf.def(
+        "delta_scf",
+        [](MethodHandle<UHF>& self, nb::object frame, int from, int to,
+           nb::object style, bool lowdin) {
+            MomStyle selection;
+            if (nb::isinstance<nb::str>(style)) {
+                const auto name = nb::cast<std::string>(style);
+                if (name == "imom")
+                    selection = MomStyle::IMOM;
+                else if (name == "mom")
+                    selection = MomStyle::MOM;
+                else
+                    throw std::invalid_argument(
+                        "style must be 'imom' or 'mom'");
+            } else {
+                selection = nb::cast<MomStyle>(style);
+            }
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            std::vector<double> charge, spin;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to, selection);
+                if (!(result.e_excited > result.e_ground))
+                    throw std::runtime_error(
+                        "UHF.delta_scf: excited root collapsed");
+                if (lowdin) {
+                    const auto outputs = self.method.result_handle();
+                    charge = ATV::cpu::lowdin_charge(outputs, work);
+                    spin = ATV::cpu::lowdin_spin(outputs, work);
+                }
+            }
+            auto out = nb::cast(std::move(result));
+            out.attr("lowdin_charge") =
+                lowdin ? nb::cast(to_vector_array(charge)) : nb::none();
+            out.attr("lowdin_spin") =
+                lowdin ? nb::cast(to_vector_array(spin)) : nb::none();
+            ATV::cpu::to_molpy(work, *fref);
+            return out;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        nb::arg("style") = "imom", nb::kw_only(), nb::arg("lowdin") = false,
+        "Promote one alpha electron (zero-based occupied to virtual MO). "
+        "Use 'imom' for a frozen reference or 'mom' to update it each cycle. "
+        "Return DeltaScfResult and publish the excited energy on success. "
+        "lowdin=True adds normalized excited-state charges in frame units and "
+        "alpha minus beta electron counts per atom. Invalid promotions raise "
+        "ValueError. Failed convergence or root collapse raises RuntimeError.");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(
