@@ -8,7 +8,11 @@ from time import perf_counter
 
 import numpy as np
 from lammps import lammps
-from replay import FeneExpand, MD, NeighborList, VelocityVerlet, chain_frame
+from replay import chain_frame
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.bond import FeneExpand
 from atomiverse.potentials.pair import LJCut
 
 SIDE = 37

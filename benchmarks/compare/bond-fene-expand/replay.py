@@ -59,9 +59,9 @@ def dimer(driver, pin, delta):
 
 
 def replay():
+    pins = [json.loads(line) for line in PINS.read_text().splitlines()]
     for driver in (Evaluate, MD):
-        for line in PINS.read_text().splitlines():
-            pin = json.loads(line)
+        for pin in pins:
             assert pin["lammps"] == 20250722
             try:
                 actual = dimer(driver, pin, pin["delta"])
@@ -85,7 +85,8 @@ def replay():
                         values=actual.tolist(),
                         rejected_zero_shift=control,
                     )
-                )
+                ),
+                flush=True,
             )
 
 

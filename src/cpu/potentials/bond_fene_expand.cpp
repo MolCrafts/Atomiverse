@@ -1,20 +1,20 @@
 /// @file cpu/potentials/bond_fene_expand.cpp
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <spdlog/spdlog.h>
 
 #include <atomic>
 #include <cmath>
-#include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
 #endif
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu {
 
 BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0,
                                std::vector<double> epsilon,
@@ -54,18 +54,17 @@ void BondFeneExpand::build(const BuildContext& ctx) {
 
 void BondFeneExpand::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    const auto num_bond = f.span(kAtom_num_bond);
-    const auto bond_atom = f.span(kAtom_bond_atom);
-    const auto bond_type = f.span(kAtom_bond_type);
-
-    const md::ResolveView rv(ctx);
-    const int nlocal = rv.n_local();
-
     if (cache_.stale(ctx)) {
+        const auto num_bond = f.span(kAtom_num_bond);
+        const auto bond_atom = f.span(kAtom_bond_atom);
+        const auto bond_type = f.span(kAtom_bond_type);
+
+        const md::ResolveView rv(ctx);
+
         cache_.flat.clear();
         cache_.rows = 0;
         cache_.dropped_at_build = 0;
-        for (int i = 0; i < nlocal; ++i) {
+        for (int i = 0; i < rv.n_local(); ++i) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
                 const int j = rv.resolve(bond_atom(i, m));
@@ -165,8 +164,6 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
             }
             forces.store(c, energy_total, vir_local);
         });
-    const double energy_total = forces.energy();
-    const md::Voigt6 vir = forces.virial();
 
     if (invalid)
         throw std::runtime_error(
@@ -177,13 +174,13 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
     if (clamped)
         spdlog::warn("BondFeneExpand: stretched bond, clamping q to 0.1");
 
+    const double energy_total = forces.energy();
     f.meta.get(kEnergy) += energy_total;
     f.meta.get(kEnergyBond) += energy_total;
     if (ctx.stress_requested)
-        vir.flush_to(f.meta.get(kStress));
+        forces.virial().flush_to(f.meta.get(kStress));
 }
 
 void BondFeneExpand::destroy(const DestroyContext&) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

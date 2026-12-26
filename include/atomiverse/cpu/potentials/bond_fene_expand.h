@@ -5,7 +5,6 @@
 
 #include "atomiverse/cpu/potentials/bond.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
-#include "atomiverse/cpu/potentials/force_scratch.h"
 
 namespace ATV::cpu {
 
