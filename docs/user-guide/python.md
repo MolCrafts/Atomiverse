@@ -73,7 +73,7 @@ source tree and compatible ABI. `install` replaces the installed molpy wheel
 with the one built from that checkout. No molpy release is pinned yet.
 
 **Modules** are positional on `config` only: `md`, `minimize`, `mc`, `evaluate`,
-`vib`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
+`vib`, `fem`, `path`, `hf`, `pw`, `gpw`, `am1`, `cuda`, `kspace`, `potentials`,
 `neighbor`. The wheel contains **exactly** the modules listed (plus their
 closure) — every other product module is set OFF. Enabling `md` / `mc` /
 `minimize` auto-enables `potentials` + `neighbor`; `path` pulls in
@@ -178,6 +178,10 @@ Current surface:
   registered force source) and `HessianResult` (wavenumbers, normal modes,
   RRHO thermochemistry). Present when the `vib` module is built
   (`python -m atomiverse config md vib …`).
+- **Static finite elements** — `StaticProblem` over tetrahedral meshes, with
+  `Elasticity` or `Conduction` as the weak form. Present when the `fem` module
+  is built (`python -m atomiverse config fem …`); see
+  [Finite elements](finite-elements.md).
 - **Monte Carlo** — the `MC` driver for NVT, NPT and μVT sampling,
   with `TranslateMove`, `VolumeMove`,
   `InsertDeleteMove` and `MoveSelector`. Present when the `mc` module is
@@ -379,7 +383,7 @@ from atomiverse import forcefield as avff
 mol = mp.io.smiles.read_smiles("C[N+](C)(C)CCBr").to_atomistic()
 mol, _ = mp.conformer.Conformer(seed=1).generate(mol)
 typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
-gaff = mp.ff.typifier.GaffTypifier(parameter_set="gaff2")
+gaff = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
 typed = gaff.typify(typed)
 ff = gaff.forcefield()                       # pair lj/cut + pair coul/cut, ...
 
@@ -1268,6 +1272,66 @@ own.
 | `Thermo(freq)` | end_of_step | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Weighted CHARMM torsions
+
+Use `DihedralCharmm(K, n, delta, weights, lj14)` with `Evaluate` or `MD` to
+include an unswitched LJ and Coulomb interaction between the first and last
+atoms of each torsion. The three-argument form computes just the angle.
+The optional arguments belong together. Each dihedral type has one weight
+in [0, 1]. It scales the pair energy and forces even when K is zero.
+The angular energy is independent of the weight.
+
+This four-site chain uses reduced LJ units on a single GPU. Keep the entire
+chain in one frame. For CPU execution, set `device="cpu"`. The distance
+between the ends is √3, so the half-weight Coulomb contribution is −1/(2√3).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 1., 1., 1.]))
+atoms.insert("y", np.array([0., 0., 1., 1.]))
+atoms.insert("z", np.array([0., 0., 0., 1.]))
+atoms.insert("mass", np.ones(4))
+atoms.insert("charge", np.array([1., 0., 0., -1.]))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["atoms"] = atoms
+for name, ends, count in [("bonds", "ij", 3), ("dihedrals", "ijkl", 1)]:
+    block = molpy.Block()
+    for offset, end in enumerate(ends):
+        block.insert("atom" + end, np.arange(offset, offset + count, dtype=np.uint32))
+    block.insert("type_id", np.zeros(count, dtype=np.uint32))
+    frame[name] = block
+
+sim = av.Evaluate(device="cuda", units="lj")
+lj14 = [av.LJTypeCoeff(0, 0, 0.25, 1.0)]
+sim.set_evaluator(av.DihedralCharmm([0.0], [1], [0.0], [0.5], lj14))
+sim.run(frame)
+print(frame.meta["energy_pair"], frame.meta["energy_dihedral"])
+```
+
+Index K (run energy), n (positive integer), phase (radians) and weight by
+raw dihedral type. Give each unordered atom-type pair at most one
+`LJTypeCoeff(i, j, epsilon, sigma)` in run energy and length units, without
+a cutoff. Missing cross rows mix diagonal epsilon geometrically and sigma
+arithmetically. To inherit ordinary LJ values, pass those rows explicitly.
+
+Positive weights require a complete frame with unique atom identities,
+charges, atom types and bonds. The torsion must follow a shortest three-bond
+path. Each registration counts toward the same limit of one per endpoint
+pair, even if you register the same evaluator twice or reverse the atom
+order. Split the weight across equivalent paths or give
+extra Fourier terms zero weight. For ordinary nonbonded interactions use
+`PairLJCut` and/or `PairCoulCut` with `s14=0`, the run Coulomb constant
+and the same rRESPA level as the torsion. Setup rejects other pair styles
+whose exclusions it cannot verify. The force-field compiler still rejects
+CHARMM weights. Register the evaluator directly as above.
 
 #### Trajectories: MrecRecorder
 

@@ -1,14 +1,6 @@
 /// @file cpu/scf/rys_roots_iterative.h
-/// @brief Iterative Rys-quadrature root finder for nroots 6 and 7
-///        (f-shell electron-repulsion integrals).
-///
-/// The closed-form rys_root1..5 fits (rys_roots.cpp) cover nroots <= 5,
-/// sufficient for d-shells (Ltot <= 8). f-shells push Ltot to 12, and a
-/// derivative of an (f,f|f,f) quartet to Ltot = 13, both of which need a
-/// 7-point Rys quadrature. libcint does NOT extend its closed-form
-/// Chebyshev fits to nroots 6-7 — high-order fits degrade badly in the
-/// intermediate-T regime — and instead switches to an iterative scheme.
-/// This unit ports that scheme.
+/// @brief Iterative Rys-quadrature root finder for nroots 6 through 9
+///        (f and g orbital shells). The closed-form fits stop at five.
 ///
 /// Algorithm (libcint `CINTrys_schmidt`, src/rys_roots.c, BSD-2):
 ///   1. Compute the Boys-like "gamma incomplete" moments
@@ -27,12 +19,8 @@
 ///      and recover the weight from the orthonormal-polynomial sum
 ///        w = 1 / (1/F_0 + sum_{j>=1} P_j(r)^2).
 ///
-/// This is the modified-Gram-Schmidt branch of libcint's nroots-6/7
-/// `segment_solve(CINTrys_jacobi, CINTrys_schmidt)`. It is numerically
-/// robust across the full small/intermediate/large-x range for the
-/// 6- and 7-root orders required by f-shell ERIs (validated to <= 1e-10
-/// against libcint and against the Rys quadrature moment identity in
-/// tests/cpu/scf/test_rys_roots.cpp).
+/// Use the Jacobi/Wheeler branch through x=11, Schmidt above it.
+/// Tests check Boys moments through order 2*nroots-1.
 ///
 /// Upstream attribution:
 ///   libcint: https://github.com/sunqm/libcint (BSD 2-clause)
@@ -50,11 +38,11 @@ namespace scf {
 namespace native {
 
 /// @brief Largest Rys order handled by the iterative finder.
-/// @details f-shell ERIs need 7 roots ((f,f|f,f): Ltot = 12; its first
-///   derivative: Ltot = 13 — both map to N = floor(Ltot/2)+1 = 7).
-constexpr int kIterativeRysMaxRoots = 7;
+/// @details g-shell ERIs need 9 roots ((g,g|g,g): Ltot = 16; its first
+///   derivative: Ltot = 17 — both map to N = floor(Ltot/2)+1 = 9).
+constexpr int kIterativeRysMaxRoots = 9;
 
-/// @brief Compute Rys quadrature roots and weights for nroots 6 or 7
+/// @brief Compute Rys quadrature roots and weights for nroots 6 through 9
 ///        via the iterative modified-Gram-Schmidt scheme.
 ///
 /// @details Drop-in replacement for the closed-form `rys_root1..5`
@@ -64,7 +52,7 @@ constexpr int kIterativeRysMaxRoots = 7;
 ///   associated quadrature weight. Callers must size `u` and `w` for at
 ///   least `nroots` entries.
 ///
-/// @param nroots Number of Rys roots; must be 6 or 7. Other values are
+/// @param nroots Number of Rys roots; must be 6 through 9. Other values are
 ///        a programming error (the closed-form path covers 1..5).
 /// @param x      Boys parameter T = rho * |P-Q|^2, dimensionless,
 ///        non-negative. Any T >= 0 is accepted; the SMALLX / LARGEX

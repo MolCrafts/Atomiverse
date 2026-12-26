@@ -210,6 +210,24 @@ __global__ void contend_k(cuda::fixed_t* force, cuda::ForceFault* fault,
     adds.check(fault);
 }
 
+// Each lane controls the order of its deposits. Concurrent deposits of
+// two large forces of the same sign would legitimately exceed the range.
+__global__ void opposing_k(cuda::fixed_t* force, cuda::ForceFault* fault) {
+    const int i = threadIdx.x;
+    const double sign = (i & 1) ? -1. : 1.;
+    const double first = sign * ((i & 2) ? -1200000. : 1200001.);
+    const double second = sign - first;
+    for (int pair = 0; pair < 50000; ++pair) {
+        if (i & 4) {
+            cuda::add_force_owned(force, i, first, fault);
+            cuda::add_force_owned(force, i, second, fault);
+        } else {
+            cuda::add_force(force, i, first, fault);
+            cuda::add_force(force, i, second, fault);
+        }
+    }
+}
+
 __global__ void fault_k(cuda::fixed_t* force, cuda::ForceFault* fault) {
     force[0] = {0, LLONG_MAX};
     cuda::add_fixed(force, 0, {0, 1}, fault);
@@ -237,6 +255,23 @@ TEST(Precision, AddForceMaintainsBothWordsUnderContention) {
     constexpr double exact =
         (-0.04185794752139746 + 0.04153052211364241) + 0.00021663280812055216;
     EXPECT_NEAR(cuda::decode_force<double>(words[0]), 256 * exact, 1.e-16);
+    cuda::destroy(d);
+}
+
+TEST(Precision, AddForceCarriesWholeTicksBeforeOpposingDeposits) {
+    auto host = make_frame(8, 10.);
+    cuda::Frame d = cpu::to_cuda(host);
+    opposing_k<<<1, 8>>>(d.atoms.fx, d.force_fault);
+    cuda::fixed_t words[8];
+    ASSERT_EQ(
+        cudaMemcpy(words, d.atoms.fx, sizeof(words), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    EXPECT_EQ(read_fault(d).kinds, 0u);
+    for (int i = 0; i < 8; ++i) {
+        EXPECT_EQ(words[i], words[i & 1]);
+        EXPECT_DOUBLE_EQ(cuda::decode_force<double>(words[i]),
+                         (i & 1) ? -50000. : 50000.);
+    }
     cuda::destroy(d);
 }
 

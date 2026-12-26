@@ -21,6 +21,7 @@
 /// `PairGaussianCoul` and (later) constant-potential BO private \(A\).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -50,7 +51,10 @@ class GaussianChargeKernel {
             return eta_j;
         if (pj)
             return eta_i;
-        return eta_i * eta_j / std::sqrt(eta_i * eta_i + eta_j * eta_j);
+        // Scale by the larger width before squaring, even for finite inputs.
+        const auto [lo, hi] = std::minmax(eta_i, eta_j);
+        const double ratio = lo / hi;
+        return lo / std::sqrt(1.0 + ratio * ratio);
     }
 
     /// @brief True if both sites are point charges.
@@ -120,9 +124,17 @@ class GaussianChargeKernel {
         const double e = eta_eff(eta_i, eta_j);
         constexpr double kTwoOverSqrtPi = 1.12837916709551257390; // 2/sqrt(pi)
         const double er = e * r;
+        const double x2 = er * er;
+        if (er < 0.05) {
+            // Expand the difference before division. Direct subtraction
+            // loses the leading cubic term for diffuse charges.
+            const double series =
+                1.0 / 3.0 - x2 * (1.0 / 5.0 - x2 * (1.0 / 14.0 - x2 / 54.0));
+            return -2.0 * kTwoOverSqrtPi * er * e * e * series;
+        }
         const double inv_r = 1.0 / r;
-        return kTwoOverSqrtPi * e * std::exp(-er * er) * inv_r
-               - std::erf(er) * inv_r * inv_r;
+        return (e * std::exp(-x2) * kTwoOverSqrtPi - std::erf(er) * inv_r)
+               * inv_r;
     }
 
     /// @brief Pair Coulomb energy contribution [eV] (no self).

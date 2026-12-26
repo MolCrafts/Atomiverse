@@ -412,31 +412,8 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                                    p.cutoff, p.dt, p.seed});
         },
         nb::arg("comp"),
-        "Append the Groot-Warren dissipative-particle-dynamics (DPD) pair "
-        "evaluator. DPD is COARSE-GRAINED — a particle stands for a blob of "
-        "fluid, not an atom — so the conservative force is soft, "
-        "F^C = a w(r) rhat with w = 1 - r/r_c and rhat along r_i - r_j "
-        "(reported energy U^C = a r_c w^2 / 2 [eV]), and the degrees of "
-        "freedom that were coarsened away come back as a pairwise "
-        "dissipative/random thermostat with sigma^2 = 2 gamma k_B T.\n\n"
-        "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, a NoseHoover / Langevin / CSVR thermostat, and pass it "
-        "the same dt the integrator uses (the random force scales as "
-        "1/sqrt(dt)). It does NOT replace the integrator.\n\n"
-        "Single-amplitude only: the C++ class's multi-component "
-        "a_matrix[type_i][type_j] constructor is not bound, so one `a` "
-        "[eV/A] applies to every pair.\n\n"
-        "Two consequences worth stating before you read a number off a run:\n"
-        "  * the reported stress carries the CONSERVATIVE virial only. The "
-        "dissipative and random forces are thermostat terms with zero mean at "
-        "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
-        "them would put timestep-dependent noise into every pressure without "
-        "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.");
+        "Append a PairDpd evaluator. See PairDpd for thermostat and timestep "
+        "semantics.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_bond_fene"),
@@ -456,16 +433,19 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_dihedral_charmm"),
         [](Handle& self, const ATV::cpu::task::DihedralCharmmParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::DihedralCharmm{p.K, p.n, p.delta});
+            self.set_categorical(
+                "set_evaluator", p,
+                p.weights.empty() && p.lj14.empty()
+                    ? ATV::cpu::DihedralCharmm{p.K, p.n, p.delta}
+                    : ATV::cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                               p.lj14});
         },
         nb::arg("comp"),
         "Append the CHARMM periodic torsion evaluator, "
         "V = K(1 + cos(n phi - delta)). Reads the frame's dihedral topology; "
         "parameters are indexed by dihedral type.\n\n"
-        "This is LAMMPS `dihedral_style charmm` WITHOUT the optional 1-4 "
-        "LJ/Coulomb weight factors — those belong to the pair styles via "
-        "special-bonds weights, not to the torsion. The C++ class also "
+        "Positive weights add cutoff-free LJ14 and Coulomb terms and require "
+        "zero ordinary 1-4 scales. The C++ class also "
         "exposes a stress-skipping performance switch "
         "(`set_compute_stress`); it is not bound and stays at its default, so "
         "the torsion always contributes to the virial.");

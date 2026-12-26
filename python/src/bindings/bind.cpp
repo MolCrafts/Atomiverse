@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
@@ -77,6 +78,9 @@ void bind_minimizer(nb::module_& m);
 #endif
 #ifdef ATV_HAS_VIB
 void bind_vib(nb::module_& m);
+#endif
+#ifdef ATV_HAS_FEM
+void bind_fem(nb::module_& m);
 #endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
@@ -284,8 +288,8 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
-                    throw std::runtime_error(
-                        "CoulSoft requires a charge column in frame['atoms']");
+                    throw std::runtime_error("Coulomb evaluation requires a "
+                                             "charge column in frame['atoms']");
 #endif
                 auto work = ATV::cpu::from_molpy_for_run(
                     *frame, self.driver.units().name());
@@ -310,8 +314,8 @@ NB_MODULE(_atomiverse, m) {
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
         ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);
     ATV::python::bind_radial_pairs<ATV::cpu::PairWCA, ATV::cpu::PairYukawa,
-                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse>(
-        evaluate, install);
+                                   ATV::cpu::PairBuck, ATV::cpu::PairMorse,
+                                   ATV::cpu::PairDpd>(evaluate, install);
     ATV::python::bind_soft_pairs<ATV::cpu::PairLJSoft, ATV::cpu::PairCoulSoft>(
         evaluate, [](EvaluateHandle& self, auto& pair, bool coulomb) {
             self.driver.set_evaluator_ref(pair);
@@ -434,6 +438,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_VIB
     bind_vib(m);
+#endif
+#ifdef ATV_HAS_FEM
+    bind_fem(m);
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
