@@ -136,6 +136,8 @@ RealMatrix XcResponseKernel::dense() const {
         return K;
     if ((static_cast<unsigned>(functional_.ingredients()) & 4u) != 0)
         throw std::invalid_argument("Dense XC response requires LDA or GGA");
+    const auto type = functional_.type();
+    const int orbitals = no_ + nv_;
     const int fields = basis_.gga ? 4 : 1;
     const double spin = ch_ == Channel::singlet ? 1.0 : -1.0;
     using linalg::internal::gemm;
@@ -150,7 +152,6 @@ RealMatrix XcResponseKernel::dense() const {
             if (!m || !ng)
                 continue;
             const int rows = ng * fields;
-            const int orbitals = no_ + nv_;
             coeff.resize(m * orbitals);
             mo.resize(rows * orbitals);
             for (int j = 0; j < orbitals; ++j)
@@ -183,10 +184,8 @@ RealMatrix XcResponseKernel::dense() const {
                 const double scale =
                     grid_.points[block.g0 + g].weight / (2 * h);
                 for (int d = 0; d < fields; ++d) {
-                    const auto plus =
-                        potential(functional_.type(), ref, d, h, spin);
-                    const auto minus =
-                        potential(functional_.type(), ref, d, -h, spin);
+                    const auto plus = potential(type, ref, d, h, spin);
+                    const auto minus = potential(type, ref, d, -h, spin);
                     for (int c = 0; c < fields; ++c)
                         hessian[(c * fields + d) * ng + g] =
                             scale * (plus[c] - minus[c]);
@@ -211,7 +210,8 @@ RealMatrix XcResponseKernel::dense() const {
                 const double* virt = mo.data() + (no_ + a) * rows;
                 for (int i = 0; i < no_; ++i) {
                     const double* occ = mo.data() + i * rows;
-                    const int offset = (a * no_ + i) * rows;
+                    const std::size_t offset =
+                        static_cast<std::size_t>(a * no_ + i) * rows;
                     double* q = products.data() + offset;
                     for (int g = 0; g < ng; ++g)
                         q[g] = occ[g] * virt[g];

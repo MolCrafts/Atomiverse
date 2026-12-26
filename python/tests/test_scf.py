@@ -63,6 +63,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
+    from atomiverse import TDDFT, ExcitationChannel, ExcitedStatesResult
     from atomiverse.scf import RHF, RKS, UHF, UKS
 else:  # capability-gated wheel: names resolve to nothing, classes skip
     RHF = RKS = UHF = UKS = None  # type: ignore[misc, assignment]
@@ -459,14 +460,10 @@ class TestScfFailsLoud:
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
     def test_constructor_requires_rks(self):
-        from atomiverse import TDDFT
-
         with pytest.raises(TypeError):
             TDDFT(RHF("STO-3G"))
 
     def test_run_requires_convergence(self):
-        from atomiverse import TDDFT
-
         mf = RKS("STO-3G", "PBE", max_iter=1)
         td = TDDFT(mf)
         with pytest.raises(RuntimeError, match="no SCF result"):
@@ -477,8 +474,6 @@ class TestTDDFT:
             td.run(1)
 
     def test_run_rejects_range_separation(self):
-        from atomiverse import TDDFT
-
         with pytest.raises(ValueError, match="range-separated"):
             TDDFT(RKS("STO-3G", "CAMB3LYP")).run(1)
 
@@ -498,8 +493,6 @@ class TestTDDFT:
                 response.run(count)
 
     def test_run_retains_reference_and_returns_owned_arrays(self, response):
-        from atomiverse import ExcitationChannel, ExcitedStatesResult
-
         result = response.run(1)
         assert isinstance(result, ExcitedStatesResult)
         assert result.channel == ExcitationChannel.singlet

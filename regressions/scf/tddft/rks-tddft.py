@@ -37,7 +37,8 @@ def replay(pin):
     assert e.shape == f.shape == (n,) and mu.shape == (n, 3)
     assert (e > 0).all() and (np.diff(e) >= 0).all()
     ref = np.array(pin["excitation_ev"])
-    assert np.max(abs(e - ref)) < 1e-4, (e, ref)
+    max_error_ev = np.max(abs(e - ref))
+    assert max_error_ev < 1e-4, (e, ref)
     assert np.max(abs(e / HA_EV - pin["excitation_ha"])) < 1e-4 / HA_EV
     np.testing.assert_allclose(f, 2 * e * (mu**2).sum(axis=1) / (3 * HA_EV), atol=1e-12, rtol=0)
     dipoles = np.array(pin["transition_dipole_au"])
@@ -54,7 +55,7 @@ def replay(pin):
         a, b = mu[group], dipoles[group]
         assert np.max(abs(a.T @ a - b.T @ b)) < 1e-4
     print(json.dumps(dict(geom=pin["geom"], xc=pin["xc"], channel=pin["channel"],
-                          pyscf=pin["pyscf"], max_error_ev=max(abs(e - ref)),
+                          pyscf=pin["pyscf"], max_error_ev=max_error_ev,
                           energy_ev=e.tolist(), oscillator_strength=f.tolist(),
                           transition_dipole_au=mu.tolist(), energy_ha=mf.energy())))
 
