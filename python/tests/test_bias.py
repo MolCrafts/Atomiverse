@@ -1,13 +1,14 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
+import importlib
 from math import pi
 
 import numpy as np
 import pytest
 
 import atomiverse as av
-from _domains import needs, built
+from _domains import built, needs
 
 
 def test_path_exports():
@@ -19,8 +20,11 @@ def test_path_exports():
     else:
         from atomiverse._binding import MissingDomainError
 
-        with pytest.raises(MissingDomainError, match="ATV_BUILD_PATH"):
+        assert "HarmonicBias" not in av.__all__
+        with pytest.raises(AttributeError, match="ATV_BUILD_PATH"):
             av.HarmonicBias
+        with pytest.raises(MissingDomainError, match="ATV_BUILD_PATH"):
+            importlib.import_module("atomiverse.bias")
 
 
 @pytest.fixture
