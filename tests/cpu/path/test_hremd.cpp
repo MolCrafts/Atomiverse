@@ -8,6 +8,8 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
+#include "atomiverse/cpu/bias/harmonic_bias.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -97,4 +99,71 @@ TEST(HRemd, RunRejectsNonPositiveThermostatTau) {
     bad.set_program_builder(&build_lj_soft, nullptr);
     bad.set_energy_fn(&energy_lj_soft, nullptr);
     EXPECT_THROW(bad.run(f, 1), std::invalid_argument);
+}
+
+namespace {
+void spring(cpu::md::MD& md, double k, void*) {
+    md.set_evaluator(cpu::bias::HarmonicBias{
+        std::make_unique<cpu::bias::DistanceCV>(73, 11), k, 4.0});
+}
+
+double spring_energy(const cpu::Frame& f, double k, void*) {
+    cpu::bias::DistanceCV distance(73, 11);
+    distance.build(f);
+    const double d = distance.evaluate(f, nullptr) - 4.0;
+    return 0.5 * k * d * d;
+}
+
+cpu::Frame spring_pair() {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(30);
+    f.span(kAtom_tag)[0] = 73;
+    f.span(kAtom_tag)[1] = 11;
+    f.span(kAtom_x)[0] = 29;
+    f.span(kAtom_x)[1] = 3.6;
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = 39.948;
+        f.span(kAtom_type)[i] = 0;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    f.rebuild_tag_index(0, 2);
+    return f;
+}
+} // namespace
+
+TEST(HRemd, RunUsesReceivingSpringAndCallerOrder) {
+    for (double k : {1., 4.}) {
+        auto a = spring_pair(), b = spring_pair();
+        for (auto* f : {&a, &b}) {
+            cpu::path::HRemd h({k, 4. / k}, 300, 1.e-7, 1, 11);
+            h.units = units::UnitSystem::metal();
+            h.thermostat_tau = 0.1;
+            h.set_program_builder(spring);
+            h.set_energy_fn(spring_energy);
+            h.run(*f, 1);
+            ASSERT_EQ(h.exchange_accepts(), 1);
+            EXPECT_NEAR(f->meta.get(kEnergy), spring_energy(*f, k), 1.e-12);
+            if (f == &b)
+                std::swap(f->span(kAtom_tag)[0], f->span(kAtom_tag)[1]);
+            h.run(*f, 1);
+            EXPECT_NEAR(f->meta.get(kEnergy), spring_energy(*f, k), 1.e-12);
+            f->span(kAtom_tag)[1] = 31;
+            EXPECT_THROW(h.run(*f, 1), std::invalid_argument);
+        }
+        for (auto col : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_DOUBLE_EQ(a.span(col)[0], b.span(col)[1]);
+    }
+}
+
+TEST(HRemd, RunKeepsOriginalEnergyOnRejection) {
+    auto f = spring_pair();
+    cpu::path::HRemd h({1, 4}, 300, 0.001, 20, 11);
+    h.units = units::UnitSystem::metal();
+    h.thermostat_tau = 0.1;
+    h.set_program_builder(spring);
+    h.set_energy_fn(spring_energy);
+    h.run(f, 1);
+    ASSERT_EQ(h.exchange_attempts(), 1);
+    ASSERT_EQ(h.exchange_accepts(), 0);
+    EXPECT_NEAR(f.meta.get(kEnergy), spring_energy(f, 1), 1.e-12);
 }

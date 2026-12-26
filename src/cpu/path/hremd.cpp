@@ -1,6 +1,7 @@
 /// @file src/cpu/path/hremd.cpp
 #include "atomiverse/cpu/path/hremd.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <unordered_map>
@@ -149,7 +150,9 @@ void HRemd::exchange_round_(bool even_edges) {
                 std::swap(fi.span(kAtom_vy)[a], fj.span(kAtom_vy)[b]);
                 std::swap(fi.span(kAtom_vz)[a], fj.span(kAtom_vz)[b]);
             }
-            std::swap(fi.meta.get(kEnergy), fj.meta.get(kEnergy));
+            // Hamiltonians stay in their slots when coordinates move.
+            fi.meta.get(kEnergy) = Ui_xj;
+            fj.meta.get(kEnergy) = Uj_xi;
         }
     }
 }
@@ -162,7 +165,22 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges) {
         propagate_();
         exchange_round_(/*even_edges=*/(r % 2 == 0));
     }
-    band_->collapse_into(frame, *expansion_);
+    const auto& first = band_->frame(0);
+    const int n = frame.nlocal();
+    if (first.nlocal() != n)
+        throw std::invalid_argument("HRemd: output atom count changed");
+    const auto tags = frame.span(kAtom_tag);
+    if (std::equal(tags.data(), tags.data() + n,
+                   first.span(kAtom_tag).data())) {
+        band_->collapse_into(frame, *expansion_);
+        return;
+    }
+    // A replica can sort independently. Preserve its live MD row layout.
+    std::vector<Replica> output;
+    output.push_back({first, lambdas.front()});
+    if (!output.front().frame.restore_import_order(tags.data(), n))
+        throw std::invalid_argument("HRemd: output tags differ from replica");
+    expansion_->collapse(output, frame);
 }
 
 } // namespace path
