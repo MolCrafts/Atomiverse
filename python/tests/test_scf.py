@@ -63,9 +63,9 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse.scf import RHF, RKS, UHF, UKS
+    from atomiverse.scf import RHF, RKS, ROKS, UHF, UKS
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = None  # type: ignore[misc, assignment]
+    RHF = RKS = ROKS = UHF = UKS = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -347,6 +347,36 @@ class TestUKS:
         energy_ev = frame.meta["energy"]
         assert isinstance(energy_ev, float)
         assert energy_ev / _HARTREE_IN_EV == pytest.approx(method.energy(), abs=1e-6)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestROKS:
+    def test_constructor(self) -> None:
+        import atomiverse
+
+        assert atomiverse.ROKS is ROKS
+        method = ROKS("STO-3G", 9, 7)
+        assert (method.n_alpha, method.n_beta, method.xc) == (9, 7, "LSDA")
+        with pytest.raises(RuntimeError, match="converged result"):
+            method.spin_contamination()
+
+    def test_run_rejects_excess_beta(self) -> None:
+        with pytest.raises(ValueError, match="n_alpha.*< n_beta"):
+            ROKS("STO-3G", 7, 9).run(_o2_frame())
+
+    def test_forces(self) -> None:
+        frame = _o2_frame()
+        method = ROKS("STO-3G", 9, 7)
+        forces = method.forces(frame)
+        assert method.converged()
+        assert abs(method.spin_contamination()) <= 1e-10
+        assert frame.meta["energy"] / _HARTREE_IN_EV == pytest.approx(
+            method.energy(), abs=1e-10
+        )
+        assert forces.shape == (2, 3)
+        assert forces[0, 2] < 0 < forces[1, 2]
+        for axis, key in enumerate(("fx", "fy", "fz")):
+            np.testing.assert_allclose(frame["atoms"][key], forces[:, axis], rtol=0, atol=1e-8)
 
 
 # ── forces(): array out AND fx/fy/fz written back ───────────────────

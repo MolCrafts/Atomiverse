@@ -99,6 +99,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
+``scf.ROKS``                          ``ROKS``                     ``cpu::scf::ROKS``
 ``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
@@ -119,9 +120,9 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``driver.single_point``               ``single_point``            ``cpu::single_point``
 =====================================  ==========================  =========================
 
-``RHF`` / ``UHF`` / ``RKS`` / ``UKS`` are the four Gaussian-basis SCF
-(self-consistent field) methods — restricted / unrestricted Hartree-Fock and
-Kohn-Sham DFT; ``help(atomiverse.scf)`` explains the naming and the units.
+The Gaussian-basis SCF
+(self-consistent field) methods include restricted, unrestricted and
+restricted open-shell Hartree-Fock and Kohn-Sham DFT. ``help(atomiverse.scf)`` explains the naming and the units.
 
 ``MC`` is the shared Monte Carlo driver. ``NptMC`` and ``GCMC`` configure it:
 canonical NVT (fixed particle number N, volume V, temperature T),
@@ -384,6 +385,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
     "UKS": ("atomiverse.scf", "UKS"),
+    "ROKS": ("atomiverse.scf", "ROKS"),
 }
 
 # Names whose product module is not the one their deep module needs: the
@@ -530,6 +532,7 @@ _PUBLIC: tuple[str, ...] = (
     "MP3Result",
     "RKS",
     "UKS",
+    "ROKS",
     "CudaMP2",
     "CudaRHF",
     "CudaRKS",

@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
+``RKS``, ``UKS``, ``ROKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -65,6 +65,12 @@ Constructors
 
 ``UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)``
     Open-shell Kohn-Sham DFT; ``n_alpha`` / ``n_beta`` as for ``UHF``.
+
+``ROKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)``
+    Restricted open-shell DFT with shared orbitals and n_alpha >= n_beta.
+    After convergence, ``spin_contamination()`` measures the deviation of
+    the determinant's spin squared from S(S+1). With electronic units,
+    ``energy()`` returns Ha, Frame energy uses eV and forces use eV/Å.
 
 ``ROHF(basis, n_alpha, n_beta, charge=0, tol=1e-10, max_iter=200)``
     Restricted open-shell HF with shared spatial orbitals and split occupation.
@@ -167,10 +173,11 @@ RHF = _cpp.RHF
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 UKS = _cpp.UKS
+ROKS = _cpp.ROKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "ROKS", "backend_info"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
