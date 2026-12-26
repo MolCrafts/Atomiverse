@@ -38,3 +38,27 @@ TEST(GFN2, LaunchForceMatchesCentralFiniteDifference) {
 TEST(GFN2, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<GFN2>(qm::make_stretched_water);
 }
+
+TEST(GFN2, LaunchRotatesForcesUnderRigidMotion) {
+    auto a = qm::make_stretched_water();
+    auto b = qm::make_stretched_water();
+    // Rotation about x (3-4-5 triangle) moves the molecular plane.
+    for (int i = 0; i < 3; ++i) {
+        b.span(kAtom_x)[i] += 1.25;
+        b.span(kAtom_y)[i] = 0.6 * a.span(kAtom_y)[i] - 0.5;
+        b.span(kAtom_z)[i] = 0.8 * a.span(kAtom_y)[i] + 0.75;
+    }
+    for (auto* frame : {&a, &b}) {
+        cpu::Context ctx;
+        GFN2 method;
+        method.with_forces = true;
+        method.build({ctx, *frame});
+        method.launch({ctx, *frame, 0, 0});
+    }
+    EXPECT_NEAR(a.meta.get(kEnergy), b.meta.get(kEnergy), 1e-8);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(b.span(kAtom_fx)[i], a.span(kAtom_fx)[i], 1e-6);
+        EXPECT_NEAR(b.span(kAtom_fy)[i], 0.6 * a.span(kAtom_fy)[i], 1e-6);
+        EXPECT_NEAR(b.span(kAtom_fz)[i], 0.8 * a.span(kAtom_fy)[i], 1e-6);
+    }
+}
