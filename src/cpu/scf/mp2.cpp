@@ -584,18 +584,17 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
             "n_beta).");
     const RealMatrix& C_rm = det.coefficients(Spin::alpha);
     // Working AO coefficients may be spherical; DensityFitting lives in
-    // Cartesian engine AO. Bridge with pack.c2s when present.
+    // Cartesian engine AO. Bridge with ints.c2s when present.
     const int n_occ = det.n_electrons(Spin::alpha);
     const int n_mo = static_cast<int>(C_rm.shape()[1]);
-    const int n_vir = n_mo - n_occ;
+    const int nv = n_mo - n_occ;
     if (n_frozen < 0 || n_frozen > n_occ)
         throw std::invalid_argument(
             "ri_mp2_energy: n_frozen must satisfy 0 <= n_frozen <= n_occ.");
-    if (n_vir == 0 || n_frozen == n_occ)
+    if (nv == 0 || n_frozen == n_occ)
         return {0.0, e_scf_ha, /*ri=*/true, n_frozen, 0.0, 0.0};
 
     const int no = n_occ - n_frozen;
-    const int nv = n_vir;
     const int nq = static_cast<int>(B.shape(1));
     const RealVector& eps = det.orbital_energies(Spin::alpha);
     // All denominators lie between these two extremes, even for unsorted

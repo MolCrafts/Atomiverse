@@ -386,28 +386,22 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
 }
 
 RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const {
-    const std::size_t n = static_cast<std::size_t>(n_ao_);
-    // vec(P) in the row index convention of B_ (r = μ·n + ν); explicit
-    // element loops keep this layout-agnostic (RealMatrix is
-    // column-major).
-    RealVector pvec = xt::zeros<double>({n * n});
-    for (std::size_t mu = 0; mu < n; ++mu)
-        for (std::size_t nu = 0; nu < n; ++nu)
-            pvec(mu * n + nu) = P_total(mu, nu);
-    // J = B (B^T p). Keep both passes in the native column layout.
-    const int rows = static_cast<int>(n * n);
+    const auto n = static_cast<std::size_t>(n_ao_);
+    if (P_total.shape(0) != n || P_total.shape(1) != n)
+        throw std::invalid_argument(
+            "DensityFitting::j_fitted: expected square AO density");
+    // B indexes pairs as μ*n + ν. Transpose into column-major storage
+    // and reuse the input buffer for J = B (Bᵀ p).
+    RealMatrix pairs = xt::transpose(P_total);
+    const int rows = n_ao_ * n_ao_;
     RealVector gamma = RealVector::from_shape({std::size_t(n_aux_)});
     const int inc = 1;
     const double one = 1.0, zero = 0.0;
-    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pvec.data(), &inc,
+    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc,
            &zero, gamma.data(), &inc);
     dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc,
-           &zero, pvec.data(), &inc);
-    RealMatrix J = xt::zeros<double>({n, n});
-    for (std::size_t mu = 0; mu < n; ++mu)
-        for (std::size_t nu = 0; nu < n; ++nu)
-            J(mu, nu) = pvec(mu * n + nu);
-    return J;
+           &zero, pairs.data(), &inc);
+    return xt::transpose(pairs);
 }
 
 RealMatrix DensityFitting::k_fitted(const RealMatrix& C_occ) const {
