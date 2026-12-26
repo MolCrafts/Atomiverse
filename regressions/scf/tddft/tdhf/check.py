@@ -18,7 +18,7 @@ def check_residuals(data):
 
 
 def check(geom, channel, rows, cpu=None):
-    n, k = {"ch2o-tda": (208, 8), "ch4": (20, 20), "water3": (630, 1)}[geom]
+    n, k = {"ch2o-tda": (208, 8), "ch4": (20, 20), "water3": (630, 1), "znh2": (3, 3)}[geom]
     pin = json.loads(Path(__file__).with_name(f"{geom}-{channel}-{n}.json").read_text())
     if (
         pin["geom"] != geom
@@ -150,6 +150,7 @@ def read_cases(stream):
         for g in ("ch2o-tda", "ch4", "water3")
         for c in ("singlet", "triplet")
     }
+    cases["znh2", "singlet"] = []
     diagnostics = []
     tda = []
     for line in stream:
@@ -178,6 +179,7 @@ def read_cases(stream):
         for count in ((prefix,) if full > 512 else (1, full, prefix))
         for i in range(1, count + 1)
     ]
+    expected.extend(("singlet", f"{i}/3") for i in range(1, 4))
     if [(ch, index) for ch, index, _ in diagnostics] != expected:
         raise ValueError("Missing or misordered TDHF diagnostics")
     data = np.array([row for _, _, row in diagnostics]).T

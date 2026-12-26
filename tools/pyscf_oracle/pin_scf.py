@@ -72,6 +72,7 @@ def _mol(geom: str, basis: str, charge: int, spin: int, cart: bool | None):
     from pyscf import gto
 
     presets = {
+        "znh2": "Zn 0 0 0; H 0 0 1.5; H 0.25 0 -1.5",
         "water3": """
 O 0 0 0
 H 0 0.7572 0.5865
@@ -1184,6 +1185,9 @@ def main() -> int:
             td.positive_eig_threshold = 1e-3
         elif m == "tdhf":
             td = tdscf.TDHF(mf)
+            if args.geom == "znh2":
+                # Retain small Davidson corrections through the 1e-10 residual gate.
+                td.lindep = 1e-24
         elif m in ("rks-tddft", "uks-tddft"):
             td = tdscf.TDDFT(mf)
         else:

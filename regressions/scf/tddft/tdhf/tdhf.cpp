@@ -20,8 +20,10 @@ int main() {
     using namespace cpu::scf;
     log_init({.level = spdlog::level::debug});
     std::cout << std::setprecision(17);
-    for (int sample = 0; sample < 3; ++sample) {
-        const bool methane = sample == 1, water = sample == 2;
+    for (int sample = 0; sample < 4; ++sample) {
+        const bool methane = sample == 1, water = sample == 2,
+                   zinc = sample == 3;
+        const double znh2[][3] = {{0, 0, 0}, {0, 0, 1.5}, {.25, 0, -1.5}};
         const double water3[][3] = {
             {0, 0, 0},  {0, .7572, .5865},   {0, -.7572, .5865},
             {0, 0, 3},  {.7572, 0, 3.5865},  {-.7572, 0, 3.5865},
@@ -33,13 +35,17 @@ int main() {
                                   {0, 0, 1.203},
                                   {0.9345370953, 0, -0.5783091021},
                                   {-0.9345370953, 0, -0.5783091021}};
-        const int n = water ? 9 : methane ? 5 : 4;
+        const int n = zinc ? 3 : water ? 9 : methane ? 5 : 4;
         cpu::Frame frame(n);
         frame.box = cpu::Box::cubic(30);
         for (int i = 0; i < n; ++i) {
-            const auto& r = water ? water3[i] : methane ? ch4[i] : ch2o[i];
+            const auto& r = zinc      ? znh2[i]
+                            : water   ? water3[i]
+                            : methane ? ch4[i]
+                                      : ch2o[i];
             frame.span(kAtom_atomic_number)[i] =
-                water    ? (i % 3 == 0 ? 8 : 1)
+                zinc     ? (i == 0 ? 30 : 1)
+                : water  ? (i % 3 == 0 ? 8 : 1)
                 : i == 0 ? 6
                          : (!methane && i == 1 ? 8 : 1);
             // Match the geometry stored by the single-mode device Frame.
@@ -52,8 +58,10 @@ int main() {
             frame.span(kAtom_y)[i] = Coordinate(r[1]);
             frame.span(kAtom_z)[i] = Coordinate(r[2]);
         }
-        backend::RHF rhf{methane ? BasisSet::STO3G : BasisSet::Pople631Gs, 0,
-                         1e-12, 200};
+        backend::RHF rhf{zinc      ? BasisSet::Def2TZVPPDCartesian
+                         : methane ? BasisSet::STO3G
+                                   : BasisSet::Pople631Gs,
+                         0, 1e-12, 200};
 #ifdef TDHF_CUDA
         rhf.with_gradient(false);
 #else
@@ -84,11 +92,16 @@ int main() {
         } catch (const std::invalid_argument&) {
         }
 #endif
-        const int k = water ? 1 : methane ? 20 : 8;
+        const int k = zinc ? 3 : water ? 1 : methane ? 20 : 8;
         for (auto ch :
              {ExcitationChannel::singlet, ExcitationChannel::triplet}) {
+            if (zinc && ch == ExcitationChannel::triplet)
+                continue;
             const backend::TDHF<backend::RHF> solver{rhf};
-            const int m = water ? 630 : methane ? 20 : 208;
+            const int m = zinc      ? 16 * (119 - 16)
+                          : water   ? 630
+                          : methane ? 20
+                                    : 208;
             for (int invalid : {-1, 0, m + 1}) {
                 try {
                     solver.run(invalid, ch);
@@ -98,7 +111,7 @@ int main() {
                 throw std::runtime_error("Invalid root count accepted");
             }
             cpu::scf::ExcitedStatesResult full;
-            if (!water) {
+            if (!water && !zinc) {
                 const auto first = solver.run(1, ch);
                 full = solver.run(m, ch);
 
@@ -109,13 +122,14 @@ int main() {
             const auto result = solver.run(k, ch);
             if (result.energy_ev.size() != k)
                 throw std::runtime_error("Missing roots");
-            if (!water) {
+            if (!water && !zinc) {
                 for (int i = 0; i < k; ++i)
                     if (std::abs(full.energy_ev[i] - result.energy_ev[i])
                         > 1e-9)
                         throw std::runtime_error("Inconsistent prefix");
             }
-            if (!methane && !water && ch == ExcitationChannel::singlet) {
+            if (!zinc && !methane && !water
+                && ch == ExcitationChannel::singlet) {
                 const auto tda = backend::TDA<backend::RHF>{rhf}.run(3, ch);
                 for (int i = 0; i < 3; ++i)
                     if (!(result.energy_ev[i] < tda.energy_ev[i]))
@@ -130,7 +144,8 @@ int main() {
                 throw std::runtime_error("Invalid TDHF result");
             for (int i = 0; i < k; ++i)
                 std::cout << "TDHF "
-                          << (water     ? "water3"
+                          << (zinc      ? "znh2"
+                              : water   ? "water3"
                               : methane ? "ch4"
                                         : "ch2o-tda")
                           << ' '
