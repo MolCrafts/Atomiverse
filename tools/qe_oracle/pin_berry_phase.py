@@ -23,7 +23,12 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
     template = (inputs / "pw.in").read_text()
     result = dict(cell=name, spin=spin, displacement=displacement, phases=[])
     with tempfile.TemporaryDirectory(dir=scratch) as work:
-        for axis in range(4):
+        # Keep the occupied-only Berry decks unchanged. Run a separate
+        # six-band SCF to expose the indirect gap of the primitive cell.
+        for step in range(5 if name == "si2" else 4):
+            probe = step == 4
+            axis = 0 if probe else step
+            states = bands + 2 if probe else bands
             deck = template.format(
                 calc="nscf" if axis else "scf",
                 pseudo_dir=pseudo.resolve().parent,
@@ -31,7 +36,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
                 nat=len(positions),
                 grid=grid,
                 spin=spin,
-                bands=bands,
+                bands=states,
                 mag="tot_magnetization=0" if spin == 2 else "",
                 species=f"{symbol} {mass} {pseudo.name}",
                 cell="\n".join(" ".join(map(str, row)) for row in data["cell"]),
@@ -62,7 +67,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             read(r"(Exchange-correlation=\s*SLA VWN\s*\(\s*1\s+2(?:\s+0){5}\))")
             read(rf"(Zval\s*=\s*{charge}\.0)")
             read(rf"(FFT dimensions:\s*\(\s*{grid},\s*{grid},\s*{grid}\))")
-            read(rf"(number of Kohn-Sham states=\s*{bands}\b)")
+            read(rf"(number of Kohn-Sham states=\s*{states}\b)")
             count = 20 if axis else 8
             read(rf"(number of k points=\s*{count}\b)")
             # QE can print -1/2 in place of +1/2. Preserve the repeated
@@ -89,9 +94,17 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             if axis and "not converged" in out:
                 raise ValueError(f"Unconverged states for {name} axis={axis}")
             if not axis:
-                result["iterations"] = int(
+                iterations = int(
                     read(r"convergence has been achieved in\s+(\d+)")
                 )
+                if probe:
+                    edges = read(
+                        r"highest occupied, lowest unoccupied level \(ev\):\s*"
+                        r"([-0-9.]+\s+[-0-9.]+)"
+                    )
+                    result["edges_ev"] = list(map(float, edges.split()))
+                    continue
+                result["iterations"] = iterations
                 result["energy_ry"] = float(
                     read(r"!\s+total energy\s+=\s+([-0-9.]+) Ry")
                 )
@@ -123,7 +136,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
-    cases = [("si2", spin, delta) for spin in (1, 2) for delta in (0, 0.02)]
+    cases = [("si2", spin, delta) for spin in (1, 2) for delta in (0, 0.01, 0.02)]
     records = []
     for case in cases + [("h2", 1, 0), ("si8", 1, 0)]:
         record = capture(args.pw, args.inputs, args.pseudo, args.scratch, *case)
