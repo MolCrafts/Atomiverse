@@ -580,14 +580,14 @@ void acc_pvp_term(const int a_ang[3], const int b_ang[3], double coeff,
                   const double* C, double dA[3], double dB[3], double dC[3]) {
     if (coeff == 0.0)
         return;
-    double da[3], db[3], dc[3];
+    double da[3], db[3];
     nuclear_deriv_prim_center_general(a_ang, b_ang, aa, A, ab, B, C, da);
     nuclear_deriv_prim_center_general(b_ang, a_ang, ab, B, aa, A, C, db);
-    nuclear_deriv_prim_nuc_general(a_ang, b_ang, aa, A, ab, B, C, dc);
     for (int k = 0; k < 3; ++k) {
         dA[k] += coeff * da[k];
         dB[k] += coeff * db[k];
-        dC[k] += coeff * dc[k];
+        // Translating A, B and C together leaves this primitive unchanged.
+        dC[k] -= coeff * (da[k] + db[k]);
     }
 }
 
@@ -650,6 +650,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     const std::vector<int> shell_to_atom =
         shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
 
+    // Each triangular row owns both (i,j) and (j,i) for all three centers.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
     for (int i = 0; i < n_cart; ++i) {
         const int atom_i = shell_to_atom[static_cast<std::size_t>(i)];
         int a_ang[3];
