@@ -100,7 +100,8 @@ Combine it with components whose applicability survives the bond change.
 
 Use `SoftCorePerturbation` to measure the instantaneous change in energy
 when a soft-core pair interaction changes from coupling A to B. The local
-driver evaluates the same Frame twice without taking a dynamics step.
+driver builds one neighbor list for both couplings at the same coordinates.
+It clears the energy, forces and stress from A before evaluating B.
 This example uses metal units, so distances are in Å and all five returned
 values are in eV. The coupling is dimensionless.
 

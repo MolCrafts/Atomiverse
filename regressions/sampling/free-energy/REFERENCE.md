@@ -120,6 +120,12 @@ gives U(A), U(B), U(B) − U(A), U′(A), U′(B) in eV. Distances are in Å,
 charges in e and the box is cubic. Every value must be finite and within
 1e-8 relative error, with exact agreement for prescribed zeros.
 
+At fixed coordinates both couplings use the same raw distance cutoff.
+One neighbor build therefore suffices. Two walks over the same candidate
+pairs compute U(A), U′(A) and U(B), U′(B) with linear work in the list
+length. The first energy is saved before clearing the Frame accumulators,
+so the final forces and virial are those of B alone.
+
 OpenMM revision b399af4725573963b46d6c1083fdcf7a37615857 uses
 `CustomNonbondedForce::addEnergyParameterDerivative` in
 `openmmapi/src/CustomNonbondedForce.cpp` and

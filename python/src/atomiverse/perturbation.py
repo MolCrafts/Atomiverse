@@ -20,7 +20,7 @@ class PerturbationResult(NamedTuple):
 
 
 class SoftCorePerturbation:
-    """Mount one LJSoft or CoulSoft on a local CPU Evaluate driver.
+    """Evaluate two couplings of LJSoft or CoulSoft with one CPU neighbor list.
 
     Supply a neighbor list covering the pair cutoff and a LAMMPS units style.
     The term belongs exclusively to this driver for its lifetime.
@@ -33,6 +33,9 @@ class SoftCorePerturbation:
             raise TypeError("expected LJSoft or CoulSoft")
         self._driver = Evaluate(device="cpu", units=units)
         self._driver.set_neighbor(neighbor)
+        self._first = term._unmounted_copy()
+        self._driver.set_evaluator(self._first)
+        self._driver._cpp._separate_endpoints()
         self._driver.set_evaluator(term)
         self._term = term
 
@@ -42,25 +45,19 @@ class SoftCorePerturbation:
         Both couplings must lie in [0, 1], excluding 1 for powers below 1.
         Coincident interacting sites contribute at softened couplings and
         raise RuntimeError at the singular hard endpoint.
-        Invalid couplings leave the Frame untouched and restore the initial
-        coupling. Changing coupling invalidates the term's previous derivative.
+        Invalid couplings leave the Frame and supplied coupling unchanged.
+        Changing coupling invalidates the term's previous derivative.
         """
         term = self._term
-        original = term.lambda_
-        try:
-            # Validate both through the mounted term before touching the Frame.
-            term.lambda_ = lambda_b
-            term.lambda_ = lambda_a
-        except (TypeError, ValueError):
-            term.lambda_ = original
-            raise
-
-        self._driver.run(frame)
-        energy_a = float(frame.meta["energy"])
-        derivative_a = term.dU_dlambda()
+        self._first.lambda_ = lambda_a
         term.lambda_ = lambda_b
         self._driver.run(frame)
+        energy_a = self._driver._cpp._energy_a
         energy_b = float(frame.meta["energy"])
         return PerturbationResult(
-            energy_a, energy_b, energy_b - energy_a, derivative_a, term.dU_dlambda()
+            energy_a,
+            energy_b,
+            energy_b - energy_a,
+            self._first.dU_dlambda(),
+            term.dU_dlambda(),
         )

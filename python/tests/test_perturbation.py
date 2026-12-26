@@ -19,12 +19,16 @@ def test_run_preserves_geometry_and_orders_snapshots(argon_frame, n_atoms):
     frame = argon_frame
     atoms = frame["atoms"]
     atoms.insert("tag", np.arange(n_atoms, dtype=np.int32)[::-1].copy())
+    atoms["x"][0] += 0.1  # Break lattice symmetry for the force check.
     before = np.column_stack([atoms[key] for key in "xyz"])[np.argsort(atoms["tag"])]
     pair = LJSoft(1, 3, 4)
     window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj")
     ab = window.run(frame, 0, 0.6)
     assert ab.energy_a == 0
     assert ab.delta_energy == ab.energy_b == float(frame.meta["energy"]) < 0
+    force_b = frame["atoms"]["fx"].copy()
+    stress_b = np.array(frame.meta["stress"])
+    assert np.any(force_b)
     assert pair.lambda_ == 0.6
     assert pair.dU_dlambda() == ab.derivative_b
     with pytest.raises(AttributeError):
@@ -38,6 +42,8 @@ def test_run_preserves_geometry_and_orders_snapshots(argon_frame, n_atoms):
     np.testing.assert_array_equal(after, before)
     np.testing.assert_array_equal(atoms["fx"], 0)
     bb = window.run(frame, 0.6, 0.6)
+    np.testing.assert_array_equal(frame["atoms"]["fx"], force_b)
+    np.testing.assert_array_equal(frame.meta["stress"], stress_b)
     assert bb.delta_energy == 0
     assert bb.derivative_a == bb.derivative_b == ab.derivative_b
 
