@@ -6,13 +6,16 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -89,9 +92,19 @@ DirectRPAResult DirectRPA<Method>::run() const {
 
     const auto pack = mf.integral_view_();
     const int split = static_cast<int>(first.size());
-    auto K = pack.ERI.size()
-                 ? ao2mo_ovov(pack.ERI, ordered, split, n_mo)
-                 : ao2mo_ovov(pack.eri_working(), ordered, split, n_mo);
+    auto K = [&] {
+        if (pack.ERI.size())
+            return ao2mo_ovov(pack.ERI, ordered, split, n_mo);
+        // The RHF cache screens at SCF precision. Rebuild packed pairs
+        // below roundoff for the spectrum, replacing the larger dense ERI.
+        internal::ExactJK pairs;
+        constexpr double eps = std::numeric_limits<double>::epsilon();
+        pairs.prepare(pack, std::numeric_limits<double>::max(), false, 0.0,
+                      eps * eps);
+        return ao2mo_ovov(pairs,
+                          xt::view(ordered, xt::all(), xt::range(0, split)),
+                          xt::view(ordered, xt::all(), xt::range(split, n_mo)));
+    }();
     // A-B = D is diagonal. Replace the lower triangle of K in place by
     // sqrt(D) (D + 4K) sqrt(D). No exchange block or amplitudes are needed.
     long double trace = 0;

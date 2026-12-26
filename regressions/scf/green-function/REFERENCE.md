@@ -522,6 +522,19 @@ reference and checks rejection before RHF and after a failed solve.
 }
 ```
 
+### CPU integral transform
+
+For shell inputs the response rebuilds the bare Coulomb integrals with
+eightfold symmetry. The Schwarz cutoff is squared FP64 machine epsilon
+for both shell pairs and quartets, well below the RHF screening threshold.
+For each canonical AO pair \(p\), unpack the symmetric matrix \(G_p\)
+and compute \(C_1^T G_p C_2\) for the two orbital blocks. Transpose this
+half transform and repeat on the other AO pair to obtain \(K\).
+Interchanging the blocks on both pairs merely permutes the gaps and
+response. For \(n\) AOs this takes \(O(n^5)\) work and stores
+\(P(P+1)/2\) AO integrals with \(P=n(n+1)/2\). Supplied dense
+integrals are contracted directly.
+
 ### Dense CUDA replay
 
 Compile `direct-rpa.cpp` as CUDA C++20 with `RPA_CUDA` defined and link

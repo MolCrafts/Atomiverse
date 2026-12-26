@@ -164,7 +164,10 @@ inline void contract_k(int n, int m, const double* p, double* k,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
-                      double omega) {
+                      double omega, double threshold) {
+    if (!std::isfinite(threshold) || threshold < 0)
+        throw std::invalid_argument(
+            "Schwarz cutoff must be finite and nonnegative");
     if (!std::isfinite(memory_mb) || memory_mb < 0)
         throw std::invalid_argument(
             "max_memory_mb must be finite and nonnegative");
@@ -228,8 +231,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (!from_dense) {
         if (ints.shells.empty())
             throw std::invalid_argument("ExactJK requires shells or ERIs");
-        // Match PySCF's default direct-SCF integral threshold.
-        pairs_ = ShellBlockPairList(ints, 1e-13);
+        pairs_ = ShellBlockPairList(ints, threshold);
     }
     // PySCF RHF._is_mem_enough: nbf**4 / 1e6 + current_memory < .95 * max_memory.
     // Use actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.

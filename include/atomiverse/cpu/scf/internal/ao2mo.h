@@ -18,6 +18,11 @@ namespace internal {
 class ExactJK;
 }
 
+/// @brief Transform a packed bare Coulomb cache with two MO blocks.
+xt::xtensor<double, 4> ao2mo_ovov(const internal::ExactJK& cache,
+                                  const xt::xtensor<double, 2>& Co,
+                                  const xt::xtensor<double, 2>& Cv);
+
 /// @brief Transform AO two-electron integrals to the MO (ia|jb) ovov block.
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,
                                   const xt::xtensor<double, 2>& C, int n_occ,
