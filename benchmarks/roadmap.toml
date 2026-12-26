@@ -700,6 +700,16 @@ cuda = "pending_migration"
 reason = "The Cox–Sprik public MD replay in md/electric-fields has no benchmark row."
 
 [[capabilities]]
+id = "excited-states.uhf-tda"
+chapter = "excited-states.md"
+label = "Spin-conserving UHF TDA"
+scope = "Triplet O2 and doublet water cation in Cartesian STO-3G. Full positive spectra, spin amplitudes and length-gauge transition properties."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Public C++ replay against PySCF 2.15.1 in regressions/scf/tddft. The live benchmark framework has no UHF-TDA adapter."
+
+[[capabilities]]
 id = "dft.gpw.plus-u"
 chapter = "dft.md"
 label = "GPW net Mulliken DFT+U"

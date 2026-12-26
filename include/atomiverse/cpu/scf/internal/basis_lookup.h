@@ -9,6 +9,9 @@
 
 namespace ATV::cpu::scf::internal {
 
+/// Unit-norm STO-3G contractions for UHF orbital coefficients on both backends.
+const std::vector<basis_data::AtomBasis>& normalized_sto3g();
+
 /// Raw orbital table indexed by elemental Z; unsupported rows are empty.
 const std::vector<basis_data::AtomBasis>& basis_table(BasisSet basis);
 
