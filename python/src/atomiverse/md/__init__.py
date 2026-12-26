@@ -445,6 +445,7 @@ class MD:
         type is the value the Frame stores — a molpy ``type_id`` as is, the
         same index the bonded tables use) run on both devices. ``FixLincs``
         (the same rules, solved by the LINCS matrix expansion) is CPU only.
+        ``FixSettle`` copies rigid water tag triples for local CPU runs.
         ``ConfigurationalTemperature`` (borrowed, built for this driver's
         device with ``ConfigurationalTemperature(every, device=...)``)
         evaluates the first-order configurational temperature; after ``run``
@@ -459,10 +460,11 @@ class MD:
             _cpp.FixShake,
             _cpp.FixRattle,
             _cpp.FixLincs,
+            _cpp.FixSettle,
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                f"FixLincs or ConfigurationalTemperature, got "
+                f"FixLincs, FixSettle or ConfigurationalTemperature, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -470,6 +472,8 @@ class MD:
                 "FixLincs is implemented on device='cpu' only; use FixShake "
                 "or FixRattle with device='cuda'"
             )
+        if isinstance(component, _cpp.FixSettle):
+            self._require_same_device("FixSettle", "cpu")
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
         if configurational:
@@ -748,6 +752,7 @@ InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
 FixLincs = _cpp.FixLincs
+FixSettle = _cpp.FixSettle
 ZeroMomentum = _cpp.ZeroMomentum
 
 #: Constant uniform electric field (LAMMPS ``fix efield``) —
@@ -782,5 +787,6 @@ __all__ = [
     "FixShake",
     "FixRattle",
     "FixLincs",
+    "FixSettle",
     "ZeroMomentum",
 ]
