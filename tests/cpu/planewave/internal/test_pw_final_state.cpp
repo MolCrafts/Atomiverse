@@ -83,7 +83,12 @@ TEST_P(PwFinalState,
     method.extra_bands = 2;
     PWSetup problem;
     PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws);
+    const std::array<int, 3> padded{32, 36, 40};
+    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws,
+                     c.style ? padded : std::array<int, 3>{});
+    if (c.style)
+        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded),
+                  padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
     if (c.style) {
