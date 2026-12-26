@@ -811,6 +811,35 @@ cuda = "implemented"
 reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
 
 [[capabilities]]
+id = "multiscale.hirshfeld"
+chapter = "multiscale.md"
+label = "Hirshfeld charges with Gaussian proatoms"
+scope = "Public C++ molecular density grid partition with user-supplied Gaussian exponents by atomic number."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
+[[capabilities]]
+id = "mc-nvt"
+chapter = "sampling.md"
+label = "Canonical Metropolis translations"
+scope = "Single-rank, single-device NVT sampling with symmetric single-atom translations and shifted PairLJCut."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
+
+[[capabilities]]
+id = "mc-transaction"
+chapter = "sampling.md"
+label = "Translation rollback"
+scope = "Restore the last accepted shifted LJ state across periodic crossings, empty proposals and rejected neighbor rebuilds."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MC replay checks tags, coordinates, images, energy, forces and virial against the dimer pins in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
+
+[[capabilities]]
 id = "mk"
 chapter = "multiscale.md"
 label = "Merz–Kollman ESP charges"
