@@ -771,6 +771,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "excited-states.uks-tddft"
+chapter = "excited-states.md"
+label = "Full LR-TDDFT (UKS)"
+scope = "Public Python spin-conserving LSDA response for triplet O2 in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/uks-tddft.py. No live UKS response adapter."
+
+[[capabilities]]
 id = "md.pimd"
 chapter = "molecular-dynamics.md"
 label = "Free and harmonically trapped ring polymers"
