@@ -1469,19 +1469,27 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
         if (cache && gap > 0) {
             if (auto bound = cache->coulomb_cache_screening_bound()) {
-                const double norm =
-                    pack.spherical()
-                        ? coefficient_norm_squared(xt::linalg::dot(pack.c2s, C))
-                        : coefficient_norm_squared(C);
-                const double delta =
-                    *bound * std::pow(pack.n_ao_cart() * norm, 2);
+                const xt::xtensor<double, 2> co =
+                    xt::view(C, xt::all(), xt::range(0, n_occ));
+                const xt::xtensor<double, 2> cv =
+                    xt::view(C, xt::all(), xt::range(n_occ, n_mo));
+                const double occ = pack.spherical()
+                                       ? coefficient_norm_squared(
+                                             xt::linalg::dot(pack.c2s, co))
+                                       : coefficient_norm_squared(co);
+                const double vir = pack.spherical()
+                                       ? coefficient_norm_squared(
+                                             xt::linalg::dot(pack.c2s, cv))
+                                       : coefficient_norm_squared(cv);
+                const double ao = *bound * std::pow(pack.n_ao_cart(), 2);
+                const double delta = ao * occ * vir;
                 auto g = ao2mo_full(*cache, C);
                 const auto ovvo =
                     xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
                              xt::range(n_occ, n_mo), xt::range(0, n_occ));
                 const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
-                const double error =
-                    delta * (std::sqrt(3.) + 3 * (2 * gnorm + delta) / gap);
+                const double error = ao * occ * std::sqrt(3 * occ * vir)
+                                     + 3 * delta * (2 * gnorm + delta) / gap;
                 if (error <= 1e-8)
                     return g;
             }
