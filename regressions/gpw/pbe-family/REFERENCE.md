@@ -80,6 +80,12 @@ and EPS_DEFAULT of 1e−10, and the default residual tolerance of 1e−5.
 
 ### CUDA single-grid Γ RKS projection
 
+Before contraction, the grid builder counts retained samples per point.
+The prefix sum gives each point its first storage slot. Scattering directly
+from the basis buckets in basis order keeps periodic images adjacent for
+summation and avoids copying the full sample list. For M retained samples
+on G points and B basis functions this takes O(M + G + B) work.
+
 At each active point g the CPU compact basis retains a screened vector
 χ(g). The CUDA density and potential projections use that same list of
 nonzero entries. Independent Gaussian product cutoffs change the tails
