@@ -59,7 +59,7 @@ def main():
         cases = [(method, basis, system, 1, True, memory)
                  for method, system in [("RHF", "water"), ("UHF", "o2"), ("ROHF", "o2")]
                  for basis in ("sto3g", "def2svp") for memory in (4000.0, 0.0)]
-        cases += [("GHF", "sto3g", system, 1, False, memory)
+        cases += [("GHF", "sto3g", system, 1, True, memory)
                   for system in ("h2", "h3") for memory in (4000.0, 0.0)]
     cases += [("RHF", "def2svp", "water", count, args.validate, memory)
               for count in (4, 8) for memory in (4000.0, 0.0)]

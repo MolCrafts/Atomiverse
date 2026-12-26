@@ -341,6 +341,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure("Invalid analytic force array")
                 if row.model["nonzero_force"] and float(np.linalg.norm(forces)) < 1e-8:
                     raise ScientificFailure("Nonzero-force workload returned an all-zero force")
+                if row.model["method"] == "GHF" and np.max(np.abs(forces.sum(axis=0))) > 1e-8:
+                    raise ScientificFailure("GHF net force exceeds 1e-8 Ha/Bohr")
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             if row.model["neel"]:
                 if not hasattr(solver, "spin_density_block"):
@@ -547,6 +549,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("Invalid independent analytic force")
                 if row.model["nonzero_force"] and float(np.linalg.norm(forces)) < 1e-8:
                     raise ScientificFailure("Independent nonzero-force workload returned all zeros")
+                if row.model["method"] == "GHF" and np.max(np.abs(forces.sum(axis=0))) > 1e-8:
+                    raise ScientificFailure("GHF net force exceeds 1e-8 Ha/Bohr")
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             if row.model["neel"]:
                 dm = mf.make_rdm1()
