@@ -138,7 +138,7 @@ class Evaluate:
         self._has_terms = True
         if self.device == "cpu" and self._charge_source is None:
             if (
-                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
+                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong, _cpp.GbObc2)))
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):

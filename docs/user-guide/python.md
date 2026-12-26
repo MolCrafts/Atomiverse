@@ -384,6 +384,59 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+## OBC-II implicit solvent
+
+Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
+forces. Each atom needs a charge (zero is valid) and a zero-based
+`type_id` indexing both the intrinsic radii and dimensionless screening
+scales. Neutral and bonded atoms also screen their neighbors.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([12, 7], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("charge", np.array([0.4, -0.4]))
+atoms.insert("x", np.array([10.0, 13.0]))
+for axis in "yz":
+    atoms.insert(axis, np.array([10.0, 10.0]))
+frame["atoms"] = atoms
+
+gb = av.GbObc2([1.5, 1.7], [0.8, 0.9], av.GbObc2.Mode.CutoffPeriodic, 10.0)
+driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(10.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
+print(dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
+The default `Mode.NoCutoff` uses all pairs without images and needs no
+neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
+need a positive cutoff and a half list covering it. OBC-II includes pairs
+exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
+a positive skin as above. With zero skin, set the list cutoff higher.
+Only the periodic
+mode uses minimum images. Supply unique tags and a cell at least twice
+the cutoff wide in every direction. Keep nonperiodic coordinates inside
+the box and use distinct positions.
+
+Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
+0.009 nm. The relative permittivities default to `solute=1` and
+`solvent=78.3`. The ACE surface coefficient `gamma=2.25936` always uses
+kJ/mol/nm². Set it to zero for polar energy alone.
+
+Read the energies in run units (kcal/mol here) after a successful run.
+The next evaluation replaces the results. Each read of `born_radii` and
+`radius_tags` gives an independent NumPy copy. Match forces in `fx`,
+`fy`, `fz` to the returned atom tags. A neighbor build can reorder atoms.
+Before reusing a mixed-type frame, restore `type_id` in the returned tag
+order because the input type column keeps its original order.
+
 ## Force fields from molpy
 
 molpy composes a force field from LAMMPS-standard styles
