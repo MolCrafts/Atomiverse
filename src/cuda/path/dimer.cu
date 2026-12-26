@@ -23,7 +23,7 @@ static_assert(chunk_size <= minimizer::internal::TraceBlock::capacity);
 
 struct State {
     DimerAngles rotation;
-    double dot, angle, scale, force;
+    double dot, projected_norm2, angle, scale, force;
     int rotations;
     BigInt iterations, cap;
     bool failed;
@@ -94,7 +94,7 @@ __global__ void sample_metrics(State* s, int size, Handle outer) {
         m.has_displacement ? fabs(s->physical.energy - m.energy) : 1e30;
     m.energy = s->physical.energy;
     m.rms_displacement = sqrt(m.rms_displacement / size);
-    m.rms_force = sqrt(s->dot / size);
+    m.rms_force = sqrt(s->projected_norm2 / size);
     // DevicePolicy takes the iteration by value. Return to the submission
     // stream for its launches, without synchronizing or reading the sample.
     cudaGraphSetConditional(outer, 0);
@@ -174,10 +174,18 @@ struct Product {
     __host__ __device__ double operator()(int j) const { return a[j] * b[j]; }
 };
 __global__ void project(int size, const double* input, const double* mode,
-                        double* out, const State* s, double factor) {
+                        double* out, State* s, double factor) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j < size)
-        out[j] = input[j] - factor * s->dot * mode[j];
+    double value = 0;
+    if (j < size) {
+        value = input[j] - factor * s->dot * mode[j];
+        out[j] = value;
+    }
+    using Reduce = cub::BlockReduce<double, 256>;
+    __shared__ Reduce::TempStorage temp;
+    double sum = Reduce(temp).Sum(value * value);
+    if (!threadIdx.x)
+        atomicAdd(&s->projected_norm2, sum);
 }
 __global__ void rotate(int size, const double* mode, const double* p,
                        double* out, const State* s) {
@@ -219,6 +227,7 @@ __global__ void reset(State* s, Handle inner) {
     cudaGraphSetConditional(inner, !s->failed);
 }
 __global__ void curvature(State* s, double delta, bool trial) {
+    s->projected_norm2 = 0; // Next projection measures the rotational residual.
     double c = -s->dot / (2 * delta);
     if (trial)
         s->angle = s->rotation.minimum_angle(s->angle, c);
@@ -230,7 +239,7 @@ __global__ void curvature(State* s, double delta, bool trial) {
 __global__ void decide_rotation(State* s, double delta, double tol, int cap,
                                 Handle inner, Handle trial) {
     auto& r = s->rotation;
-    r.residual = sqrt(s->dot);
+    r.residual = sqrt(s->projected_norm2);
     r.derivative = -r.residual / delta;
     if (!isfinite(r.derivative))
         s->failed = true;
@@ -239,6 +248,8 @@ __global__ void decide_rotation(State* s, double delta, double tol, int cap,
         !s->failed && s->rotations < cap && r.residual >= tol && s->angle != 0;
     if (again)
         ++s->rotations;
+    else
+        s->projected_norm2 = 0; // Next projection measures the reflected force.
     cudaGraphSetConditional(trial, again);
     cudaGraphSetConditional(inner, again);
 }
@@ -251,7 +262,7 @@ __global__ void decide_translation(State* s, double dR, double f_tol,
         cudaGraphSetConditional(move, 0);
         return;
     }
-    s->force = sqrt(s->dot);
+    s->force = sqrt(s->projected_norm2);
     if (!isfinite(s->force))
         s->failed = true;
     driver::internal::DeviceVerdict decision;
@@ -453,7 +464,6 @@ struct Search {
         endpoints(stream, mode, p);
         curvature<<<1, 1, 0, stream>>>(s, d.delta, false);
         project<<<blocks, 256, 0, stream>>>(size, p, mode, p, s, 1);
-        dot(stream, p, p);
         graph_capture::splice_if(
             stream, side,
             [&](Handle gate) {
@@ -471,7 +481,6 @@ struct Search {
         midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, false);
         dot(stream, force, mode);
         project<<<blocks, 256, 0, stream>>>(size, force, mode, work, s, 2);
-        dot(stream, work, work);
         if (extra) {
             sample_metrics<<<1, 1, 0, stream>>>(s, size, outer);
             end();
