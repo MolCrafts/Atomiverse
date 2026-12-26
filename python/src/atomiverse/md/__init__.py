@@ -511,6 +511,10 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
+        For a neutral slab, register ``Ewald2D`` once with a half neighbor
+        list. It provides the complete electrostatics for local fixed-cell
+        velocity Verlet. Preserve the frame's ``iz`` column between runs.
+
         Three caveats, because they are the ones this dispatch cannot catch
         for you:
 

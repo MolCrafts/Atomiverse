@@ -71,7 +71,7 @@ def check(label, values):
     np.testing.assert_allclose(values[-6:-3].sum(), values[0], rtol=1e-9, atol=0)
     print(
         json.dumps(
-            dict(case=label, max_relative=float(rel.max()), values=values.tolist())
+            {"case": label, "max_relative": float(rel.max()), "values": values.tolist()}
         ),
         flush=True,
     )
@@ -79,24 +79,23 @@ def check(label, values):
 
 def crossing(rows, height, split):
     frame = slab(rows, "lj", height, 2000.0)
-    values = run(frame, *split, steps=1)
-    check(f"cross-{height}", values)
-    for replay in range(2):
-        if replay:
-            check(f"cross-{height}-evaluate", run(frame, *split))
+    for suffix, steps in (("", 1), ("-evaluate", None)):
+        check(f"cross-{height}{suffix}", run(frame, *split, steps=steps))
         atoms = frame["atoms"]
         second = np.argmax(atoms["tag"])
         image = atoms["iz"][second]
         assert image == int(height == 92)
         assert abs(atoms["z"][second] + height * image - 93) < 1e-7
     if height == 92:
-        atoms["iz"] = np.zeros(2, dtype=np.int32)
+        frame["atoms"]["iz"] = np.zeros(2, dtype=np.int32)
         wrong = run(frame, *split)
+        assert np.isfinite(wrong[0])
         assert abs(wrong[0] / PINS["cross"][0] - 1) > 1e-9
-        print(json.dumps(dict(case="cleared-iz", energy=float(wrong[0]))))
+        print(json.dumps({"case": "cleared-iz", "energy": float(wrong[0])}))
 
 
 def main():
+    seen = set()
     with (HERE / "input.txt").open() as deck:
         for line in deck:
             label, units, height, alpha, cutoff, accuracy, count = line.split()
@@ -106,11 +105,18 @@ def main():
             )
             frame = slab(rows, units, float(height))
             check(label, run(frame, *split))
+            seen.add(label)
             if label == "far-base":
                 for steps, name in enumerate(("far", "md1")):
                     check(name, run(slab(rows, units, 92), *split, steps=steps))
                 for length in (92, 120):
                     crossing(rows, length, split)
+
+    assert seen == {
+        f"{name}-{variant}"
+        for name in PINS.keys() - {"cross", "md1"}
+        for variant in ("base", "vacuum", "translate", "image", "tail")
+    }
 
 
 if __name__ == "__main__":
