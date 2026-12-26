@@ -71,6 +71,9 @@ void bind_potentials(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
+#ifdef ATV_HAS_PATH
+void bind_pimd(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_MC
 void bind_mc(nb::module_& m);
@@ -433,6 +436,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+#ifdef ATV_HAS_PATH
+    bind_pimd(m);
+#endif
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {

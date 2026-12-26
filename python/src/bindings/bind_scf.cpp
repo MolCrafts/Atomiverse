@@ -46,6 +46,7 @@
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -66,6 +67,8 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/observe/resp_charges.h"
+#include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -376,7 +379,7 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
         "Treutler radial/partition policy). Native defaults are preserved.");
 }
 
-template <typename Method>
+template <XCScope Scope, typename Method>
 void bind_open_shell_ks(
     nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
     using Handle = MethodHandle<Method>;
@@ -385,7 +388,7 @@ void bind_open_shell_ks(
            [](Handle* self, const std::string& basis, int n_alpha, int n_beta,
               const std::string& xc, int charge, double tol, int max_iter) {
                new (self) Handle(basis_from_name(basis), n_alpha, n_beta,
-                                 xc_from_name(xc), charge);
+                                 xc_from_name(xc, Scope), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -405,7 +408,8 @@ void bind_open_shell_ks(
             "n_beta", [](const Handle& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).")
         .def_prop_ro(
-            "xc", [](const Handle& self) { return xc_name(self.method.xc); },
+            "xc",
+            [](const Handle& self) { return xc_name(self.method.xc, Scope); },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
     bind_single_point(cls);
@@ -442,6 +446,30 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
+
+    nb::class_<ATV::cpu::RESPCharges>(
+        m, "RESPCharges",
+        "Single-stage RESP on one molecule. qwt is the Amber restraint "
+        "weight in atomic units. ihfree exempts hydrogen.")
+        .def(nb::init<double, bool>(), nb::arg("qwt") = 0.0005,
+             nb::arg("ihfree") = true)
+        .def(
+            "fit_potential",
+            [](const ATV::cpu::RESPCharges& fit,
+               const std::vector<double>& values,
+               const std::vector<std::array<double, 3>>& grid, nb::object frame,
+               double q_tot) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return fit.fit_potential(values, grid, work, q_tot);
+            },
+            nb::arg("values"), nb::arg("grid"), nb::arg("frame"),
+            nb::arg("q_tot"),
+            "Fit one charge per atom with total q_tot in Frame units. "
+            "Supply one potential per probe in Frame units (Hartree/e and "
+            "angstrom for unannotated frames). Returns charges in Frame "
+            "order.");
 
     nb::class_<MethodHandle<RHF>, ATV::cpu::DriverNode> rhf(
         m, "RHF",
@@ -562,6 +590,33 @@ void bind_scf(nb::module_& m) {
         .def_ro("ri", &MP2Result::ri);
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2", "Canonical MP2 on a CPU RHF reference.");
+
+    using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::IPADC2Result;
+    nb::class_<IPADC2Result>(
+        m, "IPADC2Result",
+        "Ionization energies and all-electron MP2 correlation.")
+        .def_ro("energy_ev", &IPADC2Result::energy_ev,
+                "Ascending ionization energies in eV.")
+        .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
+    nb::class_<Adc>(m, "ADC",
+                    "IP-ADC(2) using the latest run of a retained closed-shell "
+                    "RHF reference.")
+        .def(
+            "__init__",
+            [](Adc* self, MethodHandle<RHF>& rhf) {
+                new (self) Adc(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ionizations, up to the occupied "
+             "orbital count.")
+        .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"),
+             nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots with a hole in the lowest "
+             "n_core occupied orbitals.");
 
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
         .def_ro("e_tot", &MP3Result::e_tot)
@@ -837,13 +892,15 @@ void bind_scf(nb::module_& m) {
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy; the scaled MP2 correlation correction is a "
-        "separate calculation and is not included here.");
+        "separate calculation and is not included here. "
+        "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis,
               const std::string& xc, int charge, double tol, int max_iter) {
-               new (self) MethodHandle<RKS>(basis_from_name(basis),
-                                            xc_from_name(xc), charge);
+               new (self) MethodHandle<RKS>(
+                   basis_from_name(basis),
+                   xc_from_name(xc, XCScope::CpuMolecular), charge);
                self->method.tol = tol;
                self->method.max_iter = max_iter;
            },
@@ -857,7 +914,7 @@ void bind_scf(nb::module_& m) {
         .def_prop_ro(
             "xc",
             [](const MethodHandle<RKS>& self) {
-                return xc_name(self.method.xc);
+                return xc_name(self.method.xc, XCScope::CpuMolecular);
             },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
@@ -902,15 +959,16 @@ void bind_scf(nb::module_& m) {
         "(beta) channels, for open-shell systems with unpaired electrons "
         "(radicals, triplet ground states such as O2). With B2PLYP, this "
         "method computes the hybrid KS reference, without the separate "
-        "scaled MP2 correlation correction.");
-    bind_open_shell_ks(uks);
+        "scaled MP2 correlation correction. "
+        "WB97M excludes VV10 and dispersion corrections.");
+    bind_open_shell_ks<XCScope::CpuMolecular>(uks);
 
     using ROKS = ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
         m, "ROKS",
         "Restricted open-shell Kohn-Sham DFT with shared spatial orbitals. "
         "Requires n_alpha >= n_beta. The default grid is MatchPySCF.");
-    bind_open_shell_ks(roks);
+    bind_open_shell_ks<XCScope::Shared>(roks);
     roks.def(
         "spin_contamination",
         [](const MethodHandle<ROKS>& self) {
