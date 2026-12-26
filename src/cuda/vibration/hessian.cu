@@ -5,7 +5,7 @@
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
-#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/internal/rrho.h"
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -64,24 +64,12 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
         * inv[j / 3];
 }
 
-enum ThermalField {
-    Zpe,
-    U,
-    H,
-    S,
-    Electronic,
-    Translation,
-    Rotation,
-    Vibration,
-    G,
-    FieldCount
-};
+using cpu::vib::internal::Rrho;
 
 // Convert each eigenvalue once and accumulate the positive-mode terms
 // of PySCF hessian/thermo.py::thermo in the same pass.
 __global__ void wavenumbers(double* values, int m, double scale, int* count,
                             double temperature, double* sums) {
-    using namespace cpu::vib::nist;
     using Terms = ::cuda::std::array<double, 3>;
     using Reduce = cub::BlockReduce<Terms, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage storage;
@@ -94,11 +82,8 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count,
         double freq = copysign(sqrt(fabs(lambda)) * scale, lambda);
         values[i] = freq;
         if (freq > 0) {
-            double theta = freq * (100 * LIGHT_SPEED_SI * PLANCK / BOLTZMANN);
-            double x = theta / fmax(1e-14, temperature);
-            double e = exp(-x);
-            double xb = x * e / (1 - e);
-            terms = {theta, xb, xb - log(1 - e)};
+            auto [theta, energy, entropy] = Rrho::mode(freq, temperature);
+            terms = {theta, energy, entropy};
         }
     }
     auto partial = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
@@ -107,31 +92,8 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count,
             atomicAdd(sums + j, partial[j]);
 }
 
-__global__ void rrho(const double* sum, int rank, double mass, double a,
-                     double b, double c, double temperature, double pressure,
-                     int multiplicity, int sigma, double* out) {
-    using namespace cpu::vib::nist;
-    constexpr double R = BOLTZMANN / HARTREE2J;
-    double kt = BOLTZMANN * temperature;
-    double q_trans =
-        pow(2 * PI * mass * ATOMIC_MASS * kt / (PLANCK * PLANCK), 1.5) * kt
-        / pressure;
-    double q_rot = 1;
-    if (rank == 5)
-        q_rot = kt / (sigma * PLANCK * b);
-    else if (rank == 6)
-        q_rot = pow(kt / PLANCK, 1.5) * sqrt(PI) / (sigma * sqrt(a * b * c));
-    double rot = 0.5 * (rank - 3);
-    out[Electronic] = R * log(double(multiplicity));
-    out[Translation] = R * (2.5 + log(q_trans));
-    out[Rotation] = R * (rot + log(q_rot));
-    out[Vibration] = R * sum[2];
-    out[S] =
-        out[Electronic] + out[Translation] + out[Rotation] + out[Vibration];
-    out[Zpe] = 0.5 * R * sum[0];
-    out[U] = out[Zpe] + R * temperature * (sum[1] + 1.5 + rot);
-    out[H] = out[U] + R * temperature;
-    out[G] = out[H] - temperature * out[S];
+__global__ void rrho(Rrho model, const double* sum, double* out) {
+    model.totals(sum, out);
 }
 
 void solver_check(cusolverStatus_t code) {
@@ -146,9 +108,7 @@ struct Workspace {
     cpu::vib::HessianResult output;
     int n = 0, r = 0, m = 0, lwork = 0;
     size_t freq_offset = 0, thermal_offset = 0, outputs = 0;
-    double mass_sum, temperature, pressure;
-    std::array<double, 3> hz;
-    int multiplicity, sigma;
+    Rrho model;
     double *matrix = nullptr, *modes = nullptr, *freq = nullptr,
            *weighted = nullptr, *small = nullptr, *qr = nullptr, *tau = nullptr,
            *ref = nullptr, *inv = nullptr, *scratch = nullptr, *host = nullptr;
@@ -181,22 +141,14 @@ struct Workspace {
             xyz[3 * i + 2] = frame.span(kAtom_z)[i];
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
-        const auto si = units::PhysicalUnits::from_style(units::Style::si);
-        temperature =
-            units::Conversion(profile.temperature(), si.temperature())(t);
-        pressure = units::Conversion(profile.pressure(), si.pressure())(p);
-        multiplicity = spin;
-        sigma = symmetry;
-        mass_sum = rigid.mass_sum;
-        for (int i = 0; i < 3; ++i)
-            hz[i] = rigid.constants[i] * 1e9;
+        model.prepare(rigid, profile, t, p, spin, symmetry);
         r = rigid.rank;
         m = n - r;
         for (auto& x : mass)
             x = 1 / std::sqrt(x);
         freq_offset = size_t(n) * n + n * m;
         thermal_offset = freq_offset + m;
-        outputs = thermal_offset + FieldCount;
+        outputs = thermal_offset + Rrho::FieldCount;
         size_t total = outputs + n * n + m * m + n * r + r + n + atoms;
         ATV_CUDA_CHECK(
             device_malloc(&matrix, total * sizeof(double) + 6 * sizeof(int)));
@@ -278,13 +230,11 @@ struct Workspace {
             cudaMemsetAsync(weighted, 0, 3 * sizeof(double), stream));
         if (m) {
             wavenumbers<<<grid_size(m), kDefaultBlock, 0, stream>>>(
-                freq, m, cpu::vib::nist::au2wavenumber(), info + 5, temperature,
-                weighted);
+                freq, m, cpu::vib::nist::au2wavenumber(), info + 5,
+                model.temperature, weighted);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
-        rrho<<<1, 1, 0, stream>>>(weighted, r, mass_sum, hz[0], hz[1], hz[2],
-                                  temperature, pressure, multiplicity, sigma,
-                                  matrix + thermal_offset);
+        rrho<<<1, 1, 0, stream>>>(model, weighted, matrix + thermal_offset);
         ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cudaMemcpyAsync(host, matrix, outputs * sizeof(double),
                                        cudaMemcpyDeviceToHost, stream));
@@ -323,17 +273,7 @@ struct Hessian::Pass final : Component {
                                          + std::to_string(ws->status[i]));
         int n = ws->n, m = ws->m;
         auto& output = ws->output;
-        const auto* thermal = ws->host + ws->thermal_offset;
-        output.zpe = thermal[Zpe];
-        output.u_tot = thermal[U];
-        output.h_tot = thermal[H];
-        output.s_tot = thermal[S];
-        output.s_elec = thermal[Electronic];
-        output.s_trans = thermal[Translation];
-        output.s_rot = thermal[Rotation];
-        output.s_vib = thermal[Vibration];
-        output.g_tot = thermal[G];
-        output.g_thermal = output.g_tot; // Electronic reference energy is zero.
+        Rrho::publish(ws->host + ws->thermal_offset, output);
         output.n_atoms = n / 3;
         output.is_linear = ws->r == 5;
         output.n_imaginary = ws->status[5];
