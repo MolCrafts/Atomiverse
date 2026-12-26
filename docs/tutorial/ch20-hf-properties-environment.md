@@ -192,6 +192,54 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 
 Regression: `h2o_charges_pyscf`.
 
+### Restrained ESP charges from samples
+
+Use `RESPCharges` when you have an electrostatic potential and want to
+limit large fitted charges on poorly sampled atoms. In atomic units, set
+\(A_{ki}=1/|r_k-R_i|\). The fit minimizes
+
+\[
+\tfrac12\|Aq-V\|_2^2 + \sum_i a_i(\sqrt{q_i^2+0.01}-0.1)
+\quad\text{subject to}\quad \sum_i q_i=Q.
+\]
+
+The default weight is 0.0005 on heavy atoms and zero on hydrogen.
+Set `ihfree=False` to restrain all atoms or `qwt=0` for ordinary ESP.
+The width is fixed at 0.1 e. Supply one molecule with independent sites.
+Equivalence groups, frozen charges, multiple conformers and a second
+fitting stage are outside this model.
+
+This two-site example uses synthetic samples. The `electron` unit style
+takes positions in bohr, potentials in **volts** and charges in e.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RESPCharges
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electron"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 1.8]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+frame["atoms"] = atoms
+probes = [[-3.0, 0.0, 0.0], [4.8, 0.0, 0.0]]
+q = RESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
+print(q)
+```
+
+The fit returns a list in atom order and leaves the Frame unchanged.
+Use the Frame's length, potential and charge units. For an unannotated
+Frame use Å, Hartree/e and e. In C++ include
+`atomiverse/cpu/observe/resp_charges.h` and call
+`ATV::cpu::RESPCharges{}.fit_potential(values, probes, frame, total)`.
+Optional trailing potential and grid units override the sample units.
+A singular restrained system or failure to converge in 24 updates raises
+a runtime error.
+
 ### Hirshfeld charges from a density grid
 
 CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
