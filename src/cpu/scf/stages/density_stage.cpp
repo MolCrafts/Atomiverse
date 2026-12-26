@@ -61,7 +61,7 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
     const int n_mo = static_cast<int>(C.shape()[1]);
     selected.mask = xt::zeros<double>({n_mo});
     if (n_occ == 0) {
-        selected.occupied.resize({n_basis, 0});
+        selected.occupied.resize({static_cast<std::size_t>(n_basis), 0});
         return;
     }
     if (n_occ > n_mo)
@@ -100,7 +100,8 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ,
                > score[static_cast<std::size_t>(b)];
     });
 
-    selected.occupied.resize({n_basis, n_occ});
+    selected.occupied.resize(
+        {static_cast<std::size_t>(n_basis), static_cast<std::size_t>(n_occ)});
     for (int k = 0; k < n_occ; ++k) {
         const int j = order[k];
         selected.mask(j) = 1;
