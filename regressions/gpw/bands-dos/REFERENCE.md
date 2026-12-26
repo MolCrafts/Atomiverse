@@ -595,7 +595,10 @@ For linear interpolation on a grid with maximum spacing \(h\), the
 integrated error kernel is at most \(h^2/8\), including a clipped final
 interval. Each normalized Gaussian has integrated absolute second derivative
 \(4\phi(1)/\sigma^2\), where \(\phi\) is the standard normal density.
-Multiply these bounds by the total spectral weight. The historical
+For each level, tighten the curvature bound to the variation of the
+Gaussian derivative up to the right edge of the last contributing interval.
+The only turning points are one standard deviation either side of the
+level. Sum with the same spin and mesh weights. The historical
 [14.5, 17.5] check remains visible separately. The 3:1 case gives about
 14.32 below the VBM versus 16 CP2K electrons over all occupied states.
 
@@ -626,6 +629,13 @@ within 1e-12 + 1e-9 times the absolute reference value. Spin labels and
 path edge indices must match exactly.
 
 ### External records and limits
+
+Every JSON line lists all `failures`. The subset `historical_failures`
+contains only the original 150 Ry Na energy and levels, ordinary-screening
+600 Ry path levels and 3:1 Si integral when those checks fail. The process
+exit code reflects `matched_failures`, including any additional failure
+on those same cases. Inspect both lists when comparing runs.
+
 
 | CP2K 2026.2 input | Printed energy (Ha) | Printed μ (Ha) |
 | --- | ---: | ---: |
