@@ -899,6 +899,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
             src/cuda/scf/npa.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu

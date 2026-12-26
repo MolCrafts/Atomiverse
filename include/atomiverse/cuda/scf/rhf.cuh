@@ -57,6 +57,7 @@ namespace scf {
 
 struct RhfLoopState;
 class MP2;
+class CCSD;
 class SelectedCI;
 class ADC;
 namespace internal {
@@ -224,6 +225,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
     friend class MP2;
+    friend class CCSD;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
