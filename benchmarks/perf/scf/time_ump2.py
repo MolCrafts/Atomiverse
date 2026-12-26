@@ -8,9 +8,8 @@ import time
 
 import numpy as np
 import pyscf
-from pyscf import gto, mp, scf
-
 from pin_pyscf import atoms
+from pyscf import gto, mp, scf
 
 
 def main():
@@ -68,18 +67,18 @@ def main():
     ]
     print(
         json.dumps(
-            dict(
-                pyscf=pyscf.__version__,
-                atoms=mol.natm,
-                nao=mol.nao,
-                threads=args.threads,
-                energy_tol=1e-12,
-                grad_tol=1e-10,
-                density_tol=None,
-                max_cycle=200,
-                seed_energy=seed.e_tot,
-                load=os.getloadavg(),
-            )
+            {
+                "pyscf": pyscf.__version__,
+                "atoms": mol.natm,
+                "nao": mol.nao,
+                "threads": args.threads,
+                "energy_tol": 1e-12,
+                "grad_tol": 1e-10,
+                "density_tol": None,
+                "max_cycle": 200,
+                "seed_energy": seed.e_tot,
+                "load": os.getloadavg(),
+            }
         ),
         flush=True,
     )
@@ -92,13 +91,13 @@ def main():
         solver = mp.UMP2(hf)
         solver.kernel(with_t2=False)
         elapsed = time.perf_counter() - start
-        energies = dict(
-            e_uhf=hf.e_tot,
-            e_ss=solver.e_corr_ss,
-            e_os=solver.e_corr_os,
-            e_corr=solver.e_corr,
-            e_tot=solver.e_tot,
-        )
+        energies = {
+            "e_uhf": hf.e_tot,
+            "e_ss": solver.e_corr_ss,
+            "e_os": solver.e_corr_os,
+            "e_corr": solver.e_corr,
+            "e_tot": solver.e_tot,
+        }
         print(
             json.dumps(
                 dict(
@@ -129,7 +128,7 @@ def main():
             np.testing.assert_allclose(
                 metrics[key], value, rtol=1e-9, atol=0 if value else 1e-12, err_msg=key
             )
-    print(json.dumps(dict(load=os.getloadavg())))
+    print(json.dumps({"load": os.getloadavg()}))
 
 
 if __name__ == "__main__":

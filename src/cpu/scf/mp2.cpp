@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -499,7 +500,9 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         throw std::invalid_argument(
             "ump2_energy: n_electrons exceeds MO count on a spin channel.");
     }
-    if (Ca.shape(0) != Cb.shape(0) || eps_a.size() != Ca.shape(1)
+    if ((ints.ERI.size() == 0
+         && Ca.shape(0) != static_cast<std::size_t>(ints.n_basis))
+        || Ca.shape(0) != Cb.shape(0) || eps_a.size() != Ca.shape(1)
         || eps_b.size() != Cb.shape(1))
         throw std::invalid_argument("UMP2: inconsistent spin dimensions");
     const SpinBlock alpha{xt::view(Ca, xt::all(), xt::range(0, n_occ_a)),
@@ -558,8 +561,16 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         return std::pair{MP2Result{corr, total, false, 0, ab.energy, ss}, safe};
     };
     if (ints.ERI.size() == 0) {
-        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound()) {
+        if (auto schwarz = cached_jk->coulomb_cache_screening_bound()) {
             const double n = ints.n_ao_cart();
+            // Refine once before transforming if the AO norm alone exceeds
+            // the absolute zero tolerance. The MO energy test still decides.
+            std::optional<internal::ExactJK> refined;
+            if (n * n * *schwarz > 1e-12) {
+                refined.emplace(ints, *cached_jk, 1e-13 / (n * n));
+                cached_jk = &*refined;
+                schwarz = cached_jk->coulomb_cache_screening_bound();
+            }
             const auto [result, safe] = evaluate(nullptr, n * n * *schwarz);
             ATV_DEBUG("[ump2] uhf_cache={}", safe);
             if (safe)
