@@ -1541,6 +1541,8 @@ void bind_md(nb::module_& m) {
             "process's rank-local profile).");
 
     // ── PhaseBuilder escape hatch ──
+    const int field_order =
+        cpu::md::FixEfield{0, 0, 0}.default_bindings().front().order;
     nb::class_<MdPhaseBuilder>(m, "PhaseBuilder",
                                "Fluent builder for explicit phase binding.")
         .def(
@@ -1554,7 +1556,7 @@ void bind_md(nb::module_& m) {
                                           cpu::md::FixEfield{p.Ex, p.Ey, p.Ez},
                                           MDBinding{self.phase, order});
             },
-            nb::arg("comp"), nb::arg("order") = 100)
+            nb::arg("comp"), nb::arg("order") = field_order)
         .def(
             "add_pair_lj_cut",
             [](MdPhaseBuilder& self, const cpu::task::PairLJCutParams& p,
