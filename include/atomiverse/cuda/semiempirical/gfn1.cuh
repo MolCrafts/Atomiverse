@@ -6,7 +6,7 @@
 
 namespace ATV::cuda::semiempirical {
 /// @brief Isolated closed-shell H/C/N/O GFN1-xTB free energy and analytic forces.
-/// The resident symmetric solver supports at most 215 orbitals.
+/// The resident symmetric solver requires dense matrices with 32-bit indices.
 class GFN1 final : public Component {
   public:
     /// @brief SCC residual tolerance on max |Δq| over shells [e].

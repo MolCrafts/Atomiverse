@@ -15,6 +15,7 @@
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
 #include <cub/device/device_scan.cuh>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -460,9 +461,9 @@ struct GFN1::Workspace {
             const auto& row = basis::element_row(number);
             electrons += row.n_val;
             s.n += row.n_ao;
-            if (s.n > linalg::EigenSolver::jacobi_limit)
+            if (s.n > std::numeric_limits<int>::max() / s.n)
                 throw std::invalid_argument(
-                    "GFN1 exceeds the resident solver's 215 orbital limit");
+                    "GFN1 orbital matrix exceeds the 32-bit index range");
         }
         const int n = s.n, m = 2 * a;
         if (electrons < 0 || electrons > 2 * n || electrons % 2)

@@ -54,7 +54,8 @@ For a CUDA translation unit include `atomiverse/cuda/evaluate/evaluate.cuh`
 and `atomiverse/cuda/semiempirical/gfn1.cuh`. In the example above change
 the method type to `cuda::semiempirical::GFN1` and the driver type to
 `cuda::Evaluate`. Keep the host `cpu::Frame`. The device eigensolver
-accepts up to 215 orbitals. Count two orbitals per H and four per C, N
+needs dense matrices that fit device memory and 32-bit indexing.
+Count two orbitals per H and four per C, N
 or O. The driver reports invalid overlap and failed SCC on retrieval.
 Read diagnostics only after a successful return.
 

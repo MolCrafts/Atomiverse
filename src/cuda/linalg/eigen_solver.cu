@@ -257,9 +257,6 @@ void EigenSolver::build(int n, double* vectors, double* values,
                         cudaStream_t stream, bool allow_readback) {
     if (n_)
         throw std::logic_error("CUDA eigensolver: build called twice");
-    if (!allow_readback && n > jacobi_limit)
-        throw std::invalid_argument(
-            "CUDA eigensolver: order exceeds device-resident limit");
     if (n <= 0 || n > std::numeric_limits<int>::max() / n)
         throw std::invalid_argument("CUDA eigensolver: invalid matrix order");
     if (!vectors || !values)
@@ -267,7 +264,7 @@ void EigenSolver::build(int n, double* vectors, double* values,
             "CUDA eigensolver: missing C/eig workspace");
     n_ = n;
     try {
-        if (n_ <= kLibraryLimit || n_ > kDenseLimit) {
+        if (n_ <= kLibraryLimit || (allow_readback && n_ > kDenseLimit)) {
             cusolverDnHandle_t handle = nullptr;
             check_solver(cusolverDnCreate(&handle), "cusolverDnCreate");
             cusolver_handle_ = handle;
@@ -330,7 +327,7 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors,
     if (!n_ || !status || n != n_ || !matrix || !vectors || !values)
         throw std::logic_error(
             "CUDA eigensolver: missing or changed workspace");
-    if (n_ <= kLibraryLimit || n_ > kDenseLimit) {
+    if (cusolver_handle_) {
         auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
         check_solver(cusolverDnSetStream(handle, stream),
                      "cusolverDnSetStream");

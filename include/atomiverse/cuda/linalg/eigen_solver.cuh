@@ -7,6 +7,7 @@
 namespace ATV::cuda::linalg {
 class EigenSolver {
   public:
+    // Molecular HF four-index limit. Resident two-index solves can exceed it.
     static constexpr int jacobi_limit = 215;
     EigenSolver() = default;
     EigenSolver(const EigenSolver&) = delete;

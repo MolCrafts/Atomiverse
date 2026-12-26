@@ -6,12 +6,11 @@
 
 namespace {
 using ATV::cuda::linalg::EigenSolver;
-TEST(EigenSolver, BuildRejectsReadbackForResidentCalls) {
+TEST(EigenSolver, BuildRejectsMatrixIndexOverflow) {
     EigenSolver solver;
     double dummy;
-    EXPECT_THROW(
-        solver.build(EigenSolver::jacobi_limit + 1, &dummy, &dummy, nullptr),
-        std::invalid_argument);
+    EXPECT_THROW(solver.build(46341, &dummy, &dummy, nullptr),
+                 std::invalid_argument);
 }
 
 TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
@@ -41,8 +40,47 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem) {
     ATV_CUDA_CHECK(cudaFree(info));
 }
 
+TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
+    // Each 2x2 block has eigenvalues delta and 2+delta. An unpaired
+    // unit entry exercises the bye in the odd-order rotation schedule.
+    constexpr int n = 257;
+    constexpr double delta = 1e-10;
+    std::vector<double> h(n * n);
+    for (int i = 0; i < n - 1; i += 2) {
+        h[i * (n + 1)] = h[(i + 1) * (n + 1)] = 1 + delta;
+        h[i * (n + 1) + 1] = 1;
+    }
+    h.back() = 1;
+    double* data;
+    int* info;
+    ATV_CUDA_CHECK(cudaMalloc(&data, (2 * n * n + n) * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
+    auto* vectors = data + n * n;
+    auto* values = vectors + n * n;
+    EigenSolver solver;
+    solver.build(n, vectors, values, nullptr);
+    ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double),
+                              cudaMemcpyHostToDevice));
+    solver.launch(n, data, vectors, values, nullptr, info);
+    int status[2];
+    ATV_CUDA_CHECK(
+        cudaMemcpy(status, info, sizeof(status), cudaMemcpyDeviceToHost));
+    EXPECT_EQ(status[0], 0);
+    EXPECT_EQ(status[1], 0);
+    ATV_CUDA_CHECK(cudaMemcpy(h.data(), values, n * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(h[i],
+                    i < n / 2    ? delta
+                    : i == n / 2 ? 1.
+                                 : 2 + delta,
+                    1e-13);
+    ATV_CUDA_CHECK(cudaFree(info));
+    ATV_CUDA_CHECK(cudaFree(data));
+}
+
 TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun) {
-    for (int n : {2, 33}) {
+    for (int n : {2, 33, 257}) {
         EigenSolver solver;
         double* data;
         int* info;

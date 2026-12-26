@@ -337,3 +337,16 @@ symmetry-breaking electronic response. The site check costs O(atoms²).
 In methane, half turns about the x and y axes fix the carbon and together
 reverse all three components. In planar water the xy reflection fixes
 all nuclei and reverses z. The FP64 force comparison includes these zeros.
+
+### Resident symmetric solve
+
+For matrices beyond the one-warp cuSOLVER Jacobi primitive, a cooperative
+grid rotates disjoint pairs of columns in round-robin order. Each round
+updates 2 × 2 tiles of A ← Rᵀ A R and column pairs of U ← U R. Grid
+barriers separate rounds. The grid size follows the number of column
+elements up to the device residency limit, with grid-stride loops beyond
+it. Each sweep costs O(N³) work with O(N²) scratch. Orthogonal similarity
+preserves the eigenvalues. The device compares the off-diagonal Frobenius
+norm to eight FP64 epsilons times the original norm and ranks the diagonal
+with column index as a tie breaker. The four-index molecular HF size bound
+does not apply to these two-index matrices.
