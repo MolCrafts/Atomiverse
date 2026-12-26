@@ -1,0 +1,105 @@
+#include "atomiverse/cpu/potentials/bond_morse.h"
+#include <cmath>
+#include <gtest/gtest.h>
+#include <limits>
+
+using namespace ATV;
+
+namespace {
+class BondMorse : public testing::Test {
+  protected:
+    cpu::Frame f{3};
+    cpu::Context ctx;
+    cpu::BondMorse bond{{2, 3}, {std::log(2.), std::log(2.)}, {2, 2}};
+
+    void SetUp() override {
+        f.box = cpu::Box::cubic(16);
+        f.rebuild_tag_index(0, 3);
+        f.add_bond(0, 1, 0);
+        for (int i = 0; i < 3; ++i) {
+            f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+            f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
+        }
+        bond.build({ctx, f});
+    }
+    void TearDown() override { bond.destroy({ctx, f}); }
+};
+
+TEST_F(BondMorse, ConstructorRejectsInvalidTables) {
+    EXPECT_THROW(cpu::BondMorse({}, {}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondMorse({1}, {1, 2}, {1}), std::invalid_argument);
+    for (double bad : {0., -1., std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+        EXPECT_THROW(cpu::BondMorse({bad}, {1}, {1}), std::invalid_argument);
+        EXPECT_THROW(cpu::BondMorse({1}, {bad}, {1}), std::invalid_argument);
+        EXPECT_THROW(cpu::BondMorse({1}, {1}, {bad}), std::invalid_argument);
+    }
+}
+
+TEST_F(BondMorse, LaunchImagesObliqueBondAndHonoursIndependentRequests) {
+    // Minimum image (1,-2,2) has r=3, q=1/2.
+    f.span(kAtom_x)[0] = 1;
+    f.span(kAtom_y)[0] = 14;
+    f.span(kAtom_z)[0] = 2;
+    const double scale = -std::log(2.) / 3;
+    const double products[] = {1, 4, 4, -2, 2, -4};
+    for (bool forces : {false, true})
+        for (bool stress : {false, true}) {
+            f.meta.get(kStress).fill(0);
+            f.meta.get(kEnergy) = 1;
+            f.meta.get(kEnergyBond) = 2;
+            for (int i = 0; i < 2; ++i)
+                f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] =
+                    f.span(kAtom_fz)[i] = 0;
+            bond.launch({ctx, f, 0, 0, forces, stress});
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 1.5);
+            EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), 2.5);
+            for (int i = 0; i < 2; ++i) {
+                const double fx = forces ? (i ? -scale : scale) : 0;
+                EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], fx);
+                EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[i], -2 * fx);
+                EXPECT_DOUBLE_EQ(f.span(kAtom_fz)[i], 2 * fx);
+            }
+            for (int k = 0; k < 6; ++k)
+                EXPECT_DOUBLE_EQ(f.meta.get(kStress)[k],
+                                 stress ? scale * products[k] : 0);
+        }
+}
+
+TEST_F(BondMorse, LaunchRetainsOverlapEnergyAndVanishesAtEquilibrium) {
+    for (int r : {2, 0}) {
+        f.span(kAtom_x)[1] = r;
+        bond.launch({ctx, f, 0, 0});
+        EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), r ? 0 : 18);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+        for (double v : f.meta.get(kStress))
+            EXPECT_EQ(v, 0);
+    }
+}
+
+TEST_F(BondMorse, LaunchRefreshesMixedTopologyWithSharedEndpoint) {
+    f.span(kAtom_x)[1] = 2;
+    bond.launch({ctx, f, 0, 0});
+    f.span(kAtom_x)[2] = 3;
+    f.add_bond(1, 2, 1);
+    bond.launch({ctx, f, 0, 1});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 3);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -12 * std::log(2.));
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 12 * std::log(2.));
+}
+
+TEST_F(BondMorse, LaunchRejectsUnknownTypeBeforeWriting) {
+    f.add_bond(1, 2, 2);
+    EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::invalid_argument);
+    EXPECT_EQ(f.meta.get(kEnergy), 0);
+}
+
+TEST_F(BondMorse, LaunchRejectsIncompleteTopologyEvenOnReuse) {
+    f.add_bond(1, 2, 1);
+    f.span(kAtom_bond_atom)(1, 0) = 123;
+    for (int step : {0, 1})
+        EXPECT_THROW(bond.launch({ctx, f, 0, step}), std::runtime_error);
+    EXPECT_EQ(f.meta.get(kEnergy), 0);
+}
+} // namespace

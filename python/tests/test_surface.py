@@ -221,6 +221,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairWCA",
         "PairDpd",
         "BondFene",
+        "BondMorse",
         "DihedralCharmm",
         "DihedralFourier",
         "TorsionTerm",

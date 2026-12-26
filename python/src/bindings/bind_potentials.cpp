@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -586,6 +587,15 @@ void bind_potentials(nb::module_& m) {
             "Use run units for a [force], gamma [energy*time/length^2], "
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
+
+    nb::class_<cpu::BondMorse, cpu::Component>(
+        m, "BondMorse",
+        "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
+        "positive D0 [energy], alpha [inverse length] and r0 [length] per "
+        "zero-based bond type in run units. At overlap the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",

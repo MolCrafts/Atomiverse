@@ -595,6 +595,7 @@ atv_unit_test(cpu/potentials/class2/test_pair_lj_class2_coul_long.cpp REQUIRES C
 atv_unit_test(cpu/potentials/test_angle_cosine.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_harmonic.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_fene.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_bond_morse.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_harmonic.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bonded_cache.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_coul_long.cpp REQUIRES POTENTIALS)

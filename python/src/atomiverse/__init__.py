@@ -62,6 +62,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
 ``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
 ``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
+``potentials.bond.Morse``             ``BondMorse``               ``cpu::BondMorse``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
@@ -175,7 +176,7 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 ``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
+``BondFene``, ``BondMorse``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
 ``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
@@ -297,6 +298,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
+    "BondMorse": ("atomiverse.potentials.bond", "Morse"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
@@ -459,6 +461,7 @@ _PUBLIC: tuple[str, ...] = (
     "NeighborList",
     "BondHarmonic",
     "BondFene",
+    "BondMorse",
     "AngleHarmonic",
     "AngleCosine",
     "FixEfield",
