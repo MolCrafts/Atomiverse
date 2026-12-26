@@ -27,6 +27,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::UHF
 
+Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
+Call `td.run(n_states)` for energies and length-gauge properties, then
+`td.amplitudes()` for the jointly normalized alpha and beta blocks.
+
+::: ATV::cpu::scf::TDA
+
 ::: ATV::cpu::scf::KUHF
 
 ::: ATV::cpu::scf::RKS
