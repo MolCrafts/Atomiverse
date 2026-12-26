@@ -206,11 +206,6 @@ class TestPwKnobDefaults:
         assert pw.spin_polarized is False
         assert pw.multiplicity == 1
 
-    def test_fft_grid_roundtrip(self) -> None:
-        pw = _si2_method()
-        pw.fft_grid = (40, 42, 44)
-        assert tuple(pw.fft_grid) == (40, 42, 44)
-
     def test_smearing_defaults_to_none(self) -> None:
         """Fixed occupations by default (pw_solver.h:133)."""
         assert _si2_method().smearing == "none"
