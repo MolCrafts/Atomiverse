@@ -390,6 +390,19 @@ for a recomputation each time. Nine call sites that used to inline
 their own `static inline minimum_image()` helper have been folded into
 this single class.
 
+For a triclinic cell with lattice vectors in the columns of $H$,
+`Box::min_image` returns $d-Hn$ of minimum length for $d=r_i-r_j$.
+A tie retains the nearest-plane seed when it is a minimizer. If the
+winning translation is zero, every Cartesian component stays exactly as
+supplied, including small nonzero components. This avoids introducing a
+normal force in a planar bond during reconstruction from the QR basis.
+For example, the fully tilted dimer can be checked through public Python
+in metal units with the archived control script from the repository root.
+
+```bash
+python -B regressions/forcefield/mic-structural-zero/check.py
+```
+
 There is one deliberate exception: the Lennard-Jones xsimd ket-loop
 (`src/cpu/potentials/pair_lj_cut.cpp`, vectorized inner loop) inlines the
 orthorhombic min-image branch instead of calling through `Box::min_image`. This

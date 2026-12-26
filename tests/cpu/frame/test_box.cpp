@@ -603,6 +603,18 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     h(0, 1) = 1e16;
     h(1, 2) = 1e16;
     const Box box(h);
+    // Enumerate in the equivalent unit basis on both sides of the
+    // interior certificate, including its strict boundary.
+    for (double u : {std::nextafter(.25, 0.), .25, std::nextafter(.25, 1.)}) {
+        double x = u, y = 0, z = 0;
+        double rx = x, ry = y, rz = z;
+        min_image_triclinic_reference(rx, ry, rz, Mat3::identity(),
+                                      Mat3::identity());
+        box.min_image(x, y, z);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+    }
     double x = .25, y = .49, z = -.2;
     box.min_image(x, y, z);
     EXPECT_NEAR(x, .25, 1e-13);
