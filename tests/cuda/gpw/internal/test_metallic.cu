@@ -6,11 +6,39 @@
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <stdexcept>
 
 namespace {
 using ATV::cuda::gpw::internal::Filling;
 using ATV::cuda::gpw::internal::Metallic;
 using ATV::electronic::Smearing;
+
+TEST(Metallic, ConstructorRejectsInvalidFillingInputs) {
+    constexpr auto fd = Smearing::fermi_dirac;
+    constexpr std::array ranks{2, 1};
+    constexpr std::array weights{.75, .25};
+    EXPECT_THROW(Metallic(2, ranks, std::array{.5, .25}, 1, .2, fd, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(Metallic(2, ranks, std::array{1.25, -.25}, 1, .2, fd, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(Metallic(2, ranks, std::array{1., double(NAN)}, 1, .2, fd, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(Metallic(2, std::array{2, 3}, weights, 1, .2, fd, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(Metallic(2, std::array{2, 1, 1}, weights, 1, .2, fd, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(Metallic(2, ranks, weights, 4, .2, fd, 1),
+                 std::invalid_argument);
+    for (double width : {0., -1., double(INFINITY), double(NAN)})
+        EXPECT_THROW(Metallic(2, ranks, weights, 1, width, fd, 1),
+                     std::invalid_argument);
+    for (auto kind : {Smearing::none, Smearing::gaussian})
+        EXPECT_THROW(Metallic(2, ranks, weights, 1, .2, kind, 1),
+                     std::invalid_argument);
+    EXPECT_THROW(
+        Metallic(2, ranks, weights, 1, .2, Smearing::methfessel_paxton, 0),
+        std::invalid_argument);
+}
 
 TEST(Metallic, FillMatchesCpuAcrossSpinsRanksAndGapPlateaus) {
     const std::vector<std::vector<double>> a{{-1, .3}, {-.5, .1, .8}, {7}},
@@ -71,16 +99,17 @@ TEST(Metallic, FillMatchesCpuAcrossSpinsRanksAndGapPlateaus) {
 }
 
 TEST(Metallic, FillReportsNonfiniteSpectrumOnDevice) {
-    Metallic device(1, std::array{1}, std::array{1.}, 1, .2,
+    Metallic device(1, std::array{1, 1}, std::array{1.}, 1, .2,
                     Smearing::fermi_dirac, 1);
     int* inactive;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&inactive, sizeof(int)));
     std::unique_ptr<int, decltype(&cudaFree)> guard(inactive, cudaFree);
     ATV_CUDA_CHECK(cudaMemset(inactive, 0, sizeof(int)));
-    ATV_CUDA_CHECK(cudaMemset(device.levels(0), 0, sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemset(device.levels(0), 0, 2 * sizeof(double)));
     device.fill(nullptr, nullptr);
-    const double invalid = NAN;
-    ATV_CUDA_CHECK(cudaMemcpy(device.levels(0), &invalid, sizeof(double),
+    // A changed alpha level must not publish if the beta solve failed.
+    const double trial[] = {-1., NAN};
+    ATV_CUDA_CHECK(cudaMemcpy(device.levels(0), trial, sizeof(trial),
                               cudaMemcpyHostToDevice));
     device.fill(nullptr, inactive);
     Filling got;
@@ -88,16 +117,18 @@ TEST(Metallic, FillReportsNonfiniteSpectrumOnDevice) {
         cudaMemcpy(&got, device.result(), sizeof(got), cudaMemcpyDeviceToHost));
     ASSERT_EQ(got.status, Filling::success);
     EXPECT_DOUBLE_EQ(got.mu, 0.);
-    EXPECT_DOUBLE_EQ(got.alpha, 1.);
+    EXPECT_DOUBLE_EQ(got.alpha, .5);
+    EXPECT_DOUBLE_EQ(got.beta, .5);
     EXPECT_NEAR(got.minus_ts, -.4 * std::log(2.), 1e-14);
     device.fill(nullptr, nullptr);
     ATV_CUDA_CHECK(
         cudaMemcpy(&got, device.result(), sizeof(got), cudaMemcpyDeviceToHost));
     EXPECT_EQ(got.status, Filling::invalid_spectrum);
-    double q;
-    ATV_CUDA_CHECK(cudaMemcpy(&q, device.occupations(0), sizeof(q),
+    double q[2];
+    ATV_CUDA_CHECK(cudaMemcpy(q, device.occupations(0), sizeof(q),
                               cudaMemcpyDeviceToHost));
-    EXPECT_DOUBLE_EQ(q, 1.);
+    EXPECT_DOUBLE_EQ(q[0], .5);
+    EXPECT_DOUBLE_EQ(q[1], .5);
 }
 
 TEST(Metallic, ProjectPublishesSignedMatricesOnlyForSuccessfulActiveTrials) {

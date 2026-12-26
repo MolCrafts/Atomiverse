@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     const auto& r = method.forces(frame);
     std::printf("F %.15g entropy %.15g mu %.15g count %.15g\n", r.e_total,
                 r.e_entropy, r.e_fermi, r.n_elec_occ);
-    bool ok = r.converged && std::abs(r.n_elec_occ - n) <= 1e-5
+    bool ok = r.converged && std::abs(r.n_elec_occ - n) <= 1e-10
               && r.n_kpts == (gap ? 1 : 2);
     // SCF doesn't publish S_k. Assemble it only for the trace diagnostic.
     using Access = ATV::cpu::gpw::internal::GpwDftAccess;

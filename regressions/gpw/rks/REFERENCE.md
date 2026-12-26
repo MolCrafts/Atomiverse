@@ -1578,7 +1578,8 @@ force agreement.
 Compare printed FORCE_EVAL energy, entropic term and Fermi level within
 1e−5 Ha, each force component within 1e−5 Ha/Bohr and each occupation
 and weighted population within 1e−5 electrons. For an insulating plateau
-require μ inside the gap and the correct count. The replay also requires
+require μ inside the gap. For all cases the public replay requires
+a total count within 1e−10 electrons and
 |Σ w Tr(PS) − Σ w q| ≤ 1e−9 per spin. Its exit code checks internal
 consistency and the historical H₂ gates. Compare the output separately
 to the external lines below.

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 namespace ATV::cuda::gpw::internal {
@@ -239,6 +240,11 @@ Metallic::Metallic(int nao, std::span<const int> ranks,
              || (kind == Smearing::methfessel_paxton && order > 0)))
         throw std::invalid_argument(
             "GPW metallic filling: invalid spectrum shape or smearing");
+    // Count each k point once, independently of spin multiplicity and rank.
+    if (std::abs(std::accumulate(weights.begin(), weights.end(), 0.L) - 1.L)
+        > 1e-12L)
+        throw std::invalid_argument(
+            "GPW metallic filling: weights must sum to one");
     std::vector<double> w;
     std::vector<int> spin;
     double capacity = 0;
