@@ -59,6 +59,7 @@ def test_run_requires_field_charge():
 @pytest.mark.parametrize("masses", [(16.0, 1.0, 1.0, 1.0), (0.0, 1.0, 1.0, 0.0)])
 def test_run_rejects_invalid_site_or_parent_mass(masses):
     frame, sim, sites = system(masses)
+    sim.set_evaluator(FixEfield(1.0, 0.0, 0.0))
     sim.set_observer(sites)
     with pytest.raises(ValueError, match="site masses"):
         sim.run(frame, 0)
