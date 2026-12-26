@@ -76,7 +76,7 @@ CartToSph::CartToSph() {
     // copy of `pyscf.gto.mole.cart2sph(4, normalized='sp')` (PySCF
     // 2.14.0), exercised end-to-end against PySCF spherical 2-center
     // integrals by tests/cpu/scf/test_density_fitting.cpp. g shells
-    // appear only in density-fitting auxiliary bases (def2 JKFIT).
+    // also occur in def2-TZVPPD orbital bases.
     static const double kG[15][9] = {
         {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0,
          0.6258357354491761},

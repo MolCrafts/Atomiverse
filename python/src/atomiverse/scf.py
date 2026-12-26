@@ -48,7 +48,8 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock.
+    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
@@ -106,7 +107,8 @@ explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD``, ``aug-cc-pVDZ``, ``cc-pVDZ``;
+``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises

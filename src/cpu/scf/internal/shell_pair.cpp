@@ -83,9 +83,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
     sbl.pairs.reserve(static_cast<std::size_t>(n_blocks * (n_blocks + 1) / 2));
     int n_screened = 0;
 
-    // Temporary buffer for the self-ERI block. Max across all shell
-    // types is (ff|ff) = n_cart_of(kMaxL)^4 — 10^4 = 10000 doubles for
-    // f-shells.
+    // Reuse the self-ERI buffer, clearing only the current quartet.
     double blk_buf[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital
                    * kMaxNCartOrbital];
 

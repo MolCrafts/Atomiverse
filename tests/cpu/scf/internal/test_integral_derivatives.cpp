@@ -5,7 +5,10 @@
 ///        dimension, and the analytic dS equals the central difference of the
 ///        spherical overlap. No SCF.
 
+#include <algorithm>
+#include <cmath>
 #include <gtest/gtest.h>
+#include <omp.h>
 
 #include <xtensor/views/xview.hpp>
 
@@ -89,4 +92,24 @@ TEST(IntegralDerivPack,
     auto analytic = xt::view(dp.dS, atom, axis, xt::all(), xt::all());
     double max_err = xt::amax(xt::abs(analytic - fd))();
     EXPECT_LT(max_err, 1e-6) << "spherical dS vs finite-difference S";
+}
+
+TEST(IntegralDerivatives, AccumulateTwoElectronGradientRepeatsSphericalSum) {
+    using namespace cpu::scf;
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    xt::xtensor<double, 2> p = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            p(i, j) = std::sin(i + j + 0.2);
+    xt::xtensor<double, 2> first = xt::zeros<double>({3, 3});
+    auto second = first;
+    const int previous = omp_get_max_threads();
+    omp_set_num_threads(4);
+    for (auto* g : {&first, &second})
+        accumulate_two_electron_gradient(
+            *g, ints.view(), p, {}, {}, MeanFieldType::HF, SpinType::Restricted,
+            cpu::xc::XCType::LSDA);
+    omp_set_num_threads(previous);
+    EXPECT_TRUE(std::equal(first.begin(), first.end(), second.begin()));
 }

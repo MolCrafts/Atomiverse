@@ -140,10 +140,10 @@ reason = "The public CPU and CUDA FCI replay in regressions/scf/multireference m
 id = "hf.rhf.energy"
 chapter = "hartree-fock.md"
 label = "RHF molecular energy"
-scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP; canonical 16-water STO-3G energy is performance tier only."
-rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
-cpu_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
-cuda_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.sto3g.water_chain16.energy"]
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
+cpu_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
+cuda_rows = ["rhf.sto3g.energy", "rhf.631gs.energy", "rhf.def2svp.energy", "rhf.def2tzvppd.energy", "rhf.def2tzvppd.cartesian.energy", "rhf.sto3g.water_chain16.energy"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
@@ -152,10 +152,10 @@ reason = "Live independent oracle and actual participant results determine accep
 id = "hf.rhf.gradient"
 chapter = "hartree-fock.md"
 label = "RHF analytic gradient"
-scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP; canonical 16-water STO-3G energy is performance tier only."
-rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces"]
-cpu_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces"]
-cuda_rows = ["rhf.sto3g.forces"]
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
+cpu_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
+cuda_rows = ["rhf.sto3g.forces", "rhf.631gs.forces", "rhf.def2svp.forces", "rhf.def2tzvppd.forces", "rhf.def2tzvppd.cartesian.forces"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
@@ -424,11 +424,11 @@ reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
 id = "hf.spherical"
 chapter = "hartree-fock.md"
 label = "Spherical AO transformations"
-scope = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+scope = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "def2-SVP molecular rows do not cover all l<=3 transformation cases."
+reason = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
 
 [[capabilities]]
 id = "hf.ri_j"
@@ -464,21 +464,21 @@ reason = "CFMM accuracy/resource/scaling rows not migrated."
 id = "hf.native_rys"
 chapter = "hartree-fock.md"
 label = "Native Rys ERI"
-scope = "Public integral-level scientific and resource rows not migrated."
+scope = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
-reason = "Public integral-level scientific and resource rows not migrated."
+reason = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
 
 [[capabilities]]
 id = "hf.device_eri"
 chapter = "hartree-fock.md"
 label = "Device ERI"
-scope = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+scope = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 rows = []
 cpu = "not_implemented"
 cuda = "pending_migration"
-reason = "Molecular energy/force comparisons do not cover all Cartesian and spherical integral orders."
+reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
 
 [[capabilities]]
 id = "hf.ecp"

@@ -65,8 +65,6 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"
-    elif task == "forces" and basis != "STO-3G":
-        cuda_reason = "CUDA analytic HF forces outside STO-3G s/p are not implemented"
     result.append(Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
                               unavailable_reason=cuda_reason, **common))
     result.extend([
@@ -82,8 +80,10 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
         guess: str = "hcore", energy_atol: float = 1e-8, neel: bool = False) -> Row:
     from benchmarks.framework.specification import Check, Row
 
-    model = dict(method=method, comparison_class="matched_accuracy", basis=basis, cartesian=basis in {"STO-3G", "6-31G", "6-31G*"},
-                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-8, max_cycle=200,
+    physical_basis = basis.removesuffix("-Cartesian")
+    model = dict(method=method, comparison_class="matched_accuracy", basis=physical_basis,
+                 cartesian=basis in {"STO-3G", "6-31G", "6-31G*", "def2-TZVPPD-Cartesian"},
+                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-10 if physical_basis == "def2-TZVPPD" else 1e-8, max_cycle=200,
                  damping=0.7 if method == "GHF" else 0.0,
                  diis_space=6 if method == "GHF" else 8,
                  diis_start_cycle=5 if method == "GHF" else 1,
@@ -194,11 +194,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        atoms.insert("mass", np.asarray([1.008 if z == 1 else 15.999 for z in system.atomic_numbers], dtype=np.float64))
+        masses = {1: 1.008, 8: 15.999, 30: 65.38}
+        atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
         ne = sum(system.atomic_numbers) - system.charge
         kwargs = dict(basis=row.model["basis"], tol=row.model["conv_tol"], max_iter=row.model["max_cycle"])
+        if kwargs["basis"] == "def2-TZVPPD" and row.model["cartesian"]:
+            kwargs["basis"] = "def2-TZVPPD-Cartesian"
         method = row.model["method"]
         if method == "GHF":
             kwargs.update(n_electrons=ne, spin_rotation=row.model["spin_rotation"])
