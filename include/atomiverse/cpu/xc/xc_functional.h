@@ -188,7 +188,7 @@ struct XCOutput {
 /// analytic potentials omit the Jacobian of density floors and clipping.
 /// Signed inputs have no variational guarantee.
 ///
-/// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
+/// Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
 ///
 /// @param type  Functional type (LSDA, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, B2PLYP or PADE).
@@ -197,10 +197,13 @@ struct XCOutput {
 /// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for LSDA).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
+/// @param endpoint Analytic convention. Only PBE accepts Libxc722Analytic.
 /// @return XCOutput with energy density and potential derivatives.
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
                      double sigma_aa = 0, double sigma_ab = 0,
-                     double sigma_bb = 0);
+                     double sigma_bb = 0,
+                     ATV::electronic::PbeEndpoint endpoint =
+                         ATV::electronic::PbeEndpoint::Native);
 
 /// @brief Built-in semi-local XC provider, using the existing native math kernels.
 class BuiltinXc final : public ATV::electronic::XcFunctional {

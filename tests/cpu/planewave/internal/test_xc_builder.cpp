@@ -1115,3 +1115,23 @@ TEST(XcPredictor, AdvanceStopsAtFinalBandsOrHalfBudget) {
     budget.advance(9, 1, false); // iteration 10 of 20 starts the reserve
     EXPECT_FALSE(budget.active());
 }
+
+TEST(XCBuilder, StepSpinProjectsBeforeLibxc722Screening) {
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 2);
+    for (auto& channel : ws.rho_spin_G)
+        channel.fill(Complex{});
+    ws.rho_spin_G[0][0] = 1e-13;
+    ws.rho_spin_G[1][0] = -.01;
+    ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    builder.step_spin(ws, cpu::xc::XCType::PBE, analytic);
+    EXPECT_LT(ws.E_xc, 0);
+    EXPECT_LT(ws.V_xc_spin_G[0][0].real(), 0);
+    EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+    EXPECT_THROW(builder.step_spin(ws, cpu::xc::XCType::LSDA, analytic),
+                 std::invalid_argument);
+}

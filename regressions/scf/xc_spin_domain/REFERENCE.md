@@ -21,13 +21,22 @@ cmake -S . -B "$B" -DATV_BUILD_PW=ON -DATV_BUILD_GPW=ON \
 cmake --build "$B" --target spin_probe
 "$B/spin_probe" < "$D/points.tsv" > "$B/cpu.tsv"
 python3 "$D/compare.py" < "$B/cpu.tsv"
+"$B/spin_probe" native < "$D/points.tsv" | python3 "$D/compare.py" native
 ```
 
 The comparison exits nonzero for any failed point or field. Absolute
 or relative tolerance is 1e-12 per component with exact structural zeros.
-The diagnostic exchange tuple uses the native spin exchange kernel.
-Only the first tuple, from public `cpu::xc::evaluate_xc(PBE,...)`, decides
-point agreement. Subtracting two rounded totals to recover correlation
+The default probe checks the analytic total from public
+`cpu::xc::evaluate_xc` and the exchange tuple separately. The native replay
+requires the historical 38 total disagreements in each mode, with both
+field checks and the raw slope retained. In a CUDA build with the same
+project include, build `spin_cuda` and pipe its output for the same deck to
+`compare.py`. It evaluates exact Gram triples on device and contracts the
+production grid flux against the cosine derivative for the projected fields.
+The raw diagnostic always uses the native CPU evaluator. Pass a grid side
+length to `spin_cuda` instead for alternating FP64 CPU and device timings.
+
+Subtracting two rounded totals to recover correlation
 can lose the entire correlation sigma derivative near the exchange cutoff.
 
 ## Physical point deck
@@ -57,7 +66,7 @@ guard instead uses a=1+z, b=1-z around z=1-1e-14. Rounding the densities
 can coalesce adjacent values of the derived polarization. Parallel and
 antiparallel gradients saturate the Gram bound.
 
-Both experiments disagree at 38 of 50 points. The ordinary pair and
+With Native, both experiments disagree at 38 of 50 points. The ordinary pair and
 its spin swap pass. At a=0.2, b=0, zero gradients, LibXC 7.2.2 correlation
 gives vb=-0.24797588864295025 Ha. With aa=0.02 it gives
 118.17896142791409 Ha. Exchange vb is zero in both cases. The native
@@ -189,3 +198,25 @@ comparison for CUDA.
 With screening at 1e-14, both energies agreed with CP2K 2026.2 within
 5.7e-11 Ha and all eight levels agreed between CPU and CUDA within
 4.1e-12 relative. Only the screening changed in this comparison.
+
+
+## Analytic endpoint calculation
+
+The shared point formula uses constant work and storage per point. For
+$D=10^{-15}$ screen $a+b<D$, then use $A=\max(a,D)$ and $B=\max(b,D)$.
+Floor the diagonal Gram entries at the squared sigma readback, bound
+the mixed entry by their mean $m$ in magnitude and move a saturated bound
+inward by $8\epsilon m$ if either squared sum or difference falls below
+$16\epsilon m$. The spin fractions $2A/n,2B/n$ use $n=A+B$ directly.
+Fractional powers freeze at machine epsilon with zero derivative there.
+
+For each active spin, use $F=1+\kappa x/(x+\kappa)$ with
+$x=\mu\sigma/[4(6\pi^2)^{2/3}r^{8/3}]$. Differentiate its Slater
+energy analytically. For PW92 correlation $e$, use the PBE spin factor
+$\phi$, $y=e/(\gamma\phi^3)$, $C=(\beta/\gamma)/\operatorname{expm1}(-y)$
+and $t=|\nabla n|^2/(4\phi^2 k_s^2 n^2)$ with $k_s^2=4(3\pi^2 n)^{1/3}/\pi$.
+The combined correlation is
+$\gamma\phi^3\log(1+\operatorname{expm1}(y)/(1+Ct+C^2t^2))$.
+This is the single-log form in LibXC 7.2.2 `f_pbe_p_dev_k`. Differentiate
+the radius and polarization separately and use the gradient sum to obtain
+the correlation sigma ratio 1:2:1. No outer floor derivative enters.

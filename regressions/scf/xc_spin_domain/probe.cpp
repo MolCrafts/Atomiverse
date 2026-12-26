@@ -1,7 +1,7 @@
 // Offline public point replay. The second tuple isolates exchange for diagnosis.
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/electronic/vwn5_endpoint.h"
+#include "atomiverse/electronic/internal/pbe_libxc722.h"
 #include <cmath>
 #include <complex>
 #include <iomanip>
@@ -10,18 +10,31 @@
 #include <numbers>
 #include <string>
 
-int main() {
+int main(int argc, char** argv) {
     using namespace ATV;
     using namespace cpu::xc;
+    if (argc > 2 || (argc == 2 && std::string(argv[1]) != "native"))
+        return 2;
+    const auto endpoint = argc == 2 ? electronic::PbeEndpoint::Native
+                                    : electronic::PbeEndpoint::Libxc722Analytic;
+    std::cout << "policy " << (argc == 2 ? "native" : "analytic") << '\n';
     std::string label;
     double a, b, aa, ab, bb;
     std::cout << std::setprecision(17);
     while (std::cin >> label) {
         if (!(std::cin >> a >> b >> aa >> ab >> bb))
             return 1;
-        auto p = evaluate_xc(XCType::PBE, a, b, aa, ab, bb);
+        auto p = evaluate_xc(XCType::PBE, a, b, aa, ab, bb, endpoint);
         double ea = 0, eb = 0, va = 0, vb = 0, sa = 0, sb = 0;
-        if (a + b >= electronic::internal::kXcVacuumDensity) {
+        if (endpoint == electronic::PbeEndpoint::Libxc722Analytic) {
+            electronic::internal::PbeSpinValue x;
+            electronic::internal::pbe_libxc722(a, b, aa, ab, bb, &x);
+            ea = (a + b) * x.epsilon;
+            va = x.va;
+            vb = x.vb;
+            sa = x.aa;
+            sb = x.bb;
+        } else if (a + b >= electronic::internal::kXcVacuumDensity) {
             electronic::internal::gga_exchange_spin(
                 a, std::cbrt(a), aa, ea, va, sa, electronic::kPbeParameters);
             electronic::internal::gga_exchange_spin(
@@ -63,7 +76,7 @@ int main() {
         ws.rho_spin_G[1] = xt::xarray<Complex>{b0, c, c};
         ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
         builder.prepare(ws);
-        builder.step_spin(ws, XCType::PBE);
+        builder.step_spin(ws, XCType::PBE, endpoint);
         std::cout << (b0 == 0 ? "kink" : "signed") << ' ' << ws.E_xc / ws.omega;
         for (const auto& spin : ws.V_xc_spin_G)
             std::cout << ' ' << spin[0].real() << ' ' << spin[1].real();

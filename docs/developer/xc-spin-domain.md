@@ -6,6 +6,36 @@ The current PBE-family point law is preserved. Its negative-density extension
 and its exact floor/fully polarized boundaries do not acquire variational
 qualification from CPU/CUDA parity or ordinary positive-density tests.
 
+## Choosing the PBE endpoint convention
+
+Use `ATV::electronic::PbeEndpoint::Libxc722Analytic` to evaluate polarized
+PBE at nonnegative spin densities with a physical gradient Gram matrix.
+The default `Native` convention preserves existing calculations, including
+GPW. Other functionals reject the analytic selector. No LibXC installation
+is required for evaluation.
+
+```cpp
+#include "atomiverse/cpu/xc/xc_functional.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV::cpu::xc;
+    const auto point = evaluate_xc(XCType::PBE, 0.2, 0, 0.02, 0, 0,
+        ATV::electronic::PbeEndpoint::Libxc722Analytic);
+    std::cout << point.vrho_beta << '\n'; // about 118.179 Ha
+}
+```
+
+Densities are in bohr$^{-3}$ and gradient products in bohr$^{-8}$.
+Below a total density of $10^{-15}$ all six outputs vanish. At and above
+that threshold each density is raised to at least $10^{-15}$. Exchange
+vanishes for a spin at the floor. The analytic potentials apply at the
+sanitized point and omit the floor Jacobian. Energy per volume uses the
+original total density. The spin grid returns energy per electron and
+takes the same final selector after `SpinDensityPolicy`. Select
+`PositivePart` for the projected map below or `RawFunctional` for
+prepared inputs with both potentials retained.
+
 ## Why the raw-energy derivative proposal was not adopted
 
 A retained PBE probe at alpha density 0.2 and beta density -0.01 has analytic
@@ -85,9 +115,3 @@ Retain positive, unsaturated-domain qualification separately from raw negative
 compatibility behavior. Qualify occupied-density variations and published
 virtual/response operators separately at an exactly inactive spin channel.
 No global replacement is approved by the present study.
-
-The retained local study is in `.molq/gpw-uks-pbe/`:
-`emptybeta-compatibility.json` records 1920 actual LibXC points with read-back
-thresholds and source/library hashes; `emptybeta-observable-compatibility.json`
-records public spectra; `piecewise-validation.json` records the mathematical
-proposal. These scratch artifacts do not replace a scoped release gate.

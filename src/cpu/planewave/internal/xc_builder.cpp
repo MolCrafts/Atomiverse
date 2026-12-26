@@ -123,12 +123,13 @@ struct XcPointOutput {
     AccReal potential[2]{};
     AccReal flux[2][3]{};
 };
-XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
-                             const XcPointInput& input) {
+XcPointOutput evaluate_point(
+    cpu::xc::XCType xc, bool gga, const XcPointInput& input,
+    electronic::PbeEndpoint endpoint = electronic::PbeEndpoint::Native) {
     XcPointOutput result;
     const electronic::internal::ProjectedSpinDensity density(input.rho[0],
                                                              input.rho[1]);
-    if (density.vacuum())
+    if (endpoint == electronic::PbeEndpoint::Native && density.vacuum())
         return result;
     const auto [ra, rb] = density;
     if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
@@ -146,7 +147,7 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
             ab += input.gradient[0][d] * input.gradient[1][d];
             bb += input.gradient[1][d] * input.gradient[1][d];
         }
-    const auto point = cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb);
+    const auto point = cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb, endpoint);
     result.energy = static_cast<AccReal>(point.energy_density);
     result.potential[0] =
         input.rho[0] > 0 ? static_cast<AccReal>(point.vrho_alpha) : AccReal(0);
@@ -482,7 +483,12 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
     virial_ha_ = virial;
 }
 
-void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
+void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
+                          electronic::PbeEndpoint endpoint) {
+    if (endpoint != electronic::PbeEndpoint::Native
+        && (xc != cpu::xc::XCType::PBE
+            || endpoint != electronic::PbeEndpoint::Libxc722Analytic))
+        throw std::invalid_argument("PW XC: Libxc722Analytic requires PBE");
     int ng = ws.n_g;
     if (!ws.fft || ws.nr <= 0 || ws.nspin != 2 || ws.rho_spin_G.size() != 2) {
         for (int i = 0; i < ng; ++i)
@@ -553,7 +559,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
                         for (int d = 0; d < 3; ++d)
                             input.gradient[spin][d] =
                                 static_cast<double>(gradients[spin][d][i]);
-                const auto point = evaluate_point(xc, gga, input);
+                const auto point = evaluate_point(xc, gga, input, endpoint);
                 add_point_virial(input, point, dV, block_virial);
                 vxc_up[i] = point.potential[0];
                 vxc_dn[i] = point.potential[1];

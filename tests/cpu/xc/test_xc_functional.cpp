@@ -748,3 +748,34 @@ TEST(XcFunctional, EvaluateXcPw86PbePreservesSpinInterchangeAtEndpoints) {
 TEST(BuiltinXc, ConstructorRejectsPlaneWaveOnlyExchange) {
     EXPECT_THROW((void)BuiltinXc(XCType::PW86PBE), std::invalid_argument);
 }
+
+TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins) {
+    using ATV::electronic::PbeEndpoint;
+    constexpr auto analytic = PbeEndpoint::Libxc722Analytic;
+    auto point = [&](double a, double b, double aa = 0, double bb = 0) {
+        return evaluate_xc(XCType::PBE, a, b, aa, 0, bb, analytic);
+    };
+    constexpr double d = 1e-15;
+    EXPECT_EQ(point(std::nextafter(d, 0.), 0).vsigma_ab, 0.);
+    EXPECT_GT(point(d, 0).vsigma_ab, 0.);
+    EXPECT_LT(point(std::nextafter(d, 1.), 0).energy_density, 0.);
+    const auto x = point(.2, 0, .02), y = point(0, .2, 0, .02);
+    EXPECT_NEAR(x.vrho_beta, 118.17896142791409, 1.18e-10);
+    EXPECT_DOUBLE_EQ(x.vrho_beta, y.vrho_alpha);
+    EXPECT_DOUBLE_EQ(x.vsigma_aa, y.vsigma_bb);
+    EXPECT_DOUBLE_EQ(x.vsigma_ab, 2 * x.vsigma_bb);
+    EXPECT_DOUBLE_EQ(
+        evaluate_xc(XCType::PBE, .2, 0, .02).vrho_beta,
+        evaluate_xc(XCType::PBE, .2, 0, .02, 0, 0, PbeEndpoint::Native)
+            .vrho_beta);
+}
+
+TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint) {
+    using ATV::electronic::PbeEndpoint;
+    EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0,
+                             PbeEndpoint::Libxc722Analytic),
+                 std::invalid_argument);
+    EXPECT_THROW(
+        evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, static_cast<PbeEndpoint>(99)),
+        std::invalid_argument);
+}

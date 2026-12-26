@@ -70,3 +70,5 @@ Rendered from the header comments by the C++ handler of
 ## Vibrations
 
 ::: ATV::cuda::vib::Hessian
+
+::: ATV::cuda::xc::xc_pbe_spin_grid

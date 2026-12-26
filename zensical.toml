@@ -109,6 +109,7 @@ nav = [
     "developer/index.md",
     "developer/cpu-workflow-reference.md",
     "developer/architecture.md",
+    "developer/xc-spin-domain.md",
     "developer/frame-architecture.md",
     "developer/cpu-internals.md",
     "developer/md-execution-model.md",

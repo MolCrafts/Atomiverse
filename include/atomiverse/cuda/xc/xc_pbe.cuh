@@ -70,7 +70,7 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// policy floors each spin density to 0 (PW FFT ringing), masks the local
 /// derivative at nonpositive raw spins, and retains raw-gradient fluxes.
 /// RawFunctional uses its inputs as supplied with unmasked local derivatives.
-/// Both policies zero all outputs when their total density is below 1e-12.
+/// Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
 /// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE, checked before device work.
 /// @param d_rho_a   Real-space α density [electrons/Bohr³].
 /// @param d_rho_b   Real-space β density [electrons/Bohr³].
@@ -86,12 +86,15 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// @param nr        Number of real-space grid points.
 /// @param stream    CUDA stream (default stream if null).
 /// @param policy    PW positive-part default or the GPW raw-functional contract.
+/// @param endpoint Analytic point convention. Libxc722Analytic requires PBE.
 void xc_pbe_spin_grid(
     cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b,
     double* d_gax_r, double* d_gay_r, double* d_gaz_r, double* d_gbx_r,
     double* d_gby_r, double* d_gbz_r, double* d_vxc_a, double* d_vxc_b,
     double* d_exc_r, int nr, cudaStream_t stream = nullptr,
-    SpinDensityPolicy policy = SpinDensityPolicy::PositivePart);
+    SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
+    ATV::electronic::PbeEndpoint endpoint =
+        ATV::electronic::PbeEndpoint::Native);
 
 } // namespace xc
 } // namespace cuda

@@ -472,22 +472,13 @@ Complete-method solves stay outside unit tests: archived cases go to
   meshes. Job 5956311 covers the single-grid, two-k-point H₃ PBE case with
   energy, every force and the three diagonal stresses against CP2K 2026.2.
   Three-grid H₃ has a CPU result and remains open on CUDA.
-- [ ] `xc-spin-domain-derivatives`: define the admitted spin domain and
-  regularization/pullback contract before qualifying negative-spin, floor
-  and fully polarized boundaries. The retained negative-beta probe returns
-  PBE `v_beta≈99.42` while differentiating the raw composite energy gives
-  `≈-0.03354` Ha. Research against LibXC 7 distinguishes its admitted
-  nonnegative-density analytic endpoint convention from derivatives through
-  caller-side clipping. A global raw-energy Jacobian replacement changes
-  published empty-beta virtual spectra by hundreds of Ha and is therefore
-  not an accepted repair. Preserve the established physical point law;
-  qualify any discrete caller map and its derivative as a separate contract.
-  Positive-density finite differences and CPU/device parity alone do not
-  close these boundary questions. The CPU replay in
-  `regressions/scf/xc_spin_domain/` matches the projected signed Fourier
-  work and inactive tangent. The physical point comparison with LibXC
-  7.2.2 fails on 38 of 50 inputs, including minority potentials at zero
-  occupation and gradient derivatives near density cutoffs.
+- [ ] `xc-spin-domain-derivatives` — The opt-in PBE endpoint
+  `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 on all 50 CPU
+  points in both threshold modes and both projected Fourier fields in
+  `regressions/scf/xc_spin_domain/`. The default native operator retains
+  the historical 38 point differences. Its negative-beta potential of
+  about 99.42 Ha and raw energy slope of about −0.03354 Ha describe
+  different operations. GPW retains its prepared native operator.
   CUDA reproduces both local potentials and all six flux components for
   the signed point deck under both policies. On the separate periodic H2
   triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy

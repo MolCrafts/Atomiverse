@@ -6,6 +6,9 @@
 
 namespace ATV::electronic {
 
+/// @brief Spin PBE point convention, independent of caller density projection.
+enum class PbeEndpoint { Native, Libxc722Analytic };
+
 /// @brief Exchange enhancement law paired with PW92-based correlation.
 enum class ExchangeEnhancement { Rational, Exponential, PW86 };
 

@@ -47,6 +47,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::GradientResult
 
+::: ATV::electronic::PbeEndpoint
+
+::: ATV::cpu::xc::evaluate_xc
+
 ::: ATV::cpu::xc::XCType
 
 ::: ATV::cpu::xc::has_pbe_correlation

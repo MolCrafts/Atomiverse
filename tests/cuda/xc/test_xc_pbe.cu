@@ -182,7 +182,9 @@ using RawSpinValue = std::array<double, 9>; // va,vb,epsilon,flux_a[3],flux_b[3]
 /// (ρ_α, ρ_β, ∇ρ_α, ∇ρ_β).
 std::vector<RawSpinValue>
 run_spin_points(XCType xc, const std::vector<RawSpinPoint>& points,
-                SpinDensityPolicy policy) {
+                SpinDensityPolicy policy,
+                ATV::electronic::PbeEndpoint endpoint =
+                    ATV::electronic::PbeEndpoint::Native) {
     SpinTestBuffers buffers(nullptr);
     const auto n = points.size();
     std::array<std::vector<double>, 8> input;
@@ -196,9 +198,10 @@ run_spin_points(XCType xc, const std::vector<RawSpinPoint>& points,
     auto* va = buffers.allocate<double>(n);
     auto* vb = buffers.allocate<double>(n);
     auto* epsilon = buffers.allocate<double>(n);
-    ATV::cuda::xc::xc_pbe_spin_grid(
-        xc, device[0], device[1], device[2], device[3], device[4], device[5],
-        device[6], device[7], va, vb, epsilon, int(n), nullptr, policy);
+    ATV::cuda::xc::xc_pbe_spin_grid(xc, device[0], device[1], device[2],
+                                    device[3], device[4], device[5], device[6],
+                                    device[7], va, vb, epsilon, int(n), nullptr,
+                                    policy, endpoint);
     std::array<const double*, 9> output = {va,        vb,        epsilon,
                                            device[2], device[3], device[4],
                                            device[5], device[6], device[7]};
@@ -628,4 +631,26 @@ TEST(XcPbe, XcPbeSpinGridRejectsUnsupportedFunctionalBeforeDeviceAccess) {
                                       nullptr, nullptr, nullptr, 0),
                      std::invalid_argument);
     }
+}
+
+TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    const std::vector<RawSpinPoint> points = {
+        {.2, 0, .1, 0, 0, 0, 0, 0}, {1e-13, 0}, {.2, -.01, .1, 0, 0, 0, 0, 0}};
+    const auto pw = run_spin_points(XCType::PBE, points,
+                                    SpinDensityPolicy::PositivePart, analytic);
+    const auto raw = run_spin_points(
+        XCType::PBE, points, SpinDensityPolicy::RawFunctional, analytic);
+    const auto ref =
+        ATV::cpu::xc::evaluate_xc(XCType::PBE, .2, 0, .01, 0, 0, analytic);
+    EXPECT_NEAR(raw[0][1], ref.vrho_beta, 1e-12 * std::abs(ref.vrho_beta));
+    for (int i : {0, 2}) {
+        EXPECT_EQ(pw[i][1], 0.);
+        EXPECT_NEAR(pw[i][6], .1 * ref.vsigma_ab,
+                    1e-12 * std::abs(.1 * ref.vsigma_ab));
+    }
+    EXPECT_LT(pw[1][2], 0.);
+    EXPECT_THROW(run_spin_points(XCType::PBEsol, points,
+                                 SpinDensityPolicy::PositivePart, analytic),
+                 std::invalid_argument);
 }

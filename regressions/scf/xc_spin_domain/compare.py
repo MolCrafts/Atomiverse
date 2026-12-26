@@ -9,12 +9,41 @@ case = Path(__file__).parent
 pins = {}
 for line in (case / "libxc.jsonl").read_text().splitlines():
     row = json.loads(line)
-    pins[row["mode"], row["point"], row["id"]] = row
+    key = row["mode"], row["point"], row["id"]
+    if (
+        key in pins
+        or row["libxc"] != "7.2.2"
+        or len(row["output"]) != 6
+        or not all(map(math.isfinite, row["output"]))
+    ):
+        raise ValueError(key)
+    pins[key] = row
+if len(pins) != 200:
+    raise ValueError("incomplete pin set")
+
+policy = sys.argv[1:] or ["analytic"]
+if policy not in (["analytic"], ["native"]) or sys.stdin.readline().split() != [
+    "policy",
+    *policy,
+]:
+    raise ValueError("unexpected policy")
+native = policy == ["native"]
+deck = (case / "points.tsv").read_text().splitlines()
+width = {line.split()[0]: 12 for line in deck}
+if len(width) != 50 or len(deck) != 50:
+    raise ValueError("invalid point deck")
+width.update(signed=5, kink=5, raw=2)
 
 results = {}
 for line in sys.stdin:
     name, *values = line.split()
+    if name in results or len(values) != width[name]:
+        raise ValueError(name)
     results[name] = list(map(float, values))
+    if not all(map(math.isfinite, results[name])):
+        raise ValueError(name)
+if results.keys() != width.keys():
+    raise ValueError("missing records")
 
 
 def disagreements(labels, actual, expected):
@@ -30,7 +59,7 @@ channels = ["energy", "va", "vb", "saa", "sab", "sbb"]
 for mode in ("default", "adjusted"):
     errors = 0
     points = {}
-    for line in (case / "points.tsv").read_text().splitlines():
+    for line in deck:
         name, *fields = line.split()
         inputs = list(map(float, fields))
         x, c = (pins[mode, name, k] for k in (101, 130))
@@ -41,14 +70,14 @@ for mode in ("default", "adjusted"):
         points[name] = total
         observed = results[name]
         mismatch = disagreements(channels, observed[:6], total)
-        if mismatch:
+        exchange = x["output"].copy()
+        exchange[0] *= sum(inputs[:2])
+        dx = disagreements(channels, observed[6:], exchange)
+        if mismatch or (dx and not native):
             errors += 1
-            exchange = x["output"].copy()
-            exchange[0] *= sum(inputs[:2])
-            dx = disagreements(channels, observed[6:], exchange)
             print(mode, name, "total", mismatch, "exchange", dx)
     print(mode, errors, "of", len(points), "points disagree")
-    failed |= errors != 0
+    failed |= errors != (38 if native else 0)
 
     for field in ("signed", "kink"):
         # Work per volume along constant and cosine directions in each spin.

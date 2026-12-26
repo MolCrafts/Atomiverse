@@ -15,7 +15,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
-#include "atomiverse/electronic/vwn5_endpoint.h"
+#include "atomiverse/electronic/internal/pbe_libxc722.h"
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -126,19 +126,10 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 //
 // libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
-struct PW92Params {
-    double A, alpha1, beta1, beta2, beta3, beta4;
-};
-
-// Paramagnetic (Table I, ζ = 0)
-static constexpr PW92Params kPW92_P = {0.0310907, 0.21370, 7.5957,
-                                       3.5876,    1.6382,  0.49294};
-// Ferromagnetic (Table I, ζ = 1)
-static constexpr PW92Params kPW92_F = {0.01554535, 0.20548, 14.1189,
-                                       6.1977,     3.3662,  0.62517};
-// Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
-                                       3.6231,    0.88026, 0.49671};
+using electronic::internal::kPW92_A;
+using electronic::internal::kPW92_F;
+using electronic::internal::kPW92_P;
+using electronic::internal::PW92Params;
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
 template <typename T>
@@ -916,7 +907,16 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
 // ── Public API ──────────────────────────────────────────────────────────
 
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb) {
+                     double sigma_ab, double sigma_bb,
+                     electronic::PbeEndpoint endpoint) {
+    if (endpoint != electronic::PbeEndpoint::Native) {
+        if (type != XCType::PBE
+            || endpoint != electronic::PbeEndpoint::Libxc722Analytic)
+            throw std::invalid_argument("XC: Libxc722Analytic requires PBE");
+        const auto v = electronic::internal::pbe_libxc722(
+            rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb);
+        return {(rho_a + rho_b) * v.epsilon, v.va, v.vb, v.aa, v.ab, v.bb};
+    }
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument(
             "XC: select a built-in kernel or supply an XcFunctional");
