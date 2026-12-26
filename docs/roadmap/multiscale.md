@@ -15,8 +15,9 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
 | NPA | ◐ | ◐ | Molecular RHF water (STO-3G, Cartesian 6-31G*, spherical def2-SVP) and UHF OH and water cation doublets (STO-3G) against PySCF 2.15.1 |
+| Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
 | Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
-| RESP / Gasteiger | ○ | ○ | |
+| RESP | ○ | ○ | |
 | QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
 
 ## 2. Implicit solvent

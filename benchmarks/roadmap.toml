@@ -113,6 +113,18 @@ cuda = "implemented"
 reason = "Public C++ NPA populations, charges and spin agree with PySCF 2.15.1 within 1e-6 e per atom. Archived cases in regressions/scf/properties/npa."
 
 [[capabilities]]
+id = "forcefield.gasteiger"
+chapter = "multiscale.md"
+label = "Gasteiger–Marsili partial charges"
+scope = "Eight connected explicit-hydrogen graphs against antechamber -c gas -eq 0, including acetate and methylammonium."
+rows = ["forcefield.gasteiger.assign"]
+cpu_rows = ["forcefield.gasteiger.assign"]
+cuda_rows = ["forcefield.gasteiger.assign"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "AmberTools 26.0 pins in regressions/multiscale/gasteiger verify GAS labels and both assign and Evaluate.run(frame) within 5e-7 e per atom and 1e-10 e for the molecular total. CUDA retains FP64 results in all three precision modes."
+
+[[capabilities]]
 id = "excited-states.rhf.cis"
 chapter = "excited-states.md"
 label = "Closed-shell RHF CIS"
