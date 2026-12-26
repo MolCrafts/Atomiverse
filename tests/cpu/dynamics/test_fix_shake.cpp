@@ -46,7 +46,7 @@ TEST(FixShake, DefaultBindingsCheckDriftBeforeVerletAndPredictAfterForces) {
     EXPECT_EQ(bindings[0].phase, slot_of(md::Phase::initial_integrate));
     EXPECT_LT(bindings[0].order, 0);
     EXPECT_EQ(bindings[1].phase, slot_of(md::Phase::post_force));
-    EXPECT_EQ(bindings[1].order, 100);
+    EXPECT_EQ(bindings[1].order, 120);
 }
 
 TEST(FixShake, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
