@@ -90,6 +90,7 @@ change.
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
 | `scf.tdhf` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
+| `cuda-ccsd.energy` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 
 `scf/profile_hf_cpu.py --binary "$BUILD/bin/atv_perf" --out DIR [--threads N] [--repeats N] [--validate]`
 runs `scf.hf-cpu` beside live PySCF. It writes per-case logs, each case's
