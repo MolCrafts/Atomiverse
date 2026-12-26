@@ -46,7 +46,8 @@
 /// Standalone calls own a Backend; nested calls use their parent Backend.
 
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
-#include "internal/scf_control.cuh"
+#include "internal/scf_window.cuh"
+#include <optional>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -480,9 +481,8 @@ struct DeviceBuf {
     }
 };
 
-struct ScfTrace {
-    double energy, change, alpha, beta;
-};
+using internal::ScfTrace;
+using internal::ScfWindow;
 
 __global__ void assess(ScfControl* state, const Energy* energy, const double* a,
                        const double* b, double tol, double residual_tol,
@@ -503,8 +503,8 @@ __global__ void assess(ScfControl* state, const Energy* energy, const double* a,
     metrics.energy = ev;
     state->previous = current;
     if (trace)
-        trace[state->trace_count++] = {current, isnan(previous) ? 0. : delta,
-                                       *a, b ? *b : 0.};
+        trace[state->trace_count++ % ScfWindow::chunk] = {
+            current, isnan(previous) ? 0. : delta, *a, b ? *b : 0.};
 }
 
 __global__ void vote_gate(const ScfControl* state, Verdict* vote) {
@@ -1137,7 +1137,8 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     if (resident)
         slots.upload(votes, stream, "initialize criterion votes");
     if (cap > 0 && std::getenv("ATV_GPW_CUDA_TRACE")) {
-        check_cuda(ATV::cuda::device_malloc(&records.p, sizeof(ScfTrace) * cap),
+        check_cuda(ATV::cuda::device_malloc(&records.p, sizeof(ScfTrace)
+                                                            * ScfWindow::chunk),
                    "allocate SCF trace");
         loop_->trace = records.as<ScfTrace>();
     }
@@ -1148,7 +1149,17 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         capture_phase(advance_graph, loop_->advance, device, true, stream);
     }
 #endif
+    std::optional<ScfWindow> window;
+    if (resident && cap > 0)
+        window.emplace(stream);
+    ScfTrace row{};
     auto retrieve = [&] {
+        if (!resident && loop_->trace)
+            check_cuda(
+                cudaMemcpyAsync(&row,
+                                loop_->trace + result_.iters % ScfWindow::chunk,
+                                sizeof(row), cudaMemcpyDeviceToHost, stream),
+                "retrieve SCF trace");
         check_cuda(cudaMemcpyAsync(&host, device, sizeof(host),
                                    cudaMemcpyDeviceToHost, stream),
                    "retrieve SCF control");
@@ -1162,6 +1173,8 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
                        && &this->backend_->frame() == &frame;
     result_.iters = 0;
     for (int iter = 0; iter < cap; ++iter) {
+        if (resident && iter % ScfWindow::chunk == 0 && !window->acquire())
+            break;
         mutable_outer_status().reset();
         if (owned)
             this->step_once(iter);
@@ -1176,9 +1189,13 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
             compose<<<1, 1, 0, stream>>>(device, entries,
                                          static_cast<int>(policies.size()));
             check_cuda(cudaGetLastError(), "GPW compose");
+            if ((iter + 1) % ScfWindow::chunk == 0 || iter + 1 == cap)
+                window->submit(device, loop_->trace);
         } else {
             // Preserve the existing synchronous contract for host-only policies.
             retrieve();
+            if (loop_->trace)
+                row.print(iter);
             result_.iters = iter + 1;
             result_.e_total = host.previous;
             loop_->criterion.gate = host.retain;
@@ -1188,23 +1205,10 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     }
     if (resident) {
         retrieve();
+        if (window)
+            window->finish();
         result_.iters = static_cast<int>(host.completed);
         this->publish_verdict_(host.decision);
-    }
-    if (loop_->trace) {
-        std::vector<ScfTrace> rows(result_.iters);
-        check_cuda(cudaMemcpyAsync(rows.data(), loop_->trace,
-                                   rows.size() * sizeof(ScfTrace),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "retrieve SCF trace");
-        check_cuda(cudaStreamSynchronize(stream), "sync SCF trace");
-        for (int i = 0; i < result_.iters; ++i) {
-            const auto& r = rows[i];
-            std::fprintf(
-                stderr,
-                "[cuda gpw scf %3d] E=%.10f  dE=%.3e  err_a=%.3e err_b=%.3e\n",
-                i, r.energy, r.change, r.alpha, r.beta);
-        }
     }
     result_.converged = this->converged();
 }

@@ -26,7 +26,8 @@
 ///
 /// With device criteria a conditional graph gates KS builds. Device
 /// predicates guard orbital commits and history updates. The driver
-/// retrieves the first verdict after submission.
+/// keeps at most two four-iteration chunks in flight. The first terminal
+/// iteration fixes the result and the reported iteration count.
 /// A host-only criterion or additional phase component requires synchronous
 /// dispatch on each iteration. Energy and residual tolerances are in Ha.
 ///

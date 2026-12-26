@@ -230,7 +230,13 @@ asynchronously — pinned `cudaMemcpyAsync`, non-blocking `cudaEventQuery`,
 off-thread workers — and the device state freezes at the deciding step so a
 late host is never wrong. Only setup, the end-of-run retrieve and the error
 path may synchronize. A "small" sync is still a violation; there is no hybrid
-exception. The one sanctioned wait is lossless capture backpressure: every
+exception. Bounded GPW SCF submission permits host backpressure
+when two chunks of four iterations are outstanding. A same-stream callback
+publishes each pinned verdict copy and signals a host condition variable.
+Only completed chunks control further submission. The device alone decides
+the first terminal iteration and freezes its state.
+
+Lossless capture also permits backpressure. Each
 asynchronous consumer of a driver (recorders and online analysis) reads its
 steps from the driver's one shared capture buffer, and when that buffer's
 byte budget is exhausted the stepping thread waits on a host condition

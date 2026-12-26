@@ -71,6 +71,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cuda::gpw::GpwDft
+
 ::: ATV::cpu::gpw::PlusU
 
 ::: ATV::cpu::gpw::PlusUProjector

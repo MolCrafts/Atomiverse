@@ -882,6 +882,7 @@ atv_unit_test(cuda/gpw/internal/test_poisson_fft.cu REQUIRES GPW PW OWN_EXE LINK
 atv_unit_test(cuda/gpw/internal/test_product_collocate.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_product_integrate.cu REQUIRES GPW PW)
 atv_unit_test(cuda/gpw/internal/test_product_weight_pack.cu REQUIRES GPW PW)
+atv_unit_test(cuda/gpw/internal/test_scf_window.cu REQUIRES GPW)
 atv_unit_test(cuda/gpw/internal/test_spectral_fft.cu REQUIRES GPW PW OWN_EXE LINK CUDA::cufft)
 
 # ── cuda/longrange ────────────────────────────────────────────────────

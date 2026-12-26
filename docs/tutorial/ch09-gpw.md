@@ -240,14 +240,14 @@ int main() {
 }
 ```
 
-For fixed occupations, the CUDA driver submits the iteration budget on
-the solver stream. A conditional CUDA graph skips KS builds after
-the first terminal verdict. The eigensolver continues to run in scratch
-storage through the budget. Device predicates freeze the accepted
-orbitals, density and mixing history. Raising `max_iter`
-can therefore add overhead even when `iters` stays the same. For diagnostics, set
-`ATV_GPW_CUDA_TRACE=1` to print the accepted iteration records after the
-loop. Driver energy and energy change use eV. The SCF thresholds and
+For fixed occupations, the CUDA driver submits up to four SCF iterations
+at a time and keeps at most two chunks in flight. The device freezes the
+accepted orbitals, density, mixing history and metrics at the first stop.
+A conditional graph skips later KS builds. At most seven extra orbital
+solves can run in scratch storage, even for a large `max_iter`.
+`result.iters` counts only completed iterations through the stop.
+Set `ATV_GPW_CUDA_TRACE=1` to print those records in order as chunks finish.
+Driver energy and energy change use eV. The SCF thresholds and
 commutator residual use Hartree.
 
 Use a periodic orthorhombic cell. The restricted calculation supports
