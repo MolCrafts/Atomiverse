@@ -569,3 +569,41 @@ class TestTDDFT:
         assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
         assert e[0] > 0 and f[0] > 0
         assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestCPCM:
+    @pytest.mark.parametrize("field", ["eps", "radii_scale"])
+    @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
+    def test_invalid_solvent(self, field, value):
+        from atomiverse import CPCM
+
+        with pytest.raises(ValueError, match=field):
+            CPCM("STO-3G", **{field: value})
+
+    def test_run_updates_frame_and_solvent(self):
+        from atomiverse import CPCM, scf
+
+        assert scf.CPCM is CPCM
+        method = CPCM("6-31G*", tol=1e-10)
+        for _ in range(2):
+            frame = _h2o_pyscf_frame()
+            method.run(frame)
+            assert method.converged() and 0 < method.iterations() <= 100
+            assert math.isfinite(method.e_solvent()) and method.e_solvent() < 0
+            assert math.isfinite(method.energy())
+            assert frame.meta["energy"] == pytest.approx(
+                method.energy() * _HARTREE_IN_EV, abs=1e-9
+            )
+
+    def test_unit_dielectric_recovers_gas_phase(self):
+        from atomiverse import CPCM
+
+        frame = _h2o_pyscf_frame()
+        gas = RHF("STO-3G")
+        vacuum = CPCM("STO-3G", eps=1)
+        gas.run(frame)
+        vacuum.run(frame)
+        assert gas.converged() and vacuum.converged()
+        assert vacuum.e_solvent() == 0
+        assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)

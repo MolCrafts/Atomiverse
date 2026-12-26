@@ -26,7 +26,8 @@ TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions) {
 
     pcm.prepare(basis.shells, c2s);
     const auto spherical = pcm.update_nuclear_only().V_pcm;
-    ASSERT_EQ(spherical.shape(), expected.shape());
+    ASSERT_EQ(spherical.shape(0), expected.shape(0));
+    ASSERT_EQ(spherical.shape(1), expected.shape(1));
     EXPECT_LT(xt::amax(xt::abs(spherical - expected))(), 1e-12);
 }
 

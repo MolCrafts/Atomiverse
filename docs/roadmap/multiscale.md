@@ -24,7 +24,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build |
+| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build `WithSolvent` includes the reaction field in the Fock build. Python `scf.CPCM` exposes molecular RHF energies. [evidence](../../regressions/scf/solvation/cpcm.py) |
 | C-PCM free-energy forces | ✓ | ○ | |
 | OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` passes the same checks. [evidence](../../regressions/multiscale/gb_obc2) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
