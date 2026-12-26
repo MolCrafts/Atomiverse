@@ -190,19 +190,16 @@ GradientResult mp2_analytic_forces(const Frame& frame,
     xt::xtensor<double, 4> vhf1 = xt::zeros<double>({natm, 3, n, n});
     {
         const ShellBlockPairList bpl{pack, /*thr=*/1e-14};
-        const int n_blocks = static_cast<int>(bpl.blocks.size());
-        std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-        for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
-            const auto& Bl = bpl.blocks[b];
-            for (int a = 0; a < natm; ++a) {
-                const double dx = Bl.center[0] - pack.atoms[a].pos[0];
-                const double dy = Bl.center[1] - pack.atoms[a].pos[1];
-                const double dz = Bl.center[2] - pack.atoms[a].pos[2];
-                if (dx * dx + dy * dy + dz * dz < 1e-20) {
-                    block_to_atom[b] = a;
-                    break;
-                }
-            }
+        // A first-centre derivative needs each orientation of the bra.
+        std::vector<std::vector<std::pair<int, int>>> bras(natm);
+        for (const auto& pair : bpl.pairs) {
+            const auto add = [&](int i, int j) {
+                const int atom = pack.shell_atom[bpl.blocks[i].ao_start];
+                bras[atom].emplace_back(i, j);
+            };
+            add(pair.si, pair.sj);
+            if (pair.si != pair.sj)
+                add(pair.sj, pair.si);
         }
         // Each atom owns one independent derivative slice of de and vhf1.
 #ifdef _OPENMP
@@ -224,43 +221,32 @@ GradientResult mp2_analytic_forces(const Frame& frame,
                     vhf1(A, ax, p, s) -= 0.5 * der * P_hf(q, r);
                 }
             };
-            for (int bi = 0; bi < n_blocks; ++bi) {
-                if (block_to_atom[bi] != A)
-                    continue;
-                const auto& BA = bpl.blocks[static_cast<std::size_t>(bi)];
-                for (int bj = 0; bj < n_blocks; ++bj) {
-                    const auto& BB = bpl.blocks[static_cast<std::size_t>(bj)];
-                    for (int bk = 0; bk < n_blocks; ++bk) {
-                        const auto& BC =
-                            bpl.blocks[static_cast<std::size_t>(bk)];
-                        for (int bl = 0; bl <= bk; ++bl) {
-                            const auto& BD =
-                                bpl.blocks[static_cast<std::size_t>(bl)];
-                            const int na = BA.n_cart, nb = BB.n_cart,
-                                      nc = BC.n_cart, nd = BD.n_cart;
-                            const int block_n = na * nb * nc * nd;
-                            deriv.assign(static_cast<std::size_t>(3 * block_n),
-                                         0.);
-                            native::rys_eri_block_deriv(BA, BB, BC, BD,
-                                                        /*deriv_center=*/0,
-                                                        deriv.data());
-                            for (int ia = 0; ia < na; ++ia) {
-                                const int p = BA.ao_start + ia;
-                                for (int ib = 0; ib < nb; ++ib) {
-                                    const int q = BB.ao_start + ib;
-                                    for (int ic = 0; ic < nc; ++ic) {
-                                        const int r = BC.ao_start + ic;
-                                        for (int id = 0; id < nd; ++id) {
-                                            const int s = BD.ao_start + id;
-                                            const int ao =
-                                                ((ia * nb + ib) * nc + ic) * nd
-                                                + id;
-                                            accumulate(p, q, r, s, ao, block_n);
-                                            if (bk != bl)
-                                                accumulate(p, q, s, r, ao,
-                                                           block_n);
-                                        }
-                                    }
+            for (const auto& [bi, bj] : bras[A]) {
+                const auto& BA = bpl.blocks[bi];
+                const auto& BB = bpl.blocks[bj];
+                for (const auto& ket : bpl.pairs) {
+                    const auto& BC = bpl.blocks[ket.si];
+                    const auto& BD = bpl.blocks[ket.sj];
+                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart,
+                              nd = BD.n_cart;
+                    const int block_n = na * nb * nc * nd;
+                    deriv.assign(static_cast<std::size_t>(3 * block_n), 0.);
+                    native::rys_eri_block_deriv(BA, BB, BC, BD,
+                                                /*deriv_center=*/0,
+                                                deriv.data());
+                    for (int ia = 0; ia < na; ++ia) {
+                        const int p = BA.ao_start + ia;
+                        for (int ib = 0; ib < nb; ++ib) {
+                            const int q = BB.ao_start + ib;
+                            for (int ic = 0; ic < nc; ++ic) {
+                                const int r = BC.ao_start + ic;
+                                for (int id = 0; id < nd; ++id) {
+                                    const int s = BD.ao_start + id;
+                                    const int ao =
+                                        ((ia * nb + ib) * nc + ic) * nd + id;
+                                    accumulate(p, q, r, s, ao, block_n);
+                                    if (ket.si != ket.sj)
+                                        accumulate(p, q, s, r, ao, block_n);
                                 }
                             }
                         }
