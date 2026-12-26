@@ -217,7 +217,8 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
                         continue;
                     const double rb =
                         s * bondi_radius(sites.z[static_cast<std::size_t>(b)]);
-                    if (dist(p, sites.pos_ang[static_cast<std::size_t>(b)])
+                    if (internal::exclusion_distance(p.data(),
+                                                     sites.pos_ang[b].data())
                         < rb)
                         keep = false;
                 }
@@ -295,8 +296,8 @@ ChelpgCharges::grid(const Frame& frame) const {
                 bool outside_all = true;
                 bool near_one = false;
                 for (int a = 0; a < natm; ++a) {
-                    const double d =
-                        dist(p, sites.pos_ang[static_cast<std::size_t>(a)]);
+                    const double d = internal::exclusion_distance(
+                        p.data(), sites.pos_ang[a].data());
                     if (d < rvdw[static_cast<std::size_t>(a)]) {
                         outside_all = false;
                         break;

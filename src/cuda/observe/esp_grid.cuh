@@ -87,8 +87,7 @@ __global__ void candidates(const Site* sites, int atoms, Lattice box,
         if (a == owner)
             continue;
         Site s = sites[a];
-        double x = p.x[0] - s.x[0], y = p.x[1] - s.x[1], z = p.x[2] - s.x[2];
-        double r = sqrt(fma(z, z, fma(y, y, x * x)));
+        const double r = cpu::internal::exclusion_distance(p.x, s.x);
         if (r < scale * s.radius) {
             mask |= 1;
             break;

@@ -252,9 +252,10 @@ and again with the physical Fock on the final unmixed step.
 
 For spherical AOs, the normalized Cartesian-to-spherical matrix C from
 RHF setup gives tr(P Cᵀ I C) = tr((C P Cᵀ) I). Two GEMMs transform the
-density once. Each CUDA block owns one probe and reduces triangular AO
-pairs in a fixed order, weighting diagonal integrals by Pᵢᵢ and the rest
-by Pᵢⱼ + Pⱼᵢ. The existing nuclear attraction recurrence gives the
+density once. CUDA contracts the density into primitive-pair tiles,
+weighting diagonal integrals by Pᵢᵢ and the rest by Pᵢⱼ + Pⱼᵢ.
+Lanes evaluate probes and a segmented sum combines the tile contributions.
+The existing nuclear attraction recurrence gives the
 positive unit-probe integral before multiplication by −Z in the RHF
 Hamiltonian. Subtracting the contraction from DZ gives the molecular
 potential. Reversing this subtraction is the sign control.
@@ -404,6 +405,9 @@ results in electronic units (rounded to 12 decimal places).
 
 A stable flagged selection retains the Cartesian lattice order or the
 atom, shell and spiral order of the MK surface. Sites and radii are in Å.
+Both grids evaluate squared distances with nested fused multiply-adds
+in x, y, z order. A probe exactly at the exclusion radius is retained
+unless another site excludes it.
 Only the retained probes enter the Bohr-space design matrix.
 
 For primitive product exponent \(p\) and center \(P\), contract each

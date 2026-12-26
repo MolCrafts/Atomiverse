@@ -9,6 +9,17 @@
 namespace ATV::cpu::internal {
 constexpr double kPi = 3.14159265358979323846;
 
+// A single rounding difference can change membership at the Bondi radius.
+// Use the same fused operations for grid selection on both backends.
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline double exclusion_distance(const double* probe, const double* site) {
+    const double x = probe[0] - site[0], y = probe[1] - site[1],
+                 z = probe[2] - site[2];
+    return std::sqrt(std::fma(z, z, std::fma(y, y, x * x)));
+}
+
 /// @brief Bondi vdW radius [Å] (Bondi, J. Phys. Chem. 68, 441 (1964)).
 /// @param Z Atomic number. @return Radius [Å].
 /// @throws std::invalid_argument for elements outside the table (no
