@@ -63,9 +63,9 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse.scf import RHF, RKS, UHF, UKS
+    from atomiverse.scf import RHF, RKS, UHF, UKS, UKSTDA
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = None  # type: ignore[misc, assignment]
+    RHF = RKS = UHF = UKS = UKSTDA = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -347,6 +347,57 @@ class TestUKS:
         energy_ev = frame.meta["energy"]
         assert isinstance(energy_ev, float)
         assert energy_ev / _HARTREE_IN_EV == pytest.approx(method.energy(), abs=1e-6)
+
+    @pytest.mark.parametrize("count", [0, -1, 31])
+    def test_tda_invalid_count(self, uks_o2_triplet, count):
+        _, mf = uks_o2_triplet
+        with pytest.raises(ValueError, match="n_states"):
+            UKSTDA(mf).run(count)
+
+    def test_tda_requires_convergence(self):
+        mf = UKS("STO-3G", 9, 7, max_iter=1)
+        td = UKSTDA(mf)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+        mf.run(_o2_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            td.run(1)
+
+    @pytest.mark.parametrize("xc", ["PBE", "PBE0"])
+    def test_tda_requires_lsda(self, xc):
+        mf = UKS("STO-3G", 9, 7, xc=xc)
+        mf.run(_o2_frame())
+        assert mf.converged()
+        with pytest.raises(RuntimeError, match="only LSDA"):
+            UKSTDA(mf).run(1)
+
+    def test_tda_owned_spectrum(self):
+        import atomiverse as av
+
+        mf = UKS("STO-3G", 9, 7)
+        mf.run(_o2_frame())
+        td = av.UKSTDA(mf)
+        del mf
+        first = td.run(n_states=1)
+        result = td.run(30)
+        del td
+        assert isinstance(result, av.ExcitedStatesResult)
+        assert result.tda and result.alda and not hasattr(result, "channel")
+        assert first.energy_ev == pytest.approx(result.energy_ev[:1])
+        energies = np.asarray(result.energy_ev)
+        assert energies.shape == (30,) and np.all(np.diff(energies) >= 0)
+        mu = result.transition_dipole_au
+        assert mu.shape == (30, 3)
+        np.testing.assert_allclose(
+            result.oscillator_strength,
+            (2 / 3) * energies / _HARTREE_IN_EV * (mu**2).sum(axis=1),
+            atol=1e-14,
+        )
+        with pytest.raises(AttributeError):
+            result.energy_ev = []
+        mu[:] = np.nan
+        assert np.isfinite(result.transition_dipole_au).all()
 
 
 # ── forces(): array out AND fx/fy/fz written back ───────────────────
