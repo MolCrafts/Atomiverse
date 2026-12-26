@@ -239,9 +239,10 @@ class KsMultiGridChainDevice {
     /// Transfer engine for level l>0 → fine (index l-1).
     std::vector<std::unique_ptr<MultigridTransferDevice>> xfer_;
 
-    std::vector<double*> d_rho_level_; ///< per-level collocate buffers
-    std::vector<double*> d_v_level_;   ///< restricted V for l>0 (l=0 uses fine)
-    double* d_rho_fine_ = nullptr;     ///< accumulated fine density
+    double* d_rho_level_ =
+        nullptr; ///< density chunks shared by sequential levels
+    std::vector<double*> d_v_level_; ///< restricted V for l>0 (l=0 uses fine)
+    double* d_rho_fine_ = nullptr;   ///< accumulated fine density
     double* d_prolong_scratch_ = nullptr; ///< one fine-sized prolong buffer
 
   public:

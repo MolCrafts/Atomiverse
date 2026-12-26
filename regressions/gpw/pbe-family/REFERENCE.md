@@ -230,3 +230,18 @@ those sums in fixed strides and applies the quadrature weight after a
 fixed tree reduction. This removes block arrival order from the energy
 difference used for stopping. Work is linear in the grid size and scratch
 holds one double per contributing block per term, allocated at setup.
+
+### Periodic multigrid density replay
+
+For ρ(g) = Σᵢ wᵢ χᵢ(g), the periodic KS chain assigns contiguous
+product ranges to private density grids. Each block visits products in
+order. A window wider than the periodic cell is split into tiles at most
+one period wide per axis. Each tile therefore writes any wrapped grid
+point at most once, and successive tiles retain all image contributions.
+A final kernel sums partial grids in chunk order before prolongation.
+This prevents scheduling differences from perturbing the residual history.
+
+For N points, q chunks and W total product window volume, work is
+O(W + qN). The workspace is reused across levels. As in CPU
+`multigrid.cpp`, the 64 MiB chunk budget has an eight-grid minimum
+for parallelism and a 64-grid maximum. Empty levels need no scatter.
