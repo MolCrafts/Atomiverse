@@ -7,11 +7,13 @@
 
 namespace ATV::cpu::pw::internal {
 struct StressProbe {
-    static void measure(PW& method, const Frame& frame) {
+    static void measure(PW& method, const Frame& frame,
+                        bool forces_only = false) {
         FinalBandState bands;
         std::vector<std::array<double, 3>> forces;
         std::array<double, 6> stress;
-        method.evaluate_(frame, &forces, &stress, &bands);
+        method.evaluate_(frame, &forces, forces_only ? nullptr : &stress,
+                         &bands);
         if (!bands.reference_result.converged || !bands.local_band_solves)
             throw std::runtime_error("no analytic final state");
         std::cout << "ANALYTIC " << bands.reference_result.energy_ha << ' '
@@ -21,8 +23,9 @@ struct StressProbe {
             for (double value : force)
                 std::cout << ' '
                           << value / units::kHartreePerBohrInEvPerAngstrom;
-        for (double value : stress)
-            std::cout << ' ' << value;
+        if (!forces_only)
+            for (double value : stress)
+                std::cout << ' ' << value;
         std::cout << std::endl;
         for (const auto& block : bands.local_blocks) {
             std::cout << "BLOCK " << block.ik << ' ' << block.spin << ' '
@@ -87,6 +90,10 @@ int main(int argc, char** argv) try {
     method.degauss = width;
     std::cout << std::setprecision(17);
     const std::string mode = argc == 2 ? argv[1] : "compare";
+    if (mode == "bands") {
+        cpu::pw::internal::StressProbe::measure(method, frame, true);
+        return 0;
+    }
     if (mode == "stress" || mode == "compare") {
         auto fresh = cpu::pw::internal::copy_pw_params(method);
         auto input = frame;
@@ -120,8 +127,9 @@ int main(int argc, char** argv) try {
     for (double step : {2e-5, 1e-5}) {
         const auto stress = cpu::pw::pw_stress_fd(frame, method, step);
         std::cout << "FD " << step;
-        for (double value : stress)
-            std::cout << ' ' << value;
+        if (!forces_only)
+            for (double value : stress)
+                std::cout << ' ' << value;
         std::cout << std::endl;
     }
 } catch (const std::exception& error) {
