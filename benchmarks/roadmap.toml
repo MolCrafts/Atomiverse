@@ -724,6 +724,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "md.brownian"
+chapter = "molecular-dynamics.md"
+label = "Brownian dynamics"
+scope = "Single-rank Python MD with isotropic Gaussian translation and a uniform field in reduced units. Positions only."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 drift and Gaussian moments plus Einstein diffusion in regressions/md/brownian. The existing CUDA kernel lacks this Python entry point."
+
+[[capabilities]]
 id = "md.lincs"
 chapter = "molecular-dynamics.md"
 label = "LINCS distance constraints"

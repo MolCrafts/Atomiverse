@@ -151,7 +151,7 @@ and writes positions / velocities / forces / energy back into the same
 Current surface:
 
 - **MD** — the `MD` driver and its components under the canonical C++
-  (LAMMPS-style) names: `VelocityVerlet`, `NoseHooverNH`,
+  (LAMMPS-style) names: `VelocityVerlet`, `Brownian`, `NoseHooverNH`,
   `ParrinelloRahmanNPT`, `InitVelocity`, `NoseHoover`, `Langevin`, `CSVR`,
   `BerendsenBarostat`, `NeighborList`, `Thermo`, `XYZ`, `MrecRecorder`.
 - **Real-space force field** — the plural `set_evaluator` menu. Pair styles
@@ -244,6 +244,50 @@ pe = frame.meta["energy"]                   # float [eV]
 ke = frame.meta["kinetic"]                  # float [eV]
 print(f"PE = {pe:.4f} eV,  KE = {ke:.4f} eV,  x[0] = {x[0]:.3f} Å")
 ```
+
+## Brownian diffusion and drift
+
+Use `av.md.integrator.Brownian(dt, D, temperature=300, seed=1)` for
+overdamped motion. The shorter name `av.Brownian` refers to the same class.
+Each coordinate moves by `D F dt / (k_B T)` plus independent Gaussian noise
+with standard deviation `sqrt(2 D dt)`. Read positions to measure diffusion.
+The integrator leaves velocities unchanged. Do not add a thermostat or use
+the MPI task launcher.
+
+In this reduced-unit example a unit charge in a field of 0.5 has mean
+displacement 0.05 along x after 100 steps. A single particle will fluctuate
+around that mean.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([10.0]))
+    atoms.insert("v" + axis, np.zeros(1))
+atoms.insert("tag", np.array([1], dtype=np.int32))
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+atoms.insert("mass", np.ones(1))
+atoms.insert("charge", np.ones(1))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.Brownian(dt=0.01, D=0.125, temperature=1.25, seed=271828))
+sim.set_evaluator(av.FixEfield(0.5, 0.0, 0.0))
+sim.run(frame, 100)
+print(frame["atoms"]["x"][0] - 10.0)
+```
+
+Use positive `dt`, `D` and temperature in the run's time, length²/time and
+temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
+`dt` and `D` properties retain those units. Keep atom tags distinct and
+stable. The seed, tag and absolute step determine each noise draw, so
+reordering atoms preserves their draws.
 
 ## Namespaces: canonical deep paths + top-level convenience
 
