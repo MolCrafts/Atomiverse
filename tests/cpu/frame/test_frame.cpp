@@ -640,6 +640,30 @@ TEST(Frame, AddBondRejectsUnknownEndpoint) {
     EXPECT_THROW(f.add_bond(0, 99, 1), std::runtime_error);
 }
 
+TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
+    cpu::Frame f(8);
+    f.rebuild_tag_index(0, f.nlocal());
+    // Two paths to row 2, a tail beyond three bonds and an isolated row.
+    f.add_bond(0, 4, 1);
+    f.add_bond(0, 1, 1);
+    f.add_bond(4, 2, 1);
+    f.add_bond(1, 2, 1);
+    f.add_bond(2, 3, 1);
+    f.add_bond(3, 5, 1);
+    f.add_bond(4, 6, 1);
+    f.build_special_list();
+
+    const auto counts = f.span(kAtom_nspecial);
+    const auto partners = f.span(kAtom_special);
+    EXPECT_EQ(counts(0, 0), 2);
+    EXPECT_EQ(counts(0, 1), 4);
+    ASSERT_EQ(counts(0, 2), 5);
+    constexpr std::array expected{1, 4, 2, 6, 3};
+    for (int i = 0; i < 5; ++i)
+        EXPECT_EQ(partners(0, i), expected[i]);
+    EXPECT_EQ(counts(7, 2), 0);
+}
+
 TEST(Frame, AddAngleRejectsUnknownEndpoint) {
     cpu::Frame f(4);
     EXPECT_THROW(f.add_angle(0, 99, 2, 1), std::runtime_error);
