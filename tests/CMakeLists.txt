@@ -354,7 +354,7 @@ atv_unit_test(cpu/dynamics/test_brownian.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_charge_packer.cpp)
 atv_unit_test(cpu/dynamics/test_configurational_temperature.cpp
     REQUIRES MD EVALUATE NEIGHBOR POTENTIALS)
-atv_unit_test(cpu/dynamics/test_const_pot_bo.cpp REQUIRES MD)
+atv_unit_test(cpu/dynamics/test_const_pot_bo.cpp REQUIRES MD OWN_EXE)
 atv_unit_test(cpu/dynamics/test_const_pot_cg.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_const_pot_maze.cpp REQUIRES MD)
 atv_unit_test(cpu/dynamics/test_const_potential.cpp REQUIRES MD)

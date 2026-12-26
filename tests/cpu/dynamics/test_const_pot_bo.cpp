@@ -11,7 +11,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
+#include <new>
 #include <stdexcept>
 #include <vector>
 
@@ -20,6 +22,20 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/frame/frame.h"
+
+// This file has its own executable so no other suite replaces operator new.
+namespace {
+thread_local std::size_t allocations = 0;
+}
+
+void* operator new(std::size_t bytes) {
+    ++allocations;
+    if (void* ptr = std::malloc(bytes ? bytes : 1))
+        return ptr;
+    throw std::bad_alloc();
+}
+void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
 
 using namespace ATV;
 
@@ -990,11 +1006,20 @@ TEST(ConstPotBO,
 TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
     auto f = vacuum_pair();
     cpu::Context ctx;
-    for (int type : {1, 3}) {
-        cpu::md::ConstPotBO bo(1.0);
-        bo.add_electrode(1, 0.5).add_electrode_charge(type, 0.2);
-        EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
-    }
+    for (bool first_charge : {false, true})
+        for (bool second_charge : {false, true})
+            for (int type : {1, 3}) {
+                cpu::md::ConstPotBO bo(1.0);
+                if (first_charge)
+                    bo.add_electrode_charge(1, 0.5);
+                else
+                    bo.add_electrode(1, 0.5);
+                if (second_charge)
+                    bo.add_electrode_charge(type, 0.2);
+                else
+                    bo.add_electrode(type, 0.2);
+                EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
+            }
 }
 
 TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance) {
@@ -1056,18 +1081,36 @@ TEST(ConstPotBO, LaunchUsesFiniteOverlapLimitForDistinctWidths) {
 }
 
 TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
-    auto f = vacuum_pair();
-    cpu::Context ctx;
-    cpu::md::ConstPotBO bo(1);
-    bo.add_electrode(1, 1).add_electrode(2, -1);
-    bo.rebuild_matrix_every_step = true;
-    bo.build({ctx, f});
-    for (double r : {4., 2.}) {
-        f.span(kAtom_z)[1] = 18 + r;
-        bo.launch({ctx, f, 0, 0});
-        EXPECT_NEAR(bo.total_charge(0),
-                    1 / (kSqrt2OverPi - std::erf(r / std::sqrt(2.)) / r),
-                    1e-12);
+    for (bool prescribed : {false, true}) {
+        auto f = vacuum_pair();
+        cpu::Context ctx;
+        cpu::md::ConstPotBO bo(1);
+        bo.add_electrode(1, 1);
+        if (prescribed)
+            bo.add_electrode_charge(2, -0.25);
+        else
+            bo.add_electrode(2, -1);
+        bo.rebuild_matrix_every_step = true;
+        bo.predictor_order = 2;
+        bo.build({ctx, f});
+        for (int step = 0; step < 12; ++step) {
+            bo.use_cg = step > 0 && step < 11;
+            const double r = 4 - 0.125 * step;
+            if (step == 1) {
+                const TagInt order[] = {2, 1};
+                ASSERT_TRUE(f.restore_import_order(order, 2));
+            }
+            f.span(kAtom_z)[step == 0 ? 1 : 0] = 18 + r;
+            const auto before = allocations;
+            bo.launch({ctx, f, step, 0});
+            const auto count = allocations - before;
+            EXPECT_EQ(count, 0u);
+            const double c = std::erf(r / std::sqrt(2.)) / r;
+            const double q = prescribed ? (1 + c * .25) / kSqrt2OverPi
+                                        : 1 / (kSqrt2OverPi - c);
+            EXPECT_NEAR(bo.total_charge(0), q, 1e-12);
+            EXPECT_NEAR(f.span(kAtom_charge)[step == 0 ? 0 : 1], q, 1e-12);
+        }
     }
 }
 
