@@ -177,18 +177,17 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     apply_q('R', 'N', dim);
 
     const int n_modes = dim - n_tr;
-    const auto internal_rows = xt::range(n_tr, dim);
-    Matrix modes = xt::view(h, internal_rows, internal_rows);
+    Matrix modes = xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim));
     xt::xtensor<double, 1> force_const_au = xt::empty<double>({n_modes});
     if (xt::lapack::syevd(modes, 'V', 'L', force_const_au) != 0)
         throw std::runtime_error("Projected Hessian eigensolve failed");
 
     // Reuse the first n_modes columns for Q [0; modes] = U modes.
-    const auto cols = xt::range(0, n_modes);
-    xt::view(h, xt::range(0, n_tr), cols) = 0.0;
-    xt::noalias(xt::view(h, internal_rows, cols)) = modes;
+    xt::view(h, xt::range(0, n_tr), xt::range(0, n_modes)) = 0.0;
+    xt::noalias(xt::view(h, xt::range(n_tr, dim), xt::range(0, n_modes))) =
+        modes;
     apply_q('L', 'N', n_modes);
-    ws_->normal_modes = xt::view(h, xt::all(), cols);
+    ws_->normal_modes = xt::view(h, xt::all(), xt::range(0, n_modes));
 
     // ── Force constants -> wavenumbers ─────────────────────────────────
     // freq_au = sqrt(force_const_au); imaginary modes (lambda<0) reported
