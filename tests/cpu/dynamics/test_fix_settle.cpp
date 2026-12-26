@@ -81,6 +81,35 @@ TEST(FixSettle, ConstructorRejectsInvalidGeometryAndTimestep) {
     EXPECT_THROW(cpu::md::FixSettle(1, 1, 2), std::invalid_argument);
 }
 
+TEST(FixSettle, AddWaterRejectsChangesAfterBuild) {
+    auto f = tip3p_ideal();
+    cpu::md::FixSettle settle(1);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    EXPECT_THROW(settle.add_water(4, 5, 6), std::logic_error);
+}
+
+TEST(FixSettle, LaunchPostIntegrateRejectsImpossibleRotation) {
+    auto f = tip3p_ideal();
+    cpu::md::FixSettle settle(1);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::initial_integrate), 0});
+    f.span(kAtom_z)[1] = 1;
+    f.span(kAtom_z)[2] = -1;
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0}),
+        std::runtime_error);
+    f.span(kAtom_y)[0] = 0;
+    f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::initial_integrate), 0});
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0}),
+        std::runtime_error);
+}
+
 TEST(FixSettle, LaunchPostIntegrateRestoresWaterGeometry) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
@@ -199,7 +228,6 @@ TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder) {
     cpu::Context ctx;
     settle.build({ctx, f});
 
-    EXPECT_THROW(settle.add_water(4, 5, 6), std::logic_error);
     // Permute the rows and republish the tag index, exactly as a spatial sort
     // does.
     auto swap_rows = [&](int a, int b) {
@@ -259,12 +287,14 @@ TEST(FixSettle, LaunchStaysWithinColumnResolutionBudget) {
 
 /// SETTLE's closed form assumes an isosceles triangle. An asymmetric triple is
 /// a job for the iterative solver, and saying so beats mis-constraining it.
-TEST(FixSettle, BuildRejectsUnequalHydrogenMasses) {
+TEST(FixSettle, BuildRejectsInvalidWaterMasses) {
     auto f = tip3p_ideal();
     f.span(kAtom_mass)[2] = 2.014; // deuterium on one arm only
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
     cpu::Context ctx;
+    EXPECT_THROW(settle.build({ctx, f}), std::runtime_error);
+    f.span(kAtom_mass)[2] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(settle.build({ctx, f}), std::runtime_error);
 }
 

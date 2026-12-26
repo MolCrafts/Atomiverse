@@ -51,8 +51,8 @@ namespace md {
 ///
 /// Tags are the identity; rows are a per-rebuild accident (`atom_modify sort`
 /// spatially reorders owned atoms at reneighbour). Rows are therefore
-/// re-resolved from the Frame tag index at every `initial_integrate`, never
-/// cached from `build()`.
+/// refreshed from the Frame tag index when the row revision changes,
+/// including before the final velocity projection.
 ///
 /// ## Assumptions
 ///
@@ -67,6 +67,8 @@ class FixSettle : public Constraint,
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
     bool timestep_required() const override { return false; }
+    /// @brief Update the timestep used for the displacement impulse.
+    /// @param dt Positive finite time increment in run units.
     void set_timestep(double dt) override {
         if (!std::isfinite(dt) || dt <= 0.0)
             throw std::invalid_argument(
@@ -80,7 +82,7 @@ class FixSettle : public Constraint,
     /// @param d_hh H–H distance [length, Å in real units] (TIP3P default 1.5139).
     FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);
 
-    /// @brief Register one water by stable tags.
+    /// @brief Register one water by stable tags before build.
     /// @param tag_O Oxygen atom tag.
     /// @param tag_H1 First hydrogen atom tag.
     /// @param tag_H2 Second hydrogen atom tag.

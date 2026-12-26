@@ -47,13 +47,12 @@ double dot(const Vec3& a, const Vec3& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-Vec3 normalized(const Vec3& v) {
+bool normalize(Vec3& v) {
     const double n = std::sqrt(dot(v, v));
-    if (!(n > 0.0))
-        throw std::runtime_error(
-            "FixSettle: degenerate water geometry — the three sites are "
-            "collinear or coincident, so the body frame is undefined");
-    return {v.x / n, v.y / n, v.z / n};
+    if (!(n > 0.0) || !std::isfinite(n))
+        return false;
+    v = {v.x / n, v.y / n, v.z / n};
+    return true;
 }
 
 /// `sqrt` of a quantity that is non-negative in exact arithmetic; rounding can
@@ -237,9 +236,9 @@ void FixSettle::settle_positions_(Frame& f) const {
     // Waters are disjoint (checked at build), so each is solved by one
     // thread; failures are flagged and thrown after the region.
     const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
-    int out_of_plane = 0, degenerate = 0;
+    int no_rotation = 0, degenerate = 0;
 #pragma omp parallel for schedule(static)                                      \
-    reduction(max : out_of_plane, degenerate)
+    reduction(max : no_rotation, degenerate)
     for (std::ptrdiff_t k = 0; k < n_waters; ++k) {
         const Water& w = waters_[static_cast<std::size_t>(k)];
         const int o = w.io, a = w.ih1, b = w.ih2;
@@ -273,8 +272,12 @@ void FixSettle::settle_positions_(Frame& f) const {
         const Vec3 c0{r[6] - r[0], r[7] - r[1], r[8] - r[2]};
 
         // Body frame: z′ normal to the REFERENCE triangle, x′ ⊥ (oxygen, z′).
-        const Vec3 ez = normalized(cross(b0, c0));
-        const Vec3 ex = normalized(cross(a1, ez));
+        Vec3 ez = cross(b0, c0);
+        Vec3 ex = cross(a1, ez);
+        if (!normalize(ez) || !normalize(ex)) {
+            degenerate = 1;
+            continue;
+        }
         const Vec3 ey = cross(ez, ex);
 
         // Project. By construction a1·x′ = 0 and the reference bonds have no
@@ -289,11 +292,15 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double sinphi = za1d / ra;
         const double cosphi = safe_sqrt(1.0 - sinphi * sinphi);
         if (!(cosphi > 0.0)) {
-            out_of_plane = 1;
+            no_rotation = 1;
             continue;
         }
         const double sinpsi = (zb1d - zc1d) / (2.0 * rc * cosphi);
-        const double cospsi = safe_sqrt(1.0 - sinpsi * sinpsi);
+        if (!(std::fabs(sinpsi) <= 1.0)) {
+            no_rotation = 1;
+            continue;
+        }
+        const double cospsi = std::sqrt(1.0 - sinpsi * sinpsi);
 
         const double ya2d = ra * cosphi;
         const double xb2d = -rc * cospsi;
@@ -313,8 +320,13 @@ void FixSettle::settle_positions_(Frame& f) const {
             degenerate = 1;
             continue;
         }
+        const double discriminant = al2be2 - gamma * gamma;
+        if (!(discriminant >= 0.0)) {
+            no_rotation = 1;
+            continue;
+        }
         const double sinthe =
-            (alpha * gamma - beta * safe_sqrt(al2be2 - gamma * gamma)) / al2be2;
+            (alpha * gamma - beta * std::sqrt(discriminant)) / al2be2;
         const double costhe = safe_sqrt(1.0 - sinthe * sinthe);
 
         // Constrained positions in the body frame — eq. A12.
@@ -347,14 +359,13 @@ void FixSettle::settle_positions_(Frame& f) const {
         place(xb3d, yb3d, zb3d, b1, a);
         place(xc3d, yc3d, zc3d, c1, b);
     }
-    if (out_of_plane)
+    if (no_rotation)
         throw std::runtime_error(
-            "FixSettle: the unconstrained oxygen left the plane by more "
-            "than the molecule's own size — the timestep is far too large "
-            "for this constraint");
+            "FixSettle: no rigid rotation satisfies the predicted motion. "
+            "Reduce the timestep");
     if (degenerate)
         throw std::runtime_error(
-            "FixSettle: degenerate reference triangle (α² + β² = 0)");
+            "FixSettle: degenerate water geometry. Check the initial triangle");
 }
 
 void FixSettle::settle_velocities_(Frame& f) const {
