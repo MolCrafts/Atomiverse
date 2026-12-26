@@ -58,7 +58,7 @@ previous energy intact. Use `frozen=0`. See the
 
 ::: ATV::cpu::scf::CCSD
 
-::: ATV::cuda::scf::CCSD<ATV::cuda::scf::UHF>
+::: ATV::cuda::scf::CCSD< UHF >
 
 ::: ATV::cpu::scf::CCSDResult
 
