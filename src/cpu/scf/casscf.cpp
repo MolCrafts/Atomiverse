@@ -59,7 +59,7 @@ xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
                 continue;
             double f = 2 * h(p, i);
             for (int j = 0; j < core; ++j)
-                f += 4 * g(p, i, j, j) - 2 * g(p, j, j, i);
+                f += 4 * g(p, i, j, j) - 2 * g(p, j, i, j);
             for (int u = 0; u < a; ++u)
                 for (int v = 0; v < a; ++v)
                     f += one(u, v)
