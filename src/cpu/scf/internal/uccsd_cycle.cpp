@@ -15,16 +15,16 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0) {
         throw std::invalid_argument(
-            "uccsd_solve: ERI is not materialized; need compute_eri=true.");
+            "UCCSD: ERI is not materialized; need compute_eri=true.");
     }
     if (det.restricted()) {
         throw std::invalid_argument(
-            "uccsd_solve: requires an unrestricted (UHF) determinant — use "
+            "UCCSD: requires an unrestricted (UHF) determinant — use "
             "ccsd_solve for closed-shell RHF.");
     }
     if (det.generalized()) {
         throw std::invalid_argument(
-            "uccsd_solve: GHF (spinor) reference is not supported.");
+            "UCCSD: GHF (spinor) reference is not supported.");
     }
     const auto& Ca = det.coefficients(Spin::alpha);
     const auto& Cb = det.coefficients(Spin::beta);
@@ -33,15 +33,14 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
     const int n_mo = static_cast<int>(Ca.shape(1));
     if (static_cast<int>(Cb.shape(1)) != n_mo) {
         throw std::invalid_argument(
-            "uccsd_solve: α and β MO counts differ — unsupported.");
+            "UCCSD: α and β MO counts differ — unsupported.");
     }
     const int na = det.n_electrons(Spin::alpha);
     const int nb = det.n_electrons(Spin::beta);
     const int nva = n_mo - na;
     const int nvb = n_mo - nb;
     if (nva < 0 || nvb < 0) {
-        throw std::invalid_argument(
-            "uccsd_solve: occupation exceeds MO count.");
+        throw std::invalid_argument("UCCSD: occupation exceeds MO count.");
     }
 
     auto finite = [](const auto& values) {
@@ -65,8 +64,10 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
                 throw std::invalid_argument(
                     "UCCSD: expected integer occupied-first orbitals");
     }
-    if ((na == 0 || nva == 0) && (nb == 0 || nvb == 0)) {
-        trivial = true;
+    // A fully polarized determinant can still have spin-flip excitations.
+    // EOM needs its Fock and ERI blocks even when T1 and T2 vanish.
+    trivial = (na == 0 || nva == 0) && (nb == 0 || nvb == 0);
+    if (solution.no == 0 || solution.nv == 0) {
         return;
     }
     // Chemist MO ERIs for spin pairs: eri_στ(p,q,r,s) = (p_σ q_σ | r_τ s_τ).
@@ -556,27 +557,4 @@ void UccsdCycle::energy() {
     e_corr = e;
 }
 } // namespace internal
-CCSDSolution uccsd_solve(const internal::IntegralView& ints,
-                         const SlaterDeterminant& det, double e_scf_ha,
-                         double tol, int max_iter) {
-    if (max_iter < 1) {
-        throw std::invalid_argument("uccsd_solve: max_iter must be ≥ 1.");
-    }
-    if (!(tol > 0.0) || !std::isfinite(tol)) {
-        throw std::invalid_argument("uccsd_solve: tol must be > 0.");
-    }
-
-    internal::UccsdCycle cycle(ints, det, e_scf_ha, true);
-    for (int it = 1; it <= max_iter; ++it) {
-        cycle.update();
-        cycle.mix();
-        cycle.energy();
-        if (cycle.maximum < tol) {
-            cycle.solution.result = {cycle.e_corr, e_scf_ha + cycle.e_corr,
-                                     cycle.trivial ? 0 : it, true};
-            return std::move(cycle.solution);
-        }
-    }
-    throw std::invalid_argument("uccsd_solve: amplitudes did not converge");
-}
 } // namespace ATV::cpu::scf

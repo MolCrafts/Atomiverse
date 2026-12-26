@@ -442,7 +442,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param guess Optional density guess for the reference UHF.
     /// @return SF excitation energies [eV] plus UCCSD energetics [Hartree].
     /// @throws std::invalid_argument on a restricted reference, a
-    ///         non-converged SCF, or an empty SF manifold.
+    ///         non-converged SCF or UCCSD, or an empty SF manifold.
     EOMSFCCSDResult eom_sf_ccsd(Frame& frame, int n_states = 1,
                                 const SCFInitialGuess* guess = nullptr);
 
@@ -483,6 +483,9 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     CCSDResult solve_amplitudes(Frame& frame, Write write,
                                 const PriorEnergy& prior, int cap,
                                 cpu::Context* nested);
+    /// @brief Run the open cycle on this driver's runtime.
+    CCSDResult walk_amplitudes(Frame& frame, Write write,
+                               const PriorEnergy& prior, int cap);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write,
                       const PriorEnergy& prior);

@@ -33,6 +33,11 @@ TEST_F(UccsdCycle, ConstructorIgnoresEmptySpinSector) {
     internal::UccsdCycle cycle(ints.view(), polarized, 0., true);
     EXPECT_TRUE(cycle.trivial);
     EXPECT_DOUBLE_EQ(cycle.e_corr, 0.);
+    EXPECT_EQ(cycle.solution.t1.size(), 4u);
+    EXPECT_EQ(cycle.solution.t2.size(), 16u);
+    EXPECT_EQ(cycle.solution.ovov.size(), 16u);
+    ASSERT_EQ(cycle.solution.fvv.size(), 4u);
+    EXPECT_DOUBLE_EQ(cycle.solution.fvv(1, 1), 1.);
 }
 
 TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles) {

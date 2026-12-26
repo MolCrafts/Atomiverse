@@ -896,6 +896,12 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write,
             cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
         return finish(frame, executed, cap, write, prior);
     }
+    return walk_amplitudes(frame, write, prior, cap);
+}
+
+template <typename Method>
+CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write,
+                                         const PriorEnergy& prior, int cap) {
     this->setup_pass(frame);
     try {
         int executed = 0;
@@ -1089,15 +1095,20 @@ EOMSFCCSDResult CCSD<Method>::eom_sf_ccsd(Frame& frame, int n_states,
         });
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CCSD::eom_sf_ccsd");
-    if (mf.spin_ == SpinType::Restricted)
+    if constexpr (!std::is_same_v<Method, UHF>) {
         throw std::invalid_argument(
             "CCSD::eom_sf_ccsd: unrestricted UHF reference required "
             "(PySCF cc.UCCSD.eomsf_ccsd). Closed-shell EE is "
             "CCSD::eom_ee_ccsd.");
-    drive_converged(mf, frame, guess, "CCSD::eom_sf_ccsd");
-    mf.materialize_eri_();
-    return eom_sf_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+    } else {
+        drive_converged(mf, frame, guess, "CCSD::eom_sf_ccsd");
+        mf.materialize_eri_();
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis);
+        auto& solution = loop_->cycle->solution;
+        solution.result = walk_amplitudes(frame, Write::None, {}, max_iter);
+        return eom_sf_ccsd_energies(solution, n_states);
+    }
 }
 
 template <typename Method>

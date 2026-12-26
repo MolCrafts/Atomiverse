@@ -11,6 +11,30 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 
 int main() {
+    // A single electron has no correlation and degenerate spin projections.
+    {
+        cpu::Frame frame(1);
+        frame.box = cpu::Box::cubic(20.);
+        frame.span(kAtom_atomic_number)[0] = 1;
+        frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] =
+            frame.span(kAtom_z)[0] = 0.;
+        UHF mf{BasisSet::STO3G, 1, 0};
+        CCSD method{mf};
+        const auto ground = method.run(frame);
+        const auto sf = method.eom_sf_ccsd(frame);
+        if (!ground.converged || ground.e_corr != 0. || ground.iterations != 0
+            || !sf.converged || sf.e_corr_ha != 0. || sf.ccsd_iterations != 0
+            || sf.energy_ev.size() != 1 || !(std::abs(sf.energy_ev[0]) < 1e-10))
+            return 5;
+        std::printf("H spin flip %.14g eV\n", sf.energy_ev[0]);
+        try {
+            method.eom_sf_ccsd(frame, 2);
+            return 6;
+        } catch (const std::invalid_argument& error) {
+            if (!std::strstr(error.what(), "exceeds EOM dimension"))
+                throw;
+        }
+    }
     struct Case {
         int na, nb, z1, z2;
         double distance, reference, correlation, total, l2, maximum;
@@ -88,6 +112,13 @@ int main() {
                 return 2;
         }
         if (c.z2 == 8) {
+            try {
+                CCSD{mf, true, 0, 1e-10, 1}.eom_sf_ccsd(frame);
+                return 7;
+            } catch (const std::invalid_argument& error) {
+                if (!std::strstr(error.what(), "amplitudes did not converge"))
+                    throw;
+            }
             const auto sf = method.eom_sf_ccsd(frame);
             if (!sf.converged
                 || !(std::abs(sf.e_ccsd_ha - result.e_tot) < 1e-9))
