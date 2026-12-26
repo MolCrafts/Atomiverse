@@ -1476,9 +1476,9 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
                 const double delta =
                     *bound * std::pow(pack.n_ao_cart() * norm, 2);
                 auto g = ao2mo_full(*cache, C);
-                const auto occ = xt::range(0, n_occ),
-                           vir = xt::range(n_occ, n_mo);
-                const auto ovvo = xt::view(g, occ, vir, vir, occ);
+                const auto ovvo =
+                    xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                             xt::range(n_occ, n_mo), xt::range(0, n_occ));
                 const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
                 const double error =
                     delta * (std::sqrt(3.) + 3 * (2 * gnorm + delta) / gap);
@@ -1488,9 +1488,12 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
         }
         return ao2mo_full(pack.eri_working(), C, n_mo);
     }();
-    const auto occ = xt::range(0, n_occ), vir = xt::range(n_occ, n_mo);
-    const xt::xtensor<double, 4> ovvo = xt::view(eri_mo, occ, vir, vir, occ);
-    const xt::xtensor<double, 4> ovoo = xt::view(eri_mo, occ, vir, occ, occ);
+    const xt::xtensor<double, 4> ovvo =
+        xt::view(eri_mo, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                 xt::range(n_occ, n_mo), xt::range(0, n_occ));
+    const xt::xtensor<double, 4> ovoo =
+        xt::view(eri_mo, xt::range(0, n_occ), xt::range(n_occ, n_mo),
+                 xt::range(0, n_occ), xt::range(0, n_occ));
     const auto t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     const auto ip_ha = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
