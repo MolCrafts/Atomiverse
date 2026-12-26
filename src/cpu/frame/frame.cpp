@@ -1011,19 +1011,21 @@ void Frame::build_special_list() {
         }
     }
 
-    std::vector<std::vector<int>> rows(static_cast<std::size_t>(n));
     auto counts = span(kAtom_nspecial);
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
     // tags are permuted or several shortest paths reach the same atom.
     std::vector<int> visited(static_cast<std::size_t>(n), -1);
+    // Keep each walk (root followed by its shells) in one packed queue
+    // until the widest row is known. The final counts delimit the walks.
     std::vector<int> pending;
+    pending.reserve(static_cast<std::size_t>(n) + adjacency.size());
     int widest = 0;
     for (int root = 0; root < n; ++root) {
-        pending.clear();
+        const auto start = pending.size();
         pending.push_back(root);
         visited[root] = root;
-        std::size_t begin = 0;
+        std::size_t begin = start;
         for (int depth = 1; depth <= 3; ++depth) {
             const auto end = pending.size();
             for (auto i = begin; i < end; ++i) {
@@ -1038,19 +1040,20 @@ void Frame::build_special_list() {
             }
             begin = end;
             std::sort(pending.begin() + begin, pending.end());
-            counts(root, depth - 1) = static_cast<int>(pending.size()) - 1;
+            counts(root, depth - 1) =
+                static_cast<int>(pending.size() - start - 1);
         }
-        rows[root].assign(pending.begin() + 1, pending.end());
         widest = std::max(widest, counts(root, 2));
     }
 
     grow_maxspecial(widest);
     const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
+    auto next = pending.begin();
     for (int row = 0; row < n; ++row) {
-        const auto& src = rows[row];
-        for (std::size_t i = 0; i < src.size(); ++i)
-            values(row, static_cast<int>(i)) = tags[src[i]];
+        ++next; // Skip the root.
+        for (int i = 0; i < counts(row, 2); ++i)
+            values(row, i) = tags[*next++];
     }
 }
 
