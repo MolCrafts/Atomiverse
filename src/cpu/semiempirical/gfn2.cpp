@@ -1096,8 +1096,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     };
     auto& P = density_;
     const int n_virt = n_ao - n_occ;
-    // Predict only intermediate SCC densities about a fully diagonalized
-    // reference. The virtual-occupied block has no intra-band denominators.
     // Each tile spans the union of its shells' partner intervals. Entries
     // outside are exactly zero in H and never read by moments_of.
     auto tiles = [&](auto contract) {
@@ -1113,6 +1111,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             contract(i, count, lo, hi - lo);
         }
     };
+    // The virtual-occupied block has no intra-band denominators.
     auto predict = [&] {
         using linalg::internal::gemm;
         for (std::size_t i = 0; i < H.size(); ++i)
@@ -1136,6 +1135,18 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         gemm('N', 'N', n_ao, n_occ, n_virt, 1., virt, n_ao, rotation, n_virt,
              1., H.data(), n_ao);
     };
+    // Use the last exact D4 shift only for trial orbitals. Every
+    // diagonalization includes the charge response at its own SCC input.
+    auto shift = [&](bool trial) {
+        aes_eval(mom_in, vq, vmu, vth);
+        if (!trial)
+            d4_of(mom_in, 0.0); // neutral ATM has zero charge derivative
+        for (int a = 0; a < n_at; ++a)
+            vq[U(a)] += dEdq_d4[U(a)];
+        shell_potential(dn_in, vq, vsh);
+        build_fock();
+    };
+    constexpr double local_residual = 0.1;
     double previous = 1.0;
     double refresh = 0.0;
     bool predicting = false;
@@ -1150,19 +1161,12 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         ctx.runtime.exec.runtime, max_scc, scc_tol,
         [&] {
             unpack(x_in, dn_in, mom_in);
-            aes_eval(mom_in, vq, vmu, vth);
-            // The neutral-reference ATM term has no charge derivative.
-            // Include its energy and geometry derivative only after SCC.
-            d4_of(mom_in, 0.0);
-            for (int a = 0; a < n_at; ++a)
-                vq[U(a)] += dEdq_d4[U(a)];
-            shell_potential(dn_in, vq, vsh);
-            build_fock();
+            shift(predicting);
         },
         [&] {
             for (;;) {
-                const bool reference =
-                    !predicting && previous < 0.02 && n_occ > 0 && n_virt > 0;
+                const bool reference = !predicting && previous < local_residual
+                                       && n_occ > 0 && n_virt > 0;
                 if (predicting) {
                     predict();
                 } else {
@@ -1196,12 +1200,12 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 if (predicting
                     && (residual <= refresh || residual > 2 * previous)) {
                     predicting = false;
-                    build_fock();
+                    shift(false);
                     continue;
                 }
                 if (reference && eps_mo(n_occ) - eps_mo(n_occ - 1) > 0.01) {
                     refresh = std::max(scc_tol, residual * residual);
-                    predicting = residual < 0.02;
+                    predicting = residual < local_residual;
                 }
                 previous = residual;
                 break;
