@@ -1,5 +1,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
+#include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -26,6 +27,10 @@ struct StressProbe {
         for (const auto& block : bands.local_blocks) {
             std::cout << "BLOCK " << block.ik << ' ' << block.spin << ' '
                       << block.k_weight;
+            const auto& mesh = method.setup_->mesh;
+            for (int axis = 0; axis < 3; ++axis)
+                std::cout << ' ' << mesh.kg.kpoints.at(block.ik)[axis];
+            std::cout << ' ' << mesh.gv_k.at(block.ik).count();
             for (double occupation : block.occupations)
                 std::cout << ' ' << occupation;
             std::cout << std::endl;
@@ -34,7 +39,7 @@ struct StressProbe {
 };
 } // namespace ATV::cpu::pw::internal
 
-int main() try {
+int main(int argc, char** argv) try {
     using namespace ATV;
     int atoms, mesh, bands;
     double cutoff, width;
@@ -69,15 +74,49 @@ int main() try {
     method.tol = 1e-9;
     method.mix_beta = .35;
     method.max_iter = 250;
-    method.extra_bands = bands - 1;
-    if (filling != "fixed") {
-        method.smearing = filling == "gaussian"
-                              ? electronic::Smearing::gaussian
-                              : electronic::Smearing::fermi_dirac;
-        method.degauss = width;
-    }
+    method.fft_grid = {72, 72, 72};
+    method.extra_bands = bands - (atoms + 1) / 2;
+    using electronic::Smearing;
+    const std::map<std::string, Smearing> fillings{
+        {"fixed", Smearing::none},
+        {"gaussian", Smearing::gaussian},
+        {"fermi-dirac", Smearing::fermi_dirac},
+        {"mp", Smearing::methfessel_paxton}};
+    method.smearing = fillings.at(filling);
+    method.mp_order = 1;
+    method.degauss = width;
     std::cout << std::setprecision(17);
-    cpu::pw::internal::StressProbe::measure(method, frame);
+    const std::string mode = argc == 2 ? argv[1] : "compare";
+    if (mode == "stress" || mode == "compare") {
+        auto fresh = cpu::pw::internal::copy_pw_params(method);
+        auto input = frame;
+        const auto stress = fresh.stress(input);
+        if (!fresh.last_result().converged)
+            throw std::runtime_error("stress SCF failed");
+        std::cout << "STRESS " << fresh.last_result().energy_ha;
+        for (auto value : stress)
+            std::cout << ' ' << value;
+        std::cout << std::endl;
+        if (mode == "stress")
+            return 0;
+        auto force_method = cpu::pw::internal::copy_pw_params(method);
+        auto force_input = frame;
+        const auto& result = force_method.forces(force_input);
+        if (!result.converged)
+            throw std::runtime_error("force SCF failed");
+        std::cout << "FORCES " << result.energy_ha;
+        for (int i = 0; i < atoms; ++i)
+            for (auto value :
+                 {force_input.span(kAtom_fx)[i], force_input.span(kAtom_fy)[i],
+                  force_input.span(kAtom_fz)[i]})
+                std::cout << ' '
+                          << value / units::kHartreePerBohrInEvPerAngstrom;
+        std::cout << std::endl;
+        cpu::pw::internal::StressProbe::measure(method, frame);
+        return 0;
+    }
+    if (mode != "fd")
+        throw std::invalid_argument("expected compare, stress or fd");
     for (double step : {2e-5, 1e-5}) {
         const auto stress = cpu::pw::pw_stress_fd(frame, method, step);
         std::cout << "FD " << step;
