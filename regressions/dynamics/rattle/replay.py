@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/lammps_oracle"))
 from inputs.rattle.state import CASES, state
 
 
-def trajectory(data, length, bonds, target, rigid=False, rule=FixRattle):
+def trajectory(data, length, bonds, target, angle_constraint=None, rule=FixRattle):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(length)
@@ -34,8 +34,8 @@ def trajectory(data, length, bonds, target, rigid=False, rule=FixRattle):
         atoms.insert("v" + key, data[:, 4 + d].copy())
     frame["atoms"] = atoms
     topology = {"bonds": bonds}
-    if rigid:
-        topology["angles"] = [(1, 0, 3)]
+    if angle_constraint is not None:
+        topology["angles"], distance_13 = angle_constraint
     for name, rows in topology.items():
         block = molpy.Block()
         for axis, values in zip("ijk", np.asarray(rows).T):
@@ -48,8 +48,8 @@ def trajectory(data, length, bonds, target, rigid=False, rule=FixRattle):
     md.set_evaluator(LJCut(1.0, 1.0, 2.5, s12=0.0, s13=1.0, s14=1.0, energy_shift=True))
     fix = rule(0.001, tolerance=1e-12, max_iter=500)
     fix.constrain_bond(1, target)
-    if rigid:
-        fix.constrain_angle(1, 1.6)
+    if angle_constraint is not None:
+        fix.constrain_angle(1, distance_13)
     md.set_observer(fix)
     return md, frame
 
@@ -91,7 +91,7 @@ def replay(control):
                 12.0,
                 bonds,
                 1.0,
-                rigid,
+                ([(1, 0, 3)], 1.6) if rigid else None,
                 FixShake if control else FixRattle,
             )
             step = 0

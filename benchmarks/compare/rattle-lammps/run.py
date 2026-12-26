@@ -1,5 +1,6 @@
 """Alternate public CPU and single-rank LAMMPS RATTLE on the LINCS trimer lattice."""
 
+import argparse
 import json
 import os
 import sys
@@ -17,7 +18,8 @@ sys.path.insert(
 from replay import read, trajectory
 
 
-def lattice():
+def lattice(mixed):
+    offset, bend = (0.3, 0.45) if mixed else (0.5, 0.25)
     side = 36
     spacing = np.cbrt(1 / 0.8)
     i = np.arange(side**3)
@@ -25,7 +27,7 @@ def lattice():
         (
             np.full(len(i), 2),
             (0.5 + i % side) * spacing,
-            (0.5 + i // side % side) * spacing + 0.25 * (i % 3 == 1),
+            (offset + i // side % side) * spacing + bend * (i % 3 == 1),
             (0.5 + i // side**2) * spacing,
             np.full(len(i), 0.21),
             np.full(len(i), 0.28),
@@ -33,21 +35,26 @@ def lattice():
         )
     )
     left = i[i % 3 != 2]
+    angles = i.reshape(-1, 3)[::2] if mixed else ()
     return (
         data,
         side * spacing,
         np.column_stack((left, left + 1)),
-        np.hypot(spacing, 0.25),
+        np.hypot(spacing, bend),
+        angles,
+        2 * spacing,
+        np.degrees(2 * np.arctan(spacing / bend)),
     )
 
 
-def write_data(file, data, length, bonds):
-    file.write(
-        f"LJ trimers\n\n{len(data)} atoms\n{len(bonds)} bonds\n1 atom types\n1 bond types\n"
-    )
+def write_data(file, data, length, bonds, angles):
+    file.write(f"LJ trimers\n\n{len(data)} atoms\n{len(bonds)} bonds\n")
+    if len(angles):
+        file.write(f"{len(angles)} angles\n1 angle types\n")
+    file.write("1 atom types\n1 bond types\n")
     for d in "xyz":
         file.write(f"0 {length} {d}lo {d}hi\n")
-    file.write("\nMasses\n\n1 1\n\nAtoms # bond\n\n")
+    file.write("\nMasses\n\n1 1\n\nAtoms\n\n")
     for i, (_, x, y, z, *_) in enumerate(data):
         file.write(f"{i + 1} {i // 3 + 1} 1 {x} {y} {z}\n")
     file.write("\nVelocities\n\n")
@@ -56,17 +63,25 @@ def write_data(file, data, length, bonds):
     file.write("\nBonds\n\n")
     for k, (i, j) in enumerate(bonds, 1):
         file.write(f"{k} 1 {i + 1} {j + 1}\n")
+    if len(angles):
+        file.write("\nAngles\n\n")
+        for n, (i, j, k) in enumerate(angles, 1):
+            file.write(f"{n} 1 {i + 1} {j + 1} {k + 1}\n")
     file.flush()
 
 
-def compare(sim, file, threads):
-    data, length, bonds, target = lattice()
-    write_data(file, data, length, bonds)
+def compare(sim, file, threads, mixed):
+    data, length, bonds, target, angles, distance_13, degrees = lattice(mixed)
+    constraint = (angles, distance_13) if mixed else None
+    angle_style = f"angle_style harmonic\nangle_coeff 1 0 {degrees}" if mixed else ""
+    write_data(file, data, length, bonds, angles)
     settings = dict(
         cpu=atomiverse.__version__,
         lammps=sim.version(),
         threads=threads,
         atoms=len(data),
+        angles=len(angles),
+        bonds=len(bonds),
         steps=100,
         warmup=3,
         dt=0.001,
@@ -77,14 +92,15 @@ def compare(sim, file, threads):
     print(json.dumps(dict(**settings, load_before=os.getloadavg())), flush=True)
     times = []
     for run in range(5):
-        md, frame = trajectory(data, length, bonds, target)
+        md, frame = trajectory(data, length, bonds, target, constraint)
         md.run(frame, 3)
         sim.commands_string(f"""clear
 units lj
-atom_style bond
+atom_style {"angle" if mixed else "bond"}
 read_data {file.name}
 bond_style harmonic
 bond_coeff 1 0 {target}
+{angle_style}
 special_bonds lj 0 1 1
 pair_style lj/cut 2.5
 pair_coeff * * 1 1
@@ -93,7 +109,7 @@ neighbor 0.3 bin
 neigh_modify every 1 delay 0 check yes
 timestep 0.001
 fix integrate all nve
-fix constraint all rattle 1e-12 500 0 b 1
+fix constraint all rattle 1e-12 500 0 b 1{" a 1" if mixed else ""}
 run 3 post no""")
         ids, x, v = read(frame)
         np.testing.assert_array_equal(ids, np.arange(1, len(data) + 1))
@@ -122,6 +138,11 @@ run 3 post no""")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--mixed", action="store_true", help="constrain the angle of every other trimer"
+    )
+    mixed = parser.parse_args().mixed
     threads = int(os.environ["OMP_NUM_THREADS"])
     args = ["-log", "none", "-screen", "none"]
     if threads > 1:
@@ -138,4 +159,4 @@ if __name__ == "__main__":
             raise RuntimeError(
                 "requires LAMMPS 22 July 2025, one rank and positive OMP_NUM_THREADS"
             )
-        compare(sim, file, threads)
+        compare(sim, file, threads, mixed)

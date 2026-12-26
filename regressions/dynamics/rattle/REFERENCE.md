@@ -80,6 +80,15 @@ threaded comparison. This selects LAMMPS's OpenMP package and suffix,
 including `lj/cut/omp`. LAMMPS uses its standard RATTLE fix because the
 package has no `rattle/omp` style.
 
+To reproduce the mixed benchmark, run
+`OMP_NUM_THREADS=16 python benchmarks/compare/rattle-lammps/run.py --mixed`.
+Both lattices contain 46,656 atoms at density 0.8 with 31,104 constrained
+bonds. The mixed lattice shifts the row origin to 0.3 lattice spacings
+and raises each central atom by 0.45 LJ length units. Every other trimer
+also has a constrained angle (7,776 angles). With lattice spacing h,
+Atomiverse constrains the end-to-end distance to 2h and LAMMPS uses
+the equivalent angle 2 arctan(h/0.45).
+
 ## Coupled projection
 
 The CPU solver extends the small simultaneous velocity solves of LAMMPS
