@@ -31,7 +31,8 @@ namespace scf {
 
 namespace {
 
-template <typename LoadRow, typename StoreRow = std::nullptr_t>
+template <bool skip_zero_rows = false, typename LoadRow,
+          typename StoreRow = std::nullptr_t>
 void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
                          const xt::xtensor<double, 2>& Cv, double* out,
                          LoadRow load_row, StoreRow store_row = nullptr) {
@@ -56,11 +57,19 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
 #endif
         for (std::size_t row = 0; row < rows; ++row) {
             load_row(row, ao.data());
-            // The row's AO matrix is symmetric. In row-major storage the
+            double* dest = pack_output ? product.data() : out + row * stride;
+            if constexpr (skip_zero_rows) {
+                static_assert(!pack_output);
+                if (std::all_of(ao.begin(), ao.end(),
+                                [](double v) { return v == 0.; })) {
+                    std::fill_n(dest, stride, 0.);
+                    continue;
+                }
+            }
+            // In row-major storage the
             // two GEMMs form AO * Cv and then Co^T * (AO * Cv).
             gemm('N', 'N', nv, n, n, 1.0, Cv.data(), nv, ao.data(), n, 0.0,
                  av.data(), nv);
-            double* dest = pack_output ? product.data() : out + row * stride;
             gemm('N', 'T', nv, no, n, 1.0, av.data(), nv, Co.data(), no, 0.0,
                  dest, nv);
             if constexpr (pack_output)
@@ -82,15 +91,28 @@ Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
                    const Matrix& Cv) {
     const auto n = Co.shape(0), np = n * (n + 1) / 2;
     auto pair_ov = Matrix::from_shape({np, Co.shape(1) * Cv.shape(1)});
-    transform_pair_rows(np, Co, Cv, pair_ov.data(),
-                        [&](std::size_t pair, double* ao) {
-                            cache.unpack_coulomb_cache_row(pair, ao);
-                        });
-    return xt::transpose(pair_ov);
+    transform_pair_rows<true>(np, Co, Cv, pair_ov.data(),
+                              [&](std::size_t pair, double* ao) {
+                                  cache.unpack_coulomb_cache_row(pair, ao);
+                              });
+    // Transpose tiles that fit in L1 instead of striding through an
+    // entire half transform for each occupied-virtual product.
+    const auto nov = pair_ov.shape(1);
+    auto half = Matrix::from_shape({nov, np});
+    constexpr std::size_t tile = 32;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nov >= 64)
+#endif
+    for (std::size_t ov = 0; ov < nov; ov += tile)
+        for (std::size_t pair = 0; pair < np; pair += tile)
+            for (std::size_t i = ov; i < std::min(ov + tile, nov); ++i)
+                for (std::size_t j = pair; j < std::min(pair + tile, np); ++j)
+                    half(i, j) = pair_ov(j, i);
+    return half;
 }
 
-// Contract the two leading AO indices directly. Each worker holds only
-// one (nu,lambda,sigma) slab, then writes contiguous (ia,lambda,sigma).
+// Contract the two leading AO indices directly. Keep a panel of occupied
+// orbitals to reuse each AO slab across multiple columns of the first GEMM.
 Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv) {
     const auto n = Co.shape(0), no = Co.shape(1), nv = Cv.shape(1);
     if (eri.shape() != std::array{n, n, n, n})
@@ -101,20 +123,18 @@ Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv) {
     using linalg::internal::gemm;
     const int width = static_cast<int>(n * n * n);
     const int pair = static_cast<int>(n * n);
+    constexpr std::size_t panel = 16;
+    auto slab = Matrix::from_shape({std::min(no, panel), n * n * n});
+    for (std::size_t i = 0; i < no; i += panel) {
+        const auto count = std::min(panel, no - i);
+        gemm('N', 'T', width, count, n, 1., eri.data(), width, Co.data() + i,
+             no, 0., slab.data(), width);
 #ifdef _OPENMP
-#pragma omp parallel if (no >= 4)
+#pragma omp parallel for schedule(static) if (count >= 4)
 #endif
-    {
-        auto slab = xt::xtensor<double, 1>::from_shape({n * n * n});
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-        for (std::size_t i = 0; i < no; ++i) {
-            gemm('N', 'T', width, 1, n, 1., eri.data(), width, Co.data() + i,
-                 no, 0., slab.data(), width);
-            gemm('N', 'T', pair, nv, n, 1., slab.data(), pair, Cv.data(), nv,
-                 0., half.data() + i * nv * pair, pair);
-        }
+        for (std::size_t k = 0; k < count; ++k)
+            gemm('N', 'T', pair, nv, n, 1., slab.data() + k * width, pair,
+                 Cv.data(), nv, 0., half.data() + (i + k) * nv * pair, pair);
     }
     return half;
 }
@@ -512,7 +532,8 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
                          xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b)),
                          eps_b};
     const bool opposite = alpha.active() && beta.active();
-    const auto evaluate = [&](const Tensor* eri, double omitted) {
+    const auto evaluate = [&](const Tensor* eri, const internal::ExactJK* cache,
+                              double omitted) {
         const auto norm = [&](const SpinBlock& spin) {
             if (!omitted || !spin.active())
                 return 1.;
@@ -527,7 +548,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         const auto half = [&](const SpinBlock& spin) {
             const auto start = LogClock::now();
             auto rows = eri ? dense_half(*eri, spin.occ, spin.vir)
-                            : cached_half(*cached_jk, spin.occ, spin.vir);
+                            : cached_half(*cache, spin.occ, spin.vir);
             ATV_DEBUG("[ump2] packed={} half_ms={}", !eri, elapsed_ms(start));
             return rows;
         };
@@ -568,19 +589,19 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
             std::optional<internal::ExactJK> refined;
             if (n * n * *schwarz > 1e-12) {
                 refined.emplace(ints, *cached_jk, 1e-13 / (n * n));
-                cached_jk = &*refined;
-                schwarz = cached_jk->coulomb_cache_screening_bound();
+                schwarz = refined->coulomb_cache_screening_bound();
             }
-            const auto [result, safe] = evaluate(nullptr, n * n * *schwarz);
+            const auto [result, safe] = evaluate(
+                nullptr, refined ? &*refined : cached_jk, n * n * *schwarz);
             ATV_DEBUG("[ump2] uhf_cache={}", safe);
             if (safe)
                 return result;
         }
     }
     const auto [result, safe] =
-        ints.ERI.size() ? evaluate(&ints.ERI, 0.) : [&] {
+        ints.ERI.size() ? evaluate(&ints.ERI, nullptr, 0.) : [&] {
             const auto dense = ints.eri_working();
-            return evaluate(&dense, 0.);
+            return evaluate(&dense, nullptr, 0.);
         }();
     if (!safe)
         throw std::invalid_argument("ump2_energy: nonfinite energy.");
