@@ -10,6 +10,9 @@
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <cfloat>
+#ifndef ATV_GPU_HIP
+#include <cuda/barrier>
+#endif
 #include <memory>
 #include <numeric>
 #include <span>
@@ -131,7 +134,20 @@ struct WilsonLayout {
     }
 };
 
-// One warp or one resident grid per fragment. Every operation, including every
+// A cooperative launch keeps all participating blocks resident. Separate
+// barriers let unrelated molecules take different numbers of Krylov steps.
+struct WilsonTeam {
+    double accumulator;
+#ifndef ATV_GPU_HIP
+    using Barrier = ::cuda::barrier<::cuda::thread_scope_device>;
+    alignas(Barrier) unsigned char storage[sizeof(Barrier)];
+    __device__ Barrier* barrier() {
+        return reinterpret_cast<Barrier*>(storage);
+    }
+#endif
+};
+
+// One warp or one resident team per fragment. Every operation, including every
 // early exit, is collective. offsets are global, encoded legs fragment-local.
 template <bool Grid = false>
 struct WilsonBlock {
@@ -143,18 +159,27 @@ struct WilsonBlock {
     double scale = 0;
     long long iterations = 0;
 
-    double* accumulator = nullptr;
+    WilsonTeam* team = nullptr;
+    int blocks = 1;
 
-    __device__ static int rank() {
-        return Grid ? blockIdx.x * threads + threadIdx.x : threadIdx.x;
+    __device__ int rank() const {
+        return Grid ? (blockIdx.x % blocks) * threads + threadIdx.x
+                    : threadIdx.x;
     }
-    __device__ static int width() {
-        return Grid ? gridDim.x * threads : threads;
-    }
-    __device__ static void sync() {
-        if constexpr (Grid)
+    __device__ int width() const { return Grid ? blocks * threads : threads; }
+    __device__ void sync() const {
+        if constexpr (Grid) {
+#ifndef ATV_GPU_HIP
+            if (blocks != gridDim.x) {
+                __syncthreads();
+                if (!threadIdx.x)
+                    team->barrier()->arrive_and_wait();
+                __syncthreads();
+                return;
+            }
+#endif
             cooperative_groups::this_grid().sync();
-        else
+        } else
             __syncthreads();
     }
 
@@ -166,6 +191,7 @@ struct WilsonBlock {
         __shared__ typename Reduction::TempStorage storage;
         double value = Reduction(storage).Reduce(v, op);
         if constexpr (Grid) {
+            double* accumulator = &team->accumulator;
             if (!rank())
                 *accumulator = 0;
             sync();

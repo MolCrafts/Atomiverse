@@ -6,6 +6,7 @@
 #include "internal_coordinates.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <limits>
 
 namespace ATV::cuda::minimizer::internal {
 namespace {
@@ -42,7 +43,8 @@ struct View {
     mixed_t* previous;
     int count;
     State* batch = nullptr;
-    double* accumulator = nullptr;
+    WilsonTeam* teams = nullptr;
+    int team_size = 1;
 
     __device__ bool stopped() const {
         return batch && batch->decision.result() != Verdict::Continue;
@@ -221,9 +223,14 @@ __global__ void process(View v, int first, int end, Box box, double cap,
         return;
     // Small components run independently. For a long connected molecule
     // the resident grid tiles both matrix dimensions and shares each norm.
-    for (int index = Grid ? first : int(blockIdx.x); index < end; ++index) {
+    const int team = Grid ? blockIdx.x / v.team_size : blockIdx.x;
+    const int stride = Grid ? gridDim.x / v.team_size : gridDim.x;
+    for (int index = first + team; index < end; index += stride) {
         auto s = v.work.view<Grid>(v.fragments[index]);
-        s.matrix.accumulator = v.accumulator;
+        if constexpr (Grid) {
+            s.matrix.team = v.teams + team;
+            s.matrix.blocks = v.team_size;
+        }
         if constexpr (stage == Stage::save)
             capture(v, index, s);
         else if constexpr (stage == Stage::direction)
@@ -240,6 +247,12 @@ __global__ void process(View v, int first, int end, Box box, double cap,
 }
 
 #ifndef ATV_GPU_HIP
+__global__ void init_teams(WilsonTeam* teams, int count, int blocks) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count)
+        new (teams[i].storage) WilsonTeam::Barrier(blocks);
+}
+
 template <bool Endpoint>
 __global__ void gate(TrialState* t, cudaGraphConditionalHandle handle) {
     auto* batch = t->batch;
@@ -289,7 +302,7 @@ struct WilsonTrials::Storage {
     size_t bytes = 0;
     View view;
     int small = 0, blocks = 0;
-    thrust::device_vector<double> accumulator;
+    thrust::device_vector<WilsonTeam> teams;
     GraphRing proposal, endpoint;
 
     template <Stage stage>
@@ -357,10 +370,12 @@ struct WilsonTrials::Storage {
             ATV_CUDA_CHECK(cudaGetDevice(&device));
             ATV_CUDA_CHECK(cudaDeviceGetAttribute(
                 &sms, cudaDevAttrMultiProcessorCount, device));
+            int tiles = 0;
             for (auto it = split; it != groups.end(); ++it)
-                blocks = std::max(blocks, int(cuda::grid_size(
-                                              std::max(3 * it->atoms, it->rows),
-                                              WilsonBlock<>::threads)));
+                tiles = std::max(
+                    tiles, cuda::grid_size(std::max(3 * it->atoms, it->rows),
+                                           WilsonBlock<>::threads));
+            blocks = std::numeric_limits<int>::max();
             limit<Stage::save>(sms);
             limit<Stage::direction>(sms);
             limit<Stage::proposal>(sms);
@@ -370,8 +385,20 @@ struct WilsonTrials::Storage {
             if (!blocks)
                 throw std::runtime_error(
                     "Wilson cooperative grid cannot reside on this device");
-            accumulator.resize(1);
-            view.accumulator = accumulator.data().get();
+            int count = 1;
+#ifndef ATV_GPU_HIP
+            count =
+                std::min(int(groups.end() - split), std::max(1, blocks / 2));
+#endif
+            view.team_size = std::min(tiles, blocks / count);
+            blocks = count * view.team_size;
+            teams.resize(count);
+            view.teams = teams.data().get();
+#ifndef ATV_GPU_HIP
+            if (count > 1)
+                init_teams<<<cuda::grid_size(count), cuda::kDefaultBlock, 0,
+                             stream>>>(view.teams, count, view.team_size);
+#endif
         }
         if (!layout.rows.empty())
             ATV_CUDA_CHECK(cudaMemcpy(rows.data().get(), layout.rows.data(),

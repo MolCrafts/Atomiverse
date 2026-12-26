@@ -133,12 +133,18 @@ of moves.
 
 ## Fragment solver checks
 
-The device solver assigns a cooperative block to each connected component.
+The CUDA solver assigns one warp to a fragment when both matrix dimensions
+fit. Otherwise a cooperative launch divides resident blocks into teams.
+Each team strides over fragments and tiles the Cartesian and primitive
+indices across its warps. CUB reduces each warp’s partial norm or slope.
+One lane per warp contributes to a team scalar by atomic maximum or sum.
+A barrier separates initialization, accumulation and broadcast. The
+whole grid synchronizes only when a single team occupies it.
 Setup reads ordered local legs after tag resolution and stores the reverse
-incidence of each mobile site. A block gathers each component of Bᵀh in
+incidence of each mobile site. A team gathers each component of Bᵀh in
 row order. It uses a maximum followed by a sum of scaled squares for each
 Krylov norm, and keeps the LSQR and nonlinear correction loops inside the
-block. Five vectors of length max(3N,M) suffice for the Krylov workspace
+team. Five vectors of length max(3N,M) suffice for the Krylov workspace
 on a fragment of N sites and M rows. Each product takes O(N + M) work.
 An isolated site has M = 0 and retains its Cartesian direction.
 
@@ -161,7 +167,7 @@ coordinates. Compare the energy, all six virial components and all forces
 against that record with the componentwise tolerances above. This isolates
 the force calculation from the optimizer's choice of coordinates.
 
-For each candidate, a block reduces the actual Cartesian slope and maximum
+For each candidate, a team reduces the actual Cartesian slope and maximum
 absolute displacement of one fragment. A device reduction sums the slopes
 and LSQR counts, takes the largest displacement and propagates any failure.
 A singular fragment vetoes the entire candidate before any position changes.
@@ -195,3 +201,12 @@ enables force replay only for valid descending retries. The terminal verdict
 guards the entire move independently of this predicate. Restoration precedes
 metric publication. For displacement use the saved position shifted by
 −H times the change in image counters, including moves beyond half a cell.
+
+
+For a fixed cell the optimizer prepares two CUDA graphs at setup. One
+tests whether a trial is active before transforming coordinates and
+reducing the initial slope. The other tests whether the trial requested
+forces before reducing the endpoint slope. An inactive proposal clears
+both force flags. The force callback stays on the driver stream between
+graphs. A host criterion or enclosing capture uses predicated kernels.
+The first accepted state survives all remaining scheduled retries.

@@ -521,7 +521,7 @@ TEST(WilsonTrials, ProposeMatchesCpuBondTranslationAndIsolatedMotion) {
 TEST(WilsonTrials,
      ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry) {
     using namespace ATV;
-    constexpr int n = 68;
+    constexpr int n = 84;
     constexpr double inverse = 1.0 / 8192;
     cpu::Frame host(n);
     host.box = cpu::Box::cubic(100);
@@ -538,7 +538,8 @@ TEST(WilsonTrials,
     host.clear_tag_index();
     host.rebuild_tag_index(0, n);
     for (int i = 1; i < n; ++i)
-        host.add_bond(i, i + 1, 0);
+        if (i != 68)
+            host.add_bond(i, i + 1, 0);
     host.build_special_list();
     auto frame = cpu::to_cuda(host);
     thrust::device_vector<double> fx(force), zero(n);
