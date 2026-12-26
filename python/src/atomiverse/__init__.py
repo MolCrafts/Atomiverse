@@ -19,6 +19,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.set_units``                      ``set_units``               ``Driver::set_units`` default
 ``md.units_style``                    ``units_style``             ``Driver::units`` default
 ``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
+``md.integrator.NVELimit``            ``NVELimit``                ``cpu::md::NVELimit``
 ``md.integrator.NoseHooverNH``       ``NoseHooverNH``           ``cpu::md::NoseHooverNH``
 ``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
 ``md.integrator.NvtSllod``            ``NvtSllod``                ``cpu::md::NvtSllod``
@@ -105,6 +106,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
 ``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
+``semiempirical.GasteigerCharges``    ``GasteigerCharges``        molpy GasteigerModel
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
 ``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
 ``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
@@ -248,6 +250,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
+    "NVELimit": ("atomiverse.md.integrator", "NVELimit"),
     "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
     "NvtSllod": ("atomiverse.md.integrator", "NvtSllod"),
@@ -341,6 +344,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MNDO": ("atomiverse.semiempirical", "MNDO"),
     "PM3": ("atomiverse.semiempirical", "PM3"),
     "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges"),
+    "GasteigerCharges": ("atomiverse.semiempirical", "GasteigerCharges"),
     "AM1Result": ("atomiverse.semiempirical", "AM1Result"),
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
@@ -418,6 +422,7 @@ _PUBLIC: tuple[str, ...] = (
     "set_units",
     "units_style",
     "VelocityVerlet",
+    "NVELimit",
     "NoseHooverNH",
     "ParrinelloRahmanNPT",
     "NvtSllod",
@@ -506,6 +511,7 @@ _PUBLIC: tuple[str, ...] = (
     "MNDO",
     "PM3",
     "AM1BCCCharges",
+    "GasteigerCharges",
     "AM1Result",
     "RM1Result",
     "MNDOResult",
