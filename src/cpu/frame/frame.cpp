@@ -4,10 +4,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -998,57 +998,46 @@ void Frame::build_special_list() {
         }
     }
 
-    struct SpecialRow {
-        std::vector<TagInt> values;
-        int n12 = 0;
-        int n13 = 0;
-        int n14 = 0;
-    };
-    std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
+    // Append each root and its three BFS shells to one flat queue. A root
+    // stamp avoids clearing n distances and scanning n rows for every shell.
+    std::vector<int> seen(n, -1);
+    std::vector<int> reached;
+    reached.reserve(n);
+    std::vector<std::array<int, 3>> counts(n);
     int widest = 0;
     for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
+        auto begin = reached.size();
+        reached.push_back(root);
+        seen[root] = root;
+        const auto first_partner = reached.size();
+        for (int& count : counts[root]) {
+            const auto end = reached.size();
+            for (; begin < end; ++begin) {
+                for (int next : adjacency[reached[begin]]) {
+                    if (seen[next] == root)
+                        continue;
+                    seen[next] = root;
+                    reached.push_back(next);
+                }
             }
+            // Preserve the original row order within each distance, even
+            // when bonds are inserted out of order or tags are permuted.
+            std::sort(reached.begin() + end, reached.end());
+            count = static_cast<int>(reached.size() - first_partner);
         }
-        auto& out = rows[static_cast<std::size_t>(root)];
-        for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
-            if (depth == 1)
-                out.n12 = static_cast<int>(out.values.size());
-            else if (depth == 2)
-                out.n13 = static_cast<int>(out.values.size());
-            else
-                out.n14 = static_cast<int>(out.values.size());
-        }
-        widest = std::max(widest, static_cast<int>(out.values.size()));
+        widest = std::max(widest, counts[root].back());
     }
 
     grow_maxspecial(widest);
-    auto counts = span(kAtom_nspecial);
+    auto nspecial = span(kAtom_nspecial);
     auto values = span(kAtom_special);
+    std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
-        const auto& src = rows[static_cast<std::size_t>(row)];
-        counts(row, 0) = src.n12;
-        counts(row, 1) = src.n13;
-        counts(row, 2) = src.n14;
-        for (std::size_t i = 0; i < src.values.size(); ++i)
-            values(row, static_cast<int>(i)) = src.values[i];
+        ++pos; // skip the root
+        for (int depth = 0; depth < 3; ++depth)
+            nspecial(row, depth) = counts[row][depth];
+        for (int i = 0; i < counts[row].back(); ++i)
+            values(row, i) = tags[reached[pos++]];
     }
 }
 

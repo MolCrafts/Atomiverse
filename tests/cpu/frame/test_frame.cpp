@@ -504,6 +504,32 @@ TEST(Frame, AddBondInvalidatesTopologySpans) {
     EXPECT_GE(bond2.cols(), 1);
 }
 
+TEST(Frame, BuildSpecialListOrdersShortestShellsByRow) {
+    cpu::Frame frame(6);
+    const std::array<TagInt, 6> tags{10, 70, 30, 40, 50, 60};
+    for (std::size_t i = 0; i < tags.size(); ++i)
+        frame.span(kAtom_tag)[i] = tags[i];
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 6);
+    frame.add_bond(10, 30, 0);
+    frame.add_bond(10, 70, 0);
+    frame.add_bond(30, 40, 0);
+    frame.add_bond(70, 40, 0);
+    frame.add_bond(40, 50, 0);
+    frame.build_special_list();
+
+    const auto counts = frame.span(kAtom_nspecial);
+    const auto values = frame.span(kAtom_special);
+    EXPECT_EQ(counts(0, 0), 2);
+    EXPECT_EQ(counts(0, 1), 3);
+    ASSERT_EQ(counts(0, 2), 4);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(values(0, i), tags[i + 1]);
+    EXPECT_EQ(counts(4, 2), 4);
+    EXPECT_EQ(values(4, 3), 10);
+    EXPECT_EQ(counts(5, 2), 0);
+}
+
 // ── Row revision ───────────────────────────────────────────────────────────
 
 TEST(Frame, RowRevisionChangesOnRowIdentityNotOnPositions) {
