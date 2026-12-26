@@ -108,6 +108,8 @@ See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestr
 
 ::: ATV::cpu::gpw::GpwDft
 
+::: ATV::cpu::semiempirical::GasteigerCharges
+
 ::: ATV::cpu::gpw::PlusU
 
 ::: ATV::cpu::gpw::PlusUProjector
