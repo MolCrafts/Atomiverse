@@ -1047,12 +1047,13 @@ void Frame::build_special_list() {
     }
 
     grow_maxspecial(widest);
+    const auto sizes = span(kAtom_nspecial);
     const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
     auto next = pending.begin();
     for (int row = 0; row < n; ++row) {
         ++next; // Skip the root.
-        for (int i = 0; i < counts(row, 2); ++i)
+        for (int i = 0; i < sizes(row, 2); ++i)
             values(row, i) = tags[*next++];
     }
 }
