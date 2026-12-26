@@ -223,8 +223,7 @@ struct LJCutKernel {
                     : 0};
     }
 
-    md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
-        const double sc = (scales != nullptr) ? scales[entry] : double(1);
+    md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
         double fpair, epair;
         if (tab) {
             // LAMMPS init_one record of (type_i, type_j): its own LJ cutoff
@@ -261,7 +260,7 @@ struct LJCutKernel {
 
     md::PairTerm operator()(const Row& ri, const md::PairSite& p,
                             const md::PairChunk&) const {
-        return term(ri, p.j, p.entry, p.r2);
+        return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
 };
 
@@ -557,7 +556,8 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= rc_sq)
                     continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                const md::PairTerm t =
+                    term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
                 const double fzp = t.fpair * dz;
@@ -629,7 +629,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
 
-    const auto [rows, scales] = special_.rows(f, pairs);
+    const auto [rows, scales, direct] = special_.rows(f, pairs);
 
     // Only the per-type table indexes by the force-field type.
     const int* __restrict k_type =
@@ -646,7 +646,9 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     base.vshift = v_shift_;
 
     md::PairTotals sums;
-    if (table_ && table_->has_r4()) {
+    if (direct) {
+        sums = loop_.run(walk, rows, special_.direct_kernel(f, base));
+    } else if (table_ && table_->has_r4()) {
         // The r^-4 term has its own cutoff and formula per pair: the
         // generic survivor walk with the scalar kernel.
         sums = loop_.run(walk, rows, base);

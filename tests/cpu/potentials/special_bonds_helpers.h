@@ -158,6 +158,19 @@ void expect_filtered_source_change(Pair pair) {
             EXPECT_NEAR(f.meta.get(kStress)[0],
                         request ? (9 + weight) * stress : 0, 1e-12);
         }
+        // Migration can grow the owner count beyond the filter cache.
+        // Leave the new owners off the list to isolate the same pairs.
+        const int owners = f.capacity() + 1;
+        f.grow(owners);
+        f.set_nlocal(owners);
+        ++second.version;
+        zero_forces_energy(f);
+        f.meta.get(kStress).fill(0);
+        pair.launch({ctx, f, 0, 0, true, true});
+        EXPECT_NEAR(f.meta.get(kEnergy), (9 + weight) * energy, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[3], -weight * force, 1e-12);
+        EXPECT_NEAR(f.meta.get(kStress)[0], (9 + weight) * stress, 1e-12);
+        f.set_nlocal(13);
         pair.destroy({ctx, f});
     }
 }

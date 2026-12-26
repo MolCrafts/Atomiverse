@@ -91,8 +91,7 @@ struct CoulCutKernel {
     double cutoff_sq() const { return rc_sq; }
     Row row(int i) const { return {qqr2e * q[i]}; }
 
-    md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
-        const double sc = scales ? scales[entry] : 1.0;
+    md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
         // E = k qi qj / r, F = E / r^2 * d: one sqrt, one divide.
         const double rinv = 1.0 / std::sqrt(r2);
         const double prefactor = sc * ri.qqi * q[j] * rinv;
@@ -101,7 +100,7 @@ struct CoulCutKernel {
 
     md::PairTerm operator()(const Row& ri, const md::PairSite& p,
                             const md::PairChunk&) const {
-        return term(ri, p.j, p.entry, p.r2);
+        return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
@@ -219,7 +218,8 @@ struct CoulCutKernel {
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= rc_sq || r2 == 0.0)
                     continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                const md::PairTerm t =
+                    term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
                 const double fxp = dx * t.fpair;
                 const double fyp = dy * t.fpair;
                 const double fzp = dz * t.fpair;
@@ -267,7 +267,7 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    const auto [rows, scales] = special_.rows(f, pairs);
+    const auto [rows, scales, direct] = special_.rows(f, pairs);
 
     CoulCutKernel kernel;
     kernel.px = f.span(kAtom_x);
@@ -277,7 +277,9 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     kernel.scales = scales;
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
-    const md::PairTotals sums = loop_.run(ctx, rows, kernel);
+    const md::PairTotals sums =
+        direct ? loop_.run(ctx, rows, special_.direct_kernel(f, kernel))
+               : loop_.run(ctx, rows, kernel);
 
     f.meta.get(kEnergy) += sums.energy;
     f.meta.get(kEnergyPair) += sums.energy;
