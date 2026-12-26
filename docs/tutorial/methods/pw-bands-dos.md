@@ -38,6 +38,12 @@ SCF manifold. Increasing `n_bands` adds spectral states without changing
 that density. Request at least one empty state for DOS and cover the SCF
 manifold for spin-polarized smearing.
 
+A path or DOS mesh can cut through a group of nearly degenerate bands,
+for example at Γ in a supercell. If a band misses the residual check,
+the solver can retain extra states for one more solve at that k point.
+It returns only the requested bands and raises an error if any still
+miss the original limit of \(0.1\,\mathrm{tol}\) Hartree.
+
 ```python
 import molpy
 import numpy as np

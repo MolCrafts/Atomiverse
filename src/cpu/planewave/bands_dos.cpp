@@ -57,10 +57,13 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
     std::size_t ng = 0;
     for (const auto& modes : mesh.gv_k)
         ng = std::max(ng, static_cast<std::size_t>(modes.count()));
+    // Allow one wider solve when the requested edge splits a cluster.
+    // Bound the extra Ritz vectors to one eighth of the block (rounded up).
     const std::size_t nb = n_bands;
+    const auto wide = nb + (nb + 7) / 8;
     const auto bytes =
         sizeof(std::complex<AccReal>)
-        * (20 * ng * nb + 4 * 64 * nb * nb + 8 * std::size_t(frozen.nr));
+        * (20 * ng * wide + 4 * 64 * wide * wide + 8 * std::size_t(frozen.nr));
     const int affordable = static_cast<int>((1ULL << 30) / bytes);
     const int workers =
         std::max(1, std::min({n_kpts, device::max_team(), affordable}));
@@ -88,16 +91,7 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
             std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
 
-            for (int ik = worker; ik < n_kpts; ik += workers) {
-                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
-
-                // Equal sphere sizes do not imply equal bases at different k.
-                ws.wfc.resize({std::size_t(0)});
-                davidson.step(ws);
-                hpsi.resize(ws.n_g);
-
-                evals[static_cast<std::size_t>(ik)].resize(
-                    static_cast<std::size_t>(n_bands));
+            const auto certified = [&]() {
                 for (int b = 0; b < n_bands; ++b) {
                     // A stalled Davidson expansion can return before reaching its
                     // target. Certify each Ritz pair before discarding the orbitals.
@@ -113,9 +107,45 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
                     if (!(std::abs(norm2 - 1) <= 1e-8))
                         throw std::runtime_error(
                             "PW NSCF: unnormalized orbital");
+                    if (!std::isfinite(residual2))
+                        throw std::runtime_error(
+                            "PW NSCF: nonfinite band residual");
                     if (!(residual2 <= dav_tol * dav_tol))
+                        return false;
+                }
+                return true;
+            };
+
+            for (int ik = worker; ik < n_kpts; ik += workers) {
+                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
+                if (ws.n_g < n_bands)
+                    throw std::invalid_argument(
+                        "PW NSCF: fewer plane waves than requested bands");
+                hpsi.resize(ws.n_g);
+
+                // Equal sphere sizes do not imply equal bases at different k.
+                ws.wfc.resize({std::size_t(0)});
+                davidson.step(ws);
+                if (!certified()) {
+                    // Restarts at a near-degenerate edge can repeatedly discard
+                    // needed partners. Retain extra states on this k point only,
+                    // without changing the frozen potential or returned spectrum.
+                    if (ws.n_g == n_bands)
                         throw std::runtime_error(
                             "PW NSCF: unconverged band residual");
+                    const int count =
+                        static_cast<int>(std::min<std::size_t>(wide, ws.n_g));
+                    DavidsonSolver wider(count,
+                                         final_band_solve_target(dav_tol), 100);
+                    wider.prepare(ws);
+                    wider.step(ws);
+                    if (!certified())
+                        throw std::runtime_error(
+                            "PW NSCF: unconverged band residual");
+                }
+
+                evals[static_cast<std::size_t>(ik)].resize(nb);
+                for (int b = 0; b < n_bands; ++b) {
                     // Davidson eigenvalues are Hartree; report Ry.
                     const double e_ha = static_cast<double>(ws.eigenvalues[b]);
                     evals[static_cast<std::size_t>(ik)]

@@ -729,6 +729,40 @@ class TestSpectra:
         with pytest.raises(AttributeError):
             result.gap_ry = 1
 
+    def test_compute_gamma_cut_through_folded_silicon_multiplet(self):
+        from atomiverse.pw import Bands, UpfPseudopotential
+
+        cell = (1 - np.eye(3)) * _A
+        frac = np.array([(np.array(i) + offset) / 2
+                         for i in np.ndindex(2, 2, 2) for offset in (0, 0.25)])
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+        atoms = molpy.Block()
+        for key, values in zip("xyz", (frac @ cell).T):
+            atoms.insert(key, np.ascontiguousarray(values))
+        atoms.insert("mass", np.full(16, 28.0855))
+        atoms.insert("atomic_number", np.full(16, 14, np.uint32))
+        frame["atoms"] = atoms
+        upf = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
+        method = PW(potentials=[UpfPseudopotential(str(upf))], ecut_ry=15,
+                    k_mesh=1, xc="LSDA")
+        method.spin_polarized = True
+        method.fft_grid = [48] * 3
+        method.mix_beta = 0.5
+        method.tol = 1e-8
+        method.max_iter = 250
+        method.extra_bands = 32
+        bands = Bands()
+        bands.kfrac = [[0, 0, 0]]
+        bands.n_bands = 64
+        result = bands.compute(method, frame)
+        assert result.scf_converged
+        for channel in (result.eigenvalues_ry, result.eigenvalues_beta_ry):
+            assert np.shape(channel) == (1, 64)
+            # Bands 62–64 belong to the same folded manifold at Γ.
+            assert np.ptp(channel[0][61:]) < 2e-9
+
     def test_compute_accepts_full_majority_with_empty_minority_states(self):
         from atomiverse.pw import Dos
 
