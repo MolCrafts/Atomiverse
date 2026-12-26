@@ -192,6 +192,47 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 
 Regression: `h2o_charges_pyscf`.
 
+### QEq charges at fixed geometry
+
+Use QEq when you have force-field electronegativities and hardnesses
+and want partial charges without an electronic density. Register each
+`atoms.type_id` explicitly. Atoms of the same element can have different
+types. This example uses illustrative parameters in metal units (Å, eV, e).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+model = av.QEq(cutoff=2.0, qtot=0.25)
+model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
+model.run(frame, units="metal")
+print(model.charges, model.net_charge, model.qeq_energy)
+print(np.asarray(frame["atoms"]["charge"]))
+```
+
+The target defaults to zero. Supply `chi` in energy per charge and
+positive `eta` in energy per charge squared. The off-diagonal interaction
+is the Coulomb constant divided by minimum-image distance through the
+inclusive cutoff and zero beyond it. The complete hardness matrix must
+be positive definite. Avoid coincident sites and use this dense solve
+for molecular geometries (quadratic storage, cubic time).
+
+Each call replaces only `atoms.charge` in the Frame's units and row
+order. The model reports charges and the full minimized energy in the
+run units, including electronegativity and hardness contributions.
+Omitting `units` selects `av.units_style()`. Repeat the call after editing
+the geometry. It evaluates neither forces nor an MD step.
+
 ### Hirshfeld charges from a density grid
 
 CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA

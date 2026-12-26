@@ -1,0 +1,67 @@
+# Fixed-geometry point QEq
+
+## Exact two-site pin
+
+Rappé and Goddard, *J. Phys. Chem.* **95** (1991), 3358–3363,
+[doi:10.1021/j100161a070](https://doi.org/10.1021/j100161a070),
+constrain the sum of the charges in the energy minimization. Here the
+point-charge specialization has an inclusive 2 Å cutoff. In metal units
+take K = 14.399645478487882 eV Å/e², χ/K = (4, 7), η/K = (12, 14)
+(numerical ratios) and sites (0,0,0), (r,0,0) in Å without periodic images.
+Write J = K/r through the cutoff and zero beyond it. Substitute b = Q − a
+into E = χ₁a + χ₂b + η₁a²/2 + η₂b²/2 + Jab. Setting the derivative to
+zero gives a = [χ₂ − χ₁ + (η₂ − J)Q]/[η₁ + η₂ − 2J].
+The curvature is positive for both separations.
+
+Reproduce with exact arithmetic (the script uses J/K as J).
+
+```sh
+python3 - <<'PY'
+from fractions import Fraction as F
+import platform
+K=F("8.9875517923e9")*F("1.602176634e-19")*10**10
+for Q,J in [(F(1,4),F(1,2)),(0,F(1,2)),(F(1,4),0)]:
+ a=(3+(14-J)*Q)/(26-2*J)
+ b=Q-a
+ E=4*a+7*b+6*a*a+7*b*b+J*a*b
+ print(platform.python_version(),float(K),Q,J,a,b,E,float(K*E))
+PY
+```
+
+Output columns are Python version, K, Q, J/K, a, b, E/K and E in eV.
+The first two distances are 2 Å and the last is 3 Å.
+
+```text
+3.12.16 14.399645478487882 1/4 1/2 51/200 -1/200 4399/3200 19.79501264370881
+3.12.16 14.399645478487882 0 1/2 3/25 -3/25 -9/50 -2.5919361861278185
+3.12.16 14.399645478487882 1/4 0 1/4 0 11/8 19.799512532920836
+```
+
+## Independent four-site neutral pin
+
+Run `python tools/lammps_oracle/pin_qeq.py` with LAMMPS 22 July 2025
+and QEQ. The deck and parameter file are `in.qeq_point` and `param.qeq`
+under `tools/metalwalls_oracle/inputs/lammps/qeq-fluctuating-charge/`.
+Step zero in atom ID order follows.
+
+```json
+{"version": 20250722, "K": 14.399645, "step": 0, "nbuild": 0, "x": [20.0, 20.0, 20.0, 20.0, 20.0, 21.205, 20.943, 20.0, 19.412, 19.057, 20.0, 19.412], "q": [0.04627997081991986, -0.23079557174278414, 0.09225780046143223, 0.09225780046143223], "objective": -0.46731178376705707, "ecoul": -0.2546993119554354, "epair": -0.2546993119554354, "f": [0.0, 0.0, 0.1586064921816367, 0.0, 0.0, -0.23816592194247474, 0.04192554012970256, 0.0, 0.03977971488041902, -0.04192554012970256, 0.0, 0.03977971488041902], "virial": [0.07907156868461918, 0.0, -0.3337708806400537, 0.0, 8.881784197001252e-16, 8.881784197001252e-16]}
+```
+
+In LAMMPS `src/QEQ/fix_qeq_point.cpp`, `FixQEqPoint::compute_H` stores
+half of 1/r on a full list. In `src/QEQ/fix_qeq.cpp`,
+`FixQEq::sparse_matvec` adds both endpoints and `calculate_Q` imposes
+neutrality. Thus the replay multiplies χ and η by Atomiverse's K and
+compares E/K with the printed objective. The LAMMPS pair energy excludes
+the on-site terms.
+
+Atomiverse factors H (η diagonal, J off diagonal) once by Cholesky and
+solves Hs = −χ and Ht = −1. With u = (Σs − Q)/Σt, q = s − ut has
+the requested total. Multiplying Hq = −χ + u1 by qᵀ gives
+E = (χᵀq + uQ)/2. This costs O(N³) time and O(N²) scratch space.
+
+Run `python regressions/multiscale/qeq_population/check.py` with the
+installed Python package. Each nonzero charge and the full objective
+must agree within 1e-9 relative. The charge sum and the exact b = 0
+outside the cutoff (a = Q) use 1e-12 e absolute. The replay also requires
+rejection of an unregistered type and of the neutral pin for Q = 1/4.
