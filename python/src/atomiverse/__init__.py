@@ -50,7 +50,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
 ``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
 ``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
-``potentials.pair.CoulWolf``           ``PairCoulWolf``             ``cpu::PairCoulWolf``
+``potentials.pair.CoulWolf``          ``PairCoulWolf``            ``cpu::PairCoulWolf``
 ``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
 ``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
 ``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
