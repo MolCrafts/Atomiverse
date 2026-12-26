@@ -34,3 +34,17 @@ def test_run_uses_signed_shift(driver):
         sim.run(frame)
     assert frame.meta["energy"] == pytest.approx(1 - 33.75 * math.log(5 / 9), rel=1e-12)
     np.testing.assert_allclose(frame["atoms"]["fx"], [-30, 30], rtol=1e-12)
+
+
+def test_evaluate_selects_per_type_coefficients():
+    frame = _frame(
+        [(0, 0, 0), (1, 0, 0), (2.25, 0, 0)], [0] * 3, None, bonds=[(0, 1), (1, 2)]
+    )
+    frame["bonds"].insert("type_id", np.array([0, 1], dtype=np.uint64))
+    sim = Evaluate(device="cpu", units="lj")
+    sim.set_evaluator(FeneExpand([30, 12], [1.5, 2], [1, 0], [1, 1], [0, 0.25]))
+    sim.run(frame)
+    # Both shifted lengths equal one. Only the first bond has a core.
+    expected = 1 - 33.75 * math.log(5 / 9) - 24 * math.log(0.75)
+    assert frame.meta["energy"] == pytest.approx(expected, rel=1e-12)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [30, -14, -16], rtol=1e-12)
