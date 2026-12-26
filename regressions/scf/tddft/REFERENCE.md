@@ -1271,6 +1271,37 @@ roots above 0.001 Ha. Its `transition_dipole` and length-gauge
 | O₂ | 9, 7 | -147.6339467854503 | 30 | 0.1483832148153555 |
 | H₂O⁺ | 5, 4 | -74.65589871362087 | 22 | 0.08638101598126702 |
 
+### H32⁺ full-spectrum benchmark
+
+The [PySCF 2.15.1 record](uhf-tda-h32.json) uses 16 pairs at
+(3i, 0, 0) and (3i, 0, d) Å for i = 0 through 15. The first bond is
+1.10 Å and the others are 0.74 Å. The doublet has 16 α and 15 β electrons
+in 32 Cartesian STO-3G orbitals. Requesting 16 × 16 + 15 × 17 = 511 roots
+spans the whole singles space in PySCF's `tdscf/uhf.py:TDA.get_init_guess`.
+All 511 roots converged above 0.001 Ha with TDA tolerance 1e-10.
+The record retains the determinant, ordered energies, transition dipoles
+and strengths. Regenerate the response vectors with `td.xy` for subspace
+checks.
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom h32 --basis sto-3g --cart --charge 1 --spin 1 --nstates 511 --conv-tol 1e-10
+```
+
+The CPU benchmark and PySCF start from MINAO, allow 200 SCF cycles and
+require |ΔE| < 1e-10 Ha. The CPU Frobenius norm of the orthogonalized
+commutator across both spins must fall below 1e-10. Its two off-diagonal
+blocks are transposes up to sign, so PySCF's occupied–virtual gradient
+threshold is 1e-10/√2. Both omit a separate density test. PySCF's extra
+post-convergence cycle is off. The CUDA solver uses the same energy limit,
+a density-change bound of 1e-10 and an orbital bound of 1e-5. Its iteration
+counts and times therefore use different convergence conditions.
+
+PySCF reports −17.329263351082034 Ha, first and last excitation energies
+0.10829984283489257 and 1.724611932340799 Ha, and summed oscillator
+strength 17.20340541436371. The benchmark uses the energy and strength
+tolerances below. Full replay checks individual energies and grouped
+properties separately.
+
 ### Public replay and method
 
 Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and

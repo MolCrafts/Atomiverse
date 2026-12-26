@@ -4,6 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <tuple>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -57,7 +58,8 @@ void measure(Session& s, Solve solve) {
     ATV::cpu::scf::ExcitedStatesResult result;
     auto sample = [&] {
         auto frame = prototype;
-        result = solve(frame, alpha, beta, tol, roots, energy, iterations);
+        std::tie(energy, iterations, result) =
+            solve(frame, alpha, beta, tol, roots);
     };
     s.warmup(sample);
     s.measure(1, "call", sample);

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 import numpy as np
@@ -1180,7 +1181,7 @@ def main() -> int:
         # uks-tda: open-shell spin-conserving TDA on a UKS reference
         # (PySCF tdscf.TDA on dft.UKS; no closed-shell singlet/triplet split).
         if m == "uhf-tda":
-            if not mf.converged:
+            if not mf.converged or not math.isfinite(e):
                 raise RuntimeError("UHF did not converge")
             td = tdscf.uhf.TDA(mf)
             td.conv_tol = 1e-10
@@ -1213,11 +1214,11 @@ def main() -> int:
         if m == "uhf-tda":
             if not len(td.e) or not all(td.converged):
                 raise RuntimeError("UHF-TDA roots did not converge")
-            out.update(nstates=args.nstates, positive_roots=len(td.e),
-                       nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
-                       mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
-                       transition_dipole_au=td.transition_dipole().tolist(),
-                       )
+            out.update(
+                nstates=args.nstates, positive_roots=len(td.e),
+                nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
+                mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
+            )
             if h32:
                 import numpy as np
 
@@ -1225,9 +1226,12 @@ def main() -> int:
                     mf.mo_occ, np.arange(32) < np.array([[16], [15]])
                 ):
                     raise RuntimeError("Invalid H32+ occupations")
-                out.update(scf_cycles=mf.cycles, conv_tol_grad=mf.conv_tol_grad,
-                           td_conv_tol=td.conv_tol, max_cycle=mf.max_cycle)
+                out.update(
+                    scf_cycles=mf.cycles, conv_tol_grad=mf.conv_tol_grad,
+                    td_conv_tol=td.conv_tol, max_cycle=mf.max_cycle,
+                )
             else:
+                out["transition_dipole_au"] = td.transition_dipole().tolist()
                 out["amplitudes"] = [[spin.tolist() for spin in x] for x, _ in td.xy]
         if m == "tda" or h32:
             import numpy as np
