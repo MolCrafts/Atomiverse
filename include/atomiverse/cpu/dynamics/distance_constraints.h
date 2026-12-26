@@ -326,7 +326,7 @@ class DistanceConstraints : public cpu::Constraint,
     void snapshot_(const cpu::LaunchContext& ctx);
 
     /// @brief SHAKE position stage, cluster by cluster.
-    void solve_positions_(const cpu::LaunchContext& ctx);
+    void solve_positions_(const cpu::LaunchContext& ctx, bool drift);
 
     /// @brief RATTLE velocity stage, cluster by cluster.
     void solve_velocities_(const cpu::LaunchContext& ctx);

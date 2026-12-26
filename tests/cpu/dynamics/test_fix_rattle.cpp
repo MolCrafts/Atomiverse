@@ -129,6 +129,22 @@ TEST(FixRattle, NConstraintsCountsOneConstraintPerHeldBond) {
     EXPECT_EQ(rattle.n_constraints(ctx, f), 7);
 }
 
+TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
+    auto f = make_clusters();
+    auto rattle = make_rattle(1e-12);
+    cpu::Context ctx;
+    f.span(kAtom_x)[9] += 0.002;
+    f.span(kAtom_vx)[9] = 0.1;
+    f.span(kAtom_vy)[9] = -0.3;
+    rattle.build({ctx, f});
+    const double share = 1.008 / (15.999 + 1.008);
+    EXPECT_NEAR(f.span(kAtom_x)[8], 12.0 + share * 0.002, 1e-12);
+    EXPECT_NEAR(bond(f, 8, 9), kOH, 1e-12);
+    for (int i : {8, 9})
+        EXPECT_NEAR(f.span(kAtom_vx)[i], share * 0.1, 1e-12);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[9], -0.3);
+}
+
 TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     auto f = make_clusters();
     auto rattle = make_rattle();

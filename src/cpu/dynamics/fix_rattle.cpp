@@ -362,6 +362,18 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
+    // A complete Frame is available here before the first neighbor build.
+    // Distributed clusters need ghosts, which only exist after exchange.
+    if (algorithm_ == Algorithm::Rattle && !cpu::multi_rank_dd(rt)) {
+        const cpu::LaunchContext setup{
+            ctx.runtime, ctx.frame, slot_of(ATV::md::Phase::initial_integrate),
+            0};
+        refresh_local_(setup);
+        snapshot_(setup);
+        solve_positions_(setup, /*drift=*/false);
+        constraint_virial_.fill(0.0);
+        solve_velocities_(setup);
+    }
     if (!velocity_projection_) {
         auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
         *link = this;
@@ -548,7 +560,8 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx) {
     }
 }
 
-void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx) {
+void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
+                                           bool drift) {
     cpu::Frame& f = ctx.frame;
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
@@ -612,7 +625,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx) {
                 x[j] -= gj * ref_sx_[q];
                 y[j] -= gj * ref_sy_[q];
                 z[j] -= gj * ref_sz_[q];
-                if (velocity_projection_) {
+                if (drift) {
                     // The constraint force also changed the momentum.
                     vx[i] += gi * ref_sx_[q] * inv_dt;
                     vy[i] += gi * ref_sy_[q] * inv_dt;
@@ -675,8 +688,9 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
                 worst = std::max(worst, err);
                 if (err <= tol)
                     continue;
-                const double k_lag =
-                    -rv / ((local_imi_[q] + local_imj_[q]) * local_d2_[q]);
+                const double k_lag = -rv
+                                     / ((local_imi_[q] + local_imj_[q])
+                                        * (rx * rx + ry * ry + rz * rz));
                 const double ki = k_lag * local_imi_[q];
                 const double kj = k_lag * local_imj_[q];
                 vx[i] += ki * rx;
@@ -1008,7 +1022,7 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
         if (algorithm_ == Algorithm::Lincs)
             solve_lincs_positions_(ctx);
         else
-            solve_positions_(ctx);
+            solve_positions_(ctx, /*drift=*/true);
         return;
     }
 
