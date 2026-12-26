@@ -141,6 +141,7 @@ TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
             << static_cast<int>(type);
     }
     EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::B3LYP), 0.20);
+    EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::PBE0), 0.25);
     EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::CAMB3LYP), 0.19);
 }
 
@@ -151,6 +152,13 @@ TEST(XcFunctional, HybridPt2FractionIsZeroForNonDoubleHybrids) {
         EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.0)
             << static_cast<int>(type);
     }
+}
+
+TEST(XcFunctional, RshExchangeParamsReturnsGlobalPbe0Exchange) {
+    const auto p = rsh_exchange_params(XCType::PBE0);
+    EXPECT_DOUBLE_EQ(p.alpha, 0.25);
+    EXPECT_DOUBLE_EQ(p.beta, 0.0);
+    EXPECT_DOUBLE_EQ(p.mu, 0.0);
 }
 
 TEST(XcFunctional, RshExchangeParamsReturnsYanaiSetForCamB3lyp) {
