@@ -28,6 +28,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
@@ -38,10 +39,12 @@
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/observe/widom.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
@@ -433,6 +436,51 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
 /// @brief Register the Monte Carlo surface on the `_atomiverse` module.
 /// @param m The extension module under construction.
 void bind_mc(nb::module_& m) {
+    nb::enum_<cpu::WidomPotential>(m, "WidomPotential",
+                                   "Ghost interaction model.")
+        .value("lj_cut", cpu::WidomPotential::lj_cut)
+        .value("hard_sphere", cpu::WidomPotential::hard_sphere);
+
+    nb::class_<cpu::Widom>(
+        m, "Widom",
+        "Single-species snapshot insertion in reduced lj units (kB = 1). "
+        "Use one estimator per sampling thread.")
+        .def(nb::init<double, double, double, double, int, std::uint64_t>(),
+             nb::arg("temperature"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+             "Cut-and-shifted Lennard-Jones interaction.")
+        .def(
+            nb::init<double, double, int, std::uint64_t, cpu::WidomPotential>(),
+            nb::arg("temperature"), nb::arg("diameter"), nb::arg("n_trials"),
+            nb::arg("seed"), nb::arg("potential"),
+            "Use WidomPotential.hard_sphere with center exclusion distance "
+            "diameter.")
+        .def(
+            "sample",
+            [](cpu::Widom& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto host = cpu::internal::materialize(
+                    *ref, cpu::internal::EmptyHost::allow);
+                units::require_frame_units(host, units::Style::lj);
+                if (!host.box.is_orthorhombic())
+                    throw std::invalid_argument(
+                        "Widom requires an orthorhombic box");
+                nb::gil_scoped_release release;
+                self.sample(host);
+            },
+            nb::arg("frame"),
+            "Accumulate n_trials on a periodic lj Frame without modifying it.")
+        .def("reset", &cpu::Widom::reset,
+             "Clear the totals and restart the seeded sequence.")
+        .def_prop_ro("boltzmann_avg", &cpu::Widom::boltzmann_avg,
+                     "Mean insertion weight, zero before sampling. May "
+                     "underflow to zero or overflow to infinity.")
+        .def_prop_ro("mu_ex", &cpu::Widom::mu_ex,
+                     "Excess chemical potential in reduced energy units, NaN "
+                     "until a finite insertion energy is sampled.")
+        .def_prop_ro("n_insertions", &cpu::Widom::n_insertions,
+                     "Total attempts, including overlaps.");
+
     // ── Movers ──
     //
     // Bound as the real C++ components, not as task-spec params mirrors: MC
