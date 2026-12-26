@@ -1,0 +1,30 @@
+#pragma once
+
+#include "atomiverse/cpu/replica/replica_set.h"
+
+namespace ATV::cpu::path::internal {
+
+double exchange_probability(double kb, double ti, double tj, double ui,
+                            double uj);
+void swap_replicas(Frame& left, Frame& right, double ti, double tj);
+void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,
+                   Frame& out);
+
+// Draw once per edge, including certain exchanges, to keep streams reproducible.
+template <class Draw>
+void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw,
+                    int& attempts, int& accepts) {
+    for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2) {
+        auto& left = band.frame(i);
+        auto& right = band.frame(i + 1);
+        const double ti = band.parameter(i), tj = band.parameter(i + 1);
+        const double p = exchange_probability(
+            kb, ti, tj, left.meta.get(kEnergy), right.meta.get(kEnergy));
+        ++attempts;
+        if (draw(i) < p) {
+            swap_replicas(left, right, ti, tj);
+            ++accepts;
+        }
+    }
+}
+} // namespace ATV::cpu::path::internal

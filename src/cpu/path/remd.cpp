@@ -1,6 +1,8 @@
 /// @file src/cpu/path/remd.cpp
 #include "atomiverse/cpu/path/remd.h"
 
+#include "atomiverse/cpu/path/internal/remd_exchange.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -23,7 +25,8 @@ Remd::Remd(std::vector<double> temperatures_, double dt_,
     if (temperatures.size() < 2)
         throw std::invalid_argument("Remd: need ≥ 2 temperatures");
     for (std::size_t i = 1; i < temperatures.size(); ++i) {
-        if (!(temperatures[i] > temperatures[i - 1]))
+        if (!std::isfinite(temperatures[i])
+            || !(temperatures[i] > temperatures[i - 1]))
             throw std::invalid_argument(
                 "Remd: temperatures must be strictly increasing");
         if (!(temperatures[i] > 0.0) || !(temperatures[i - 1] > 0.0))
@@ -31,8 +34,8 @@ Remd::Remd(std::vector<double> temperatures_, double dt_,
     }
     if (steps_per_exchange < 1)
         throw std::invalid_argument("Remd: steps_per_exchange must be ≥ 1");
-    if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("Remd: thermostat_tau must be > 0 fs");
+    if (!std::isfinite(dt) || dt <= 0)
+        throw std::invalid_argument("Remd: dt must be finite and positive");
     expansion_ = std::make_unique<IdentityReplication>(temperatures);
     exchange_rng_.seed(seed);
 }
@@ -52,8 +55,9 @@ void Remd::ensure_built_(cpu::Frame& frame) {
     const int n = band_->size();
     programs_.clear();
     programs_.reserve(static_cast<std::size_t>(n));
-    if (!(thermostat_tau > 0.0))
-        throw std::invalid_argument("Remd: thermostat_tau must be > 0 fs");
+    if (!std::isfinite(thermostat_tau) || !(thermostat_tau > 0.0))
+        throw std::invalid_argument(
+            "Remd: thermostat_tau must be finite and positive");
     for (int i = 0; i < n; ++i) {
         const double t_i = temperatures[static_cast<std::size_t>(i)];
         auto md = std::make_unique<cpu::md::MD>();
@@ -88,70 +92,77 @@ void Remd::propagate_() {
                                                     steps_per_exchange);
 }
 
-void Remd::exchange_round_(bool even_edges) {
-    const int n = band_->size();
-    std::uniform_real_distribution<double> u01(0.0, 1.0);
-    for (int i = even_edges ? 0 : 1; i + 1 < n; i += 2) {
-        ++attempts_;
-        auto& fi = band_->frame(i);
-        auto& fj = band_->frame(i + 1);
-        const double Ui = fi.meta.get(kEnergy);
-        const double Uj = fj.meta.get(kEnergy);
-        const double Ti = temperatures[static_cast<std::size_t>(i)];
-        const double Tj = temperatures[static_cast<std::size_t>(i + 1)];
-        const double beta_i = 1.0 / (units.boltzmann_constant() * Ti);
-        const double beta_j = 1.0 / (units.boltzmann_constant() * Tj);
-        const double dbeta = beta_i - beta_j;
-        const double dU = Ui - Uj;
-        const double arg = dbeta * dU;
-        const double p = (arg >= 0.0) ? 1.0 : std::exp(arg);
-        if (u01(exchange_rng_) < p) {
-            ++accepts_;
-            // Swap configurations; then rescale velocities so each slot keeps
-            // its temperature: after swap, fi holds j's old v → *√(Ti/Tj).
-            const double si = std::sqrt(Ti / Tj);
-            const double sj = std::sqrt(Tj / Ti);
-            const int nloc = fi.nlocal();
-            if (fj.nlocal() != nloc)
-                throw std::runtime_error(
-                    "Remd: replicas hold different atom counts — an exchange "
-                    "swaps one configuration for another, so the two must be "
-                    "the same system");
-            // Pair the atoms by TAG, not by row. Each replica runs its own MD
-            // program with its own neighbour list, and `atom_modify sort`
-            // spatially reorders owned rows at its own cadence in each — so
-            // two replicas that started identical do not stay row-aligned. A
-            // row-wise swap would then hand replica i atom 7's coordinates
-            // under atom 3's tag.
-            const auto tag_i = fi.span(kAtom_tag);
-            const auto tag_j = fj.span(kAtom_tag);
-            std::unordered_map<TagInt, int> row_of_j;
-            row_of_j.reserve(static_cast<std::size_t>(nloc));
-            for (int b = 0; b < nloc; ++b)
-                row_of_j.emplace(tag_j[b], b);
-            for (int a = 0; a < nloc; ++a) {
-                const auto it = row_of_j.find(tag_i[a]);
-                if (it == row_of_j.end())
-                    throw std::runtime_error(
-                        "Remd: replicas do not carry the same tags — an "
-                        "exchange is a swap between two copies of ONE system");
-                const int b = it->second;
-                std::swap(fi.span(kAtom_x)[a], fj.span(kAtom_x)[b]);
-                std::swap(fi.span(kAtom_y)[a], fj.span(kAtom_y)[b]);
-                std::swap(fi.span(kAtom_z)[a], fj.span(kAtom_z)[b]);
-                std::swap(fi.span(kAtom_vx)[a], fj.span(kAtom_vx)[b]);
-                std::swap(fi.span(kAtom_vy)[a], fj.span(kAtom_vy)[b]);
-                std::swap(fi.span(kAtom_vz)[a], fj.span(kAtom_vz)[b]);
-                fi.span(kAtom_vx)[a] *= si;
-                fi.span(kAtom_vy)[a] *= si;
-                fi.span(kAtom_vz)[a] *= si;
-                fj.span(kAtom_vx)[b] *= sj;
-                fj.span(kAtom_vy)[b] *= sj;
-                fj.span(kAtom_vz)[b] *= sj;
-            }
-            std::swap(fi.meta.get(kEnergy), fj.meta.get(kEnergy));
-        }
+namespace internal {
+double exchange_probability(double kb, double ti, double tj, double ui,
+                            double uj) {
+    const double log_ratio = (1 / (kb * ti) - 1 / (kb * tj)) * (ui - uj);
+    return log_ratio >= 0 ? 1 : std::exp(log_ratio);
+}
+
+void swap_replicas(Frame& left, Frame& right, double ti, double tj) {
+    const int n = left.nlocal();
+    if (n != right.nlocal())
+        throw std::runtime_error("Remd: different atom counts");
+    const auto a = left.span(kAtom_tag), b = right.span(kAtom_tag);
+    // Independent neighbor sorts can permute the same atoms differently.
+    const bool aligned = std::equal(a.data(), a.data() + n, b.data());
+    std::unordered_map<TagInt, int> rows;
+    if (!aligned) {
+        rows.reserve(n);
+        for (int i = 0; i < n; ++i)
+            rows.emplace(b[i], i);
     }
+    const double si = std::sqrt(ti / tj), sj = std::sqrt(tj / ti);
+    auto xi = left.span(kAtom_x), yi = left.span(kAtom_y),
+         zi = left.span(kAtom_z);
+    auto xj = right.span(kAtom_x), yj = right.span(kAtom_y),
+         zj = right.span(kAtom_z);
+    auto vxi = left.span(kAtom_vx), vyi = left.span(kAtom_vy),
+         vzi = left.span(kAtom_vz);
+    auto vxj = right.span(kAtom_vx), vyj = right.span(kAtom_vy),
+         vzj = right.span(kAtom_vz);
+    for (int i = 0; i < n; ++i) {
+        int j = i;
+        if (!aligned) {
+            auto it = rows.find(a[i]);
+            if (it == rows.end())
+                throw std::runtime_error("Remd: different replica tags");
+            j = it->second;
+        }
+        std::swap(xi[i], xj[j]);
+        std::swap(yi[i], yj[j]);
+        std::swap(zi[i], zj[j]);
+        std::swap(vxi[i], vxj[j]);
+        std::swap(vyi[i], vyj[j]);
+        std::swap(vzi[i], vzj[j]);
+        vxi[i] *= si;
+        vyi[i] *= si;
+        vzi[i] *= si;
+        vxj[j] *= sj;
+        vyj[j] *= sj;
+        vzj[j] *= sj;
+    }
+    std::swap(left.meta.get(kEnergy), right.meta.get(kEnergy));
+}
+
+void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,
+                   Frame& out) {
+    auto& cold = band.frame(0);
+    const auto tags = out.span(kAtom_tag).data();
+    const int n = out.nlocal();
+    if (cold.nlocal() != n
+        || (!std::equal(tags, tags + n, cold.span(kAtom_tag).data())
+            && !cold.restore_import_order(tags, n)))
+        throw std::runtime_error("Remd: cold replica tags differ from input");
+    band.collapse_into(out, expansion);
+}
+} // namespace internal
+
+void Remd::exchange_round_(bool even_edges) {
+    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    internal::exchange_round(
+        *band_, units.boltzmann_constant(), even_edges,
+        [&](int) { return u01(exchange_rng_); }, attempts_, accepts_);
 }
 
 void Remd::run(cpu::Frame& frame, int n_exchanges) {
@@ -162,7 +173,7 @@ void Remd::run(cpu::Frame& frame, int n_exchanges) {
         propagate_();
         exchange_round_(/*even_edges=*/(r % 2 == 0));
     }
-    band_->collapse_into(frame, *expansion_);
+    internal::collapse_cold(*band_, *expansion_, frame);
 }
 
 } // namespace path

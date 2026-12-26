@@ -1,0 +1,110 @@
+/// @file python/src/bindings/bind_remd.cpp
+#include "molpy_frame_bridge.h"
+#include "units_binding.h"
+
+#include <cmath>
+#include <nanobind/stl/vector.h>
+
+#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/remd.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/task/task_spec.h"
+
+using namespace ATV;
+
+namespace {
+struct RemdHandle {
+    cpu::path::Remd ladder;
+    std::optional<cpu::task::BondHarmonicParams> spring;
+    int attempts = 0, accepts = 0;
+
+    RemdHandle(std::vector<double> temperatures, double dt, int steps,
+               std::uint64_t seed, double tau,
+               const std::optional<std::string>& style)
+        : ladder(std::move(temperatures), dt, steps, seed) {
+        if (!std::isfinite(tau) || tau <= 0)
+            throw std::invalid_argument(
+                "Remd: thermostat_tau must be finite and positive");
+        ladder.thermostat_tau = tau;
+        ladder.units = units::from_style(python::resolve_units(style));
+    }
+
+    void run(nb::object obj, int rounds) {
+        if (!spring)
+            throw std::invalid_argument(
+                "Remd: call set_evaluator(BondHarmonic(...)) before run");
+        auto frame = borrow_molpy_frame(obj);
+        auto work = cpu::from_molpy_for_run(*frame, ladder.units.name());
+        // BondHarmonic indexes both tables directly by raw type.
+        bool found = false;
+        if (work.has_bonded()) {
+            const auto count = work.span(kAtom_num_bond);
+            const auto types = work.span(kAtom_bond_type);
+            for (int i = 0; i < work.nlocal(); ++i)
+                for (int j = 0; j < count[i]; ++j) {
+                    const auto t = static_cast<std::size_t>(types(i, j));
+                    if (t >= spring->K.size() || t >= spring->r0.size()
+                        || !std::isfinite(spring->K[t]) || spring->K[t] <= 0
+                        || !std::isfinite(spring->r0[t]) || spring->r0[t] <= 0)
+                        throw std::invalid_argument(
+                            "Remd: provide finite positive K and r0 for every "
+                            "bond type_id");
+                    found = true;
+                }
+        }
+        if (!found)
+            throw std::invalid_argument(
+                "Remd: supply a nonempty Frame bonds block");
+
+        // A built native driver retains its band. Each Python call starts fresh.
+        cpu::path::Remd driver(ladder.temperatures, ladder.dt,
+                               ladder.steps_per_exchange, ladder.seed);
+        driver.units = ladder.units;
+        driver.thermostat_tau = ladder.thermostat_tau;
+        auto params = *spring;
+        driver.set_program_builder(
+            [](cpu::md::MD& md, double, void* user) {
+                const auto& p =
+                    *static_cast<const cpu::task::BondHarmonicParams*>(user);
+                md.set_evaluator(cpu::BondHarmonic{p.K, p.r0});
+            },
+            &params);
+        {
+            nb::gil_scoped_release release;
+            driver.run(work, rounds);
+        }
+        cpu::to_molpy(work, *frame);
+        attempts = driver.exchange_attempts();
+        accepts = driver.exchange_accepts();
+    }
+};
+} // namespace
+
+void bind_remd(nb::module_& m) {
+    nb::class_<RemdHandle>(m, "Remd",
+                           "Temperature replica exchange with independent "
+                           "velocity Verlet and CSVR programs.")
+        .def(nb::init<std::vector<double>, double, int, std::uint64_t, double,
+                      const std::optional<std::string>&>(),
+             nb::arg("temperatures"), nb::arg("dt"),
+             nb::arg("steps_per_exchange") = 10, nb::arg("seed") = 1,
+             nb::arg("thermostat_tau") = 100., nb::arg("units") = nb::none(),
+             "Supply at least two increasing positive temperatures. dt and "
+             "thermostat_tau use style time (ps in metal). Each run restarts "
+             "the seed.")
+        .def(
+            "set_evaluator",
+            [](RemdHandle& self, const cpu::task::BondHarmonicParams& p) {
+                self.spring = p;
+            },
+            nb::arg("evaluator"),
+            "Copy or replace BondHarmonic tables indexed by Frame bond "
+            "type_id. Only harmonic bonds are supported.")
+        .def("run", &RemdHandle::run, nb::arg("frame"), nb::arg("n_exchanges"),
+             "Start fresh replicas from frame. Write back cold coordinates and "
+             "metadata, preserving velocities, forces and box.")
+        .def_ro("exchange_attempts", &RemdHandle::attempts,
+                "Adjacent swaps attempted in the last completed run.")
+        .def_ro("exchange_accepts", &RemdHandle::accepts,
+                "Adjacent swaps accepted in the last completed run.");
+}
