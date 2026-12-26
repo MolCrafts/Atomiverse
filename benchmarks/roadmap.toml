@@ -729,6 +729,16 @@ cuda = "implemented"
 reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
 
 [[capabilities]]
+id = "cell-triclinic"
+chapter = "optimization.md"
+label = "Variable-cell (triclinic)"
+scope = "Zero-target symmetric strain with affine atomic remapping and a per-component cap."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python Minimize replay against OpenMM and analytic derivatives in regressions/minimizer/triclinic-cell-relax. Paired timing in benchmarks/compare/triclinic-relax."
+
+[[capabilities]]
 id = "dft.gpw.plus-u"
 chapter = "dft.md"
 label = "GPW net Mulliken DFT+U"

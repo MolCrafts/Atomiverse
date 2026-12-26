@@ -438,11 +438,10 @@ def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
     from atomiverse.minimizer import StressConverged, TriclinicCellRelax
 
-    frame = _compressed_cell_frame()
-    frame.box = molpy.Box.from_lengths_tilts([24, 24, 24], [0, 0, 0])
-    frame["atoms"].insert("x", np.array([4.0, 6.0]))
+    frame = _dimer_frame(2.0, box_length=24.0)
     frame["atoms"].insert("y", np.array([4.0, 6.0]))
-    opt = _cell_relax_minimize(TriclinicCellRelax(), StressConverged())
+    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
+    opt = _cell_relax_minimize(optimizer, StressConverged())
     assert opt.run(frame, 1).iterations == 1
     h = np.asarray(frame.box.matrix)
     assert h[0, 1] == h[1, 0] > 0

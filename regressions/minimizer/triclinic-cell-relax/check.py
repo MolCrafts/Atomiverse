@@ -47,7 +47,8 @@ def run(start, budget, criterion):
     opt.set_optimizer(TriclinicCellRelax(1.0, start["max_strain"], BULK))
     opt.set_evaluator(Harmonic([start["K_eV_A2"]], [start["r0_A"]]))
     opt.add_criterion(criterion)
-    return frame, opt.run(frame, budget)
+    result = opt.run(frame, budget)
+    return frame, result
 
 
 def compare(actual, expected, tol=1e-9):
@@ -100,13 +101,16 @@ pins = {
         json.loads, Path(__file__).with_name("openmm.jsonl").read_text().splitlines()
     )
 }
-for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "capped"]:
+for name, last in {
+    **dict.fromkeys(("xy+", "xy-", "xz+", "xz-", "yz+", "yz-"), 1),
+    "rest": 0,
+    "coupled": 3,
+    "capped": 3,
+}.items():
     start = pins[name, 0]
     h = np.array(start["vectors_A"]).T
     xyz = np.array(start["xyz_A"])
-    for step in range(
-        4 if name in ("coupled", "capped") else 1 if name == "rest" else 2
-    ):
+    for step in range(last + 1):
         pin = pins.pop((name, step))
         w = virial(start, h, xyz)
         check(start, pin, h, xyz, w, step, StressConverged(stol=1e-8))
@@ -125,6 +129,8 @@ for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "cappe
                     StressConverged(1.0, tol, False, False, True),
                     tol > 1.0,
                 )
+        if step == last:
+            break
         strain = w * BAR / (BULK * np.linalg.det(h))
         strain[~np.eye(3, dtype=bool)] *= 0.5
         cap = start["max_strain"]
@@ -132,7 +138,7 @@ for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "cappe
         if name == "coupled" and step == 0:
             doubled = np.where(np.eye(3, dtype=bool), strain, 2 * strain)
             for wrong in (
-                h.T,
+                f @ h.T,
                 h @ f,
                 (np.eye(3) + doubled) @ h,
                 (np.eye(3) - strain) @ h,
@@ -140,7 +146,13 @@ for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "cappe
                 with np.testing.assert_raises(AssertionError):
                     compare(wrong, f @ h)
             with np.testing.assert_raises(AssertionError):
-                compare(virial(dict(start, images=np.zeros((3, 3))), h, xyz), w, 1e-8)
+                compare(
+                    virial(
+                        dict(start, images=[[0, 0, 0], *start["images"][1:]]), h, xyz
+                    ),
+                    w,
+                    1e-8,
+                )
         h = f @ h
         xyz = xyz @ f.T
 assert not pins

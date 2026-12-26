@@ -732,6 +732,46 @@ Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
 current volume.
 
+For a shear step, choose an evaluator that supports triclinic cells.
+`TriclinicCellRelax` drives all six stress components toward zero.
+It halves the off-diagonal strain entries before applying the component
+cap, then left-multiplies the cell and positions by the same matrix.
+It has no axis mask or applied stress target and rejects Cartesian-fixed
+atoms. The mask and target on `StressConverged` affect only the stopping
+test. It checks selected diagonal pressures with a strict tolerance, so
+check the shear virials separately if they matter for equilibrium.
+
+This compressed bond drives xy shear. The printed stress contains the
+**final** extensive virial in eV, ordered xx, yy, zz, xy, xz, yz.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 0, 0])
+atoms = molpy.Block()
+atoms.insert("x", np.array([8., 9.]))
+atoms.insert("y", np.array([8., 9.]))
+atoms.insert("z", np.array([8., 8.]))
+atoms.insert("mass", np.full(2, 12.))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = Minimize(units="metal")
+opt.set_evaluator(Harmonic([2.0], [2.5]))  # K in eV/Å², rest length in Å
+opt.set_optimizer(TriclinicCellRelax(alpha0=1.0, bulk_mod=160217.6634))
+opt.add_criterion(StressConverged(stol=1e-8))  # bar
+opt.run(frame, 1)
+print(frame.box.matrix, frame.meta["stress"])
+```
+
 On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
 `JointIsotropicRelax` require finite coordinates, energy and virial
 components and a finite, positive volume. If a cell step encounters invalid
