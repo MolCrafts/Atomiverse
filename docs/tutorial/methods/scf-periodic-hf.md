@@ -65,6 +65,42 @@ angular momentum above s throw (`krhf_ao_lgt0`). `forces` throws
 (`krhf_nuclear_forces`) — there is no analytic nuclear gradient on
 this path. `provides_force()` is false.
 
+### Finite-temperature restricted filling
+
+Pass the Fermi width `sigma_ha = kBT` in Hartree as the last argument.
+The default width of zero retains the integer filling.
+
+```cpp
+using namespace ATV;
+cpu::Frame frame(2);
+const double bohr = units::kBohrInAngstrom;
+frame.box = cpu::Box::orthorhombic(4 * bohr, 4 * bohr, 4 * bohr);
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_atomic_number)[i] = 1;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+    frame.span(kAtom_z)[i] = i * 1.4 * bohr;
+}
+cpu::scf::KRHF warm{cpu::scf::BasisSet::STO3G, {1, 1, 2}, 0, 1e-12, 40, 0.10};
+warm.run(frame);
+double a_ha = warm.free_energy();
+auto mu_ha = warm.chemical_potential();
+```
+
+Each `occupations()[k][band]` counts both spins. Divide by the mesh size
+before summing to recover `electron_count()` per cell. The chemical
+potential is absent at zero width and for a fully occupied spectrum.
+At positive width the criterion checks the change in Helmholtz free
+energy against `tol` and the largest occupation change against 1e-10.
+The free energy per cell equals `energy() - sigma_ha * entropy()`, with
+entropy in units of kB. Both Frame fields retain the internal energy in eV.
+
+The complete example in `regressions/scf/periodic-hf/krhf-fermi.cpp`
+checks both Frame overloads against PySCF, including an H₄ chain spanning
+three quarters of the cell. Use a standalone run for CUDA smearing.
+Nested CUDA calculations require zero width.
+
+### Integer reference values
+
 H₂ / STO-3G in a 4 Bohr cube (shorter than the STO-3G pair reach) has
 PySCF total energies −1.4471748215213558 Ha for `KRHF` with
 `k_mesh = {2,1,1}`, and −0.7658470471886634 Ha for triplet `KUHF` on that

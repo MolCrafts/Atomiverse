@@ -308,6 +308,55 @@ Scalfi check: \(Q_L = 0.4\,\mathrm{e}\), \(\Delta\psi = 1.0\,\mathrm{V}\),
 
 ### Usage
 
+For local Python `Evaluate` or `MD` runs, use `units="metal"` and supply both `type_id`
+(UInt) and `charge` (in e). Each distinct electrode type takes one potential
+in volts. The evaluator ignores other types and leaves forces unchanged.
+Register it after any charge update. The MPI launcher cannot transport this
+evaluator.
+
+This example evaluates two plates without advancing the atoms. Each plate
+holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ChargingWork, MD, VelocityVerlet
+
+atoms = molpy.Block()
+atoms.insert("type_id", np.repeat(np.array([1, 2], dtype=np.uint32), 4))
+atoms.insert("charge", np.repeat([0.1, -0.1], 4))
+atoms.insert("mass", np.full(8, 12.011))
+atoms.insert("x", np.tile(np.arange(4, dtype=float), 2))
+atoms.insert("z", np.repeat([0.0, 10.0], 4))
+for key in ("y", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(8))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5])
+md = MD(device="cpu", units="metal")
+md.set_integrator(VelocityVerlet(0.001))
+md.set_evaluator(work)
+md.run(frame, 0)
+print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
+```
+
+For one evaluation without an integrator, use the same frame and potentials.
+
+```python
+from atomiverse import Evaluate
+
+work = ChargingWork([1, 2], [0.5, -0.5])
+evaluation = Evaluate(device="cpu", units="metal")
+evaluation.set_evaluator(work)
+evaluation.run(frame)
+print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
+```
+
+The equivalent C++ evaluation uses the same fixed charges.
+
 ```cpp
 cpu::Frame frame(8);
 for (int i = 0; i < 4; ++i) {

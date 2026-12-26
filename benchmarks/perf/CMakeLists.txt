@@ -116,6 +116,7 @@ atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
@@ -124,6 +125,7 @@ atv_perf_cases(SOURCES scf/uhf_tda_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/ccsd.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
 # pw
@@ -136,6 +138,7 @@ atv_perf_cases(SOURCES semiempirical/dftb0_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn0_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn0_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
+atv_perf_cases(SOURCES semiempirical/gasteiger.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp
                        semiempirical/nddo_energy_cpu.cpp
                REQUIRES SEMIEMPIRICAL)
