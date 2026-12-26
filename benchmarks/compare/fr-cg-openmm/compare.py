@@ -1,0 +1,148 @@
+"""Compare fixed-budget Fletcher-Reeves runs on independent harmonic dimers."""
+
+import json
+import os
+from time import perf_counter
+
+import molpy
+import numpy as np
+import openmm as mm
+from openmm import unit
+
+import atomiverse as av
+from atomiverse.potentials.bond import Harmonic
+
+conversion = 96.48533212331002
+threads = int(os.environ["OMP_NUM_THREADS"])
+steps = 8
+alpha = 0.025
+spring = np.array([1.0, 2.0, 3.0])
+centers = np.indices((32, 32, 24)).reshape(3, -1).T * 16.0 + 8
+count = len(centers)
+kinds = np.arange(count, dtype=np.uint32) % 3
+offset = np.eye(3)[kinds] * (4.5 + np.arange(count)[:, None] % 5 / 8)
+xyz = np.vstack((centers - offset, centers + offset))
+k = spring / 4
+settings = dict(
+    atoms=len(xyz),
+    threads=threads,
+    alpha_A2_eV=alpha,
+    iterations=steps,
+    stopping="fixed budget, all thresholds zero",
+    atomiverse=av.__version__,
+    openmm=mm.version.full_version,
+)
+
+start = perf_counter()
+opt = av.Minimize(
+    device="cpu", units="metal", convergence=av.ForceConverged(0, 0, 0, 0, 0)
+)
+opt.set_optimizer(av.CG(alpha, fixed_fletcher_reeves=True))
+opt.set_evaluator(Harmonic(k.tolist(), [8.0] * len(k)))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(512)
+atoms = molpy.Block()
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("mass", np.ones(len(xyz)))
+atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+indices = np.arange(count, dtype=np.uint32)
+bonds.insert("atomi", indices)
+bonds.insert("atomj", indices + count)
+bonds.insert("type_id", kinds)
+frame["bonds"] = bonds
+opt.build()
+cpu_setup = perf_counter() - start
+
+start = perf_counter()
+system = mm.System()
+for _ in xyz:
+    system.addParticle(1)
+bond = mm.HarmonicBondForce()
+for i, stiffness in enumerate(2 * k[kinds] * 100 * conversion):
+    bond.addBond(i, i + count, 0.8, stiffness)
+system.addForce(bond)
+integrator = mm.CustomIntegrator(alpha / (100 * conversion))
+for name in ("n", "p", "s", "beta", "potential"):
+    integrator.addGlobalVariable(name, 0)
+integrator.addPerDofVariable("d", 0)
+integrator.addComputeGlobal("potential", "energy")
+integrator.addComputeSum("n", "f*f")
+integrator.addComputeSum("s", "-f*d")
+integrator.addComputeGlobal("beta", "n*(1-step(s-p))/(p+delta(p))")
+integrator.addComputePerDof("d", "f+beta*d")
+integrator.addComputeGlobal("p", "n")
+integrator.addComputePerDof("x", "x+dt*d")
+context = mm.Context(
+    system, integrator, mm.Platform.getPlatformByName("CPU"), {"Threads": str(threads)}
+)
+oracle_setup = perf_counter() - start
+print(
+    json.dumps(
+        dict(
+            settings,
+            cpu_setup_s=cpu_setup,
+            oracle_setup_s=oracle_setup,
+            load_before=os.getloadavg(),
+        )
+    ),
+    flush=True,
+)
+
+times = []
+for run in range(6):  # untimed comparison first
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        np.asarray(frame["atoms"][axis])[:] = column
+    start = perf_counter()
+    result = opt.run(frame, steps)
+    coords = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+    energy = frame.meta["energy"]
+    cpu = perf_counter() - start
+    assert result.iterations == steps
+
+    context.setPositions(xyz * unit.angstrom)
+    integrator.setGlobalVariableByName("p", 0)
+    integrator.setPerDofVariableByName("d", np.zeros_like(xyz))
+    before = context.getStepCount()
+    start = perf_counter()
+    integrator.step(steps)
+    state = context.getState(positions=True, forces=True, energy=True)
+    target = state.getPositions(asNumpy=True).value_in_unit(unit.angstrom)
+    force = (
+        state.getForces(asNumpy=True).value_in_unit(
+            unit.kilojoule_per_mole / unit.angstrom
+        )
+        / conversion
+    )
+    potential = (
+        state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole) / conversion
+    )
+    oracle = perf_counter() - start
+    assert context.getStepCount() - before == steps
+    for actual, reference in ((coords, target), (forces, force), (energy, potential)):
+        np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
+    if run:
+        times.append((cpu, oracle))
+        print(
+            json.dumps(
+                dict(
+                    settings,
+                    run=run,
+                    t_s=cpu,
+                    t_oracle_s=oracle,
+                    energy_eV=energy,
+                    oracle_eV=potential,
+                )
+            ),
+            flush=True,
+        )
+best, reference = np.min(times, axis=0)
+print(
+    json.dumps(
+        dict(settings, t_s=best, t_oracle_s=reference, load_after=os.getloadavg())
+    )
+)

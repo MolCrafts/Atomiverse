@@ -278,8 +278,7 @@ struct MinimizeHandle {
         }
         throw std::runtime_error(
             "Minimize.run: the MPI launcher task payload cannot carry " + names
-            + " — run this configuration without the launcher, or use a "
-              "force source the Minimize payload mirrors (PairLJCut).");
+            + " — run this configuration without the launcher.");
     }
 
     /// @brief Reject a chargeless frame before an electrostatic run starts.
@@ -908,11 +907,9 @@ void bind_minimizer(nb::module_& m) {
              "interpreter) the configuration is re-sent to the worker ranks "
              "as a task payload every run, and that payload's component "
              "vocabulary is narrower than what this handle accepts: it "
-             "carries PairLJCut, the NeighborList and the seven optimizers, "
-             "and nothing else. A run configured with any other force source "
-             "raises RuntimeError naming the components it cannot carry, "
-             "rather than silently optimizing without them. Outside the "
-             "launcher every bound force source runs normally.")
+             "carries PairLJCut, the NeighborList and the seven optimizers "
+             "with CG limited to its default formula and line search. "
+             "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
             [](const MinimizeHandle& self) { return self.driver.converged(); },

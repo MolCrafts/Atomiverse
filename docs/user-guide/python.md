@@ -670,6 +670,7 @@ alternatives, not a stack:
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
+| `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 
 When a CPU `LBFGS` or `CG` line search finds no lower energy within its trial
@@ -691,6 +692,45 @@ makes the three interchangeable under one `ForceConverged`:
 ```python
 opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20.0)
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
+```
+
+For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
+`run` starts along the force. Later directions add the previous direction
+weighted by the ratio of successive squared force norms. An uphill or
+flat direction restarts along the force. The update uses `alpha0` directly
+(Å²/eV in metal units), without a line search or displacement cap. Reduce
+it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
+strong Wolfe line search and a default trial step of 0.01.
+
+This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
+toward the other on the first step.
+
+```python
+import molpy
+import numpy as np
+import atomiverse as av
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([15.0, 25.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cpu", units="metal")
+opt.set_optimizer(av.CG(alpha0=0.25, fixed_fletcher_reeves=True))
+opt.set_evaluator(Harmonic([0.25], [8.0]))
+opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 ```
 
 `FIRE`'s defaults are ASE's and assume O(1) eV/Å forces. A soft system — an Ar
@@ -783,16 +823,11 @@ skeletons with a soft modulus, not equation-of-state solvers: budget iterations
 generously and check `result.converged` rather than assuming the budget was
 enough.
 
-Under `atomiverse-launcher` (a multi-rank MPI world hosting the interpreter)
-the whole configuration is re-sent to the worker ranks as a task payload on
-every `run()`, and that payload's vocabulary is narrower than what the facade
-accepts: `PairLJCut`, the `NeighborList` and the seven optimizers. A run
-configured with any other force source raises `RuntimeError` naming the
-components it cannot carry, rather than optimizing with a term silently
-missing. Single-process runs are unaffected.
-
-Only the CPU backend is active for this surface. `device="cuda"` fails before
-build or compute; GPU materialization is explicitly deferred.
+The multi-rank MPI launcher sends the configuration to the workers on
+every `run()`. Its payload supports `PairLJCut`, `NeighborList` and the
+seven optimizers described above, with CG limited to its default policy.
+Fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+naming the components. Run these configurations locally.
 
 ## Vibrational analysis: frequencies and thermochemistry
 
