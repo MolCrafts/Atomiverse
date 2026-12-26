@@ -13,6 +13,7 @@
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#include <algorithm>
 
 namespace ATV::cuda::minimizer {
 namespace {
@@ -40,43 +41,75 @@ internal::Batch::~Batch() {
     cudaFree(device);
     cudaFree(block);
     cudaFreeHost(pinned);
+    cudaFreeHost(enabled);
     cudaFree(votes);
     cudaFree(requirements);
 }
 
-void internal::Batch::prepare_trace(cudaStream_t stream) {
+void internal::Batch::prepare(bool retain_trace, cudaStream_t stream) {
+    ATV_CUDA_CHECK(device_malloc(&device, sizeof(State)));
+    ATV_CUDA_CHECK(cudaMallocHost(&enabled, sizeof(int)));
+    if (!retain_trace)
+        return;
     ATV_CUDA_CHECK(device_malloc(&block, sizeof(TraceBlock)));
     ATV_CUDA_CHECK(cudaMallocHost(&pinned, sizeof(TraceBlock)));
     ATV_CUDA_CHECK(cudaMemsetAsync(block, 0, sizeof(TraceBlock), stream));
 }
 
-void internal::Batch::submit_trace(BigInt submitted, BigInt budget,
-                                   cudaStream_t stream) {
-    if (!block || (submitted % TraceBlock::capacity && submitted != budget))
-        return;
-    // Same-stream ordering protects both slots. Only the callback touches
-    // the output vector until retrieval. It never receives a verdict.
-    ATV_CUDA_CHECK(cudaMemcpyAsync(pinned, block, sizeof(TraceBlock),
+BigInt internal::Batch::next_chunk(BigInt remaining) {
+    std::unique_lock lock(mutex);
+    space.wait(lock, [this] { return terminal || outstanding < window; });
+    return terminal ? 0 : std::min(remaining, TraceBlock::capacity);
+}
+
+void internal::Batch::publish(cudaStream_t stream) {
+    // The producer admits one chunk at a time. Until its callback is
+    // queued, only older chunks can retire. Stream order protects both
+    // pinned slots from reuse while the callback reads them.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(enabled, &device->enabled, sizeof(int),
                                    cudaMemcpyDeviceToHost, stream));
+    if (block) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(pinned, block, sizeof(TraceBlock),
+                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(&block->size, 0, sizeof(block->size), stream));
+    }
     auto deliver = [](void* data) noexcept {
         auto& batch = *static_cast<Batch*>(data);
-        if (batch.delivery_error)
-            return;
-        try {
-            auto* first = batch.pinned->records;
-            batch.trace->insert(batch.trace->end(), first,
-                                first + batch.pinned->size);
-        } catch (...) {
-            batch.delivery_error = std::current_exception();
+        if (batch.pinned && !batch.delivery_error) {
+            try {
+                if (batch.pinned->size < 0
+                    || batch.pinned->size > TraceBlock::capacity)
+                    throw std::logic_error("invalid minimizer trace size");
+                auto* first = batch.pinned->records;
+                batch.trace->insert(batch.trace->end(), first,
+                                    first + batch.pinned->size);
+            } catch (...) {
+                batch.delivery_error = std::current_exception();
+            }
         }
+        {
+            std::lock_guard lock(batch.mutex);
+            batch.terminal |= !*batch.enabled || bool(batch.delivery_error);
+            --batch.outstanding;
+        }
+        batch.space.notify_one();
     };
+    {
+        std::lock_guard lock(mutex);
+        ++outstanding;
+    }
+    try {
 #ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
+        ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
 #else
-    ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
+        ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
 #endif
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(&block->size, 0, sizeof(block->size), stream));
+    } catch (...) {
+        std::lock_guard lock(mutex);
+        --outstanding;
+        throw;
+    }
 }
 
 BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
@@ -137,13 +170,11 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             }
         }
         if (resident) {
-            if (retain_trace)
-                batch.prepare_trace(stream);
+            batch.prepare(retain_trace, stream);
             const auto count = criteria_.size();
             auto required = std::make_unique<bool[]>(count);
             for (std::size_t i = 0; i < count; ++i)
                 required[i] = criteria_[i]->contributes_to_convergence();
-            ATV_CUDA_CHECK(device_malloc(&batch.device, sizeof(State)));
             ATV_CUDA_CHECK(
                 device_malloc(&batch.votes, count * sizeof(Verdict)));
             ATV_CUDA_CHECK(
@@ -185,16 +216,22 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             }
         } else {
             DispatchGuard guard{*this};
-            // Only device predicates inspect the votes during submission.
-            for (BigInt s = 0; s < max_iter; ++s) {
-                step_once(s);
-                for (std::size_t i = 0; i < policies.size(); ++i)
-                    policies[i](&batch.device->metrics, s, opt.enabled,
-                                batch.votes + i, context.stream);
-                decide<<<1, 1, 0, stream>>>(batch.device, batch.votes,
-                                            batch.requirements, policies.size(),
-                                            backend_->frame().force_fault);
-                batch.submit_trace(s + 1, max_iter, stream);
+            BigInt s = 0;
+            while (s < max_iter) {
+                const auto count = batch.next_chunk(max_iter - s);
+                if (!count)
+                    break;
+                const auto end = s + count;
+                for (; s < end; ++s) {
+                    step_once(s);
+                    for (std::size_t i = 0; i < policies.size(); ++i)
+                        policies[i](&batch.device->metrics, s, opt.enabled,
+                                    batch.votes + i, context.stream);
+                    decide<<<1, 1, 0, stream>>>(
+                        batch.device, batch.votes, batch.requirements,
+                        policies.size(), backend_->frame().force_fault);
+                }
+                batch.publish(stream);
             }
 
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
