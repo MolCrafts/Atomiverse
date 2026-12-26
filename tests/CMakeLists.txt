@@ -528,6 +528,7 @@ atv_unit_test(cpu/observe/test_constant_count_gate.cpp)
 atv_unit_test(cpu/observe/test_electrode_charge.cpp)
 atv_unit_test(cpu/observe/test_esp_charges.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_lowdin.cpp REQUIRES HF)
+atv_unit_test(cpu/observe/test_hirshfeld.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_msd.cpp REQUIRES ANALYSIS MOLPY)
 atv_unit_test(cpu/observe/test_multipole.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_potential_profile.cpp)
@@ -843,6 +844,7 @@ atv_unit_test(cuda/dynamics/test_fix_move.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_wall_lj1043.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_wall_lj.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_langevin.cu REQUIRES MD NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/dynamics/test_fix_lincs.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_rattle.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/dynamics/test_fix_freeze.cu REQUIRES MD)
 atv_unit_test(cuda/dynamics/test_fix_settle.cu REQUIRES MD NEIGHBOR POTENTIALS)
@@ -859,6 +861,7 @@ atv_unit_test(cuda/dynamics/test_velocity_verlet.cu REQUIRES MD NEIGHBOR POTENTI
 
 # ── cuda/evaluate ─────────────────────────────────────────────────────
 atv_unit_test(cuda/evaluate/test_evaluate.cu REQUIRES EVALUATE)
+atv_unit_test(cuda/montecarlo/test_mc.cu REQUIRES MC)
 
 # ── cuda/frame ────────────────────────────────────────────────────────
 atv_unit_test(cuda/frame/test_force_codec.cpp)
@@ -916,6 +919,7 @@ atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
+atv_unit_test(cuda/observe/test_hirshfeld.cu REQUIRES HF)
 atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────
