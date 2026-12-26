@@ -14,7 +14,7 @@ namespace {
 using Complex = std::complex<AccReal>;
 struct Case {
     int mesh;
-    int style; // 0 restricted, 1 populated spin, 2 fixed empty beta
+    int style; // 0 restricted, 1 populated spin, 2 empty beta seed
     electronic::Smearing smearing;
     std::string name;
 };
@@ -155,6 +155,7 @@ TEST_P(PwFinalState,
               c.style && c.smearing == electronic::Smearing::none);
     if (c.style)
         EXPECT_EQ(state.minority.empty(), empty_fixed);
+    std::array<double, 2> electrons{};
     double number = 0, magnetization = 0, min_f = 0;
     for (const auto& block : state.local_blocks) {
         ASSERT_GE(block.ik, 0);
@@ -199,6 +200,7 @@ TEST_P(PwFinalState,
             }
         }
         for (auto f : block.occupations) {
+            electrons.at(block.spin) += block.k_weight * f;
             number += block.k_weight * f;
             magnetization += (block.spin ? -1 : 1) * block.k_weight * f;
             min_f = std::min(min_f, double(f));
@@ -217,6 +219,9 @@ TEST_P(PwFinalState,
     EXPECT_NEAR(state.orbital_density_G[0].real() * ws.omega, 8, 1e-7);
     if (c.style) {
         ASSERT_EQ(state.orbital_spin_density_G.size(), 2);
+        for (int spin = 0; spin < 2; ++spin)
+            EXPECT_NEAR(state.orbital_spin_density_G[spin][0].real() * ws.omega,
+                        electrons[spin], 1e-9);
         const double density_magnetization =
             (state.orbital_spin_density_G[0][0]
              - state.orbital_spin_density_G[1][0])
@@ -237,7 +242,11 @@ TEST_P(PwFinalState,
     }
     if (c.smearing == electronic::Smearing::methfessel_paxton) {
         EXPECT_LT(min_f, -1e-8); // Detect forbidden positive-only filling.
-        EXPECT_LT(state.auxiliary_entropy, 0); // Signed generalized entropy.
+        if (c.style == 2)
+            EXPECT_GT(state.auxiliary_entropy, 0);
+        else
+            EXPECT_LT(state.auxiliary_entropy,
+                      0); // Signed generalized entropy.
     } else if (c.smearing == electronic::Smearing::none) {
         EXPECT_DOUBLE_EQ(state.auxiliary_mu_ha, 0);
         EXPECT_DOUBLE_EQ(state.auxiliary_entropy, 0);
@@ -254,8 +263,7 @@ std::vector<Case> cases() {
                  {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
                   electronic::Smearing::gaussian,
                   electronic::Smearing::methfessel_paxton}) {
-                if (style == 2 && smearing != electronic::Smearing::none
-                    && smearing != electronic::Smearing::gaussian)
+                if (style == 2 && smearing == electronic::Smearing::fermi_dirac)
                     continue;
                 result.push_back({mesh, style, smearing,
                                   std::string(style == 0   ? "RKS"
