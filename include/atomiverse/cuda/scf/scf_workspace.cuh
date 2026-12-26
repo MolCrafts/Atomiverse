@@ -101,9 +101,12 @@ struct SCFWorkspace {
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
-    /// Keep the physical AO Fock intact and mix in the orthonormal basis.
-    bool compensated_fock = false;
+    bool polar_response = false; ///< Static response needs precise orbitals.
     std::shared_ptr<internal::HermiteIntegrals> hermite;
+
+    /// @brief Select compensated Fock formation and orthonormal CDIIS.
+    /// @return True for Hermite integrals or static dipole response.
+    bool compensated_fock() const { return hermite || polar_response; }
 };
 
 } // namespace scf

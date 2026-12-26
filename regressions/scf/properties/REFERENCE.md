@@ -213,6 +213,20 @@ Require finite matrices, $\|HU+B\|_\infty\le10^{-11}
 (\|H\|_\infty\|U\|_\infty+\|B\|_\infty)$ (exact zero at zero scale)
 and maximum raw $|\alpha_{ab}-\alpha_{ba}|\le10^{-10}$ a.u. before averaging.
 
+For the long-chain parity check, repeat the first water from
+`benchmarks/systems/hf.json` (`water_chain16`) 22 times at 4 Å intervals
+along x with STO-3G and a 200-cycle budget. Check both energy thresholds
+above with the same orbital threshold. Reflection through the chain
+midpoint reverses x and preserves z, so $\alpha_{xz}=\alpha_{zx}=0$.
+Compare the computed entries directly, including these zeros.
+
+CUDA centers the nuclei at the center of nuclear charge before evaluating
+integrals. This evaluates $r_d-R_d$ directly and avoids subtracting
+$R_d S$ from large first moments. For all response bases, compensated
+Fock formation and orthonormal CDIIS preserve the physical Fock matrix
+for the energy trace at the input density. A Newton polar step corrects
+orbital orthogonality before rebuilding the density.
+
 The CUDA calculation contracts Cartesian first moments by raising one
 Gaussian exponent in the overlap recurrence, retaining its original
 normalization. For spherical bases two strided batches form Tᵀ R_d T
