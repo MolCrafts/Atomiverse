@@ -73,6 +73,7 @@
 // rows, identically here and on the launcher replay path.
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "damped_coulomb_setters.h"
 #include "torsion_setters.h"
 
 namespace nb = nanobind;
@@ -167,6 +168,12 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "SAME alpha [1/A]. Needs a NeighborList whose cutoff is >= the "
         "largest LJ / r^-4 / Coulomb cutoff, and a per-atom 'charge' column "
         "[e] on the frame handed to run().");
+
+    if constexpr (!Direct)
+        ATV::python::bind_damped_pairs(
+            cls, false, [](Handle& self, auto pair, const char* name) {
+                self.set_unmirrored_evaluator(std::move(pair), name, true);
+            });
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_coul_cut"),

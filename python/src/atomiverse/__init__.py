@@ -49,6 +49,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
 ``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
 ``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
+``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
+``potentials.pair.CoulWolf``           ``PairCoulWolf``             ``cpu::PairCoulWolf``
 ``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
 ``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
 ``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
@@ -284,6 +286,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
+    "PairCoulDSF": ("atomiverse.potentials.pair", "CoulDSF"),
+    "PairCoulWolf": ("atomiverse.potentials.pair", "CoulWolf"),
     "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse"),
     "PairBuck": ("atomiverse.potentials.pair", "Buck"),
@@ -447,6 +451,8 @@ _PUBLIC: tuple[str, ...] = (
     "PairLJCutCoulLong",
     "LJTypeCoeff",
     "R4TypeCoeff",
+    "PairCoulDSF",
+    "PairCoulWolf",
     "PairCoulCut",
     "PairMorse",
     "PairBuck",

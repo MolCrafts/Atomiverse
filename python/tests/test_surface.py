@@ -139,6 +139,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairLJClass2CoulLong",
         "LJTypeCoeff",
         "R4TypeCoeff",
+        "PairCoulDSF",
+        "PairCoulWolf",
         "PairCoulCut",
         "CoulLong",
         "NeighborList",
@@ -375,7 +377,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 128
+        assert len(_CANONICAL_ALL) == 130
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -569,6 +571,8 @@ class TestCoulombSurface:
         from atomiverse.potentials.pair import CoulCut
 
         assert av.PairCoulCut is CoulCut
+        assert av.PairCoulDSF is av.potentials.pair.CoulDSF
+        assert av.PairCoulWolf is av.potentials.pair.CoulWolf
 
     def test_coul_long_is_identity_reexport(self) -> None:
         """``av.CoulLong`` IS ``longrange.CoulLong``."""
