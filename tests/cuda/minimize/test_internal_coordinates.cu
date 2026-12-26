@@ -10,7 +10,7 @@
 namespace {
 using namespace ATV::cuda::minimizer::internal;
 using ATV::cuda::Box;
-using WilsonMatrix = ATV::cuda::minimizer::internal::WilsonBlock;
+using WilsonMatrix = ATV::cuda::minimizer::internal::WilsonBlock<>;
 
 struct Data {
     WilsonLayout layout;
@@ -516,4 +516,73 @@ TEST(WilsonTrials, ProposeMatchesCpuBondTranslationAndIsolatedMotion) {
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         for (int i = 0; i < 3; ++i)
             EXPECT_DOUBLE_EQ(actual.span(key)[i], data.host.span(key)[i]);
+}
+
+TEST(WilsonTrials,
+     ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry) {
+    using namespace ATV;
+    constexpr int n = 68;
+    constexpr double inverse = 1.0 / 8192;
+    cpu::Frame host(n);
+    host.box = cpu::Box::cubic(100);
+    std::vector<double> force(n);
+    for (int i = 0; i < n; ++i) {
+        host.span(kAtom_mass)[i] = 12;
+        host.span(kAtom_tag)[i] = i + 1;
+        host.span(kAtom_type)[i] = 0;
+        host.span(kAtom_x)[i] = i + 1;
+        // A nonzero eigenmode of the chain Laplacian with eigenvalue two.
+        force[i] = (i % 4 == 0 || i % 4 == 3) ? 2048 : -2048;
+    }
+    host.meta.get(kEnergy) = 5;
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, n);
+    for (int i = 1; i < n; ++i)
+        host.add_bond(i, i + 1, 0);
+    host.build_special_list();
+    auto frame = cpu::to_cuda(host);
+    thrust::device_vector<double> fx(force), zero(n);
+    ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(),
+                            zero.data().get(), n, nullptr);
+    ATV::cuda::to_cpu(frame, host);
+    cpu::Context ctx;
+    cpu::minimizer::InternalCoordinates reference(inverse, 1);
+    reference.build({ctx, host});
+    for (auto phase :
+         {minimizer::Phase::search_direction, minimizer::Phase::line_search})
+        reference.launch({ctx, host, slot_of(phase), 0});
+
+    Box box{};
+    double cell[] = {100, 0, 0, 0, 100, 0, 0, 0, 100};
+    box.assign_cell(cell);
+    cudaStream_t stream;
+    ATV_CUDA_CHECK(cudaStreamCreate(&stream));
+    {
+        WilsonTrials trials(frame, nullptr, stream);
+        thrust::device_vector<State> batch(1);
+        trials.prepare(box, 1, stream);
+        trials.direction(box, inverse, 1, stream, batch.data().get());
+        trials.propose(box, 1, stream);
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(frame.scalars, 0, sizeof(SystemScalars), stream));
+        trials.judge(stream);
+        trials.propose(box, 1, stream);
+        trials.judge(stream);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        TrialState result;
+        ATV_CUDA_CHECK(cudaMemcpy(&result, trials.device(), sizeof(result),
+                                  cudaMemcpyDeviceToHost));
+        EXPECT_TRUE(result.search.accepted);
+        EXPECT_FALSE(result.evaluate);
+        EXPECT_GT(result.iterations, 0);
+        EXPECT_EQ(State(batch[0]).enabled, 0);
+        cpu::Frame actual(n);
+        ATV::cuda::to_cpu(frame, actual);
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            for (int i = 0; i < n; ++i)
+                EXPECT_NEAR(actual.span(key)[i], host.span(key)[i],
+                            1e-9 * std::abs(host.span(key)[i]));
+    }
+    ATV_CUDA_CHECK(cudaStreamDestroy(stream));
+    ATV::cuda::destroy(frame);
 }

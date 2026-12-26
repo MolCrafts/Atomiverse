@@ -8,11 +8,13 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <cfloat>
 #include <memory>
 #include <numeric>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace ATV::cuda::minimizer::internal {
@@ -129,8 +131,9 @@ struct WilsonLayout {
     }
 };
 
-// One cooperative block per fragment. Every operation, including every
+// One warp or one resident grid per fragment. Every operation, including every
 // early exit, is collective. offsets are global, encoded legs fragment-local.
+template <bool Grid = false>
 struct WilsonBlock {
     static constexpr int threads = 32;
     int n, m; // Cartesian and primitive dimensions
@@ -140,29 +143,67 @@ struct WilsonBlock {
     double scale = 0;
     long long iterations = 0;
 
+    double* accumulator = nullptr;
+
+    __device__ static int rank() {
+        return Grid ? blockIdx.x * threads + threadIdx.x : threadIdx.x;
+    }
+    __device__ static int width() {
+        return Grid ? gridDim.x * threads : threads;
+    }
+    __device__ static void sync() {
+        if constexpr (Grid)
+            cooperative_groups::this_grid().sync();
+        else
+            __syncthreads();
+    }
+
+    // Maxima here are nonnegative. One partial per warp contributes to
+    // the shared scalar. All warps must read it before the next reduction.
     template <class Op>
-    __device__ static double reduce(double v, Op op) {
+    __device__ double reduce(double v, Op op) const {
         using Reduction = cub::BlockReduce<double, threads>;
         __shared__ typename Reduction::TempStorage storage;
-        __shared__ double result;
         double value = Reduction(storage).Reduce(v, op);
-        if (!threadIdx.x)
-            result = value;
-        __syncthreads();
-        value = result;
-        __syncthreads();
+        if constexpr (Grid) {
+            if (!rank())
+                *accumulator = 0;
+            sync();
+            if (!threadIdx.x) {
+                if constexpr (std::is_same_v<Op, ::cuda::maximum<>>)
+                    atomicMax(
+                        reinterpret_cast<unsigned long long*>(accumulator),
+                        static_cast<unsigned long long>(
+                            __double_as_longlong(value)));
+                else
+                    atomicAdd(accumulator, value);
+            }
+            sync();
+            value = *accumulator;
+        } else {
+            auto warp = cooperative_groups::tiled_partition<threads>(
+                cooperative_groups::this_thread_block());
+            value = warp.shfl(value, 0);
+        }
+        sync();
         return value;
     }
 
-    __device__ static double norm(const double* x, int size) {
+    __device__ bool all(bool valid) const {
+        if constexpr (Grid)
+            return reduce(valid ? 0. : 1., ::cuda::maximum<>{}) == 0;
+        return __syncthreads_and(valid);
+    }
+
+    __device__ double norm(const double* x, int size) {
         double peak = 0;
-        for (int i = threadIdx.x; i < size; i += threads)
+        for (int i = rank(); i < size; i += width())
             peak = isfinite(x[i]) ? fmax(peak, fabs(x[i])) : INFINITY;
         peak = reduce(peak, ::cuda::maximum<>{});
         if (peak == 0 || !isfinite(peak))
             return peak;
         double sum = 0;
-        for (int i = threadIdx.x; i < size; i += threads) {
+        for (int i = rank(); i < size; i += width()) {
             double v = x[i] / peak;
             sum += v * v;
         }
@@ -200,7 +241,7 @@ struct WilsonBlock {
 
     __device__ bool update(const Box& box, const double* x, double* q) {
         double peak = 0;
-        for (int i = threadIdx.x; i < m; i += threads) {
+        for (int i = rank(); i < m; i += width()) {
             int count = rows[i].count;
             double length = count == 2   ? evaluate<2>(i, box, x, q)
                             : count == 3 ? evaluate<3>(i, box, x, q)
@@ -215,7 +256,7 @@ struct WilsonBlock {
     __device__ void apply(bool transpose, const double* x, double* y,
                           const double* previous = nullptr,
                           double coefficient = 0) const {
-        for (int i = threadIdx.x; i < (transpose ? n : m); i += threads) {
+        for (int i = rank(); i < (transpose ? n : m); i += width()) {
             double sum = 0;
             if (transpose) {
                 for (int k = offsets[i / 3]; k < offsets[i / 3 + 1]; ++k) {
@@ -229,7 +270,7 @@ struct WilsonBlock {
             }
             y[i] = previous ? sum - coefficient * previous[i] : sum;
         }
-        __syncthreads();
+        sync();
     }
 
     // Paige and Saunders LSQR, zero start and explicit normal residual as
@@ -238,7 +279,7 @@ struct WilsonBlock {
         int p = transpose ? n : m, l = transpose ? m : n, stride = max(n, m);
         double *u = scratch, *v = u + stride, *w = v + stride, *r = w + stride,
                *normal = r + stride;
-        for (int i = threadIdx.x; i < l; i += threads)
+        for (int i = rank(); i < l; i += width())
             x[i] = 0;
         double beta = norm(b, p);
         if (!isfinite(beta))
@@ -246,16 +287,16 @@ struct WilsonBlock {
         if (beta == 0 || scale == 0)
             return true;
         double cutoff = 1e-12 * scale, tolerance = cutoff * beta;
-        for (int i = threadIdx.x; i < p; i += threads)
+        for (int i = rank(); i < p; i += width())
             u[i] = b[i] / beta;
-        __syncthreads();
+        sync();
         apply(!transpose, u, v);
         double alpha = norm(v, l);
         if (alpha <= cutoff)
             return true;
-        for (int i = threadIdx.x; i < l; i += threads)
+        for (int i = rank(); i < l; i += width())
             w[i] = v[i] /= alpha;
-        __syncthreads();
+        sync();
         double phi = beta, rho = alpha;
         for (int k = 0; k < 256; ++k) {
             ++iterations;
@@ -264,9 +305,9 @@ struct WilsonBlock {
                 apply(t, from, to, to, a);
                 double length = norm(to, size);
                 if (length > 0)
-                    for (int i = threadIdx.x; i < size; i += threads)
+                    for (int i = rank(); i < size; i += width())
                         to[i] /= length;
-                __syncthreads();
+                sync();
                 return length;
             };
             beta = advance(transpose, v, u, p, alpha);
@@ -276,12 +317,12 @@ struct WilsonBlock {
                 return false;
             double c = rho / h, s = beta / h;
             rho = -c * alpha;
-            for (int i = threadIdx.x; i < l; i += threads) {
+            for (int i = rank(); i < l; i += width()) {
                 x[i] += c * phi / h * w[i];
                 w[i] = v[i] - s * alpha / h * w[i];
             }
             phi *= s;
-            __syncthreads();
+            sync();
             apply(transpose, x, r, b, 1);
             apply(!transpose, r, normal);
             if (norm(normal, l) <= tolerance)
@@ -293,8 +334,9 @@ struct WilsonBlock {
 
 // The five Cartesian and four primitive vectors outlive an individual
 // solve. Keep origin, dx, q0 and dq intact across every backtracking trial.
+template <bool Grid>
 struct WilsonStep {
-    WilsonBlock matrix;
+    WilsonBlock<Grid> matrix;
     double *origin, *g, *dx, *x, *correction;
     double *q0, *dq, *q, *rhs;
 
@@ -306,29 +348,29 @@ struct WilsonStep {
         b.apply(false, dx, dq);
         b.apply(true, rhs, correction);
         double largest = 0;
-        for (int i = threadIdx.x; i < b.n; i += WilsonBlock::threads)
+        for (int i = b.rank(); i < b.n; i += b.width())
             dx[i] += g[i] - correction[i];
-        __syncthreads();
-        for (int i = 3 * threadIdx.x; i < b.n; i += 3 * WilsonBlock::threads) {
+        b.sync();
+        for (int i = 3 * b.rank(); i < b.n; i += 3 * b.width()) {
             largest = fmax(largest, norm3d(g[i], g[i + 1], g[i + 2]));
             largest = fmax(largest, norm3d(dx[i], dx[i + 1], dx[i + 2]));
         }
-        for (int i = threadIdx.x; i < b.m; i += WilsonBlock::threads)
+        for (int i = b.rank(); i < b.m; i += b.width())
             largest = fmax(largest, fabs(dq[i]));
-        peak = WilsonBlock::reduce(largest, ::cuda::maximum<>{});
+        peak = b.reduce(largest, ::cuda::maximum<>{});
         return isfinite(peak);
     }
 
     __device__ bool transform(const Box& box, double step, double cap) {
         auto& b = matrix;
-        for (int i = threadIdx.x; i < b.n; i += WilsonBlock::threads)
+        for (int i = b.rank(); i < b.n; i += b.width())
             x[i] = origin[i] - step * dx[i];
-        __syncthreads();
+        b.sync();
         double previous = INFINITY;
         for (int k = 0; k < 24; ++k) {
             if (!b.update(box, x, q))
                 return false;
-            for (int i = threadIdx.x; i < b.m; i += WilsonBlock::threads)
+            for (int i = b.rank(); i < b.m; i += b.width())
                 rhs[i] = b.rows[i].residual(q0[i] - step * dq[i] - q[i]);
             double error = b.norm(rhs, b.m);
             if (error > 1e-12) {
@@ -342,20 +384,18 @@ struct WilsonStep {
                         return false;
                     previous = error;
                     double factor = fmin(1., cap / length);
-                    for (int i = threadIdx.x; i < b.n;
-                         i += WilsonBlock::threads)
+                    for (int i = b.rank(); i < b.n; i += b.width())
                         x[i] += factor * correction[i];
-                    __syncthreads();
+                    b.sync();
                     continue;
                 }
             }
             bool valid = true;
-            for (int i = 3 * threadIdx.x; i < b.n;
-                 i += 3 * WilsonBlock::threads)
+            for (int i = 3 * b.rank(); i < b.n; i += 3 * b.width())
                 valid &= norm3d(x[i] - origin[i], x[i + 1] - origin[i + 1],
                                 x[i + 2] - origin[i + 2])
                          <= cap;
-            return __syncthreads_and(valid);
+            return b.all(valid);
         }
         return false;
     }
@@ -415,7 +455,8 @@ struct WilsonStorage {
     const int *offsets, *incidence;
     double *jacobian, *scratch, *cartesian, *primitive;
 
-    __device__ WilsonStep view(Fragment f) const {
+    template <bool Grid = false>
+    __device__ WilsonStep<Grid> view(Fragment f) const {
         int n = 3 * f.atoms, m = f.rows;
         double* c = cartesian + 15 * f.first_atom;
         double* p = primitive + 4 * f.first_row;
@@ -436,6 +477,7 @@ struct WilsonStorage {
 // Device state shared by all fragments. Only evaluate authorizes a force
 // phase. The driver consumes failure and iteration counts at its own gates.
 struct TrialState {
+    State* batch = nullptr;
     WilsonSearch search{};
     SystemScalars origin{};
     double slope = 0;
@@ -446,6 +488,7 @@ struct TrialState {
 struct WilsonTrials {
     WilsonTrials(const Frame&, const int* fixed, cudaStream_t);
     ~WilsonTrials();
+    void prepare(Box, double cap, cudaStream_t);
     void direction(Box, double inverse, double cap, cudaStream_t,
                    State* batch = nullptr);
     const mixed_t* previous() const;
