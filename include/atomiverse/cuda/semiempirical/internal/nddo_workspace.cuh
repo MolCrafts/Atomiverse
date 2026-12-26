@@ -18,7 +18,7 @@ namespace ATV::cuda::semiempirical::internal {
 struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
-    // Independent primitive outputs. Only the check stage commits a solution.
+    // Independent primitive outputs. The criterion owns the convergence flag.
     double spin_energy[2], trial_delta, trace[2];
     int spin_info[2], failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
@@ -53,6 +53,7 @@ class NddoConverged final : public cuda::Criterion {
     explicit NddoConverged(NddoWorkspace& work) : work_(work) {}
     std::string name() const override { return "nddo_converged"; }
     bool contributes_to_convergence() const override { return true; }
+    void judge_spins(cudaStream_t stream) const;
     Verdict verdict(const cuda::LoopState& state) override;
     double density_tol = 1e-8, energy_tol = 1e-10;
 

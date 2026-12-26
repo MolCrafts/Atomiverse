@@ -154,8 +154,7 @@ struct SpinHistory {
     bool restart;
     double gram[depth][depth], row[depth], weights[depth];
 };
-__global__ void judge_spins(NddoMetrics* m, double* storage, double dtol,
-                            double etol) {
+__global__ void spin_metrics(NddoMetrics* m, double* storage) {
     if (m->failed || m->converged)
         return;
     if (!m->iterations)
@@ -166,8 +165,11 @@ __global__ void judge_spins(NddoMetrics* m, double* storage, double dtol,
     m->previous_energy = m->energy;
     m->density_delta = m->trial_delta;
     m->failed = m->pair_error || !isfinite(m->energy);
-    m->converged =
-        !m->failed && m->density_delta <= dtol && m->energy_delta <= etol;
+}
+
+__global__ void spin_verdict(NddoMetrics* m, double dtol, double etol) {
+    if (!m->failed && !m->converged)
+        m->converged = m->density_delta <= dtol && m->energy_delta <= etol;
 }
 
 __global__ void save_spins(int n, const double* f, const double* fp,
@@ -738,11 +740,7 @@ void NddoWorkspace::check(cudaStream_t stream) {
             electronic_energy(n, p + (spin + 1) * n * n, h, f + spin * n * n,
                               metrics->spin_energy + spin, scratch,
                               scratch_bytes, stream);
-        judge_spins<<<1, 1, 0, stream>>>(
-            metrics, spin_history,
-            std::min(criterion.density_tol,
-                     ATV::semiempirical::internal::kUhfDensityLimit),
-            criterion.energy_tol);
+        spin_metrics<<<1, 1, 0, stream>>>(metrics, spin_history);
         ATV_CUDA_CHECK(cudaGetLastError());
         // The physical Focks have already contributed to energy. Reuse
         // orbital and trial planes for validated F and FP respectively.
@@ -894,6 +892,14 @@ void NddoStep::launch(const cuda::LaunchContext& ctx) {
         throw std::logic_error("Invalid NDDO physical stage");
     }
 }
+void NddoConverged::judge_spins(cudaStream_t stream) const {
+    spin_verdict<<<1, 1, 0, stream>>>(
+        work_.metrics,
+        std::min(density_tol, ATV::semiempirical::internal::kUhfDensityLimit),
+        energy_tol);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
 Verdict NddoConverged::verdict(const cuda::LoopState& state) {
     const auto stream = static_cast<cudaStream_t>(state.runtime.stream);
     ATV_CUDA_CHECK(cudaMemcpyAsync(work_.host_metrics, work_.metrics,
@@ -916,6 +922,8 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
         || !std::isfinite(m.density_delta) || std::isnan(m.energy_delta))
         return Verdict::Stop;
     work_.record_energy(m.energy);
+    if (work_.unpaired)
+        return Verdict::Converged;
     return m.density_delta <= density_tol && m.energy_delta <= energy_tol
                ? Verdict::Converged
                : Verdict::Continue;

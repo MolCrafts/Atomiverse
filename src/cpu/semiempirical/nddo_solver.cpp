@@ -133,9 +133,18 @@ void NDDOSolver::build(const cpu::Frame& reference) {
     const auto hcore = NDDOHCoreBuilder{}.build(system_, reference);
     state_.packed_hcore = hcore.packed_hcore;
     state_.nuclear_repulsion_ev = hcore.nuclear_repulsion_ev;
-    state_.initial_one_center_fock = fock_builder_.build(
-        system_, reference, state_.packed_hcore, state_.initial_packed_density,
-        state_.initial_spin_density);
+    one_center_.clear();
+    one_center_.reserve(system_.atoms.size());
+    for (const auto& atom : system_.atoms)
+        one_center_.push_back(NDDOOneCenterIntegralBuilder{}.build(atom));
+    fock_builder_.one_center_into_(system_, state_.packed_hcore,
+                                   state_.initial_packed_density,
+                                   state_.initial_spin_density,
+                                   state_.initial_one_center_fock, one_center_);
+    fock_builder_.accumulate_direct_(
+        system_, reference.span(kAtom_x), reference.span(kAtom_y),
+        reference.span(kAtom_z), state_.initial_packed_density,
+        state_.initial_spin_density, state_.initial_one_center_fock);
 
     diagonalizer_.build(system_.n_orbitals);
     scf_coeff_.reserve(static_cast<std::size_t>(system_.n_orbitals)
@@ -151,6 +160,7 @@ void NDDOSolver::build(const cpu::Frame& reference) {
     result_.forces_ev_a.clear();
     result_.forces_ev_a.reserve(static_cast<std::size_t>(3 * n_atoms_));
     force_scratch_.resize(static_cast<std::size_t>(3 * n_atoms_));
+    scf_fock_.resize(state_.initial_packed_density.size());
     density_.reserve(state_.initial_packed_density.size());
     spin_density_.reserve(state_.initial_spin_density.size());
     pending_density_.reserve(state_.initial_packed_density.size());
@@ -161,6 +171,7 @@ void NDDOSolver::build(const cpu::Frame& reference) {
         beta_coeff_.reserve(n * n);
         beta_density_.resize(packed);
         beta_trial_.resize(packed);
+        beta_fock_.resize(packed);
         scf_fock_diis_.resize(packed);
         diis_f_.reserve(n * n);
         diis_p_.reserve(n * n);
@@ -294,16 +305,19 @@ void NDDOSolver::scf_fock() {
 }
 
 void NDDOSolver::build_scf_focks_() {
-    auto build_spin = [&](const std::vector<double>& spin) {
+    auto build_spin = [&](const std::vector<double>& spin,
+                          std::vector<double>& fock) {
+        fock_builder_.one_center_into_(system_, scf_hcore_, scf_density_, spin,
+                                       fock, one_center_);
         if (fock_builder_.has_two_center_cache(system_))
-            return fock_builder_.build_cached(system_, scf_hcore_, scf_density_,
-                                              spin);
-        return fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, scf_hcore_,
-                                   scf_density_, spin);
+            fock_builder_.accumulate_cached_(system_, scf_density_, spin, fock);
+        else
+            fock_builder_.accumulate_direct_(system_, scf_x_, scf_y_, scf_z_,
+                                             scf_density_, spin, fock);
     };
-    scf_fock_ = build_spin(scf_spin_);
+    build_spin(scf_spin_, scf_fock_);
     if (unrestricted_)
-        beta_fock_ = build_spin(beta_density_);
+        build_spin(beta_density_, beta_fock_);
 }
 
 double NDDOSolver::commutator_(const std::vector<double>& fock,

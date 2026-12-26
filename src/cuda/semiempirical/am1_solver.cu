@@ -277,8 +277,10 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     ++window.pending;
                 }
                 const int end = submitted + std::min(4, cap - submitted);
-                for (; submitted < end; ++submitted)
+                for (; submitted < end; ++submitted) {
                     this->step_borrowed_(ctx, frame, submitted);
+                    workspace_->criterion.judge_spins(stream);
+                }
                 ATV_CUDA_CHECK(cudaMemcpyAsync(
                     &window.flags->failed, &workspace_->metrics->failed,
                     2 * sizeof(int), cudaMemcpyDeviceToHost, stream));
@@ -322,6 +324,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         cudaGraph_t captured = nullptr;
         try {
             this->step_borrowed_(ctx, frame, 0);
+            workspace_->criterion.judge_spins(stream);
             continue_spin_scf<<<1, 1, 0, stream>>>(workspace_->metrics, cap,
                                                    loop);
             ATV_CUDA_CHECK(cudaGetLastError());

@@ -195,6 +195,7 @@ class NDDOSolver {
     double scf_commutator_ = 0.0;
     NDDODiagonalizer diagonalizer_;
     NDDOFockBuilder fock_builder_;
+    std::vector<NDDOOneCenterIntegrals> one_center_;
     NDDODensityBuilder density_builder_;
     double scf_delta_ = 0.0;
     double scf_energy_delta_ = 0.0;

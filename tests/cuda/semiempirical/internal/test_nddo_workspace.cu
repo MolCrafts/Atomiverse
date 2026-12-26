@@ -203,6 +203,7 @@ TEST_F(NddoWorkspace, CheckRejectsStationaryEnergyWithUnresolvedSpinDensity) {
     ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
               cudaSuccess);
     work.check(stream);
+    work.criterion.judge_spins(stream);
     ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
                               cudaMemcpyDeviceToHost, stream),
               cudaSuccess);
@@ -210,6 +211,28 @@ TEST_F(NddoWorkspace, CheckRejectsStationaryEnergyWithUnresolvedSpinDensity) {
     EXPECT_EQ(work.host_metrics->failed, 0);
     EXPECT_DOUBLE_EQ(work.host_metrics->energy_delta, 0);
     EXPECT_EQ(work.host_metrics->converged, 0);
+}
+
+TEST_F(NddoWorkspace, CheckPublishesResidualsBeforeCriterionVotes) {
+    prepare_hydrogen();
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    sei::NddoMetrics measured{};
+    ASSERT_EQ(cudaMemcpyAsync(&measured, work.metrics, sizeof(measured),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    work.criterion.judge_spins(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(measured),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(measured.iterations, 1);
+    EXPECT_DOUBLE_EQ(measured.energy_delta, 0);
+    EXPECT_DOUBLE_EQ(measured.density_delta, 0);
+    EXPECT_EQ(measured.converged, 0);
+    EXPECT_EQ(work.host_metrics->converged, 1);
 }
 
 TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
