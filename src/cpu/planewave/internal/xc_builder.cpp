@@ -171,23 +171,24 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
 XcPointOutput qe_lsda_point(double a, double b) {
     const double n = a + b;
     constexpr double vacuum = 1e-10; // XClib rho_threshold_lda [Bohr^-3]
-    if (std::abs(n) <= vacuum)
+    const double magnitude = std::abs(n);
+    if (magnitude <= vacuum)
         return {};
     if (n < 0) {
         std::swap(a, b);
         a = -a;
         b = -b;
     }
-    if (a <= 0 || b <= 0) {
-        a = a > 0 ? std::abs(n) : 0;
-        b = b > 0 ? std::abs(n) : 0;
+    if (a <= 0) {
+        a = 0;
+        b = magnitude;
+    } else if (b <= 0) {
+        a = magnitude;
+        b = 0;
     }
     const auto point = electronic::internal::signed_lsda_point(a, b);
-    XcPointOutput result;
-    result.energy = n < 0 ? -point.energy_density : point.energy_density;
-    result.potential[0] = point.vrho_alpha;
-    result.potential[1] = point.vrho_beta;
-    return result;
+    return {n < 0 ? -point.energy_density : point.energy_density,
+            {point.vrho_alpha, point.vrho_beta}};
 }
 
 void add_point_virial(const XcPointInput& input, const XcPointOutput& point,
@@ -528,6 +529,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
     require_builtin(xc);
     const bool gga = cpu::xc::is_gga(xc);
     check_prepared(ws);
+    const bool use_qe_lsda = qe_lsda_ && xc == cpu::xc::XCType::LSDA;
     for (const auto& channel : ws.rho_spin_G)
         if (channel.size() != static_cast<std::size_t>(ng))
             throw std::invalid_argument(
@@ -586,9 +588,8 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc) {
                             input.gradient[spin][d] =
                                 static_cast<double>(gradients[spin][d][i]);
                 const auto point =
-                    qe_lsda_ && xc == cpu::xc::XCType::LSDA
-                        ? qe_lsda_point(input.rho[0], input.rho[1])
-                        : evaluate_point(xc, gga, input);
+                    use_qe_lsda ? qe_lsda_point(input.rho[0], input.rho[1])
+                                : evaluate_point(xc, gga, input);
                 add_point_virial(input, point, dV, block_virial);
                 vxc_up[i] = point.potential[0];
                 vxc_dn[i] = point.potential[1];

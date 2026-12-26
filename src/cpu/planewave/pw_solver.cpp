@@ -471,6 +471,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // ── SCF loop (all product paths → Driver stages) ──
     // Path-local StepFns capture prologue state; drive_stage_loop_ owns
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
+    // Smeared solves share independent Davidson seeds across spins at each
+    // k point, with fresh pools for each geometry. Ritz vectors stay separate.
+    std::vector<std::vector<std::complex<AccReal>>> seeds(use_smear ? n_kpts
+                                                                    : 0);
+    if (use_smear)
+        reset_built_driver_();
+    // After removing internal stages, any remaining user stage or criterion
+    // can observe or accept an iterate, so it needs the full solve.
+    const bool can_predict = use_smear && criteria_.empty() && pending_.empty();
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
         // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
@@ -490,11 +499,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Keep the last local trial for the independent frozen sweep.
         xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
 
-        reset_built_driver_();
-        // The independent kinetic/atomic pool depends on geometry and k,
-        // not spin. Keep the Ritz vectors separate for each spin channel.
-        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
-        const bool can_predict = criteria_.empty() && pending_.empty();
         bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
@@ -703,18 +707,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Shared CPU/CUDA band-residual schedule (convergence.h): only a
         // sweep at the final residual target may satisfy the SCF test.
         internal::BandTolerance band_tol{tol};
-        // A new geometry gets new pools, even when sphere sizes agree.
-        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         auto& wfc_k = ws.wfc_k;
         wfc_k.resize(static_cast<std::size_t>(n_kpts));
         internal::RestrictedBands bands(n_kpts);
         int iter_log = 0;
 
-        reset_built_driver_();
-        // User stages and criteria may consume or accept any iterate. Keep
-        // their full-grid semantics; otherwise predict the density on the
-        // smaller PBE grid while the band solve is inexact.
-        const bool can_predict = criteria_.empty() && pending_.empty();
         internal::XcPredictor predictor(
             xc == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict,
             max_iter);
