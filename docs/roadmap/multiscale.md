@@ -18,7 +18,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
 | NPA / RESP | ○ | ○ | |
 | Single-stage RESP from supplied potentials | ✓ | ○ | Independent charges with one molecular constraint, checked against AmberTools 26.0. [evidence](../../regressions/scf/properties/resp) |
-| QEq (population analysis) | ○ | ○ | Classical QEq MD: [Force Fields](force-fields.md) |
+| QEq (population analysis) | ✓ | ○ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
 
 ## 2. Implicit solvent
 
@@ -26,7 +26,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | ---------- | :-: | :--: | ----- |
 | C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build |
 | C-PCM free-energy forces | ✓ | ○ | |
-| OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). |
+| OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` passes the same checks. [evidence](../../regressions/multiscale/gb_obc2) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM
