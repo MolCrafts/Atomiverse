@@ -83,8 +83,11 @@ print(
 samples = []
 for step in range(6):
     # Move the two species in opposite directions, below half the skin.
-    xyz[:, 0] += 0.005 * (2 * kind - 1)
-    frame["atoms"].insert("x", xyz[np.asarray(frame["atoms"]["tag"]), 0])
+    xyz[:, 0] += 0.0037 * (2 * kind - 1)
+    # Evaluate can sort rows. Supply the input type and coordinate by tag.
+    tags = np.asarray(frame["atoms"]["tag"])
+    frame["atoms"].insert("type_id", kind[tags].astype(np.uint64))
+    frame["atoms"].insert("x", xyz[tags, 0])
     start = perf_counter()
     driver.run(frame)
     energy = frame.meta["energy"] * 4.184
