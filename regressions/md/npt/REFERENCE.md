@@ -62,9 +62,11 @@ Run `compare_lammps_units --gtest_filter='*NptMatchesLammpsFixNpt*'`
 for lj, real and metal. These charged systems use different real-space
 erfc approximations. The strict LJ comparison above uses no charges.
 
-The bulk mode equilibrates 48,668 atoms at density 0.8 for 500 NVT steps,
-then alternates five fresh pairs of runs from those positions and velocities.
-Both use 10 warmup and 50 timed NPT steps, a cutoff of 2.5 and skin of
+Bulk mode starts with 24 × 24 × 24 FCC cells at density 0.9. LAMMPS
+removes 6,144 atoms at random (seed 94173), leaving 49,152 atoms at
+density 0.8. After 500 NVT steps, both engines start each of five
+alternating trials from the same equilibrated positions and velocities.
+Both use 10 warmup and 100 timed NPT steps, a cutoff of 2.5 and skin of
 0.3 with displacement checks. Final pe, ke, pressure and volume must agree
 within 1e-8 relative.
 

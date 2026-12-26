@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 PIN = HERE.parents[2] / "regressions/md/npt/mtk.jsonl"
 
 
-def lj_system(x, v, length, integrator, device):
+def lj_system(x, v, length, integrator):
     atoms = molpy.Block()
     for prefix, values in (("", x), ("v", v)):
         for axis, column in zip("xyz", values.T):
@@ -30,7 +30,7 @@ def lj_system(x, v, length, integrator, device):
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(length)
     frame["atoms"] = atoms
-    sim = av.MD(device=device, units="lj")
+    sim = av.MD(device="cpu", units="lj")
     sim.set_integrator(integrator)
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=False))
@@ -88,7 +88,7 @@ def errors(frame, row):
     return result
 
 
-def replay(device):
+def replay():
     rows = [json.loads(line) for line in PIN.read_text().splitlines()]
     assert len(rows) == 168
     worst = {}
@@ -112,7 +112,6 @@ def replay(device):
                     mpchain=mp,
                     couple_axis=(True, axes == "iso", True),
                 ),
-                device,
             )
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "steps.mrec"
@@ -156,7 +155,7 @@ def replay(device):
     )
 
 
-def metal(device):
+def metal():
     data = HERE / "data/metal"
     source = molpy.io.read_lammps_data((data / "data.lmp").read_bytes())
     frame = molpy.Frame()
@@ -167,7 +166,7 @@ def metal(device):
     atoms.insert("tag", np.asarray(source["atoms"]["id"], dtype=np.int32) - 1)
     frame["atoms"] = atoms
     frame.meta["units_style"] = "metal"
-    sim = av.MD(device=device, units="metal")
+    sim = av.MD(device="cpu", units="metal")
     sim.set_integrator(av.NoseHooverNH(1000.0, 0.2, 1.0, 2.0, 0.002))
     sim.set_neighbor(av.NeighborList(5.5, 2.0))
     coeffs = []
@@ -227,7 +226,7 @@ def metal(device):
     assert state_error < 5e-6 and energy < 1e-6 and press < 1e-5 and volume < 1e-5
 
 
-def bulk(device):
+def bulk():
     from lammps import lammps
 
     if os.environ.get("OMP_NUM_THREADS") != "1":
@@ -259,13 +258,14 @@ pair_modify shift no
 neighbor 0.3 bin
 neigh_modify every 1 delay 0 check yes
 timestep 0.005"""
+    sim.cmd.units("lj")
+    sim.cmd.atom_style("atomic")
+    sim.cmd.lattice("fcc", 0.9)
+    sim.cmd.region("cell", "block", 0, 24, 0, 24, 0, 24)
+    sim.cmd.create_box(1, "cell")
+    sim.cmd.create_atoms(1, "box")
+    sim.cmd.delete_atoms("random", "count", 6144, "yes", "all", "NULL", 94173)
     sim.commands_string(f"""
-units lj
-atom_style atomic
-lattice fcc 0.8
-region cell block 0 23 0 23 0 23
-create_box 1 cell
-create_atoms 1 box
 {forces}
 velocity all create 1.5 45131 mom yes
 fix eq all nvt temp 1.5 1.5 0.2
@@ -274,9 +274,10 @@ run 500 post no
 unfix eq
 """)
     n = sim.get_natoms()
-    assert n == 4 * 23**3
+    assert n == 49_152
     length = sim.extract_box()[1][0]
     x, v = (sim.gather_atoms(key, 1, 3) for key in ("x", "v"))
+    steps = 100
     cpu, oracle = [], []
     for i in range(5):
         md, frame = lj_system(
@@ -284,11 +285,10 @@ unfix eq
             np.ctypeslib.as_array(v).reshape(n, 3),
             length,
             av.NoseHooverNH(1.5, 0.2, 3.0, 2.0, 0.005, mtchain=3, mpchain=3),
-            device,
         )
         md.run(frame, 10)
         start = perf_counter()
-        md.run(frame, 50)
+        md.run(frame, steps)
         cpu.append(perf_counter() - start)
         sim.commands_string(f"""
 clear
@@ -308,7 +308,7 @@ thermo 0
 run 10 post no
 """)
         start = perf_counter()
-        sim.command("run 50 pre no post no")
+        sim.command(f"run {steps} pre no post no")
         oracle.append(perf_counter() - start)
         np.testing.assert_allclose(
             [
@@ -327,7 +327,7 @@ run 10 post no
                     atoms=n,
                     trial=i,
                     warmup=10,
-                    steps=50,
+                    steps=steps,
                     t_s=cpu[-1],
                     t_oracle_s=oracle[-1],
                     lammps=sim.version(),
@@ -356,7 +356,7 @@ if __name__ == "__main__":
     parser.add_argument("--bulk", action="store_true")
     args = parser.parse_args()
     if args.bulk:
-        bulk("cpu")
+        bulk()
     else:
-        replay("cpu")
-        metal("cpu")
+        replay()
+        metal()
