@@ -32,7 +32,10 @@ one chemical potential. Controls use Fermi–Dirac at .02 Ry and Gaussian at
 
 Use absolute limits of 1e-5 Ha for free energy, 1e-4 Ha/Bohr per force,
 2e-3 eV/Å³ per compression-positive stress component (xx, yy, zz, xy,
-xz, yz), and 1e-4 for each occupation and magnetization. Both
+xz, yz), and 1e-4 for each occupation and magnetization. The checker reports the
+weighted minority populations as `beta` and `qe_beta`. Both must be negative
+for these MP1 pins, positive for Fermi–Dirac and exactly zero for fixed
+and Gaussian filling. Both
 strain steps (2e-5 and 1e-5) use the same stress limit. The 4.20 Å
 first lattice vector crosses the density cutoff at both steps. The
 `--stable` decks use 4.21 Å, for which `check_shells` from the adjacent

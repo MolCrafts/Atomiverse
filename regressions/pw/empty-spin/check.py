@@ -68,6 +68,7 @@ def compare(binary, source, output):
              [energy, energy, *forces, *stress]) > 1e-9:
         raise ValueError('public and combined derivatives differ')
     qe_empty = all(f == 0 for state in pin['states'] for f in state['occupations'][bands:])
+    beta = 0.
     occupation_error = 0.
     for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
         state = pin['states'][int(index)]
@@ -80,8 +81,19 @@ def compare(binary, source, output):
         expected = state['occupations'][int(spin)*bands:(int(spin)+1)*bands]
         if not occupations and kind == 'fixed' and spin == '1':
             occupations = [0.] * bands
-        occupation_error = max(occupation_error, error(map(float, occupations), expected))
-    result.update(analytic=True, energy_ha=abs(energy - pin['energy_ha']),
+        occupations = list(map(float, occupations))
+        occupation_error = max(occupation_error, error(occupations, expected))
+        if spin == '1':
+            beta += float(weight) * math.fsum(occupations)
+    qe_beta = pin['populations'][1]
+    if kind == 'mp':
+        population_ok = beta < 0 and qe_beta < 0
+    elif kind == 'fermi-dirac':
+        population_ok = beta > 0 and qe_beta > 0
+    else:
+        population_ok = beta == qe_beta == 0
+    result.update(beta=beta, qe_beta=qe_beta, population_ok=population_ok,
+                  analytic=True, energy_ha=abs(energy - pin['energy_ha']),
                   force_ha_bohr=error(forces, (v for row in pin['forces_ha_bohr'] for v in row)),
                   stress_ev_ang3=error(stress, pin['stress_voigt_ev_ang3']),
                   fd_ev_ang3=[error(stress, sample[1:]) for sample in samples],
@@ -90,7 +102,7 @@ def compare(binary, source, output):
     result['passed'] = (all(map(math.isfinite, values)) and result['energy_ha'] <= 1e-5
                         and result['force_ha_bohr'] <= 1e-4 and result['stress_ev_ang3'] <= 2e-3
                         and max(result['fd_ev_ang3']) <= 2e-3 and result['spin_error'] <= 1e-4
-                        and occupation_error <= 1e-4 and bool(empty) == qe_empty)
+                        and population_ok and occupation_error <= 1e-4 and bool(empty) == qe_empty)
     return result
 
 
