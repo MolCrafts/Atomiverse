@@ -3,10 +3,13 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "atomiverse/cpu/device/team.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -1015,49 +1018,76 @@ void Frame::build_special_list() {
         }
     }
 
-    // Append each root and its three BFS shells to one flat queue. A root
-    // stamp avoids clearing n distances and scanning n rows for every shell.
-    std::vector<int> seen(n, -1);
-    std::vector<int> reached;
-    reached.reserve(n + adjacency.size());
+    // Roots are independent. Each chunk packs its shells into a private
+    // queue, with one visited bit per atom cleared only for reached rows.
+    // Keep the queue local during growth to avoid sharing vector metadata.
+    const int team = device::team_for(n, 1024);
+    const auto boundary = [=](int chunk) {
+        return static_cast<int>(static_cast<std::int64_t>(n) * chunk / team);
+    };
+    std::vector<std::vector<int>> queues(team);
+    std::vector<std::exception_ptr> errors(team);
     std::vector<std::array<int, 3>> counts(n);
     int widest = 0;
-    for (int root = 0; root < n; ++root) {
-        auto begin = reached.size();
-        reached.push_back(root);
-        seen[root] = root;
-        const auto first_partner = reached.size();
-        for (int& count : counts[root]) {
-            const auto end = reached.size();
-            for (; begin < end; ++begin) {
-                const int row = reached[begin];
-                for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
-                    const int next = adjacency[j];
-                    if (seen[next] == root)
-                        continue;
-                    seen[next] = root;
-                    reached.push_back(next);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
+    reduction(max : widest)
+    for (int chunk = 0; chunk < team; ++chunk) {
+        try {
+            std::vector<bool> seen(n);
+            std::vector<int> reached;
+            const int first = boundary(chunk);
+            const int last = boundary(chunk + 1);
+            reached.reserve(last - first + offsets[last] - offsets[first]);
+            for (int root = first; root < last; ++root) {
+                const auto start = reached.size();
+                reached.push_back(root);
+                seen[root] = true;
+                auto begin = start;
+                for (int& count : counts[root]) {
+                    const auto end = reached.size();
+                    for (; begin < end; ++begin) {
+                        const int row = reached[begin];
+                        for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
+                            const int next = adjacency[j];
+                            if (seen[next])
+                                continue;
+                            seen[next] = true;
+                            reached.push_back(next);
+                        }
+                    }
+                    // Row order within each shell is independent of tags
+                    // and of the order in which bonds were added.
+                    std::sort(reached.begin() + end, reached.end());
+                    count = static_cast<int>(reached.size() - start - 1);
                 }
+                widest = std::max(widest, counts[root].back());
+                for (auto i = start; i < reached.size(); ++i)
+                    seen[reached[i]] = false;
             }
-            // Preserve the original row order within each distance, even
-            // when bonds are inserted out of order or tags are permuted.
-            std::sort(reached.begin() + end, reached.end());
-            count = static_cast<int>(reached.size() - first_partner);
+            queues[chunk] = std::move(reached);
+        } catch (...) {
+            errors[chunk] = std::current_exception();
         }
-        widest = std::max(widest, counts[root].back());
     }
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
 
     grow_maxspecial(widest);
     const TagInt* tags = span(kAtom_tag).data();
     auto nspecial = span(kAtom_nspecial);
     auto values = span(kAtom_special);
-    std::size_t pos = 0;
-    for (int row = 0; row < n; ++row) {
-        ++pos; // skip the root
-        for (int depth = 0; depth < 3; ++depth)
-            nspecial(row, depth) = counts[row][depth];
-        for (int i = 0; i < counts[row].back(); ++i)
-            values(row, i) = tags[reached[pos++]];
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
+    for (int chunk = 0; chunk < team; ++chunk) {
+        const auto& reached = queues[chunk];
+        std::size_t pos = 0;
+        for (int row = boundary(chunk); row < boundary(chunk + 1); ++row) {
+            ++pos; // skip the root
+            for (int depth = 0; depth < 3; ++depth)
+                nspecial(row, depth) = counts[row][depth];
+            for (int i = 0; i < counts[row].back(); ++i)
+                values(row, i) = tags[reached[pos++]];
+        }
     }
 }
 

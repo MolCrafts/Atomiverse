@@ -517,6 +517,29 @@ TEST(Frame, BuildSpecialListOrdersUniqueShortestShellsByRow) {
     EXPECT_EQ(counts(7, 2), 0);
 }
 
+TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions) {
+    constexpr int n = 4097;
+    cpu::Frame frame(n);
+    frame.rebuild_tag_index(0, n);
+    frame.grow_bond_per_atom(1);
+    for (int row = 0; row < n - 1; ++row)
+        frame.add_bond(row, row + 1, 0);
+    frame.build_special_list();
+
+    const auto counts = frame.span(kAtom_nspecial);
+    const auto values = frame.span(kAtom_special);
+    for (int row = 0; row < n; ++row) {
+        int slot = 0;
+        for (int depth = 1; depth <= 3; ++depth) {
+            if (row >= depth)
+                EXPECT_EQ(values(row, slot++), row - depth);
+            if (row + depth < n)
+                EXPECT_EQ(values(row, slot++), row + depth);
+            EXPECT_EQ(counts(row, depth - 1), slot);
+        }
+    }
+}
+
 TEST(Frame, AddBondInvalidatesTopologySpans) {
     cpu::Frame frame(2);
     frame.clear_tag_index();
