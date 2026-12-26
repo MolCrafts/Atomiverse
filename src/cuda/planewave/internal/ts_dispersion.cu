@@ -3,8 +3,10 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 #include <cub/block/block_reduce.cuh>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_reduce.cuh>
 #include <cub/device/device_scan.cuh>
-#include <cub/device/device_segmented_reduce.cuh>
+#include <cub/warp/warp_reduce.cuh>
 
 namespace ATV::cuda::pw::internal {
 namespace {
@@ -14,14 +16,15 @@ using Sum = cub::BlockReduce<double, block>;
 struct Mesh {
     int n, nr, np;
     double dv, reduced, tolerance, cell[9];
-    Offset* rows;
+    Offset size, *order;
+    int* sorted_grid;
     int dims[3], blocks, capacity, tiles;
     double height, *cache, *partial, *total, *drift;
     int *grid, *atom, *a, *b;
     double *q, *weight, *direct, *response, *dx[3], *offset[3], *c6,
         *free_volume, *radius0;
-    double *density, *u, *values, *volume, *ratio, *radius, *adjoint, *pair,
-        *site, *energy, *delta;
+    double *density, *u, *shell_energy, *volume, *ratio, *radius, *adjoint,
+        *pair, *site, *energy, *delta;
     int *shell, *failed;
 };
 using Radial = cpu::pw::internal::TsRadial;
@@ -37,7 +40,8 @@ struct Site {
 // Each candidate belongs to one periodic cutoff box. The scan preserves
 // site order so the density update can reduce contiguous site segments.
 template <bool fill>
-__global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan) {
+__global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan,
+                       Offset* indices) {
     Offset i = Offset(blockIdx.x) * block + threadIdx.x;
     if (i >= count)
         return;
@@ -89,6 +93,7 @@ __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan) {
         atomicExch(m.failed, 1);
     double slope = left.slope + (x - t) * (right.slope - left.slope);
     Offset p = scan[i];
+    indices[p] = p;
     m.grid[p] = g;
     m.atom[p] = a;
     for (int k = 0; k < 3; ++k)
@@ -99,12 +104,10 @@ __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan) {
     m.response[p] = slope / s;
 }
 
-__global__ void geometry(Mesh m, const Site* sites, const Offset* scan) {
+__global__ void geometry(Mesh m, const Site* sites) {
     int p = blockIdx.x * block + threadIdx.x;
     if (p >= m.np)
         return;
-    if (p < m.n)
-        m.rows[p] = scan[sites[p].first];
     int a = int((sqrt(8. * p + 1) - 1) * .5);
     int b = p - Offset(a) * (a + 1) / 2;
     m.a[p] = a;
@@ -125,10 +128,23 @@ __device__ double sum(double x) {
     __syncthreads();
     return total;
 }
+// Sorted keys give contiguous runs within each warp. Only the head of
+// each run updates its destination. A long run spans as many blocks as
+// it needs, including when one atom covers the entire mesh.
+__device__ void accumulate(const int* keys, Offset i, Offset size, double value,
+                           double* out) {
+    using Warp = cub::WarpReduce<double>;
+    __shared__ typename Warp::TempStorage temp[block / 32];
+    bool head = !(threadIdx.x % 32) || i >= size || keys[i] != keys[i - 1];
+    double v = Warp(temp[threadIdx.x / 32]).HeadSegmentedSum(value, head);
+    if (head && i < size)
+        atomicAdd(out + keys[i], v);
+    __syncwarp();
+}
 __global__ void contributions(Mesh m) {
-    for (Offset i = Offset(blockIdx.x) * block + threadIdx.x; i < m.rows[m.n];
-         i += Offset(gridDim.x) * block)
-        m.values[i] = m.weight[i] * m.density[m.grid[i]];
+    Offset i = Offset(blockIdx.x) * block + threadIdx.x;
+    double v = i < m.size ? m.weight[i] * m.density[m.grid[i]] : 0;
+    accumulate(m.atom, i, m.size, v, m.volume);
 }
 __global__ void scale(Mesh m) {
     int i = blockIdx.x * block + threadIdx.x;
@@ -220,7 +236,6 @@ __global__ void images(Mesh m) {
 }
 __global__ void combine(Mesh m) {
     int p = blockIdx.x * block + threadIdx.x;
-    double e = 0;
     if (p < m.np) {
         int a = m.a[p], b = m.b[p], s = *m.shell;
         auto* cache = moments(m, p, s, m.radius[a] + m.radius[b]);
@@ -240,17 +255,13 @@ __global__ void combine(Mesh m) {
             }
             m.pair[j] = (s ? m.pair[j] : 0) + v;
             if (!k)
-                e = v;
+                m.shell_energy[p] = v;
             m.partial[j] = 0;
         }
     }
-    e = sum(e);
-    if (!threadIdx.x)
-        atomicAdd(m.total, e);
 }
 __global__ void advance(Mesh m, cudaGraphConditionalHandle handle) {
     double e = *m.total;
-    *m.total = 0;
     *m.energy += e;
     int s = *m.shell;
     // 24s²+2 must fit the signed image index including the final stride.
@@ -277,8 +288,9 @@ __global__ void gather_pairs(Mesh m) {
 }
 __global__ void potential(Mesh m) {
     Offset i = Offset(blockIdx.x) * block + threadIdx.x;
-    if (i < m.rows[m.n])
-        atomicAdd(m.u + m.grid[i], m.adjoint[m.atom[i]] * m.q[i]);
+    Offset j = i < m.size ? m.order[i] : 0;
+    double v = i < m.size ? m.adjoint[m.atom[j]] * m.q[j] : 0;
+    accumulate(m.sorted_grid, i, m.size, v, m.u);
 }
 __global__ void correction_energy(Mesh m) {
     int i = blockIdx.x * block + threadIdx.x;
@@ -291,22 +303,25 @@ __global__ void finalize(Mesh m) {
 }
 __global__ void response(Mesh m) {
     Offset i = Offset(blockIdx.x) * block + threadIdx.x;
-    if (i >= m.rows[m.n])
-        return;
-    int a = m.atom[i], g = m.grid[i];
-    double r2 = 0;
-    for (int k = 0; k < 3; ++k)
-        r2 += m.dx[k][i] * m.dx[k][i];
-    double r = sqrt(r2);
-    double factor = m.dv * m.density[g]
-                    * (m.adjoint[a] * m.direct[i] - m.u[g] * m.response[i]);
-    int lane = 3;
-    for (int k = 0; k < 3; ++k) {
-        double f = factor * (r < 1e-12 ? 1 : m.dx[k][i] / r);
-        atomicAdd(m.site + k * m.n + a, f);
-        for (int l = k; l < 3; ++l)
-            atomicAdd(m.site + lane++ * m.n + a, -f * m.dx[l][i]);
+    double terms[9] = {};
+    if (i < m.size) {
+        int a = m.atom[i], g = m.grid[i];
+        double r2 = 0;
+        for (int k = 0; k < 3; ++k)
+            r2 += m.dx[k][i] * m.dx[k][i];
+        double r = sqrt(r2);
+        double factor = m.dv * m.density[g]
+                        * (m.adjoint[a] * m.direct[i] - m.u[g] * m.response[i]);
+        int lane = 3;
+        for (int k = 0; k < 3; ++k) {
+            double f = factor * (r < 1e-12 ? 1 : m.dx[k][i] / r);
+            terms[k] = f;
+            for (int l = k; l < 3; ++l)
+                terms[lane++] = -f * m.dx[l][i];
+        }
     }
+    for (int k = 0; k < 9; ++k)
+        accumulate(m.atom, i, m.size, terms[k], m.site + k * m.n);
 }
 __global__ void publish_terms(Mesh m, double* force, double* virial) {
     int i = blockIdx.x * block + threadIdx.x;
@@ -344,6 +359,8 @@ struct TsDispersion::Storage {
     std::vector<void*> allocations;
     template <class T>
     T* allocate(size_t n) {
+        if (n > SIZE_MAX / sizeof(T))
+            throw std::length_error("PW TS workspace overflow");
         T* ptr{};
         allocations.push_back(nullptr);
         ATV_CUDA_CHECK(device_malloc(&ptr, std::max<size_t>(n, 1) * sizeof(T)));
@@ -358,10 +375,9 @@ struct TsDispersion::Storage {
                                       cudaMemcpyHostToDevice));
         return ptr;
     }
-    void reduce() {
-        ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(scratch, bytes, m.values,
-                                                       m.volume, m.n, m.rows,
-                                                       m.rows + 1, stream));
+    void reduce_shell() {
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, bytes, m.shell_energy,
+                                              m.total, m.np, stream));
     }
     ~Storage() {
         if (host)
@@ -444,7 +460,6 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     auto* device_sites = d.upload(sites);
     m.free_volume = d.upload(free);
     m.radius0 = d.upload(radius);
-    m.rows = d.allocate<Offset>(m.n + 1);
     m.a = d.allocate<int>(m.np);
     m.b = d.allocate<int>(m.np);
     m.c6 = d.allocate<double>(m.np);
@@ -467,17 +482,15 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     ATV_CUDA_CHECK(cudaMemsetAsync(m.failed, 0, sizeof(int), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(scan + count, 0, sizeof(Offset), stream));
     int blocks = (count + block - 1) / block;
-    screen<false><<<blocks, block, 0, stream>>>(m, device_sites, count, scan);
+    screen<false>
+        <<<blocks, block, 0, stream>>>(m, device_sites, count, scan, nullptr);
     size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, bytes, scan, scan,
                                                  int(count + 1), stream));
     auto* temp = d.allocate<char>(bytes);
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(temp, bytes, scan, scan,
                                                  int(count + 1), stream));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(m.rows + m.n, scan + count, sizeof(Offset),
-                                   cudaMemcpyDeviceToDevice, stream));
-    geometry<<<(m.np - 1) / block + 1, block, 0, stream>>>(m, device_sites,
-                                                           scan);
+    geometry<<<(m.np - 1) / block + 1, block, 0, stream>>>(m, device_sites);
     Offset size;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&size, scan + count, sizeof(size),
                                    cudaMemcpyDeviceToHost, stream));
@@ -491,8 +504,22 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     m.response = d.allocate<double>(size);
     for (auto& x : m.dx)
         x = d.allocate<double>(size);
-    m.values = d.allocate<double>(size);
-    screen<true><<<blocks, block, 0, stream>>>(m, device_sites, count, scan);
+    m.size = size;
+    auto* indices = d.allocate<Offset>(size);
+    m.order = d.allocate<Offset>(size);
+    m.sorted_grid = d.allocate<int>(size);
+    screen<true>
+        <<<blocks, block, 0, stream>>>(m, device_sites, count, scan, indices);
+    // Atom order comes from the stable scan. Sort a permutation for
+    // the transpose contraction without disturbing that order.
+    size_t sort_bytes = 0;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        nullptr, sort_bytes, m.grid, m.sorted_grid, indices, m.order, int(size),
+        0, 32, stream));
+    auto* sort_temp = sort_bytes <= bytes ? temp : d.allocate<char>(sort_bytes);
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        sort_temp, sort_bytes, m.grid, m.sorted_grid, indices, m.order,
+        int(size), 0, 32, stream));
     int failed;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&failed, m.failed, sizeof(int),
                                    cudaMemcpyDeviceToHost, stream));
@@ -516,7 +543,8 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     m.total = d.allocate<double>(1);
     m.drift = d.allocate<double>(3);
     d.ug = d.allocate<cufftDoubleComplex>(setup.gv0.count());
-    d.reduce();
+    m.shell_energy = d.allocate<double>(m.np);
+    d.reduce_shell();
     d.scratch = d.allocate<char>(d.bytes);
     ATV_CUDA_CHECK(cudaMallocHost(&d.host, (1 + 2 * m.n) * sizeof(double)));
 }
@@ -536,9 +564,8 @@ double* TsDispersion::evaluate(double* valence) {
     ATV_CUDA_CHECK(cudaMemsetAsync(m.failed, 0, sizeof(int), stream));
     ATV_CUDA_CHECK(
         cudaMemsetAsync(m.partial, 0, 12LL * m.np * sizeof(double), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(m.total, 0, sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(m.volume, 0, m.n * sizeof(double), stream));
     contributions<<<m.blocks, block, 0, stream>>>(m);
-    d.reduce();
     scale<<<(m.n + block - 1) / block, block, 0, stream>>>(m);
     start<<<1, 1, 0, stream>>>(m, handle);
     const cudaGraphNode_t* tails = nullptr;
@@ -560,6 +587,7 @@ double* TsDispersion::evaluate(double* valence) {
         cudaStreamCaptureModeThreadLocal));
     images<<<m.np * m.tiles, block, 0, stream>>>(m);
     combine<<<(m.np - 1) / block + 1, block, 0, stream>>>(m);
+    d.reduce_shell();
     advance<<<1, 1, 0, stream>>>(m, handle);
     cudaGraph_t sub{};
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &sub));

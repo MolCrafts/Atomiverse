@@ -96,6 +96,8 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear) {
         check(actual.ts_energy_ha, expected.ts_energy_ha);
         constexpr int index[] = {0, 4, 8, 1, 2, 5};
         for (int i = 0; i < 2; ++i) {
+            check(scaled.ts_volumes[i], expected_scaled.ts_volumes[i]);
+            check(scaled.ts_ratios[i], expected_scaled.ts_ratios[i]);
             check(actual.ts_volumes[i], expected.ts_volumes[i]);
             check(actual.ts_ratios[i], expected.ts_ratios[i]);
             for (int k = 0; k < 3; ++k)

@@ -140,7 +140,16 @@ Stress and virial have identical relative errors at the same fixed cell.
 
 The device screens periodic cutoff boxes in parallel and scans the flags
 to compact each site's grid points. It sums the promolecule on the grid
-and uses segmented reductions for the volumes. Pair blocks split each
+and retains atom order for volumes and force response. A radix sort of
+grid indices supplies the reverse traversal for U. Each warp reduces
+contiguous contributions to the same destination before adding its partial
+sum atomically. Long atom segments can span the entire launch. A device
+reduction sums the pair energies before the scalar shell decision.
+CUDA 12.4 or newer is required for the conditional graph. Grid points,
+candidate points and triangular pairs must each fit a signed 32-bit count
+(including the scan sentinel for candidates). Offsets use 64 bits.
+
+Pair blocks split each
 shell into image tiles. A conditional graph repeats until the shell energy
 meets the tolerance. Each pair rechecks the face-height bound with its
 current radii before reusing unit-C6 moments. The bounded cache stores
