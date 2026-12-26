@@ -154,11 +154,8 @@ struct MinimizeHandle {
         using P = std::decay_t<Params>;
         // Named BEFORE the move, and only for the types the wire cannot
         // carry — `if constexpr` keeps the common path free of the string.
-        if constexpr (!wire_carries_v<P>) {
-            if constexpr (std::is_same_v<P, PythonCG>)
-                unmirrored_.push_back("fixed-step Fletcher-Reeves CG");
-            else
-                unmirrored_.push_back(component.name());
+        if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>) {
+            unmirrored_.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
             // registration leaves none behind — so an electrostatic one is
             // remembered here as a typed fact, not re-derived from that
@@ -221,11 +218,20 @@ struct MinimizeHandle {
             || std::is_same_v<P, cpu::task::IsotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::AnisotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::TriclinicCellRelaxParams>
-            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>)
+            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>) {
             // The optimizer slot is singular: LBFGS, CG, FIRE and the four
             // variable-cell relaxers are alternatives, never a stack.
             driver.set_optimizer(std::move(component));
-        else
+            // Only a same-name replacement can succeed. Preserve explicit
+            // phase registrations and leave the mirror intact on rejection.
+            using WireParams = std::conditional_t<std::is_same_v<P, PythonCG>,
+                                                  cpu::task::CGParams, P>;
+            std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
+                return !entry.binding
+                       && std::holds_alternative<WireParams>(entry.params);
+            });
+            fixed_cg_ = std::is_same_v<P, PythonCG>;
+        } else
             static_assert(cpu::task::detail::unsupported_component_v<P>);
 
         if constexpr (wire_carries_v<P>)
@@ -268,9 +274,9 @@ struct MinimizeHandle {
     ///
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const {
-        if (unmirrored_.empty())
+        if (!fixed_cg_ && unmirrored_.empty())
             return;
-        std::string names;
+        std::string names = fixed_cg_ ? "fixed-step Fletcher-Reeves CG" : "";
         for (const std::string& name : unmirrored_) {
             if (!names.empty())
                 names += ", ";
@@ -365,7 +371,8 @@ struct MinimizeHandle {
     }
 
   private:
-    /// `Component::name()` of every registration the Minimize wire cannot
+    bool fixed_cg_ = false;
+    /// Names of non-optimizer registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored_;
     /// True once an unmirrored registration was electrostatic; see

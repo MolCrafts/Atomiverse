@@ -198,7 +198,8 @@ def _lj_dimer_minimize(optimizer: object, criterion: object) -> Minimize:
 # ── ac-001: CG and FIRE reach the analytic LJ minimum ───────────────
 
 
-def test_cg_minimizes_dimer_to_rmin() -> None:
+@pytest.mark.parametrize("replace_fixed", [False, True])
+def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     """Polak-Ribiere+ CG drives a stretched Ar dimer onto r* = 2^(1/6) sigma.
 
     Recipe and gates are regressions/minimizer/geometry (the LBFGS twin):
@@ -212,11 +213,13 @@ def test_cg_minimizes_dimer_to_rmin() -> None:
 
     frame = _dimer_frame(1.2 * _R_STAR)
     opt = _lj_dimer_minimize(
-        CG(),
+        CG(fixed_fletcher_reeves=True) if replace_fixed else CG(),
         ForceConverged(
             ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
         ),
     )
+    if replace_fixed:
+        opt.set_optimizer(CG())
     result = opt.run(frame, 200)
 
     assert abs(_separation(frame) - _R_STAR) < _R_TOL, (
@@ -225,6 +228,16 @@ def test_cg_minimizes_dimer_to_rmin() -> None:
     )
     assert result.converged
     assert "force_converged" in result.stop_reason
+
+
+def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
+    """A refused registration must leave the launcher payload unchanged."""
+    from atomiverse.minimizer import CG
+
+    opt = _lj_dimer_minimize(LBFGS(), ForceConverged())
+    with pytest.raises(ValueError, match="set_optimizer already configured"):
+        opt.set_optimizer(CG(fixed_fletcher_reeves=True))
+    assert opt.run(_dimer_frame(1.2 * _R_STAR), 1).iterations == 1
 
 
 @pytest.mark.parametrize(

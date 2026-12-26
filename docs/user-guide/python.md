@@ -827,7 +827,10 @@ The multi-rank MPI launcher sends the configuration to the workers on
 every `run()`. Its payload supports `PairLJCut`, `NeighborList` and the
 seven optimizers described above, with CG limited to its default policy.
 Fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
-naming the components. Run these configurations locally.
+naming the components. Run these configurations locally. Before the first
+run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
+support if the other components are supported. A rejected optimizer change
+leaves the previous selection in place.
 
 ## Vibrational analysis: frequencies and thermochemistry
 
