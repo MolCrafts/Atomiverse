@@ -1,6 +1,6 @@
 # scf/dispersion
 
-One case; every section below is run by `atv_regressions --case scf/dispersion` and keeps its own oracle record.
+Archived oracle records and standalone cases. See the [molecular BJ replay](molecular-d3-bj/REFERENCE.md) for energy and force comparisons.
 
 
 ## Reference — H₂O molecular DFT-D3 (BJ) dispersion energy (PBE params)
@@ -13,9 +13,9 @@ the **PBE** reference-functional parameters. Basis STO-3G is recorded for
 protocol consistency with the molecular KS path; E_disp does not depend on
 the electronic density or the basis.
 
-Public API: `cpu::scf::D3BJ` (`include/atomiverse/cpu/scf/dftd3.h`). Optional
-fold-in on mean-field methods via `method.d3bj = true` then
-`method.energy_disp()` after `run()`.
+Public API: `cpu::scf::D3BJ` (`include/atomiverse/cpu/scf/dftd3.h`). Mount it with
+`eval.set_evaluator(cpu::scf::D3BJ{})` on a `cpu::Evaluate` driver or compose it
+beside the mean-field method as a separate potential.
 
 Formula (Grimme et al., *J. Comput. Chem.* **32**, 1456 (2011)):
 
@@ -101,7 +101,7 @@ The window is the regression acceptance band.
 
 ### What is checked
 
-`cpu::scf::D3BJ{}.energy(frame)` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
+`cpu::scf::D3BJ{}.run(frame).energy` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
 of the pinned −0.000359468656 Ha. Non-finite or out-of-tolerance exits
 non-zero with `got / want / tol`.
 
