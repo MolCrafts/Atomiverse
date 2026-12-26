@@ -37,7 +37,7 @@ def response(request):
     mf = av.RKS("STO-3G", request.param)
     mf.run(h2_frame())
     assert mf.converged()
-    return av.RKSTDA(mf), request.param
+    return scf.TDA(mf), request.param
 
 
 def test_run_rejects_invalid_count(response):

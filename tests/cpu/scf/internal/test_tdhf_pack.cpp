@@ -389,6 +389,17 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
             EXPECT_NEAR(td_i.omega(s), td_d.omega(s), 1e-8) << "tda root " << s;
     }
 
+    // Coupled rotations require more corrections than the 60-vector
+    // workspace. A restart must preserve all four low Ritz pairs.
+    auto coupled = make_synthetic(22, 10, 0xf00dULL, 0.01);
+    OrbitalHessian large{coupled.det, coupled.eri};
+    TDHFPack direct{large, Channel::singlet};
+    TDHFPack iterative{large, Channel::singlet};
+    iterative.dense_threshold = 0;
+    const auto exact = direct.tda(4), restarted = iterative.tda(4);
+    for (int s = 0; s < 4; ++s)
+        EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
+
     const Water& w = water();
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
         const XcResponseKernel K = w.b3lyp_kernel(ch);

@@ -81,7 +81,7 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``RKSTDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
+``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
     Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
     Triplets have zero transition dipoles and oscillator strengths.
 
@@ -203,7 +203,6 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
-TDA = _cpp.TDA
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 Stability = _cpp.Stability
@@ -222,6 +221,20 @@ __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
 __all__ += ["RKSTDA", "TDDFT"]
 __all__ += ["RESPCharges"]
+
+
+class TDA(_cpp.TDA):
+    """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
+
+    Call the reference's run(frame) before requesting roots. RKS uses
+    RKSTDA for local, GGA and global hybrid functionals.
+    """
+
+    def __new__(cls, rhf):
+        if isinstance(rhf, RKS):
+            return RKSTDA(rhf)
+        return super().__new__(cls)
+
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

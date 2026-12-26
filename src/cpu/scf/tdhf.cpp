@@ -275,8 +275,13 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         // Ritz vectors + residuals for the k lowest roots.
         std::vector<RealVector> x(static_cast<std::size_t>(k)),
             res(static_cast<std::size_t>(k));
+        // Thick restart as in stability.cpp. Rotate the cached products
+        // with the basis so retaining nearby roots costs no kernel calls.
+        const bool restart = m == max_subspace && m < n;
+        const int keep = restart ? 2 * k : k;
+        std::vector<RealVector> next_v, next_w;
         bool all_conv = true;
-        for (int s = 0; s < k; ++s) {
+        for (int s = 0; s < keep; ++s) {
             RealVector xs = xt::zeros<double>({static_cast<std::size_t>(n)});
             RealVector as = xt::zeros<double>({static_cast<std::size_t>(n)});
             for (int p = 0; p < m; ++p) {
@@ -286,6 +291,12 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                     as(r) += c * W[static_cast<std::size_t>(p)](r);
                 }
             }
+            if (restart) {
+                next_v.push_back(xs);
+                next_w.push_back(as);
+                if (s >= k)
+                    continue;
+            }
             RealVector rs = as - w(s) * xs;
             if (std::sqrt(vdot(rs, rs)) >= kDavidsonResTol)
                 all_conv = false;
@@ -293,18 +304,19 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
             res[static_cast<std::size_t>(s)] = std::move(rs);
         }
 
+        if (restart && !all_conv) {
+            V.swap(next_v);
+            W.swap(next_w);
+        }
         bool expanded = false;
-        bool cap_blocked = false;
         if (!all_conv && m < n) {
             for (int s = 0; s < k; ++s) {
                 if (std::sqrt(vdot(res[static_cast<std::size_t>(s)],
                                    res[static_cast<std::size_t>(s)]))
                     < kDavidsonResTol)
                     continue;
-                if (static_cast<int>(V.size()) >= max_subspace) {
-                    cap_blocked = true;
+                if (static_cast<int>(V.size()) >= max_subspace)
                     break;
-                }
                 RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
                 for (int r = 0; r < n; ++r) {
                     double denom = w(s) - diag(r);
@@ -319,14 +331,11 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 }
             }
         }
-        if (!all_conv && cap_blocked && !expanded)
+        if (!all_conv && !expanded)
             throw std::runtime_error(
-                "TDHFPack::tda: Davidson did not converge within the "
-                "subspace cap ("
-                + std::to_string(max_subspace)
-                + " vectors, n_ov = " + std::to_string(n) + ") — no fallback");
+                "TDHFPack::tda: Davidson stalled above the residual tolerance");
 
-        if (all_conv || m == n || !expanded) {
+        if (all_conv) {
             Roots out;
             out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
             out.X = xt::zeros<double>(
