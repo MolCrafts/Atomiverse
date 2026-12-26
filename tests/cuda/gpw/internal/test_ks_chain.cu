@@ -776,9 +776,9 @@ void spin_matches_cpu(const UniformGrid& grid,
 }
 } // namespace
 
-TEST_P(KsChainDevice, RunCompactUksMatchesCpuAcrossSparseChunks) {
+TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp) {
     const auto grid = cubic_grid(12, 6.);
-    constexpr int nb = 9;
+    constexpr int nb = 37;
     ATV::cpu::gpw::CompactBasisGrid basis;
     basis.npts = grid.npts();
     basis.weight = grid.weight();
@@ -787,7 +787,9 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuAcrossSparseChunks) {
         if (g % 5 == 0)
             continue;
         basis.gidx.push_back(g);
-        for (int u : {0, 2, 8}) {
+        for (int u = 0; u < nb; ++u) {
+            if (u == 1 || (g % 7 && u != 0 && u != 2 && u != 8))
+                continue;
             if (u == 2 && g % 3 == 0)
                 continue;
             basis.fu.push_back(u);
@@ -795,7 +797,7 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuAcrossSparseChunks) {
         }
         basis.off.push_back(basis.fu.size());
     }
-    std::vector<double> pa(nb * nb, 0.03), pb(nb * nb, -0.01);
+    std::vector<double> pa(nb * nb, 0.03), pb(nb * nb, -0.001);
     for (int u = 0; u < nb; ++u) {
         pa[u * nb + u] = 0.5;
         pb[u * nb + u] = 0.2;

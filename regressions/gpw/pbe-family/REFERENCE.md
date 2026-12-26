@@ -134,13 +134,14 @@ Vσᵤᵥ = Σg w Vσ(g) χᵤ(g) χᵥ(g) preserves the energy derivative even 
 several periodic images contribute to one orbital. No product weight
 threshold depends on the trial density.
 
-Setup indexes populated upper 4 × 4 AO tiles in chunks of 512 active
-points. One warp per tile element reduces both spins over the chunk.
-A second kernel sums chunks in grid order and mirrors the result.
-For k nonzeros per point and T populated tile–chunk pairs, density
-work is O(Σg k(g)²). Integration scans at most k(g) entries per point
-per tile element, with 16 pairs of FP64 partials per populated tile–chunk
-pair. Neither operation requires floating-point atomics.
+One warp processes each active grid point. For density, lanes contract
+distinct basis rows and reduce both spin sums with CUB. For integration,
+lanes distribute each row’s upper triangle across columns and atomically
+add the two weighted contributions to the output matrices. A separate
+parallel pass mirrors the upper triangles. For k nonzeros per point and
+n basis functions, work is O(Σg k(g)² + n²). Beyond the uploaded compact
+grid, fields and output matrices, neither contraction needs a global
+workspace. The order of additions may vary between launches.
 
 ## Status
 
