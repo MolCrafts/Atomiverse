@@ -16,8 +16,9 @@ for count in tokens:
     n = int(count)
     nt, bonded = map(int, islice(tokens, 2))
     box, cutoff, gamma, solute, solvent, k = map(float, islice(tokens, 6))
-    types = np.array(list(islice(tokens, 2 * nt)), float).reshape(nt, 2)
-    particles = np.array(list(islice(tokens, 5 * n)), float).reshape(n, 5)
+    types = np.fromiter(tokens, float, count=2 * nt).reshape(nt, 2)
+    particles = np.fromiter(tokens, float, count=5 * n).reshape(n, 5)
+    cutoff *= 10  # nm to Å for both the potential and the neighbor list
     factor = (
         from_style("real").coulomb_constant * 0.4184 * (1 / solvent - 1 / solute) / k
     )
@@ -29,14 +30,14 @@ for count in tokens:
         else mode.CutoffNonPeriodic
         if cutoff
         else mode.NoCutoff,
-        cutoff * 10,
+        cutoff,
         solute * factor,
         solvent * factor,
         gamma,
     )
     driver = av.Evaluate(units="real").set_evaluator(gb)
     if cutoff:
-        driver.set_neighbor(av.NeighborList(10 * cutoff, 0.5))
+        driver.set_neighbor(av.NeighborList(cutoff, 0.5))
 
     frame = molpy.Frame()
     frame.meta["units_style"] = "real"
