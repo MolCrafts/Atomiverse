@@ -76,13 +76,9 @@ inline int mk_count(double density, double r) {
 struct MkDirection {
     double rho, cosine, sine, z;
 };
-inline MkDirection mk_direction(int k, int n) {
-    const double golden = kPi * (3.0 - std::sqrt(5.0));
-    const double z = 1.0 - 2.0 * (k + 0.5) / n;
-    const double phi = k * golden;
-    return {std::sqrt(std::max(0.0, 1.0 - z * z)), std::cos(phi), std::sin(phi),
-            z};
-}
+// Compile the spiral once so host contraction flags in CUDA translation
+// units cannot change the last bit of the radial component.
+MkDirection mk_direction(int k, int n);
 inline void check_chelpg(int atoms, double spacing_ang, double band_ang) {
     if (!atoms)
         throw std::invalid_argument("CHELPG grid requires at least one atom");

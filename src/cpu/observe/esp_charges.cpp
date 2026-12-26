@@ -20,6 +20,14 @@
 namespace ATV {
 namespace cpu {
 
+internal::MkDirection internal::mk_direction(int k, int n) {
+    const double golden = kPi * (3.0 - std::sqrt(5.0));
+    const double z = 1.0 - 2.0 * (k + 0.5) / n;
+    const double phi = k * golden;
+    return {std::sqrt(std::max(0.0, std::fma(-z, z, 1.0))), std::cos(phi),
+            std::sin(phi), z};
+}
+
 namespace {
 
 using scf::MeanFieldOutputs;
