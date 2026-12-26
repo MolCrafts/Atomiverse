@@ -1,12 +1,10 @@
 #include "atomiverse/cpu/potentials/bond_morse.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 namespace ATV::cpu {
 
@@ -28,12 +26,8 @@ BondMorse::BondMorse(std::vector<double> D0, std::vector<double> alpha,
 void BondMorse::build(const BuildContext& ctx) {
     cache_.flat.reserve(std::size_t{3} * ctx.frame.capacity()
                         * ctx.frame.meta.get(kBondPerAtom));
-    int threads = 1;
-#ifdef _OPENMP
-    threads = omp_get_max_threads();
-#endif
     if (auto* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void BondMorse::compute(const LaunchContext& ctx) {
@@ -78,6 +72,8 @@ void BondMorse::compute(const LaunchContext& ctx) {
     forces.for_each_chunk(
         n, cache_.rows, md::ForcePass::kMinTermsPerThread,
         [tuples](int begin, int end) {
+            if (begin == end)
+                return std::pair{0, 0};
             // Owners are ordered by row. Partners can lie on either side.
             int lo = tuples[3 * begin], hi = tuples[3 * (end - 1)];
             for (int t = begin; t < end; ++t) {

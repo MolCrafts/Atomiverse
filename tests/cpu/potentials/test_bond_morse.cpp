@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/bond_morse.h"
+#include "force_determinism_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -87,6 +88,13 @@ TEST_F(BondMorse, LaunchRefreshesMixedTopologyWithSharedEndpoint) {
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 3);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -12 * std::log(2.));
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 12 * std::log(2.));
+}
+
+TEST_F(BondMorse, LaunchIsReproduciblePerThreadCount) {
+    auto chain = atv_test::potentials::jittered_chain(8193, 1., 21.);
+    chain.add_bond(8192, 0, 0);
+    atv_test::potentials::expect_launch_bit_reproducible(
+        [] { return cpu::BondMorse({2.5}, {1.75}, {1.25}); }, chain, ctx);
 }
 
 TEST_F(BondMorse, LaunchRejectsUnknownTypeBeforeWriting) {

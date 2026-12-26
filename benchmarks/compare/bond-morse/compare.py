@@ -130,17 +130,17 @@ if __name__ == "__main__":
                 ),
                 fmt="%d",
             )
-        info = dict(
-            atoms=N,
-            bonds=len(first),
-            steps=STEPS,
-            threads=1,
-            lammps=sim.version(),
-            dt=DT,
-            skin=SKIN,
-            cutoff=CUTOFF,
-            load_before=os.getloadavg(),
-        )
+        info = {
+            "atoms": N,
+            "bonds": len(first),
+            "steps": STEPS,
+            "threads": 1,
+            "lammps": sim.version(),
+            "dt": DT,
+            "skin": SKIN,
+            "cutoff": CUTOFF,
+            "load_before": os.getloadavg(),
+        }
         times = []
         for trial in range(5):
             cpu = cpu_run()

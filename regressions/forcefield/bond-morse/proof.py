@@ -41,12 +41,14 @@ def evaluate(case, driver_type):
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     np.testing.assert_array_equal(atoms["tag"][order], case["tags"])
-    result = dict(
-        energy=float(frame.meta["energy"]),
-        ebond=float(frame.meta["energy_bond"]),
-        forces=np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order].tolist(),
-        virial=np.asarray(frame.meta["stress"]).tolist(),
-    )
+    result = {
+        "energy": float(frame.meta["energy"]),
+        "ebond": float(frame.meta["energy_bond"]),
+        "forces": np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[
+            order
+        ].tolist(),
+        "virial": np.asarray(frame.meta["stress"]).tolist(),
+    }
     for key, value in result.items():
         observed, expected = np.asarray(value), np.asarray(case[key])
         if observed.shape != expected.shape or not (

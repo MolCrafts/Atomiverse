@@ -40,20 +40,20 @@ def pins(sim):
         forces = list(sim.gather_atoms("f", 1, 3))
         pressure = sim.extract_compute("pv", 0, 1)
         scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")
-        yield dict(
-            id=name,
-            version=sim.version(),
-            units="metal",
-            side=20,
-            tags=list(sim.gather_atoms("id", 0, 1)),
-            positions=xyz,
-            bonds=bonds,
-            params=params,
-            ebond=sim.get_thermo("ebond"),
-            energy=sim.get_thermo("pe"),
-            forces=[forces[i : i + 3] for i in range(0, len(forces), 3)],
-            virial=[pressure[i] * scale for i in range(6)],
-        )
+        yield {
+            "id": name,
+            "version": sim.version(),
+            "units": "metal",
+            "side": 20,
+            "tags": list(sim.gather_atoms("id", 0, 1)),
+            "positions": xyz,
+            "bonds": bonds,
+            "params": params,
+            "ebond": sim.get_thermo("ebond"),
+            "energy": sim.get_thermo("pe"),
+            "forces": [forces[i : i + 3] for i in range(0, len(forces), 3)],
+            "virial": [pressure[i] * scale for i in range(6)],
+        }
 
 
 if __name__ == "__main__":
