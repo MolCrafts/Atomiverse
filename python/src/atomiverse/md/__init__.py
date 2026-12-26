@@ -496,9 +496,9 @@ class MD:
 
         The slot is plural: each call appends another term and the driver
         sums them, so a full force field is several calls (a pair style, a
-        bond style, an electrostatic model, …). The accepted component
-        types are whatever this extension binds; an unsupported one raises
-        ``TypeError`` listing them.
+        bond style, an electrostatic model, …). On CPU, an unsupported component
+        raises ``TypeError`` listing the accepted types, including both LJ
+        wall styles.
 
         Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
         each face alive, applies it before the first kick and after each
@@ -550,13 +550,10 @@ class MD:
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
-        if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
-                        _cpp.ChargingWork, FixOscillatingEfield)
-        ):
+        if self.device == "cuda":
             self._cpp.set_evaluator(component)
         else:
-            _bind_evaluator(self._cpp, component)
+            _bind_evaluator(self._cpp, component, _MD_EVALUATORS)
         self._built = False
         return self
 
@@ -786,6 +783,11 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 
 #: Electrode work in eV from fixed potentials [V] and current charges [e].
 ChargingWork = _cpp.ChargingWork
+
+_MD_EVALUATORS = (
+    _cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
+    ChargingWork, FixOscillatingEfield,
+)
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.

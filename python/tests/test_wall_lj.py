@@ -52,6 +52,11 @@ def test_evaluate_rejects_contact(wall, argon_frame):
         driver.run(argon_frame)
 
 
+def test_md_lists_supported_wall(wall):
+    with pytest.raises(TypeError, match=wall.__name__):
+        MD(units="lj").set_evaluator(object())
+
+
 def test_md_borrows_and_freezes_registration(wall, argon_frame):
     driver = MD(units="lj")
     driver.set_integrator(VelocityVerlet(0.001))

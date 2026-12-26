@@ -206,8 +206,8 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
-    template <int P>
-    void set_wall(cpu::md::FixWallLJ<P>& wall) {
+    template <typename Wall>
+    void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
         driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
         unmirrored_.push_back(wall.name());
@@ -1398,10 +1398,8 @@ void bind_md(nb::module_& m) {
             .def_prop_ro("last_reaction", &Wall::last_reaction,
                          "Signed axial force on this face in energy/length, "
                          "local to this rank.");
-        md.def(
-            "set_evaluator",
-            [](MdHandle& self, Wall& wall) { self.set_wall(wall); },
-            nb::arg("wall"), nb::keep_alive<1, 2>());
+        md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"),
+               nb::keep_alive<1, 2>());
     };
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
