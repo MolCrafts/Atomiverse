@@ -1,5 +1,6 @@
 #include "atomiverse/cuda/scf/xdm.cuh"
 #include <gtest/gtest.h>
+#include <limits>
 
 namespace {
 using namespace ATV;
@@ -61,6 +62,10 @@ TEST(XDM, RunRejectsInvalidMetricAndCoincidentCenters) {
     SlaterDeterminant bad(RealMatrix{{2., 0.}, {0., 1.}}, RealVector{0., 1.},
                           RealVector{1., 0.}, 1);
     EXPECT_THROW(model.run(frame, bad), std::runtime_error);
+    SlaterDeterminant nonfinite(
+        RealMatrix{{std::numeric_limits<double>::quiet_NaN(), 0.}, {0., 1.}},
+        RealVector{0., 1.}, RealVector{1., 0.}, 1);
+    EXPECT_THROW(model.run(frame, nonfinite), std::invalid_argument);
     frame.span(kAtom_x)[1] = 0;
     EXPECT_THROW(model.run(frame, bad), std::invalid_argument);
     EXPECT_TRUE(model.atoms().empty());

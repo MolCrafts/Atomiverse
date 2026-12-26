@@ -109,15 +109,19 @@ cmake --build "$b/gpu" --target molecular_xdm molecular_xdm_cuda --parallel
 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python "$r/check.py" "$b/gpu/molecular_xdm" "$b/atoms" "$b/gpu/molecular_xdm_cuda"
 ```
 
-Device setup gathers the occupied columns C, forms the raw s/p Gaussian
-overlap S and checks tr(PS) = L and PSP = P with P = CCᵀ. For exponents
+CUDA accepts up to 65,535 AOs, subject to available device memory. It
+uses FP64 in every precision mode. Device setup gathers the occupied
+columns C and uses the shared s/p Gaussian overlap launcher with the
+same primitive-normalized STO-3G contractions on both sides. It checks tr(PS) = L and PSP = P with P = CCᵀ. For exponents
 α and β the product center is (αA + βB)/(α + β). Equal Cartesian p
 directions add the variance 1/[2(α + β)] to the product of displacements.
 The radial nodes and inverse interatomic distances are computed once.
 
 Each batch holds up to 8192 points. Independent point and atom lanes
-evaluate neutral splines and share distances across Becke products. A
-product stops only when it reaches zero. Cooperative reductions form the
+evaluate neutral splines and share distances across Becke products. Four
+lanes per point and candidate atom each multiply every fourth partner,
+stopping at zero. Warp shuffles combine the four partial products
+without storing a point-by-pair array. Cooperative reductions form the
 two partition denominators and, after one five-panel FP64 GEMM, the
 occupied orbital sums. Each point solves the same bounded hole equation.
 Block sums accumulate across batches and reduce to one record per atom.

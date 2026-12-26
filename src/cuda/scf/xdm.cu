@@ -5,9 +5,11 @@
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/xdm.cuh"
 #include <cub/block/block_reduce.cuh>
 #include <cublas_v2.h>
+#include <limits>
 #include <memory>
 
 namespace ATV::cuda::scf {
@@ -28,9 +30,10 @@ struct Center {
 struct Cubic {
     double a, b, c, d;
 };
-struct Shell {
-    double alpha[3], coeff[3], max_c;
-    int center, cart;
+struct Basis {
+    const double *alpha, *coeff;
+    const int *center, *cart;
+    double* max_c;
 };
 struct Grid {
     double *x, *y, *z, *weight, *hole, *distance, *neutral, *product;
@@ -60,12 +63,14 @@ __global__ void separations(int n, const Center* centers, double* inverse,
     auto a = centers[i].pos, b = centers[j].pos;
     double x = a.x - b.x, y = a.y - b.y, z = a.z - b.z,
            r = sqrt(x * x + y * y + z * z);
-    if (!isfinite(r) || r <= 1e-5)
+    if (!isfinite(r) || r <= 1e-5) {
         atomicOr(&status->invalid, 2);
+        r = 1;
+    }
     inverse[size_t(i) * n + j] = 1 / r;
 }
 
-__global__ void gather(Shell* shells, const double* raw, const int* columns,
+__global__ void gather(double* maxima, const double* raw, const int* columns,
                        int k, int no, double* coeff, Status* status) {
     using Max = cub::BlockReduce<double, lanes>;
     __shared__ Max::TempStorage temp;
@@ -73,39 +78,16 @@ __global__ void gather(Shell* shells, const double* raw, const int* columns,
     double m = 0;
     for (int j = threadIdx.x; j < no; j += lanes) {
         double c = raw[size_t(columns[j]) * k + i];
-        if (!isfinite(c))
+        if (!isfinite(c)) {
             atomicOr(&status->invalid, 4);
+            c = 0;
+        }
         coeff[size_t(i) * no + j] = c;
         m = fmax(m, fabs(c));
     }
     m = Max(temp).Reduce(m, ::cuda::maximum<>{});
     if (!threadIdx.x)
-        shells[i].max_c = m;
-}
-
-// Raw STO-3G contractions. The s/p Gaussian product has mean P and
-// Cartesian variance 1/(2p). Keep FP64 even in reduced precision builds.
-__global__ void overlap(const Shell* shells, const Center* centers, int k,
-                        double* matrix) {
-    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
-    if (j >= k)
-        return;
-    auto a = shells[i], b = shells[j];
-    auto x = centers[a.center].pos, y = centers[b.center].pos;
-    double d[] = {y.x - x.x, y.y - x.y, y.z - x.z};
-    double rr = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], sum = 0;
-    for (int u = 0; u < 3; ++u)
-        for (int v = 0; v < 3; ++v) {
-            double l = a.alpha[u], r = b.alpha[v], p = l + r,
-                   t = std::numbers::pi / p;
-            double f = (a.cart < 0 ? 1 : r * d[a.cart] / p)
-                       * (b.cart < 0 ? 1 : -l * d[b.cart] / p);
-            if (a.cart >= 0 && a.cart == b.cart)
-                f += 0.5 / p;
-            sum += a.coeff[u] * b.coeff[v] * exp(-l * r * rr / p) * t * sqrt(t)
-                   * f;
-        }
-    matrix[size_t(i) * k + j] = sum;
+        maxima[i] = m;
 }
 
 __global__ void validate(int k, const double* p, const double* ps,
@@ -140,7 +122,7 @@ __global__ void grid_points(Grid g, int first, int count, const Center* centers,
     const double r = sqrt(dx * dx + dy * dy + dz * dz);
     g.distance[i * batch + p] = r;
 
-    const double q = r / (r + a.scale);
+    const double q = isfinite(r) ? r / (r + a.scale) : 0;
     const size_t k = static_cast<size_t>(q * a.count);
     const size_t j = k < a.count ? k : a.count - 1;
     const auto c = spline[a.offset + j];
@@ -150,11 +132,15 @@ __global__ void grid_points(Grid g, int first, int count, const Center* centers,
     g.neutral[i * batch + p] = density;
 }
 
-// Products for different candidate owners are independent.
+// Four groups of eight adjacent points per warp. Each group takes
+// every fourth partner, then exchanges products for the same point.
+constexpr int partners = 4;
 __global__ void partition(Grid g, int n, const double* inverse) {
-    int p = blockIdx.x * lanes + threadIdx.x, i = blockIdx.y;
+    constexpr int span = 32 / partners;
+    int p = (blockIdx.x * lanes + threadIdx.x) / 32 * span + threadIdx.x % span;
+    int i = blockIdx.y, group = threadIdx.x % 32 / span;
     double r = g.distance[i * batch + p], product = 1;
-    for (int k = 0; k < n && product != 0; ++k) {
+    for (int k = group; k < n && product != 0; k += partners) {
         if (i == k)
             continue;
         double u = (r - g.distance[k * batch + p]) * inverse[size_t(i) * n + k];
@@ -162,7 +148,10 @@ __global__ void partition(Grid g, int n, const double* inverse) {
             u *= 1.5 - 0.5 * u * u;
         product *= 0.5 * (1 - u);
     }
-    g.product[i * batch + p] = product;
+    for (int offset = span; offset < 32; offset *= 2)
+        product *= __shfl_xor_sync(0xffffffff, product, offset);
+    if (!group)
+        g.product[i * batch + p] = product;
 }
 
 constexpr int rows = 8;
@@ -204,26 +193,28 @@ __global__ void weights(Grid g, int first, int count, int n, const Node* nodes,
 
 // The five panels of each AO are stacked along the contiguous GEMM
 // dimension. As in postg, screen each primitive before taking the trace.
-__global__ void gaussian(Grid g, const Center* centers, const Shell* shells,
-                         int pitch, double* ao) {
+__global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch,
+                         double* ao) {
     const int p = blockIdx.x * lanes + threadIdx.x;
-    const auto s = shells[blockIdx.y];
-    const auto a = centers[s.center].pos;
+    const int i = blockIdx.y, cart = basis.cart[i];
+    const auto a = centers[basis.center[i]].pos;
+    const double max_c = basis.max_c[i];
     const double d[] = {g.x[p] - a.x, g.y[p] - a.y, g.z[p] - a.z};
     const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-    const double poly = s.cart < 0 ? 1 : d[s.cart];
+    const double poly = cart < 0 ? 1 : d[cart];
     double v[5] = {};
     for (int j = 0; j < 3; ++j) {
-        const double u = 2 * s.alpha[j], f = s.coeff[j] * exp(-s.alpha[j] * r2);
-        if (fabs(poly * f) * s.max_c > 1e-15)
+        const double alpha = basis.alpha[3 * i + j], u = 2 * alpha,
+                     f = basis.coeff[3 * i + j] * exp(-alpha * r2);
+        if (fabs(poly * f) * max_c > 1e-15)
             v[0] += poly * f;
         for (int k = 0; k < 3; ++k) {
-            const double dp = k == s.cart, b = u * d[k];
+            const double dp = k == cart, b = u * d[k];
             const double grad = (dp - b * poly) * f,
                          lap = ((b * b - u) * poly - 2 * b * dp) * f;
-            if (fabs(grad) * s.max_c > 1e-15)
+            if (fabs(grad) * max_c > 1e-15)
                 v[k + 1] += grad;
-            if (fabs(lap) * s.max_c > 1e-15)
+            if (fabs(lap) * max_c > 1e-15)
                 v[4] += lap;
         }
     }
@@ -287,8 +278,11 @@ __global__ void polarize(const Center* centers, const Atom* partial,
     if (threadIdx.x == 0) {
         a.alpha = a.volume * centers[i].alpha / centers[i].volume;
         if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0)
-            || !isfinite(a.m1 + a.m2 + a.m3 + a.alpha + a.population))
+            || !isfinite(a.m1 + a.m2 + a.m3 + a.alpha + a.population)) {
             atomicOr(&status->invalid, 1);
+            // Keep the pair denominators positive until retrieval rejects the run.
+            a = {1, 1, 1, 1, 1, 1};
+        }
         atoms[i] = a;
     }
 }
@@ -427,17 +421,22 @@ double XDM::run(const cpu::Frame& frame,
                            ref->z == 1 ? 40 : 60});
         radial_count += centers.back().nr;
     }
-    std::vector<Shell> shells(nao);
+    // ShellList carries primitive normalization already. Both sides of
+    // the overlap and the derivative panels use those exact coefficients.
+    std::vector<double> alpha(3 * nao), contraction(3 * nao), pos(3 * nao);
+    std::vector<int> l(nao), cart(nao), index(nao), offset(nao + 1);
     for (int i = 0; i < nao; ++i) {
         const auto& s = in.shells.shells[i];
-        auto& out = shells[i];
         if (s.n_prim != 3)
             throw std::logic_error("XDM expected STO-3G contraction");
-        std::copy_n(s.alpha, 3, out.alpha);
-        std::copy_n(s.coeff, 3, out.coeff);
-
-        out.center = in.shells.atom_of[i];
-        out.cart = s.l ? s.cart : -1;
+        std::copy_n(s.alpha, 3, alpha.data() + 3 * i);
+        std::copy_n(s.coeff, 3, contraction.data() + 3 * i);
+        std::copy_n(in.mol.atoms[in.shells.atom_of[i]].pos, 3,
+                    pos.data() + 3 * i);
+        l[i] = s.l;
+        cart[i] = s.l ? s.cart : -1;
+        index[i] = i;
+        offset[i + 1] = 3 * (i + 1);
     }
 
     Workspace w;
@@ -463,7 +462,12 @@ double XDM::run(const cpu::Frame& frame,
     auto atoms = reinterpret_cast<Atom*>(status + 1);
     auto forces = reinterpret_cast<double3*>(atoms + n);
     auto a = w.upload<Center>(centers);
-    auto s = w.upload<Shell>(shells);
+    Basis s{w.upload<double>(alpha), w.upload<double>(contraction),
+            w.upload<int>(in.shells.atom_of), w.upload<int>(cart),
+            w.alloc<double>(nao)};
+    auto xyz = w.upload<double>(pos);
+    auto angular_momentum = w.upload<int>(l), identity = w.upload<int>(index),
+         starts = w.upload<int>(offset);
     auto cubics = w.upload<Cubic>(spline);
     auto nodes = w.alloc<Node>(radial_count);
     auto dirs = w.upload<leb::Point>(leb::grid_194);
@@ -484,8 +488,18 @@ double XDM::run(const cpu::Frame& frame,
     radial<<<n, 64, 0, stream>>>(a, nodes);
     separations<<<dim3((n + lanes - 1) / lanes, n), lanes, 0, stream>>>(
         n, a, sep, status);
-    gather<<<nao, lanes, 0, stream>>>(s, raw, columns, nao, no, coeff, status);
-    overlap<<<matrix, lanes, 0, stream>>>(s, a, nao, metric);
+    gather<<<nao, lanes, 0, stream>>>(s.max_c, raw, columns, nao, no, coeff,
+                                      status);
+    // The shared FP64 launcher uses a signed linear index. Split wide
+    // matrices by columns so rounding the grid up cannot overflow.
+    const int columns_per_launch =
+        (std::numeric_limits<int>::max() - lanes) / nao;
+    for (int j = 0; j < nao; j += columns_per_launch)
+        launch_overlap_minao_sp(
+            metric + size_t(j) * nao, s.alpha, s.coeff, xyz, angular_momentum,
+            identity, s.cart, nao, 3, s.alpha, s.coeff, starts,
+            angular_momentum, identity, identity + j, s.cart + j,
+            std::min(nao - j, columns_per_launch), xyz, stream);
     // SlaterDeterminant::validate for integer occupations. Reuse S for PSP.
     check_blas(cublasDgemm(w.blas, CUBLAS_OP_T, CUBLAS_OP_N, nao, nao, no, &one,
                            coeff, no, coeff, no, &zero, p, nao));
@@ -501,7 +515,7 @@ double XDM::run(const cpu::Frame& frame,
         const dim3 slab(blocks, n);
         grid_points<<<slab, lanes, 0, stream>>>(g, first, count, a, nodes, dirs,
                                                 cubics);
-        partition<<<slab, lanes, 0, stream>>>(g, n, sep);
+        partition<<<dim3(blocks * partners, n), lanes, 0, stream>>>(g, n, sep);
         weights<<<pitch / 32, dim3(32, rows), 0, stream>>>(g, first, count, n,
                                                            nodes, dirs);
         gaussian<<<dim3(blocks, nao), lanes, 0, stream>>>(g, a, s, pitch, ao);
