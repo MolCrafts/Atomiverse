@@ -94,7 +94,7 @@ void DampedPair<DSF>::build(const BuildContext& ctx) {
 }
 
 template <bool DSF>
-void DampedPair<DSF>::compute(const LaunchContext& ctx) {
+void DampedPair<DSF>::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     if (!ctx.runtime.md.pair_list)
         throw std::runtime_error("Add a NeighborList before damped Coulomb");

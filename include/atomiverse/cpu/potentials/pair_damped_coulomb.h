@@ -1,6 +1,7 @@
 #pragma once
 
-#include "atomiverse/cpu/component/pair_evaluator.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/potentials/internal/damped_coulomb.h"
 
@@ -8,13 +9,13 @@ namespace ATV::cpu {
 namespace internal {
 
 template <bool DSF>
-class DampedPair final : public PairPotential {
+class DampedPair final : public Potential, public NeighborConsumer {
   public:
     /// @brief Standalone damped electrostatics with no reciprocal solver.
     /// @param alpha Nonnegative damping [inverse run length].
     /// @param cutoff Positive truncation radius [run length].
     DampedPair(double alpha, double cutoff)
-        : PairPotential(cutoff), law_(alpha, cutoff) {}
+        : cutoff_(cutoff), law_(alpha, cutoff) {}
     /// @brief LAMMPS pair style.
     /// @return Style identifier.
     std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
@@ -47,11 +48,28 @@ class DampedPair final : public PairPotential {
     /// @param k Positive constant [energy length / charge²].
     /// @return This evaluator.
     DampedPair& set_coulomb_constant(double k) &;
+    /// @brief Schedule this force at the pair level.
+    /// @return Pair term for rRESPA.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
+    /// @brief Request a neighbor list.
+    /// @return This evaluator's neighbor requirements.
+    const NeighborConsumer* as_neighbor_consumer() const override {
+        return this;
+    }
+    /// @brief Interaction radius.
+    /// @return Cutoff in run length units.
+    AccReal pair_cutoff() const { return cutoff_; }
+    /// @brief Required neighbor coverage.
+    /// @return Cutoff in run length units.
+    AccReal neighbor_cutoff() const override { return pair_cutoff(); }
+    void launch(const LaunchContext& ctx) override;
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext&) override { loop_.reset(); }
 
   private:
-    void compute(const LaunchContext& ctx) override;
+    AccReal cutoff_;
     potentials::internal::DampedCoulomb<DSF> law_;
     double constant_ = 0;
     std::array<double, 3> excluded_{};

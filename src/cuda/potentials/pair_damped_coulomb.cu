@@ -51,7 +51,7 @@ struct DampedPair<DSF>::State {
 
 template <bool DSF>
 DampedPair<DSF>::DampedPair(double alpha, double cutoff)
-    : Pair(cutoff), state_(std::make_unique<State>(alpha, cutoff)) {}
+    : cutoff_(cutoff), state_(std::make_unique<State>(alpha, cutoff)) {}
 template <bool DSF>
 DampedPair<DSF>::~DampedPair() = default;
 template <bool DSF>
@@ -92,7 +92,7 @@ void DampedPair<DSF>::invalidate_inputs(InputChange changes,
 }
 
 template <bool DSF>
-void DampedPair<DSF>::compute(const LaunchContext& ctx) {
+void DampedPair<DSF>::launch(const LaunchContext& ctx) {
     state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_));
     const auto& f = ctx.frame;
     if (ctx.energy_requested && f.capacity() > 0) {
