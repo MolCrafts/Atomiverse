@@ -300,9 +300,9 @@ struct PrimitiveQuartet {
 
 } // namespace
 
-TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
-    // Four displaced xxx primitives. The diagonal is the center times the
-    // Gaussian sixth moment, including the original contraction weight.
+TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesGaussianMomentsThroughG) {
+    // For xxx and zzzz the diagonal is the center times the sixth and
+    // eighth Gaussian moments respectively, with original contraction weights.
     PrimitiveQuartet q(0);
     cuda::scf::SCFWorkspace ws;
     ws.n = q.n;
@@ -310,25 +310,30 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
     ws.d_shell_coeff = q.d_coefficient;
     ws.d_shell_center = q.d_center;
     ws.d_ao_shell = q.d_ao_shell;
-    ws.d_ao_cart = q.d_ao_cart;
-    const std::array<int, 4> angular{3, 3, 3, 3};
-    const std::array<int, 5> offsets{0, 1, 2, 3, 4};
-    ws.d_shell_L = q.copy(angular);
-    double* out;
-    q.allocate(out, 48);
-    cuda::scf::launch_position_integrals(out, ws, q.copy(offsets), q.stream);
-    std::array<double, 48> moments;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
-                                   cudaMemcpyDeviceToHost, q.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
-    for (int i = 0; i < 4; ++i) {
-        const double g = 2 * q.alpha[i];
-        const double norm = q.coefficient[i] * q.coefficient[i]
-                            * std::pow(units::pi / g, 1.5) * 15
-                            / (8 * g * g * g);
-        for (int d = 0; d < 3; ++d)
-            EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
-                        1e-12);
+    for (int l : {3, 4}) {
+        int cart = l == 3 ? 0 : 14;
+        const std::array<int, 4> components{cart, cart, cart, cart};
+        ws.d_ao_cart = q.copy(components);
+        const std::array<int, 4> angular{l, l, l, l};
+        const std::array<int, 5> offsets{0, 1, 2, 3, 4};
+        ws.d_shell_L = q.copy(angular);
+        double* out;
+        q.allocate(out, 48);
+        cuda::scf::launch_position_integrals(out, ws, q.copy(offsets),
+                                             q.stream);
+        std::array<double, 48> moments;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                       cudaMemcpyDeviceToHost, q.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+        for (int i = 0; i < 4; ++i) {
+            const double g = 2 * q.alpha[i];
+            const double norm = q.coefficient[i] * q.coefficient[i]
+                                * std::pow(units::pi / g, 1.5) * 15
+                                / (8 * g * g * g) * (l == 4 ? 7 / (2 * g) : 1.);
+            for (int d = 0; d < 3; ++d)
+                EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
+                            1e-12);
+        }
     }
 }
 

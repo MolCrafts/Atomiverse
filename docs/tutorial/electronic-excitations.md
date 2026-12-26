@@ -102,6 +102,41 @@ spectroscopic standards.
 
 ---
 
+## Following a dipole after an impulse
+
+This C++ example kicks H₂ along its bond and prints the dipole after
+one atomic time unit. The nuclei stay fixed. Use a closed-shell molecule
+in vacuum and an unshifted RHF reference. The method runs RHF itself.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/rt_td.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0.;
+        frame.span(kAtom_z)[i] = i ? .37 : -.37; // angstrom
+    }
+    frame.box = cpu::Box::cubic(40.);
+    cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
+    auto trace = rt.run(frame);
+    std::cout << trace.samples.back().dipole[2] << '\n';
+}
+```
+
+The first two samples bracket the impulse at time zero. Each subsequent
+sample reports the dipole in e Bohr, electron count and density defects.
+The final argument saves a column-major complex AO density every ten
+steps, at both zero times and at the last step. Increase the stride to
+reduce memory use. Set the preceding flag to `true` to freeze the initial
+orbital energies instead of rebuilding the Fock matrix at each midpoint.
+
 ## Further reading
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).

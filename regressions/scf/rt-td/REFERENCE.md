@@ -23,7 +23,7 @@ For water select z-bright modes with |d_z| > 0.1 and separation from other
 z-bright poles greater than 2π/T. Fit undamped sinusoids without oracle
 frequencies, reject ill-conditioned fits (condition number above 1e8), and
 match in frequency order. Extend T or refine steps to resolve these modes.
-For future FP64 backend comparison use relative 1e-9 with absolute floor
+For FP64 backend comparison use relative 1e-9 with absolute floor
 1e-10 for near-zero dipole and density entries.
 
 ## Independent solutions
@@ -80,7 +80,7 @@ rebuild H there, then apply exp(−i h_step H_half) to the original Q.
 Midpoint sampling gives local error O(h_step³). Frozen evolution uses
 the diagonal orbital energies throughout.
 
-Each exponential acts on occupied columns by degree-16 Taylor recurrence
+The impulse and self-consistent exponentials act on occupied columns by degree-16 Taylor recurrence
 V_j = (−i δ/j) H V_(j−1), V_0 = Q. Subdivide each action using the current
 maximum absolute row sum so x = |δ| ‖H‖∞ ≤ 1/2. The remainder per subdivision
 is bounded by exp(x)x¹⁷/17!. Each term costs O(n² n_occ). A dense real ERI
@@ -99,8 +99,20 @@ This is the same O(n⁴) Fock operator by integral permutation symmetry.
 CUB reduces Tr(Pr), Tr(PS) and the maximum defects. The dipole trace
 equals the CPU MO contraction by cyclic permutation.
 
-One graph advances a full step. The first Taylor subdivision uses
-ZGEMM. Further subdivisions use a block per occupied vector to evaluate
-the same recurrence at the device-selected scale. The dense RHF index
-limit n⁴ ≤ INT_MAX ensures each vector fits in a block. Only requested
-densities and six real series travel back with the final device status.
+The position kernel raises one Cartesian power in the Gaussian overlap
+recurrence without changing the original contraction normalization. For
+spherical shells two batched matrix products apply the normalized RHF
+transform Tᵀ r T to each axis. Nuclear contributions sum Zᵢ Rᵢ on device.
+The position work scales quadratically in Cartesian basis size at fixed
+contraction length, plus cubic work for a dense spherical transform.
+
+One graph advances a full step. CUB reduces row norms and a device WHILE
+node repeats the degree-16 ZGEMM action for the required subdivisions.
+Tiles partition the kl range and atomically combine partial Fock entries.
+Frozen steps instead multiply each occupied entry Qᵢⱼ by exp(−i εᵢ Δt)
+in O(n n_occ) work. Only requested densities and six real series travel
+back with the final device status.
+
+For additional CPU parity checks run `./trajectory water-def2svp .01 5 .0001 0 2`
+for spherical orbitals and `./trajectory water-sto3g .1 5 1 0 2` for
+multiple Taylor subdivisions. Both use the water geometry above.
