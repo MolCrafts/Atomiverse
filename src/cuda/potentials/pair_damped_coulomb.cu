@@ -1,3 +1,4 @@
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/potentials/pair_damped_coulomb.cuh"
@@ -16,7 +17,8 @@ struct DampedTerm : CoulombPair<false> {
         const double inv = 1 / r;
         const double x = law.alpha * r;
         const double g = exp(-x * x);
-        const double screened = DSF ? law.dsf_erfc(x, g) : erfc(x);
+        const double screened =
+            DSF ? law.dsf_erfc(x, g) : potentials::av_erfc_exp(x, g);
         const auto factors = law.factors(double(r2), r, inv, screened, g);
         const double qq = base.kernel.qqr2e * a.q * b.q;
         // A zero shell weight still leaves the screening and shift terms.
