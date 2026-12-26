@@ -775,15 +775,21 @@ void bind_md(nb::module_& m) {
         "Gaussian constant-potential charge solve before forces. Configure "
         "groups before running.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
-        .def("add_electrode",
-             static_cast<BO& (BO::*)(int, double)&>(&BO::add_electrode),
-             nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal,
-             "Add a Frame atom type at potential psi [V].")
-        .def("add_electrode",
-             static_cast<BO& (BO::*)(int, double, double)&>(&BO::add_electrode),
-             nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
-             nb::rv_policy::reference_internal,
-             "Add a type at psi [V] with its own width [1/Å].")
+        .def(
+            "add_electrode",
+            [](BO& bo, int type, double psi) -> BO& {
+                return bo.add_electrode(type, psi);
+            },
+            nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal,
+            "Add a Frame atom type at potential psi [V].")
+        .def(
+            "add_electrode",
+            [](BO& bo, int type, double psi, double eta) -> BO& {
+                return bo.add_electrode(type, psi, eta);
+            },
+            nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
+            nb::rv_policy::reference_internal,
+            "Add a type at psi [V] with its own width [1/Å].")
         .def_rw("electroneutrality", &BO::electroneutrality,
                 "Project total electrode charge to zero by default.")
         .def_rw("global_electroneutrality", &BO::global_electroneutrality,

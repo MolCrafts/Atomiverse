@@ -1,0 +1,88 @@
+"""Live electrode components on a local MD driver."""
+
+import gc
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MD")
+from atomiverse.md import (
+    MD,
+    ChargeChargeAutocorr,
+    ConstPotBO,
+    ElastanceObserver,
+    FixEfield,
+)
+from atomiverse.md.integrator import VelocityVerlet
+
+
+def cell(charged=True):
+    frame = molpy.Frame()
+    atoms = molpy.Block()
+    for axis in "xy":
+        atoms.insert(axis, np.full(2, 20.0))
+    atoms.insert("z", np.array([18.0, 22.0]))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+    if charged:
+        atoms.insert("charge", np.zeros(2))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+    return frame
+
+
+def test_run_keeps_live_solver_and_observers():
+    frame = cell()
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    bo = ConstPotBO(1)
+    assert bo.add_electrode(1, 0).add_electrode(2, 1, 1.5) is bo
+    corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
+    obs = ElastanceObserver(bo)
+    sim.set_observer(bo).set_observer(corr).set_observer(obs)
+    sim.set_observer(ChargeChargeAutocorr(bo))
+    del bo
+    gc.collect()
+    sim.run(frame, 0)
+    assert corr.n_samples == 0
+    assert obs.last_condition == 0
+    for count in (1, 1, 2, 2, 3, 3, 3):
+        sim.run(frame, 1)
+        assert corr.n_samples == count
+        assert corr.C0 == pytest.approx(0, abs=1e-12)
+    assert obs.last_condition == pytest.approx(1.944092713109559, rel=1e-9, abs=0)
+    assert obs.last_capacitance == pytest.approx(0.04646120690863767, rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize("observer", [ChargeChargeAutocorr, ElastanceObserver])
+def test_registration_requires_same_solver(observer):
+    sim = MD(units="metal")
+    wrong = observer(ConstPotBO(1))
+    gc.collect()
+    with pytest.raises(ValueError, match="same ConstPotBO"):
+        sim.set_observer(wrong)
+    sim.set_observer(ConstPotBO(1))
+    with pytest.raises(ValueError, match="same ConstPotBO"):
+        sim.set_observer(wrong)
+    with pytest.raises(ValueError, match="already"):
+        sim.set_observer(ConstPotBO(1))
+
+
+def test_run_requires_charge():
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_observer(ConstPotBO(1).add_electrode(1, 0))
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(cell(False), 0)
+
+
+def test_registration_rejects_other_device():
+    sim = MD(units="metal")
+    sim.device = "cuda"  # exercise the Python device guard without a GPU
+    bo = ConstPotBO(1)
+    for component in (bo, ChargeChargeAutocorr(bo), ElastanceObserver(bo)):
+        with pytest.raises(ValueError, match="device"):
+            sim.set_observer(component)
