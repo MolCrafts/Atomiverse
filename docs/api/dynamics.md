@@ -53,6 +53,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::PairLJCut
 
+::: ATV::cpu::PairLJSoft
+
+::: ATV::cpu::PairCoulSoft
+
 ::: ATV::cpu::PairLJPME
 
 ::: ATV::cuda::PairLJPME

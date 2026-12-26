@@ -95,3 +95,49 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+## Compare two couplings at fixed coordinates
+
+Use `SoftCorePerturbation` to measure the instantaneous change in energy
+when a soft-core pair interaction changes from coupling A to B. The local
+driver evaluates the same Frame twice without taking a dynamics step.
+This example uses metal units, so distances are in Å and all five returned
+values are in eV. The coupling is dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList, SoftCorePerturbation
+from atomiverse.potentials.pair import LJSoft
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 3.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = LJSoft(epsilon=0.5, sigma=3, cutoff=8, alpha=0.5, p=1)
+window = SoftCorePerturbation(pair, NeighborList(8, 0.3), units="metal")
+result = window.run(frame, lambda_a=0, lambda_b=1)
+print(result.energy_a, result.energy_b, result.delta_energy)
+print(result.derivative_a, result.derivative_b)
+```
+
+Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
+are dU/dλ at A and B. The immutable result survives later calls. The pair
+coupling, Frame energy and forces remain at B. Reuse the window for later
+snapshots or reversed endpoints. Its pair cannot be mounted on another
+driver while the window owns it. Choose a neighbor cutoff covering the pair
+cutoff. A small skin suffices because the coordinates stay fixed.
+
+Both couplings must be finite and in [0, 1]. For p below 1 the derivative
+is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
+import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
+and include a per-atom `charge` column in elementary charges. Collect the
+energy differences over an ensemble for subsequent free-energy analysis.

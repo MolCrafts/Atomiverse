@@ -994,6 +994,16 @@ cuda = "implemented"
 reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. No live benchmark row."
 
 [[capabilities]]
+id = "sampling.fep.public"
+chapter = "sampling.md"
+label = "Paired soft-core perturbation windows"
+scope = "Local Python SoftCorePerturbation for one LJSoft or CoulSoft term at fixed coordinates, including both energies, B minus A and both coupling derivatives."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference windows in regressions/sampling/free-energy. The paired Python driver uses CPU Evaluate."
+
+[[capabilities]]
 id = "sampling.rmsd.virial"
 chapter = "sampling.md"
 label = "Aligned RMSD restraint virial"
