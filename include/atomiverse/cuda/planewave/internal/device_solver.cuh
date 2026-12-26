@@ -52,6 +52,7 @@ struct FermiState {
     double mu, charge, magnetization, band, entropy_energy;
     double lower, upper; // FD bisection bounds [Ha]
     double energy, previous, residual;
+    double band_tolerance; ///< Current restricted Davidson threshold [Ha].
     int iterations, failure;
     bool converged;
 };

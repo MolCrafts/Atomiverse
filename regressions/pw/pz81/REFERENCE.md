@@ -131,3 +131,11 @@ The off-diagonal threshold remains 10⁻¹⁴. Ranking the diagonal by
 value and then column index costs O(m²) and selects the lowest Ritz
 vectors for both the orbital and Hamiltonian panels. The rotations
 reuse the direction and overlap buffers before Davidson expansion.
+
+Restricted smeared SCF retains each iteration's Ritz vectors alongside
+the independent seed pool. Two projection passes remove their overlap
+with earlier columns. As in the CPU BandTolerance schedule, the trial
+threshold begins at max(τ, 10⁻³ Ha) and tightens to max(τ, min(previous
+threshold, 0.1 × density residual)). Convergence requires a solve at the
+final band threshold τ. The device computes this update from the prior
+iteration's unmixed residual.

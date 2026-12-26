@@ -348,7 +348,24 @@ __global__ void prepare_expansion(DavidsonState* state, int ng, int bands,
 }
 
 #if CUDART_VERSION >= 12040
-__global__ void begin_sweep(cudaGraphConditionalHandle handle) {
+__global__ void begin_sweep(cudaGraphConditionalHandle handle,
+                            DavidsonState* panel, FermiState* state,
+                            bool restricted) {
+    if (restricted) {
+        // Match the CPU BandTolerance schedule without retrieving the norm.
+        using Schedule = cpu::pw::internal::BandTolerance;
+        const double trial =
+            state->iterations == 0
+                ? Schedule::kInitialHa
+                : fmin(state->band_tolerance,
+                       Schedule::kTightening * state->residual);
+        state->band_tolerance = panel->tolerance =
+            fmax(panel->tolerance, trial);
+        if (!state->iterations) {
+            panel->active = panel->previous = panel->seeds;
+            panel->guesses = 0;
+        }
+    }
     cudaGraphSetConditional(handle, 1);
 }
 
@@ -360,6 +377,7 @@ __global__ void check_projection(const DavidsonState* panel,
 
 __global__ void finish_iteration(FermiState* state, const double* terms,
                                  double ewald, double tolerance, int budget,
+                                 double band_target,
                                  cudaGraphConditionalHandle handle) {
     state->previous = state->energy;
     state->energy = state->band - 2 * terms[1] - terms[2] + terms[1] + terms[0]
@@ -368,8 +386,9 @@ __global__ void finish_iteration(FermiState* state, const double* terms,
     ++state->iterations;
     if (!isfinite(state->energy) || !isfinite(state->residual))
         state->failure = 1;
-    state->converged =
-        !state->failure && state->iterations > 2 && state->residual < tolerance;
+    state->converged = !state->failure && state->iterations > 2
+                       && state->residual < tolerance
+                       && state->band_tolerance <= band_target;
     cudaGraphSetConditional(handle, !state->failure && !state->converged
                                         && state->iterations < budget);
 }
@@ -500,8 +519,11 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
         if (sweep == 47 && !grid.thread_rank() && !state->failure)
             state->failure = -2;
     }
-    for (int i = grid.thread_rank(); i < active; i += grid.size())
+    for (int i = grid.thread_rank(); i < active; i += grid.size()) {
         angles[i] = matrix[i * width + i];
+        if (!isfinite(angles[i].x))
+            atomicCAS(&state->failure, 0, -3);
+    }
 }
 
 // Rank each column independently, breaking ties by its original index.
@@ -512,14 +534,9 @@ __global__ void select_ritz(const cuDoubleComplex* diagonal, int width,
                             DavidsonState* state) {
     const int col = blockIdx.x;
     const int active = state->active;
-    if (state->frozen || col >= active)
+    if (state->failure || state->frozen || col >= active)
         return;
     const double value = diagonal[col].x;
-    if (!isfinite(value)) {
-        if (!threadIdx.x)
-            atomicCAS(&state->failure, 0, -3);
-        return;
-    }
     int preceding = 0;
     for (int i = threadIdx.x; i < active; i += blockDim.x)
         preceding +=
@@ -1369,6 +1386,11 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
                 || electrons - fixed_alpha > n_bands_)))
         throw std::invalid_argument("invalid Gamma SCF graph binding");
     bind_kpoint(0);
+    if (channels == 1) {
+        ensure_ritz_cache(1);
+        ATV_CUDA_CHECK(cudaMemsetAsync(
+            d_ritz_cache_, 0, ritz_stride_ * sizeof(*d_ritz_cache_), stream_));
+    }
     d_levels_ = device_alloc<double>(2 * channels * n_bands_);
     if (!destination) {
         d_fermi_ = device_alloc<FermiState>(1);
@@ -1415,11 +1437,14 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
         for (int spin = 0; spin < channels; ++spin) {
             if (channels == 2)
                 density.assemble_veff_spin(spin);
-            initialize_panel(40, tolerance_, nullptr);
+            initialize_panel(40, tolerance_,
+                             channels == 1 ? cached_ritz(0, 0) : nullptr);
             cudaGraphConditionalHandle inner;
             ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
                 &inner, body, 0, cudaGraphCondAssignDefault));
-            begin_sweep<<<1, 1, 0, stream_>>>(inner);
+            auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
+            begin_sweep<<<1, 1, 0, stream_>>>(inner, panel, state,
+                                              channels == 1);
             cudaStreamCaptureStatus status;
             const cudaGraphNode_t* tails = nullptr;
             size_t count = 0;
@@ -1437,7 +1462,6 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
                                             nullptr, count, &sweep));
             begin(sweep.conditional.phGraph_out[0]);
             enqueue_sweep();
-            auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
             repeat_sweep<<<1, 1, 0, stream_>>>(panel, inner);
             end();
             begin(body, &node);
@@ -1445,8 +1469,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
             ATV_CUDA_CHECK(cudaMemcpyAsync(
                 d_levels_ + spin * n_bands_, d_spectrum_,
                 n_bands_ * sizeof(double), cudaMemcpyDeviceToDevice, stream_));
-            if (channels == 2)
-                stash_ritz(spin);
+            stash_ritz(spin);
         }
         fill_fermi(d_levels_, occupations, state, n_bands_, channels, electrons,
                    width, stream_, fixed_alpha);
@@ -1472,7 +1495,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
         else
             density.mix(0, &state->iterations);
         finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance,
-                                               budget, outer);
+                                               budget, tolerance_, outer);
         end();
     } catch (...) {
         if (capturing) {

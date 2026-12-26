@@ -259,7 +259,7 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
 }
 
 static void compare_fourier_bands(int count, int extent, double amplitude,
-                                  int bands = 1) {
+                                  int bands = 1, int harmonic = 1) {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -283,7 +283,7 @@ static void compare_fourier_bands(int count, int extent, double amplitude,
     workspace.fft = std::make_unique<host::FFTPlan3D>(extent, 1, 1);
     workspace.V_eff_r.resize({static_cast<std::size_t>(extent)});
     for (int point = 0; point < extent; ++point) {
-        const double angle = 2 * M_PI * point / extent;
+        const double angle = 2 * M_PI * harmonic * point / extent;
         workspace.V_eff_r[point] =
             amplitude * (.3 * std::cos(angle) + .4 * std::sin(angle));
     }
@@ -330,7 +330,8 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuForBatchedExpansion) {
 }
 
 TEST(DeviceBandSolver, SolveFinalBandsRotatesOddPanelAcrossBlocks) {
-    compare_fourier_bands(65, 128, 6, 7);
+    // Couple each of the seven lowest modes beyond the 28 seed columns.
+    compare_fourier_bands(65, 256, 6, 7, 29);
 }
 
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
