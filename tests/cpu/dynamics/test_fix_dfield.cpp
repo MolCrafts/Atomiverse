@@ -61,6 +61,21 @@ TEST(FixDfield, LaunchFootholdForceIsQTimesD) {
     EXPECT_NEAR(double(f.span(kAtom_fz)[1]), -0.2, 1e-15);
 }
 
+TEST(FixDfield, LaunchSwitchesOnlyAxialForceWithFeedback) {
+    auto f = charge_pair();
+    cpu::md::FixDfield field(.25, -.5, .75);
+    launch_once(field, f);
+    field.polarization_feedback = true;
+    launch_once(field, f);
+    // Both launches add to the same force. Only the second sees Pz = 2/V.
+    for (int i = 0; i < 2; ++i) {
+        const double q = f.span(kAtom_charge)[i];
+        EXPECT_EQ(f.span(kAtom_fx)[i], q * .5);
+        EXPECT_EQ(f.span(kAtom_fy)[i], -q);
+        EXPECT_NEAR(f.span(kAtom_fz)[i], q * (1.5 - kFourPiK * .002), 1e-14);
+    }
+}
+
 TEST(FixDfield, LaunchFootholdEnergyIsMinusQDDotR) {
     auto f = charge_pair();
     cpu::md::FixDfield d(0.0, 0.0, 0.5);

@@ -53,25 +53,29 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        if (dx != 0.0)
+        if (dx != 0.0) {
             mx += qi * (x[i] + img(i, 0) * Lx);
-        if (dy != 0.0)
+            fx[i] += static_cast<AccReal>(qi * dx);
+        }
+        if (dy != 0.0) {
             my += qi * (y[i] + img(i, 1) * Ly);
+            fy[i] += static_cast<AccReal>(qi * dy);
+        }
         mz += qi * (z[i] + img(i, 2) * Lz);
+        if (!polarization_feedback)
+            fz[i] += static_cast<AccReal>(qi * field.z);
     }
     const auto sample = field.evaluate(mx, my, mz, V);
 
+    // Only the feedback force along z needs the completed reduction.
+    if (polarization_feedback) {
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1)
-    for (int i = 0; i < n; ++i) {
-        const double qi = q[i];
-        if (qi == 0.0)
-            continue;
-        if (dx != 0.0)
-            fx[i] += static_cast<AccReal>(qi * dx);
-        if (dy != 0.0)
-            fy[i] += static_cast<AccReal>(qi * dy);
-        fz[i] += static_cast<AccReal>(qi * sample.ez);
+        for (int i = 0; i < n; ++i) {
+            const double qi = q[i];
+            if (qi != 0.0)
+                fz[i] += static_cast<AccReal>(qi * sample.ez);
+        }
     }
 
     last_u_ = sample.energy;
