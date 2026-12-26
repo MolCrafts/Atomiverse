@@ -667,7 +667,9 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
         copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
 
     // Per-atom partial charge (mutable: charge-equilibration methods)
-    if (d.atoms.charge)
+    if (d.atoms.charge_result)
+        copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
+    else if (d.atoms.charge)
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge, n);
 
     // Per-atom PBC image counts (mutable: updated as atoms cross box faces)
