@@ -30,8 +30,7 @@ def pin(skew, charged, active, k, bits=16, axis=None, strain=0):
     alpha, cutoff = (0.52, 4) if active else (0.68, 2.5)
     with TemporaryDirectory() as directory:
         log = Path(directory) / "log"
-        sim = lammps(cmdargs=["-screen", "none", "-log", str(log)])
-        try:
+        with lammps(cmdargs=["-screen", "none", "-log", str(log)]) as sim:
             version = sim.version()
             if version != 20250722 or sim.extract_setting("world_size") != 1:
                 raise RuntimeError("Requires LAMMPS 20250722 on one rank")
@@ -53,8 +52,6 @@ def pin(skew, charged, active, k, bits=16, axis=None, strain=0):
                 pressure = sim.extract_compute(key, 0, 1)
                 values[key] = [pressure[i] * scale for i in range(6)]
             values["forces"] = list(sim.gather_atoms("f", 1, 3))
-        finally:
-            sim.close()
         setup = (
             log.read_text()
             .split("Ewald initialization ...")[1]

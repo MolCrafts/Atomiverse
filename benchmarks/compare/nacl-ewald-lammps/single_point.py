@@ -42,9 +42,9 @@ def main():
     sim.set_evaluator(CoulLong(alpha, cutoff))
     sim.set_evaluator(KSpaceEwald(alpha, accuracy))
 
-    oracle = lammps(cmdargs=["-screen", "none", "-log", "none"])
-    try:
-        if oracle.version() != 20250722 or oracle.extract_setting("world_size") != 1:
+    with lammps(cmdargs=["-screen", "none", "-log", "none"]) as oracle:
+        version = oracle.version()
+        if version != 20250722 or oracle.extract_setting("world_size") != 1:
             raise RuntimeError("Requires single-rank LAMMPS 20250722")
         oracle.commands_string(f"""units lj
 atom_style charge
@@ -69,7 +69,7 @@ thermo_style custom step pe c_pv
 thermo_modify norm no""")
         settings = dict(
             atomiverse=atomiverse.__version__,
-            lammps=oracle.version(),
+            lammps=version,
             n=n,
             length=length,
             threads=1,
@@ -90,9 +90,9 @@ thermo_modify norm no""")
             start = perf_counter()
             oracle.command("run 0 post no")
             ref = perf_counter() - start
-            np.testing.assert_allclose(
-                frame.meta["energy"], oracle.get_thermo("pe"), rtol=1e-8, atol=0
-            )
+            energy = frame.meta["energy"]
+            pe = oracle.get_thermo("pe")
+            np.testing.assert_allclose(energy, pe, rtol=1e-8, atol=0)
             if run:
                 times.append((cpu, ref))
             print(
@@ -102,8 +102,8 @@ thermo_modify norm no""")
                         run=run,
                         cpu_s=cpu,
                         oracle_s=ref,
-                        energy=frame.meta["energy"],
-                        pe=oracle.get_thermo("pe"),
+                        energy=energy,
+                        pe=pe,
                     )
                 ),
                 flush=True,
@@ -128,8 +128,6 @@ thermo_modify norm no""")
                 )
             )
         )
-    finally:
-        oracle.close()
 
 
 if __name__ == "__main__":
