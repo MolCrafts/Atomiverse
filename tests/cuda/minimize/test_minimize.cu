@@ -372,6 +372,17 @@ TEST(Minimize, RunWithZeroBudgetPreparesForcesWithoutOptimizerLaunch) {
     EXPECT_TRUE(force.initializing);
 }
 
+TEST(Minimize, RunRejectsCellCriteriaWithoutCellOptimizer) {
+    cuda::minimizer::Minimize min;
+    min.set_optimizer(cuda::minimizer::FIRE{});
+    min.set_evaluator(cuda::PairLJCut{1, 1, 2.5});
+    min.set_neighbor(cuda::NeighborList{2.5, 0.3});
+    min.add_criterion(cuda::PressureConverged{});
+    min.build();
+    auto frame = make_frame();
+    EXPECT_THROW(min.run(frame, 1), std::invalid_argument);
+}
+
 TEST(Minimize, RunDoesNotNarrowWideBudget) {
     cuda::minimizer::Minimize min;
     StubOptimizer optimizer;

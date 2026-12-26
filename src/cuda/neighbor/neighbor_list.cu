@@ -542,8 +542,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
     // device time on GH200). The forced first rebuild never gets here
     // (graph_capturable() is false until it ran).
     if (graph_capture::active(stream)) {
-        graph_capture::splice_if(
-            stream, s.capture_stream,
+        graph_capture::splice_conditional(
+            stream, s.capture_stream, cudaGraphCondTypeIf,
             [&](cudaGraphConditionalHandle handle) {
                 launch_skin_gate<force_t>(
                     cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
@@ -551,7 +551,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                     ctx.runtime.host_box, s.reference_box.data(),
                     s.control.data(), handle, stream);
             },
-            [&](cudaStream_t body) {
+            [&](cudaStream_t body, cudaGraphConditionalHandle) {
                 enqueue_hierarchy(args, ctx, body);
                 s.exclusions_baked = enqueue_csr(args, ctx, body);
                 run_hooks(hooks_, body);
