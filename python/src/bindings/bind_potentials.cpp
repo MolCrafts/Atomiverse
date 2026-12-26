@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -983,6 +984,14 @@ void bind_potentials(nb::module_& m) {
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
+
+    nb::class_<cpu::AngleCharmm, cpu::Component>(
+        m, "AngleCharmm",
+        "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
+        "(energy/length²), r0 (length) per type, including half factors.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
