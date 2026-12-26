@@ -795,6 +795,16 @@ cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
 
 [[capabilities]]
+id = "excited-states.g0w0-spectral"
+chapter = "excited-states.md"
+label = "G0W0 (spectral)"
+scope = "Molecular RHF with complete direct-RPA screening and nonlinear quasiparticle roots."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF GWExact pins for H2 and water are archived in regressions/scf/green-function. No live campaign adapter."
+
+[[capabilities]]
 id = "excited-states.ip-adc2"
 chapter = "excited-states.md"
 label = "Closed-shell IP-ADC(2)"

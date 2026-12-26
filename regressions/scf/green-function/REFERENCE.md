@@ -1,6 +1,6 @@
 # scf/green-function
 
-One case; every section below is run by `atv_regressions --case scf/green-function` and keeps its own oracle record.
+Archived scientific cases. The Python replay below uses the current public binding.
 
 
 ## H₂ RHF/STO-3G spectral G0W0 quasiparticle gaps — reference values
@@ -47,7 +47,73 @@ H₂, r(H–H) = **0.74 Å**, gas-phase.
 - Ground-state SCF: `conv_tol = 1e-12`
 - Screening: full dRPA spectrum (`n_states = n_occ · n_vir = 1` on H₂/STO-3G)
 - Self-energy: spectral sum, broadening \(\eta = 10^{-8}\) Ha
-- QP equation: non-linear Newton, tolerance \(10^{-8}\) Ha (not linearized)
+- QP equation: nonlinear secant iteration, tolerance \(10^{-8}\) Ha (not linearized)
+
+### Molecular G0W0 Python replay with PySCF 2.15.1
+
+Run the external pins with one thread. The `water` deck in
+`tools/pyscf_oracle/pin_scf.py` uses O at (0, 0, 0.1173) and H at
+(0, ±0.7572, −0.4692) Å. The H₂ geometry is given above.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_scf.py g0w0 --geom h2 --basis sto-3g --cart --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py g0w0 --geom water --basis sto-3g --cart --conv-tol 1e-12
+python -m pytest python/tests/test_hf_bindings.py -k g0w0
+```
+
+PySCF `gw.gw_exact.kernel` calls SciPy's derivative-free `newton`.
+The stock solve uses a step tolerance of 1e-6 Ha. A second call changes
+only that tolerance to 1e-8 Ha and evaluates PySCF's own residual at
+each root. Both allow 100 iterations with η = 1e-8 Ha. RKS(hf), all
+direct-RPA states and both nonlinear solves converged. Maximum absolute
+residuals were 2.78e-17 Ha for H₂ and 3.56e-15 Ha for water.
+
+Selected PySCF 2.15.1 output in Hartree, rounded to 12 decimals except
+for the frontier observables in eV, also shown to 12 decimals.
+
+```text
+h2
+e_tot_ha = -1.116759307396
+eps_hf_ha = [-0.578553859832, 0.671143491914]
+drpa_omega_ha = [1.570852128278]
+stock_qp_energy_ha = [-0.596957673490, 0.689547305573]
+qp_energy_ha = [-0.596957673523, 0.689547305605]
+gap_ev = 35.007583894444   ip_ev = 16.244045826734   ea_ev = 18.763538067711
+
+water
+e_tot_ha = -74.963023138463
+eps_hf_ha = [-20.241863045167, -1.268161902909, -0.617564542725, -0.453021688282,
+             -0.391236770325, 0.605171883385, 0.741597532761]
+drpa_omega_ha = [1.070810651266, 1.136906216348, 1.180531574499, 1.250462615173,
+                 1.419211429140, 1.610675216055, 2.114956630598, 2.134717379513,
+                 20.909562591729, 21.026213964929]
+stock_qp_energy_ha = [-20.036423491313, -1.186030709522, -0.616199744189, -0.417155182418,
+                      -0.330716155094, 0.608870197065, 0.743903094266]
+qp_energy_ha = [-20.036423491313, -1.186030709515, -0.616199744189, -0.417155182418,
+                -0.330716155094, 0.608870197065, 0.743903094266]
+gap_ev = 25.567447140059   ip_ev = 8.999245034044   ea_ev = 16.568202106015
+```
+
+Use absolute tolerances of 1e-6 Ha for RHF totals, 1e-5 Ha for each
+orbital and screening pole and 1e-4 eV for gap, IP and signed EA. Preserve
+the original H₂ gates below. Reject incomplete spectra and failed roots
+before comparing values.
+
+For \(K=OV\) occupied–virtual pairs and \(N=O+V\) orbitals, the direct
+singlet Casida matrix uses \(D_{ia}=\epsilon_a-\epsilon_i\) and
+\(J_{ia,jb}=(ia|jb)\). As in PySCF `tdscf.rks.CasidaTDDFT.gen_vind`,
+diagonalize \(\sqrt D(D+4J)\sqrt D\) for all \((\Omega_s^2,U_s)\).
+Reuse the transformed MO integrals and scale the eigenvectors directly
+to \(Z_{ia,s}=\sqrt{2D_{ia}/\Omega_s}U_{ia,s}\). This is PySCF's
+\(2(X+Y)\) with its half-norm amplitudes. For each external orbital
+\(p\), a matrix product forms \(T_{ms}=\sum_{ia}(ia|pm)Z_{ia,s}\).
+The real self-energy is \(\sum_{ms}T_{ms}^2 d/(d^2+\eta^2)\), with
+\(d=\omega-\epsilon_m+\Omega_s\) for occupied and
+\(d=\omega-\epsilon_m-\Omega_s\) for virtual orbitals. Exchange cancels
+for RHF. The complete screening solve costs \(O(K^3)\), the contractions
+\(O(N^2K^2)\) and each residual \(O(NK)\). The transition scratch is
+\(O(NK)\) alongside the dense MO integrals and screening matrix.
 
 ### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
 

@@ -263,6 +263,28 @@ def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
             setattr(result, name, getattr(result, name))
 
 
+def test_cpu_g0w0_water_keeps_all_reference_orbitals_in_order():
+    # PySCF GWExact 2.15.1, regressions/scf/green-function/REFERENCE.md.
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(frame)
+    assert rhf.converged()
+    result = scf.G0W0(rhf).run()
+    assert result.converged and result.n_occ == 5
+    assert rhf.energy() == pytest.approx(-74.963023138463, abs=1e-6)
+    assert result.mf_energy_ha == pytest.approx([
+        -20.241863045167, -1.268161902909, -0.617564542725, -0.453021688282,
+        -0.391236770325, 0.605171883385, 0.741597532761,
+    ], abs=1e-5)
+    assert result.qp_energy_ha == pytest.approx([
+        -20.036423491313, -1.186030709515, -0.616199744189, -0.417155182418,
+        -0.330716155094, 0.608870197065, 0.743903094266,
+    ], abs=1e-5)
+    assert result.gap_ev == pytest.approx(25.567447140059, abs=1e-4)
+    assert result.ip_ev == pytest.approx(8.999245034044, abs=1e-4)
+    assert result.ea_ev == pytest.approx(16.568202106015, abs=1e-4)
+
+
 def test_cpu_g0w0_requires_converged_rhf():
     with pytest.raises(TypeError):
         scf.G0W0(scf.UHF("STO-3G", n_alpha=1, n_beta=1))

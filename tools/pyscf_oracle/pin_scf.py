@@ -420,6 +420,8 @@ def main() -> int:
         td.verbose = 0
         td.kernel()
         ge = gw_exact.GWExact(mf, tdmf=td)
+        ge.eta = 1e-8
+        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
         eps = np.asarray(ge.mo_energy, dtype=float)
@@ -690,6 +692,8 @@ def main() -> int:
                 or np.size(td.converged) != td.nstates or not np.all(td.converged)):
             raise RuntimeError("Incomplete direct-RPA spectrum")
         ge = gw_exact.GWExact(mf, tdmf=td)
+        ge.eta = 1e-8
+        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
         if not ge.converged:
