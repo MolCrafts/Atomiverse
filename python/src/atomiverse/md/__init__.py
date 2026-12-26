@@ -211,6 +211,9 @@ class MD:
         """Install the time integrator (``cpu::md::MD::set_integrator``).
 
         Exactly one integrator advances positions and velocities.
+        For initial relaxation, ``NVELimit(dt, xmax)`` caps speed at
+        ``xmax / dt`` after both half-kicks. Clipping changes kinetic
+        energy. The MPI launcher cannot carry this integrator.
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
@@ -243,15 +246,18 @@ class MD:
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
             _cpp.VelocityVerlet,
+            _cpp.NVELimit,
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
         ):
             raise TypeError(
-                f"set_integrator expects VelocityVerlet, NoseHooverNH, "
+                f"set_integrator expects VelocityVerlet, NVELimit, NoseHooverNH, "
                 f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
                 f"{type(component).__name__}"
             )
+        if type(component) is _cpp.NVELimit and self.device != "cpu":
+            raise ValueError("NVELimit requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
         if self.device == "cuda" and type(component) is _cpp.ParrinelloRahmanNPT:
