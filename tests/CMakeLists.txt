@@ -524,6 +524,8 @@ atv_unit_test(cpu/neighbor/test_neighbor_list.cpp REQUIRES NEIGHBOR)
 
 # ── cpu/observe ───────────────────────────────────────────────────────
 atv_unit_test(cpu/observe/test_capacitance_charge_fluctuation.cpp)
+atv_unit_test(cpu/observe/test_charge_autocorr.cpp REQUIRES MD)
+atv_unit_test(cpu/observe/test_elastance_observer.cpp REQUIRES MD)
 atv_unit_test(cpu/observe/test_classical_polarization.cpp)
 atv_unit_test(cpu/observe/test_constant_count_gate.cpp)
 atv_unit_test(cpu/observe/test_electrode_charge.cpp)
