@@ -11,17 +11,19 @@
 ///   * host — Γ STVnl and shared AO product / Bloch tables once per geometry;
 ///     multi-k payload diag / cold-start; Gamma single-grid sparse AO force
 ///     coefficients once per geometry; UKS/MG/multi-k forces and fixed-P stress
-///   * device mid-SCF — SG: product pack→PBC collocate→KS→integrate→scatter;
+///   * device mid-SCF — Γ RKS single grid: compact collocation→KS→projection;
 ///     MG: monom multi-level pack→`KsMultiGridChainDevice`→scatter (host collint
-///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`); UKS: dual pack + `run_uks`;
+///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`);
+///     single-grid Γ UKS: both spins share compact basis support, with
+///     separate density and potential contractions for each spin;
 ///     multi-k: device STVnl S/T, Bloch AO contractions on a single grid or
 ///     phase contractions around the shared product multigrid chain, then
 ///     `KpointDiisEigenDevice`. Γ RKS/UKS: device H=H0+V,
 ///     `AoDiisEigenDevice` DIIS/eigen/density, final `eigen_from_device`
 ///     payload (no host re-diag). The method owns typed GPW stages; standalone
 /// execution owns a Backend, nested execution borrows the parent stream.
-/// Gamma RKS single-grid force contractions consume accepted device P,
-/// physical final-H W and resident KS grids; scientific payload retrieval
+/// Gamma RKS single-grid force contractions consume canonical device P and W
+/// and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
 ///
 /// Unsupported members throw with a how-to (no silent CPU-SCF fallback).
@@ -222,6 +224,10 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     void validate_components() const override {}
 
   private:
+    bool uses_resident_forces() const {
+        return !is_uks() && ngrids == 1 && !uses_kpath();
+    }
+
     friend struct internal::GpwDftAccess;
     using GpwAtom = cpu::gpw::internal::GpwAtom;
     using GpwGeometry = cpu::gpw::internal::GpwGeometry;

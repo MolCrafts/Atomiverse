@@ -13,6 +13,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::RESPCharges
 
+::: ATV::cpu::scf::DirectRPA
+
+::: ATV::cpu::scf::DirectRPAResult
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
