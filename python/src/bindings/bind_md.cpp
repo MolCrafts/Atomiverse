@@ -445,15 +445,8 @@ struct MdHandle {
     /// later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
-        if (charging_work_) {
-            if (std::string_view(driver.units().name()) != "metal")
-                throw std::invalid_argument(
-                    "ChargingWork requires MD units='metal' (energy in eV)");
-            if (!has_molpy_column(*frame, "atoms", "type_id"))
-                throw std::runtime_error(
-                    "ChargingWork requires atoms.type_id. Add a UInt column "
-                    "of electrode and other atom types before run().");
-        }
+        if (charging_work_)
+            require_charging_work_inputs(*frame, driver.units().name());
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -630,7 +623,8 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::electrodes::ChargingWork>(
         m, "ChargingWork",
-        "Add -sum(Psi * Q) to MD energy without changing forces or solving "
+        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
+        "solving "
         "charges. Supply unique electrode_types (atoms.type_id) and matching "
         "potential_V in volts. Unlisted types contribute zero. Requires "
         "atoms.charge in e, metal units and a local run.")

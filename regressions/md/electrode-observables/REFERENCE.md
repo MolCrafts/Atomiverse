@@ -192,12 +192,12 @@ Absolute \(1\times 10^{-12}\) eV (exact rational arithmetic).
 
 via public `cpu::Evaluate` + `cpu::electrodes::ChargingWork` only.
 
-### Public Python MD replay
+### Public Python Evaluate and MD replay
 
 Run `python -m pytest -q python/tests/test_charging_work.py` with the MD
-extension. The plate uses `MD(device="cpu", units="metal")` with
-`VelocityVerlet(0.001)`, `set_evaluator(ChargingWork([1, 2], [0.5, -0.5]))`
-and `run(frame, 0)`. Check total energy, `energy_charging_work` and
+extension. Register `ChargingWork([1, 2], [0.5, -0.5])` on the plate with
+`Evaluate(units="metal")` and `run(frame)`, or `MD(units="metal")` with
+`VelocityVerlet(0.001)` and `run(frame, 0)`. Check energy, `energy_charging_work` and
 `last_work` twice with absolute tolerance 1e-12 eV and zero relative tolerance.
 
 For the mixed case, types 1, 2 and 3 carry +0.25, −0.5 and +3 e.
@@ -209,7 +209,7 @@ uniform field must leave every force unchanged.
 Offline literature pin from equation (6), using electrode totals in e
 
 ```sh
-{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"1990958:Sun Dec 27 02:59:05 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"4cd063375225489e91b8697136e684ed","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"4cd063375225489e91b8697136e684ed"}
+python -c 'for case, terms in [("plate, 8 atoms", [(0.4, 0.5), (-0.4, -0.5)]), ("mixed, 3 atoms", [(0.25, 0.75), (-0.5, -0.25)]), ("unlisted, 1 atom", [])]: print(f"MetalWalls JOSS 5, 2373 (2020), eq. 6 | {case} | eV", -sum(q*v for q,v in terms))'
 ```
 
 ```text

@@ -8,6 +8,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
+from atomiverse import Evaluate
 from atomiverse.md import ChargingWork, FixEfield, MD
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -39,13 +40,19 @@ def _frame(types, charges, omit=None):
         ([3], [3.0], [0.75, -0.25], 0.0),
     ],
 )
-def test_run_books_current_charges(types, charges, volts, expected):
+@pytest.mark.parametrize("driver", [MD, Evaluate])
+def test_run_books_current_charges(types, charges, volts, expected, driver):
     frame = _frame(types, charges)
     work = ChargingWork(electrode_types=[1, 2], potential_V=volts)
-    md = MD(device="cpu", units="metal").set_integrator(VelocityVerlet(0.001))
-    md.set_evaluator(work)
+    simulation = driver(device="cpu", units="metal")
+    if driver is MD:
+        simulation.set_integrator(VelocityVerlet(0.001))
+    simulation.set_evaluator(work)
     for _ in range(2):
-        md.run(frame, 0)
+        if driver is MD:
+            simulation.run(frame, 0)
+        else:
+            simulation.run(frame)
         for value in (frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work):
             assert value == pytest.approx(expected, abs=1e-12, rel=0)
 
@@ -85,3 +92,14 @@ def test_run_checks_active_units():
     md.set_units("real")
     with pytest.raises(ValueError, match="metal"):
         md.run(_frame([1], [0.1]), 0)
+
+
+def test_evaluate_checks_charging_work_inputs():
+    evaluation = Evaluate(device="cpu", units="metal")
+    evaluation.set_evaluator(ChargingWork([1], [0.5]))
+    for column in ("type_id", "charge"):
+        with pytest.raises(RuntimeError, match=column):
+            evaluation.run(_frame([1], [0.1], omit=column))
+    evaluation.set_units("real")
+    with pytest.raises(ValueError, match="metal"):
+        evaluation.run(_frame([1], [0.1]))

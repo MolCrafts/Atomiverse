@@ -308,7 +308,7 @@ Scalfi check: \(Q_L = 0.4\,\mathrm{e}\), \(\Delta\psi = 1.0\,\mathrm{V}\),
 
 ### Usage
 
-For a local Python MD run, use `units="metal"` and supply both `type_id`
+For local Python `Evaluate` or `MD` runs, use `units="metal"` and supply both `type_id`
 (UInt) and `charge` (in e). Each distinct electrode type takes one potential
 in volts. The evaluator ignores other types and leaves forces unchanged.
 Register it after any charge update. The MPI launcher cannot transport this
@@ -340,6 +340,18 @@ md = MD(device="cpu", units="metal")
 md.set_integrator(VelocityVerlet(0.001))
 md.set_evaluator(work)
 md.run(frame, 0)
+print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
+```
+
+For one evaluation without an integrator, use the same frame and potentials.
+
+```python
+from atomiverse import Evaluate
+
+work = ChargingWork([1, 2], [0.5, -0.5])
+evaluation = Evaluate(device="cpu", units="metal")
+evaluation.set_evaluator(work)
+evaluation.run(frame)
 print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
 ```
 
