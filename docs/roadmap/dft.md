@@ -492,14 +492,15 @@ Complete-method solves stay outside unit tests: archived cases go to
   synchronous iteration. All 27 CPU/CUDA pairs passed the CP2K 2026.2
   checks. Multigrid force and stress differences above 1e−9 relative
   stayed within the corresponding CPU replay ranges.
-- [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
-  assembly without re-upload, implement device AO Pulay and cold start, then
-  close multi-k setup/payload and stress transfers. Native consistency and
-  Driver conformance do not close these device-residency defects.
-- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid force assembly
-  consumes accepted device P, physical raw-H W and resident potentials, with
-  cold immutable derivative tables and no host AO contraction or field
-  re-upload. Native acceptance passes 45 units, four Driver cases, four
+- [ ] `gpw-cuda-residency`: implement device cold start, retain SCF grid
+  and density data on the device for force paths that still re-upload them,
+  and eliminate remaining multi-k setup, payload and stress transfers.
+- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid calculations use
+  the accepted SCF density for the energy and potentials. Force assembly
+  uses the occupied projector P and energy-weighted density matrix W from
+  the final physical Hamiltonian. The GPU contracts the AO Pulay terms
+  with precomputed derivative tables and reuses the resident potentials
+  without re-upload. Native acceptance passes 45 units, four Driver cases, four
   public PBE-family twins and five p-shell water cases (90 force lanes).
   Captured H2D is zero; only the 4-byte eigensolver status and independently
   proven 8-byte vendor matrix-norm scalar return to the host. Memcheck reports

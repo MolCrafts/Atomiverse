@@ -1,8 +1,9 @@
 /// @file cuda/gpw/internal/gpw_forces.cuh
 /// @brief Device grid force product for CUDA GPW (Γ RKS first slice).
 ///
-/// Gamma RKS single-grid cold geometry provides compact AO Pulay coefficients;
-/// accepted device P and physical final-H W supply their device contraction.
+/// Gamma RKS single-grid energy and potentials use the accepted SCF density.
+/// The device contracts AO Pulay coefficients with the occupied projector P
+/// and energy-weighted density matrix W from the final physical Hamiltonian.
 /// Device Hellmann–Feynman / grid-Pulay terms consume resident V_eff / V_es:
 ///   * grid V_eff term −2 Σ_μ∈A Σ_g w V_eff χ_{dμ} (Pχ)_μ
 ///   * ionic HF +∫ V_es ∂n_c^A/∂R
@@ -113,7 +114,7 @@ struct AoForceEntry {
     int force_lane = 0;
     int matrix_index = 0;
     double overlap = 0;  ///< coefficient multiplying physical W
-    double one_body = 0; ///< coefficient multiplying accepted P
+    double one_body = 0; ///< coefficient multiplying physical P
 };
 
 /// Cold geometry owns immutable sparse AO/grid tables and bounded force scratch.
