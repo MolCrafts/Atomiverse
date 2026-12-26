@@ -40,6 +40,31 @@ def _frame(topology=None, *, typed=True, charges=None):
     return f
 
 
+def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 1, 3])
+    atoms = molpy.Block()
+    for key, values in zip("xyz", ([8, 9], [8, 9], [8, 8]), strict=True):
+        atoms.insert(key, np.array(values, dtype=float))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0), strict=True):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    Evaluate(units="metal").set_evaluator(bond.Harmonic([2.0], [2.5])).run(frame)
+    f = 4 * (2.5 / np.sqrt(2) - 1)
+    np.testing.assert_array_equal(frame["atoms"]["fz"], [0, 0])
+    for key in ("fx", "fy"):
+        np.testing.assert_allclose(frame["atoms"][key], [-f, f], rtol=1e-9, atol=0)
+    np.testing.assert_allclose(
+        frame.meta["energy"], 2 * (np.sqrt(2) - 2.5) ** 2, rtol=1e-9, atol=0
+    )
+    np.testing.assert_allclose(
+        frame.meta["stress"], [f, f, 0, f, 0, 0], rtol=1e-8, atol=0
+    )
+
+
 @pytest.mark.parametrize(
     "topology,term",
     [

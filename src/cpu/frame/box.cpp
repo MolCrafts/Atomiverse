@@ -183,6 +183,16 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo,
 void Box::min_image_triclinic_(double& dx, double& dy,
                                double& dz) const noexcept {
     const long double input[3] = {dx, dy, dz};
+    // For the highest nonzero coordinate j of an integer vector m,
+    // |(Rm)_j| >= Rjj. Stay well inside half that separation so
+    // roundoff near a Voronoi face cannot decide a tie.
+    const long double radius = std::min({mic_r_[0], mic_r_[4], mic_r_[8]}) / 4;
+    const long double limit = radius * radius;
+    if (std::isnormal(limit)
+        && input[0] * input[0] + input[1] * input[1] + input[2] * input[2]
+               < limit)
+        return;
+
     long double y[3]{}, nearest[3]{};
     for (int i = 0; i < 3; ++i)
         for (int d = 0; d < 3; ++d)
@@ -203,6 +213,7 @@ void Box::min_image_triclinic_(double& dx, double& dy,
             return;
         best[i] = y[i];
     }
+    bool unshifted = nearest[0] == 0 && nearest[1] == 0 && nearest[2] == 0;
     auto search = [&](auto&& self, int level) -> void {
         long double t = y[level];
         for (int j = level + 1; j < 3; ++j)
@@ -234,9 +245,13 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 for (int j = 0; j < 3; ++j)
                     improvement +=
                         (best[j] - residual[j]) * (best[j] + residual[j]);
-                if (improvement > 0)
+                if (improvement > 0) {
+                    unshifted = index[0] == -nearest[0]
+                                && index[1] == -nearest[1]
+                                && index[2] == -nearest[2];
                     for (int j = 0; j < 3; ++j)
                         best[j] = residual[j];
+                }
             }
             return true;
         };
@@ -253,6 +268,10 @@ void Box::min_image_triclinic_(double& dx, double& dy,
         }
     };
     search(search, 2);
+    // Integer column operations preserve the zero shift. Avoid introducing
+    // spurious Cartesian components by passing through Q twice.
+    if (unshifted)
+        return;
     long double result[3]{};
     for (int d = 0; d < 3; ++d)
         for (int i = 0; i < 3; ++i)
