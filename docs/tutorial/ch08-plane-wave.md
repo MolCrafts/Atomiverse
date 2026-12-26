@@ -250,8 +250,16 @@ demonstrates that extension without a new Driver or a copied solver.
 Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
 is the absolute image-shell energy threshold in Hartree. Use restricted
 Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
-atomic density for each element (H through Ar). The dispersion potential
-changes the density during SCF. The explicit correction in
+atomic density for each element (H through Ar).
+
+TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
+reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
+and keep the built-in resident plan with a positive iteration budget.
+Adding components or supplying a custom convergence criterion disables
+that plan and causes the TS solve to fail.
+
+The dispersion potential changes the density during SCF. The explicit
+correction in
 `last_result().ts_energy_ha` is already included in the total energy.
 `ts_volumes` gives effective volumes in Bohr³ in atom order and
 `ts_ratios` divides them by the corresponding free-atom volumes.

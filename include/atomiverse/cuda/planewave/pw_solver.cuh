@@ -91,10 +91,13 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only dispersion correction (`std::monostate`: none),
-    ///        evaluated on the device. It adds to the energy, forces and
-    ///        stress of every SCF, never to the density; `pw::D3` requires
-    ///        `XCType::PBE`, `pw::D2` takes any functional.
+    /// @brief Optional device dispersion (`std::monostate` disables it).
+    /// D2 and D3 depend on geometry alone and contribute to energy, forces
+    /// and stress. D2 accepts any supported functional. D3 requires PBE.
+    /// TS also updates the SCF potential and changes the density. It requires
+    /// a restricted Γ-point PBE ground state, Fermi–Dirac occupations,
+    /// norm-conserving UPF atomic densities (H through Ar) and the built-in
+    /// resident plan with its default criterion (CUDA 12.4 or later).
     const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
