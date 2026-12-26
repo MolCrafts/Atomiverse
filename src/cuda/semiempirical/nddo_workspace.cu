@@ -132,18 +132,19 @@ __global__ void seed_projectors(int n, const double* f, const double* bounds,
 template <bool check>
 __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
                        int step, int* retry) {
-    const int lane = threadIdx.x, i = blockIdx.x * blockDim.y + threadIdx.y;
-    if (i >= 2 * n * n)
+    const int lane = threadIdx.x;
+    const int row = blockIdx.y, col = blockIdx.x * blockDim.y + threadIdx.y;
+    if (col > row)
         return;
-    const int spin = i / (n * n);
-    const double* plane = x + spin * n * n;
+    const int spin = blockIdx.z;
+    const int offset = spin * n * n;
+    const double* plane = x + offset;
+    const int i = offset + row * n + col;
     using Reduce = cub::WarpReduce<double>;
     __shared__ Reduce::TempStorage dot[4], trace[4];
     const double square =
         Reduce(dot[threadIdx.y])
-            .Sum(lane < n
-                     ? plane[(i % n) * n + lane] * plane[(i / n % n) * n + lane]
-                     : 0.);
+            .Sum(lane < n ? plane[col * n + lane] * plane[row * n + lane] : 0.);
     const double count =
         Reduce(trace[threadIdx.y]).Sum(lane < n ? plane[lane * (n + 1)] : 0.);
     if (!lane) {
@@ -154,10 +155,13 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
                 atomicExch(retry, 1);
         } else {
             const bool lower = fabs(error) < 1e-12 ? (step & 1) : error > 0;
-            out[i] = k == 0   ? 0.
-                     : k == n ? double(i % n == i / n % n)
-                     : lower  ? square
-                              : 2 * x[i] - square;
+            const double value = k == 0   ? 0.
+                                 : k == n ? double(row == col)
+                                 : lower  ? square
+                                          : 2 * x[i] - square;
+            out[i] = value;
+            if (row != col)
+                out[offset + col * n + row] = value;
         }
     }
 }
@@ -273,52 +277,56 @@ __global__ void solve_weights(SpinHistory* storage, const NddoMetrics* m) {
         return;
     auto& state = *storage;
     const int slot = state.slot, count = min(depth, state.count + 1);
-    state.newest = slot;
-    for (int k = 0; k < count; ++k) {
-        state.gram[k][slot] = state.gram[slot][k] = state.row[k];
-        state.row[k] = 0;
+    // One lane per column of the bordered system, including the RHS.
+    // Keep pivot selection and the singular-subspace restart common to all lanes.
+    const int j = threadIdx.x;
+    if (j < count) {
+        state.gram[j][slot] = state.gram[slot][j] = state.row[j];
+        state.row[j] = 0;
     }
-    // Pivot the at-most 7x7 bordered system on chip. A singular subspace
-    // restarts with the current physical Focks and errors in slot zero.
+    __syncthreads();
     __shared__ double a[depth + 1][depth + 2];
-    bool& restart = state.restart;
-    {
-        for (int i = 0; i <= count; ++i) {
-            for (int j = 0; j <= count; ++j)
-                a[i][j] = (i < count && j < count) ? state.gram[i][j] : -1;
-            a[i][count + 1] = i == count ? -1 : 0;
+    if (j <= count + 1) {
+        for (int i = 0; i < count; ++i)
+            a[i][j] = j < count ? state.gram[i][j] : (j == count ? -1 : 0);
+        a[count][j] = j == count ? 0 : -1;
+    }
+    __syncthreads();
+    bool restart = false;
+    for (int k = 0; k <= count; ++k) {
+        int pivot = k;
+        for (int i = k + 1; i <= count; ++i)
+            if (fabs(a[i][k]) > fabs(a[pivot][k]))
+                pivot = i;
+        const double d = a[pivot][k];
+        if (d == 0 || !isfinite(d)) {
+            restart = true;
+            break;
         }
-        a[count][count] = 0;
-        restart = false;
-        for (int k = 0; k <= count; ++k) {
-            int pivot = k;
-            for (int i = k + 1; i <= count; ++i)
-                if (fabs(a[i][k]) > fabs(a[pivot][k]))
-                    pivot = i;
-            const double d = a[pivot][k];
-            if (d == 0 || !isfinite(d)) {
-                restart = true;
-                break;
-            }
-            for (int j = k; j <= count + 1; ++j) {
-                const double v = a[pivot][j];
-                a[pivot][j] = a[k][j];
-                a[k][j] = v / d;
-            }
+        // Leave the pivot column intact as the elimination multipliers.
+        // After swapping rows the old row k supplies the pivot-row multiplier.
+        if (j > k && j <= count + 1) {
+            const double v = a[pivot][j];
+            a[pivot][j] = a[k][j];
+            a[k][j] = v / d;
             for (int i = 0; i <= count; ++i)
                 if (i != k)
-                    for (int j = k + 1; j <= count + 1; ++j)
-                        a[i][j] -= a[i][k] * a[k][j];
+                    a[i][j] -= a[i == pivot ? k : i][k] * a[k][j];
         }
-        for (int k = 0; k < count; ++k)
-            restart |= !isfinite(a[k][count + 1]);
+        __syncthreads();
+    }
+    if (j == 0) {
+        state.newest = slot;
+        for (int k = 0; k < count; ++k) {
+            state.weights[k] = a[k][count + 1];
+            restart |= !isfinite(state.weights[k]);
+        }
+        state.restart = restart;
         state.count = restart ? 1 : count;
         state.slot = restart ? 1 : (slot + 1) % depth;
         if (restart)
             state.gram[0][0] = state.gram[slot][slot];
     }
-    for (int k = 0; k < count; ++k)
-        state.weights[k] = a[k][count + 1];
 }
 __global__ void mix_spins(int length, double* f, SpinHistory* state,
                           const NddoMetrics* m) {
@@ -753,7 +761,7 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
             seed_projectors<<<grid_size(2 * nn), kDefaultBlock, 0, stream>>>(
                 n, f, metrics->trace, next);
             const dim3 threads(32, 4);
-            const int blocks = (2 * nn + 3) / 4;
+            const dim3 blocks((n + 3) / 4, n, 2);
             for (int step = 0; step < 40; ++step)
                 purify<false><<<blocks, threads, 0, stream>>>(
                     n, occupied, beta_occupied, step % 2 ? c : next,
@@ -899,7 +907,7 @@ void NddoWorkspace::check(cudaStream_t stream) {
                                                          metrics);
         gram_row<<<dim3(blocks, depth), kDefaultBlock, 0, stream>>>(
             2 * nn, state, metrics);
-        solve_weights<<<1, 1, 0, stream>>>(state, metrics);
+        solve_weights<<<1, depth + 2, 0, stream>>>(state, metrics);
         mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(2 * nn, f, state,
                                                         metrics);
         ATV_CUDA_CHECK(cudaGetLastError());

@@ -522,7 +522,7 @@ otherwise. Both polynomials preserve the ordering on [0, 1] and fix 0
 and 1. Within 1e-12 of the target trace the polynomials alternate to
 control roundoff. Empty and full spins give zero and identity directly.
 
-Each warp reduces one matrix element. Forty dependent polynomial steps
+Each warp reduces one lower-triangle entry and writes both symmetric positions. Forty dependent polynomial steps
 reuse the orbital and trial planes in O(n³) work and O(n²) storage.
 The device accepts the result only if every entry of X² − X is within
 2e-15 of zero and each trace is within 1e-13 of its occupation. Otherwise,
@@ -534,7 +534,7 @@ The density residual is the largest elementwise change across P,
 Pα and Pβ. A strided batched product forms both FP matrices. Antisymmetrization
 gives the commutators. Block reductions accumulate just the new Gram row
 against the six stored error pairs in a circular history. A device pivot
-solve of the fixed bordered system restarts from the newest Focks on
+solve with one lane per bordered matrix column restarts from the newest Focks on
 singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction.
 Diagonalization and matrix products cost O(n³) per iteration for n AOs.
 History costs O(n²) space with fixed depth. For A atoms, CUDA UHF rotates the

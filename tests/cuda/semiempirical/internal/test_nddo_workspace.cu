@@ -17,6 +17,19 @@ namespace sei = ATV::cuda::semiempirical::internal;
 class NddoWorkspace : public ::testing::Test {
   protected:
     sei::NddoWorkspace work{ATV::semiempirical::SemiEmpiricalMethod::AM1};
+    void prepare_trimer() {
+        ATV::cpu::Frame atoms(3);
+        for (int i = 0; i < 3; ++i) {
+            atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+            atoms.span(ATV::kAtom_mass)[i] = 1;
+            atoms.span(ATV::kAtom_x)[i] = i;
+            atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
+        }
+        auto frame = ATV::cpu::to_cuda(atoms);
+        work.unpaired = 1;
+        work.ensure(frame, stream);
+        ATV::cuda::destroy(frame);
+    }
     void prepare_hydrogen() {
         ATV::cpu::Frame atom(1);
         atom.span(ATV::kAtom_atomic_number)[0] = 1;
@@ -137,17 +150,7 @@ TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes) {
 
 #ifndef ATV_GPU_HIP
 TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
-    ATV::cpu::Frame atoms(3);
-    for (int i = 0; i < 3; ++i) {
-        atoms.span(ATV::kAtom_atomic_number)[i] = 1;
-        atoms.span(ATV::kAtom_mass)[i] = 1;
-        atoms.span(ATV::kAtom_x)[i] = i;
-        atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
-    }
-    auto frame = ATV::cpu::to_cuda(atoms);
-    work.unpaired = 1;
-    work.ensure(frame, stream);
-    ATV::cuda::destroy(frame);
+    prepare_trimer();
     cudaGraph_t graph;
     ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
     ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0,
@@ -159,9 +162,17 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
     ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
     // The narrow beta gap cannot be resolved within the SP2 budget.
     // Reverse the level order to rule out reuse of the first projector.
-    for (double middle : {0., -1. - 1e-9}) {
+    for (double middle : {0., -1. - 1e-9, 1.}) {
         double f[] = {-1, 0, 0, 0, middle, 0, 0, 0, 1,
                       -1, 0, 0, 0, middle, 0, 0, 0, 1};
+        if (middle == 1.) {
+            // Rotate the lowest and highest levels by 45 degrees.
+            for (int base : {0, 9}) {
+                f[base] = f[base + 8] = 0;
+                f[base + 2] = f[base + 6] = -1;
+                f[base + 4] = 0;
+            }
+        }
         ASSERT_EQ(
             cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
             cudaSuccess);
@@ -174,10 +185,14 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
                                   cudaMemcpyDeviceToHost, stream),
                   cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-        for (int i = 0; i < 18; ++i)
-            EXPECT_NEAR(result[i],
-                        double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9)),
-                        1e-13);
+        for (int i = 0; i < 18; ++i) {
+            double expected =
+                double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9));
+            if (middle == 1.)
+                expected =
+                    i % 9 == 4 ? double(i == 4) : (i % 9 % 2 == 0 ? 0.5 : 0.);
+            EXPECT_NEAR(result[i], expected, 1e-13);
+        }
     }
     cudaGraphExecDestroy(exec);
     cudaGraphDestroy(graph);
@@ -282,6 +297,39 @@ TEST_F(NddoWorkspace, CheckPublishesResidualsBeforeCriterionVotes) {
     EXPECT_DOUBLE_EQ(measured.density_delta, 0);
     EXPECT_EQ(measured.converged, 0);
     EXPECT_EQ(work.host_metrics->converged, 1);
+}
+
+TEST_F(NddoWorkspace, CheckMixesBothSpinsWithCommonPulayWeights) {
+    prepare_trimer();
+    ASSERT_EQ(
+        cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
+        cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, 9 * sizeof(double), stream),
+              cudaSuccess);
+    double p[27]{};
+    p[0] = 2;
+    p[4] = p[9] = p[13] = p[18] = 1;
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.p, p, sizeof(p), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    // Orthogonal errors in opposite spins with squared norms in ratio 1:4.
+    // Minimize w0² + 4 w1² subject to w0 + w1 = 1.
+    double first[18]{}, second[18]{};
+    first[2] = first[6] = 1;
+    second[11] = second[15] = 2;
+    for (const auto* f : {first, second}) {
+        ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(first),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.check(stream);
+    }
+    double mixed[18];
+    ASSERT_EQ(cudaMemcpyAsync(mixed, work.f, sizeof(mixed),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    for (int i = 0; i < 18; ++i)
+        EXPECT_NEAR(mixed[i], 0.8 * first[i] + 0.2 * second[i], 1e-14);
 }
 
 TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
