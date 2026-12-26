@@ -492,6 +492,46 @@ TEST(PairLJCut, SetSpecialBondsZeroExcludesBondedPairsOfChain) {
     EXPECT_LT(E_with_excl, E_no_excl);
 }
 
+TEST(PairLJCut, LaunchRefreshesShortPartnersBesideFullRowsOnRebuild) {
+    cpu::Frame frame(11);
+    frame.box = cpu::Box::cubic(40);
+    for (int i = 0; i < 11; ++i) {
+        frame.span(kAtom_x)[i] = 1.25 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::md::PairList pairs;
+    pairs.inum = 2;
+    pairs.n_rows = 11;
+    pairs.ilist = {10, 0};
+    pairs.numneigh.assign(11, 0);
+    pairs.numneigh[10] = 1;
+    pairs.numneigh[0] = 9;
+    pairs.firstneigh.assign(11, 0);
+    pairs.firstneigh[10] = 9;
+    pairs.neighbors = {1, 2, 3, 4, 5, 6, 7, 8, 9, 9};
+    pairs.total_pairs = 10;
+    cpu::Context context;
+    context.md.pair_list = &pairs;
+    cpu::PairLJCut lj(1, 1, 12);
+    lj.build({context, frame});
+    double full = 0;
+    for (int j = 1; j <= 9; ++j)
+        full += lj_ref(1, 1, 1.25 * j, 12);
+    for (int partner : {9, 8}) {
+        pairs.neighbors.back() = partner;
+        ++pairs.version;
+        frame.meta.get(kEnergy) = 0;
+        frame.span(kAtom_fx)[10] = 0;
+        lj.launch({context, frame, 0, 0, true, false});
+        const double r = 1.25 * (10 - partner);
+        const double r6 = std::pow(1 / r, 6);
+        EXPECT_NEAR(frame.meta.get(kEnergy), full + lj_ref(1, 1, r, 12), 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fx)[10], 24 * (2 * r6 * r6 - r6) / r,
+                    1e-12);
+    }
+    lj.destroy({context, frame});
+}
+
 TEST(PairLJCut, LaunchKeepsExplicitCentreRowsOfFilteredSubset) {
     cpu::Frame frame(3);
     frame.box = cpu::Box::cubic(20.0);

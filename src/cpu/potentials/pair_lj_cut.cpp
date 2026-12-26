@@ -169,6 +169,7 @@ PairLJCut PairLJCut::set_energy_shift(bool on) && {
 }
 
 void PairLJCut::build(const BuildContext& ctx) {
+    split_source_ = nullptr;
     filtered_source_ = nullptr;
     loop_.reset();
     // No "did you remember to set coefficients?" check is needed: the per-type
@@ -205,6 +206,13 @@ void PairLJCut::build(const BuildContext& ctx) {
     has_partial_special_ = (s12_ != 0.0 && s12_ != 1.0)
                            || (s13_ != 0.0 && s13_ != 1.0)
                            || (s14_ != 0.0 && s14_ != 1.0);
+    // A short row has at most W-1 partners. Reserve once, outside launch.
+    if (!table_ && !has_partial_special_) {
+        const std::size_t capacity = ctx.frame.capacity();
+        short_pairs_.reserve(capacity * (xsimd::batch<double>::size - 1));
+        offsets_.reserve(capacity + 1);
+        full_rows_.reserve(capacity);
+    }
     special_.clear();
     if (!any_special_)
         return;
@@ -337,38 +345,77 @@ struct LJCutKernel {
 /// Excluded / out-of-cutoff lanes are masked to zero contributions
 /// via xsimd::select — branch-free.
 ///
-/// Bit-identicality: per-lane SIMD ops on NEON / AVX use plain
-/// (non-FMA) multiplies and adds (xsimd 11.2.0 routes operator*/+
-/// to vmulq/vaddq, not vfmaq), and division uses vdivq_f64 (full
-/// IEEE divide). The horizontal accumulation into per-atom force
-/// (`fi_x`), per-thread force buffers (`fxt_ptr[j]`), energy and
-/// virial is performed by extracting lanes one at a time and
-/// adding them in the *same* linear order as the original scalar
-/// loop. This preserves the exact summation tree, so per-pair
-/// contributions are bit-identical iff the per-lane intermediates
-/// (`r2`, `fpair`, `fxp`, etc.) are bit-identical to scalar.
-///
-/// The one residual ULP risk is `-ffp-contract=on` (clang default):
-/// the *scalar* baseline may emit a fused multiply-add for
-/// `dx*dx + dy*dy + dz*dz` written in a single statement, while
-/// xsimd's batch operator+ stays unfused. We measure and report
-/// the actual delta; if it exceeds 1e-12 the spec acceptance gate
-/// (ac-012) will need a tolerance refinement (caller's call).
+/// SIMD reductions and direct short-row scatters group additions
+/// differently from per-centre scalar sums. Compare the resulting MD
+/// energies with the same 1e-8 relative bound as the LAMMPS replay.
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
     bool gather = false; ///< per-pair coefficients / weights: gathered loop
 
+    const std::array<int, 2>* short_pairs = nullptr;
+    const std::pair<std::size_t, int>* offsets = nullptr;
+    const int* full_rows = nullptr;
+
+    md::PairTerm masked_term(double r2) const {
+        auto t = uniform_term(r2, 1.0);
+        const auto mask = -std::uint64_t(r2 < rc_sq);
+        t.fpair =
+            std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.fpair) & mask);
+        t.energy = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.energy)
+                                         & mask);
+        return t;
+    }
+
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
-        if (gather)
+        if (gather) {
             walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces,
                             do_virial);
-        else
+            return;
+        }
+        if (!offsets) {
             walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces,
                              do_virial);
+            return;
+        }
+        // Keep PairLoop's chunk ownership. Within each chunk, run full
+        // rows together and stream the shorter rows as a single pair list.
+        const auto [begin, first] = offsets[ii_begin];
+        const auto [end, last] = offsets[ii_end];
+        if (first != last) {
+            auto full = L;
+            full.ilist = full_rows;
+            walk_rows<false>(full, first, last, rows, acc, do_forces,
+                             do_virial);
+        }
+        double* __restrict fx_rows = rows.fx;
+        double* __restrict fy_rows = rows.fy;
+        double* __restrict fz_rows = rows.fz;
+        double energy = acc.energy;
+        for (auto k = begin; k < end; ++k) {
+            const auto [i, j] = short_pairs[k];
+            const double dx = double(px[i]) - px[j];
+            const double dy = double(py[i]) - py[j];
+            const double dz = double(pz[i]) - pz[j];
+            const auto t = masked_term(dx * dx + dy * dy + dz * dz);
+            const double fx = t.fpair * dx, fy = t.fpair * dy,
+                         fz = t.fpair * dz;
+            if (do_forces) {
+                fx_rows[i] += fx;
+                fx_rows[j] -= fx;
+                fy_rows[i] += fy;
+                fy_rows[j] -= fy;
+                fz_rows[i] += fz;
+                fz_rows[j] -= fz;
+            }
+            if (do_virial)
+                acc.virial.add_pair(dx, dy, dz, fx, fy, fz);
+            energy += t.energy;
+        }
+        acc.energy = energy;
     }
 
     template <bool Gather>
@@ -664,12 +711,7 @@ struct LJCutSimdKernel : LJCutKernel {
                     // Short rows can spend the entire walk in the tail.
                     // Mask the uniform term as in the vector loop to avoid
                     // a hard-to-predict cutoff branch for every neighbor.
-                    t = uniform_term(r2, 1.0);
-                    const auto mask = -std::uint64_t(r2 < rc_sq);
-                    t.fpair = std::bit_cast<double>(
-                        std::bit_cast<std::uint64_t>(t.fpair) & mask);
-                    t.energy = std::bit_cast<double>(
-                        std::bit_cast<std::uint64_t>(t.energy) & mask);
+                    t = masked_term(r2);
                 }
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
@@ -793,6 +835,40 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         // Per-type coefficients, or partial special weights, vary per pair:
         // the gathered loop packs each lane's record next to its coordinates.
         simd.gather = table_.has_value() || has_partial_special_;
+        // If the frame grew since build, keep walking the original CSR
+        // until the next build rather than allocating during a force pass.
+        if (!simd.gather
+            && static_cast<std::size_t>(rows.inum) <= full_rows_.capacity()
+            && static_cast<std::size_t>(rows.inum) < offsets_.capacity()
+            && static_cast<std::size_t>(rows.inum)
+                       * (xsimd::batch<double>::size - 1)
+                   <= short_pairs_.capacity()) {
+            if (split_source_ != &pairs || split_version_ != pairs.version) {
+                short_pairs_.clear();
+                full_rows_.clear();
+                offsets_.clear();
+                for (int ii = 0; ii < rows.inum; ++ii) {
+                    offsets_.emplace_back(short_pairs_.size(),
+                                          static_cast<int>(full_rows_.size()));
+                    const int i = rows.ilist[ii];
+                    const int count = rows.numneigh[i];
+                    if (count >= static_cast<int>(xsimd::batch<double>::size)) {
+                        full_rows_.push_back(i);
+                        continue;
+                    }
+                    for (int j = 0; j < count; ++j)
+                        short_pairs_.push_back(
+                            {i, rows.neighbors[rows.firstneigh[i] + j]});
+                }
+                offsets_.emplace_back(short_pairs_.size(),
+                                      static_cast<int>(full_rows_.size()));
+                split_source_ = &pairs;
+                split_version_ = pairs.version;
+            }
+            simd.short_pairs = short_pairs_.data();
+            simd.offsets = offsets_.data();
+            simd.full_rows = full_rows_.data();
+        }
         sums = loop_.run(walk, rows, simd);
     }
     const double energy_total = sums.energy;
@@ -856,12 +932,16 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 void PairLJCut::destroy(const DestroyContext& ctx) {
     (void)ctx;
     special_.clear();
+    short_pairs_.clear();
+    offsets_.clear();
+    full_rows_.clear();
     filtered_neighbors_.clear();
     filtered_scale_.clear();
     filtered_numneigh_.clear();
     filtered_firstneigh_.clear();
     filtered_inum_ = 0;
     filtered_version_ = 0;
+    split_source_ = nullptr;
     filtered_source_ = nullptr;
     loop_.reset();
     types_source_ = nullptr;
@@ -875,6 +955,9 @@ std::size_t PairLJCut::memory_bytes() const {
     n += (filtered_neighbors_.size() + filtered_numneigh_.size()
           + filtered_firstneigh_.size())
          * sizeof(int);
+    n += short_pairs_.size() * sizeof(short_pairs_[0])
+         + offsets_.size() * sizeof(offsets_[0])
+         + full_rows_.size() * sizeof(int);
     n += filtered_scale_.size() * sizeof(double);
     for (const auto& list : special_.by_owner)
         n += list.capacity() * sizeof(std::pair<std::int64_t, double>);

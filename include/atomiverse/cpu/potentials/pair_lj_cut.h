@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
@@ -247,6 +248,12 @@ class PairLJCut : public Pair {
     // Null source denotes an unbuilt cache; version zero is a valid list.
     const md::PairList* filtered_source_ = nullptr;
     unsigned long long filtered_version_ = 0;
+    // Uniform rows shorter than a SIMD batch share one scalar walk.
+    std::vector<std::array<int, 2>> short_pairs_;
+    std::vector<std::pair<std::size_t, int>> offsets_;
+    std::vector<int> full_rows_;
+    const md::PairList* split_source_ = nullptr;
+    unsigned long long split_version_ = 0;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
