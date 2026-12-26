@@ -39,6 +39,11 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
 
     // A uniform field couples to the itinerant dipole. Unwrap each
     // coordinate once and use the same z moment for feedback and energy.
+    const double dx = ctx.runtime.units.electric_field(Dx);
+    const double dy = ctx.runtime.units.electric_field(Dy);
+    const double dz = ctx.runtime.units.electric_field(Dz);
+    // Only z has an independent polarization readout. A zero transverse
+    // field contributes neither energy nor force along that axis.
     constexpr int kRowsPerThread = 4096;
     [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
     double mx = 0.0, my = 0.0, mz = 0.0;
@@ -48,8 +53,10 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        mx += qi * (x[i] + img(i, 0) * Lx);
-        my += qi * (y[i] + img(i, 1) * Ly);
+        if (dx != 0.0)
+            mx += qi * (x[i] + img(i, 0) * Lx);
+        if (dy != 0.0)
+            my += qi * (y[i] + img(i, 1) * Ly);
         mz += qi * (z[i] + img(i, 2) * Lz);
     }
     const double Pz = (V > 0.0) ? mz / V : 0.0;
@@ -60,9 +67,6 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     // forces per charge.
     const double k_e = ctx.runtime.units.coulomb_constant();
     const double four_pi_k = 4.0 * units::pi * k_e;
-    const double dx = ctx.runtime.units.electric_field(Dx);
-    const double dy = ctx.runtime.units.electric_field(Dy);
-    const double dz = ctx.runtime.units.electric_field(Dz);
     const double ez = polarization_feedback ? dz - four_pi_k * Pz : dz;
 
 #pragma omp parallel for simd schedule(static)                                 \
@@ -71,8 +75,10 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        fx[i] += static_cast<AccReal>(qi * dx);
-        fy[i] += static_cast<AccReal>(qi * dy);
+        if (dx != 0.0)
+            fx[i] += static_cast<AccReal>(qi * dx);
+        if (dy != 0.0)
+            fy[i] += static_cast<AccReal>(qi * dy);
         fz[i] += static_cast<AccReal>(qi * ez);
     }
 
