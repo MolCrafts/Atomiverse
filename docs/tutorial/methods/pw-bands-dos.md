@@ -18,6 +18,12 @@ not Frame meta. The sections cover diamond Si on the CPU backend: bands and DOS
 for every combination of restricted / collinear spin and fixed / metallic
 occupations.
 
+With fixed occupations, a restricted calculation fills each occupied band
+with two electrons. Both `Bands.compute` and `Dos.compute` reject an odd
+valence electron count, just as `PW.run` does. For an open-shell system,
+set `method.spin_polarized = True` and choose the appropriate multiplicity.
+For metallic occupations, set `method.smearing` and a positive `method.degauss`.
+
 Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions/pw/bands-dos/`](../../../regressions/pw/bands-dos/). One section of the case per `##` heading below: `atv_regressions --case pw/bands-dos --section <name>`.
 
 | | Fixed occupations | Fermi–Dirac smearing |
@@ -232,10 +238,13 @@ True-metal free energies are [pw-smearing-al](pw-smearing.md#pw-smearing-al) /
 Conversion: `cpu/planewave/qe_units.h` (`rydberg_to_ev = 13.605693`).
 Implementation `src/cpu/planewave/bands_dos.cpp` (SCF → freeze
 \(V_{\mathrm{eff},\sigma}\) → NSCF Davidson on path / DOS mesh → \(\mu\) +
-Gaussian DOS); occupations in `src/cpu/planewave/internal/smearing.*`. No unit
-test in the tree covers the path endpoints, Gaussian integral identity,
-spin-degeneracy kernel, `integrate_dos_to`, synthetic gap finder or the
-occupation closed forms.
+Gaussian DOS). The occupation functions are declared in
+`include/atomiverse/electronic/smearing.h` and implemented in
+`src/cpu/electronic/smearing.cpp`.
+
+`tests/cpu/planewave/test_bands_dos.cpp` checks shared path endpoints,
+Gaussian DOS weights per spin state, partial-interval integration in
+`integrate_dos_to`, indirect gap extrema and invalid band counts.
 
 ## Common setup
 

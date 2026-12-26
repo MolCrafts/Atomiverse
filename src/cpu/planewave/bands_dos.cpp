@@ -417,6 +417,8 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
         // The provider fixes the electron count before band-count admission.
         const int n_elec_est =
             internal::assign_nc_species(frame, method.potentials).n_elec;
+        if (!use_smear)
+            internal::require_closed_shell(n_elec_est, "Bands::compute");
 
         const int n_valence_est = std::max((n_elec_est + 1) / 2, 1);
         if (n_bands < n_valence_est)

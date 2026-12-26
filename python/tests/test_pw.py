@@ -702,6 +702,18 @@ class TestPwBomd:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestSpectra:
+    def test_compute_rejects_odd_electron_count_with_restricted_fixed_occupations(self):
+        from atomiverse.pw import Bands, Dos
+
+        method = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=5, k_mesh=1, xc="LSDA")
+        bands = Bands()
+        bands.kfrac = [[0, 0, 0]]
+        dos = Dos()
+        dos.k_mesh = 1
+        for consumer in (bands, dos):
+            with pytest.raises(ValueError, match="not closed-shell"):
+                consumer.compute(method, _h_atom_frame())
+
     @pytest.mark.parametrize("spin", [False, True])
     def test_compute_keeps_smeared_scf_when_adding_spectral_bands(self, spin):
         from atomiverse.pw import Bands, BandsResult, Dos, DosResult
