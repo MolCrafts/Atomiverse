@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/tda.cuh"
+#include "response_scratch.cuh"
 #include <algorithm>
 #include <cmath>
 #include <cublas_v2.h>
@@ -18,39 +19,7 @@ struct Root {
     int info;
 };
 
-struct Scratch {
-    Scratch() = default;
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-
-    cudaStream_t stream{};
-    cublasHandle_t blas{};
-    cusolverDnHandle_t solver{};
-    double *data{}, *work{};
-    int* status{};
-    Root *device{}, *host{};
-    ~Scratch() {
-        if (solver)
-            cusolverDnDestroy(solver);
-        if (blas)
-            cublasDestroy(blas);
-        cudaFree(data);
-        cudaFree(work);
-        cudaFree(status);
-        cudaFree(device);
-        if (host)
-            cudaFreeHost(host);
-        if (stream)
-            cudaStreamDestroy(stream);
-    }
-};
-
-void check_library(int status, const char* operation) {
-    if (status)
-        throw std::runtime_error(std::string(operation) + " failed with status "
-                                 + std::to_string(status));
-}
-
+using internal::check_library;
 // Coulomb slab is [a,j,b], exchange is [j,a,b], first index contiguous.
 __global__ void scatter(double* A, const double* slab, const double* eig, int o,
                         int v, int i, bool direct, bool singlet) {
@@ -111,13 +80,8 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     if (singlet)
         pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
 
-    Scratch s;
-    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
-    check_library(cublasCreate(&s.blas), "cublasCreate");
-    check_library(cublasSetStream(s.blas, s.stream), "cublasSetStream");
-    check_library(cusolverDnCreate(&s.solver), "cusolverDnCreate");
-    check_library(cusolverDnSetStream(s.solver, s.stream),
-                  "cusolverDnSetStream");
+    internal::ResponseScratch<Root> s;
+    s.initialize();
     // After the first contraction the next two slabs have x*n² and
     // x*y*n elements. Direct and exchange swap x and y, with x*y = m.
     const size_t second_size = size_t(singlet ? std::max(o, v) : o) * n2;

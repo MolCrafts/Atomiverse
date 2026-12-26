@@ -18,7 +18,7 @@ def check_residuals(data):
 
 
 def check(geom, channel, rows, cpu=None):
-    n, k = (208, 8) if geom == "ch2o-tda" else (20, 20)
+    n, k = {"ch2o-tda": (208, 8), "ch4": (20, 20), "water3": (630, 1)}[geom]
     pin = json.loads(Path(__file__).with_name(f"{geom}-{channel}-{n}.json").read_text())
     if (
         pin["geom"] != geom
@@ -145,7 +145,7 @@ def check(geom, channel, rows, cpu=None):
 
 
 def read_cases(stream):
-    cases = {(g, c): [] for g in ("ch2o-tda", "ch4") for c in ("singlet", "triplet")}
+    cases = {(g, c): [] for g in ("ch2o-tda", "ch4", "water3") for c in ("singlet", "triplet")}
     diagnostics = []
     tda = []
     for line in stream:
@@ -169,9 +169,9 @@ def read_cases(stream):
             cases[geom, channel].append(list(map(float, values)))
     expected = [
         (channel, f"{i}/{count}")
-        for full, prefix in ((208, 8), (20, 20))
+        for full, prefix in ((208, 8), (20, 20), (630, 1))
         for channel in ("singlet", "triplet")
-        for count in (1, full, prefix)
+        for count in ((prefix,) if full > 512 else (1, full, prefix))
         for i in range(1, count + 1)
     ]
     if [(ch, index) for ch, index, _ in diagnostics] != expected:

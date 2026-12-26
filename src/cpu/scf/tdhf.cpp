@@ -349,7 +349,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
-    const int max_subspace = std::min(n, std::max(60, 12 * k));
+    const int max_subspace = std::min(n, std::max(128, 12 * k));
     const int max_iter = 300;
 
     std::vector<RealVector> V, Wp, Wm; // subspace, σ₊·V, σ₋·V

@@ -65,6 +65,8 @@ struct IpRequest;
 template <class Method>
 class TDA;
 template <class Method>
+class TDHF;
+template <class Method>
 class FCI;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
@@ -225,6 +227,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
                        internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
+    friend class TDHF<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).

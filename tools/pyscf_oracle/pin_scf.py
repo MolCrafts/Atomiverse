@@ -72,6 +72,17 @@ def _mol(geom: str, basis: str, charge: int, spin: int, cart: bool | None):
     from pyscf import gto
 
     presets = {
+        "water3": """
+O 0 0 0
+H 0 0.7572 0.5865
+H 0 -0.7572 0.5865
+O 0 0 3
+H 0.7572 0 3.5865
+H -0.7572 0 3.5865
+O 3 0.4 1
+H 3 1.1572 1.5865
+H 3 -0.3572 1.5865
+""",
         "water": """
 O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
