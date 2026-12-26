@@ -1,4 +1,4 @@
-/// Fresh water cation UHF and all spin-conserving STO-3G TDA roots.
+/// Fresh cation UHF and all spin-conserving STO-3G TDA roots.
 #include "atomiverse/cpu/scf/methods.h"
 #include "uhf_tda.h"
 
@@ -9,14 +9,19 @@ using namespace ATV::cpu::scf;
 ATV_PERF_CASE(s, {"scf.uhf-tda-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Fresh water cation UHF + TDA, Cartesian STO-3G",
-                  {"cold"}}) {
-    uhf_tda::measure(s, [](ATV::cpu::Frame& frame) {
-        UHF mf(BasisSet::STO3G, 5, 4, 1, 1e-12, 200);
-        mf.init_guess = InitGuess::MINAO;
-        mf.conv_tol_grad = 1e-12;
-        mf.run(frame);
-        return std::pair{mf.energy(), TDA<UHF>{mf}.run(22).energy_ev.front()};
-    });
+                  "Fresh cation UHF + TDA, Cartesian STO-3G",
+                  {"cold", "h32"}}) {
+    uhf_tda::measure(s,
+                     [](ATV::cpu::Frame& frame, int alpha, int beta, double tol,
+                        int roots, double& energy, int& iterations) {
+                         UHF mf(BasisSet::STO3G, alpha, beta, 1, tol,
+                                water_chain::kMaxIterations);
+                         mf.init_guess = InitGuess::MINAO;
+                         mf.conv_tol_grad = tol;
+                         mf.run(frame);
+                         energy = mf.energy();
+                         iterations = mf.iterations();
+                         return TDA<UHF>{mf}.run(roots);
+                     });
 }
 } // namespace
