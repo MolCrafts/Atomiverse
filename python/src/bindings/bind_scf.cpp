@@ -77,6 +77,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/tdhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/scf/uks.h"
@@ -456,6 +457,54 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+
+    using CPCM = ATV::cpu::scf::WithSolvent<RHF>;
+    nb::class_<CPCM>(
+        m, "CPCM",
+        "Closed-shell molecular RHF in a C-PCM dielectric (x=0). "
+        "Each scaled modified Bondi sphere starts with 302 Lebedev points.")
+        .def(
+            "__init__",
+            [](CPCM* self, const std::string& basis, double eps,
+               double radii_scale, int charge, double tol, int max_iter) {
+                if (!std::isfinite(eps) || eps <= 0)
+                    throw std::invalid_argument(
+                        "eps must be finite and positive");
+                if (!std::isfinite(radii_scale) || radii_scale <= 0)
+                    throw std::invalid_argument(
+                        "radii_scale must be finite and positive");
+                new (self)
+                    CPCM(RHF{basis_from_name(basis), charge, tol, max_iter},
+                         ATV::cpu::scf::SolventModel::CPCM, eps);
+                self->radii_scale = radii_scale;
+            },
+            nb::arg("basis"), nb::arg("eps") = 78.4,
+            nb::arg("radii_scale") = 1.2, nb::arg("charge") = 0,
+            nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
+        .def(
+            "run",
+            [](CPCM& self, nb::object frame) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                {
+                    nb::gil_scoped_release release;
+                    self.run(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+            },
+            nb::arg("frame"),
+            "Solve self-consistently and write total energy in Frame units.")
+        .def("e_solvent", &CPCM::e_solvent,
+             "Electrostatic solvation free energy (Hartree).")
+        .def(
+            "energy", [](const CPCM& self) { return self.mf.energy(); },
+            "Total energy including solvent (Hartree).")
+        .def(
+            "converged", [](const CPCM& self) { return self.mf.converged(); },
+            "Whether the last SCF converged.")
+        .def(
+            "iterations", [](const CPCM& self) { return self.mf.iterations(); },
+            "Last SCF iteration count.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;

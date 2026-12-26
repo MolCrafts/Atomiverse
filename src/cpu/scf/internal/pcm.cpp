@@ -416,7 +416,6 @@ void Pcm::prepare(const std::vector<native::Shell>& shells,
             // Sandwich to spherical AO basis (same as point-charge embedding).
             const auto ct = xt::transpose(c2s);
             V = xt::linalg::dot(ct, xt::linalg::dot(V, c2s));
-            n_ao_ = static_cast<int>(c2s.shape(1));
         }
         V_unit_[static_cast<std::size_t>(k)] = std::move(V);
     }

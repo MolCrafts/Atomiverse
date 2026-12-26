@@ -54,6 +54,13 @@ Example::
 Constructors
 ------------
 
+``CPCM(basis, eps=78.4, radii_scale=1.2, charge=0, tol=1e-9, max_iter=100)``
+    Closed-shell molecular RHF with a self-consistent reaction field.
+    The dielectric and modified Bondi radius scale must be finite and positive.
+    Each sphere starts with 302 Lebedev points. After ``run(frame)``,
+    ``e_solvent()`` gives the electrostatic contribution and ``energy()``
+    gives the total, both in Hartree. The Frame stores the total in run units.
+
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
@@ -199,6 +206,7 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "hf")
 
 RHF = _cpp.RHF
+CPCM = _cpp.CPCM
 TDA = _cpp.TDA
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
@@ -212,7 +220,7 @@ UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ = ["RHF", "CPCM", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
 __all__ += ["TDDFT"]
