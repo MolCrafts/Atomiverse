@@ -16,6 +16,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::scf::RTSample
 
+::: ATV::cpu::RESPCharges
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
