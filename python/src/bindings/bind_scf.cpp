@@ -684,6 +684,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array({mu.data(), mu.size()}, mu.shape()[0],
                                        mu.shape()[1]);
             },
+            nb::rv_policy::move,
             "Copy of the length-gauge transition dipoles, shape (n_states, 3).")
         .def_ro("tda", &ExcitedStatesResult::tda)
         .def_ro("alda", &ExcitedStatesResult::alda);
