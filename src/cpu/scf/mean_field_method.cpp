@@ -757,7 +757,7 @@ void MeanFieldMethod<D>::materialize_eri_() {
 
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
-    if constexpr (std::is_same_v<D, RHF>) {
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) {
         if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_
             && ints_ERI_.size() == 0) {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
