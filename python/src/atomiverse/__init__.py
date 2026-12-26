@@ -75,6 +75,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``recorder.MrecRecorder``             ``MrecRecorder``            ``cpu::MrecRecorder``
 ``montecarlo.MC``                     ``MC``                      ``cpu::mc::MC``
 ``montecarlo.KMC``                    ``KMC``                     ``cpu::mc::KMC``
+``montecarlo.Widom``                  ``Widom``                   ``cpu::Widom``
+``montecarlo.WidomPotential``         ``WidomPotential``          ``cpu::WidomPotential``
 ``montecarlo.NptMC``                  ``NptMC``                   ``MC::set_npt``
 ``montecarlo.GCMC``                   ``GCMC``                    ``MC::set_gcmc``
 ``montecarlo.TranslateMove``          ``TranslateMove``           ``cpu::mc::TranslateMove``
@@ -312,6 +314,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MrecRecorder": ("atomiverse.recorder", "MrecRecorder"),
     "MC": ("atomiverse.montecarlo", "MC"),
     "KMC": ("atomiverse.montecarlo", "KMC"),
+    "Widom": ("atomiverse.montecarlo", "Widom"),
+    "WidomPotential": ("atomiverse.montecarlo", "WidomPotential"),
     "NptMC": ("atomiverse.montecarlo", "NptMC"),
     "GCMC": ("atomiverse.montecarlo", "GCMC"),
     "TranslateMove": ("atomiverse.montecarlo", "TranslateMove"),
@@ -473,6 +477,8 @@ _PUBLIC: tuple[str, ...] = (
     "XYZ",
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",

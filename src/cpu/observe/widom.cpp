@@ -50,18 +50,17 @@ Widom::Widom(double temperature_K, double diameter_a, int n_trials_in,
 
 void Widom::validate_params_() const {
     if (!(temperature > 0.0))
-        throw std::invalid_argument("Widom: temperature must be > 0 K");
+        throw std::invalid_argument("Widom: temperature must be > 0");
     if (n_trials <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
     if (!(sigma > 0.0))
-        throw std::invalid_argument("Widom: sigma must be > 0 Å");
+        throw std::invalid_argument("Widom: sigma must be > 0");
     if (potential == WidomPotential::lj_cut) {
         if (!(epsilon > 0.0))
             throw std::invalid_argument(
-                "Widom: epsilon must be > 0 eV for lj_cut");
+                "Widom: epsilon must be > 0 for lj_cut");
         if (!(cutoff > 0.0))
-            throw std::invalid_argument(
-                "Widom: cutoff must be > 0 Å for lj_cut");
+            throw std::invalid_argument("Widom: cutoff must be > 0 for lj_cut");
     }
 }
 
