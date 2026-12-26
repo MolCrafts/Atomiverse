@@ -403,8 +403,27 @@ the predicted centre of mass. The minimum-image correction to each
 half-step velocity is $(r_{constrained}-r_{predicted})/\Delta t$.
 After the final kick the unit bond gradients $J$ give
 $(JM^{-1}J^T)\lambda=-Jv$ and $v'=v+M^{-1}J^T\lambda$.
-Each water costs one fixed-size rotation and one three-by-three solve,
-so work and reference storage grow linearly with the number of waters.
+SETTLE evaluates this mass-weighted projection directly in the tangent
+space. With unit plane normal $n$, each site's normal velocity is already
+unconstrained. The only in-plane relative motion is rotation about $n$.
+For minimum-image differences $r_{ij}$ and velocity differences $v_{ij}$,
+conservation of angular momentum gives
+
+$$
+\omega = \frac{\sum_{i<j}m_i m_j n\cdot(r_{ij}\times v_{ij})}
+{\sum_{i<j}m_i m_j |r_{ij}|^2}.
+$$
+
+The two sums are the axial angular momentum and inertia about the centre
+of mass, each multiplied by total mass. The projected differences are
+$\omega n\times r_{ij} + n(n\cdot v_{ij})$. Conservation of linear momentum
+fixes the common translation. This costs constant work per water and avoids
+cancellation when a symmetric kick projects to pure translation.
+
+The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
+bisectors. The oxygen-only forces have zero torque about each centre of
+mass. After ten steps both waters must translate in opposite directions
+with site velocities equal within 1e-10 Å/fs for both H–H lengths.
 
 The replay starts each trajectory from its step-zero record. For translation,
 rotation, rotation across a periodic face and two interacting waters, it checks

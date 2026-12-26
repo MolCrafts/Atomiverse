@@ -145,6 +145,24 @@ TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
     EXPECT_NEAR(bond_rv(0, 1), 0.0, 1e-6);
 }
 
+TEST(FixSettle, LaunchFinalIntegrateConservesMomentumForSymmetricKick) {
+    auto f = tip3p_ideal();
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_vx)[i] = 0;
+        f.span(kAtom_vy)[i] = i == 0 ? 0.018 : 0;
+    }
+    cpu::md::FixSettle settle(2.0, kDOH, kDHH);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(f.span(kAtom_vx)[i], 0);
+        EXPECT_NEAR(f.span(kAtom_vy)[i], 0.016, 1e-9);
+        EXPECT_EQ(f.span(kAtom_vz)[i], f.span(kAtom_vz)[0]);
+    }
+}
+
 /// SETTLE is the closed-form SHAKE solution, not a reshaping of the
 /// unconstrained triangle. On a molecule that is ALREADY rigid and has moved
 /// as a rigid body, the constraint has nothing to do and must return exactly

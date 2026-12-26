@@ -45,6 +45,18 @@ def columns(frame, prefix):
     return np.column_stack([atoms[prefix + axis] for axis in "xyz"])[rows]
 
 
+def check_constraints(x, v, hh):
+    bonds = x.reshape(-1, 3, 3)
+    speeds = v.reshape(-1, 3, 3)
+    dr = bonds - np.roll(bonds, -1, axis=1)
+    dv = speeds - np.roll(speeds, -1, axis=1)
+    length = np.linalg.norm(dr, axis=2)
+    error = np.max(abs(length / [OH, hh, OH] - 1))
+    residual = np.max(abs(np.sum(dr * dv, axis=2) / length))
+    assert error <= 1e-10 and residual <= 1e-10
+    return error, residual
+
+
 def replay():
     for line in (
         Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines()
@@ -60,14 +72,7 @@ def replay():
         x += 24 * np.rint((target - x) / 24)
         np.testing.assert_allclose(x, target, rtol=1e-8, atol=0)
         np.testing.assert_allclose(v, velocity, rtol=1e-8, atol=0)
-        bonds = x.reshape(-1, 3, 3)
-        speeds = v.reshape(-1, 3, 3)
-        dr = bonds - np.roll(bonds, -1, axis=1)
-        dv = speeds - np.roll(speeds, -1, axis=1)
-        length = np.linalg.norm(dr, axis=2)
-        error = np.max(abs(length / [OH, HH, OH] - 1))
-        residual = np.max(abs(np.sum(dr * dv, axis=2) / length))
-        assert error <= 1e-10 and residual <= 1e-10
+        error, residual = check_constraints(x, v, HH)
         print(
             json.dumps(
                 dict(
@@ -81,6 +86,33 @@ def replay():
                 )
             )
         )
+
+    # The oxygen forces act along the symmetry axes, so neither water
+    # should rotate even as they accelerate towards or away from each other.
+    for hh in (1.5139, HH):
+        half = hh / 2
+        water = 5 + np.array(
+            [[0, np.sqrt(OH**2 - half**2), 0], [-half, 0, 0], [half, 0, 0]]
+        )
+        for gap in (3, 4):
+            x = np.vstack((water, water + [0, gap, 0]))
+            sim, frame = prepare(x, np.zeros_like(x), hh=hh)
+            sim.run(frame, 10)
+            v = columns(frame, "v")
+            error, residual = check_constraints(columns(frame, ""), v, hh)
+            assert np.max(np.ptp(v.reshape(2, 3, 3), axis=1)) <= 1e-10
+            assert v[0, 1] * v[3, 1] < 0
+            print(
+                json.dumps(
+                    dict(
+                        case="aligned",
+                        hh=hh,
+                        gap=gap,
+                        distance=error,
+                        residual=residual,
+                    )
+                )
+            )
 
     half = 1.5139 / 2
     x = 5 + np.array([[0, np.sqrt(OH**2 - half**2), 0], [-half, 0, 0], [half, 0, 0]])

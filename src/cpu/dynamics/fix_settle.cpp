@@ -369,13 +369,9 @@ void FixSettle::settle_positions_(Frame& f) const {
 }
 
 void FixSettle::settle_velocities_(Frame& f) const {
-    // SETTLE velocity stage (Miyamoto & Kollman 1992, §II.B): the three
-    // bond-direction impulses τ that zero every bond's relative velocity
-    // solve one 3×3 linear system per water, exactly — no iteration. With
-    // e_c the unit bond of constraint c = (p_c, q_c) and v_c its relative
-    // velocity along e_c, A τ = −v with
-    //   A_cd = e_c·e_d [(δ(p_c,p_d) − δ(p_c,q_d))/m_{p_c}
-    //                  − (δ(q_c,p_d) − δ(q_c,q_d))/m_{q_c}].
+    // Solve the SETTLE velocity projection in the rigid tangent space.
+    // Subtracting constraint impulses from an almost pure stretch loses
+    // the direction of the small remaining rotation.
     auto vx = f.span(kAtom_vx);
     auto vy = f.span(kAtom_vy);
     auto vz = f.span(kAtom_vz);
@@ -393,92 +389,75 @@ void FixSettle::settle_velocities_(Frame& f) const {
         // Constraints as (plus, minus) local indices into atom[]: O–H1,
         // O–H2, H1–H2.
         const int pc[3] = {0, 0, 1}, qc[3] = {1, 2, 2};
-        double inv_m[3];
-        for (int a = 0; a < 3; ++a)
-            inv_m[a] = 1.0 / mass[atom[a]];
-        double e[3][3], v[3];
+        Vec3 r[3], v[3];
+        double inertia = 0.0;
+        Vec3 angular{};
+        double length_product = 1.0, mass_product = 1.0;
         for (int c = 0; c < 3; ++c) {
             const int i = atom[pc[c]], j = atom[qc[c]];
-            double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-            f.box.min_image(dx, dy, dz);
-            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
-            e[c][0] = dx * inv_r;
-            e[c][1] = dy * inv_r;
-            e[c][2] = dz * inv_r;
-            v[c] = e[c][0] * (vx[i] - vx[j]) + e[c][1] * (vy[i] - vy[j])
-                   + e[c][2] * (vz[i] - vz[j]);
+            r[c] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+            f.box.min_image(r[c].x, r[c].y, r[c].z);
+            v[c] = {vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
+            // Pair sums give M times the inertia and angular momentum
+            // about the centre of mass without subtracting lab-frame means.
+            const double weight = mass[i] * mass[j];
+            const Vec3 l = cross(r[c], v[c]);
+            angular.x += weight * l.x;
+            angular.y += weight * l.y;
+            angular.z += weight * l.z;
+            const double rr = dot(r[c], r[c]);
+            inertia += weight * rr;
+            length_product *= rr;
+            mass_product *= mass[i] + mass[j];
         }
-        double A[3][3];
-        for (int c = 0; c < 3; ++c)
-            for (int d = 0; d < 3; ++d) {
-                const double ee =
-                    e[c][0] * e[d][0] + e[c][1] * e[d][1] + e[c][2] * e[d][2];
-                const double sp =
-                    ((pc[c] == pc[d]) - (pc[c] == qc[d])) * inv_m[pc[c]];
-                const double sq =
-                    ((qc[c] == pc[d]) - (qc[c] == qc[d])) * inv_m[qc[c]];
-                A[c][d] = ee * (sp - sq);
-            }
-        // Cramer on the symmetric positive-definite 3×3.
-        const double c00 = A[1][1] * A[2][2] - A[1][2] * A[2][1];
-        const double c01 = A[1][2] * A[2][0] - A[1][0] * A[2][2];
-        const double c02 = A[1][0] * A[2][1] - A[1][1] * A[2][0];
-        const double det = A[0][0] * c00 + A[0][1] * c01 + A[0][2] * c02;
-        if (!(std::fabs(det) > 1e-14 * A[0][0] * A[1][1] * A[2][2])) {
+        const double total = mass[w.io] + mass[w.ih1] + mass[w.ih2];
+        Vec3 normal = cross(r[0], r[1]);
+        // det(J M^-1 J^T) divided by the product of its diagonal
+        // entries, factored to avoid cancellation near collinearity.
+        if (!(total * inertia * dot(normal, normal)
+              > 1e-14 * mass_product * length_product)
+            || !normalize(normal)) {
             singular = 1;
             continue;
         }
-        const double inv_det = 1.0 / det;
-        const double b0 = -v[0], b1 = -v[1], b2 = -v[2];
-        const double tau[3] = {
-            (b0 * c00 + b1 * (A[0][2] * A[2][1] - A[0][1] * A[2][2])
-             + b2 * (A[0][1] * A[1][2] - A[0][2] * A[1][1]))
-                * inv_det,
-            (b0 * c01 + b1 * (A[0][0] * A[2][2] - A[0][2] * A[2][0])
-             + b2 * (A[0][2] * A[1][0] - A[0][0] * A[1][2]))
-                * inv_det,
-            (b0 * c02 + b1 * (A[0][1] * A[2][0] - A[0][0] * A[2][1])
-             + b2 * (A[0][0] * A[1][1] - A[0][1] * A[1][0]))
-                * inv_det};
-        double dv[3][3] = {};
-        for (int c = 0; c < 3; ++c)
-            for (int d = 0; d < 3; ++d) {
-                dv[pc[c]][d] += tau[c] * e[c][d] * inv_m[pc[c]];
-                dv[qc[c]][d] -= tau[c] * e[c][d] * inv_m[qc[c]];
-            }
-        // Check the projection in a translating frame. Subtracting two
-        // rounded lab velocities would lose the entire relative motion
-        // for a freely translating water.
-        const double drift[] = {vx[atom[0]], vy[atom[0]], vz[atom[0]]};
-        double vnew[3][3];
-        for (int a = 0; a < 3; ++a) {
-            const int r = atom[a];
-            vnew[a][0] = (vx[r] - drift[0]) + dv[a][0];
-            vnew[a][1] = (vy[r] - drift[1]) + dv[a][1];
-            vnew[a][2] = (vz[r] - drift[2]) + dv[a][2];
-            vx[r] = static_cast<StorageReal>(drift[0] + vnew[a][0]);
-            vy[r] = static_cast<StorageReal>(drift[1] + vnew[a][1]);
-            vz[r] = static_cast<StorageReal>(drift[2] + vnew[a][2]);
+        // Bond impulses lie in the plane. Keep the normal velocity of
+        // each site and only the common rigid rotation in the plane.
+        const double omega = dot(normal, angular) / inertia;
+        Vec3 tangent[3];
+        for (int c = 0; c < 2; ++c) {
+            const Vec3 t = cross(normal, r[c]);
+            const double vn = dot(normal, v[c]);
+            tangent[c] = {omega * t.x + vn * normal.x,
+                          omega * t.y + vn * normal.y,
+                          omega * t.z + vn * normal.z};
         }
-        // The solve is exact up to round-off; a residual well above it means
-        // a corrupted (NaN / degenerate) molecule, never an approximation.
+        // Check all three differences of the velocities we will write,
+        // before rounding the common translation into each component.
+        tangent[2] = {tangent[1].x - tangent[0].x, tangent[1].y - tangent[0].y,
+                      tangent[1].z - tangent[0].z};
         for (int c = 0; c < 3; ++c) {
-            // A pure stretch can project to exactly equal stored velocities.
-            // In that case the bond residual is identically zero, even if
-            // Cramer's rule left a sub-ulp difference in the moving frame.
-            const int i = atom[pc[c]], j = atom[qc[c]];
-            if (vx[i] == vx[j] && vy[i] == vy[j] && vz[i] == vz[j])
-                continue;
-            double rel[3], norm2 = 0.0;
-            for (int d = 0; d < 3; ++d) {
-                rel[d] = vnew[pc[c]][d] - vnew[qc[c]][d];
-                norm2 += rel[d] * rel[d];
-            }
             const double along =
-                e[c][0] * rel[0] + e[c][1] * rel[1] + e[c][2] * rel[2];
-            const double r = std::fabs(along) / std::sqrt(norm2 + 1e-300);
-            worst = std::max(worst, std::isfinite(r) ? r : 1e300);
+                dot(r[c], tangent[c]) / std::sqrt(dot(r[c], r[c]));
+            const double ratio =
+                std::fabs(along)
+                / std::sqrt(dot(tangent[c], tangent[c]) + 1e-300);
+            worst = std::max(worst, std::isfinite(ratio) ? ratio : 1e300);
         }
+        // Recover one shared translation by conservation of momentum.
+        // Add it last so a pure stretch gives three identical velocities.
+        const auto store = [&](auto column, double Vec3::* axis) {
+            const double oxygen =
+                column[w.io]
+                + (mass[w.ih1] * (tangent[0].*axis - v[0].*axis)
+                   + mass[w.ih2] * (tangent[1].*axis - v[1].*axis))
+                      / total;
+            column[w.io] = static_cast<StorageReal>(oxygen);
+            column[w.ih1] = static_cast<StorageReal>(oxygen - tangent[0].*axis);
+            column[w.ih2] = static_cast<StorageReal>(oxygen - tangent[1].*axis);
+        };
+        store(vx, &Vec3::x);
+        store(vy, &Vec3::y);
+        store(vz, &Vec3::z);
     }
     if (singular)
         throw std::runtime_error(

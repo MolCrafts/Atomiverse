@@ -153,6 +153,10 @@ sim.run(frame, 10)
 np.testing.assert_allclose(frame["atoms"]["z"], 5.04)
 ```
 
+Waters can start at rest. If the force on each oxygen acts along its
+water's symmetry axis and the hydrogens feel no force, all three sites
+accelerate together without rotating.
+
 Register every water before `set_observer`, which copies the current list.
 Use a local CPU run without the MPI launcher. SETTLE supplies the constraints
 only. Configure nonbonded exclusions separately if the hydrogen sites interact.
