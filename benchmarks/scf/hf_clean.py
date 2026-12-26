@@ -1,15 +1,20 @@
 """Qualify the molecular RHF/UHF CPU catalogue against live PySCF."""
 
 
-from benchmarks.__main__ import catalog_check, methods
+import tomllib
+
+from benchmarks.__main__ import ROOT
+from benchmarks.scf import bench_rhf, bench_uhf
 
 CAPABILITIES = {"hf.rhf.energy", "hf.rhf.gradient", "hf.uhf.energy", "hf.uhf.gradient"}
 PARTICIPANTS = {"atv.cpu", "pyscf.cpu"}
 
 
 def selection():
-    specs = methods()
-    catalog = catalog_check(specs)
+    specs = (bench_rhf.SPEC, bench_uhf.SPEC)
+    catalog = tomllib.loads((ROOT / "benchmarks/roadmap.toml").read_text())
+    if catalog["schema"] != "atomiverse.benchmark-catalog/1":
+        raise ValueError("Unsupported catalogue")
     catalog["capabilities"] = [
         c for c in catalog["capabilities"] if c["id"] in CAPABILITIES
     ]
@@ -19,9 +24,9 @@ def selection():
     for spec in specs:
         rows = []
         for original in spec.rows:
-            if original.id not in ids:
+            if original.capability not in CAPABILITIES:
                 continue
-            if original.capability != ids[original.id]:
+            if original.capability != ids.get(original.id):
                 raise ValueError(f"Wrong CPU capability for {original.id}")
             policy[original.id] = {
                 "systems": [
