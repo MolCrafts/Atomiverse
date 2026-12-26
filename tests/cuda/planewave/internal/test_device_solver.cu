@@ -329,6 +329,10 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuForBatchedExpansion) {
     compare_fourier_bands(32, 64, 6, 3);
 }
 
+TEST(DeviceBandSolver, SolveFinalBandsRotatesOddPanelAcrossBlocks) {
+    compare_fourier_bands(65, 128, 6, 7);
+}
+
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {
     constexpr int count = 10, extent = 32, bands = 2;
     host::PWKMesh mesh;

@@ -118,3 +118,16 @@ w (N − Σ 2g f) / Σ 2g f(1−f), where g is the k-point weight.
 Skip it if the slope vanishes or the proposed step reaches 10⁻³ w,
 so a saturated insulating spectrum keeps its original chemical potential.
 This costs one linear pass and no orbital work.
+
+## Projected Davidson solve
+
+For an active panel of order m, a cooperative grid rotates disjoint
+column pairs in a round-robin schedule. An odd panel adds a dummy
+column that never rotates. For each round the product U of these
+unitary rotations updates X ← XU and H ← U†HU. Grid barriers separate
+the right and left products so each matrix entry has one writer per
+phase. Each sweep visits every pair once and costs O(m³) arithmetic.
+The off-diagonal threshold remains 10⁻¹⁴. Ranking the diagonal by
+value and then column index costs O(m²) and selects the lowest Ritz
+vectors for both the orbital and Hamiltonian panels. The rotations
+reuse the direction and overlap buffers before Davidson expansion.
