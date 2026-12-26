@@ -77,6 +77,11 @@ O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
 H  0.000000 -0.757200 -0.469200
 """,
+        "h32": "\n".join(
+            f"H {3 * i} 0 {z}"
+            for i in range(16)
+            for z in (0, 1.10 if i == 0 else 0.74)
+        ),
         "he": "He 0 0 0",
         "h2": """
 H  0.000000  0.000000  0.000000
@@ -331,6 +336,12 @@ def main() -> int:
         p.error("--channel and --td-* require tda")
     if args.method == "tda" and (args.spin or args.nstates < 1):
         p.error("RHF TDA requires spin zero and a positive root count")
+
+    h32 = args.geom == "h32" and args.method == "uhf-tda"
+    if h32 and (args.charge, args.spin, args.basis.lower(), args.cart, args.nstates) != (
+        1, 1, "sto-3g", True, 511
+    ):
+        p.error("H32+ UHF-TDA requires --charge 1 --spin 1 --basis sto-3g --cart --nstates 511")
 
     try:
         import pyscf
@@ -990,6 +1001,10 @@ def main() -> int:
         mf.init_guess = "minao"
         mf.conv_tol_grad = 1e-10
         mf.max_cycle = 200
+        if h32:
+            # The orthonormal commutator contains both vo and ov blocks.
+            mf.conv_tol_grad /= 2**0.5
+            mf.conv_check = False
     if args.rks_grid_diagnostics:
         if dft.libxc.xc_type(mf.xc) != "LDA":
             p.error("--rks-grid-diagnostics requires an LDA functional")
@@ -1202,8 +1217,21 @@ def main() -> int:
                        nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
                        mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
                        transition_dipole_au=td.transition_dipole().tolist(),
-                       amplitudes=[[spin.tolist() for spin in x] for x, _ in td.xy])
-        if m == "tda":
+                       )
+            if h32:
+                import numpy as np
+
+                if mol.nelec != (16, 15) or not np.array_equal(
+                    mf.mo_occ, np.arange(32) < np.array([[16], [15]])
+                ):
+                    raise RuntimeError("Invalid H32+ occupations")
+                out.update(scf_cycles=mf.cycles, conv_tol_grad=mf.conv_tol_grad,
+                           td_conv_tol=td.conv_tol, max_cycle=mf.max_cycle)
+            else:
+                out["amplitudes"] = [[spin.tolist() for spin in x] for x, _ in td.xy]
+        if m == "tda" or h32:
+            import numpy as np
+
             if (
                 len(td.e) != args.nstates
                 or len(td.converged) != args.nstates
@@ -1222,7 +1250,7 @@ def main() -> int:
             out["td_converged"] = [bool(c) for c in td.converged]
         if hasattr(td, "oscillator_strength"):
             out["oscillator_strength"] = [float(x) for x in td.oscillator_strength()]
-        if m == "tda":
+        if m == "tda" or h32:
             for key, shape in (
                 ("transition_dipole_au", (args.nstates, 3)),
                 ("oscillator_strength", (args.nstates,)),
