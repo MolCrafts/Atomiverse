@@ -10,6 +10,16 @@
 #include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <climits>
 #include <cmath>
+#include <functional>
+
+namespace ATV::cuda {
+template <>
+struct PhaseTraits<ATV::cc::Phase> {
+    static constexpr auto eval_phase = ATV::cc::Phase::energy;
+    static constexpr auto neighbor_phase = ATV::cc::Phase::energy;
+    static constexpr auto end_phase = ATV::cc::Phase::check;
+};
+} // namespace ATV::cuda
 
 namespace ATV::cuda::scf {
 namespace {
@@ -19,7 +29,9 @@ struct Result {
     double reference, corr, total, norm, maximum;
 };
 struct History {
-    int count;
+    ConvergenceMetrics metrics;
+    Verdict vote;
+    int active, count;
     double weights[depth], gram[depth * depth], change, incoming;
 };
 using internal::Excitation;
@@ -261,25 +273,15 @@ __global__ void update(Cycle c, int slot, const double* contracted) {
 }
 // History order is dynamic on device. A fixed-width cuBLAS Gram matrix
 // permits dropping singular prefixes without inspecting a pivot on host.
-__global__ void criterion(Cycle c, int step, double tol, int slot,
-                          const double* maximum, bool diis) {
+__global__ void weights(Cycle c, int slot, const double* maximum, bool diis) {
     if (c.stopped())
         return;
     auto& h = *c.history;
-    auto& r = *c.result;
-    double norm = sqrt(h.gram[slot * depth + slot]);
-    if (!isfinite(norm) || !isfinite(*maximum)) {
-        r.failed = 2;
+    h.incoming = sqrt(h.gram[slot * depth + slot]);
+    if (!isfinite(h.incoming) || !isfinite(*maximum)) {
+        c.result->failed = 2;
         return;
     }
-    // The next scheduled update is also the unmixed residual of this iterate.
-    if (step && h.incoming < tol && h.change < 1e-12 && norm < tol) {
-        r.iterations = step;
-        r.norm = norm;
-        r.maximum = *maximum;
-        return;
-    }
-    h.incoming = norm;
     h.count = diis ? min(depth, h.count + 1) : 1;
     while (h.count > 1) {
         int n = h.count;
@@ -362,6 +364,102 @@ __global__ void record(Cycle c, const double* sum) {
     r.corr = *sum;
     r.total = r.reference + r.corr;
 }
+
+// The look-ahead Jacobi update tests the returned amplitudes and supplies
+// the next DIIS vector if the criterion asks for another iteration.
+__global__ void measure(Cycle c, int slot, const double* maximum) {
+    auto& h = *c.history;
+    h.active = !c.stopped();
+    if (!h.active)
+        return;
+    auto& r = *c.result;
+    r.norm = sqrt(h.gram[slot * depth + slot]);
+    r.maximum = *maximum;
+    if (!isfinite(r.norm) || !isfinite(r.maximum)) {
+        r.failed = 2;
+        h.active = 0;
+        return;
+    }
+    h.metrics.residual = fmax(h.incoming, r.norm);
+    h.metrics.energy_change = h.change * units::kHartreeInEv;
+}
+
+__host__ __device__ Verdict amplitude_vote(const ConvergenceMetrics& m,
+                                           double tol) {
+    return m.residual < tol && m.energy_change < 1e-12 * units::kHartreeInEv
+               ? Verdict::Converged
+               : Verdict::Continue;
+}
+__global__ void vote_amplitudes(const ConvergenceMetrics* m, double tol,
+                                const int* active, Verdict* vote) {
+    if (*active)
+        *vote = amplitude_vote(*m, tol);
+}
+class AmplitudeConverged final : public cuda::Criterion {
+    double tol_;
+
+  public:
+    explicit AmplitudeConverged(double tol) : tol_(tol) {}
+    std::string name() const override { return "uccsd_amplitude"; }
+    bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const cuda::LoopState& state) override {
+        return amplitude_vote(state.metrics, tol_);
+    }
+    DevicePolicy device_policy() const override {
+        return [tol = tol_](const ConvergenceMetrics* m, BigInt,
+                            const int* active, Verdict* vote, void* stream) {
+            vote_amplitudes<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                m, tol, active, vote);
+        };
+    }
+};
+__global__ void accept(Cycle c, int completed) {
+    if (c.history->active && c.history->vote == Verdict::Converged)
+        c.result->iterations = completed;
+}
+
+class AmplitudeStage final : public cuda::Component {
+    const char* name_;
+    std::function<void(int)> submit_;
+
+  public:
+    AmplitudeStage(const char* name, std::function<void(int)> submit)
+        : name_(name), submit_(std::move(submit)) {}
+    std::string name() const override { return name_; }
+    void launch(const cuda::LaunchContext& ctx) override { submit_(ctx.step); }
+};
+
+class AmplitudeDriver final : public cuda::Driver<ATV::cc::Phase> {
+    void validate_components() const override {}
+    bool uses_electronic_frame() const override { return true; }
+
+  public:
+    explicit AmplitudeDriver(double tol) {
+        add_criterion(AmplitudeConverged{tol});
+    }
+    void run(cuda::Context& ctx, cuda::Frame& frame, Cycle c, int cap,
+             internal::UccsdWindow<Result>& window, int chunk) {
+        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto policy = criteria_.front()->device_policy();
+        build_borrowed_(ctx, frame);
+        try {
+            for (BigInt step = 0; step < cap; ++step) {
+                if (step % chunk == 0 && !window.next())
+                    break;
+                step_borrowed_(ctx, frame, step);
+                policy(&c.history->metrics, step, &c.history->active,
+                       &c.history->vote, stream);
+                accept<<<1, 1, 0, stream>>>(c, step + 1);
+                if (step % chunk == chunk - 1)
+                    window.publish(c.result);
+            }
+        } catch (...) {
+            destroy_borrowed_(ctx, frame);
+            throw;
+        }
+        destroy_borrowed_(ctx, frame);
+    }
+};
 
 void check(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
@@ -544,10 +642,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
             record<<<1, 1, 0, stream>>>(c, sum);
         };
         evaluate();
-        for (int step = 0;; ++step) {
-            if (step % chunk == 0 && !cc.next())
-                break;
-            int slot = step % depth;
+        auto jacobi = [&](int slot) {
             dress<<<blocks(ov * ov), 256, 0, stream>>>(c);
             gemm(v, v, oo * v, c.half.data, c.g.data, c.fv.data, true, false,
                  -.5);
@@ -596,14 +691,31 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                  false, true);
             ATV_CUDA_CHECK(cub::DeviceReduce::Max(
                 scratch.data().get(), bm, c.absolute, maximum, length, stream));
-            criterion<<<1, 1, 0, stream>>>(c, step, tol, slot, maximum, diis);
-            if (step == max_iter)
-                break;
-            mix<<<blocks(length), 256, 0, stream>>>(c, slot);
-            evaluate();
-            if (step % chunk == chunk - 1)
-                cc.publish(c.result);
-        }
+        };
+        AmplitudeDriver amplitudes(tol);
+        using Phase = ATV::cc::Phase;
+        amplitudes.on(Phase::update)
+            .add(AmplitudeStage{"uccsd_update", [&](int step) {
+                                    if (!step)
+                                        jacobi(0);
+                                    weights<<<1, 1, 0, stream>>>(
+                                        c, step % depth, maximum, diis);
+                                }});
+        amplitudes.on(Phase::mix)
+            .add(AmplitudeStage{"uccsd_mix", [&](int step) {
+                                    mix<<<blocks(length), 256, 0, stream>>>(
+                                        c, step % depth);
+                                }});
+        amplitudes.on(Phase::energy)
+            .add(AmplitudeStage{"uccsd_energy", [&](int) { evaluate(); }});
+        amplitudes.on(Phase::check)
+            .add(AmplitudeStage{"uccsd_check", [&](int step) {
+                                    int next = (step + 1) % depth;
+                                    jacobi(next);
+                                    measure<<<1, 1, 0, stream>>>(c, next,
+                                                                 maximum);
+                                }});
+        amplitudes.run(ctx, frame, c, max_iter, cc, chunk);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(res.host, c.result, sizeof(Result),
