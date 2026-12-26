@@ -41,15 +41,15 @@ TEST(Widom, SampleGivesZeroExcessChemicalPotentialForEmptyHost) {
     auto host = empty_box(20.0);
     w.sample(host);
     EXPECT_EQ(w.n_insertions(), 2000);
-    EXPECT_NEAR(w.boltzmann_avg(), 1.0, 1e-15);
-    EXPECT_NEAR(w.mu_ex(), 0.0, 1e-12);
+    EXPECT_EQ(w.boltzmann_avg(), 1.0);
+    EXPECT_EQ(w.mu_ex(), 0.0);
 }
 
 TEST(Widom, SampleMatchesHardSphereFreeVolume) {
     // One sphere of diameter σ at origin; L > 2σ so exclusion ball fits.
-    const double sigma = 2.0; // Å
-    const double L = 10.0;    // Å
-    const double T = 300.0;   // K
+    const double sigma = 2.0;
+    const double L = 10.0;
+    const double T = 300.0;
     const double kT = units::UnitSystem::lj().boltzmann_constant() * T;
     const double V_ex = 4.0 / 3.0 * units::pi * sigma * sigma * sigma;
     const double V = L * L * L;
@@ -61,6 +61,7 @@ TEST(Widom, SampleMatchesHardSphereFreeVolume) {
     auto host = one_atom_at_origin(L);
     w.sample(host);
 
+    EXPECT_EQ(w.n_insertions(), 200000);
     // Monte Carlo free-volume; statistical noise ~ 1/sqrt(N).
     EXPECT_NEAR(w.boltzmann_avg(), P_insert, 0.01);
     EXPECT_NEAR(w.mu_ex(), mu_ref, 0.002 * kT);
@@ -77,6 +78,7 @@ TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps) {
     const double L = 4.0; // L < σ → every point is within σ of origin under PBC
     cpu::Widom w(300.0, sigma, 5000, 1, cpu::WidomPotential::hard_sphere);
     w.sample(one_atom_at_origin(L));
+    EXPECT_EQ(w.n_insertions(), 5000);
     EXPECT_EQ(w.boltzmann_avg(), 0.0);
     EXPECT_TRUE(std::isnan(w.mu_ex()));
 }

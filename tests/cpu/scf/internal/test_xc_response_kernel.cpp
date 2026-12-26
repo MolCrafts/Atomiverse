@@ -87,16 +87,18 @@ RealVector trial_vector() {
 
 TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
     const Water& w = water();
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        const XcResponseKernel K{w.det, w.pack.view(), cpu::xc::XCType::PBE,
-                                 w.grid, ch};
-        ASSERT_EQ(K.n_ov(), 10);
-        const RealMatrix M = K.dense();
-        const RealVector v = trial_vector();
-        const RealVector Kv = K.apply(v);
-        const RealVector Mv = xt::linalg::dot(M, v);
-        for (int p = 0; p < 10; ++p)
-            EXPECT_NEAR(Kv(p), Mv(p), 1e-7);
+    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
+                      cpu::xc::XCType::B3LYP}) {
+        for (Channel ch : {Channel::singlet, Channel::triplet}) {
+            const XcResponseKernel K{w.det, w.pack.view(), type, w.grid, ch};
+            ASSERT_EQ(K.n_ov(), 10);
+            const RealMatrix M = K.dense();
+            const RealVector v = trial_vector();
+            const RealVector Kv = K.apply(v);
+            const RealVector Mv = xt::linalg::dot(M, v);
+            for (int p = 0; p < 10; ++p)
+                EXPECT_NEAR(Kv(p), Mv(p), 1e-7);
+        }
     }
 }
 
