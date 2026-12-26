@@ -37,6 +37,8 @@ struct Combine {
 };
 
 struct Scratch {
+    cudaStream_t stream{};
+    double* host{};
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
     double *data{}, *work{};
@@ -45,10 +47,14 @@ struct Scratch {
         cudaFree(data);
         cudaFree(work);
         cudaFree(status);
+        if (host)
+            cudaFreeHost(host);
         if (solver)
             cusolverDnDestroy(solver);
         if (blas)
             cublasDestroy(blas);
+        if (stream)
+            cudaStreamDestroy(stream);
     }
 };
 
@@ -71,6 +77,7 @@ __global__ void gaps(const double* eps, int o, int v, double* d, int* error) {
         gap = 0;
     }
     d[p] = gap;
+    d[o * v + p] = sqrt(gap);
 }
 
 __global__ void casida(double* k, const double* d, int m, double* diag,
@@ -82,8 +89,7 @@ __global__ void casida(double* k, const double* d, int m, double* diag,
     double& cell = k[p + size_t(m) * q];
     if (p == q)
         diag[p] = d[p] + 2 * cell;
-    double value =
-        sqrt(d[p]) * (4.0 * cell + (p == q ? d[p] : 0.0)) * sqrt(d[q]);
+    double value = d[m + p] * (4.0 * cell + (p == q ? d[p] : 0.0)) * d[m + q];
     if (!isfinite(value)) {
         atomicExch(error, 1);
         value = 0;
@@ -95,9 +101,21 @@ __global__ void roots(double* w, int m, int* error) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= m)
         return;
-    if (!isfinite(w[p]) || w[p] <= 1e-10)
+    if (error[1] || !isfinite(w[p]) || w[p] <= 1e-10) {
         atomicExch(error, 1);
+        w[p] = 0;
+        return;
+    }
     w[p] = sqrt(w[p]);
+}
+// Append trace, correlation and total energy to the ordered roots.
+__global__ void publish(const Partial* sums, double energy, double* out,
+                        int* status) {
+    out[0] = sums[0].hi + sums[0].lo;
+    out[1] = 0.5 * ((sums[1].hi + sums[1].lo) - out[0]);
+    out[2] = energy + out[1];
+    if (!isfinite(out[2]))
+        status[0] = 1;
 }
 } // namespace
 
@@ -114,83 +132,99 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy) {
     const double *cx = ws.C + (o <= v ? 0 : n * o),
                  *cy = ws.C + (o <= v ? n * o : 0);
     Scratch s;
+    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
     check(cublasCreate(&s.blas), "cublasCreate");
     check(cusolverDnCreate(&s.solver), "cusolverDnCreate");
-    const size_t first = size_t(x) * n3, second = size_t(m) * n2;
-    const size_t count = first + second + 3 * m + 4;
+    check(cublasSetStream(s.blas, s.stream), "cublasSetStream");
+    check(cusolverDnSetStream(s.solver, s.stream), "cusolverDnSetStream");
+    // Bound the AO intermediates by tiling sigma. Reuse the first buffer
+    // for K once all [m,x,sigma] columns have been contracted.
+    const size_t square = size_t(m) * m, slab = size_t(x) * n2;
+    const size_t capacity =
+        std::max(square, size_t(256) * 1024 * 1024 / sizeof(double));
+    const int tile = std::min<size_t>(n, std::max<size_t>(2, capacity / slab));
+    const size_t first = std::max(square, slab * tile);
+    const size_t second = size_t(m) * n * tile;
+    const size_t third = size_t(m) * x * n;
+    const size_t count = first + second + third + 4 * m + 7;
     size_t free, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     if (count * sizeof(double) > free)
         throw std::length_error("Direct RPA exceeds available device memory");
     ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&s.status, 2 * sizeof(int)));
-    double *a = s.data, *b = a + first, *d = b + second, *diag = d + m,
-           *w = diag + m;
-    auto* sums = reinterpret_cast<Partial*>(w + m);
+    double *a = s.data, *b = a + first, *c = b + second, *d = c + third,
+           *diag = d + 2 * m, *w = diag + m;
+    auto* sums = reinterpret_cast<Partial*>(w + m + 3);
+    const size_t output_bytes = (m + 3) * sizeof(double);
+    ATV_CUDA_CHECK(cudaMallocHost(&s.host, output_bytes + 2 * sizeof(int)));
+    auto* status = reinterpret_cast<int*>(s.host + m + 3);
+    cpu::scf::DirectRPAResult out;
+    out.omega_ha.resize(m);
     int lwork = 0;
     constexpr auto mode = CUSOLVER_EIG_MODE_NOVECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
     check(
-        cusolverDnDsyevd_bufferSize(s.solver, mode, lower, m, b, m, w, &lwork),
+        cusolverDnDsyevd_bufferSize(s.solver, mode, lower, m, a, m, w, &lwork),
         "Dsyevd workspace");
     size_t bytes = 0;
     auto reduce = [&](void* temp, double* source, Partial* dest) {
         ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
             temp, bytes, thrust::make_transform_iterator(source, Lift{}), dest,
-            m, Combine{}, Partial{}));
+            m, Combine{}, Partial{}, s.stream));
     };
     reduce(nullptr, diag, sums);
     if (lwork < 1)
         throw std::length_error("Direct RPA invalid solver workspace");
     ATV_CUDA_CHECK(device_malloc(
         &s.work, std::max(bytes, size_t(lwork) * sizeof(double))));
-    ATV_CUDA_CHECK(cudaMemsetAsync(s.status, 0, 2 * sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.status, 0, 2 * sizeof(int), s.stream));
     // First index contiguous. Contract the smaller subspace first in each pair.
-    // [x,n,n,n] -> [x,y,n,n] -> [m,x,n] -> [m,m], alternating two buffers.
+    // [x,n,n,n] -> [x,y,n,n] -> [m,x,n] -> [m,m], reusing a for K.
     constexpr auto N = CUBLAS_OP_N;
     const double one = 1, zero = 0;
-    check(cublasDgemm(s.blas, CUBLAS_OP_T, N, x, n3, n, &one, cx, n, ws.ERI, n,
-                      &zero, a, x),
-          "mu");
-    check(cublasDgemmStridedBatched(s.blas, N, N, x, y, n, &one, a, x, x * n,
-                                    cy, n, 0, &zero, b, x, m, n2),
-          "nu");
-    check(cublasDgemmStridedBatched(s.blas, N, N, m, x, n, &one, b, m, m * n,
-                                    cx, n, 0, &zero, a, m, m * x, n),
-          "lambda");
-    check(cublasDgemm(s.blas, N, N, m * x, y, n, &one, a, m * x, cy, n, &zero,
-                      b, m * x),
+    for (int start = 0; start < n; start += tile) {
+        const int width = std::min(tile, n - start);
+        check(cublasDgemm(s.blas, CUBLAS_OP_T, N, x, n2 * width, n, &one, cx, n,
+                          ws.ERI + size_t(start) * n3, n, &zero, a, x),
+              "mu");
+        check(cublasDgemmStridedBatched(s.blas, N, N, x, y, n, &one, a, x,
+                                        x * n, cy, n, 0, &zero, b, x, m,
+                                        n * width),
+              "nu");
+        check(cublasDgemmStridedBatched(
+                  s.blas, N, N, m, x, n, &one, b, m, m * n, cx, n, 0, &zero,
+                  c + size_t(start) * m * x, m, m * x, width),
+              "lambda");
+    }
+    check(cublasDgemm(s.blas, N, N, m * x, y, n, &one, c, m * x, cy, n, &zero,
+                      a, m * x),
           "sigma");
-    gaps<<<(m + 255) / 256, 256>>>(ws.eig, o, v, d, s.status);
-    casida<<<dim3((m + 31) / 32, (m + 7) / 8), dim3(32, 8)>>>(b, d, m, diag,
-                                                              s.status);
+    gaps<<<(m + 255) / 256, 256, 0, s.stream>>>(ws.eig, o, v, d, s.status);
+    casida<<<dim3((m + 31) / 32, (m + 7) / 8), dim3(32, 8), 0, s.stream>>>(
+        a, d, m, diag, s.status);
     ATV_CUDA_CHECK(cudaGetLastError());
-    check(cusolverDnDsyevd(s.solver, mode, lower, m, b, m, w, s.work, lwork,
+    check(cusolverDnDsyevd(s.solver, mode, lower, m, a, m, w, s.work, lwork,
                            s.status + 1),
           "Dsyevd");
-    roots<<<(m + 255) / 256, 256>>>(w, m, s.status);
+    roots<<<(m + 255) / 256, 256, 0, s.stream>>>(w, m, s.status);
     ATV_CUDA_CHECK(cudaGetLastError());
     reduce(s.work, diag, sums);
     reduce(s.work, w, sums + 1);
-    int status[2];
-    ATV_CUDA_CHECK(
-        cudaMemcpy(status, s.status, sizeof(status), cudaMemcpyDeviceToHost));
+    publish<<<1, 1, 0, s.stream>>>(sums, energy, w + m, s.status);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host, w, output_bytes,
+                                   cudaMemcpyDeviceToHost, s.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(status, s.status, 2 * sizeof(int),
+                                   cudaMemcpyDeviceToHost, s.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(s.stream));
     check(status[1], "Dsyevd info");
     if (status[0])
         throw std::runtime_error("Direct RPA nonfinite or unstable response");
-    Partial host[2];
-    ATV_CUDA_CHECK(
-        cudaMemcpy(host, sums, sizeof(host), cudaMemcpyDeviceToHost));
-    cpu::scf::DirectRPAResult out;
-    out.tr_A = host[0].hi + host[0].lo;
-    const double sum = host[1].hi + host[1].lo;
-    out.e_corr = 0.5 * (sum - out.tr_A);
-    out.e_tot = energy + out.e_corr;
-    if (!std::isfinite(out.e_tot))
-        throw std::runtime_error("Direct RPA nonfinite energy");
-    out.omega_ha.resize(m);
-    ATV_CUDA_CHECK(cudaMemcpy(out.omega_ha.data(), w, m * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    std::copy_n(s.host, m, out.omega_ha.begin());
+    out.tr_A = s.host[m];
+    out.e_corr = s.host[m + 1];
+    out.e_tot = s.host[m + 2];
     return out;
 }
 } // namespace internal

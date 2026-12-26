@@ -41,6 +41,22 @@ TEST_F(RpaDevice, DirectRpaSolvesOnePairAndCoupledOccupiedPairs) {
     EXPECT_NEAR(two.omega_ha[1], std::sqrt(2.5), 1e-13);
     EXPECT_NEAR(two.tr_A, 3., 1e-13);
 }
+TEST_F(RpaDevice, DirectRpaContractsNonsymmetricCoefficientColumns) {
+    ws.n = 3;
+    // C = [e1,e2,e0]. Pair offsets 7 and 1 give K = [[1/4,1/8],[1/8,1/2]].
+    c[0] = c[3] = 0.;
+    c[1] = c[5] = c[6] = 1.;
+    eps[2] = 2.;
+    eri[70] = 0.25;
+    eri[16] = eri[64] = 0.125;
+    eri[10] = 0.5;
+    // D = diag(1,2), M = [[2,sqrt(1/2)],[sqrt(1/2),8]].
+    const auto result = internal::direct_rpa(ws, 0.);
+    ASSERT_EQ(result.omega_ha.size(), 2u);
+    EXPECT_NEAR(result.tr_A, 4.5, 1e-13);
+    EXPECT_NEAR(result.omega_ha[0], std::sqrt(5. - std::sqrt(9.5)), 1e-13);
+    EXPECT_NEAR(result.omega_ha[1], std::sqrt(5. + std::sqrt(9.5)), 1e-13);
+}
 TEST_F(RpaDevice, DirectRpaRejectsUnstableAndNonfiniteResponse) {
     eps[1] = 1e-10;
     EXPECT_THROW(internal::direct_rpa(ws, 0.), std::runtime_error);

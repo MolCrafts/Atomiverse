@@ -533,8 +533,12 @@ error 1e-9 between backends, in addition to the absolute gates above.
 PySCF 2.15.1 `tdscf/rks.py` (`dRPA`, `TDDFTNoHybrid.gen_vind`) supplies
 the singlet Coulomb response. For the complete spectrum, write
 \(D_{ia}=\epsilon_a-\epsilon_i\) and \(K_{ia,jb}=(ia|jb)\).
-Four dense contractions alternate two buffers, contracting the smaller
-orbital space first on each AO pair. This costs \(O(n^5)\) work for
+Four dense contractions use the smaller orbital space first on each AO
+pair. For occupied-first contraction the pair index is \(i+oa\). When
+\(v<o\), ERI symmetry permits the permutation \(a+vi\) on both axes and
+the gap vector, preserving the trace and spectrum. The first three
+contractions batch slabs of the last AO axis, then a single GEMM combines
+all slabs into the first buffer. This costs \(O(n^5)\) work for
 \(n\) AOs and \(O(n^4)\) storage. With \(m=ov\) pairs, the lower triangle of
 \(M=\sqrt D(D+4K)\sqrt D\) gives all squared roots in \(O(m^3)\) work.
 Two parallel sums supply the plasmon energy from the roots and the diagonal
