@@ -18,7 +18,7 @@ namespace (pinned per row in test_namespaces.py):
   ``scf_gradient``, ...) — the SCF surface is the concrete methods, never a
   config bag.
 * Gaussian SCF (spec py-scf-single-point) exposes the concrete methods
-  ``RHF`` / ``UHF`` / ``ROHF`` / ``GHF`` / ``RKS`` / ``UKS`` through
+  ``RHF`` / ``UHF`` / ``ROHF`` / ``GHF`` / ``RKS`` / ``UKS`` / ``ROKS`` through
   ``atomiverse.scf``. They are compile-optional (``ATV_BUILD_HF``) and are
   included in the top-level ``__all__`` when the installed extension carries them.
   CUDA HF builds additionally expose ``CudaRHF``, ``CudaRKS``, ``CudaUHF`` and ``CudaMP2``.
@@ -80,7 +80,7 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
 _SCF_METHODS: tuple[str, ...] = (
-    "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
+    "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "ROKS", "MP2", "MP2Result", "MP3", "MP3Result",
     "FCI", "FCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
@@ -200,6 +200,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "FCIResult",
         "RKS",
         "UKS",
+        "ROKS",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
@@ -378,7 +379,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 130
+        assert len(_CANONICAL_ALL) == 131
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
