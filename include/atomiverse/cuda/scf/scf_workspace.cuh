@@ -56,7 +56,8 @@ struct SCFWorkspace {
     prec_t* Hcore = nullptr; ///< Core Hamiltonian T+V [device, n*n].
     prec_t* S =
         nullptr; ///< Overlap matrix [device, n*n] (DIIS error e=Xᵀ[F,P]_S X).
-    prec_t* X = nullptr; ///< Orthogonalization matrix S^{-1/2} [device, n*n].
+    prec_t* X =
+        nullptr; ///< Orthogonalizer X, X^T S X = I on retained modes [device, n*n].
     prec_t* F_prime = nullptr; ///< Transformed Fock X^T*F*X [device, n*n].
     prec_t* ERI = nullptr;     ///< Two-electron integrals [device, n^4].
     /// Nuclear repulsion [Hartree] — host mirror of `d_V_nuc` (filled only

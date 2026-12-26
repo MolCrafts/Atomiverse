@@ -1117,7 +1117,22 @@ PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
 
 For matched through-g energy and force benchmarks, use 1e-12 Ha and
 1e-11 for the orbital residual with at most 200 cycles. The historical
-pin command above retains its original thresholds.
+pin command above retains its original thresholds. Compare the full
+orthonormal commutator norm with √2 times PySCF’s occupied–virtual
+gradient norm. CUDA additionally requires the AO density change below
+1e-12 and rechecks convergence with an unextrapolated Fock matrix.
+
+The CPU accumulates the RHF half-trace in extended precision before
+rounding the electronic energy. For ragged shells the device uses
+X = U diag(s⁻¹ᐟ²) for S = U diag(s) Uᵀ, omitting the final orthogonal
+rotation of the symmetric orthogonalizer. This keeps the most diffuse
+direction in its own column. The tiled J/K contraction carries product
+and sum roundoff into XᵀFX. After diagonalization a first-order rotation
+δCᵢ = Σₐ Cₐ (Cₐᵀ H Cᵢ)/(εᵢ − εₐ) removes small residuals between
+occupied i and virtual a in the orthonormal eigensystem of H. Terms
+with a zero gap or a rotation of magnitude at least 1e-7 are omitted.
+The correction costs O(n² nocc) and reuses density-stage buffers.
+The back-transform and physical convergence checks are unchanged.
 
 The CPU gradient assigns both symmetric entries of each one-electron AO
 pair to one worker. For attraction to nucleus C, translation gives

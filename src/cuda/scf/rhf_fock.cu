@@ -177,6 +177,15 @@ nuclear_repulsion_pairs_kernel(double* __restrict__ v_nuc_out,
         atomicAdd(v_nuc_out, block_sum);
 }
 
+struct FockSum {
+    double high, low;
+    __device__ FockSum operator+(FockSum other) const {
+        double sum = high + other.high, v = sum - high;
+        return {sum,
+                ((high - (sum - v)) + (other.high - v)) + (low + other.low)};
+    }
+};
+
 // ── Kernel: build G(P) from ERI ──────────────────────────────────────
 // G_ij = sum_kl P_kl * [(ij|kl) - 0.5*(ik|jl)]
 // P already includes factor 2 from RHF closed-shell occupancy.
@@ -204,10 +213,12 @@ build_G_kernel(prec_t* __restrict__ G, const prec_t* __restrict__ P,
             const work_t term =
                 ERI[ij + kl * nn] - 0.5 * ERI[i + k * n + (j + l * n) * nn];
             if constexpr (tiled) {
-                const double y = fma(P[kl], term, -correction);
-                const double t = val + y;
-                correction = (t - val) - y;
-                val = t;
+                const double product = P[kl] * term;
+                const FockSum next =
+                    FockSum{val, correction}
+                    + FockSum{product, fma(P[kl], term, -product)};
+                val = next.high;
+                correction = next.low;
             } else {
                 val += P[kl] * term;
             }
@@ -216,17 +227,8 @@ build_G_kernel(prec_t* __restrict__ G, const prec_t* __restrict__ P,
     const int index = ij + blockIdx.y * nn;
     G[index] = val;
     if constexpr (tiled)
-        low[index] = -correction;
+        low[index] = correction;
 }
-
-struct FockSum {
-    double high, low;
-    __device__ FockSum operator+(FockSum other) const {
-        double sum = high + other.high, v = sum - high;
-        return {sum,
-                ((high - (sum - v)) + (other.high - v)) + (low + other.low)};
-    }
-};
 
 // TwoSum carries both the reduction tail and the core addition into X^T F X.
 __global__ void reduce_fock(const double* values, const double* tails,
@@ -817,11 +819,19 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     scale_columns_by_rsqrt_kernel<<<grid, block, 0, stream>>>(
         d_temp_, d_eigenvalues, n, lindep_thresh);
 
-    work_t zero = work_t(0);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_, n,
-                 scf.X, n, &zero, d_V_, n);
-    cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice,
-                    stream);
+    // With diffuse shells keep the canonical orthogonalizer U s^-1/2.
+    // Multiplying by U^T spreads the least conditioned direction over
+    // every orbital and magnifies rounding in the AO density update.
+    if (ragged_) {
+        cudaMemcpyAsync(scf.X, d_temp_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    } else {
+        work_t zero = work_t(0);
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_,
+                     n, scf.X, n, &zero, d_V_, n);
+        cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    }
 
     // Free Löwdin / AO-start scratch after stream work (no scientific D2H).
     // cudaFree is device-wide; one stream fence first keeps free after last use.
