@@ -91,7 +91,26 @@ if __name__ == "__main__":
         pin = json.loads(line)
         name, spin, delta = pin["cell"], pin["spin"], pin["displacement"]
         method, frame, cell = system(name, spin, delta)
-        result = BerryPolarization().compute(method, frame)
+        berry = BerryPolarization()
+        if name == "si2":
+            occupied, empty = pin["edges_ev"]
+            assert (empty > occupied) == (delta != 0.02)
+            if empty <= occupied:
+                with np.testing.assert_raises_regex(ValueError, "band gap"):
+                    berry.compute(method, frame)
+                print(
+                    json.dumps(
+                        dict(
+                            qe=pin["version"],
+                            cell=name,
+                            spin=spin,
+                            delta=delta,
+                            rejected_overlap_ev=occupied - empty,
+                        )
+                    )
+                )
+                continue
+        result = berry.compute(method, frame)
         check(pin, result, cell)
         if name != "si2":
             continue
@@ -101,7 +120,7 @@ if __name__ == "__main__":
             assert max(distance(result.p_frac, 0.5)) < 0.05
         else:
             initial = ideal[spin]
-            assert abs(result.p_ion_frac[2] - initial.p_ion_frac[2] - 0.08) <= 1e-9
+            assert abs(result.p_ion_frac[2] - initial.p_ion_frac[2] - 4 * delta) <= 1e-9
             q = pin["phases"][2]["modulus"]
             assert distance(result.p_frac[2] - initial.p_frac[2], q) / delta < 0.5
             # Negative control: dropping the electronic term must fail the total gate.

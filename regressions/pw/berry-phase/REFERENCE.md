@@ -15,10 +15,19 @@ python regressions/pw/berry-phase/replay.py
 The deck and fractional positions are in `tools/qe_oracle/inputs/pw-berry-phase/`.
 Each [record](qe-7.6.jsonl) holds the printed SCF total energy in Ry and
 iteration count, then Ionic Phase, Electronic Phase, TOTAL PHASE and MOD_TOT
-for directions 1 through 3. The ideal and displaced Si₂ energies are
-−15.67138397 and −15.66764787 Ry in both spin settings. For the displacement
-QE prints −0.92000 ionic, −0.08000 electronic and −1.00000 total along the
+for directions 1 through 3. The ideal and 0.01-displaced Si₂ energies are
+−15.67138397 and −15.67045074 Ry in both spin settings. For the displacement
+QE prints −0.96000 ionic, −0.04000 electronic and −1.00000 total along the
 third axis. The modulus is 2 for restricted Si and 1 for collinear Si.
+
+For each Si₂ record, a separate six-band SCF prints the highest occupied
+and lowest empty levels (`edges_ev`). In both spin modes they are 6.5202
+and 6.7350 eV at displacement 0.01. At 0.02 they are 6.7149 and 6.6625 eV.
+The latter overlap requires a band-gap error from the public call. The
+four-band QE phases and energy (−15.66764787 Ry) remain in the archive
+to document the constrained calculation. The historical 0.02 checks below
+describe that calculation only. On the insulating displacement check
+Δp_ion,3 = 4δ to 1e-9 e and |Δp₃|/δ < 0.5 in both spin modes.
 
 All cases use SLA VWN (1,2,0,0,0,0,0), 15/60 Ry cutoffs, fixed occupations,
 unshifted 2×2×2 SCF sampling without symmetry reduction and mixing 0.3.
@@ -47,7 +56,7 @@ and 1 for collinear, and totals modulo MOD_TOT. Check the selected branch
 before converting to Cartesian dipole (1e-9 e Å). Never subtract QE's
 reduced ionic phase directly from the raw ionic sum. Retain the Si₂
 symmetry and ionic checks below. Omitting the electronic term must fail
-the displaced total by 0.08 e.
+the insulating Si₂ total by 0.04 e.
 
 The following C++ sections describe archived case sources.
 
