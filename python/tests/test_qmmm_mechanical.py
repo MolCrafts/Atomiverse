@@ -65,9 +65,6 @@ def test_other_evaluations_keep_strict_schema():
 
 
 def test_evaluate_preserves_capped_geometry_across_periodic_images():
-    coupling = av.QmmmMechanical([], 5.0)
-    coupling.set_engine(av.RHF("STO-3G"))
-    driver = av.Evaluate(units="metal").set_evaluator(coupling)
     # The QM hydrogen hosts the cap. Move each endpoint independently.
     for host, partner in [(1.5, 2.5), (-18.5, -17.5), (1.5, 22.5), (-18.5, 2.5)]:
         frame = molpy.Frame()
@@ -86,7 +83,10 @@ def test_evaluate_preserves_capped_geometry_across_periodic_images():
         for key, value in dict(atomi=1, atomj=2, type_id=1).items():
             bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
-        driver.run(frame)
+        # Start every image from the same SCF guess.
+        coupling = av.QmmmMechanical([], 5.0)
+        coupling.set_engine(av.RHF("STO-3G", tol=1e-12))
+        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
         assert coupling.last_n_links() == 1
         result = np.hstack(
             [
