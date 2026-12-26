@@ -17,15 +17,14 @@ class Polarization {
   public:
     Polarization() = default;
     Polarization(const Polarization& other) : host(other.host) {}
-    Polarization& operator=(const Polarization& other) {
-        if (this != &other) {
-            release();
-            host = other.host;
-        }
+    Polarization(Polarization&&) noexcept = default;
+
+    // A captured graph retains the destination address. Assignment from
+    // either an lvalue or a temporary replaces only the retrieved sample.
+    Polarization& operator=(const Polarization& other) noexcept {
+        host = other.host;
         return *this;
     }
-    Polarization(Polarization&&) noexcept = default;
-    Polarization& operator=(Polarization&&) noexcept = default;
 
     void prepare(const BuildContext& ctx, bool require_volume);
     template <class Finish>

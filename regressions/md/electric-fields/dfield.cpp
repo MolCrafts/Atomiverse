@@ -76,9 +76,14 @@ bool replay(const std::string& style, const std::string& mode, int steps,
     sim.set_thermo(1, {"pe", "press"});
     sim.build();
     const int first = split ? 1 : steps;
-    if (sim.run(f, first) != first
-        || (split && sim.run(f, steps - first) != steps - first))
+    if (sim.run(f, first) != first)
         throw std::runtime_error("Incomplete run");
+    if (split) {
+        const backend::ClassicalPolarization fresh;
+        observer = fresh;
+        if (sim.run(f, steps - first) != steps - first)
+            throw std::runtime_error("Incomplete continuation");
+    }
 
     std::cout << style << ' ' << mode << ' ' << steps << ' ' << split;
     bool passed = true;
@@ -127,6 +132,7 @@ bool replay(const std::string& style, const std::string& mode, int steps,
     std::cout << '\n';
     if (style == "lj" && mode == "vacuum" && steps == 1) {
         // Continue from the vacuum velocities with a new first half kick.
+        observer = backend::ClassicalPolarization{};
         field = backend::FixDfield(.125, -.25, .5);
         field.polarization_feedback = true;
         const double ez = .5 - 4 * std::numbers::pi * pin.pz;

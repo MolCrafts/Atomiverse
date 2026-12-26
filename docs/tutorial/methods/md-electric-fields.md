@@ -19,9 +19,10 @@ factory. Forces accumulate on `kAtom_f*`, energies on `kEnergy`.
 - `cpu::md::FixDfield(Dx, Dy, Dz)` with `polarization_feedback = true` — the
   Zhang–Sprik constant-\(D\) ensemble.
 
-All sections run on CPU only. The case also registers the section
-`displacement-dfield-md` (the vacuum `FixDfield` foothold, \(\mathbf{E}\equiv
-\mathbf{D}\); `REQUIRES KSPACE MD`), which has no section on this page.
+For vacuum coupling (\(\mathbf E=\mathbf D\)), leave
+`polarization_feedback` at its default of `false`. The
+[CUDA example](#cuda-displacement-and-polarization) shows how to measure
+polarization with either coupling.
 
 Case: `ctest -R '^md/electric-fields$'` — sources and oracle record in [`regressions/md/electric-fields/`](../../../regressions/md/electric-fields/). One section of the case per `##` heading below: `atv_regressions --case md/electric-fields --section <name>`.
 
@@ -609,6 +610,34 @@ Files: `fix_dfield.h` (`Dx/Dy/Dz`, `polarization_feedback`,
 `last_Pz/last_Ez/last_energy`), `src/cpu/dynamics/fix_dfield.cpp` (\(P_z\) from
 unwrapped coords; \(E_z = D_z - 4\pi k_e P_z\); \(U_D\) + exact-gradient
 forces).
+
+### CUDA displacement and polarization
+
+Start with the two-charge `frame` above, immediately after filling its columns.
+Use an orthorhombic cell for both components. Feedback and the observer require
+positive volume. Keep the image flags current because the dipole uses unwrapped
+coordinates.
+
+```cpp
+ATV::cuda::md::FixDfield field(0.0, 0.0, 0.5);
+field.polarization_feedback = true;  // omit for vacuum
+ATV::cuda::md::ClassicalPolarization observer;
+ATV::cuda::md::MD sim;
+sim.set_units("real");
+sim.set_neighbor(ATV::cuda::NeighborList{2.0, 0.1});
+sim.set_integrator(ATV::cuda::md::VelocityVerlet{0.1});
+sim.on(ATV::md::Phase::post_force).add_ref(field, 100);
+sim.on(ATV::md::Phase::end_of_step).add_ref(observer, 50);
+sim.build();
+sim.run(frame, 266);
+const auto polarization = observer.P();
+const double ez = field.last_Ez();
+```
+
+Keep both borrowed objects alive for the lifetime of `sim`. Read the final
+step’s polarization, dipole and field samples after `run` returns. You can
+assign `observer = ATV::cuda::md::ClassicalPolarization{};` between runs to
+clear its retrieved sample without registering it again.
 
 ### Validation (oracle: literature)
 
