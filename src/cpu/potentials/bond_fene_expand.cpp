@@ -164,14 +164,13 @@ void BondFeneExpand::compute(const LaunchContext& ctx) {
                     apply(tf.fy, fy);
                     apply(tf.fz, fz);
                 }
-                if (ctx.stress_requested) {
-                    virial[0] += dx * fx;
-                    virial[1] += dy * fy;
-                    virial[2] += dz * fz;
-                    virial[3] += dx * fy;
-                    virial[4] += dx * fz;
-                    virial[5] += dy * fz;
-                }
+                // Keep SIMD reductions unconditional (see PairLJCut).
+                virial[0] += dx * fx;
+                virial[1] += dy * fy;
+                virial[2] += dz * fz;
+                virial[3] += dx * fy;
+                virial[4] += dx * fz;
+                virial[5] += dy * fz;
                 return true;
             };
 
