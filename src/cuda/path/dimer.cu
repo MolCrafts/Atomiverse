@@ -382,10 +382,8 @@ struct Search {
             nullptr, bytes, products(mode, mode), &s->dot, size, stream));
         ATV_CUDA_CHECK(device_malloc(&temp, bytes));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
-        std::vector<double> host(size), planes(size);
-        initial_mode(host, n, d.seed, kx != 0);
-        for (int j = 0; j < size; ++j)
-            planes[(j % 3) * n + j / 3] = host[j];
+        std::vector<double> planes(size);
+        initial_mode<ModeLayout::Planes>(planes, n, d.seed, kx != 0);
         ATV_CUDA_CHECK(cudaMemcpyAsync(mode, planes.data(),
                                        size * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));

@@ -1,7 +1,6 @@
 #pragma once
 #include <cmath>
 #include <cstdint>
-#include <numeric>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -16,20 +15,31 @@ inline void validate_search(double delta, double dR, double rot_tol,
     if (max_rotations < 1)
         throw std::invalid_argument("Dimer: max_rotations must be ≥ 1");
 }
-// The host generates the same Cartesian sequence before either backend runs.
+enum class ModeLayout { Interleaved, Planes };
+
+// Draw and accumulate in Cartesian order regardless of the storage layout.
+template <ModeLayout layout = ModeLayout::Interleaved>
 inline void initial_mode(std::span<double> mode, int n, std::uint64_t seed,
                          bool planar) {
+    constexpr bool planes = layout == ModeLayout::Planes;
+    constexpr std::size_t atom_stride = planes ? 1 : 3;
+    const std::size_t axis_stride = planes ? n : 1;
     if (planar) {
+        const double y = 1 / std::sqrt(n);
         for (int i = 0; i < n; ++i)
-            mode[3 * i + 1] = 1;
-    } else {
-        std::mt19937_64 rng(seed);
-        std::normal_distribution<double> gaussian;
-        for (auto& v : mode)
-            v = gaussian(rng);
+            mode[i * atom_stride + axis_stride] = y;
+        return;
     }
-    const double norm = std::sqrt(
-        std::inner_product(mode.begin(), mode.end(), mode.begin(), 0.0));
+    std::mt19937_64 rng(seed);
+    std::normal_distribution<double> gaussian;
+    double squared = 0;
+    for (int i = 0; i < n; ++i)
+        for (int axis = 0; axis < 3; ++axis) {
+            const double value = gaussian(rng);
+            mode[i * atom_stride + axis * axis_stride] = value;
+            squared += value * value;
+        }
+    const double norm = std::sqrt(squared);
     for (auto& x : mode)
         x /= norm;
 }
