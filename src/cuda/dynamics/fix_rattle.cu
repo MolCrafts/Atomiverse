@@ -20,6 +20,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
@@ -37,6 +38,10 @@ struct Direction {
     }
 };
 enum class Projection { Position, Velocity, Reaction };
+// A segment belongs to one component, sparse row or endpoint.
+struct Segment {
+    int owner, begin, end;
+};
 struct Lincs {
     int *row = nullptr, *neighbor = nullptr;
     mixed_t *factor = nullptr, *coef = nullptr, *s = nullptr;
@@ -46,6 +51,11 @@ struct Lincs {
     int blocks = 0, count = 0;
     int *cluster = nullptr, *active = nullptr, *atoms = nullptr,
         *start = nullptr, *entries = nullptr;
+    Segment *components = nullptr, *wide_atoms = nullptr;
+    int *wide_rows = nullptr, *edge_row = nullptr;
+    int ncomponents = 0, nwide_atoms = 0, nwide_rows = 0;
+    mixed_t* residual = nullptr;
+    Direction* impulse = nullptr;
     __device__ void power(int k, const mixed_t* current, mixed_t* next) const {
         mixed_t sum = 0;
         for (int e = row[k]; e < row[k + 1]; ++e)
@@ -58,6 +68,7 @@ struct Lincs {
 
 struct DistanceConstraints::State {
     Lincs lincs;
+    cudaStream_t side = nullptr;
     void project(const LaunchContext&, Projection, int, int, mixed_t,
                  double) const;
     int n_constraints = 0;
@@ -132,9 +143,24 @@ struct GridProjection {
     cuda::Box box;
     ForceFault* fault;
     Projection stage;
+    __device__ Direction contribution(int i, int k) const {
+        mixed_t weight =
+            l.s[k] * l.solution[k] * (pair[k].x == i ? -imi[k] : imj[k]);
+        auto b = l.direction[k];
+        return {weight * b.x, weight * b.y, weight * b.z};
+    }
 };
 
-__global__ void project_grid(GridProjection g) {
+#ifndef ATV_GPU_HIP
+using LoopHandle = cudaGraphConditionalHandle;
+#else
+using LoopHandle = int;
+#endif
+
+// During MD capture the enclosing WHILE node schedules each correction.
+// Eager stages (including initial reactions) iterate in the resident grid.
+__global__ void project_grid(GridProjection g, LoopHandle handle, bool captured,
+                             bool first) {
     auto grid = cooperative_groups::this_grid();
     const int lane = blockIdx.x * blockDim.x + threadIdx.x;
     const int stride = gridDim.x * blockDim.x;
@@ -145,36 +171,41 @@ __global__ void project_grid(GridProjection g) {
         return;
     grid.sync();
     g.box = g.box.current();
-    for (int k = lane; k < g.n; k += stride) {
-        Direction r =
-            g.stage == Projection::Velocity
-                ? bond_vector(g.p, g.pair[k], g.box)
-                : Direction{g.ref[3 * k], g.ref[3 * k + 1], g.ref[3 * k + 2]};
-        mixed_t len = sqrt(r.dot(r));
-        if (!(len > 0) || !isfinite(len))
-            raise_force_fault(g.fault, ForceFault::kConstraint, g.pair[k].x);
-        l.direction[k] = {r.x / len, r.y / len, r.z / len};
-        if (!position && !reaction)
-            g.lambda[k] = len;
-    }
-    if (reaction)
-        for (int a = lane; a < l.count; a += stride) {
-            int i = l.atoms[a], k = l.entries[l.start[a]];
-            mixed_t im = g.pair[k].x == i ? g.imi[k] : g.imj[k];
-            g.acc[3 * i] = decode_force<mixed_t>(g.fx[i]) * im;
-            g.acc[3 * i + 1] = decode_force<mixed_t>(g.fy[i]) * im;
-            g.acc[3 * i + 2] = decode_force<mixed_t>(g.fz[i]) * im;
+    int sweep = first ? (position ? -1 : 0) : l.active[g.clusters + 1];
+    if (first) {
+        for (int k = lane; k < g.n; k += stride) {
+            Direction r = g.stage == Projection::Velocity
+                              ? bond_vector(g.p, g.pair[k], g.box)
+                              : Direction{g.ref[3 * k], g.ref[3 * k + 1],
+                                          g.ref[3 * k + 2]};
+            mixed_t len = sqrt(r.dot(r));
+            if (!(len > 0) || !isfinite(len))
+                raise_force_fault(g.fault, ForceFault::kConstraint,
+                                  g.pair[k].x);
+            l.direction[k] = {r.x / len, r.y / len, r.z / len};
+            if (!position && !reaction)
+                g.lambda[k] = len;
         }
-    grid.sync();
-    for (int k = lane; k < g.n; k += stride)
-        for (int e = l.row[k]; e < l.row[k + 1]; ++e)
+        if (reaction)
+            for (int a = lane; a < l.count; a += stride) {
+                int i = l.atoms[a], k = l.entries[l.start[a]];
+                mixed_t im = g.pair[k].x == i ? g.imi[k] : g.imj[k];
+                g.acc[3 * i] = decode_force<mixed_t>(g.fx[i]) * im;
+                g.acc[3 * i + 1] = decode_force<mixed_t>(g.fy[i]) * im;
+                g.acc[3 * i + 2] = decode_force<mixed_t>(g.fz[i]) * im;
+            }
+        grid.sync();
+        for (int e = lane; e < l.edges; e += stride)
             l.coef[e] =
-                l.factor[e] * l.direction[k].dot(l.direction[l.neighbor[e]]);
-    for (int sweep = position ? -1 : 0;; ++sweep) {
+                l.factor[e]
+                * l.direction[l.edge_row[e]].dot(l.direction[l.neighbor[e]]);
+    }
+    using Reduce = cub::BlockReduce<mixed_t, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage scratch;
+    for (;; ++sweep) {
         for (int c = lane; c <= g.clusters; c += stride)
             l.active[c] = 0;
         grid.sync();
-        bool needs = false;
         for (int k = lane; k < g.n; k += stride) {
             auto ij = g.pair[k];
             int i = ij.x, j = ij.y;
@@ -207,25 +238,52 @@ __global__ void project_grid(GridProjection g) {
             }
             if (!isfinite(residual) || (residual > g.tol && sweep >= g.limit))
                 raise_force_fault(g.fault, ForceFault::kConstraint, i);
-            if (sweep < 0 || residual > g.tol) {
-                atomicExch(l.active + l.cluster[k], 1);
-                needs = true;
-            }
+            l.residual[k] = residual;
             l.solution[k] = l.rhs[k] = l.s[k] * error;
         }
-        if (__syncthreads_or(needs) && threadIdx.x == 0)
-            atomicExch(l.active + g.clusters, 1);
         grid.sync();
-        if (state_frozen(g.fault))
-            return;
-        if (!l.active[g.clusters])
+        // max(tile maxima) > tol iff any tile exceeds tol.
+        for (int t = blockIdx.x; t < l.ncomponents; t += gridDim.x) {
+            auto seg = l.components[t];
+            int k = seg.begin + threadIdx.x;
+            mixed_t worst = Reduce(scratch).Reduce(
+                k < seg.end ? l.residual[k] : mixed_t(0), ::cuda::maximum<>{});
+            if (!threadIdx.x && (sweep < 0 || worst > g.tol)) {
+                atomicExch(l.active + seg.owner, 1);
+                atomicExch(l.active + g.clusters, 1);
+            }
+            __syncthreads();
+        }
+        grid.sync();
+        if (state_frozen(g.fault) || !l.active[g.clusters]) {
+#ifndef ATV_GPU_HIP
+            if (captured && !lane)
+                cudaGraphSetConditional(handle, 0);
+#endif
             break;
+        }
         auto current = l.rhs, next = l.tmp;
         for (int term = 0; term < g.order; ++term) {
             for (int k = lane; k < g.n; k += stride) {
                 if (!l.active[l.cluster[k]])
                     continue;
-                l.power(k, current, next);
+                if (l.row[k + 1] - l.row[k] <= 32)
+                    l.power(k, current, next);
+            }
+            for (int w = blockIdx.x; w < l.nwide_rows; w += gridDim.x) {
+                int k = l.wide_rows[w];
+                if (!l.active[l.cluster[k]])
+                    continue;
+                mixed_t part = 0;
+                for (int e = l.row[k] + threadIdx.x; e < l.row[k + 1];
+                     e += blockDim.x)
+                    part += l.coef[e] * current[l.neighbor[e]];
+                mixed_t sum = Reduce(scratch).Sum(part);
+                if (!threadIdx.x) {
+                    next[k] = sum;
+                    l.solution[k] += sum;
+                }
+                __syncthreads();
             }
             grid.sync();
             auto old = current;
@@ -236,19 +294,48 @@ __global__ void project_grid(GridProjection g) {
             for (int k = lane; k < g.n; k += stride)
                 if (l.active[l.cluster[k]])
                     g.lambda[k] += l.s[k] * l.solution[k];
+        if (l.nwide_atoms) {
+            using Vec = ::cuda::std::array<mixed_t, 3>;
+            using Gather = cub::BlockReduce<Vec, kDefaultBlock>;
+            __shared__ typename Gather::TempStorage temp;
+            for (int w = lane; w < l.nwide_atoms; w += stride) {
+                auto seg = l.wide_atoms[w];
+                if (seg.begin == l.start[seg.owner])
+                    l.impulse[seg.owner] = {};
+            }
+            grid.sync();
+            for (int w = blockIdx.x; w < l.nwide_atoms; w += gridDim.x) {
+                auto seg = l.wide_atoms[w];
+                int e = seg.begin + threadIdx.x;
+                Direction d{};
+                if (e < seg.end)
+                    d = g.contribution(l.atoms[seg.owner], l.entries[e]);
+                Vec sum = Gather(temp).Reduce(Vec{d.x, d.y, d.z},
+                                              SumComponents<mixed_t, 3>{});
+                if (!threadIdx.x) {
+                    auto& out = l.impulse[seg.owner];
+                    atomicAdd(&out.x, sum[0]);
+                    atomicAdd(&out.y, sum[1]);
+                    atomicAdd(&out.z, sum[2]);
+                }
+                __syncthreads();
+            }
+            grid.sync();
+        }
         for (int a = lane; a < l.count; a += stride) {
             int i = l.atoms[a];
             if (!l.active[l.cluster[l.entries[l.start[a]]]])
                 continue;
             Direction delta{};
-            for (int e = l.start[a]; e < l.start[a + 1]; ++e) {
-                int k = l.entries[e];
-                mixed_t weight = l.s[k] * l.solution[k]
-                                 * (g.pair[k].x == i ? -g.imi[k] : g.imj[k]);
-                delta.x += weight * l.direction[k].x;
-                delta.y += weight * l.direction[k].y;
-                delta.z += weight * l.direction[k].z;
-            }
+            if (l.start[a + 1] - l.start[a] > 32)
+                delta = l.impulse[a];
+            else
+                for (int e = l.start[a]; e < l.start[a + 1]; ++e) {
+                    auto d = g.contribution(i, l.entries[e]);
+                    delta.x += d.x;
+                    delta.y += d.y;
+                    delta.z += d.z;
+                }
             if (reaction) {
                 g.acc[3 * i] += delta.x;
                 g.acc[3 * i + 1] += delta.y;
@@ -265,6 +352,15 @@ __global__ void project_grid(GridProjection g) {
             }
         }
         grid.sync();
+#ifndef ATV_GPU_HIP
+        if (captured) {
+            if (!lane) {
+                l.active[g.clusters + 1] = sweep + 1;
+                cudaGraphSetConditional(handle, 1);
+            }
+            return;
+        }
+#endif
     }
     if (position || reaction)
         for (int k = lane; k < g.n; k += stride) {
@@ -995,7 +1091,48 @@ void DistanceConstraints::build(const BuildContext& ctx) {
         l.start = upload(start);
         l.entries = upload(entries);
         l.cluster = upload(cluster);
-        l.active = upload(std::vector<int>(n_clusters + 1));
+        l.active = upload(std::vector<int>(n_clusters + 2));
+        std::vector<Segment> components, wide_atoms;
+        auto split = [](std::vector<Segment>& segments, int owner, int begin,
+                        int end) {
+            while (begin < end) {
+                int stop = begin + std::min(end - begin, kDefaultBlock);
+                segments.push_back({owner, begin, stop});
+                begin = stop;
+            }
+        };
+        for (int id = 0; id < n_clusters; ++id)
+            split(components, id, offset[id], offset[id + 1]);
+        for (int a = 0; a < l.count; ++a)
+            if (start[a + 1] - start[a] > 32)
+                split(wide_atoms, a, start[a], start[a + 1]);
+        std::vector<int> wide_rows, edge_row(neighbor.size());
+        for (int k = 0; k < n; ++k) {
+            if (row[k + 1] - row[k] > 32)
+                wide_rows.push_back(k);
+            std::fill(edge_row.begin() + row[k], edge_row.begin() + row[k + 1],
+                      k);
+        }
+        l.ncomponents = static_cast<int>(components.size());
+        l.nwide_atoms = static_cast<int>(wide_atoms.size());
+        l.nwide_rows = static_cast<int>(wide_rows.size());
+        l.components = upload(components);
+        l.edge_row = upload(edge_row);
+        if (l.nwide_rows)
+            l.wide_rows = upload(wide_rows);
+        if (l.nwide_atoms) {
+            l.wide_atoms = upload(wide_atoms);
+            ATV_CUDA_CHECK(
+                device_malloc(&l.impulse, l.count * sizeof(Direction)));
+        }
+        ATV_CUDA_CHECK(device_malloc(&l.residual, n * sizeof(mixed_t)));
+        l.blocks = std::min(
+            sms * resident,
+            std::max({l.blocks, l.ncomponents, l.nwide_rows, l.nwide_atoms}));
+#ifndef ATV_GPU_HIP
+        ATV_CUDA_CHECK(
+            cudaStreamCreateWithFlags(&state_->side, cudaStreamNonBlocking));
+#endif
         break;
     }
     l.row = upload(row);
@@ -1041,16 +1178,31 @@ void DistanceConstraints::State::project(const LaunchContext& ctx,
                         ctx.runtime.host_box,
                         f.force_fault,
                         stage};
-    void* params[] = {&args};
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto enqueue = [&](cudaStream_t target, LoopHandle handle, bool captured,
+                       bool first) {
+        void* params[] = {&args, &handle, &captured, &first};
 #ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
-        reinterpret_cast<void*>(project_grid), lincs.blocks,
-        cuda::kDefaultBlock, params, 0, stream));
+        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+            reinterpret_cast<void*>(project_grid), lincs.blocks, kDefaultBlock,
+            params, 0, target));
 #else
-    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
-        project_grid, lincs.blocks, cuda::kDefaultBlock, params, 0, stream));
+        ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
+            project_grid, lincs.blocks, kDefaultBlock, params, 0, target));
 #endif
+    };
+#ifndef ATV_GPU_HIP
+    if (graph_capture::active(stream)) {
+        graph_capture::splice_conditional(
+            stream, side, cudaGraphCondTypeWhile,
+            [&](LoopHandle handle) { enqueue(stream, handle, true, true); },
+            [&](cudaStream_t body, LoopHandle handle) {
+                enqueue(body, handle, true, false);
+            });
+        return;
+    }
+#endif
+    enqueue(stream, {}, false, true);
 }
 
 void DistanceConstraints::launch(const LaunchContext& ctx) {
@@ -1206,6 +1358,14 @@ void DistanceConstraints::destroy(const DestroyContext& ctx) {
     cudaFree(l.entries);
     cudaFree(l.cluster);
     cudaFree(l.active);
+    cudaFree(l.components);
+    cudaFree(l.wide_atoms);
+    cudaFree(l.wide_rows);
+    cudaFree(l.edge_row);
+    cudaFree(l.residual);
+    cudaFree(l.impulse);
+    if (state_->side)
+        cudaStreamDestroy(state_->side);
     cudaFree(l.row);
     cudaFree(l.neighbor);
     cudaFree(l.factor);
@@ -1225,9 +1385,13 @@ std::size_t DistanceConstraints::memory_bytes() const {
                     + n * (sizeof(Direction) + 4 * sizeof(mixed_t))
               : 0;
     return extra
-           + (l.blocks
-                  ? (3 * n + 2 * l.count + state_->n_clusters + 2) * sizeof(int)
-                  : 0)
+           + (l.blocks ? (3 * n + 2 * l.count + state_->n_clusters + 3 + l.edges
+                          + l.nwide_rows)
+                                 * sizeof(int)
+                             + (l.ncomponents + l.nwide_atoms) * sizeof(Segment)
+                             + n * sizeof(mixed_t)
+                             + (l.impulse ? l.count * sizeof(Direction) : 0)
+                       : 0)
            + static_cast<std::size_t>(state_->n_clusters + 1) * sizeof(int)
            + static_cast<std::size_t>(state_->n_constraints)
                  * (sizeof(int2) + 7 * sizeof(mixed_t))

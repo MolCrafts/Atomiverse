@@ -42,10 +42,15 @@ the multiplier for the unnormalized reference vector is −Σμ/|r| before
 the Verlet virial scale. Velocity projection uses the new directions.
 
 If any cluster exceeds 32 constraints, a cooperative grid projects the
-whole table. Each constraint computes one sparse row per power, then each
+whole table. Each edge computes its coefficient in parallel. Sparse rows
+of more than 32 entries use a CUB block sum per power. Each
 atom gathers signed contributions from its incident constraints to apply
-−M⁻¹Bᵀμ once. Grid barriers separate powers and updates. Convergence flags
-stop each cluster independently. At step zero the same solve projects
+−M⁻¹Bᵀμ once. At high-degree endpoints CUB reduces tiles of up to 256
+contributions, then atomic additions combine the tile sums. Grid barriers
+separate powers and updates. A cluster needs another correction exactly
+when a tile maximum exceeds tolerance. The MD graph embeds a WHILE node
+controlled by the union of these device flags. Eager launches use the same
+sweeps inside the resident grid. At step zero the same solve projects
 accelerations using r·Δa + |Δv|²/ftm2v = 0, the second derivative of the
 distance constraint in run units. The extra incidence storage is linear
 in constrained atoms and constraints.
