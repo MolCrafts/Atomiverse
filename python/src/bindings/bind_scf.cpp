@@ -838,6 +838,23 @@ void bind_scf(nb::module_& m) {
     bind_single_point(rks);
     bind_ks_grid(rks);
 
+    using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
+    nb::class_<RestrictedTDA>(
+        m, "RKSTDA",
+        "Tamm-Dancoff response on a retained, converged RKS reference. "
+        "Supports local, GGA and global hybrid kernels.")
+        .def(
+            "__init__",
+            [](RestrictedTDA* self, MethodHandle<RKS>& mf) {
+                new (self) RestrictedTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("run", &RestrictedTDA::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest 1 to n_occ * n_virtual roots in eV after "
+             "mf.run(frame). Triplet intensities vanish.");
+
     using Response = ATV::cpu::scf::TDDFT<RKS>;
     nb::class_<Response>(
         m, "TDDFT",

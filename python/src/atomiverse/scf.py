@@ -81,6 +81,10 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``RKSTDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
+    Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
+    Triplets have zero transition dipoles and oscillator strengths.
+
 ``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
@@ -199,6 +203,7 @@ Stability = _cpp.Stability
 StabilityResult = _cpp.StabilityResult
 UHF = _cpp.UHF
 RKS = _cpp.RKS
+RKSTDA = _cpp.RKSTDA
 TDDFT = _cpp.TDDFT
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
@@ -207,7 +212,7 @@ backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
-__all__ += ["TDDFT"]
+__all__ += ["RKSTDA", "TDDFT"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

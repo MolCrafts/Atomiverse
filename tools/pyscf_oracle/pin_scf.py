@@ -34,7 +34,7 @@ Examples:
   python tools/pyscf_oracle/pin_scf.py tda --geom h2co --basis 6-31g* --nstates 3
   python tools/pyscf_oracle/pin_scf.py cisd --geom h2co --basis sto-3g --nstates 3
   python tools/pyscf_oracle/pin_scf.py adc2 --geom h2co --basis sto-3g --nstates 3
-  python tools/pyscf_oracle/pin_scf.py rks-tda --geom h2 --basis sto-3g --xc b3lyp --nstates 3
+  python tools/pyscf_oracle/pin_scf.py rks-tda --geom h2 --basis sto-3g --xc b3lyp --nstates 1
   python tools/pyscf_oracle/pin_scf.py rks-tddft --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --channel singlet --td-conv-tol 1e-9
   python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --nstates 5
   python tools/pyscf_oracle/pin_scf.py uks-tddft --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --nstates 5
@@ -310,7 +310,7 @@ def main() -> int:
         help="Pin matched level-3 RKS quadrature and LDA point values",
     )
     p.add_argument(
-        "--channel", choices=("singlet", "triplet"), help="RHF TDA or RKS TDDFT excitation spin"
+        "--channel", choices=("singlet", "triplet"), help="RHF TDA, RKS TDA or RKS TDDFT excitation spin"
     )
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
@@ -330,11 +330,11 @@ def main() -> int:
         args.ncvs is not None or args.ip_space is not None
     ):
         p.error("--ncvs and --ip-space require ip-adc2")
-    restricted_response = args.method in ("tda", "rks-tddft")
+    restricted_response = args.method in ("tda", "rks-tda", "rks-tddft")
     if not restricted_response and any(
         x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
     ):
-        p.error("--channel and --td-* require tda or rks-tddft")
+        p.error("--channel and --td-* require tda, rks-tda or rks-tddft")
     if restricted_response and (args.spin or args.nstates < 1):
         p.error("Restricted response requires spin zero and a positive root count")
 
@@ -750,7 +750,7 @@ def main() -> int:
         mf = dft.RKS(mol)
         mf.xc = args.xc
         out["xc"] = args.xc
-        if m == "rks-tddft":
+        if restricted_response:
             mf.grids.level = 3
             mf.small_rho_cutoff = 0
             out.update(grid_level=mf.grids.level, radial=mf.grids.radi_method.__name__,
@@ -1215,7 +1215,7 @@ def main() -> int:
                 td_conv_tol=td.conv_tol,
                 td_max_cycle=td.max_cycle,
             )
-        if m == "rks-tddft":
+        if m in ("rks-tda", "rks-tddft"):
             out.update(scf_cycles=mf.cycles, grid_points=len(mf.grids.weights))
         td.kernel()
         if m == "uhf-tda":

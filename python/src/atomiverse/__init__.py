@@ -96,6 +96,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
 ``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>``
+``scf.RKSTDA``                        ``RKSTDA``                  ``cpu::scf::TDA<RKS>``
 ``scf.ExcitationChannel``             ``ExcitationChannel``       ``cpu::scf::ExcitationChannel``
 ``scf.ExcitedStatesResult``           ``ExcitedStatesResult``     ``cpu::scf::ExcitedStatesResult``
 ``scf.Stability``                     ``Stability``               ``cpu::scf::Stability<RHF>``
@@ -397,6 +398,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "StabilityResult": ("atomiverse.scf", "StabilityResult"),
     "RHF": ("atomiverse.scf", "RHF"),
     "TDA": ("atomiverse.scf", "TDA"),
+    "RKSTDA": ("atomiverse.scf", "RKSTDA"),
     "ExcitationChannel": ("atomiverse.scf", "ExcitationChannel"),
     "ExcitedStatesResult": ("atomiverse.scf", "ExcitedStatesResult"),
     "UHF": ("atomiverse.scf", "UHF"),
@@ -564,6 +566,7 @@ _PUBLIC: tuple[str, ...] = (
     "StabilityResult",
     "RHF",
     "TDA",
+    "RKSTDA",
     "ExcitationChannel",
     "ExcitedStatesResult",
     "UHF",
