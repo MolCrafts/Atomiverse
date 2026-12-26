@@ -45,7 +45,9 @@ def check(actual, expected):
     if not np.isfinite(actual).all() or not np.isfinite(expected).all():
         raise ValueError("Nonfinite observable")
     limit = np.where(expected == 0, 1e-12, 1e-9 * np.abs(expected))
-    np.testing.assert_array_less(np.abs(actual - expected), np.nextafter(limit, np.inf))
+    np.testing.assert_array_equal(np.shape(actual), expected.shape)
+    if np.any(np.abs(actual - expected) > limit):
+        raise AssertionError(f"{case} (include_self={setting}): {actual} != {expected}")
 
 
 pins = {p["name"]: p for p in map(json.loads, sys.stdin) if "name" in p}
