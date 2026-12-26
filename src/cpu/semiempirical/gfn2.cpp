@@ -138,6 +138,9 @@ struct Shell {
     int l = 0;
     int n_prim = 0;
     int ao0 = 0;
+    // Half-open AO interval containing all nonvanishing partner shells.
+    int partner_begin = 0;
+    int partner_end = 0;
     double zeta = 0;
     double alpha[4]{};
     double coeff[4]{};
@@ -702,6 +705,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             sh.l = e.l[s];
             sh.n_prim = e.n_prim[s];
             sh.ao0 = iao;
+            sh.partner_begin = iao;
             sh.zeta = e.zeta[s];
             sto_ng(sh.n_prim, e.pqn[s], sh.l, sh.zeta, sh.alpha, sh.coeff);
             sh.min_alpha = *std::min_element(sh.alpha, sh.alpha + sh.n_prim);
@@ -767,12 +771,12 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     };
 
     for (int ish = 0; ish < n_sh; ++ish) {
-        const Shell& si = shells[static_cast<std::size_t>(ish)];
+        Shell& si = shells[static_cast<std::size_t>(ish)];
         const int a = si.atom;
         const double* Ai = xyz[static_cast<std::size_t>(a)].data();
         const int nai = 2 * si.l + 1;
         for (int jsh = 0; jsh <= ish; ++jsh) {
-            const Shell& sj = shells[static_cast<std::size_t>(jsh)];
+            Shell& sj = shells[static_cast<std::size_t>(jsh)];
             const int b = sj.atom;
             const double* Aj = xyz[static_cast<std::size_t>(b)].data();
             const int naj = 2 * sj.l + 1;
@@ -783,6 +787,10 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             }
             if (si.vanishes_with(sj, r2))
                 continue;
+            // Shells are visited in AO order, including every diagonal.
+            // Keep gaps inside the interval for arbitrary atom orderings.
+            si.partner_begin = std::min(si.partner_begin, sj.ao0);
+            sj.partner_end = si.ao0 + nai;
             const double r = std::sqrt(r2);
             // Π(R) = Π_l (1 + k_poly,l (R / (R_A + R_B))^{1/2}).
             const double rr =
@@ -1022,7 +1030,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     auto& TA = Q;
     for (int mu = 0; mu < n_ao; ++mu) {
         const double* Ra = xyz[U(ao_atom[U(mu)])].data();
-        for (int nu = 0; nu < n_ao; ++nu) {
+        const Shell& shell = shells[U(ao_shell[U(mu)])];
+        for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu) {
             const double s = S(mu, nu);
             const double d0[3] = {D(0, mu, nu), D(1, mu, nu), D(2, mu, nu)};
             const double q0[6] = {Q(0, mu, nu), Q(1, mu, nu), Q(2, mu, nu),
@@ -1046,7 +1055,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
             double pop = 0;
-            for (int nu = 0; nu < n_ao; ++nu) {
+            const Shell& shell = shells[U(ao_shell[U(mu)])];
+            for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu) {
                 const double p = Pm(mu, nu);
                 pop += p * S(mu, nu);
                 for (int k = 0; k < 3; ++k)
@@ -1127,10 +1137,13 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     // Fock matrix F = ∂E/∂P (symmetrised) for given potentials.
     auto& H = fock_;
     auto build_fock = [&] {
+        // The previous eigensolve overwrote even the screened entries.
+        H.fill(0.0);
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
             const double va = vsh[U(ao_shell[U(mu)])];
-            for (int nu = 0; nu <= mu; ++nu) {
+            const Shell& shell = shells[U(ao_shell[U(mu)])];
+            for (int nu = shell.partner_begin; nu <= mu; ++nu) {
                 const int b = ao_atom[U(nu)];
                 double h = 0.5 * S(mu, nu) * (va + vsh[U(ao_shell[U(nu)])]);
                 double m = 0;
