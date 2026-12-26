@@ -49,21 +49,29 @@ int main() {
         std::hypot(f.span(kAtom_x)[0], f.span(kAtom_y)[0], f.span(kAtom_z)[0]);
     std::printf("Planar saddle: steps=%d r=%.17g force=%.17g\n", steps, r,
                 d.max_force());
-    bool ok = d.converged() && r < .1 && d.max_force() < d.f_tol
+    bool ok = steps == 16 && d.converged() && r < .1 && d.max_force() < d.f_tol
               && close(d.max_force(), r);
 
     d.rot_tol = 1e-10;
-    d.set_force_fn([](cpu::Frame& p) {
+    bool first = true;
+    d.set_force_fn([&](cpu::Frame& p) {
         const double x = p.span(kAtom_x)[0], y = p.span(kAtom_y)[0],
                      z = p.span(kAtom_z)[0];
         p.meta.get(kEnergy) = x * x - y * y + z * z;
         p.span(kAtom_fx)[0] = -2 * x;
         p.span(kAtom_fy)[0] = 2 * y;
         p.span(kAtom_fz)[0] = -2 * z;
+        if (first) {
+            first = false;
+            ok &= close(p.meta.get(kEnergy), -.0175)
+                  && close(p.span(kAtom_fx)[0], -.30)
+                  && close(p.span(kAtom_fy)[0], .40)
+                  && close(p.span(kAtom_fz)[0], 0);
+        }
     });
     f.span(kAtom_x)[0] = .15;
     f.span(kAtom_y)[0] = .20;
-    d.run(f, 1);
+    ok &= d.run(f, 1) == 1;
     std::printf("Signed quadratic: E=%.17g F=(%.17g,%.17g,%.17g)\n",
                 f.meta.get(kEnergy), f.span(kAtom_fx)[0], f.span(kAtom_fy)[0],
                 f.span(kAtom_fz)[0]);
@@ -77,8 +85,12 @@ int main() {
     cpu::Frame pair(2);
     pair.span(kAtom_x)[0] = .15;
     pair.span(kAtom_x)[1] = .20;
+    coupled(pair);
+    ok &= close(pair.meta.get(kEnergy), -.0585)
+          && close(pair.span(kAtom_fx)[0], .14)
+          && close(pair.span(kAtom_fx)[1], .48);
     d.set_force_fn(coupled);
-    d.run(pair, 1);
+    ok &= d.run(pair, 1) == 1;
     std::printf("Coupled: E=%.17g x=(%.17g,%.17g) Fx=(%.17g,%.17g)\n",
                 pair.meta.get(kEnergy), pair.span(kAtom_x)[0],
                 pair.span(kAtom_x)[1], pair.span(kAtom_fx)[0],
@@ -93,13 +105,18 @@ int main() {
         ok &= close(pair.span(kAtom_y)[i], 0) && close(pair.span(kAtom_z)[i], 0)
               && close(pair.span(kAtom_fy)[i], 0)
               && close(pair.span(kAtom_fz)[i], 0);
+    ok &= close(pair.span(kAtom_x)[0] - .15, -.018)
+          && close(pair.span(kAtom_x)[1] - .20, -.024);
     d.f_tol = 1e-10;
-    d.run(pair, 300);
+    ok &= d.run(pair, 300) == 9;
     ok &= d.converged() && d.max_force() < d.f_tol
           && close(pair.meta.get(kEnergy), 0);
     for (int i = 0; i < 2; ++i)
         ok &= close(pair.span(kAtom_x)[i], 0) && close(pair.span(kAtom_y)[i], 0)
-              && close(pair.span(kAtom_z)[i], 0);
+              && close(pair.span(kAtom_z)[i], 0)
+              && close(pair.span(kAtom_fx)[i], 0)
+              && close(pair.span(kAtom_fy)[i], 0)
+              && close(pair.span(kAtom_fz)[i], 0);
 
     cpu::Frame minimum(1);
     d.set_force_fn([](cpu::Frame& p) {
@@ -111,7 +128,7 @@ int main() {
         p.span(kAtom_fy)[0] = -2 * p.span(kAtom_y)[0];
         p.span(kAtom_fz)[0] = -2 * p.span(kAtom_z)[0];
     });
-    d.run(minimum, 2);
+    ok &= d.run(minimum, 2) == 2;
     ok &= !d.converged() && close(d.max_force(), 0);
     std::puts(ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;

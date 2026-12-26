@@ -6,6 +6,8 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
 #include <cub/device/device_reduce.cuh>
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/transform_iterator.h>
 
 namespace ATV::cuda::path {
 namespace {
@@ -91,12 +93,10 @@ __global__ void difference(Frame f, int n, double* d, bool plus) {
         d[j] = plus ? value : d[j] - value;
     }
 }
-__global__ void product(int size, const double* a, const double* b,
-                        double* out) {
-    int j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j < size)
-        out[j] = a[j] * b[j];
-}
+struct Product {
+    const double *a, *b;
+    __host__ __device__ double operator()(int j) const { return a[j] * b[j]; }
+};
 __global__ void project(int size, const double* input, const double* mode,
                         double* out, const State* s, double factor) {
     int j = blockIdx.x * blockDim.x + threadIdx.x;
@@ -219,13 +219,16 @@ struct Search {
         const int n = f.n_atoms(), size = 3 * n;
         const int atoms = (n + 255) / 256, blocks = (size + 255) / 256;
         ATV_CUDA_CHECK(device_malloc(&s, sizeof(State)));
-        ATV_CUDA_CHECK(device_malloc(&arrays, 7ULL * size * sizeof(double)));
+        ATV_CUDA_CHECK(device_malloc(&arrays, 6ULL * size * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&packed, size * sizeof(fixed_t)));
         double *r = arrays, *force = r + size, *mode = force + size,
-               *p = mode + size, *trial = p + size, *work = trial + size,
-               *terms = work + size;
-        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, &s->dot,
-                                              size, stream));
+               *p = mode + size, *trial = p + size, *work = trial + size;
+        auto products = [](const double* a, const double* b) {
+            return thrust::make_transform_iterator(
+                thrust::make_counting_iterator(0), Product{a, b});
+        };
+        ATV_CUDA_CHECK(cub::DeviceReduce::Sum(
+            nullptr, bytes, products(mode, mode), &s->dot, size, stream));
         ATV_CUDA_CHECK(device_malloc(&temp, bytes));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
         std::vector<double> host(size), planes(size);
@@ -252,9 +255,8 @@ struct Search {
             check_result<<<1, 1, 0, lane>>>(f, s);
         };
         auto dot = [&](cudaStream_t lane, double* a, double* b) {
-            product<<<blocks, 256, 0, lane>>>(size, a, b, terms);
-            ATV_CUDA_CHECK(cub::DeviceReduce::Sum(temp, bytes, terms, &s->dot,
-                                                  size, lane));
+            ATV_CUDA_CHECK(cub::DeviceReduce::Sum(temp, bytes, products(a, b),
+                                                  &s->dot, size, lane));
         };
         auto endpoints = [&](cudaStream_t lane, double* direction,
                              double* diff) {

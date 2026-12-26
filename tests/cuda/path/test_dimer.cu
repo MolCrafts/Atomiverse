@@ -12,6 +12,22 @@ namespace {
 using namespace ATV;
 constexpr bool fp64 = cuda::kPrecisionMode == cuda::PrecisionMode::Double;
 
+TEST(Dimer, ConstructorRejectsInvalidSearchParameters) {
+    EXPECT_THROW(cuda::path::Dimer(.01, .03, 0), std::invalid_argument);
+    EXPECT_THROW(cuda::path::Dimer(.01, .03, 1, NAN), std::invalid_argument);
+}
+
+TEST(Dimer, RunRejectsNonfinitePosition) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_mass)[0] = 1;
+    cuda::path::Dimer d;
+    d.use_inverted_harmonic();
+    f.span(kAtom_x)[0] = NAN;
+    EXPECT_THROW(d.run(f, 1), std::domain_error);
+}
+
 TEST(Dimer, RunRestoresPhysicalPlanarSaddle) {
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(20);
@@ -31,7 +47,7 @@ TEST(Dimer, RunRestoresPhysicalPlanarSaddle) {
     EXPECT_NEAR(f.meta.get(kEnergy), -.013552, tol);
     EXPECT_NEAR(d.max_force(), .44, tol);
     d.f_tol = .45;
-    EXPECT_EQ(d.run(f, 2), 1);
+    EXPECT_EQ(d.run(f, INT_MAX), 1);
     EXPECT_TRUE(d.converged());
     EXPECT_NEAR(f.meta.get(kEnergy), -.013552, tol);
 }
