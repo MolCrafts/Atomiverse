@@ -371,6 +371,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1_solver.cpp
         src/cpu/semiempirical/mndo_solver.cpp
         src/cpu/semiempirical/pm3_solver.cpp
@@ -693,6 +694,9 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             src/cuda/semiempirical/nddo_fock.cu
@@ -872,6 +876,7 @@ if(ATV_BUILD_HF)
         src/cpu/gpw/internal/hirshfeld_volumes.cpp
         src/cpu/scf/dftd3.cpp
         src/cpu/scf/d3_zero.cpp
+        src/cpu/scf/xdm.cpp
         src/cpu/scf/dftd4.cpp
         # The one flag -> dispersion-evaluator switch every published
         # mean-field gradient shares (forces / mp2_forces / ccsd_forces).
@@ -896,6 +901,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
@@ -919,6 +925,7 @@ if(ATV_BUILD_HF)
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
+            target_sources(atomiverse PRIVATE src/cuda/scf/xdm.cu)
             target_sources(atomiverse PRIVATE src/cuda/scf/fci.cu)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
