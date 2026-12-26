@@ -261,6 +261,10 @@ def main() -> int:
         help="Virtual MO index to populate for delta-scf (default: LUMO)",
     )
     p.add_argument("--conv-tol", type=float, default=1e-12)
+    ump2 = p.add_argument_group("UMP2 reference UHF controls")
+    ump2.add_argument("--conv-tol-grad", type=float)
+    ump2.add_argument("--max-cycle", type=int)
+    ump2.add_argument("--diis-space", type=int)
     p.add_argument(
         "--frozen",
         type=int,
@@ -308,6 +312,13 @@ def main() -> int:
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
     args = p.parse_args()
+    controls = {
+        key: getattr(args, key)
+        for key in ("conv_tol_grad", "max_cycle", "diis_space")
+        if getattr(args, key) is not None
+    }
+    if controls and args.method != "ump2":
+        p.error("UHF reference controls require ump2")
     if args.rks_grid_diagnostics and args.method != "rks":
         p.error("--rks-grid-diagnostics requires rks")
     if args.method != "ip-adc2" and (
@@ -987,6 +998,9 @@ def main() -> int:
         mf.diis_space = 8
         mf.diis_start_cycle = 1
     mf.conv_tol = args.conv_tol
+    if m == "ump2":
+        mf.set(**controls)
+        out.update(controls)
     e = mf.kernel()
     if args.rks_grid_diagnostics:
         if not mf.converged:
@@ -1110,11 +1124,16 @@ def main() -> int:
         out["e_corr_mp2_pyscf_ha"] = float(m2.e_corr)
         out["oracle"] = "szabo_psi4numpy_on_pyscf_rhf_ao2mo"
     elif m == "ump2":
+        if not mf.converged:
+            print(json.dumps({**out, "ok": False, "error": "UHF did not converge"}))
+            return 1
         # Explicit UMP2 on the UHF reference (triplet O2, etc.).
         m2 = mp.UMP2(mf).run()
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)
+        out["e_corr_ss_ha"] = float(m2.e_corr_ss)
+        out["e_corr_os_ha"] = float(m2.e_corr_os)
         if hasattr(mf, "spin_square"):
             ss, mult = mf.spin_square()
             out["s2"] = float(ss)
