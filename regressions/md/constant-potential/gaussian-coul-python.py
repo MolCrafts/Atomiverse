@@ -100,7 +100,8 @@ for case in [*cases, "replicas", "crossing", "empty"]:
                     forces=forces.tolist(),
                     stress=stress.tolist(),
                 )
-            )
+            ),
+            flush=True,
         )
 
 try:
