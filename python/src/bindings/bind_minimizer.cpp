@@ -89,6 +89,12 @@ template <typename P>
 inline constexpr bool wire_carries_v =
     is_variant_alternative<P, MinimizeComponentParams>::value;
 
+// The launcher represents only the default formula and line search.
+struct PythonCG {
+    cpu::task::CGParams params;
+    bool fixed_fletcher_reeves;
+};
+
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle {
     cpu::minimizer::Minimize driver;
@@ -148,7 +154,7 @@ struct MinimizeHandle {
         using P = std::decay_t<Params>;
         // Named BEFORE the move, and only for the types the wire cannot
         // carry — `if constexpr` keeps the common path free of the string.
-        if constexpr (!wire_carries_v<P>) {
+        if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>) {
             unmirrored_.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
             // registration leaves none behind — so an electrostatic one is
@@ -207,15 +213,25 @@ struct MinimizeHandle {
         else if constexpr (
             std::is_same_v<P, cpu::task::LBFGSParams>
             || std::is_same_v<P, cpu::task::CGParams>
+            || std::is_same_v<P, PythonCG>
             || std::is_same_v<P, cpu::task::FIREParams>
             || std::is_same_v<P, cpu::task::IsotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::AnisotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::TriclinicCellRelaxParams>
-            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>)
+            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>) {
             // The optimizer slot is singular: LBFGS, CG, FIRE and the four
             // variable-cell relaxers are alternatives, never a stack.
             driver.set_optimizer(std::move(component));
-        else
+            // Only a same-name replacement can succeed. Preserve explicit
+            // phase registrations and leave the mirror intact on rejection.
+            using WireParams = std::conditional_t<std::is_same_v<P, PythonCG>,
+                                                  cpu::task::CGParams, P>;
+            std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
+                return !entry.binding
+                       && std::holds_alternative<WireParams>(entry.params);
+            });
+            fixed_cg_ = std::is_same_v<P, PythonCG>;
+        } else
             static_assert(cpu::task::detail::unsupported_component_v<P>);
 
         if constexpr (wire_carries_v<P>)
@@ -258,9 +274,9 @@ struct MinimizeHandle {
     ///
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const {
-        if (unmirrored_.empty())
+        if (!fixed_cg_ && unmirrored_.empty())
             return;
-        std::string names;
+        std::string names = fixed_cg_ ? "fixed-step Fletcher-Reeves CG" : "";
         for (const std::string& name : unmirrored_) {
             if (!names.empty())
                 names += ", ";
@@ -268,8 +284,7 @@ struct MinimizeHandle {
         }
         throw std::runtime_error(
             "Minimize.run: the MPI launcher task payload cannot carry " + names
-            + " — run this configuration without the launcher, or use a "
-              "force source the Minimize payload mirrors (PairLJCut).");
+            + " — run this configuration without the launcher.");
     }
 
     /// @brief Reject a chargeless frame before an electrostatic run starts.
@@ -356,7 +371,8 @@ struct MinimizeHandle {
     }
 
   private:
-    /// `Component::name()` of every registration the Minimize wire cannot
+    bool fixed_cg_ = false;
+    /// Names of non-optimizer registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored_;
     /// True once an unmirrored registration was electrostatic; see
@@ -415,35 +431,23 @@ void bind_minimizer(nb::module_& m) {
             "  max_ls   cap on backtracking attempts within one step "
             "[count].");
 
-    nb::class_<cpu::task::CGParams>(
+    nb::class_<PythonCG>(
         m, "CG",
-        "Polak-Ribiere+ conjugate-gradient optimizer (LAMMPS `min_style "
-        "cg`).\n\n"
-        "The search direction is steepest descent plus a beta-weighted memory "
-        "of the previous direction, with beta clamped at zero so an "
-        "ill-conditioned region restarts into plain steepest descent.\n\n"
-        "Lower memory than LBFGS, and the better choice when L-BFGS keeps "
-        "discarding its curvature history.\n\n"
-        "Convergence tolerances are NOT this component's business: they live "
-        "on the criterion (ForceConverged), which is exactly what makes "
-        "LBFGS, CG and FIRE interchangeable under one stop policy.\n\n"
-        "The C++ line-search selector (`CG::line_search`) is deliberately not "
-        "mirrored here: it is a post-construction setter rather than a "
-        "constructor argument, so this binding — which carries constructor "
-        "arguments only — leaves it at its C++ default (strong Wolfe, "
-        "c1 = 1e-4, c2 = 0.1, max_step = 0.2 A, min_alpha = 1e-8). A line "
-        "search is the 1-D search for how far to move along the chosen "
-        "direction; the Wolfe conditions are the standard pair of tests "
-        "(enough energy drop, and enough flattening of the slope) that decide "
-        "when a trial step is good enough.")
+        "Conjugate gradient with Polak-Ribiere+ and strong Wolfe by default. "
+        "ForceConverged controls stopping.\n\n"
+        "Set fixed_fletcher_reeves=True for local CPU runs with "
+        "Fletcher-Reeves "
+        "directions and a fixed step. There is no line search or displacement "
+        "cap, so a large step can raise the energy. Each run starts fresh.")
         .def(
             "__init__",
-            [](cpu::task::CGParams* p, double alpha0) {
-                new (p) cpu::task::CGParams{alpha0};
+            [](PythonCG* p, double alpha0, bool fixed_fletcher_reeves) {
+                new (p) PythonCG{{alpha0}, fixed_fletcher_reeves};
             },
-            nb::arg("alpha0") = 0.01,
-            "Construct with the trial step size alpha0 [A^2/eV] taken along "
-            "the conjugate direction before the line search refines it.");
+            nb::arg("alpha0") = 0.01, nb::kw_only(),
+            nb::arg("fixed_fletcher_reeves") = false,
+            "alpha0 is the trial or fixed step in length squared per energy "
+            "(A^2/eV in metal units).");
 
     nb::class_<cpu::task::FIREParams>(
         m, "FIRE",
@@ -764,9 +768,16 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("comp"), "LAMMPS-style set_optimizer (LBFGS).")
         .def(
             "set_optimizer",
-            [](MinimizeHandle& self, const cpu::task::CGParams& p) {
-                self.set_categorical("set_optimizer", p,
-                                     cpu::minimizer::CG{p.alpha0});
+            [](MinimizeHandle& self, const PythonCG& p) {
+                if (!p.fixed_fletcher_reeves) {
+                    self.set_categorical("set_optimizer", p.params,
+                                         cpu::minimizer::CG{p.params.alpha0});
+                    return;
+                }
+                cpu::minimizer::CG cg{
+                    p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
+                cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+                self.set_categorical("set_optimizer", p, std::move(cg));
             },
             nb::arg("comp"), "LAMMPS-style set_optimizer (CG).")
         .def(
@@ -903,11 +914,9 @@ void bind_minimizer(nb::module_& m) {
              "interpreter) the configuration is re-sent to the worker ranks "
              "as a task payload every run, and that payload's component "
              "vocabulary is narrower than what this handle accepts: it "
-             "carries PairLJCut, the NeighborList and the seven optimizers, "
-             "and nothing else. A run configured with any other force source "
-             "raises RuntimeError naming the components it cannot carry, "
-             "rather than silently optimizing without them. Outside the "
-             "launcher every bound force source runs normally.")
+             "carries PairLJCut, the NeighborList and the seven optimizers "
+             "with CG limited to its default formula and line search. "
+             "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
             [](const MinimizeHandle& self) { return self.driver.converged(); },

@@ -9,7 +9,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -17,10 +16,12 @@ namespace ATV {
 namespace cpu {
 
 namespace {
-/// @brief Cut-and-shifted LJ pair energy (PairLJCut convention) [eV].
+/// @brief Cut-and-shifted LJ pair energy in the run units.
 double lj_pair(double r2, double eps, double sig6, double v_shift,
                double rc_sq) {
-    if (r2 >= rc_sq || r2 <= 0.0)
+    if (r2 == 0.0)
+        return std::numeric_limits<double>::infinity();
+    if (r2 >= rc_sq)
         return 0.0;
     const double r2inv = 1.0 / r2;
     const double r6inv = r2inv * r2inv * r2inv * sig6;
@@ -50,25 +51,25 @@ Widom::Widom(double temperature_K, double diameter_a, int n_trials_in,
 
 void Widom::validate_params_() const {
     if (!(temperature > 0.0))
-        throw std::invalid_argument("Widom: temperature must be > 0 K");
+        throw std::invalid_argument("Widom: temperature must be > 0");
     if (n_trials <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
     if (!(sigma > 0.0))
-        throw std::invalid_argument("Widom: sigma must be > 0 Å");
+        throw std::invalid_argument("Widom: sigma must be > 0");
     if (potential == WidomPotential::lj_cut) {
         if (!(epsilon > 0.0))
             throw std::invalid_argument(
-                "Widom: epsilon must be > 0 eV for lj_cut");
+                "Widom: epsilon must be > 0 for lj_cut");
         if (!(cutoff > 0.0))
-            throw std::invalid_argument(
-                "Widom: cutoff must be > 0 Å for lj_cut");
+            throw std::invalid_argument("Widom: cutoff must be > 0 for lj_cut");
     }
 }
 
 void Widom::reset() {
     rng_.seed(seed);
     n_insertions_ = 0;
-    sum_boltz_ = 0.0;
+    min_du_ = 0.0;
+    scaled_sum_ = 0.0;
     if (potential == WidomPotential::lj_cut) {
         const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
         const double rc_sq = cutoff * cutoff;
@@ -137,7 +138,6 @@ void Widom::accumulate_frame_(const Frame& frame) {
         throw std::invalid_argument("Widom: box edges must be > 0");
 
     const double kT = boltz_ * temperature;
-    const double beta = 1.0 / kT;
     std::uniform_real_distribution<double> U01(0.0, 1.0);
 
     // Origin of the orthorhombic cell for fractional → Cartesian (min corner).
@@ -149,29 +149,39 @@ void Widom::accumulate_frame_(const Frame& frame) {
         const double ty = U01(rng_) * Ly;
         const double tz = U01(rng_) * Lz;
         const double du = delta_u_(frame, tx, ty, tz);
-        double w = 0.0;
-        if (std::isfinite(du)) {
-            // Clamp extreme repulsion for LJ to avoid underflow noise.
-            const double x = -beta * du;
-            w = (x < -700.0) ? 0.0 : std::exp(x);
-        }
-        sum_boltz_ += w;
         ++n_insertions_;
+        if (!std::isfinite(du))
+            continue;
+
+        // Scale by the largest weight across all frames. Every exponent
+        // stays nonpositive, and the lowest-energy trial contributes one.
+        if (scaled_sum_ == 0.0)
+            min_du_ = du;
+        if (du < min_du_) {
+            scaled_sum_ = scaled_sum_ * std::exp((du - min_du_) / kT) + 1.0;
+            min_du_ = du;
+        } else if (du == min_du_) {
+            scaled_sum_ += 1.0;
+        } else {
+            scaled_sum_ += std::exp((min_du_ - du) / kT);
+        }
     }
 }
 
 double Widom::boltzmann_avg() const {
-    if (n_insertions_ <= 0)
+    if (scaled_sum_ == 0.0)
         return 0.0;
-    return sum_boltz_ / static_cast<double>(n_insertions_);
+    const double mean = scaled_sum_ / static_cast<double>(n_insertions_);
+    if (min_du_ == 0.0)
+        return mean;
+    return std::exp(std::log(mean) - min_du_ / (boltz_ * temperature));
 }
 
 double Widom::mu_ex() const {
-    const double avg = boltzmann_avg();
-    if (!(avg > 0.0))
+    if (scaled_sum_ == 0.0)
         return std::numeric_limits<double>::quiet_NaN();
-    const double kT = boltz_ * temperature;
-    return -kT * std::log(avg);
+    const double mean = scaled_sum_ / static_cast<double>(n_insertions_);
+    return min_du_ - boltz_ * temperature * std::log(mean);
 }
 
 } // namespace cpu
