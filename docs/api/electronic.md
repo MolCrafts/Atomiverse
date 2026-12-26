@@ -11,6 +11,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::QmmmMechanical
 
+::: ATV::cpu::scf::FCI
+
+::: ATV::cpu::scf::FCIResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult

@@ -420,6 +420,37 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
+    using FullCI = ATV::cpu::scf::FCI<RHF>;
+    using ATV::cpu::scf::FCIResult;
+    nb::class_<FCIResult>(m, "FCIResult",
+                          "Full CI total and correlation energies in Hartree.")
+        .def_ro("e_fci", &FCIResult::e_fci)
+        .def_ro("e_corr", &FCIResult::e_corr);
+    nb::class_<FullCI>(
+        m, "FCI",
+        "Full configuration interaction on a closed-shell RHF reference.")
+        .def(
+            "__init__",
+            [](FullCI* self, MethodHandle<RHF>& rhf) {
+                new (self) FullCI(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](FullCI& self, nb::object frame_obj) {
+                auto fref = borrow_molpy_frame(frame_obj);
+                auto work = ATV::cpu::from_molpy(*fref);
+                const auto result = [&] {
+                    nb::gil_scoped_release release;
+                    return self.run(work);
+                }();
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+            "the RHF energy in frame.meta['energy'] in Frame units.");
+
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
         "Unrestricted Hartree-Fock (UHF): the same exact-exchange mean-field "
