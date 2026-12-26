@@ -2,10 +2,9 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
-#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include <algorithm>
-#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
 #include <cmath>
@@ -23,7 +22,7 @@ void check_solver(cusolverStatus_t status) {
 }
 
 // tile[p,a,q] = (i p | a q), p and q span all orbitals. Each occupied
-// tile writes its disjoint rows of the singlet Hessian, i fastest.
+// tile writes its disjoint columns of the singlet Hessian, i fastest.
 __global__ void assemble(double* h, const double* tile, const double* eps,
                          int i, int no, int nv) {
     i += blockIdx.z;
@@ -34,7 +33,8 @@ __global__ void assemble(double* h, const double* tile, const double* eps,
     if (q >= m || a >= nv)
         return;
     int j = q % no, b = q / no, p = i + a * no;
-    h[p + m * q] = 4 * tile[no + a + n * (b + nv * j)]
+    // H is symmetric. Store the panel as columns for contiguous warp writes.
+    h[q + m * p] = 4 * tile[no + a + n * (b + nv * j)]
                    - tile[j + n * (a + nv * (no + b))]
                    - tile[no + b + n * (a + nv * j)]
                    + (p == q ? eps[no + a] - eps[i] : 0.);
@@ -79,6 +79,21 @@ struct MaxNorms {
 };
 using Rows =
     thrust::transform_iterator<RowNorms, thrust::counting_iterator<int>>;
+
+// Split each of the nine dot products across the occupied-virtual space.
+constexpr int threads = 128;
+__global__ void contract(const double* rhs, const double* u, int m,
+                         double* tensor) {
+    using Reduce = cub::BlockReduce<double, threads>;
+    __shared__ typename Reduce::TempStorage storage;
+    const int k = blockIdx.x * threads + threadIdx.x;
+    const int d = blockIdx.y;
+    const double product =
+        k < m ? rhs[k + (d / 3) * m] * u[k + (d % 3) * m] : 0.;
+    const double sum = Reduce(storage).Sum(product);
+    if (threadIdx.x == 0)
+        atomicAdd(tensor + d, 4. * sum);
+}
 
 __global__ void diagnostics(double* tensor, double* asymmetry) {
     double err = 0;
@@ -125,13 +140,15 @@ void PolarResponse::build(int n, int no, int ncart, cudaStream_t stream) {
         throw std::invalid_argument(
             "CUDA CPHF requires occupied and virtual orbitals");
     int m = no * (n - no);
-    std::size_t n3 = n * n * n * std::min(no, panel_width), m2 = m * m;
+    const std::size_t panel =
+        std::max(n * n * n * std::min(no, panel_width), 3 * n * ncart);
+    const std::size_t m2 = m * m;
     ATV_CUDA_CHECK(
-        device_malloc(&dipoles, (3 * ncart * ncart + 2 * n3 + 2 * m2 + 9 * m)
+        device_malloc(&dipoles, (3 * ncart * ncart + 2 * panel + 2 * m2 + 9 * m)
                                     * sizeof(double)));
     first_ = dipoles + 3 * ncart * ncart;
-    second_ = first_ + n3;
-    h_ = second_ + n3;
+    second_ = first_ + panel;
+    h_ = second_ + panel;
     lu_ = h_ + m2;
     rhs_ = lu_ + m2;
     u_ = rhs_ + 3 * m;
@@ -165,8 +182,17 @@ void PolarResponse::prepare_moments(const SCFWorkspace& ws,
     cart.n = ws.n_cart;
     launch_position_integrals(dipoles, cart, starts, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
-    if (ws.d_c2s)
-        ws.hermite->transform_moments(dipoles);
+    if (ws.d_c2s) {
+        // Consume all Cartesian planes before compacting the result in place.
+        const int n = ws.n, nc = ws.n_cart;
+        const double one = 1, zero = 0;
+        check_blas(cublasDgemmStridedBatched(
+            blas_, CUBLAS_OP_T, CUBLAS_OP_N, n, nc, nc, &one, ws.d_c2s, nc, 0,
+            dipoles, nc, nc * nc, &zero, first_, n, n * nc, 3));
+        check_blas(cublasDgemmStridedBatched(
+            blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, n, nc, &one, first_, n, n * nc,
+            ws.d_c2s, nc, 0, &zero, dipoles, n, n * n, 3));
+    }
     for (int d = 0; d < 3; ++d) {
         const double shift = -origin[d];
         check_blas(cublasDaxpy(blas_, ws.n * ws.n, &shift, ws.S, 1,
@@ -180,7 +206,7 @@ double PolarResponse::retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
                                cudaStream_t stream) {
     int n = ws.n, no = ws.n_occ, nv = n - no, m = no * nv, n2 = n * n;
     const double* cv = ws.C + n * no;
-    const double one = 1, zero = 0, minus = -1, four = 4;
+    const double one = 1, zero = 0, minus = -1;
     // Store -B as (R Co)^T Cv so i is contiguous. Reuse the tile
     // buffer for the three n x no intermediates (3*no <= n^2).
     check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, no,
@@ -215,8 +241,11 @@ double PolarResponse::retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
                                   &packet_->factor_info));
     check_solver(cusolverDnDgetrs(solver_, CUBLAS_OP_N, m, 3, lu_, m, pivots_,
                                   u_, m, &packet_->solve_info));
-    check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, 3, 3, m, &four,
-                           rhs_, m, u_, m, &zero, packet_->tensor, 3));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(packet_->tensor, 0, sizeof(packet_->tensor), stream));
+    contract<<<dim3((m + threads - 1) / threads, 9), threads, 0, stream>>>(
+        rhs_, u_, m, packet_->tensor);
+    ATV_CUDA_CHECK(cudaGetLastError());
     diagnostics<<<1, 1, 0, stream>>>(packet_->tensor, &packet_->asymmetry);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(residual_, rhs_, 3 * m * sizeof(double),

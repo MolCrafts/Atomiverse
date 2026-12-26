@@ -215,7 +215,8 @@ and maximum raw $|\alpha_{ab}-\alpha_{ba}|\le10^{-10}$ a.u. before averaging.
 
 The CUDA calculation contracts Cartesian first moments by raising one
 Gaussian exponent in the overlap recurrence, retaining its original
-normalization, then uses the RHF spherical transform where required.
+normalization. For spherical bases two strided batches form Tᵀ R_d T
+for all three axes using the normalized RHF transform T.
 Each panel contains up to eight occupied orbitals. One matrix product
 contracts the first AO index for the panel. A second product and two
 strided batches transform the remaining indices. For each occupied i they form
@@ -225,6 +226,9 @@ same singlet Hessian as CPU with O(n³) temporary storage and O(n⁵) total
 transform work. With m occupied-virtual pairs, pivoted LU solves all three
 columns of H U = −B in O(m³) work and O(m²) storage. The reported tensor
 is −4 BᵀU, subject to the CPU residual and reciprocity checks.
+Each panel writes columns of the symmetric Hessian with contiguous row
+indices. Each of the nine tensor entries uses block reductions over the
+occupied–virtual pairs and an atomic sum of the partials.
 Threads accumulate absolute Hessian row sums across 16-column tiles.
 A parallel maximum gives the infinity norm for the residual bound.
 

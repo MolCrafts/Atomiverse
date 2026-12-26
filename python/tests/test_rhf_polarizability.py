@@ -72,20 +72,22 @@ def test_polarizability_rejects_failed_reference_and_empty_virtual_space(rhf):
     np.testing.assert_allclose(recovered, expected, rtol=1e-9, atol=1e-12)
 
 
-def test_cuda_polarizability_matches_cpu_on_rotated_water():
+@pytest.mark.parametrize("basis", ["STO-3G", "6-31G*", "def2-SVP"])
+def test_cuda_polarizability_matches_cpu_on_rotated_water(basis):
     from atomiverse import scf
 
     if "CudaRHF" not in scf.__all__:
         pytest.skip("requires CUDA HF")
     positions = [(0, 0, 0), (0.72, 0.56, 0.31), (-0.65, 0.46, -0.51)]
     frame = _make_frame([8, 1, 1], [16, 1, 1], positions)
-    cpu = RHF("STO-3G", tol=1e-13, max_iter=200)
+    cpu = RHF(basis, tol=1e-13, max_iter=200)
     # Energy convergence alone leaves the CPU orbitals too loose for CPHF.
     cpu.conv_tol_grad = 1e-11
-    gpu = scf.CudaRHF("STO-3G", tol=1e-13, max_iter=200)
+    gpu = scf.CudaRHF(basis, tol=1e-13, max_iter=200)
     expected = cpu.polarizability(frame)
     actual = gpu.polarizability(frame)
     assert gpu.last_scf_on_device()
+    assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9)
     for axis, column in zip("xyz", zip(*positions)):
         np.testing.assert_array_equal(frame["atoms"][axis], column)
     np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)

@@ -360,7 +360,11 @@ print(alpha[2, 2])  # About 3.0663 a.u. along the bond
 
 For the device call, import `CudaRHF` from `atomiverse.scf` and use
 `CudaRHF("STO-3G", tol=1e-13, max_iter=200).polarizability(frame)`.
-This method sets the orbital threshold internally.
+CUDA sets the orbital threshold internally. Use standalone, unembedded
+closed-shell RHF with at least one virtual orbital and shells through f.
+The dense AO integrals and two copies of the occupied–virtual Hessian
+must fit in device memory. The response uses double precision in every
+CUDA precision mode.
 
 ## TDHF, CIS(D), and G0W0
 

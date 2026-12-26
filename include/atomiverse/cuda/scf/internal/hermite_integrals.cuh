@@ -23,7 +23,6 @@ class HermiteIntegrals {
                const std::vector<int>& atoms, const std::vector<int>& count,
                const std::vector<int>& offset, bool spherical, void* handle,
                double* kinetic, double* attraction, cudaStream_t stream);
-    void transform_moments(double* moments) const;
     void forces(const SCFWorkspace& ws, cudaStream_t stream) const;
 
   private:

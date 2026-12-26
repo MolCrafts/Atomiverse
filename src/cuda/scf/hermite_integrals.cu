@@ -646,15 +646,6 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void HermiteIntegrals::transform_moments(double* moments) const {
-    auto& s = *data_;
-    const auto& b = s.b;
-    // transform consumes the source into temp before compacting each axis.
-    for (int d = 0; d < 3; ++d)
-        transform(s.handle, b, s.temp, moments + d * b.nc * b.nc,
-                  moments + d * b.n * b.n, false);
-}
-
 void HermiteIntegrals::forces(const SCFWorkspace& ws,
                               cudaStream_t stream) const {
     auto& s = *data_;
