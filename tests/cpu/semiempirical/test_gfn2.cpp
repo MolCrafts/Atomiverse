@@ -89,3 +89,30 @@ TEST(GFN2, LaunchRotatesForcesUnderRigidMotion) {
         EXPECT_NEAR(b.span(kAtom_fz)[i], 0.8 * a.span(kAtom_fy)[i], 1e-6);
     }
 }
+
+TEST(GFN2, LaunchPreservesElectronCountAtLooseSccTolerance) {
+    // A first-order orbital rotation alone is not S-orthonormal. Even
+    // loose convergence must publish charges from a diagonalized density.
+    auto water = qm::make_stretched_water();
+    cpu::Context ctx;
+    GFN2 method;
+    method.scc_tol = 1e-3;
+    method.build({ctx, water});
+    method.launch({ctx, water, 0, 0});
+    const auto& q = method.last_mulliken_dq();
+    ASSERT_EQ(q.size(), 3u);
+    EXPECT_NEAR(q[0] + q[1] + q[2], 0., 1e-12);
+}
+
+TEST(GFN2, LaunchHandlesEmptyAndFullOccupiedSpaces) {
+    for (int charge : {2, -2}) {
+        auto h2 = qm::make_h2();
+        cpu::Context ctx;
+        GFN2 method(charge);
+        method.build({ctx, h2});
+        method.launch({ctx, h2, 0, 0});
+        const auto& q = method.last_mulliken_dq();
+        ASSERT_EQ(q.size(), 2u);
+        EXPECT_NEAR(q[0] + q[1], charge, 1e-12);
+    }
+}

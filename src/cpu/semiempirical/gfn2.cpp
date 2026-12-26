@@ -1135,19 +1135,23 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         gemm('N', 'N', n_ao, n_occ, n_virt, 1., virt, n_ao, rotation, n_virt,
              1., H.data(), n_ao);
     };
-    // Use the last exact D4 shift only for trial orbitals. Every
+    double previous = 1.0;
+    double update_dispersion = 0.0;
+    // Refresh the dispersion shift at least once per decade of residual
+    // reduction so the predictor does not converge to stale charges. Every
     // diagonalization includes the charge response at its own SCC input.
     auto shift = [&](bool trial) {
         aes_eval(mom_in, vq, vmu, vth);
-        if (!trial)
+        if (!trial || previous <= update_dispersion) {
             d4_of(mom_in, 0.0); // neutral ATM has zero charge derivative
+            update_dispersion = 0.1 * previous;
+        }
         for (int a = 0; a < n_at; ++a)
             vq[U(a)] += dEdq_d4[U(a)];
         shell_potential(dn_in, vq, vsh);
         build_fock();
     };
     constexpr double local_residual = 0.1;
-    double previous = 1.0;
     double refresh = 0.0;
     bool predicting = false;
     unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
