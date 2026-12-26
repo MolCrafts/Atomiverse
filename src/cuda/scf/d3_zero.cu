@@ -48,10 +48,12 @@ struct BJPair {
     }
 };
 
+template <class Pair>
 struct Data {
     int n;
     dispersion::internal::D3Units units;
     Element* element;
+    Pair* damping;
     double* c6;
     Atom* atom;
     double3* force;
@@ -63,7 +65,8 @@ __device__ Atom read_atom(Frame::Atoms a, int i) {
             load_position(a.z, a.z_corr, i), a.atomic_number[i]};
 }
 
-__global__ void prepare(Data d, Frame::Atoms a, Box box, double search,
+template <class Pair>
+__global__ void prepare(Data<Pair> d, Frame::Atoms a, Box box, double search,
                         ForceFault* fault) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= d.n)
@@ -84,7 +87,8 @@ __global__ void prepare(Data d, Frame::Atoms a, Box box, double search,
                  p.z * d.units.to_bohr, p.species};
 }
 
-__global__ void weights(Data d) {
+template <class Pair>
+__global__ void weights(Data<Pair> d) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= d.n)
         return;
@@ -114,10 +118,9 @@ enum class Pass { coordination, direct, chain };
 // All lanes participate in the J broadcasts, including padded I rows.
 // The classical mask excludes zero distances and bonded pairs. Only the
 // CSR candidate set and live slot mapping apply to molecular D3.
-template <Pass pass, class Pair = ZeroPair>
-__global__ void walk(Data d, PairList list, double cutoff2, double s6,
-                     double s8, Frame::Atoms atoms, ForceFault* fault,
-                     const Pair* damping = nullptr) {
+template <Pass pass, class Pair>
+__global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6,
+                     double s8, Frame::Atoms atoms, ForceFault* fault) {
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
     const int cluster = slot / width;
     if (cluster >= list.num_clusters)
@@ -155,7 +158,7 @@ __global__ void walk(Data d, PairList list, double cutoff2, double s6,
             double factor = 0;
             if constexpr (pass == Pass::direct) {
                 const int pair = p.species * elements + z;
-                const auto term = damping[pair].radial(r2, s6, s8);
+                const auto term = d.damping[pair].radial(r2, s6, s8);
                 double c6 = 0, di = 0;
                 for (int a = 0; a < ei.count; ++a) {
                     double contracted = 0;
@@ -200,7 +203,8 @@ __global__ void walk(Data d, PairList list, double cutoff2, double s6,
     }
 }
 
-__global__ void publish(Data d, double* energy) {
+template <class Pair>
+__global__ void publish(Data<Pair> d, double* energy) {
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ typename Reduce::TempStorage temp;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -211,14 +215,13 @@ __global__ void publish(Data d, double* energy) {
 
 template <class Pair>
 struct Workspace {
-    Data data{};
-    Pair* damping{};
+    Data<Pair> data{};
     void build(const BuildContext& ctx, double cutoff, double a, double b);
     void launch(const LaunchContext& ctx, double cn_cutoff_,
                 double pair_cutoff_, double s6_, double s8_) const;
     ~Workspace() {
         cudaFree(data.element);
-        cudaFree(damping);
+        cudaFree(data.damping);
         cudaFree(data.c6);
         cudaFree(data.atom);
         cudaFree(data.force);
@@ -266,7 +269,7 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a,
     upload(d.element, table, sizeof(table));
     if constexpr (std::is_same_v<Pair, ZeroPair>) {
         const cpu::gpw::D3ZeroDamping zero(a, b);
-        upload(damping, zero.pairs.data(), elements * sizeof(zero.pairs[0]));
+        upload(d.damping, zero.pairs.data(), elements * sizeof(zero.pairs[0]));
     } else {
         // C8/C6 is independent of coordination. Keep the BJ radii local
         // to this evaluator so different functionals may share a stream.
@@ -278,7 +281,7 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a,
                 const double r6 = r2 * r2 * r2;
                 pairs[i * elements + j] = {q, r6, r6 * r2};
             }
-        upload(damping, pairs.data(), pairs.size() * sizeof(BJPair));
+        upload(d.damping, pairs.data(), pairs.size() * sizeof(BJPair));
     }
     upload(d.c6, ref.c6.data(), elements * sizeof(ref.c6[0]));
     ATV_CUDA_CHECK(device_malloc(&d.atom, d.n * sizeof(Atom)));
@@ -309,7 +312,7 @@ void Workspace<Pair>::launch(const LaunchContext& ctx, double cn_cutoff_,
         <<<blocks, threads, 0, stream>>>(d, list, cn2, s6_, s8_, a, fault);
     weights<<<blocks, threads, 0, stream>>>(d);
     walk<Pass::direct><<<blocks, threads, 0, stream>>>(
-        d, list, pair_cutoff_ * pair_cutoff_, s6_, s8_, a, fault, damping);
+        d, list, pair_cutoff_ * pair_cutoff_, s6_, s8_, a, fault);
     if (ctx.forces_requested && ctx.runtime.exec.forces_requested)
         walk<Pass::chain>
             <<<blocks, threads, 0, stream>>>(d, list, cn2, s6_, s8_, a, fault);
