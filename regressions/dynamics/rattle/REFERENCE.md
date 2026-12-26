@@ -75,4 +75,7 @@ The separate startup pin checks step zero only.
 For the bulk comparison install both Python packages in one environment and
 run `OMP_NUM_THREADS=1 python benchmarks/compare/rattle-lammps/run.py`.
 It checks all atoms after three warmup steps before timing 100 more steps
-per engine in five alternating pairs.
+per engine in five alternating pairs. Set `OMP_NUM_THREADS=8` for the
+threaded comparison. This selects LAMMPS's OpenMP package and suffix,
+including `lj/cut/omp`. LAMMPS uses its standard RATTLE fix because the
+package has no `rattle/omp` style.

@@ -59,13 +59,13 @@ def write_data(file, data, length, bonds):
     file.flush()
 
 
-def compare(sim, file):
+def compare(sim, file, threads):
     data, length, bonds, target = lattice()
     write_data(file, data, length, bonds)
     settings = dict(
         cpu=atomiverse.__version__,
         lammps=sim.version(),
-        threads=1,
+        threads=threads,
         atoms=len(data),
         steps=100,
         warmup=3,
@@ -122,16 +122,20 @@ run 3 post no""")
 
 
 if __name__ == "__main__":
+    threads = int(os.environ["OMP_NUM_THREADS"])
+    args = ["-log", "none", "-screen", "none"]
+    if threads > 1:
+        args.extend(["-sf", "omp", "-pk", "omp", str(threads)])
     with (
-        lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim,
+        lammps(cmdargs=args) as sim,
         NamedTemporaryFile(mode="w") as file,
     ):
         if (
             sim.version() != 20250722
             or sim.extract_setting("world_size") != 1
-            or os.environ.get("OMP_NUM_THREADS") != "1"
+            or threads < 1
         ):
             raise RuntimeError(
-                "requires LAMMPS 22 July 2025, one rank and OMP_NUM_THREADS=1"
+                "requires LAMMPS 22 July 2025, one rank and positive OMP_NUM_THREADS"
             )
-        compare(sim, file)
+        compare(sim, file, threads)
