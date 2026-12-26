@@ -528,6 +528,7 @@ atv_unit_test(cpu/observe/test_constant_count_gate.cpp)
 atv_unit_test(cpu/observe/test_electrode_charge.cpp)
 atv_unit_test(cpu/observe/test_esp_charges.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_lowdin.cpp REQUIRES HF)
+atv_unit_test(cpu/observe/test_hirshfeld.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_msd.cpp REQUIRES ANALYSIS MOLPY)
 atv_unit_test(cpu/observe/test_multipole.cpp REQUIRES HF)
 atv_unit_test(cpu/observe/test_potential_profile.cpp)
@@ -613,6 +614,7 @@ atv_unit_test(cpu/potentials/test_improper_harmonic.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_born.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_buck.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_coul_cut.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_pair_damped_coulomb.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_coul_soft.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_dpd.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_gaussian_coul.cpp REQUIRES POTENTIALS)
@@ -728,6 +730,7 @@ atv_unit_test(cpu/scf/internal/test_soscf.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_spin_orbital_eri.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_stability.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_tdhf_pack.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/internal/test_unrestricted_casida.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_x2c.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/internal/test_xc_response_kernel.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/stages/test_density_stage.cpp REQUIRES HF)
@@ -856,6 +859,7 @@ atv_unit_test(cuda/dynamics/test_velocity_verlet.cu REQUIRES MD NEIGHBOR POTENTI
 
 # ── cuda/evaluate ─────────────────────────────────────────────────────
 atv_unit_test(cuda/evaluate/test_evaluate.cu REQUIRES EVALUATE)
+atv_unit_test(cuda/montecarlo/test_mc.cu REQUIRES MC)
 
 # ── cuda/frame ────────────────────────────────────────────────────────
 atv_unit_test(cuda/frame/test_force_codec.cpp)
@@ -900,6 +904,7 @@ atv_unit_test(cuda/minimize/test_internal_coordinates.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
+atv_unit_test(cuda/minimize/test_cell_relax.cu REQUIRES MINIMIZER)
 
 # ── cuda/neighbor ─────────────────────────────────────────────────────
 atv_unit_test(cuda/neighbor/test_atom_cell_sort.cu
@@ -912,6 +917,7 @@ atv_unit_test(cuda/neighbor/test_sort_and_cluster.cu REQUIRES HIP NEIGHBOR)
 atv_unit_test(cuda/neighbor/test_nlist_impl.cu REQUIRES NEIGHBOR)
 
 # ── cuda/observe ──────────────────────────────────────────────────────
+atv_unit_test(cuda/observe/test_hirshfeld.cu REQUIRES HF)
 atv_unit_test(cuda/observe/test_rdf.cu REQUIRES MD ANALYSIS NEIGHBOR POTENTIALS)
 
 # ── cuda/planewave ────────────────────────────────────────────────────
@@ -958,6 +964,7 @@ atv_unit_test(cuda/potentials/test_pair_buck.cu REQUIRES EVALUATE NEIGHBOR POTEN
 atv_unit_test(cuda/potentials/test_pair_morse.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_soft.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_coul_cut.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/potentials/test_pair_damped_coulomb.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_cut_tip4p_cut.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_gb_obc2.cu REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_sw.cu REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
@@ -986,6 +993,7 @@ if(ATV_BUILD_CUDA)
 endif()
 atv_unit_test(cuda/scf/internal/test_point_charges.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_rhf.cu REQUIRES HF)
+atv_unit_test(cuda/scf/test_tdhf.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_lowdin.cu REQUIRES HF)
 atv_unit_test(cuda/scf/test_adc.cu REQUIRES HF)
 if(ATV_BUILD_CUDA)

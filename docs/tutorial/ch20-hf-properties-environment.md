@@ -116,6 +116,7 @@ Atomic charges are conventions, not observables.
 |---|---|
 | Mulliken | Split overlap populations |
 | Löwdin | Symmetrically orthogonalise, then partition |
+| Hirshfeld | Divide a sampled density in proportion to neutral Gaussian densities |
 | MK / CHELPG | Fit exterior electrostatic potential (ESP) |
 
 Löwdin uses unit-normalised AOs here so Cartesian d/f norms cancel. ESP
@@ -190,6 +191,49 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 | CHELPG | −0.8050 | −0.8050 | \(10^{-3}\) |
 
 Regression: `h2o_charges_pyscf`.
+
+### Hirshfeld charges from a density grid
+
+CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
+header also requires a GPU build. Link this C++20 example to `atomiverse`.
+Two hydrogen atoms share one electron equally by symmetry. The single sample represents
+a voxel of one cubic bohr at the midpoint, so each charge is +0.5 e.
+
+```cpp
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/hirshfeld.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    constexpr double b = units::kBohrInAngstrom;
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = (2 * i - 1) * b;
+    }
+    cpu::DensityGrid grid{1, 1, 1, 0, 0, 0, b, b, b, {1}};
+    constexpr double beta[] = {0, 1};
+    for (double q : cpu::hirshfeld_charge(frame, grid, beta))
+        std::cout << q << '\n';
+}
+```
+
+For the device call, include `atomiverse/cuda/observe/hirshfeld.cuh` and
+use `ATV::cuda::hirshfeld_charge` with the same arguments. Both return
+charges in local Frame order and Frame charge units. Unannotated Frames
+use Å and e. Supply all atoms of one molecule and a positive exponent
+`beta[Z]` in bohr⁻² for each species. Index zero is unused.
+
+For a molecular calculation supply finite, nonnegative spin-summed
+samples in e/bohr³, with z varying fastest. Each axis starts at its
+origin and advances by length divided by sample count, excluding the
+upper endpoint. Grid origins and lengths always use Å. Refine spacing
+and padding independently until the charges stabilize. The partition
+preserves the sampled electron count without rescaling. A single
+Gaussian per neutral atom limits the reference shapes. The result is
+a net charge, distinct from a GPW volume ratio.
 
 ---
 
