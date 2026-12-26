@@ -452,6 +452,12 @@ void FixSettle::settle_velocities_(Frame& f) const {
         // The solve is exact up to round-off; a residual well above it means
         // a corrupted (NaN / degenerate) molecule, never an approximation.
         for (int c = 0; c < 3; ++c) {
+            // A pure stretch can project to exactly equal stored velocities.
+            // In that case the bond residual is identically zero, even if
+            // Cramer's rule left a sub-ulp difference in the moving frame.
+            const int i = atom[pc[c]], j = atom[qc[c]];
+            if (vx[i] == vx[j] && vy[i] == vy[j] && vz[i] == vz[j])
+                continue;
             double rel[3], norm2 = 0.0;
             for (int d = 0; d < 3; ++d) {
                 rel[d] = vnew[pc[c]][d] - vnew[qc[c]][d];
