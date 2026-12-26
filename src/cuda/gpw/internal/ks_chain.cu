@@ -216,24 +216,38 @@ KsChainDevice::~KsChainDevice() {
     cudaFree(d_gbz_);
 }
 
-void KsChainDevice::ensure_uks_buffers_() {
-    if (d_rho_a_)
-        return;
-    const auto fields =
-        allocate_fields<4>(static_cast<std::size_t>(ntot_) * sizeof(double));
-    d_rho_a_ = fields[0];
-    d_rho_b_ = fields[1];
-    d_vxc_b_ = fields[2];
-    d_veff_b_ = fields[3];
+void KsChainDevice::prepare_uks(cpu::xc::XCType xc) {
+    if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
+        throw std::invalid_argument(
+            "cuda::gpw KsChainDevice::prepare_uks: unsupported XC type");
+#if !defined(ATV_HAS_PW)
+    if (cpu::xc::is_pbe_family(xc))
+        throw std::runtime_error("cuda::gpw KsChainDevice: PBE-family spin XC "
+                                 "requires ATV_BUILD_PW");
+#endif
+
+    const auto bytes = static_cast<std::size_t>(ntot_) * sizeof(double);
+    if (!d_rho_a_) {
+        const auto fields = allocate_fields<4>(bytes);
+        d_rho_a_ = fields[0];
+        d_rho_b_ = fields[1];
+        d_vxc_b_ = fields[2];
+        d_veff_b_ = fields[3];
+    }
+    if (cpu::xc::is_pbe_family(xc) && !d_gbx_) {
+        const auto fields = allocate_fields<3>(bytes);
+        d_gbx_ = fields[0];
+        d_gby_ = fields[1];
+        d_gbz_ = fields[2];
+    }
 }
-void KsChainDevice::ensure_uks_gga_buffers_() {
-    if (d_gbx_)
-        return;
-    const auto fields =
-        allocate_fields<3>(static_cast<std::size_t>(ntot_) * sizeof(double));
-    d_gbx_ = fields[0];
-    d_gby_ = fields[1];
-    d_gbz_ = fields[2];
+
+void KsChainDevice::require_uks_fields_(cpu::xc::XCType xc) const {
+    if (!d_rho_a_
+        || (xc != cpu::xc::XCType::PADE
+            && (!cpu::xc::is_pbe_family(xc) || !d_gbx_)))
+        throw std::logic_error(
+            "KsChainDevice: call prepare_uks(xc) before a spin build");
 }
 
 KsChainEnergies
@@ -365,7 +379,7 @@ KsChainEnergies KsChainDevice::run_uks(const DeviceProduct* d_prods_a,
         throw std::runtime_error(
             "cuda::gpw KsChainDevice::run_uks: d_acc_b needs β products");
 
-    ensure_uks_buffers_();
+    require_uks_fields_(xc);
     const size_t bytes_rho = static_cast<size_t>(ntot_) * sizeof(double);
     check_cuda(cudaMemsetAsync(d_rho_a_, 0, bytes_rho, stream_), "zero rho_a");
     check_cuda(cudaMemsetAsync(d_rho_b_, 0, bytes_rho, stream_), "zero rho_b");
@@ -393,7 +407,7 @@ KsChainEnergies KsChainDevice::run_uks_from_rho(const double* d_rho_a,
         throw std::invalid_argument(
             "cuda::gpw KsChainDevice::run_uks_from_rho: need both spin "
             "densities");
-    ensure_uks_buffers_();
+    require_uks_fields_(xc);
     device_copy_field(d_rho_a, d_rho_a_, ntot_, stream_);
     device_copy_field(d_rho_b, d_rho_b_, ntot_, stream_);
     build_uks_fields_(d_n_ion, d_v_loc, xc);
@@ -403,16 +417,6 @@ KsChainEnergies KsChainDevice::run_uks_from_rho(const double* d_rho_a,
 void KsChainDevice::build_uks_fields_(const double* d_n_ion,
                                       const double* d_v_loc,
                                       cpu::xc::XCType xc) {
-    if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
-        throw std::invalid_argument(
-            "cuda::gpw KsChainDevice::run_uks_from_rho: unsupported XC type");
-#if !defined(ATV_HAS_PW)
-    if (cpu::xc::is_pbe_family(xc))
-        throw std::runtime_error("cuda::gpw KsChainDevice: PBE-family spin XC "
-                                 "requires ATV_BUILD_PW");
-#endif
-    if (cpu::xc::is_pbe_family(xc))
-        ensure_uks_gga_buffers_();
     const int grid_dim =
         static_cast<int>((ntot_ + kBlock - 1) / static_cast<long>(kBlock));
     const int nr = static_cast<int>(ntot_);

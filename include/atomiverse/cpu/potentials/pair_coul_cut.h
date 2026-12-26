@@ -73,6 +73,7 @@ class PairCoulCut : public cpu::PairPotential {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class Runtime;
     void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
 
     double cutoff_sq_;

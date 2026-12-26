@@ -227,4 +227,33 @@ TEST(DensityStage, LaunchUsesNewDensityEnergyForUnrestrictedKs) {
     EXPECT_TRUE(ScalarBitEqual(got.e_total, e_total));
 }
 
+TEST(DensityStage, LaunchTracksOnlyLiveReferenceAcrossTwoRotations) {
+    using cpu::scf::MomStyle;
+    // S^(1/2) C rotates by ~37 then ~74 degrees. Only live MOM follows
+    // column zero through the second rotation. Beta has no electrons.
+    const RealMatrix S = sym2(4, 0, 1), zero = sym2(0, 0, 0);
+    const int na = 1, nb = 0, n = 2;
+    const bool diis = true;
+    const double z = 0;
+    for (auto style : {MomStyle::MOM, MomStyle::IMOM}) {
+        RealMatrix C = {{0.4, -0.3}, {0.6, 0.8}};
+        RealMatrix ref = {{0.5}, {0.0}}, empty;
+        RealMatrix Pa = zero, Pb = zero;
+        double total, one, coulomb;
+        cpu::scf::DensityStage stage(
+            false, true, z, C, C, zero, zero, zero, zero, na, nb, n, diis, z, z,
+            z, Pa, Pb, total, one, coulomb, false, z, z, S, style, ref, empty);
+        cpu::Context rt;
+        cpu::Frame frame = atv_test::make_trivial_frame();
+        stage.build(cpu::BuildContext{rt, frame});
+        auto ctx = at_stage(rt, frame, scf::Phase::density);
+        stage.launch(ctx);
+        EXPECT_NEAR(Pa(0, 1), 0.24, 1e-14);
+        C = {{0.14, -0.48}, {0.96, 0.28}};
+        stage.launch(ctx);
+        EXPECT_NEAR(Pa(0, 1), style == MomStyle::MOM ? 0.1344 : -0.1344, 1e-14);
+        EXPECT_TRUE(MatBitEqual(Pb, zero));
+    }
+}
+
 #endif // ATV_HAS_HF

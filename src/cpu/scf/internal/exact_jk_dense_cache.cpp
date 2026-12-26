@@ -51,7 +51,10 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
         ks[tid].assign(nn, 0.0);
         double* const k = ks[tid].data();
 #ifdef _OPENMP
-#pragma omp for schedule(dynamic, 4) nowait
+        // Keep the same AO rows in each partial J/K on every SCF iteration.
+        // Cyclic chunks balance the triangular rows without letting worker
+        // timing change the summation order of small Fock contributions.
+#pragma omp for schedule(static, 4) nowait
 #endif
         for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np);
              ab += ranks) {

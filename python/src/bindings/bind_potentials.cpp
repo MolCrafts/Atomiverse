@@ -561,36 +561,17 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::PairDpdParams>(
         m, "PairDpd",
         "Groot-Warren dissipative particle dynamics (DPD).\n\n"
-        "DPD is a COARSE-GRAINED method: a particle stands for a blob of "
-        "fluid rather than an atom, so the pair force is soft (finite at "
-        "r = 0) and the degrees of freedom that were coarsened away come back "
-        "as a pairwise thermostat. The conservative half is "
-        "F^C = a w(r) rhat with w = 1 - r/r_c, rhat the unit vector along "
-        "r_i - r_j; the energy reported for it is U^C = a r_c w^2 / 2 "
-        "[energy]. "
-        "The thermostat half is a matched dissipative/random pair with "
-        "sigma^2 = 2 gamma k_B T.\n\n"
-        "It is a THERMOSTAT as well as a potential — install it instead of, "
-        "not beside, NoseHoover / Langevin / CSVR, and give it the same dt "
-        "the integrator uses (the random force scales as 1/sqrt(dt)). It does "
-        "NOT replace the integrator: VelocityVerlet still advances the "
-        "positions.\n\n"
-        "Single-amplitude only: the C++ class also has a multi-component "
-        "constructor taking a square a_matrix[type_i][type_j], and that one is "
-        "NOT bound here (it has no wire mirror either — it is a dense matrix "
-        "indexed by atomic number, not a list of keyed rows like PairBorn's "
-        "table). One `a` applies to every pair.\n\n"
-        "Two consequences worth knowing before reading a number off a run:\n"
-        "  * the reported stress carries the CONSERVATIVE virial only. The "
-        "dissipative and random forces are thermostat terms with zero mean at "
-        "equilibrium, and the random one diverges as 1/sqrt(dt), so tallying "
-        "them would put timestep-dependent noise into every pressure without "
-        "changing its average.\n"
-        "  * the random force is REDRAWN every step from the {seed, step, i, "
-        "j} stream, where i and j are atom INDICES. A run is reproducible for "
-        "a given seed, step budget and atom ordering; a single point is not "
-        "reproducible across different steps unless gamma = 0, which switches "
-        "both thermostat terms off and leaves the conservative half alone.")
+        "One amplitude a applies to all pairs. Inside the cutoff, w = 1 - "
+        "r/cutoff. The soft repulsion a w acts along r_i - r_j and contributes "
+        "energy a cutoff w^2 / 2. Stress includes only its conservative "
+        "virial.\n\n"
+        "DPD supplies a pairwise thermostat with sigma^2 = 2 gamma k_B T. "
+        "Use it with an integrator and omit other thermostats. MD uses the "
+        "integrator timestep for the 1/sqrt(dt) noise scale. Single points "
+        "use the constructor dt.\n\n"
+        "The random draw repeats for the same seed, step and sorted global "
+        "atom tags, even after row reordering. Set gamma = 0 to disable "
+        "drag and noise and make the force independent of step.")
         .def(
             "__init__",
             [](cpu::task::PairDpdParams* p, double a, double gamma,
@@ -602,16 +583,9 @@ void bind_potentials(nb::module_& m) {
             nb::arg("a"), nb::arg("gamma"), nb::arg("temperature"),
             nb::arg("cutoff"), nb::arg("dt"),
             nb::arg("seed") = std::uint64_t(1),
-            "Construct with soft repulsion amplitude a [force] — a FORCE, the "
-            "value of F^C at contact, not an energy — dissipative friction "
-            "gamma [energy*time/length^2], thermostat temperature "
-            "[temperature], cutoff r_c [length], "
-            "timestep dt [time], and the random-stream seed "
-            "(dimensionless).\n\n"
-            "gamma = 0 switches BOTH the dissipative and the random term off "
-            "(sigma = sqrt(2 gamma k_B T)), leaving the conservative soft "
-            "repulsion alone — which is the only way to get a reproducible "
-            "single point out of this style.");
+            "Use run units for a [force], gamma [energy*time/length^2], "
+            "temperature [temperature], cutoff [length] and dt [time]. "
+            "The random seed is dimensionless.");
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
@@ -653,9 +627,8 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::DihedralCharmmParams>(
         m, "DihedralCharmm",
         "CHARMM periodic torsion V = K(1 + cos(n phi - delta)).\n\n"
-        "This is LAMMPS `dihedral_style charmm` WITHOUT the optional 1-4 "
-        "LJ/Coulomb weight factors — those belong to the pair styles via "
-        "special-bonds weights, not to the torsion. The C++ class also "
+        "Positive weights add cutoff-free LJ14 and Coulomb terms and require "
+        "zero ordinary 1-4 scales. The C++ class also "
         "exposes a stress-skipping performance switch (`set_compute_stress`); "
         "it is not bound and stays at its default, so the torsion always "
         "contributes to the virial.")
@@ -673,7 +646,25 @@ void bind_potentials(nb::module_& m) {
             "entry 0 with n >= 1). "
             "n is the number of minima per full turn, so n = 3 is the "
             "threefold barrier of an sp3-sp3 bond; delta shifts where those "
-            "minima sit.");
+            "minima sit.")
+        .def(
+            "__init__",
+            [](cpu::task::DihedralCharmmParams* p, std::vector<double> K,
+               std::vector<int> n, std::vector<double> delta,
+               std::vector<double> weights, std::vector<LJTypeCoeff> lj14) {
+                if (weights.size() != K.size())
+                    throw std::invalid_argument(
+                        "DihedralCharmm: supply one weight per type");
+                new (p) cpu::task::DihedralCharmmParams{
+                    std::move(K), std::move(n), std::move(delta),
+                    std::move(weights), std::move(lj14)};
+            },
+            nb::arg("K"), nb::arg("n"), nb::arg("delta"), nb::arg("weights"),
+            nb::arg("lj14"),
+            "Add one weight in [0, 1] per torsion type and unique LJTypeCoeff "
+            "rows (epsilon in run energy units, sigma in run length units). "
+            "Positive weights require charges and a three-bond path. The "
+            "total weight for each endpoint pair must be at most one.");
 
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
