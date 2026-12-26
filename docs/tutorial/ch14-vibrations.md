@@ -205,7 +205,7 @@ Thermochemistry runs automatically as one of the driver's own phases
 ```cpp
 cpu::vib::Hessian driver{
     /*temperature=*/     298.15,    // K
-    /*pressure=*/        101325.0,  // Pa
+    /*pressure=*/        1.01325,   // bar in metal units (1 atm)
     /*multiplicity=*/    1,         // 2S+1; 1 for a closed-shell singlet
     /*symmetry_number=*/ 2};        // rotational σ, per molecule (H2O: 2)
 
@@ -229,6 +229,10 @@ constructor uses standard conditions (298.15 K, 1 atm, closed-shell singlet,
 spin multiplicity, and the rotational symmetry number. Note that σ is **supplied**, not auto-detected —
 you provide the molecule's point-group rotational symmetry number (2 for
 water, 3 for ammonia, 12 for methane).
+
+Pressure follows the run units. In metal units, pass 1.01325 bar for
+one atmosphere. Each successful call replaces `driver.last_result()`.
+Copy the returned result to keep an earlier spectrum and its corrections.
 
 **The electronic energy $E_0$ is carried as zero** inside the port
 ([`thermochem.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/src/cpu/vibration/thermochem.cpp)):
@@ -254,7 +258,7 @@ spelling that both Recorders honour, which is what the Python binding
 (`atomiverse.vibration.Hessian`) passes by default:
 
 ```cpp
-cpu::vib::Hessian quiet{298.15, 101325.0, 1, 2, /*frequency_tsv=*/"",
+cpu::vib::Hessian quiet{298.15, 1.01325, 1, 2, /*frequency_tsv=*/"",
                         /*mode_xyz_prefix=*/""};   // no files at all
 ```
 
@@ -283,7 +287,7 @@ opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 opt.build();  opt.run(frame, 100);
 
 // 2. Characterize at the optimized geometry — same method, same basis
-cpu::vib::Hessian vib{298.15, 101325.0, /*multiplicity=*/1, /*sigma=*/2};
+cpu::vib::Hessian vib{298.15, 1.01325, /*multiplicity=*/1, /*sigma=*/2};
 vib.on(ATV::vib::Phase::force).add(cpu::scf::RHF{basis});
 vib.build();  auto H = vib.run(frame);
 ```
