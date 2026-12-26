@@ -326,6 +326,9 @@ class DistanceConstraints : public cpu::Constraint,
     void snapshot_(const cpu::LaunchContext& ctx);
 
     /// @brief SHAKE position stage, cluster by cluster.
+    template <class Equation, class Apply>
+    double project_sweep_(int begin, int end, Equation equation,
+                          Apply apply) const;
     void solve_positions_(const cpu::LaunchContext& ctx, bool drift);
 
     /// @brief RATTLE velocity stage, cluster by cluster.

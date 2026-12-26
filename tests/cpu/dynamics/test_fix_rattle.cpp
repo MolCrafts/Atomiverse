@@ -145,6 +145,27 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[9], -0.3);
 }
 
+TEST(FixRattle, LaunchFinalIntegrateSolvesSharedEndpointInOneCorrection) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(kBox);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_mass)[i] = i + 1;
+        f.span(kAtom_x)[i] = i + 1;
+    }
+    f.rebuild_tag_index(0, 3);
+    f.add_bond(0, 1, 0);
+    f.add_bond(1, 2, 0);
+    cpu::Context ctx;
+    cpu::md::FixRattle fix(1., 1e-12, 2);
+    fix.constrain_bond(0, 1.);
+    fix.build({ctx, f});
+    f.span(kAtom_vx)[2] = 1;
+    fix.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(f.span(kAtom_vx)[i], 0.5, 1e-12);
+    EXPECT_EQ(fix.last_velocity_iters(), 1);
+}
+
 TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     auto f = make_clusters();
     auto rattle = make_rattle();

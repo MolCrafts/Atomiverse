@@ -3,6 +3,7 @@
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
 #include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
@@ -560,6 +561,59 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx) {
     }
 }
 
+namespace {
+struct ProjectionRow {
+    Vec3 r, direction;
+    double rhs, error;
+};
+} // namespace
+
+// Each row measures along r and updates along direction. For two bonds
+// sharing an atom solve both multipliers together (FixRattle::vrattle3).
+// The position Jacobian need not be symmetric after drift.
+template <class Equation, class Apply>
+double DistanceConstraints::project_sweep_(int begin, int end,
+                                           Equation equation,
+                                           Apply apply) const {
+    const auto diagonal = [&](int k, const ProjectionRow& row) {
+        return (local_imi_[k] + local_imj_[k]) * row.r.dot(row.direction);
+    };
+    if (end - begin == 2) {
+        const int p = begin, q = p + 1;
+        const auto a = equation(p), b = equation(q);
+        const double worst = std::max(a.error, b.error);
+        if (worst <= tol_)
+            return worst;
+        const double shared =
+            local_imi_[p]
+                * ((local_i_[p] == local_i_[q]) - (local_i_[p] == local_j_[q]))
+            + local_imj_[p]
+                  * ((local_j_[p] == local_j_[q])
+                     - (local_j_[p] == local_i_[q]));
+        const double aa = diagonal(p, a), bb = diagonal(q, b);
+        const double ab = shared * a.r.dot(b.direction),
+                     ba = shared * b.r.dot(a.direction);
+        const double det = aa * bb - ab * ba;
+        if (std::abs(det) > 1e-12 * (std::abs(aa * bb) + std::abs(ab * ba))) {
+            apply(p, a.direction, (bb * a.rhs - ab * b.rhs) / det);
+            apply(q, b.direction, (aa * b.rhs - ba * a.rhs) / det);
+            return worst;
+        }
+    }
+    // General Gauss-Seidel sweep, also used for a nearly singular block.
+    double worst = 0;
+    for (int k = begin; k < end; ++k) {
+        const auto row = equation(k);
+        worst = std::max(worst, row.error);
+        if (row.error <= tol_)
+            continue;
+        const double denom = diagonal(k, row);
+        if (std::abs(denom) >= 5e-13)
+            apply(k, row.direction, row.rhs / denom);
+    }
+    return worst;
+}
+
 void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                                            bool drift) {
     cpu::Frame& f = ctx.frame;
@@ -591,50 +645,49 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
         int iter = 0;
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
-            worst = 0.0;
-            for (int k = k0; k < k1; ++k) {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
-                double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
-                box.min_image(rx, ry, rz);
-                const double sigma = rx * rx + ry * ry + rz * rz - local_d2_[q];
-                const double err = std::fabs(sigma) / local_d2_[q];
-                worst = std::max(worst, err);
-                if (err <= tol)
-                    continue;
-                const double rs =
-                    rx * ref_sx_[q] + ry * ref_sy_[q] + rz * ref_sz_[q];
-                const double denom = 2.0 * (local_imi_[q] + local_imj_[q]) * rs;
-                if (std::fabs(denom) < 1e-12)
-                    continue;
-                const double g = -sigma / denom;
-                const double owner_weight =
-                    0.5 * (int(i < n_owned) + int(j < n_owned));
-                const double lambda = owner_weight * virial_factor * g;
-                const double sx = ref_sx_[q], sy = ref_sy_[q], sz = ref_sz_[q];
-                w0 += lambda * sx * sx;
-                w1 += lambda * sy * sy;
-                w2 += lambda * sz * sz;
-                w3 += lambda * sx * sy;
-                w4 += lambda * sx * sz;
-                w5 += lambda * sy * sz;
-                const double gi = g * local_imi_[q], gj = g * local_imj_[q];
-                x[i] += gi * ref_sx_[q];
-                y[i] += gi * ref_sy_[q];
-                z[i] += gi * ref_sz_[q];
-                x[j] -= gj * ref_sx_[q];
-                y[j] -= gj * ref_sy_[q];
-                z[j] -= gj * ref_sz_[q];
-                if (drift) {
-                    // The constraint force also changed the momentum.
-                    vx[i] += gi * ref_sx_[q] * inv_dt;
-                    vy[i] += gi * ref_sy_[q] * inv_dt;
-                    vz[i] += gi * ref_sz_[q] * inv_dt;
-                    vx[j] -= gj * ref_sx_[q] * inv_dt;
-                    vy[j] -= gj * ref_sy_[q] * inv_dt;
-                    vz[j] -= gj * ref_sz_[q] * inv_dt;
-                }
-            }
+            worst = project_sweep_(
+                k0, k1,
+                [&](int q) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    Vec3 r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+                    box.min_image(r.x(), r.y(), r.z());
+                    const double sigma = r.norm_squared() - local_d2_[q];
+                    return ProjectionRow{r,
+                                         {ref_sx_[q], ref_sy_[q], ref_sz_[q]},
+                                         -0.5 * sigma,
+                                         std::abs(sigma) / local_d2_[q]};
+                },
+                [&](int q, const Vec3& direction, double g) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    const double sx = direction[0], sy = direction[1],
+                                 sz = direction[2];
+                    const double owner_weight =
+                        0.5 * (int(i < n_owned) + int(j < n_owned));
+                    const double lambda = owner_weight * virial_factor * g;
+
+                    w0 += lambda * sx * sx;
+                    w1 += lambda * sy * sy;
+                    w2 += lambda * sz * sz;
+                    w3 += lambda * sx * sy;
+                    w4 += lambda * sx * sz;
+                    w5 += lambda * sy * sz;
+                    const double gi = g * local_imi_[q], gj = g * local_imj_[q];
+                    x[i] += gi * sx;
+                    y[i] += gi * sy;
+                    z[i] += gi * sz;
+                    x[j] -= gj * sx;
+                    y[j] -= gj * sy;
+                    z[j] -= gj * sz;
+                    if (drift) {
+                        // The constraint force also changed the momentum.
+                        vx[i] += gi * sx * inv_dt;
+                        vy[i] += gi * sy * inv_dt;
+                        vz[i] += gi * sz * inv_dt;
+                        vx[j] -= gj * sx * inv_dt;
+                        vy[j] -= gj * sy * inv_dt;
+                        vz[j] -= gj * sz * inv_dt;
+                    }
+                });
             if (worst <= tol)
                 break;
         }
@@ -676,30 +729,30 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         int iter = 0;
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
-            worst = 0.0;
-            for (int k = k0; k < k1; ++k) {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
-                double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
-                box.min_image(rx, ry, rz);
-                const double rv = rx * (vx[i] - vx[j]) + ry * (vy[i] - vy[j])
-                                  + rz * (vz[i] - vz[j]);
-                const double err = std::fabs(rv) / local_d2_[q];
-                worst = std::max(worst, err);
-                if (err <= tol)
-                    continue;
-                const double k_lag = -rv
-                                     / ((local_imi_[q] + local_imj_[q])
-                                        * (rx * rx + ry * ry + rz * rz));
-                const double ki = k_lag * local_imi_[q];
-                const double kj = k_lag * local_imj_[q];
-                vx[i] += ki * rx;
-                vy[i] += ki * ry;
-                vz[i] += ki * rz;
-                vx[j] -= kj * rx;
-                vy[j] -= kj * ry;
-                vz[j] -= kj * rz;
-            }
+            worst = project_sweep_(
+                k0, k1,
+                [&](int q) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    Vec3 r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+                    box.min_image(r.x(), r.y(), r.z());
+                    const double rv =
+                        r.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
+                    return ProjectionRow{r, r, -rv,
+                                         std::abs(rv) / local_d2_[q]};
+                },
+                [&](int q, const Vec3& direction, double g) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    const double rx = direction[0], ry = direction[1],
+                                 rz = direction[2];
+                    const double ki = g * local_imi_[q];
+                    const double kj = g * local_imj_[q];
+                    vx[i] += ki * rx;
+                    vy[i] += ki * ry;
+                    vz[i] += ki * rz;
+                    vx[j] -= kj * rx;
+                    vy[j] -= kj * ry;
+                    vz[j] -= kj * rz;
+                });
             if (worst <= tol)
                 break;
         }
