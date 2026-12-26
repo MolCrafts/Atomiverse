@@ -24,18 +24,26 @@ def test_constructor():
             Brownian(*args)
 
 
+def test_reject_wrong_device(monkeypatch):
+    sim = av.MD(device="cpu", units="lj")
+    monkeypatch.setattr(sim, "device", "cuda")
+    with pytest.raises(ValueError, match="requires MD"):
+        sim.set_integrator(Brownian(0.01, 0.125))
+
+
 @pytest.mark.parametrize("first", [True, False])
 def test_reject_extra_thermostat(first):
     sim = av.MD(device="cpu", units="lj")
-    install = [
-        (sim.set_integrator, Brownian(0.01, 0.125)),
-        (sim.set_thermostat, av.Langevin(1.25, 1.25, 1, 0.01, 7)),
-    ]
-    if not first:
-        install.reverse()
-    install[0][0](install[0][1])
-    with pytest.raises(ValueError, match="thermostat"):
-        install[1][0](install[1][1])
+    move = Brownian(0.01, 0.125)
+    bath = av.Langevin(1.25, 1.25, 1, 0.01, 7)
+    if first:
+        sim.set_integrator(move)
+        with pytest.raises(ValueError, match="thermostat"):
+            sim.set_thermostat(bath)
+    else:
+        sim.set_thermostat(bath)
+        with pytest.raises(ValueError, match="thermostat"):
+            sim.set_integrator(move)
 
 
 def test_run_keeps_temporary_alive_and_uses_initial_force(argon_frame, n_atoms):

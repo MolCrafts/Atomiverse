@@ -257,8 +257,8 @@ class MD:
                 f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
                 f"{type(component).__name__}"
             )
-        if type(component) is _cpp.Brownian:
-            self._require_same_device("Brownian", "cpu")
+        if type(component) is _cpp.Brownian and self.device != "cpu":
+            raise ValueError("Brownian requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
         if self.device == "cuda" and type(component) is _cpp.ParrinelloRahmanNPT:
