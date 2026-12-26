@@ -7,6 +7,13 @@ from pathlib import Path
 import numpy as np
 
 
+def _relative_sign(left, right):
+    projection = np.vdot(left, right)
+    if not np.isfinite(projection) or projection == 0:
+        raise ValueError("CI coefficient overlap must be finite and nonzero")
+    return 1 if projection > 0 else -1
+
+
 def compare(line, ref, orbitals, result=None):
     data = np.fromstring(line[4:], sep=" ")
     energy, residual, cycles, matvecs = data[:4]
@@ -21,7 +28,7 @@ def compare(line, ref, orbitals, result=None):
         np.testing.assert_array_equal(result.alpha, a)
         np.testing.assert_array_equal(result.beta, b)
         amplitudes = result.coefficients.ravel()
-        phase = np.sign(np.vdot(amplitudes, vector))
+        phase = _relative_sign(amplitudes, vector)
         np.testing.assert_allclose(amplitudes * phase, vector, atol=1e-6, rtol=0)
         np.testing.assert_allclose(result.e_tot, energy, atol=1e-12, rtol=0)
         energy, residual = result.e_tot, result.residual
@@ -51,7 +58,7 @@ def compare(line, ref, orbitals, result=None):
 
     aligned = vector.reshape(na, nb) * np.outer(phases(a), phases(b))
     expected = np.array(ref["coefficients"])
-    aligned *= np.sign(np.vdot(aligned, expected))
+    aligned *= _relative_sign(aligned, expected)
     np.testing.assert_allclose(np.linalg.norm(aligned), 1, atol=1e-12, rtol=0)
     np.testing.assert_allclose(aligned, expected, atol=1e-6, rtol=0)
     np.testing.assert_allclose(energy, ref["total"], atol=1e-8, rtol=0)

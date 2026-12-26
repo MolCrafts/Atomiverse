@@ -46,3 +46,9 @@ for (name, xyz, pair), line, ref in zip(
         frame.meta["energy"], result.e_tot * 27.211386245988, atol=1e-11, rtol=0
     )
     compare(line, ref, orbitals[name], result)
+    if name == "H2" and result.coefficients.size == 1:
+        # SCI, six diagnostics, one alpha mask and one beta mask precede the amplitude.
+        corrupted = line.split()
+        corrupted[9] = "0"
+        with np.testing.assert_raises_regex(ValueError, "CI coefficient overlap"):
+            compare(" ".join(corrupted), ref, orbitals[name], result)

@@ -163,7 +163,10 @@ The replay runs a fresh public `SelectedCI(RHF(...)).run(frame)` for each
 deck entry. It checks the correlation identity and the Frame energy in eV.
 Before using the native orbital and integral diagnostics it requires identical
 ordered masks, the same total within 1e-12 Ha and amplitudes within 1e-6
-after aligning the global sign. The archived comparison then uses the Python
+after aligning the global sign. The coefficient overlap must be finite and
+nonzero. For single-determinant H₂ the replay also zeros the sole native
+amplitude and requires that comparison to fail.
+The archived comparison then uses the Python
 energies, residuals, masks and coefficients with the bounds above. Changing
 either the first mask or one amplitude in the native output must fail this
 cross-check. The live benchmark omits the independent FCI solves and residual
