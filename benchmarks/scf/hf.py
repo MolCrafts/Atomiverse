@@ -174,9 +174,10 @@ def _selected_state(row, solver, total, coefficients, alpha, beta, *, converged,
     controls["tol"] = tol
     if controls != row.model["ci"]:
         raise ScientificFailure("Selected CI controls differ from requested settings")
-    return (dict(energy_hartree=float(total), alpha=alpha.tolist(), beta=beta.tolist()),
-            dict(correlation=type(solver).__name__, ci=controls, dimensions=list(coefficients.shape),
-                 norm=norm, residual_hartree=residual))
+    observables = {"energy_hartree": float(total), "alpha": alpha.tolist(), "beta": beta.tolist()}
+    settings = {"correlation": type(solver).__name__, "ci": controls,
+                "dimensions": list(coefficients.shape), "norm": norm, "residual_hartree": residual}
+    return observables, settings
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -240,13 +241,13 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
-            if correlation_method == "SelectedCI":
-                correlation = post_hf_cls(solver, **row.model["ci"])
+            if post_hf_cls is not None:
+                controls = (row.model["ci"] if correlation_method == "SelectedCI"
+                            else {"frozen": row.model["frozen"]})
+                correlation = post_hf_cls(solver, **controls)
                 result = correlation.run(frame)
-            elif post_hf_cls is not None:
-                correlation = post_hf_cls(solver, frozen=row.model["frozen"])
-                result = correlation.run(frame)
-                if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
+                if correlation_method != "SelectedCI" and (
+                        result.frozen != row.model["frozen"] or getattr(result, "ri", False)):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()

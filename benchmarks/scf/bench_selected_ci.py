@@ -37,16 +37,16 @@ for label, (select, prune) in zip(
         )
     if label == "default":
         cases.extend(systems("H14"))
-    ci = dict(
-        select_cutoff=select,
-        ci_coeff_cutoff=prune,
-        tol=1e-12,
-        start_tol=3e-4,
-        tol_decay_rate=0.3,
-        level_shift=1e-3,
-        max_space=12,
-        max_cycle=100,
-    )
+    ci = {
+        "select_cutoff": select,
+        "ci_coeff_cutoff": prune,
+        "tol": 1e-12,
+        "start_tol": 3e-4,
+        "tol_decay_rate": 0.3,
+        "level_shift": 1e-3,
+        "max_space": 12,
+        "max_cycle": 100,
+    }
     _rows.append(
         Row(
             id=f"selected-ci.sto3g.{label}",
