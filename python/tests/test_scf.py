@@ -483,7 +483,8 @@ class TestTDDFT:
             TDDFT(RKS("STO-3G", "CAMB3LYP")).run(1)
 
     @pytest.fixture(scope="class")
-    def response(self):
+    @staticmethod
+    def response():
         from atomiverse.scf import TDDFT
 
         mf = RKS("STO-3G", "PBE", tol=1e-12)
