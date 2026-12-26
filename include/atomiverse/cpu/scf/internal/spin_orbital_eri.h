@@ -17,6 +17,7 @@
 /// §2.4 (spin-orbital ERIs) and §6.5 (Møller–Plesset aufbau denominators).
 #pragma once
 
+#include <cmath>
 #include <stdexcept>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -93,9 +94,12 @@ inline double antisym_eri(const xt::xtensor<double, 4>& g, int p, int q, int r,
 /// @param e_b Virtual orbital energy \f$\varepsilon_b\f$ [Hartree].
 /// @return The strictly negative denominator \f$\Delta_{ij}^{ab}\f$ [Hartree].
 /// @throws std::invalid_argument when \f$\Delta \ge 0\f$ (degenerate /
-///         non-aufbau reference).
+///         non-aufbau reference) or the denominator is nonfinite.
 inline double mp_denominator(double e_i, double e_j, double e_a, double e_b) {
     const double denom = e_i + e_j - e_a - e_b;
+    if (!std::isfinite(denom))
+        throw std::invalid_argument(
+            "mp_denominator: nonfinite orbital-energy denominator.");
     if (denom >= 0.0) {
         throw std::invalid_argument(
             "mp_denominator: non-negative orbital-energy denominator; "

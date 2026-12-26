@@ -24,11 +24,13 @@
 namespace ATV::cpu::scf::internal {
 namespace {
 constexpr double pi = 3.141592653589793238462643383279502884;
-// ipkin ng={1,2,0,0,3,1,1,3}: ceilings 4,5 and combined order 9.
-// Both AO legs reuse one triangular order-9 recurrence; a rectangular
-// storage envelope accommodates either Laplacian orientation.
+// ipkin raises one leg by one and the Laplacian leg by two.
+constexpr int levels = 2 * kMaxLOrbital + 4;
+constexpr int pairCells = kMaxNCartOrbital * kMaxNCartOrbital;
+constexpr int shellKinds = kMaxLOrbital + 1;
+constexpr int pairKinds = shellKinds * shellKinds;
 struct Recurrence {
-    double g[3][10][10];
+    double g[3][levels][levels];
     void build(int lj, int order, const double* p, const double* a,
                const double* b, double variance, double factor) {
         for (int x = 0; x < 3; ++x) {
@@ -46,25 +48,25 @@ struct Recurrence {
     }
 };
 // libcint nabla operators (electronic derivatives, before the nuclear sign).
-inline double di(const double v[10][10], int i, int j, double a) {
+inline double di(const double v[levels][levels], int i, int j, double a) {
     return (i ? i * v[i - 1][j] : 0.) - 2 * a * v[i + 1][j];
 }
-inline double dj(const double v[10][10], int i, int j, double b) {
+inline double dj(const double v[levels][levels], int i, int j, double b) {
     return (j ? j * v[i][j - 1] : 0.) - 2 * b * v[i][j + 1];
 }
-inline double lapj(const double v[10][10], int i, int j, double b) {
+inline double lapj(const double v[levels][levels], int i, int j, double b) {
     // grad1.c g2=D_J(g0), g3=D_J(g2), evaluated lazily from the
     // shared g0 table, with exactly the source derivative operator twice.
     return (j ? j * dj(v, i, j - 1, b) : 0.) - 2 * b * dj(v, i, j + 1, b);
 }
-inline double lapi(const double v[10][10], int i, int j, double a) {
+inline double lapi(const double v[levels][levels], int i, int j, double a) {
     return (i ? i * di(v, i - 1, j, a) : 0.) - 2 * a * di(v, i + 1, j, a);
 }
-inline double di_lapj(const double v[10][10], int i, int j, double a,
+inline double di_lapj(const double v[levels][levels], int i, int j, double a,
                       double b) {
     return (i ? i * lapj(v, i - 1, j, b) : 0.) - 2 * a * lapj(v, i + 1, j, b);
 }
-inline double dj_lapi(const double v[10][10], int i, int j, double a,
+inline double dj_lapi(const double v[levels][levels], int i, int j, double a,
                       double b) {
     return (j ? j * lapi(v, i, j - 1, a) : 0.) - 2 * b * lapi(v, i, j + 1, a);
 }
@@ -72,7 +74,7 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                     const std::vector<native::Atom>& nuclei, double* out) {
     const int n = A.n_cart * B.n_cart, components = 14 + 3 * nuclei.size();
     std::fill_n(out, n * components, 0.);
-    int ac[10][3], bc[10][3];
+    int ac[kMaxNCartOrbital][3], bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
     fill_cart_comps(B.l, bc);
     double rr = 0;
@@ -126,7 +128,7 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                 double x = 0;
                 for (int t = 0; t < 3; ++t)
                     x += (C.pos[t] - p[t]) * (C.pos[t] - p[t]);
-                double u[4], w[4];
+                double u[kMaxLOrbital + 1], w[kMaxLOrbital + 1];
                 native::rys_roots(nr, z * x, u, w);
                 for (int r = 0; r < nr; ++r) {
                     const double ru = u[r] / (1 + u[r]);
@@ -214,12 +216,13 @@ struct CoreDerivatives::Impl {
                     && nu[a].pos[2] == nu[b].pos[2])
                     throw std::invalid_argument(
                         "CoreDerivatives: coincident charged nuclei");
+        int max_cart = 0;
         loc.push_back(0);
         storage.resize(sh.size());
         local.resize(sh.size());
         for (std::size_t s = 0; s < sh.size(); ++s) {
             auto& v = shells[s];
-            if (v.l < 0 || v.l > 3 || v.n_cart != n_cart_of(v.l)
+            if (v.l < 0 || v.l > kMaxLOrbital || v.n_cart != n_cart_of(v.l)
                 || v.n_prim <= 0 || !v.alpha || !v.coeff || v.ao_start != ncart)
                 throw std::invalid_argument("CoreDerivatives: invalid shell or "
                                             "noncontiguous Cartesian AO order");
@@ -236,12 +239,14 @@ struct CoreDerivatives::Impl {
             storage[s].insert(storage[s].end(), v.coeff, v.coeff + v.n_prim);
             v.alpha = storage[s].data();
             v.coeff = v.alpha + v.n_prim;
+            max_cart = std::max(max_cart, v.n_cart);
             ncart += v.n_cart;
             loc.push_back(loc.back() + (sph ? 2 * v.l + 1 : v.n_cart));
         }
         nao = loc.back();
         components = 14 + 3 * nu.size();
-        const std::size_t cells = checked_product(components, 100);
+        const std::size_t cells =
+            checked_product(components, max_cart * max_cart);
         const std::size_t per_worker =
             checked_product(2 * cells + 9 * sh.size() + 9 * nu.size(),
                             sizeof(double))
@@ -252,7 +257,7 @@ struct CoreDerivatives::Impl {
         const std::size_t pair_count = sh.size() * (sh.size() + 1) / 2;
         const std::size_t descriptors =
             checked_product(pair_count, sizeof(Pair) + 2 * sizeof(int))
-            + (pair_count / batch + 16) * sizeof(std::vector<int>);
+            + (pair_count / batch + pairKinds) * sizeof(std::vector<int>);
         std::size_t fixed = sizeof(Impl)
                             + sh.size()
                                   * (sizeof(native::ShellBlock)
@@ -291,7 +296,7 @@ struct CoreDerivatives::Impl {
                         c[i * ns + j] = t;
                     }
             } else {
-                double ov[100] = {};
+                double ov[pairCells] = {};
                 native::overlap_block(v, v, ov);
                 const auto& m = tables.block(v.l);
                 for (int j = 0; j < ns; ++j) {
@@ -321,12 +326,13 @@ struct CoreDerivatives::Impl {
                     throw std::invalid_argument("CoreDerivatives: stored c2s "
                                                 "must be shell block diagonal");
         pairs.reserve(pair_count);
-        batches.reserve(pair_count / batch + 16);
-        std::array<std::vector<int>, 16> classes;
+        batches.reserve(pair_count / batch + pairKinds);
+        std::array<std::vector<int>, pairKinds> classes;
         for (int a = 0; a < int(sh.size()); ++a)
             for (int b = 0; b <= a; ++b) {
                 const int nr = loc[a + 1] - loc[a], nc = loc[b + 1] - loc[b];
-                classes[shells[a].l * 4 + shells[b].l].push_back(pairs.size());
+                classes[shells[a].l * shellKinds + shells[b].l].push_back(
+                    pairs.size());
                 pairs.push_back({a, b, nr, nc, total});
                 total += checked_product(components, nr * nc);
             }
@@ -393,7 +399,7 @@ struct CoreDerivatives::Impl {
         }
         // libcint c2s_sph_1e: ket then bra; the stored C is also the dual
         // of the density transformation C P C^T used by direct integrals.
-        double ket[100];
+        double ket[pairCells];
         const auto& ca = local[a];
         const auto& cb = local[b];
         for (int c = 0; c < components; ++c) {

@@ -127,3 +127,24 @@ TEST(RmsdCV, EvaluateRemovesLargeRigidTranslation) {
         f.span(kAtom_x)[i] += 1e15;
     EXPECT_EQ(cv.evaluate(f, nullptr), 0);
 }
+
+TEST(RmsdCV, EvaluateRevalidatesOwnedSelectionAfterGrowthAndRecovery) {
+    cpu::Frame f(2);
+    f.span(kAtom_tag)[0] = 7;
+    f.span(kAtom_tag)[1] = 4;
+    RmsdCV cv(f);
+    cv.build(f);
+    f.grow(f.capacity() + 1);
+    f.set_nlocal(1);
+    f.set_nghost(1);
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::invalid_argument);
+    f.set_nghost(0);
+    f.set_nlocal(2);
+    f.span(kAtom_x)[1] = 2;
+    f.set_nghost(1);
+    f.span(kAtom_tag)[2] = 7;
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, nullptr), 1);
+    f.set_nghost(0);
+    f.set_nlocal(3);
+    EXPECT_THROW(cv.evaluate(f, nullptr), std::invalid_argument);
+}
