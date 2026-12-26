@@ -1,8 +1,10 @@
 #pragma once
 #include "atomiverse/core/scf/rt_td.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
+#include <vector>
 
 namespace ATV::cpu::scf::internal {
+class ExactJK;
 using RTMatrix =
     xt::xtensor<std::complex<double>, 2, xt::layout_type::column_major>;
 
@@ -11,7 +13,9 @@ class RTPropagator {
   public:
     RTPropagator(const RealMatrix& coefficients, int occupied,
                  const xt::xtensor<double, 2>& core,
-                 const xt::xtensor<double, 4>& eri);
+                 const xt::xtensor<double, 4>& eri,
+                 const ExactJK* cache = nullptr);
+    RTPropagator(const RTPropagator&) = delete;
     void fock();
     void action(const RTMatrix& generator, double time, RTMatrix& state);
     void midpoint(double dt);
@@ -23,7 +27,8 @@ class RTPropagator {
 
   private:
     const xt::xtensor<double, 2>& core_;
-    const xt::xtensor<double, 4>& eri_;
+    xt::xtensor<double, 3> pair_rows_;
+    std::vector<const double*> rows_;
     RTMatrix c_, ao_, f_, work_, half_, term_, next_, d_, square_;
 };
 } // namespace ATV::cpu::scf::internal

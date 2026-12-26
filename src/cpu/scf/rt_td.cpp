@@ -131,10 +131,11 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     }
 
     xt::xtensor<double, 4> eri;
-    if (!frozen_ && !ints.ERI.size())
+    const auto* cache = frozen_ ? nullptr : reference_.post_hf_coulomb_cache_();
+    if (!frozen_ && !ints.ERI.size() && !cache)
         eri = ints.eri_working();
     internal::RTPropagator rt(c, no, ints.Hcore,
-                              ints.ERI.size() ? ints.ERI : eri);
+                              ints.ERI.size() ? ints.ERI : eri, cache);
     const internal::RTDipoles dipoles(ints.atoms, ints.shells, ints.c2s);
     rt.h.fill(0.);
     for (int a = 0; a < 3; ++a) {

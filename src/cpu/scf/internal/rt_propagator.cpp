@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/scf/internal/rt_propagator.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "exact_jk_contraction.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -27,14 +29,36 @@ void product(RTMatrix& out, const RTMatrix& a, const RTMatrix& b,
 
 RTPropagator::RTPropagator(const RealMatrix& c, int occupied,
                            const xt::xtensor<double, 2>& core,
-                           const xt::xtensor<double, 4>& eri)
+                           const xt::xtensor<double, 4>& eri,
+                           const ExactJK* cache)
     : q(xt::zeros<Complex>({c.shape()[1], static_cast<std::size_t>(occupied)})),
       p(core.shape()), h({c.shape()[1], c.shape()[1]}),
       position{RTMatrix(h.shape()), RTMatrix(h.shape()), RTMatrix(h.shape())},
-      core_(core), eri_(eri), c_(c),
+      core_(core), rows_(core.size()), c_(c),
       ao_({c.shape()[0], static_cast<std::size_t>(occupied)}), f_(core.shape()),
       work_(c.shape()), half_(q.shape()), term_(q.shape()), next_(q.shape()),
       d_(h.shape()), square_(h.shape()) {
+    const auto n = core.shape()[0];
+    if (cache) {
+        // Expand each symmetric bra once. Null rows denote exact zeros in
+        // the RHF cache, including pairs removed by its Schwarz screen.
+        const auto pairs = n * (n + 1) / 2;
+        pair_rows_.resize({pairs, n, n});
+#pragma omp parallel for schedule(dynamic) if (n >= 24)
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t j = 0; j <= i; ++j) {
+                const auto ij = exact_jk_detail::pair_index(i, j);
+                auto* row = &pair_rows_(ij, 0, 0);
+                cache->unpack_coulomb_cache_row(ij, row);
+                if (std::any_of(row, row + n * n,
+                                [](double v) { return v != 0.; }))
+                    rows_[i * n + j] = rows_[j * n + i] = row;
+            }
+        }
+    } else if (eri.size()) {
+        for (std::size_t i = 0; i < n * n; ++i)
+            rows_[i] = eri.data() + i * n * n;
+    }
     for (int i = 0; i < occupied; ++i)
         q(i, i) = 1;
     density(q);
@@ -54,9 +78,12 @@ void RTPropagator::fock() {
         for (int j = 0; j < n; ++j)
             f_(j, i) = core_(j, i);
         for (int j = 0; j < n; ++j) {
+            const auto* row = rows_[i * n + j];
+            if (!row)
+                continue;
             double coulomb = 0;
             for (int k = 0; k < n; ++k) {
-                const auto* g = &eri_(i, j, k, 0);
+                const auto* g = row + k * n;
                 // Column-major P and the last ERI index are contiguous.
                 // Reduction order may vary within the 1e-10 trajectory floor.
                 using V = xsimd::batch<double>;

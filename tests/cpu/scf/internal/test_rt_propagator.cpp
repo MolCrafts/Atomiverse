@@ -1,3 +1,5 @@
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/rt_propagator.h"
 #include <gtest/gtest.h>
 namespace {
@@ -21,6 +23,26 @@ TEST_F(RTPropagator, FockRetainsImaginaryExchange) {
     EXPECT_EQ(rt.h(1, 0), Complex(1, .3));
     EXPECT_DOUBLE_EQ(rt.h(0, 0).real(), .6);
 }
+
+TEST_F(RTPropagator, FockMatchesDenseForCachedSymmetricPairs) {
+    for (int i = 0; i < 2; ++i)
+        for (int k = 0; k < 2; ++k)
+            eri(i, 1 - i, k, 1 - k) = .25;
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    ints.ERI = eri;
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    const xt::xtensor<double, 4> empty;
+    internal::RTPropagator cached(c, 1, core, empty, &cache);
+    rt.p(0, 1) = Complex(.5, .25);
+    rt.p(1, 0) = std::conj(rt.p(0, 1));
+    cached.p = rt.p;
+    rt.fock();
+    cached.fock();
+    EXPECT_EQ(cached.h, rt.h);
+}
+
 TEST_F(RTPropagator, ActionMatchesHermitianEigenmodes) {
     // σ_y has eigenvalues ±1 and eigenvectors (1,±i)/sqrt(2).
     rt.h.fill(0.);

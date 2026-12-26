@@ -80,6 +80,14 @@ rebuild H there, then apply exp(−i h_step H_half) to the original Q.
 Midpoint sampling gives local error O(h_step³). Frozen evolution uses
 the diagonal orbital energies throughout.
 
+When RHF retains its eightfold Coulomb cache, CPU propagation reuses its
+working-basis integrals and the RHF Schwarz screen (1e-13). Setup expands
+each unordered bra pair once into an n × n ket matrix. Since (ij|kl) =
+(ji|kl), both orientations read the same row. Only rows that are identically
+zero in the cache are skipped. Expansion costs O(n⁴) once and each Fock
+build visits O(m n²) entries for m nonzero ordered bra pairs. Without the
+cache, the same contraction reads the full dense tensor.
+
 The impulse and self-consistent exponentials act on occupied columns by degree-16 Taylor recurrence
 V_j = (−i δ/j) H V_(j−1), V_0 = Q. Subdivide each action using the current
 maximum absolute row sum so x = |δ| ‖H‖∞ ≤ 1/2. The remainder per subdivision
