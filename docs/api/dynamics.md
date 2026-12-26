@@ -154,6 +154,10 @@ eval.run(f);
 
 ::: ATV::cpu::minimizer::Minimize
 
+::: ATV::cpu::path::Dimer
+
+::: ATV::cuda::path::Dimer
+
 ### Variable-cell minimization
 
 Use the C++ cell optimizers with a periodic Frame, a positive volume and
