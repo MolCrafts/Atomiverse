@@ -405,7 +405,10 @@ Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
 box, unique atom tags, atom types and species where supplied, and matching
 bonds. Supply bond topology only. Interpolation follows Cartesian positions
 in initial tag order. Choose periodic images before calling the method.
-An undefined tangent raises an error.
+At an energy extremum, the tangent uses the ratio of the two energy
+differences. Short image spacing alone does not invalidate the direction.
+An undefined tangent raises `ValueError`, for example when three consecutive
+images have equal energies or the weighted displacements cancel.
 
 The image count includes both endpoints and must be at least three.
 The spring constant has units of energy per squared length. Band L-BFGS

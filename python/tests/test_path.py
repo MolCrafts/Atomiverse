@@ -51,6 +51,14 @@ def test_run_retains_evaluator_aligns_tags_and_reports_evaluated_image():
     np.testing.assert_array_equal(end["atoms"]["x"], [2.5, 0.0])
 
 
+@pytest.mark.parametrize("spacing", [1e-3, 1e-5])
+def test_run_converges_at_harmonic_minimum_on_short_band(spacing):
+    band = NEB(endpoint(1.0 + spacing), 3, 2.0, climb_after=0)
+    band.set_evaluator(BondHarmonic([1.0], [1.0]))
+    assert band.run(endpoint(1.0 - spacing), 1) == 1
+    assert band.converged
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [{"ftol": float("nan")}, {"memory": 0}, {"max_step": 0}, {"climb_after": -1}],

@@ -106,41 +106,51 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
         // kinks wherever the band is stiff, and the kinks then get amplified by the
         // spring force. The improved estimate simply picks the neighbour that is UPHILL
         // in energy, so the tangent always leans toward the barrier.
-        double norm = 0.0;
+        double w_next = 1.0, w_prev = 1.0;
         if (v_next > v_cur && v_cur > v_prev) {
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = next_x[i] - cur_x[i];
-                tangent_[i * 3 + 1] = next_y[i] - cur_y[i];
-                tangent_[i * 3 + 2] = next_z[i] - cur_z[i];
-            }
+            w_prev = 0.0;
         } else if (v_next < v_cur && v_cur < v_prev) {
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = cur_x[i] - prev_x[i];
-                tangent_[i * 3 + 1] = cur_y[i] - prev_y[i];
-                tangent_[i * 3 + 2] = cur_z[i] - prev_z[i];
-            }
+            w_next = 0.0;
         } else {
-            // At an extremum of the energy along the band, neither neighbour is
-            // unambiguously uphill: blend the two, weighting by the energy differences.
-            const double dv_max =
-                std::max(std::abs(v_next - v_cur), std::abs(v_prev - v_cur));
-            const double dv_min =
-                std::min(std::abs(v_next - v_cur), std::abs(v_prev - v_cur));
-            const double w_next = (v_next > v_prev) ? dv_max : dv_min;
-            const double w_prev = (v_next > v_prev) ? dv_min : dv_max;
-            for (int i = 0; i < n; ++i) {
-                tangent_[i * 3 + 0] = w_next * (next_x[i] - cur_x[i])
-                                      + w_prev * (cur_x[i] - prev_x[i]);
-                tangent_[i * 3 + 1] = w_next * (next_y[i] - cur_y[i])
-                                      + w_prev * (cur_y[i] - prev_y[i]);
-                tangent_[i * 3 + 2] = w_next * (next_z[i] - cur_z[i])
-                                      + w_prev * (cur_z[i] - prev_z[i]);
+            // Only the ratio matters for the direction. A flat triplet has
+            // no energy weights and therefore no improved tangent.
+            const double dv_next = std::abs(v_next - v_cur);
+            const double dv_prev = std::abs(v_prev - v_cur);
+            const double dv_max = std::max(dv_next, dv_prev);
+            if (dv_max == 0.0 || !std::isfinite(dv_max)) {
+                undefined_tangent_ = true;
+                continue;
             }
+            const double ratio = std::min(dv_next, dv_prev) / dv_max;
+            if (v_next > v_prev)
+                w_prev = ratio;
+            else
+                w_next = ratio;
         }
+
+        double d_next = 0.0, d_prev = 0.0;
+        for (int i = 0; i < n; ++i) {
+            const double ax = next_x[i] - cur_x[i];
+            const double ay = next_y[i] - cur_y[i];
+            const double az = next_z[i] - cur_z[i];
+            d_next += ax * ax + ay * ay + az * az;
+            const double bx = cur_x[i] - prev_x[i];
+            const double by = cur_y[i] - prev_y[i];
+            const double bz = cur_z[i] - prev_z[i];
+            d_prev += bx * bx + by * by + bz * bz;
+            tangent_[i * 3 + 0] = w_next * ax + w_prev * bx;
+            tangent_[i * 3 + 1] = w_next * ay + w_prev * by;
+            tangent_[i * 3 + 2] = w_next * az + w_prev * bz;
+        }
+        d_next = std::sqrt(d_next);
+        d_prev = std::sqrt(d_prev);
+        double norm = 0.0;
         for (const double t : tangent_)
             norm += t * t;
         norm = std::sqrt(norm);
-        if (norm < 1e-12 || !std::isfinite(norm)) {
+        // Detect cancellation relative to the lengths of the weighted steps.
+        const double scale = w_next * d_next + w_prev * d_prev;
+        if (norm <= 1e-12 * scale || !std::isfinite(norm)) {
             undefined_tangent_ = true;
             continue; // Preserve the native coincident-image convention.
         }
@@ -169,18 +179,7 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx) {
 
         // Spring force acts ONLY along the tangent, and the true force ONLY
         // perpendicular to it. This split is the "nudging" the method is named for.
-        double d_next = 0.0, d_prev = 0.0;
-        for (int i = 0; i < n; ++i) {
-            const double ax = next_x[i] - cur_x[i];
-            const double ay = next_y[i] - cur_y[i];
-            const double az = next_z[i] - cur_z[i];
-            d_next += ax * ax + ay * ay + az * az;
-            const double bx = cur_x[i] - prev_x[i];
-            const double by = cur_y[i] - prev_y[i];
-            const double bz = cur_z[i] - prev_z[i];
-            d_prev += bx * bx + by * by + bz * bz;
-        }
-        const double f_spring = k_ * (std::sqrt(d_next) - std::sqrt(d_prev));
+        const double f_spring = k_ * (d_next - d_prev);
 
         for (int i = 0; i < n; ++i) {
             cur_fx[i] += (f_spring - f_dot_tau) * tangent_[i * 3 + 0];
