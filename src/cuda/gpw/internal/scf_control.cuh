@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
 namespace ATV::cuda::gpw::internal {
