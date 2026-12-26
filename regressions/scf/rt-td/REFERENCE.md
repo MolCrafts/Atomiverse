@@ -142,3 +142,12 @@ tolerance to 1e-10, the iteration budget to 200 and the level shift to zero.
 Apply a z kick of 1e-4 and propagate ten steps of 0.01 atomic time units.
 Check that propagation finishes and the final electron count differs from
 ten per water summed over the chain by less than 1e-9.
+
+For RHF matrices beyond the small batched solver, a resident cooperative
+grid performs cyclic Jacobi sweeps. In each round the rotations act on
+disjoint pairs. Each block reads the same pivots before a grid barrier,
+then one thread per upper triangular tile applies both rotations
+Aᵣₛ ← Rᵣᵀ Aᵣₛ Rₛ and mirrors the result. The corresponding eigenvector
+columns rotate in parallel. A second barrier publishes the round before
+the next pivots are read. The sweep costs O(n³) work and O(n²) storage.
+Block partials give the relative off-diagonal Frobenius norm on device.
