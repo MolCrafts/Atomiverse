@@ -61,6 +61,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
 ``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
 ``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
+``longrange.Ewald2D``                 ``Ewald2D``                 ``cpu::Ewald2D``
 ``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
 ``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
@@ -319,6 +320,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
     "CoulLong": ("atomiverse.longrange", "CoulLong"),
+    "Ewald2D": ("atomiverse.longrange", "Ewald2D"),
     "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
     "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
@@ -512,6 +514,7 @@ _PUBLIC: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "CoulLong",
+    "Ewald2D",
     "KSpaceEwald",
     "NeighborList",
     "BondHarmonic",

@@ -549,6 +549,10 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
+        For a neutral slab, register ``Ewald2D`` once with a half neighbor
+        list. It provides the complete electrostatics for local fixed-cell
+        velocity Verlet. Preserve the frame's ``iz`` column between runs.
+
         Three caveats, because they are the ones this dispatch cannot catch
         for you:
 
@@ -570,7 +574,7 @@ class MD:
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, _cpp.ChargingWork, FixOscillatingEfield)
+            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, _cpp.ChargingWork, FixOscillatingEfield, _cpp.Ewald2D)
         ):
             self._cpp.set_evaluator(component)
         else:

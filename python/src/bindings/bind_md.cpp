@@ -18,6 +18,7 @@
 /// real C++ components on each setter and records the mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
+#include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
@@ -1598,6 +1599,12 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::Ewald2D& slab) {
+            self.set_local_evaluator(slab, "ewald/2d", true);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.
