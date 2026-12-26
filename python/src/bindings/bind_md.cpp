@@ -1188,8 +1188,10 @@ void bind_md(nb::module_& m) {
             "dihedral, improper, pair or kspace to a level counted from 1 "
             "(innermost). Unset terms follow LAMMPS: bond innermost, angle "
             "with bond, dihedral with angle, improper with dihedral, pair "
-            "outermost, kspace with pair. Single rank; a fix without rRESPA "
-            "support raises at the first run().")
+            "outermost, kspace with pair. Single rank. "
+            "Langevin acts at the outermost post_force with the outer "
+            "timestep. Use set_run_span for a ramp across runs. The first "
+            "run() rejects unsupported fixes such as standalone NoseHoover.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::VelocityVerletParams& p) {

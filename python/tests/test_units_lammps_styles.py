@@ -520,6 +520,17 @@ def test_respa_rejects_an_unknown_term() -> None:
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_respa_rejects_standalone_nose_hoover(device: str) -> None:
+    frame = _atoms_frame([[10, 10, 10], [25, 12, 11]], 10.0, 40.0, style="real")
+    sim = MD(device=device, units="real")
+    sim.set_respa([4])
+    sim.set_integrator(VelocityVerlet(0.5))
+    sim.set_thermostat(NoseHoover(300.0, 20.0, 0.5))
+    with pytest.raises(ValueError, match="nose_hoover.*run_style respa"):
+        sim.run(frame, 1)
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
     def run(chunks, count, constructor_dt):
         frame = _atoms_frame(
