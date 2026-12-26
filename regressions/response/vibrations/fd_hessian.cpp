@@ -175,6 +175,14 @@ int main(int argc, char** argv) {
             || result.is_linear != cached.is_linear
             || result.n_imaginary != cached.n_imaginary)
             throw std::runtime_error("last_result mismatch");
+        auto changed = original;
+        changed.span(kAtom_atomic_number)[0] = 7;
+        auto next = driver.run(changed);
+        if (next.s_trans == result.s_trans || thermal(next) != thermal(cached)
+            || next.frequencies != cached.frequencies
+            || next.is_linear != cached.is_linear
+            || next.n_imaginary != cached.n_imaginary)
+            throw std::runtime_error("last_result not replaced");
         print(result.frequencies);
         print(thermal(result));
         return 0;

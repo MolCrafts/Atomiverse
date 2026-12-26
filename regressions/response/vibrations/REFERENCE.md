@@ -334,8 +334,11 @@ field-by-field comparison to the first at the same tolerance.
 
 For paired replay, build the two clients as above and run
 `python regressions/response/vibrations/check_rrho.py fd_cpu fd_gpu`.
-After diagonalization, one CUDA block traverses the signed spectrum in
-block strides. CUB reduces (θ, xb, xb − ln(1−exp(−x))) in FP64 using
-a fixed tree. One thread adds the molecular terms from the reference
-rotor and the supplied conditions, including when the spectrum is empty.
-The ten scalars share the final transfer with the modes and frequencies.
+After diagonalization each CUDA thread converts one eigenvalue to a
+signed wavenumber. Only positive modes contribute to the three sums
+(θ, xb, xb − ln(1−exp(−x))). CUB reduces these in FP64 within each
+block. Three atomic additions per block combine the partial sums in the
+retired mass-weighted matrix. This takes O(m) work for m modes and no
+extra global storage. A single thread adds the molecular terms, using
+zero sums for an empty spectrum. The ten scalars share the final transfer
+with the modes and frequencies.

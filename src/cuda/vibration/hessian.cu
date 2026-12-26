@@ -64,16 +64,6 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
         * inv[j / 3];
 }
 
-__global__ void wavenumbers(double* values, int m, double scale, int* count) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= m)
-        return;
-    double lambda = values[i];
-    if (lambda < 0)
-        atomicAdd(count, 1);
-    values[i] = copysign(sqrt(fabs(lambda)) * scale, lambda);
-}
-
 enum ThermalField {
     Zpe,
     U,
@@ -88,32 +78,41 @@ enum ThermalField {
     FieldCount
 };
 
-// PySCF hessian/thermo.py::thermo, with E0 = 0. Reduce all oscillator
-// contributions together, then add the molecular terms once per spectrum.
-__global__ void rrho(const double* freq, int m, int rank, double mass, double a,
-                     double b, double c, double temperature, double pressure,
-                     int multiplicity, int sigma, double* out) {
+// Convert each eigenvalue once and accumulate the positive-mode terms
+// of PySCF hessian/thermo.py::thermo in the same pass.
+__global__ void wavenumbers(double* values, int m, double scale, int* count,
+                            double temperature, double* sums) {
     using namespace cpu::vib::nist;
-    constexpr double R = BOLTZMANN / HARTREE2J;
     using Terms = ::cuda::std::array<double, 3>;
     using Reduce = cub::BlockReduce<Terms, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage storage;
     Terms terms{};
-    for (int i = threadIdx.x; i < m; i += kDefaultBlock) {
-        if (freq[i] <= 0)
-            continue;
-        double theta = freq[i] * (100 * LIGHT_SPEED_SI * PLANCK / BOLTZMANN);
-        double x = theta / fmax(1e-14, temperature);
-        double e = exp(-x);
-        double xb = x * e / (1 - e);
-        terms[0] += theta;
-        terms[1] += xb;
-        terms[2] += xb - log(1 - e);
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < m) {
+        double lambda = values[i];
+        if (lambda < 0)
+            atomicAdd(count, 1);
+        double freq = copysign(sqrt(fabs(lambda)) * scale, lambda);
+        values[i] = freq;
+        if (freq > 0) {
+            double theta = freq * (100 * LIGHT_SPEED_SI * PLANCK / BOLTZMANN);
+            double x = theta / fmax(1e-14, temperature);
+            double e = exp(-x);
+            double xb = x * e / (1 - e);
+            terms = {theta, xb, xb - log(1 - e)};
+        }
     }
-    auto sum = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
-    if (threadIdx.x != 0)
-        return;
+    auto partial = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
+    if (threadIdx.x == 0)
+        for (int j = 0; j < 3; ++j)
+            atomicAdd(sums + j, partial[j]);
+}
 
+__global__ void rrho(const double* sum, int rank, double mass, double a,
+                     double b, double c, double temperature, double pressure,
+                     int multiplicity, int sigma, double* out) {
+    using namespace cpu::vib::nist;
+    constexpr double R = BOLTZMANN / HARTREE2J;
     double kt = BOLTZMANN * temperature;
     double q_trans =
         pow(2 * PI * mass * ATOMIC_MASS * kt / (PLANCK * PLANCK), 1.5) * kt
@@ -273,13 +272,20 @@ struct Workspace {
             solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N,
                                           n, m, r, qr, n, tau, modes, n,
                                           scratch, lwork, info + 4));
+        }
+        // The mass-weighted matrix is dead after projection. Reuse its
+        // first three entries even for an atom with no internal modes.
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(weighted, 0, 3 * sizeof(double), stream));
+        if (m) {
             wavenumbers<<<grid_size(m), kDefaultBlock, 0, stream>>>(
-                freq, m, cpu::vib::nist::au2wavenumber(), info + 5);
+                freq, m, cpu::vib::nist::au2wavenumber(), info + 5, temperature,
+                weighted);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
-        rrho<<<1, kDefaultBlock, 0, stream>>>(
-            freq, m, r, mass_sum, hz[0], hz[1], hz[2], temperature, pressure,
-            multiplicity, sigma, matrix + thermal_offset);
+        rrho<<<1, 1, 0, stream>>>(weighted, r, mass_sum, hz[0], hz[1], hz[2],
+                                  temperature, pressure, multiplicity, sigma,
+                                  matrix + thermal_offset);
         ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cudaMemcpyAsync(host, matrix, outputs * sizeof(double),
                                        cudaMemcpyDeviceToHost, stream));
