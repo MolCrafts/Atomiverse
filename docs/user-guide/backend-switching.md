@@ -42,11 +42,18 @@ choice applies to every shell. A g shell has nine spherical functions or
 space and can change the energy. Match the convention when comparing
 energies or forces to another program.
 
-For `RHF.forces(frame)` with Cartesian g shells, the orbital residual
-must fall below both the configured tolerance and 1e-11. Small force
-components can remain sensitive to orbital changes after the energy
-has converged. Allow extra iterations with `max_iter` if needed.
-Energy-only calls keep the configured tolerance.
+Small force components can remain sensitive to orbital changes after
+the energy has converged. For Cartesian g shells, CPU `RHF.forces(frame)`
+requires the orbital residual to fall below the smaller of `1e-11` and
+the orbital tolerance (positive `conv_tol_grad`, otherwise `sqrt(tol)`).
+This cap does not apply to energy-only calls. Increase `max_iter` if
+the tighter check requires more iterations.
+
+CUDA `RHF.forces(frame)` uses the same convergence checks as CUDA RHF
+energy calculations. The density residual and the absolute energy
+change in Hartree must each fall below `tol`, and the orbital residual
+must fall below `sqrt(tol)`. For example, `tol=1e-12` gives an orbital
+residual limit of `1e-6`.
 
 With an HF build, select the same conventions in Python by name.
 
