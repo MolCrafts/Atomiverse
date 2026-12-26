@@ -93,7 +93,7 @@ thermo_modify norm no
     sim.enable_profiling("off")
     sim.set_integrator(VelocityVerlet(0.001))
     sim.set_neighbor(NeighborList(9.0, 1.0))
-    sim.set_evaluator(CoulCut(9.0, 0.0, 0.0, 0.0))
+    sim.set_evaluator(CoulCut(9.0, 0.0, 0.0, 0.0, coulomb=14.399645))
     sites = VirtualSites()
     for tag in range(1, 4 * COUNT, 4):
         sites.add_weighted3(tag + 3, tag, tag + 1, tag + 2, ALPHA)
