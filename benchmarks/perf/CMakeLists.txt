@@ -71,6 +71,8 @@ endfunction()
 # md
 atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp md/charmm_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/lincs_cpu.cpp
+               REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/lj_pme_cpu.cpp
                REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp
@@ -85,6 +87,8 @@ atv_perf_cases(SOURCES md/nacl_ewald.cpp
                REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu md/charmm_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/lincs_cuda.cu
+               REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/lj_pme_cuda.cu
                REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/gear_cuda.cu
@@ -112,6 +116,7 @@ atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
@@ -120,6 +125,7 @@ atv_perf_cases(SOURCES scf/uhf_tda_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/ccsd.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
 # pw
