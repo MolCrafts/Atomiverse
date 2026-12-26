@@ -36,6 +36,10 @@ int main() {
         }
     }
     method::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
+#ifndef TS_CUDA
+    // Energy convergence alone does not resolve the density to FP64 force precision.
+    hf.conv_tol_grad = 1e-12;
+#endif
     auto bare = hf.forces(frame);
 #ifndef TS_CUDA
     hf.reset_history();

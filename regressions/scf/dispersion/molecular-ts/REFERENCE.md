@@ -110,7 +110,10 @@ of the density and orbital response.
 
 Compile the same client as CUDA with `-DTS_CUDA` and link to the CUDA
 HF target. Compare all printed values with the CPU replay using the
-FP64 bound above. Both sweeps use the signed parent volumes. The reverse
+FP64 bound above. The replay uses a 1e-13 Ha energy threshold and a
+1e-12 CPU orbital residual threshold because energy is stationary in
+the orbitals while the volumes are first order in density error. CUDA
+RHF also checks the density change at 1e-13. Both sweeps use the signed parent volumes. The reverse
 sweep contracts the Becke product derivative as
 dW = W Σa (δa,parent − Pa/ΣP) d log Pa, where Pa is the product of
 pair switches. Use the same 1e-14 reciprocal cutoff as the CPU grid.
