@@ -726,13 +726,14 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     linalg::RealMatrix S = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
-    std::vector<double> dip(static_cast<std::size_t>(3 * n_ao * n_ao), 0.0);
-    std::vector<double> quad(static_cast<std::size_t>(6 * n_ao * n_ao), 0.0);
+    const auto pairs = static_cast<std::size_t>(n_ao) * n_ao;
+    std::vector<double> dip(3 * pairs);
+    std::vector<double> quad(6 * pairs);
     auto D = [&](int k, int mu, int nu) -> double& {
-        return dip[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
+        return dip[(static_cast<std::size_t>(mu) * n_ao + nu) * 3 + k];
     };
     auto Q = [&](int k, int mu, int nu) -> double& {
-        return quad[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
+        return quad[(static_cast<std::size_t>(mu) * n_ao + nu) * 6 + k];
     };
 
     for (int ish = 0; ish < n_sh; ++ish) {
@@ -740,7 +741,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         const int a = si.atom;
         const double* Ai = xyz[static_cast<std::size_t>(a)].data();
         const int nai = 2 * si.l + 1;
-        for (int jsh = 0; jsh < n_sh; ++jsh) {
+        for (int jsh = 0; jsh <= ish; ++jsh) {
             const Shell& sj = shells[static_cast<std::size_t>(jsh)];
             const int b = sj.atom;
             const double* Aj = xyz[static_cast<std::size_t>(b)].data();
@@ -782,17 +783,19 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                                   + selfe[static_cast<std::size_t>(jsh)])
                                * ((a == b) ? 1.0 : hsc * shpoly);
             for (int u = 0; u < nai; ++u) {
-                for (int v = 0; v < naj; ++v) {
+                for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v) {
                     double s = 0, d[3], q6[6];
                     shell_ints(si, Ai, sj, Aj, u, v, s, d, q6);
                     const int mu = si.ao0 + u;
                     const int nu = sj.ao0 + v;
-                    S(mu, nu) = s;
-                    H0(mu, nu) = s * hij;
+                    // Global-origin integrals are symmetric before the
+                    // distinct bra and ket origin shifts below.
+                    S(mu, nu) = S(nu, mu) = s;
+                    H0(mu, nu) = H0(nu, mu) = s * hij;
                     for (int k = 0; k < 3; ++k)
-                        D(k, mu, nu) = d[k];
+                        D(k, mu, nu) = D(k, nu, mu) = d[k];
                     for (int k = 0; k < 6; ++k)
-                        Q(k, mu, nu) = q6[k];
+                        Q(k, mu, nu) = Q(k, nu, mu) = q6[k];
                 }
             }
         }
@@ -982,14 +985,9 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     // Integrals with the operator origin on the bra atom:
     //   dA(k,κ,ν) = ⟨κ|r_k − R_A|ν⟩,  tA(k,κ,ν) = traceless Θ about R_A.
-    std::vector<double> dA(static_cast<std::size_t>(3 * n_ao * n_ao), 0.0);
-    std::vector<double> tA(static_cast<std::size_t>(6 * n_ao * n_ao), 0.0);
-    auto DA = [&](int k, int mu, int nu) -> double& {
-        return dA[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
-    };
-    auto TA = [&](int k, int mu, int nu) -> double& {
-        return tA[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
-    };
+    // Shift each AO pair in place after reading its global moments.
+    auto& DA = D;
+    auto& TA = Q;
     for (int mu = 0; mu < n_ao; ++mu) {
         const double* Ra = xyz[U(ao_atom[U(mu)])].data();
         for (int nu = 0; nu < n_ao; ++nu) {
@@ -1088,15 +1086,19 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         }
     };
 
+    std::vector<double> dn_in(U(n_sh), 0.0), dn(U(n_sh), 0.0), vsh;
+    Moments mom_in, mom;
+    std::vector<double> vq;
+    std::vector<std::array<double, 3>> vmu;
+    std::vector<std::array<double, 6>> vth;
+
     // Fock matrix F = ∂E/∂P (symmetrised) for given potentials.
-    auto build_fock = [&](const std::vector<double>& vsh,
-                          const std::vector<std::array<double, 3>>& vmu,
-                          const std::vector<std::array<double, 6>>& vth) {
-        linalg::RealMatrix H = H0;
+    linalg::RealMatrix H = linalg::RealMatrix::from_shape(H0.shape());
+    auto build_fock = [&] {
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
             const double va = vsh[U(ao_shell[U(mu)])];
-            for (int nu = 0; nu < n_ao; ++nu) {
+            for (int nu = 0; nu <= mu; ++nu) {
                 const int b = ao_atom[U(nu)];
                 double h = 0.5 * S(mu, nu) * (va + vsh[U(ao_shell[U(nu)])]);
                 double m = 0;
@@ -1106,24 +1108,19 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                 for (int k = 0; k < 6; ++k)
                     m += vth[U(a)][U(k)] * TA(k, mu, nu)
                          + vth[U(b)][U(k)] * TA(k, nu, mu);
-                H(mu, nu) += h - 0.5 * m;
+                H(mu, nu) = H(nu, mu) = H0(mu, nu) + (h - 0.5 * m);
             }
         }
-        return H;
     };
 
     internal::ChargeMixer mixer(mix_beta, 6);
-    linalg::RealMatrix P, Cmat;
-    linalg::RealVector eps_mo;
-    std::vector<double> dn_in(U(n_sh), 0.0), dn(U(n_sh), 0.0), vsh;
-    Moments mom_in, mom;
-    std::vector<double> vq;
-    std::vector<std::array<double, 3>> vmu;
-    std::vector<std::array<double, 6>> vth;
+    linalg::GeneralizedEigenSolver eigen(n_ao);
+    const auto& Cmat = eigen.eigenvectors();
+    const auto& eps_mo = eigen.eigenvalues();
+    linalg::RealMatrix P;
     unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
     std::vector<double> x_in(nmix, 0.0);
     SolveOut out;
-    linalg::RealMatrix H;
     std::vector<double> x_out;
     // Accept is empty: on the converging iteration `moments_of` already stored
     // the new moments in `dn` / `mom`. Mixing that iterate would move the pin.
@@ -1139,12 +1136,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
             for (int a = 0; a < n_at; ++a)
                 vq[U(a)] += dEdq_d4[U(a)];
             shell_potential(dn_in, vq, vsh);
-            H = build_fock(vsh, vmu, vth);
+            build_fock();
         },
         [&] {
-            auto sol = linalg::diagonalize_fock_generalized(H, S);
-            eps_mo = std::move(sol.first);
-            Cmat = std::move(sol.second);
+            eigen.solve(H, S);
             P = linalg::build_density_matrix(Cmat, n_occ, n_ao, 2.0);
             moments_of(P, dn, mom);
             x_out = pack(dn, mom);

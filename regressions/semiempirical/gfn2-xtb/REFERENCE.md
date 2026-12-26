@@ -74,6 +74,15 @@ The final call retains s9 = 5 for energy, explicit forces and coordination
 derivatives, as in `src/disp/dftd4.F90` (d4_full_gradient_latp).
 The comparisons above exercise their combined derivative.
 
+Global overlap, dipole and quadrupole integrals are symmetric under
+exchange of the two real basis functions. Compute one triangle, mirror
+it and then shift each ordered pair to its own bra origin in place.
+Store each pair’s components together. In the symmetric Fock matrix
+both origin contributions enter each entry, so only one triangle needs
+the contraction. The generalized eigensolver retains its LAPACK buffers
+across iterations. These changes keep the quadratic pair storage and
+cubic dense eigensolve without screening any integrals.
+
 ## H2O GFN2-xTB energy
 
 ```text
