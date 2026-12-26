@@ -522,8 +522,10 @@ otherwise. Both polynomials preserve the ordering on [0, 1] and fix 0
 and 1. Within 1e-12 of the target trace the polynomials alternate to
 control roundoff. Empty and full spins give zero and identity directly.
 
-Each warp reduces one lower-triangle entry and writes both symmetric positions. Forty dependent polynomial steps
-reuse the orbital and trial planes in O(n³) work and O(n²) storage.
+Each warp reduces one lower-triangle entry and writes both symmetric positions. Up to forty dependent
+polynomial steps reuse the orbital and trial planes in O(n³) work and O(n²)
+storage. After thirty steps a device conditional skips the remaining ten
+only when both spins pass the same checks used at step forty.
 The device accepts the result only if every entry of X² − X is within
 2e-15 of zero and each trace is within 1e-13 of its occupation. Otherwise,
 including for unresolved gaps, a conditional graph solves both original

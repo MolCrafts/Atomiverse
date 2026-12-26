@@ -166,8 +166,8 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
     }
 }
 
-__global__ void select_solver(cudaGraphConditionalHandle handle,
-                              NddoMetrics* m) {
+__global__ void select_retry(cudaGraphConditionalHandle handle,
+                             NddoMetrics* m) {
     cudaGraphSetConditional(handle, m->spin_info[0] || m->failed);
     m->spin_info[0] = m->spin_info[1] = 0;
 }
@@ -762,35 +762,53 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
                 n, f, metrics->trace, next);
             const dim3 threads(32, 4);
             const dim3 blocks((n + 3) / 4, n, 2);
-            for (int step = 0; step < 40; ++step)
-                purify<false><<<blocks, threads, 0, stream>>>(
-                    n, occupied, beta_occupied, step % 2 ? c : next,
-                    step % 2 ? next : c, step, nullptr);
-            purify<true><<<blocks, threads, 0, stream>>>(
-                n, occupied, beta_occupied, next, nullptr, 0,
-                metrics->spin_info);
-            cudaGraphConditionalHandle handle;
-            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-                &handle, spin_body, 0, cudaGraphCondAssignDefault));
-            select_solver<<<1, 1, 0, stream>>>(handle, metrics);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            const cudaGraphNode_t* tails = nullptr;
-            size_t count = 0;
-            ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
-                stream, &status, nullptr, nullptr, &tails, nullptr, &count));
-            const auto tail = tails[0];
+            // Even group lengths leave both projectors in next. Reuse the
+            // same check for the last polynomial group and the solver.
+            auto advance = [&](int first, int end) {
+                for (int step = first; step < end; ++step)
+                    purify<false><<<blocks, threads, 0, stream>>>(
+                        n, occupied, beta_occupied, step % 2 ? c : next,
+                        step % 2 ? next : c, step, nullptr);
+                purify<true><<<blocks, threads, 0, stream>>>(
+                    n, occupied, beta_occupied, next, nullptr, 0,
+                    metrics->spin_info);
+            };
+            auto begin_retry = [&] {
+                cudaGraphNode_t retry;
+                cudaGraphConditionalHandle handle;
+                ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                    &handle, spin_body, 0, cudaGraphCondAssignDefault));
+                select_retry<<<1, 1, 0, stream>>>(handle, metrics);
+                ATV_CUDA_CHECK(cudaGetLastError());
+                const cudaGraphNode_t* tails = nullptr;
+                size_t count = 0;
+                ATV_CUDA_CHECK(
+                    cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
+                                             &tails, nullptr, &count));
+                const auto tail = tails[0];
+                cudaGraph_t captured;
+                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+                cudaGraphNodeParams params{};
+                params.type = cudaGraphNodeTypeConditional;
+                params.conditional.handle = handle;
+                params.conditional.type = cudaGraphCondTypeIf;
+                params.conditional.size = 1;
+                ATV_CUDA_CHECK(cudaGraphAddNode(&retry, spin_body, &tail,
+                                                nullptr, 1, &params));
+                ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                    stream, params.conditional.phGraph_out[0], nullptr, nullptr,
+                    0, cudaStreamCaptureModeThreadLocal));
+                return retry;
+            };
+            advance(0, 30);
+            const auto remaining = begin_retry();
+            advance(30, 40);
             cudaGraph_t captured;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-            cudaGraphNodeParams params{};
-            params.type = cudaGraphNodeTypeConditional;
-            params.conditional.handle = handle;
-            params.conditional.type = cudaGraphCondTypeIf;
-            params.conditional.size = 1;
-            ATV_CUDA_CHECK(cudaGraphAddNode(&fallback, spin_body, &tail,
-                                            nullptr, 1, &params));
             ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-                stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                stream, spin_body, &remaining, nullptr, 1,
                 cudaStreamCaptureModeThreadLocal));
+            fallback = begin_retry();
         }
 #endif
         safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
