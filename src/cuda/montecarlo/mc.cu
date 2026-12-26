@@ -217,19 +217,16 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
             || !std::isfinite(t.displacement[1])
             || !std::isfinite(t.displacement[2]))
             throw std::invalid_argument("Invalid replay row or uniform");
-    struct Dispatch {
+    DispatchGuard dispatch{*this};
+    struct RunCleanup {
         MC& chain;
         TranslateMove& move;
-        ~Dispatch() {
+        ~RunCleanup() {
             move.transaction_ = nullptr;
             if (chain.backend_)
                 chain.backend_->set_report_step(-1);
-            chain.launching_ = false;
-            chain.mutation_lock_ = nullptr;
         }
-    } guard{*this, move};
-    launching_ = true;
-    mutation_lock_ = &launching_;
+    } cleanup{*this, move};
     try {
         setup_pass(frame);
         auto& ctx = backend_->context();
