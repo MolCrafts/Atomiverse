@@ -236,6 +236,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if participant.backend == "cpu":
+        meta.update(git_commit=module.__git_commit__, git_dirty=module.__git_dirty__)
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["resource_mismatch"] = _thread_mismatch(meta["threadpools"], threads) or (
