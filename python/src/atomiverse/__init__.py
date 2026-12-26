@@ -395,6 +395,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "Remd": "path",
     "BondClass2": "class2",
     "BondClass2Coeff": "class2",
     "AngleClass2": "class2",

@@ -103,6 +103,7 @@ _CANONICAL_NEW_NAMES: tuple[str, ...] = (
 _CANONICAL_ALL: frozenset[str] = frozenset(
     {
         "MD",
+        "Remd",
         "set_units",
         "units_style",
         "VelocityVerlet",
