@@ -140,3 +140,21 @@ ticks. With no bonds and a displacement cap of 0.5, the mobile sites move
 by (−0.5, 0.25) and the global slope is −2560. With a unit bond between
 the first two sites and a cap of 1, the first trial collapses the bond.
 The isolated site must stay at 2 until the halved step succeeds.
+
+### Public CUDA minimization
+
+With no arguments the CUDA client evaluates all 18 records as above.
+Pass `minimize` with the nine initial records to run the same optimizer
+parameters and five convergence thresholds as the CPU replay. Pass `host`
+to add a neutral host criterion and repeat the comparison on the synchronous
+path. Compare the printed `minimum` and fresh `replay` with the same gates as
+the CPU client. Resolve periodic position differences modulo the 20 Å cell.
+The diagnostic stream reports completed moves, summed solver iterations,
+stop reason, energy, maximum and RMS force, maximum and RMS displacement
+and absolute energy change.
+
+The scheduled force phase evaluates the first proposal. A device predicate
+enables force replay only for valid descending retries. The terminal verdict
+guards the entire move independently of this predicate. Restoration precedes
+metric publication. For displacement use the saved position shifted by
+−H times the change in image counters, including moves beyond half a cell.

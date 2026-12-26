@@ -475,3 +475,20 @@ TEST(WilsonTrials, ProposeGatesForceReplayAndPreservesTerminalState) {
     ATV::cuda::to_cpu(data.frame, data.host);
     EXPECT_EQ(data.host.span(ATV::kAtom_x)[1], 0.5);
 }
+
+TEST(WilsonTrials, ProposeAlignsMetricOriginWithImageAndRestoresIt) {
+    TrialFrame data;
+    WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
+    trials.direction(data.box, 9, 18, nullptr);
+    trials.propose(data.box, 18, nullptr);
+    ATV::cuda::mixed_t previous[3];
+    ATV_CUDA_CHECK(cudaMemcpy(previous, trials.previous(), sizeof(previous),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_EQ(previous[1], 21);
+    EXPECT_EQ(previous[2], -8);
+    trials.restore(nullptr);
+    ATV_CUDA_CHECK(cudaMemcpy(previous, trials.previous(), sizeof(previous),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_EQ(previous[1], 1);
+    EXPECT_EQ(previous[2], 2);
+}

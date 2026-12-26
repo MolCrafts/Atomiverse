@@ -231,6 +231,44 @@ opt.build();
 opt.run(frame, 100);
 ```
 
+### Minimizing in molecular coordinates
+
+For a metal-unit Frame with type-0 bonds, this example relaxes lengths
+toward 1 Å. Each bond contributes 0.5 eV/Å² times the squared extension.
+
+```cpp
+#include "atomiverse/cuda/minimize/internal_coordinates.cuh"
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+
+ATV::BigInt relax_bonds(ATV::cpu::Frame& frame) {
+    ATV::cuda::minimizer::InternalCoordinates method{0.8, 0.2};
+    ATV::cuda::minimizer::Minimize opt;
+    opt.set_units("metal");
+    opt.set_optimizer_ref(method);
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{0.5}, {1.0}});
+    opt.add_criterion(ATV::cuda::ForceConverged{1e-6});
+    opt.build();
+    return opt.run(frame, 100);
+}
+```
+
+The arguments set initial inverse curvature and a step cap. The cap
+applies to lengths in run units and to angular increments in radians.
+Frame bonds, angles and signed proper torsions define the coordinates.
+Add evaluators for the physical energy terms you need. Use a fixed cell
+on one device with stable local atom rows and nonsingular geometry.
+Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
+Anchors retain their reactions and contribute to the virial. Only mobile
+atoms enter the Cartesian convergence test.
+
+Each fragment takes a Wilson step plus Cartesian descent in directions
+missing from the topology. All fragments share one backtracking decision.
+After 24 unsuccessful trials the optimizer restores the previous state and
+reports `internal_line_search_failed` through `opt.stop_reason()`. Check
+`opt.converged()` for success. After the run, `method.inner_iterations()`
+gives the total LSQR iterations across fragments and trials.
+
 ### Stopping a CUDA minimization
 
 Register criteria before calling `build()`. For example, given a metal-unit
@@ -257,12 +295,13 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
 }
 ```
 
-With FIRE, CG, steepest descent or L-BFGS and predicate-aware forces
-(`BondHarmonic` or `PairLJCut`), the driver submits the full move budget
+With FIRE, CG, steepest descent, internal coordinates or L-BFGS and
+predicate-aware forces (`BondHarmonic`, `AngleHarmonic`, `DihedralFourier`
+or `PairLJCut`), the driver submits the full move budget
 without polling for convergence. Choose a realistic budget because even
 inactive moves incur launch overhead. CG, steepest descent and L-BFGS stream
 trace records through fixed-size buffers. Host trace storage grows with the
-number of completed moves. FIRE keeps only the latest metrics. The driver
+number of completed moves. FIRE and internal coordinates keep only the latest metrics. The driver
 retrieves the verdict after submission, regardless of the trace budget.
 The first terminal vote freezes the state. Only completed moves count toward
 the return value, trace and output cadence. A zero budget evaluates the

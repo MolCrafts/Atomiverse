@@ -394,16 +394,17 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
         trials.direction(ctx.runtime.host_box, inverse_, cap_, stream, batch);
         return;
     }
-    if (ctx.at(Phase::convergence_check)) {
-        state_->conv.measure(ctx, trials.previous(), ctx.step + 1,
-                             state_->trace);
+    if (ctx.at(Phase::line_search)) {
+        // The next scheduled phase evaluates this trial. All retries
+        // must finish before any convergence measurements are taken.
+        trials.propose(ctx.runtime.host_box, cap_, stream);
         return;
     }
 
-    // Keep the force graph's predicate address stable across retries.
-    // Only a host-only plan needs to inspect the candidate before dispatch.
+    trials.judge(stream);
+    // Only a host-only plan inspects the candidate before dispatch.
     internal::TrialState host;
-    for (int i = 0; i < 24; ++i) {
+    for (int i = 1; i < 24; ++i) {
         trials.propose(ctx.runtime.host_box, cap_, stream);
         if (!batch) {
             ATV_CUDA_CHECK(cudaMemcpyAsync(&host, trials.device(), sizeof(host),
@@ -433,6 +434,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
             ctx.runtime.loop.status->reason = "internal_line_search_failed";
         }
     }
+    state_->conv.measure(ctx, trials.previous(), ctx.step + 1, state_->trace);
 }
 
 void InternalCoordinates::destroy(const DestroyContext&) {
