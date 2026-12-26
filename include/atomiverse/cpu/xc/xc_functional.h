@@ -80,6 +80,15 @@ enum class XCType {
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
+namespace internal {
+/// @brief Identify the Slater exchange models with local spin correlation.
+/// @param type Functional identity.
+/// @return True for VWN5 or Perdew–Zunger correlation.
+constexpr bool is_slater_lsda(XCType type) noexcept {
+    return type == XCType::LSDA || type == XCType::PZ81;
+}
+} // namespace internal
+
 /// @brief Whether a functional is one of the four pure PBE variants.
 /// @param type Functional identity. @return True for PBE/PBEsol/revPBE/RPBE.
 constexpr bool is_pbe_family(XCType type) noexcept {

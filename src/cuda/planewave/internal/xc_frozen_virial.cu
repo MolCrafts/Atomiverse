@@ -203,9 +203,9 @@ void evaluate_spin_frozen_virial(
     double density_scale, double omega, FrozenSpinWorkspaceView w,
     cudaStream_t stream) {
     const bool gga = cpu::xc::has_pbe_correlation(type);
-    if ((type != cpu::xc::XCType::LSDA && type != cpu::xc::XCType::PZ81 && !gga)
-        || ng < 1 || !std::isfinite(omega) || omega <= 0
-        || !std::isfinite(density_scale) || density_scale <= 0)
+    if ((!cpu::xc::internal::is_slater_lsda(type) && !gga) || ng < 1
+        || !std::isfinite(omega) || omega <= 0 || !std::isfinite(density_scale)
+        || density_scale <= 0)
         throw std::invalid_argument("spin frozen XC admission");
     const cufftDoubleComplex* input[2] = {alpha, beta};
     const double* G[3] = {gx, gy, gz};

@@ -57,11 +57,9 @@ __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
         exc_r[i] = 0.0;
         return;
     }
-    const double ra = rho * 0.5;
-    const double rb = rho * 0.5;
-
     if (pz81) {
-        const auto point = electronic::internal::pz81_point(ra, rb);
+        const auto point =
+            electronic::internal::pz81_point(rho * 0.5, rho * 0.5);
         exc_r[i] = point.energy_density / rho;
         vxc_r[i] = point.vrho_alpha;
         return;
@@ -180,7 +178,7 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 void internal::xc_lsda_pw_grid(cpu::xc::XCType type, const double* rho,
                                double* v, double* eps, int nr,
                                cudaStream_t stream) {
-    if (type != cpu::xc::XCType::LSDA && type != cpu::xc::XCType::PZ81)
+    if (!cpu::xc::internal::is_slater_lsda(type))
         throw std::invalid_argument("Local grid requires LSDA or PZ81");
     if (nr <= 0)
         return;
@@ -191,7 +189,7 @@ void internal::xc_lsda_pw_grid(cpu::xc::XCType type, const double* rho,
 void xc_lsda_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
                        const double* d_rho_b, double* d_vxc_a, double* d_vxc_b,
                        double* d_exc_r, int nr, cudaStream_t stream) {
-    if (type != cpu::xc::XCType::LSDA && type != cpu::xc::XCType::PZ81)
+    if (!cpu::xc::internal::is_slater_lsda(type))
         throw std::invalid_argument("Local grid requires LSDA or PZ81");
     if (nr <= 0)
         return;

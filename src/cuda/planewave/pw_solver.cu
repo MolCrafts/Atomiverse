@@ -74,7 +74,7 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
     // is admitted at Gamma only; restricted FD also on general meshes.
     return ((!spin && filling == electronic::Smearing::none) || fermi_dirac
             || valid_fixed_spin)
-           && (type == cpu::xc::XCType::LSDA || type == cpu::xc::XCType::PZ81
+           && (cpu::xc::internal::is_slater_lsda(type)
                || cpu::xc::has_pbe_correlation(type))
            && p.mesh.kg.kpoints.size() == p.mesh.gv_k.size()
            && ((p.mesh.gv_k.size() == 1
@@ -265,7 +265,7 @@ void PW::validate_members() const {
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
-    if (xc != cpu::xc::XCType::LSDA && xc != cpu::xc::XCType::PZ81
+    if (!cpu::xc::internal::is_slater_lsda(xc)
         && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
             "cuda::pw::PW::run: device XC supports LSDA, PZ81, PBE, PBEsol, "

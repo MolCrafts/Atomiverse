@@ -418,7 +418,7 @@ DeviceDensity::DeviceDensity(
     if (pulay_depth < 1)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");
-    if (xc_ != cpu::xc::XCType::LSDA && xc_ != cpu::xc::XCType::PZ81
+    if (!cpu::xc::internal::is_slater_lsda(xc_)
         && !cpu::xc::has_pbe_correlation(xc_))
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: device XC supports LSDA, PZ81, "
@@ -1181,11 +1181,6 @@ void DeviceDensity::spin_xc(const cufftDoubleComplex* up,
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "not a spin density object");
-    if (xc_ != cpu::xc::XCType::LSDA && xc_ != cpu::xc::XCType::PZ81
-        && !cpu::xc::has_pbe_correlation(xc_))
-        throw std::runtime_error(
-            "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
-            "only LSDA, PZ81 and the PBE family are implemented");
 
     const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
