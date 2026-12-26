@@ -8,6 +8,7 @@ import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
+from atomiverse import units
 from atomiverse.md import (
     MD,
     ChargeChargeAutocorr,
@@ -30,6 +31,7 @@ def cell(charged=True):
         atoms.insert("charge", np.zeros(2))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(40.0)
+    units.annotate(frame, "metal")
     return frame
 
 
@@ -74,6 +76,7 @@ def test_registration_requires_same_solver(observer):
 def test_run_requires_charge():
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(ConstPotBO(1).add_electrode(1, 0))
     with pytest.raises(RuntimeError, match="charge"):
         sim.run(cell(False), 0)
