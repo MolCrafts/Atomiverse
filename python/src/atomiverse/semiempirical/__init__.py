@@ -137,6 +137,11 @@ DFTB0 = _cpp.DFTB0
 #:     d.boundary = atv.DftbBoundary.cluster
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
+
+
+#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: ``method.with_forces = True`` before ``single_point(frame, method)``
+#: to publish analytic forces alongside energy and Mulliken charges.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are

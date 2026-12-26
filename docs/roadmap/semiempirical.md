@@ -69,8 +69,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only |
 | GFN1 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
-| GFN2 | ✓ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) |
-| GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [evidence](../../regressions/semiempirical/gfn2-xtb) |
+| GFN2 | ✓ | ○ | Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) |
+| GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [evidence](../../regressions/semiempirical/gfn2-xtb) |
 | IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
@@ -106,7 +106,7 @@ reference program is implemented.
 | DFTB3 | `semiempirical/dftb3` passed | Standard parameter/Hamiltonian closure and external E/F pins; current mixed-set snapshots are not DFTB+ values |
 | GFN0 | CPU and CUDA `Evaluate` passed five xTB 6.8.0 cases including ammonium in `semiempirical/gfn0-xtb/public.cpp`. FP64 energy, charges and signed forces also agree across backends on displaced geometries | Further elements and fractional occupations |
 | GFN1 | `semiempirical/gfn1-xtb` passed | CUDA and further element/variant coverage |
-| GFN2 | `semiempirical/gfn2-xtb` passed | Resolve earlier failure records against reproducible inputs; close external full-vector force accuracy before refactoring or CUDA promotion |
+| GFN2 | `semiempirical/gfn2-xtb/public.py` passes all 45 signed components against xtb 6.8.0. The component-only snapshot below refers to the archived 6.7.1 checks. | CUDA and larger-molecule total energy agreement |
 | IPEA | `semiempirical/ipea-xtb` passed | CUDA and further element/variant coverage |
 | TD-DFTB | `semiempirical/td-dftb` passed | Absolute external excitation evidence and response properties beyond excitation energies |
 

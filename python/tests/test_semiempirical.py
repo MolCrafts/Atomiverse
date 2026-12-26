@@ -808,7 +808,7 @@ class TestAM1BCCCharges:
 
 
 def test_gfn2_single_point_publishes_in_frame_order():
-    xyz = np.array([[0., 0., 0.], [1.10, 0., 0.], [-0.24, 0.93, 0.]])
+    xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
     method = av.GFN2(charge=0)
     assert not method.with_forces
     frame = _make_water_frame(xyz, _BOX_FORCE)
@@ -823,7 +823,9 @@ def test_gfn2_single_point_publishes_in_frame_order():
     method.with_forces = True
     frame = _make_water_frame(xyz[[0, 2, 1]], _BOX_FORCE)
     av.single_point(frame, method)
-    np.testing.assert_allclose(frame["atoms"]["charge"], np.array(charges)[[0, 2, 1]], atol=1e-7)
+    np.testing.assert_allclose(
+        frame["atoms"]["charge"], np.array(charges)[[0, 2, 1]], atol=1e-7
+    )
     assert frame["atoms"]["fx"][2] < -1
     with pytest.raises(AttributeError):
         method.last_energy = 0

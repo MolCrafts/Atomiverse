@@ -245,9 +245,9 @@ frame.box = cpu::Box::cubic(20.0);
 frame.meta.get(kEnergy) = 0;
 ```
 
-Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
-`-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`, plus `-DATV_BUILD_VIB=ON`
-for the Hessian section; MD/MINIMIZER/HF/PW/GPW/CUDA stay OFF).
+Build with `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`.
+Enable `ATV_BUILD_PYTHON` for the Python example and `ATV_BUILD_VIB` for
+the C++ Hessian section.
 
 ## Oracle {#oracle}
 
