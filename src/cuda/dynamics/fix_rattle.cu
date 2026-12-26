@@ -36,6 +36,24 @@ struct Direction {
     __device__ mixed_t dot(Direction b) const {
         return x * b.x + y * b.y + z * b.z;
     }
+
+    // The initial sweep projects on the reference direction. Later sweeps
+    // correct the squared length for the rotation of the bond.
+    __device__ mixed_t position_error(Direction r, mixed_t d2, int sweep,
+                                      mixed_t& residual) const {
+        const mixed_t len2 = r.dot(r);
+        residual = fabs(len2 - d2) / d2;
+        const mixed_t p2 = 2 * d2 - len2;
+        return sweep < 0 ? dot(r) - sqrt(d2)
+                         : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
+    }
+
+    __device__ mixed_t velocity_error(Direction dv, mixed_t length, mixed_t d2,
+                                      mixed_t& residual) const {
+        const mixed_t error = dot(dv);
+        residual = fabs(error) * length / d2;
+        return error;
+    }
 };
 enum class Projection { Position, Velocity, Reaction };
 // A segment belongs to one component, sparse row or endpoint.
@@ -212,11 +230,8 @@ __global__ void project_grid(GridProjection g, LoopHandle handle, bool captured,
             Direction b = l.direction[k];
             mixed_t error, residual;
             if (position) {
-                auto r = bond_vector(g.p, ij, g.box);
-                mixed_t d2 = g.d2[k], len2 = r.dot(r), p2 = 2 * d2 - len2;
-                residual = fabs(len2 - d2) / d2;
-                error = sweep < 0 ? b.dot(r) - sqrt(d2)
-                                  : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
+                error = b.position_error(bond_vector(g.p, ij, g.box), g.d2[k],
+                                         sweep, residual);
             } else {
                 Direction dv{g.vx[i] - g.vx[j], g.vy[i] - g.vy[j],
                              g.vz[i] - g.vz[j]};
@@ -232,8 +247,8 @@ __global__ void project_grid(GridProjection g, LoopHandle handle, bool captured,
                     residual = fabs(eq) / fmax(1., fabs(target));
                     error = eq / sqrt(r.dot(r));
                 } else {
-                    error = b.dot(dv);
-                    residual = fabs(error) * g.lambda[k] / g.d2[k];
+                    error =
+                        b.velocity_error(dv, g.lambda[k], g.d2[k], residual);
                 }
             }
             if (!isfinite(residual) || (residual > g.tol && sweep >= g.limit))
@@ -414,16 +429,13 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy,
             const mixed_t d2 = d2_table[k];
             mixed_t error, residual;
             if constexpr (Position) {
-                const auto r = bond_vector(p, pair[k], box);
-                const mixed_t len2 = r.dot(r);
-                residual = fabs(len2 - d2) / d2;
-                const mixed_t p2 = 2 * d2 - len2;
-                error = sweep < 0 ? b.dot(r) - sqrt(d2)
-                                  : sqrt(d2) - (p2 > 0 ? sqrt(p2) : mixed_t(0));
+                error = b.position_error(bond_vector(p, pair[k], box), d2,
+                                         sweep, residual);
             } else {
                 const auto [i, j] = pair[k];
-                error = b.dot({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]});
-                residual = fabs(error) * lambda[k] / d2;
+                error = b.velocity_error(
+                    {vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]}, lambda[k],
+                    d2, residual);
             }
             if (!isfinite(residual)) {
                 raise_force_fault(fault, ForceFault::kConstraint, pair[k].x);
