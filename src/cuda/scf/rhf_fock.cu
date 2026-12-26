@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -552,7 +553,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     int n_sph = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
-        n_cart += (L + 1) * (L + 2) / 2;
+        n_cart += cpu::scf::n_cart_of(L);
         n_sph += 2 * L + 1;
     }
     if (n_cart != n_ao_) {
@@ -584,19 +585,14 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     }
 
     // Host AO maps + phys-normed contraction
-    std::vector<int> h_L(static_cast<std::size_t>(n_shells));
     std::vector<int> h_ao_start(static_cast<std::size_t>(n_shells));
-    std::vector<int> h_atom_of(static_cast<std::size_t>(n_shells));
     std::vector<int> h_ao_shell(static_cast<std::size_t>(n_cart));
     std::vector<int> h_ao_cart(static_cast<std::size_t>(n_cart));
     int ao = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
-        h_L[static_cast<std::size_t>(s)] = L;
-        h_atom_of[static_cast<std::size_t>(s)] =
-            atom_of_mol_[static_cast<std::size_t>(s)];
         h_ao_start[static_cast<std::size_t>(s)] = ao;
-        const int ncart = (L + 1) * (L + 2) / 2;
+        const int ncart = cpu::scf::n_cart_of(L);
         for (int c = 0; c < ncart; ++c) {
             h_ao_shell[static_cast<std::size_t>(ao)] = s;
             h_ao_cart[static_cast<std::size_t>(ao)] = c;
@@ -613,7 +609,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                                             * static_cast<std::size_t>(n_prim_);
     std::vector<prec_t> h_alpha(nflat), h_coeff(nflat);
     for (int s = 0; s < n_shells; ++s) {
-        const int L = h_L[static_cast<std::size_t>(s)];
+        const int L = L_mol_[static_cast<std::size_t>(s)];
         const int off =
             ragged_ ? prim_off_[static_cast<std::size_t>(s)] : s * n_prim_;
         const int np = ragged_ ? nprim_[static_cast<std::size_t>(s)] : n_prim_;
@@ -646,12 +642,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_shell_coeff, h_coeff.data(), nflat * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(scf.d_shell_L, h_L.data(), n_shells * sizeof(int),
+    cudaMemcpyAsync(scf.d_shell_L, L_mol_.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(d_ao_start, h_ao_start.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(scf.d_shell_atom, h_atom_of.data(), n_shells * sizeof(int),
-                    cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(scf.d_shell_atom, atom_of_mol_.data(),
+                    n_shells * sizeof(int), cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_ao_shell, h_ao_shell.data(), n_cart * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_ao_cart, h_ao_cart.data(), n_cart * sizeof(int),
@@ -748,8 +744,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             n, n_prim_, stream);
     } else {
         scf.hermite = std::make_shared<HermiteIntegrals>();
-        scf.hermite->build(scf, h_L, h_atom_of, nprim_, prim_off_, spherical_,
-                           handle, d_T_, d_V_, stream);
+        scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
+                           spherical_, handle, d_T_, d_V_, stream);
     }
 
     // Hcore = T + V

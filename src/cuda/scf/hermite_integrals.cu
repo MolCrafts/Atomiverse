@@ -519,26 +519,24 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     b.coeff = ws.d_shell_coeff;
     std::vector<Shell> shells;
     std::vector<Power> powers, triples;
-    int ao = 0, max_nc = 0;
-    for (int i = 0; i < ws.n_shells; i++) {
-        int l = angular[i], nc = cpu::scf::n_cart_of(l),
-            ns = spherical ? 2 * l + 1 : nc;
-        shells.push_back({l, atoms[i], count[i], offset[i], b.nc, ao, nc, ns});
-        int components[cpu::scf::kMaxNCart][3];
-        cpu::scf::fill_cart_comps(l, components);
-        for (int j = 0; j < nc; j++)
-            powers.push_back(
-                {components[j][0], components[j][1], components[j][2]});
-        b.nc += nc;
-        ao += ns;
-        max_nc = std::max(max_nc, nc);
-    }
     for (int l = 0; l <= order; l++) {
         int components[(order + 1) * (order + 2) / 2][3];
         cpu::scf::fill_cart_comps(l, components);
         for (int j = 0; j < cpu::scf::n_cart_of(l); j++)
             triples.push_back(
                 {components[j][0], components[j][1], components[j][2]});
+    }
+    int ao = 0, max_nc = 0;
+    for (int i = 0; i < ws.n_shells; i++) {
+        int l = angular[i], nc = cpu::scf::n_cart_of(l),
+            ns = spherical ? 2 * l + 1 : nc;
+        shells.push_back({l, atoms[i], count[i], offset[i], b.nc, ao, nc, ns});
+        // Each degree in the simplex already follows the AO ordering.
+        const auto first = triples.begin() + size_through(l - 1);
+        powers.insert(powers.end(), first, first + nc);
+        b.nc += nc;
+        ao += ns;
+        max_nc = std::max(max_nc, nc);
     }
     s.upload(ws.d_nprim, count, stream);
     s.upload(ws.d_prim_off, offset, stream);
