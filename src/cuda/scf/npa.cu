@@ -8,6 +8,7 @@
 #include "atomiverse/cuda/scf/uhf.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <numeric>
 
 namespace ATV::cuda::scf {
@@ -55,17 +56,17 @@ __global__ void gather(const NpaBlock* blocks, const int* rows,
 // Scale the eigenvectors of Sbar to whiten the radial problem, or
 // retain an unscaled copy for the symmetric Gram inverse square root.
 __global__ void scale(const double* u, double* scaled, const double* eigen,
-                      int r, const int* info, int* error, bool gram) {
-    const int b = blockIdx.x;
-    if (info[b] || (gram && info[1]))
+                      int r, int elements, const int* info, int* error,
+                      bool gram) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= elements)
+        return;
+    if (i % (r * r) == 0 && (info[i / (r * r)] || (gram && info[1])))
         atomicOr(error, 1);
-    for (int ij = threadIdx.x; ij < r * r; ij += blockDim.x) {
-        const double e = eigen[b * r + ij / r];
-        if (!(e > (gram ? Basis::rank_cutoff : 0.0)) || !isfinite(e))
-            atomicOr(error, 2);
-        const int i = b * r * r + ij;
-        scaled[i] = u[i] / sqrt(e);
-    }
+    const double e = eigen[i / r];
+    if (!(e > (gram ? Basis::rank_cutoff : 0.0)) || !isfinite(e))
+        atomicOr(error, 2);
+    scaled[i] = u[i] / sqrt(e);
 }
 
 __global__ void scatter(const NpaBlock* blocks, const int* indices, int n,
@@ -90,22 +91,18 @@ __global__ void scatter(const NpaBlock* blocks, const int* indices, int n,
     }
 }
 
-__global__ void orthogonality(const double* gram, int n, int* error) {
-    __shared__ Sum::TempStorage storage;
-    double squared = 0;
-    for (int i = threadIdx.x; i < n * n; i += blockDim.x) {
+__global__ void squared_residual(double* gram, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n * n) {
         const double e = gram[i] - double(i % n == i / n);
-        squared += e * e;
+        gram[i] = e * e;
     }
-    constexpr double tol = Basis::orthogonality_tolerance;
-    const double norm_squared = Sum(storage).Sum(squared);
-    if (threadIdx.x == 0 && !(norm_squared < tol * tol))
-        atomicOr(error, 8);
 }
 
 __global__ void populations(const int* offsets, const int* columns,
                             const double* a, const double* b, int n, int na,
-                            int nb, double* out, const int* error) {
+                            int nb, double* out, const int* error,
+                            const double* norm_squared) {
     __shared__ Sum::TempStorage storage;
     const int atom = blockIdx.x, spin = blockIdx.y;
     const int start = offsets[atom], count = offsets[atom + 1] - start;
@@ -118,8 +115,10 @@ __global__ void populations(const int* offsets, const int* columns,
     const double total = Sum(storage).Sum(value);
     if (threadIdx.x == 0) {
         out[atom * 2 + spin] = total;
-        if (!atom && !spin)
-            out[2 * gridDim.x] = *error;
+        if (!atom && !spin) {
+            constexpr double tol = Basis::orthogonality_tolerance;
+            out[2 * gridDim.x] = *error | (*norm_squared < tol * tol ? 0 : 8);
+        }
     }
 }
 } // namespace
@@ -251,7 +250,11 @@ void NpaDevice::build(const Basis& basis) {
             scratch_, r, scratch_ + 9 * nn, &size, params_, count));
         work_size_ = std::max(size, work_size_);
     }
-    ATV_CUDA_CHECK(device_malloc(&work_, work_size_ * sizeof(double)));
+    // The radial solves and final Gram check share one stream and workspace.
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, reduce_bytes_, scratch_,
+                                          scratch_ + nn, nn, stream));
+    ATV_CUDA_CHECK(device_malloc(
+        &work_, std::max(reduce_bytes_, work_size_ * sizeof(double))));
     for (int i = 0; i < 3; ++i) {
         auto& ws = spaces_[i];
         if (!ws.n)
@@ -306,7 +309,9 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
                                             r * r, count));
         };
         diagonalize(s);
-        scale<<<count, threads, 0, stream>>>(s, u, eig, r, info_, error, false);
+        const int elements = count * r * r;
+        scale<<<(elements + threads - 1) / threads, threads, 0, stream>>>(
+            s, u, eig, r, elements, info_, error, false);
         product(N, p, u, tmp);
         product(T, u, tmp, p);
         diagonalize(p);
@@ -334,7 +339,8 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
         }
         check(cublasDgemm(blas_, T, N, m, m, n, &one, a, n, s, n, &zero, p, m));
         const int* status = gram_[i].enqueue(ctx_, space);
-        scale<<<1, threads, 0, stream>>>(u, tmp, eig, m, status, error, true);
+        scale<<<(m * m + threads - 1) / threads, threads, 0, stream>>>(
+            u, tmp, eig, m, m * m, status, error, true);
         check(
             cublasDgemm(blas_, N, T, m, m, m, &one, tmp, m, u, m, &zero, v, m));
         check(cublasDgemm(blas_, N, N, n, m, m, &one, a, n, v, m, &zero,
@@ -343,7 +349,10 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
     }
     check(cublasDgemm(blas_, N, N, n, n, n, &one, ws.S, n, q, n, &zero, s, n));
     check(cublasDgemm(blas_, T, N, n, n, n, &one, q, n, s, n, &zero, p, n));
-    orthogonality<<<1, threads, 0, stream>>>(p, n, error);
+    squared_residual<<<(nn + threads - 1) / threads, threads, 0, stream>>>(p,
+                                                                           n);
+    ATV_CUDA_CHECK(
+        cub::DeviceReduce::Sum(work_, reduce_bytes_, p, eig, nn, stream));
     if (na)
         check(cublasDgemm(blas_, T, N, n, na, n, &one, q, n, alpha, n, &zero, s,
                           n));
@@ -352,7 +361,7 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
                           n));
     populations<<<dim3(atoms_, 2), threads, 0, stream>>>(
         indices_ + 3 * n, indices_ + 2 * n, s, beta ? p : s, n, na, nb, output_,
-        error);
+        error, eig);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, output_,
                                    (2 * atoms_ + 1) * sizeof(double),

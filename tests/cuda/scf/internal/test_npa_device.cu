@@ -41,4 +41,45 @@ TEST(NpaDevice, EvaluateMatchesCpuForWeightedValenceAndOpenShell) {
     }
     ATV_CUDA_CHECK(cudaFree(device));
 }
+
+TEST(NpaDevice, EvaluateRejectsNonorthogonalityBeyondFirstTile) {
+    constexpr int n = 33;
+    cpu::scf::internal::NpaBasis basis;
+    basis.dimension = n;
+    basis.species.assign(n, 1);
+    std::vector<double> data(2 * n * n);
+    for (int i = 0; i < n; ++i) {
+        basis.groups.push_back({i, 0, 0, 1, {{i}}});
+        data[i * (n + 1)] = data[n * n + i * (n + 1)] = 1.;
+    }
+    double* device = nullptr;
+    const auto bytes = data.size() * sizeof(double);
+    ATV_CUDA_CHECK(cudaMalloc(&device, bytes));
+    cuda::Frame frame;
+    NpaDevice property({nullptr, frame, 0});
+    property.build(basis);
+    SCFWorkspace ws;
+    ws.n = ws.n_occ = n;
+    ws.S = device;
+    ws.C = device + n * n;
+    auto evaluate = [&] {
+        ATV_CUDA_CHECK(
+            cudaMemcpy(device, data.data(), bytes, cudaMemcpyHostToDevice));
+        property.evaluate(ws, nullptr);
+        ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+    };
+    evaluate();
+    for (const auto& atom : property.result())
+        EXPECT_NEAR(atom[0], 1., 1e-12);
+    // An asymmetric final pair cannot be whitened by a symmetric solve.
+    data[n * n - 2] = 1e-5;
+    evaluate();
+    try {
+        property.result();
+        FAIL() << "accepted a nonorthogonal basis";
+    } catch (const std::runtime_error& e) {
+        EXPECT_STREQ(e.what(), "NPA: nonorthogonal natural orbitals");
+    }
+    ATV_CUDA_CHECK(cudaFree(device));
+}
 } // namespace ATV::cuda::scf::internal

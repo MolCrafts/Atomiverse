@@ -34,6 +34,7 @@ class NpaDevice {
     int* indices_ = nullptr;
     double* weights_ = nullptr;
     double* scratch_ = nullptr;
+    std::size_t reduce_bytes_ = 0;
     double* work_ = nullptr;
     int* info_ = nullptr;
     double* output_ = nullptr;

@@ -63,7 +63,10 @@ batched Jacobi solves. If S̄ = U diag(s) Uᵀ, set R = U diag(s⁻¹ᐟ²).
 Diagonalize RᵀP̄R = V diag(ε) Vᵀ. Then RV solves the generalized problem
 because RᵀS̄R = I. Scatter RV in descending ε order with the valence
 weights. Each Gram inverse square root uses the resident SCF eigensolver
-and device column scaling. A CUB block sums the squared projections for
+and scales its eigenvectors in parallel over matrix elements. For the
+final check, threads square the entries of CᵀSC − I in place and CUB
+sums the entire matrix using the radial solver workspace. The square
+root of this sum must be below 1e-9. A block sums squared projections for
 each atom and spin. Only the spin traces and a status word return to the
 host. The extra radial work is O(Σ r³) for group sizes r. Matrix products
 and storage retain the dense costs above.
