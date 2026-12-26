@@ -13,9 +13,9 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
-#include "atomiverse/cpu/potentials/special_scale.h"
 
 namespace ATV::internal {
 struct Charmm14;
@@ -190,13 +190,6 @@ class PairLJCut : public Pair {
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
     void refresh_cutoff_();
 
-    /// @brief Rebuild `filtered_{numneigh,firstneigh,neighbors}` from
-    /// `pairs` by walking each owner i's neighbors, resolving partner
-    /// tags, and dropping any pair (i,j) whose j_tag appears in i's
-    /// excluded set. Called from `compute()` when the source list or its
-    /// version changes.
-    void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
-
     double epsilon_, sigma_;
 
     /// Per-type coefficient table (LAMMPS `init_one`, `core/lj_type_table.h`).
@@ -225,19 +218,7 @@ class PairLJCut : public Pair {
     // unchanged. Default true to preserve behavior for pressure/NPT runs.
     bool compute_stress_ = true;
 
-    /// True when any of s12/s13/s14 != 1 — activates filtered CSR.
-    bool any_special_ = false;
-    md::SpecialScaleTable special_;
-
-    // Special-filtered neighbor CSR (+ per-pair scale parallel to neighbors).
-    std::vector<int> filtered_neighbors_;
-    std::vector<int> filtered_numneigh_;
-    std::vector<int> filtered_firstneigh_;
-    std::vector<double> filtered_scale_;
-    int filtered_inum_ = 0;
-    // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* filtered_source_ = nullptr;
-    unsigned long long filtered_version_ = 0;
+    internal::SpecialPairRows special_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 

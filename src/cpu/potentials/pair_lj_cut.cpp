@@ -167,7 +167,6 @@ PairLJCut PairLJCut::set_energy_shift(bool on) && {
 }
 
 void PairLJCut::build(const BuildContext& ctx) {
-    filtered_source_ = nullptr;
     loop_.reset();
     // No "did you remember to set coefficients?" check is needed: the per-type
     // constructor refuses an empty list, so a PairLJCut cannot exist in that state.
@@ -196,61 +195,7 @@ void PairLJCut::build(const BuildContext& ctx) {
     }
     // The tail's type counts belong to this build's Frame.
     tail_ready_ = false;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    any_special_ = special_.active();
-    special_.clear();
-    if (!any_special_)
-        return;
-    const int n_owners = ctx.frame.nlocal();
-    special_.rebuild(ctx.frame, n_owners);
-}
-
-void PairLJCut::rebuild_filtered_list(const Frame& f,
-                                      const md::PairList& pairs) {
-    // Drop scale-0 specials; keep partial/full with per-pair scale.
-    // Rebuilds with every NL version advance so multi-rank Migrate stays safe.
-    const int n = pairs.inum;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    special_.rebuild(f, f.nlocal());
-    filtered_inum_ = n;
-    filtered_numneigh_.assign(f.n_total(), 0);
-    filtered_firstneigh_.assign(f.n_total(), 0);
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_neighbors_.reserve(pairs.total_pairs);
-    const int* numneigh = pairs.numneigh.data();
-    const int* firstneigh = pairs.firstneigh.data();
-    const int* neighbors = pairs.neighbors.data();
-    const TagInt* __restrict tag = f.span(kAtom_tag);
-
-    for (int ii = 0; ii < n; ++ii) {
-        const int i = pairs.ilist[ii];
-        const int off = firstneigh[i];
-        const int jn = numneigh[i];
-        filtered_firstneigh_[i] = static_cast<int>(filtered_neighbors_.size());
-        int kept = 0;
-        for (int jj = 0; jj < jn; ++jj) {
-            const int j = neighbors[off + jj];
-            const double sc = special_.scale_owner(i, tag[j]);
-            if (sc == 0.0)
-                continue;
-            // Exclusions alone leave unit weights. Materialize the parallel
-            // array only at the first non-unit survivor, including its prefix.
-            if (sc != 1.0 && filtered_scale_.empty()) {
-                filtered_scale_.reserve(pairs.total_pairs);
-                filtered_scale_.resize(filtered_neighbors_.size(), 1.0);
-            }
-            if (sc != 1.0 || !filtered_scale_.empty())
-                filtered_scale_.push_back(sc);
-            filtered_neighbors_.push_back(j);
-            ++kept;
-        }
-        filtered_numneigh_[i] = kept;
-    }
+    special_.build(ctx.frame, s12_, s13_, s14_);
 }
 
 namespace {
@@ -661,10 +606,6 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
     const int n_force = cpu::force_count(ctx);
-    // Exclusion-filtered CSR (built once per NL rebuild). See
-    // `rebuild_filtered_list` for the invariant. When no exclusions are
-    // configured we iterate the upstream CSR directly — no copy, no
-    // allocation, no per-pair branch.
     // Rows (and with them types) change only at a neighbor rebuild. A type
     // outside the table, e.g. one an MC insertion introduced after build(),
     // would index past it; refuse it at the rebuild that brings it in.
@@ -682,31 +623,13 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         types_version_ = pairs.version;
     }
 
-    const bool use_filtered = any_special_;
-    if (use_filtered
-        && (filtered_source_ != &pairs || pairs.version != filtered_version_)) {
-        rebuild_filtered_list(f, pairs);
-        filtered_version_ = pairs.version;
-        filtered_source_ = &pairs;
-    }
-
     // LAMMPS-style vflag gating: skip the 6-component pair virial when no
     // stress consumer is active (plain NVE); forces/energy are unaffected.
     const bool do_virial = compute_stress_ && ctx.stress_requested;
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
 
-    // Filtered CSR without excluded pairs (optional weights per slot),
-    // or the upstream CSR directly — no copy, no per-pair branch.
-    const md::PairRows rows = use_filtered
-                                  ? md::PairRows{filtered_inum_,
-                                                 pairs.ilist.data(),
-                                                 filtered_numneigh_.data(),
-                                                 filtered_firstneigh_.data(),
-                                                 filtered_neighbors_.data(),
-                                                 &pairs,
-                                                 pairs.version}
-                                  : md::PairRows::of(pairs);
+    const auto [rows, scales] = special_.rows(f, pairs);
 
     // Only the per-type table indexes by the force-field type.
     const int* __restrict k_type =
@@ -714,9 +637,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     LJCutKernel base;
     base.type = k_type;
     base.tab = table_ ? table_->pairs().data() : nullptr;
-    base.scales = use_filtered && !filtered_scale_.empty()
-                      ? filtered_scale_.data()
-                      : nullptr;
+    base.scales = scales;
     base.ntypes = n_types_;
     base.rc_sq = cutoff_sq_;
     base.sig6 = sigma6_;
@@ -799,32 +720,12 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 
 void PairLJCut::destroy(const DestroyContext& ctx) {
     (void)ctx;
-    special_.clear();
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_numneigh_.clear();
-    filtered_firstneigh_.clear();
-    filtered_inum_ = 0;
-    filtered_version_ = 0;
-    filtered_source_ = nullptr;
+    special_ = {};
     loop_.reset();
     types_source_ = nullptr;
-    any_special_ = false;
 }
 
-std::size_t PairLJCut::memory_bytes() const {
-    // `size()` (live elements) ≈ resident pages — see PairList::bytes.
-    std::size_t n = 0;
-    n += (filtered_neighbors_.size() + filtered_numneigh_.size()
-          + filtered_firstneigh_.size())
-         * sizeof(int);
-    n += filtered_scale_.size() * sizeof(double);
-    for (const auto& list : special_.by_owner)
-        n += list.capacity() * sizeof(std::pair<std::int64_t, double>);
-    n += special_.tag_to_owner.size()
-         * (sizeof(std::int64_t) + sizeof(int) + 16);
-    return n;
-}
+std::size_t PairLJCut::memory_bytes() const { return special_.memory_bytes(); }
 
 } // namespace cpu
 } // namespace ATV

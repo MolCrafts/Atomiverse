@@ -63,64 +63,9 @@ PairCoulCut PairCoulCut::set_special_bonds(double s12, double s13,
 void PairCoulCut::build(const BuildContext& ctx) {
     // LAMMPS `force->qqrd2e` of the run unless the model states its own.
     qqr2e_ = coulomb_ > 0.0 ? coulomb_ : ctx.runtime.units.coulomb_constant();
-    filtered_source_ = nullptr;
     loop_.reset();
 
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    any_special_ = special_.active();
-    special_.clear();
-    if (!any_special_)
-        return;
-    const int n_owners = ctx.frame.nlocal();
-    special_.rebuild(ctx.frame, n_owners);
-}
-
-void PairCoulCut::rebuild_filtered_list(const Frame& f,
-                                        const md::PairList& pairs) {
-    const int n = pairs.inum;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    special_.rebuild(f, f.nlocal());
-
-    filtered_inum_ = n;
-    filtered_numneigh_.assign(f.n_total(), 0);
-    filtered_firstneigh_.assign(f.n_total(), 0);
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_neighbors_.reserve(pairs.total_pairs);
-
-    const int* numneigh = pairs.numneigh.data();
-    const int* firstneigh = pairs.firstneigh.data();
-    const int* neighbors = pairs.neighbors.data();
-    const TagInt* __restrict tag = f.span(kAtom_tag);
-
-    for (int ii = 0; ii < n; ++ii) {
-        const int i = pairs.ilist[ii];
-        const int off = firstneigh[i];
-        const int jn = numneigh[i];
-        filtered_firstneigh_[i] = static_cast<int>(filtered_neighbors_.size());
-        int kept = 0;
-        for (int jj = 0; jj < jn; ++jj) {
-            const int j = neighbors[off + jj];
-            const double sc = special_.scale_owner(i, tag[j]);
-            if (sc == 0.0)
-                continue;
-            // Exclusions alone leave unit weights. Materialize the parallel
-            // array only at the first non-unit survivor, including its prefix.
-            if (sc != 1.0 && filtered_scale_.empty()) {
-                filtered_scale_.reserve(pairs.total_pairs);
-                filtered_scale_.resize(filtered_neighbors_.size(), 1.0);
-            }
-            if (sc != 1.0 || !filtered_scale_.empty())
-                filtered_scale_.push_back(sc);
-            filtered_neighbors_.push_back(j);
-            ++kept;
-        }
-        filtered_numneigh_[i] = kept;
-    }
+    special_.build(ctx.frame, s12_, s13_, s14_);
 }
 
 namespace {
@@ -322,31 +267,14 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
 
-    const bool use_filtered = any_special_;
-    if (use_filtered
-        && (filtered_source_ != &pairs || pairs.version != filtered_version_)) {
-        rebuild_filtered_list(f, pairs);
-        filtered_version_ = pairs.version;
-        filtered_source_ = &pairs;
-    }
-    const md::PairRows rows = use_filtered
-                                  ? md::PairRows{filtered_inum_,
-                                                 pairs.ilist.data(),
-                                                 filtered_numneigh_.data(),
-                                                 filtered_firstneigh_.data(),
-                                                 filtered_neighbors_.data(),
-                                                 &pairs,
-                                                 pairs.version}
-                                  : md::PairRows::of(pairs);
+    const auto [rows, scales] = special_.rows(f, pairs);
 
     CoulCutKernel kernel;
     kernel.px = f.span(kAtom_x);
     kernel.py = f.span(kAtom_y);
     kernel.pz = f.span(kAtom_z);
     kernel.q = f.span(kAtom_charge);
-    kernel.scales = use_filtered && !filtered_scale_.empty()
-                        ? filtered_scale_.data()
-                        : nullptr;
+    kernel.scales = scales;
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
     const md::PairTotals sums = loop_.run(ctx, rows, kernel);
@@ -358,16 +286,8 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
 }
 
 void PairCoulCut::destroy(const DestroyContext&) {
-    special_.clear();
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_numneigh_.clear();
-    filtered_firstneigh_.clear();
-    filtered_inum_ = 0;
-    filtered_version_ = 0;
-    filtered_source_ = nullptr;
+    special_ = {};
     loop_.reset();
-    any_special_ = false;
 }
 
 } // namespace cpu
