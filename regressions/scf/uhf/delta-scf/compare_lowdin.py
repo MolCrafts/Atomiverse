@@ -20,19 +20,19 @@ for line in Path(__file__).with_name("lowdin.jsonl").read_text().splitlines():
     pin = json.loads(line)
     i, style = pin["from_mo"], pin["mom_style"]
     pending.remove((i, style))
-    n2 = i == 6
-    count = 7 if n2 else 5
+    count = pin["to_mo"]
+    n2 = pin["geom"] == "n2"
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.array([7, 7] if n2 else [8, 1, 1], dtype=np.uint32))
     atoms.insert("mass", np.array([14., 14.] if n2 else [16., 1., 1.]))
-    atoms.insert("x", np.zeros(2 if n2 else 3))
+    atoms.insert("x", np.zeros(pin["natm"]))
     atoms.insert("y", np.zeros(2) if n2 else np.array([0., .7572, -.7572]))
     atoms.insert("z", np.array([0., 1.0977] if n2 else [.1173, -.4692, -.4692]))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(20.)
-    method = UHF("STO-3G", count, count, tol=1e-12, max_iter=200)
+    method = UHF("STO-3G", pin["nocc"], pin["nocc"], tol=pin["conv_tol"], max_iter=200)
     method.conv_tol_grad = 1e-9
     result = method.delta_scf(frame, i, count, style, lowdin=True)
     if not (result.converged and pin["ground_converged"] and pin["converged"]):
@@ -44,14 +44,12 @@ for line in Path(__file__).with_name("lowdin.jsonl").read_text().splitlines():
     for name in ("charge", "spin"):
         field = "lowdin_" + name
         actual = getattr(result, field)
-        expected = pin[field]
-        total = pin[name]
-        pinned_sum = pin[name + "_sum"]
-        check_population(actual, expected, pinned_sum, total)
-        errors[name] = float(np.max(np.abs(actual - expected)))
+        reference = pin[field], pin[name + "_sum"], pin[name]
+        check_population(actual, *reference)
+        errors[name] = float(np.max(np.abs(actual - pin[field])))
         if i == 3:
             with np.testing.assert_raises(AssertionError):
-                check_population(np.array(pin["ground_" + name]), expected, pinned_sum, total)
+                check_population(np.array(pin["ground_" + name]), *reference)
     print(json.dumps(dict(pyscf=pin["pyscf"], promotion=[i, count], style=style,
                           max_errors=errors)))
 if pending:
