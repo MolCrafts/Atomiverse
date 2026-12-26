@@ -149,6 +149,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairCoulDSF",
         "PairCoulWolf",
         "PairCoulCut",
+        "PairGaussianCoul",
         "CoulLong",
         "NeighborList",
         "BondHarmonic",
@@ -608,6 +609,7 @@ class TestCoulombSurface:
         from atomiverse.potentials.pair import CoulCut
 
         assert av.PairCoulCut is CoulCut
+        assert av.PairGaussianCoul is av.potentials.pair.GaussianCoul
         assert av.PairCoulDSF is av.potentials.pair.CoulDSF
         assert av.PairCoulWolf is av.potentials.pair.CoulWolf
 

@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
@@ -70,6 +71,21 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Gaussian = cpu::PairGaussianCoul;
+    nb::class_<Gaussian>(
+        m, "PairGaussianCoul",
+        "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "
+        "In metal units cutoff is in Å and eta_by_type holds inverse widths "
+        "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
+        "Cover every type or pass [] for all points. Gaussian self energy "
+        "is included by default. Charges come from the frame.")
+        .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
+             nb::arg("eta_by_type"), nb::arg("include_self") = true)
+        .def_prop_ro("cutoff",
+                     [](const Gaussian& term) { return term.pair_cutoff(); })
+        .def_prop_ro("eta_by_type", &Gaussian::eta_by_type)
+        .def_prop_ro("include_self", &Gaussian::include_self);
+
     using Gb = cpu::GbObc2;
     auto gb = nb::class_<Gb>(
         m, "GbObc2",
