@@ -84,7 +84,6 @@ void cholesky_solve(int n, const std::vector<double>& A,
 
 void matvec(const std::vector<double>& A, int n, const std::vector<double>& x,
             std::vector<double>& y) {
-    y.assign(static_cast<std::size_t>(n), 0.0);
     for (int i = 0; i < n; ++i) {
         double s = 0.0;
         for (int j = 0; j < n; ++j)
@@ -158,15 +157,6 @@ double ConstPotBO::electrode_potential(std::size_t ie) const {
     return groups_[ie].psi;
 }
 
-void ConstPotBO::ensure_aspc_() {
-    if (predictor_order <= 0) {
-        aspc_.reset();
-        return;
-    }
-    if (!aspc_ || aspc_->order() != predictor_order)
-        aspc_ = std::make_unique<electrodes::ChargeASPC>(predictor_order);
-}
-
 void ConstPotBO::build(const BuildContext& ctx) {
     qqrd2e_ = ctx.runtime.units.coulomb_constant();
     potential_units_ = ctx.runtime.units.electric_potential;
@@ -187,22 +177,22 @@ void ConstPotBO::build(const BuildContext& ctx) {
     build_matrix_(ctx.frame);
     matrix_ready_ = true;
     total_Q_.assign(groups_.size(), 0.0);
-    ensure_aspc_();
+    aspc_.prepare_(static_cast<int>(elec_atoms_.size()));
+    aspc_.select_order_(std::max(0, predictor_order));
     last_iters_ = 0;
     last_used_predictor_ = false;
 }
 
 void ConstPotBO::launch(const LaunchContext& ctx) {
+    sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
     const bool changed_projection =
-        constrained_.empty() && (electroneutrality != !responses_.empty());
+        constrained_.empty() && (electroneutrality != !multipliers_.empty());
     if (!matrix_ready_ || rebuild_matrix_every_step || changed_projection
         || use_cg != A_work_.empty()) {
-        collect_electrodes_(ctx.frame);
         build_matrix_(ctx.frame);
         matrix_ready_ = true;
     }
-    sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
-    ensure_aspc_();
+    aspc_.select_order_(std::max(0, predictor_order));
     build_rhs_(ctx.frame);
     const bool use_history = !ctx.runtime.exec.initializing_forces
                              && !ctx.runtime.exec.trial_evaluation;
@@ -211,8 +201,8 @@ void ConstPotBO::launch(const LaunchContext& ctx) {
     ChargePacker::forward(ctx);
     if (write_electrode_forces)
         write_electrode_forces_(ctx.frame);
-    if (use_history && aspc_)
-        aspc_->record(aspc_record_);
+    if (use_history && predictor_order > 0)
+        aspc_.record(aspc_record_);
 }
 
 void ConstPotBO::destroy(const DestroyContext&) {
@@ -227,8 +217,7 @@ void ConstPotBO::destroy(const DestroyContext&) {
     schur_.shrink_to_fit();
     A_.clear();
     A_.shrink_to_fit();
-    if (aspc_)
-        aspc_->reset();
+    aspc_.reset();
     last_iters_ = 0;
     last_used_predictor_ = false;
 }
@@ -273,12 +262,24 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame) {
     const int m = static_cast<int>(elec_atoms_.size());
     Q_.assign(static_cast<std::size_t>(m), 0.0);
     b_.assign(static_cast<std::size_t>(m), 0.0);
-    is_elec_.resize(frame.nlocal());
+    is_elec_.resize(frame.capacity());
     ion_field_.resize(m);
     solved_psi_.clear();
     solved_psi_.reserve(groups_.size());
     aspc_record_.reserve(m);
-    A_.assign(static_cast<std::size_t>(m) * m, 0.0);
+    A_.resize(static_cast<std::size_t>(m) * m);
+    A_work_.reserve(A_.size());
+    cg_r_.resize(m);
+    cg_p_.resize(m);
+    cg_product_.resize(m);
+    cg_guess_.resize(m);
+    // Keep the optional neutrality column even while it is inactive.
+    const auto columns = std::max<std::size_t>(1, constrained_.size());
+    responses_.resize(columns);
+    for (auto& response : responses_)
+        response.resize(m);
+    schur_.reserve(columns * columns);
+    multipliers_.reserve(columns);
 }
 
 void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
@@ -379,16 +380,16 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame) {
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
     const int n = constrained_.empty() ? int(electroneutrality)
                                        : static_cast<int>(constrained_.size());
-    responses_.resize(n);
+    if (constrained_.empty())
+        std::fill(column_.begin(), column_.end(), electroneutrality ? 0 : -1);
     schur_.assign(static_cast<std::size_t>(n) * n, 0.0);
     multipliers_.resize(n);
     for (int e = 0; e < n; ++e) {
         auto& u = responses_[e];
-        u.resize(m);
+        auto& indicator = use_cg ? cg_guess_ : u;
         for (int i = 0; i < m; ++i)
-            u[i] = column_[i] == e ? 1.0 : 0.0;
+            indicator[i] = column_[i] == e ? 1.0 : 0.0;
         if (use_cg) {
-            const auto indicator = u;
             std::fill(u.begin(), u.end(), 0.0);
             cg_solve_(A_, m, indicator, u);
         } else {
@@ -480,17 +481,14 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame) {
 
 int ConstPotBO::cg_solve_(const std::vector<double>& A, int n,
                           const std::vector<double>& b,
-                          std::vector<double>& x) const {
-    // Classical CG for SPD A. x is the initial guess (in/out).
-    std::vector<double> Ax(static_cast<std::size_t>(n));
-    std::vector<double> r(static_cast<std::size_t>(n));
-    std::vector<double> p(static_cast<std::size_t>(n));
-    std::vector<double> Ap(static_cast<std::size_t>(n));
-
-    matvec(A, n, x, Ax);
+                          std::vector<double>& x) {
+    auto& r = cg_r_;
+    auto& p = cg_p_;
+    auto& Ap = cg_product_;
+    matvec(A, n, x, Ap);
     for (int i = 0; i < n; ++i)
         r[static_cast<std::size_t>(i)] =
-            b[static_cast<std::size_t>(i)] - Ax[static_cast<std::size_t>(i)];
+            b[static_cast<std::size_t>(i)] - Ap[static_cast<std::size_t>(i)];
     p = r;
     double rsold = dot(r, r);
     const double bnorm = std::sqrt(std::max(dot(b, b), 1e-300));
@@ -543,8 +541,8 @@ void ConstPotBO::solve_(bool use_history) {
     last_used_predictor_ = false;
     last_iters_ = 0;
     if (use_cg) {
-        std::vector<double> guess;
-        if (use_history && aspc_ && aspc_->predict(guess)
+        auto& guess = cg_guess_;
+        if (use_history && predictor_order > 0 && aspc_.predict(guess)
             && static_cast<int>(guess.size()) == m)
             last_used_predictor_ = true;
         else
@@ -556,7 +554,7 @@ void ConstPotBO::solve_(bool use_history) {
     }
 
     // ASPC predicts the unconstrained solution, before projection.
-    if (use_history && aspc_)
+    if (use_history && predictor_order > 0)
         aspc_record_ = Q_;
 
     // S lambda = t - D^T Q0. Only conq multipliers are group potentials.

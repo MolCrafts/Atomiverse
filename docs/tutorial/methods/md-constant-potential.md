@@ -9,6 +9,20 @@ electrode atom sits at its target potential in the field of the electrolyte and
 of the other electrode charges. This is the classical electrochemical MD model
 of MetalWalls and of the LAMMPS ELECTRODE package (`fix electrode/conp`).
 
+Register each electrode type **once** with either `add_electrode` or
+`add_electrode_charge`. Each type must occur in `kAtom_type` among the
+Frame’s owned atoms. Build rejects missing types, duplicate registrations
+and a type assigned both modes. All sites of the same type form one group.
+A prescribed charge is the group total and takes precedence over neutrality.
+Pass only applied-potential groups to `ChargingWork`.
+
+Build fixes membership by `kAtom_tag`. Rows may reorder while the same sites
+remain owned. By default the solver reuses the original geometry. Set
+`rebuild_matrix_every_step = true` before building for moving walls or a
+changing cell. This refreshes the numerical factors without changing groups.
+For CUDA use a single GPU with all atoms local, no ghosts and populated
+`kAtom_type`, `kAtom_tag` and `kAtom_charge` columns.
+
 The public surface is a set of **Components** on `cpu::md::MD`, never a Driver
 category and never a charge solve inside `KSpace*`:
 

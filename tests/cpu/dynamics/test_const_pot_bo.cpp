@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "cpu/dynamics/electrode_registration_helpers.h"
 
 // This file has its own executable so no other suite replaces operator new.
 namespace {
@@ -1006,20 +1007,8 @@ TEST(ConstPotBO,
 TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
     auto f = vacuum_pair();
     cpu::Context ctx;
-    for (bool first_charge : {false, true})
-        for (bool second_charge : {false, true})
-            for (int type : {1, 3}) {
-                cpu::md::ConstPotBO bo(1.0);
-                if (first_charge)
-                    bo.add_electrode_charge(1, 0.5);
-                else
-                    bo.add_electrode(1, 0.5);
-                if (second_charge)
-                    bo.add_electrode_charge(type, 0.2);
-                else
-                    bo.add_electrode(type, 0.2);
-                EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
-            }
+    atv_test::check_electrode_types<cpu::md::ConstPotBO>(
+        cpu::BuildContext{ctx, f});
 }
 
 TEST(ConstPotBO, BuildRejectsSingularOrNonfiniteElastance) {
@@ -1095,6 +1084,8 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
         bo.build({ctx, f});
         for (int step = 0; step < 12; ++step) {
             bo.use_cg = step > 0 && step < 11;
+            if (step == 6)
+                bo.predictor_order = 1;
             const double r = 4 - 0.125 * step;
             if (step == 1) {
                 const TagInt order[] = {2, 1};
@@ -1105,6 +1096,8 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested) {
             bo.launch({ctx, f, step, 0});
             const auto count = allocations - before;
             EXPECT_EQ(count, 0u);
+            EXPECT_EQ(bo.last_used_predictor(),
+                      step >= 3 && step < 11 && step != 6 && step != 7);
             const double c = std::erf(r / std::sqrt(2.)) / r;
             const double q = prescribed ? (1 + c * .25) / kSqrt2OverPi
                                         : 1 / (kSqrt2OverPi - c);

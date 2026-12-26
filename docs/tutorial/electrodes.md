@@ -13,6 +13,20 @@ potential (or charge) while the electrolyte and solvent move. That means the
 electrode atom charges are unknowns solved each step (or every few steps),
 not fixed inputs.
 
+## Registering electrodes
+
+For `ConstPotBO`, choose one control per owned Frame `kAtom_type`. Build
+rejects absent types and repeated types, including a type registered for
+both potential and charge. All atoms of one type share a group. Prescribed
+group totals supersede neutrality. Include only applied groups in
+`ChargingWork`.
+
+Site membership follows tags across row changes. The default assumes fixed
+walls and cell. For moving walls or a changing cell, enable
+`rebuild_matrix_every_step` before building. On CUDA keep the entire Frame
+on one GPU without ghosts. See the [mixed-control MD example](methods/md-constant-potential.md#mixed-control)
+for registration at `pre_force`.
+
 ## Roadmap spine
 
 | Topic | Roadmap |

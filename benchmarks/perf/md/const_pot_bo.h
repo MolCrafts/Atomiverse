@@ -7,11 +7,12 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu"
                   plate_backend,
                   Scope::steady_loop,
                   "Constrained Gaussian electrodes in a dense electrolyte",
-                  {"plates"}}) {
+                  {"plates", "moving"}}) {
     constexpr int side = 24, layers = 87, plate = side * side,
                   n = plate * layers;
     constexpr double spacing = 3.2, cutoff = 10, skin = 1;
     const BigInt steps = s.steps(3);
+    const bool moving = s.variant() == "moving";
     cpu::Frame f(n);
     f.box = cpu::Box::orthorhombic(side * spacing, side * spacing,
                                    (layers + 4) * spacing);
@@ -26,10 +27,12 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu"
         f.span(kAtom_x)[i] = (x + 0.5) * spacing;
         f.span(kAtom_y)[i] = (y + 0.5) * spacing;
         f.span(kAtom_z)[i] = (z + 2.5) * spacing;
-        f.span(kAtom_vx)[i] = type == 3 ? sign : 0;
+        f.span(kAtom_vx)[i] =
+            type == 3 ? sign : (moving ? (type == 1 ? .5 : -.5) : 0);
         f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
     }
     backend::md::ConstPotBO bo(1.4);
+    bo.rebuild_matrix_every_step = moving;
     bo.add_electrode(1, 0.5, 0.8).add_electrode(2, -0.5);
     backend::md::MD sim;
     sim.set_units("metal");
@@ -38,8 +41,10 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu"
     sim.on(md::Phase::pre_force).add_ref(bo, -50);
     sim.set_evaluator(backend::PairGaussianCoul{cutoff, {0, 0.8, 1.4, 0}});
     sim.set_evaluator(backend::electrodes::ChargingWork{{1, 2}, {0.5, -0.5}});
-    sim.set_observer(backend::md::FixFreeze{1});
-    sim.set_observer(backend::md::FixFreeze{2});
+    if (!moving) {
+        sim.set_observer(backend::md::FixFreeze{1});
+        sim.set_observer(backend::md::FixFreeze{2});
+    }
     s.instrument(sim);
     const auto start = std::chrono::steady_clock::now();
     sim.build();

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
+#include "cpu/dynamics/electrode_registration_helpers.h"
 #include "cuda/dynamics/noise_helpers.h"
 
 namespace {
@@ -32,29 +33,44 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
     setup(ref);
     setup(device);
     ref.build({ctx, f});
-    ref.launch({ctx, f, 0, 0});
     device.build({input.context, input.frame});
     ATV_CUDA_CHECK(
         cudaStreamBeginCapture(input.stream, cudaStreamCaptureModeThreadLocal));
     device.launch({input.context, input.frame, 0, 0});
     cudaGraph_t graph;
     ATV_CUDA_CHECK(cudaStreamEndCapture(input.stream, &graph));
+    size_t count = 0;
+    ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nullptr, &count));
+    std::vector<cudaGraphNode_t> nodes(count);
+    ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nodes.data(), &count));
+    for (auto node : nodes) {
+        cudaGraphNodeType type;
+        ATV_CUDA_CHECK(cudaGraphNodeGetType(node, &type));
+        EXPECT_NE(type, cudaGraphNodeTypeMemAlloc);
+        EXPECT_NE(type, cudaGraphNodeTypeMemFree);
+    }
     cudaGraphExec_t exec;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
-    for (int step = 0; step < 3; ++step)
+    for (int step = 0; step < 3; ++step) {
+        const cuda::pos_t x = 2 + 0.25 * step;
+        f.span(kAtom_x)[0] = x;
+        ref.launch({ctx, f, 0, step});
+        ATV_CUDA_CHECK(cudaMemcpyAsync(input.frame.atoms.x, &x, sizeof(x),
+                                       cudaMemcpyHostToDevice, input.stream));
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, input.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+        device.on_retrieve({input.context, input.frame});
+        ASSERT_EQ(device.n_electrode(), 3);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(device.charges()[i], ref.charges()[i],
+                        1e-9 * std::abs(ref.charges()[i]));
+        EXPECT_NEAR(device.total_charge(1), -.125, 1e-12);
+        EXPECT_NEAR(device.electrode_potential(1), ref.electrode_potential(1),
+                    1e-9 * std::abs(ref.electrode_potential(1)));
+        EXPECT_LT(device.solve_residual(), 1e-12);
+    }
     ATV_CUDA_CHECK(cudaGraphExecDestroy(exec));
     ATV_CUDA_CHECK(cudaGraphDestroy(graph));
-    device.on_retrieve({input.context, input.frame});
-    ASSERT_EQ(device.n_electrode(), 3);
-    for (int i = 0; i < 3; ++i)
-        EXPECT_NEAR(device.charges()[i], ref.charges()[i],
-                    1e-9 * std::abs(ref.charges()[i]));
-    EXPECT_NEAR(device.total_charge(1), -.125, 1e-12);
-    EXPECT_NEAR(device.electrode_potential(1), ref.electrode_potential(1),
-                1e-9 * std::abs(ref.electrode_potential(1)));
-    EXPECT_LT(device.solve_residual(), 1e-12);
 }
 TEST(ConstPotBO, LaunchProjectsGlobalChargeAcrossIonTiles) {
     constexpr int n = 2051;
@@ -82,6 +98,21 @@ TEST(ConstPotBO, LaunchProjectsGlobalChargeAcrossIonTiles) {
     for (double q : bo.charges())
         EXPECT_NEAR(q, target / 2, 1e-12);
 }
+TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_type)[i] = i + 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = 0;
+        f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = i;
+    }
+    StreamDeviceInput input(f);
+    atv_test::check_electrode_types<ConstPotBO>(
+        cuda::BuildContext{input.context, input.frame});
+}
+
 TEST(ConstPotBO, BuildRejectsCoincidentSites) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(32);

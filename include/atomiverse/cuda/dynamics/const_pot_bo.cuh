@@ -7,6 +7,10 @@
 namespace ATV::cuda::md {
 /// @brief Dense Gaussian Born–Oppenheimer electrode minimum on one GPU.
 /// Configure before build. Register at pre_force before charge consumers.
+/// Register each owned kAtom_type once across both control modes. All sites
+/// of that type form one group. Duplicate or absent types fail at build.
+/// Prescribed totals override neutrality. Site tags fix membership at build.
+/// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
 class ConstPotBO : public Component {
   public:
     /// @brief Set the default Gaussian width.

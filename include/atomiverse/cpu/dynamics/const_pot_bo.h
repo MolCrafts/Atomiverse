@@ -10,7 +10,6 @@
 
 #include <array>
 #include <cstddef>
-#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,7 +64,7 @@ struct ElectrodeGroup {
 /// cpu::md::ConstPotBO conq(2.0);
 /// conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-0.5);
 /// conq.add_electrode_charge(/*type=*/2, /*Q [e]=*/+0.5);
-/// sim.set_observer(std::move(conq));
+/// sim.on(md::Phase::pre_force).add_ref(conq, -50);
 /// // after a step: conq.electrode_potential(1) − conq.electrode_potential(0)
 /// @endcode
 ///
@@ -77,9 +76,13 @@ struct ElectrodeGroup {
 /// conp.add_electrode(1, 0.0);
 /// conp.Ez = 0.1;                 // [V/Å]
 /// conp.electroneutrality = false;
-/// sim.set_evaluator(std::move(conp));
+/// sim.on(md::Phase::pre_force).add_ref(conp, -50);
 /// sim.set_evaluator(cpu::md::FixEfield{0.0, 0.0, 0.1});
 /// @endcode
+/// Register each owned kAtom_type once across both control modes. All sites
+/// of that type form one group. Duplicate or absent types fail at build.
+/// Prescribed totals override neutrality. Site tags fix membership at build.
+/// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
 class ConstPotBO : public cpu::Component {
   public:
     /// @brief A LAMMPS fix-like step reports under Modify.
@@ -299,7 +302,8 @@ class ConstPotBO : public cpu::Component {
     int last_iters_ = 0;
     bool last_used_predictor_ = false;
 
-    std::unique_ptr<electrodes::ChargeASPC> aspc_;
+    electrodes::ChargeASPC aspc_{0};
+    std::vector<double> cg_r_, cg_p_, cg_product_, cg_guess_;
     /// Unconstrained \(A Q = \Psi-b\) solution recorded for ASPC (before
     /// electroneutrality projection). Empty when ASPC is off.
     std::vector<double> aspc_record_;
@@ -311,10 +315,9 @@ class ConstPotBO : public cpu::Component {
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
     int cg_solve_(const std::vector<double>& A, int n,
-                  const std::vector<double>& b, std::vector<double>& x) const;
+                  const std::vector<double>& b, std::vector<double>& x);
     void write_charges_(cpu::Frame& frame) const;
     void write_electrode_forces_(cpu::Frame& frame) const;
-    void ensure_aspc_();
 
     double neutrality_target_ = 0.0;
 };
