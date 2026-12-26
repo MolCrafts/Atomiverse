@@ -13,10 +13,6 @@ struct DampedGamma {
         value = inv;
         radial = -inv * inv;
         u = ur = 0;
-        // For 3ob CHNO, min(tau)>1.16. Even the closest unequal pair's
-        // differentiated exponential is below 1e-25 at 80 Bohr.
-        if (r > 80)
-            return;
         const double g = dftb_gamma::exp_gamma_au(r, a, b);
         const double gr = dftb_gamma::exp_gamma_prime_au(r, a, b);
         double gu = 0, gur = 0;

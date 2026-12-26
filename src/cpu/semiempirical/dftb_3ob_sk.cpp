@@ -102,7 +102,7 @@ const Dftb3obElement& element_3ob(int z) {
     for (std::size_t i = 0; i < kDftb3obNElements; ++i)
         if (kDftb3obElements[i].z == z)
             return kDftb3obElements[i];
-    throw std::runtime_error("DFTB2(ThreeOb): unsupported element Z="
+    throw std::runtime_error("ThreeOb: unsupported element Z="
                              + std::to_string(z) + " (H/C/N/O only)");
 }
 
@@ -110,7 +110,7 @@ const Dftb3obPair& pair_3ob(int za, int zb) {
     for (std::size_t i = 0; i < kDftb3obNPairs; ++i)
         if (kDftb3obPairs[i].z_a == za && kDftb3obPairs[i].z_b == zb)
             return kDftb3obPairs[i];
-    throw std::runtime_error("DFTB2(ThreeOb): no SK table for pair Z="
+    throw std::runtime_error("ThreeOb: no SK table for pair Z="
                              + std::to_string(za) + "-" + std::to_string(zb));
 }
 
@@ -427,7 +427,7 @@ void analytic_forces_3ob(
             const double dir[3] = {dx / r, dy / r, dz / r};
             double dE_dbond[3] = {0, 0, 0}; // ∂E/∂bond [Ha/Bohr]
 
-            if (r <= std::max(ea.r_cut, eb.r_cut)) {
+            if (r <= std::max(ea.r_cut, eb.r_cut) + 1) {
                 fill_sk_block_deriv_3ob(ea, eb, Z[static_cast<std::size_t>(a)],
                                         Z[static_cast<std::size_t>(b)], dx, dy,
                                         dz, r, dH0, dS, 0, 0);

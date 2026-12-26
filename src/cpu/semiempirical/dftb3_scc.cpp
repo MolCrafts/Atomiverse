@@ -45,6 +45,13 @@ Dftb3Scc::Dftb3Scc(std::vector<double> u, std::vector<double> du,
     : Dftb3Scc(std::move(u), std::move(du), std::move(distance)) {
     if (species.size() != u_.size())
         throw std::invalid_argument("DFTB3: species count mismatch");
+    // DFTB+ 26.1 expGammaCutoff brackets the 1e-10 Ha crossing
+    // and stops when the variation across the bracket is below 1e-10.
+    // Cache this once per species pair. The unscreened tail never ends.
+    double cut[9][9]{};
+    for (int z : species)
+        if (z != 1 && z != 6 && z != 7 && z != 8)
+            throw std::invalid_argument("DFTB3: molecular 3ob requires CHNO");
     pairs_.resize(r_.size());
     for (int a = 0; a < n_; ++a) {
         for (int b = 0; b < n_; ++b) {
@@ -56,10 +63,53 @@ Dftb3Scc::Dftb3Scc(std::vector<double> u, std::vector<double> du,
             if (!(r_[i] > dftb_gamma::kTolSameDist) || !std::isfinite(r_[i]))
                 throw std::invalid_argument(
                     "DFTB3: invalid interatomic distance");
+            auto& limit = cut[species[a]][species[b]];
+            if (limit == 0) {
+                auto short_range = [&](double r) {
+                    return dftb_gamma::exp_gamma_au(r, u_[a], u_[b]);
+                };
+                double hi = 1;
+                while (short_range(hi) > 1e-10)
+                    hi *= 2;
+                double lo = hi * 0.5;
+                hi += 0.1;
+                while (short_range(lo) - short_range(hi) > 1e-10) {
+                    const double mid = (lo + hi) * 0.5;
+                    if (short_range(mid) > 1e-10)
+                        lo = mid;
+                    else
+                        hi = mid;
+                }
+                limit = cut[species[b]][species[a]] = hi;
+            }
+            if (r_[i] > limit) {
+                const double inv = 1 / r_[i];
+                pairs_[i] = {inv, -inv * inv, 0, 0};
+                continue;
+            }
             const DampedGamma g(r_[i], u_[a], u_[b],
                                 species[a] == 1 || species[b] == 1);
             pairs_[i] = {g.value, g.radial, g.u * ud_[a], g.ur * ud_[a]};
         }
+    }
+}
+
+void Dftb3Scc::molecular_potential(const std::vector<double>& q,
+                                   std::vector<double>& v) const {
+    require_size(q);
+    require_size(v);
+    if (pairs_.empty())
+        throw std::logic_error("DFTB3: molecular kernel required");
+    std::fill(v.begin(), v.end(), 0.);
+    for (int a = 0; a < n_; ++a) {
+        const double qa = q[a], square = qa * qa / 3;
+        const auto* row = pairs_.data() + a * q.size();
+        double shift = 0;
+        for (int b = 0; b < n_; ++b) {
+            shift += (row[b].gamma + (2. / 3) * qa * row[b].directed) * q[b];
+            v[b] += square * row[b].directed;
+        }
+        v[a] += shift;
     }
 }
 

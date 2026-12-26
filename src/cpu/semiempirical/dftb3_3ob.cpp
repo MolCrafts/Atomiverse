@@ -42,7 +42,9 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
             const double dx = x[b] - x[a], dy = y[b] - y[a], dz = bz[b] - bz[a];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             dist[a * species.size() + b] = dist[b * species.size() + a] = r;
-            if (r > std::max(el[a]->r_cut, el[b]->r_cut))
+            if (!std::isfinite(r))
+                throw std::invalid_argument("DFTB3: nonfinite distance");
+            if (r > std::max(el[a]->r_cut, el[b]->r_cut) + 1)
                 continue;
             internal::fill_sk_block_3ob(*el[a], *el[b], z[a], z[b], dx, dy, dz,
                                         r, h0, s, offset[a], offset[b]);
@@ -59,7 +61,7 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
     const auto result = driver.solve(
         host, max_scc, scc_tol,
         [&] {
-            v = kernel.potential(q);
+            kernel.molecular_potential(q, v);
             for (int a = 0; a < n; ++a)
                 std::fill(ao_shift.begin() + offset[a],
                           ao_shift.begin() + offset[a + 1], 0.5 * v[a]);

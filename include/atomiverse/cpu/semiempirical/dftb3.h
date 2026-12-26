@@ -67,19 +67,15 @@ class DFTB3 : public cpu::Semiempirical {
     int max_scc = 50;
     /// @brief Anderson charge-mixing relaxation β ∈ (0,1] (dimensionless).
     ///
-    /// Undamped Picard (no mixing) is a period-2 limit cycle for polar
-    /// systems: it never meets `scc_tol` and the reported energy is picked by
-    /// the parity of `max_scc`. Charges go through `internal::ChargeMixer`.
-    /// The default converges every in-tree case in ≤ 14 iterations; β ≳ 0.7
-    /// stops converging for hydrogen-bonded systems.
-    double mix_beta = 0.3;
+    /// ThreeOb starts at 0.65 and MioSketch at 0.3.
+    double mix_beta;
     /// @brief When true, write forces F=−∇E [eV/Å] on launch (closed form).
     bool with_forces = true;
 
     /// @brief Whether the configured evaluator supplies nuclear forces.
     bool provides_force() const override { return with_forces; }
 
-    /// @brief Static SK parameter set. Default `Unset` — DFTB3 will not pick
+    /// @brief Static SK parameter set. Sentinel `Unset` — DFTB3 will not pick
     ///        one. `launch()` throws `std::invalid_argument` if left `Unset`.
     ///        Declare `DftbSkSet::MioSketch` (mixed-set warning: 3ob
     ///        \(U^{\mathrm d}\) on mio SK must not be labelled `oracle: dftb+`)
@@ -97,8 +93,9 @@ class DFTB3 : public cpu::Semiempirical {
     std::array<double, 96> hubbard_du_ha{};
 
     /// @brief DFTB3.
-    /// @param sk_set Slater–Koster parameter set (`Unset` throws at build).
-    explicit DFTB3(DftbSkSet sk_set) : sk_set(sk_set) {}
+    /// @param sk_set Slater–Koster parameter set (`Unset` throws on evaluation).
+    explicit DFTB3(DftbSkSet sk_set)
+        : mix_beta(sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set(sk_set) {}
 
     /// @brief Component name token `"dftb3"` (dimensionless).
     std::string name() const override { return "dftb3"; }

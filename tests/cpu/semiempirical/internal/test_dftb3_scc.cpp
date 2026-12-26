@@ -25,3 +25,27 @@ TEST(Dftb3Scc, ConstructorRejectsSizeMismatch) {
     const std::vector<double> r{0.0, 1.0, 1.0, 0.0};
     EXPECT_THROW(internal::Dftb3Scc(u, ud, r), std::invalid_argument);
 }
+
+TEST(Dftb3Scc, GammaChargeDerivativeUsesHalfOnSiteAndBothDirections) {
+    internal::Dftb3Scc k({.4195, .4954}, {-.1857, -.1575}, {0, 2, 2, 0},
+                         {1, 8});
+    EXPECT_DOUBLE_EQ(k.gamma_charge_derivative(0, 0), -.1857 / 2);
+    EXPECT_NE(k.gamma_charge_derivative(0, 1), k.gamma_charge_derivative(1, 0));
+    EXPECT_EQ(k.gamma_charge_distance_derivative(1, 1), 0);
+}
+
+TEST(Dftb3Scc, MolecularPotentialSatisfiesEulerIdentityWithDampedHH) {
+    internal::Dftb3Scc k({.4195, .4195, .4954}, {-.1857, -.1857, -.1575},
+                         {0, 3, 1.8, 3, 0, 2, 1.8, 2, 0}, {1, 1, 8});
+    const std::vector<double> q{-.3, -.4, .7};
+    std::vector<double> v(3);
+    k.molecular_potential(q, v);
+    const auto expected = k.potential(q);
+    double sum = 0;
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(v[i], expected[i], 1e-14);
+        sum += v[i] * q[i];
+    }
+    EXPECT_NEAR(sum, 2 * k.second_order_energy(q) + 3 * k.third_order_energy(q),
+                1e-14);
+}
