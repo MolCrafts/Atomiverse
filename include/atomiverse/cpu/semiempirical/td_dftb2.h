@@ -93,7 +93,7 @@ struct TdDftbResult {
     ///        `[n_pair, n_pair]`:
     ///        \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}
     ///        (\varepsilon_a-\varepsilon_i)^2
-    ///        +2\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
+    ///        +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     ///        \sqrt{\varepsilon_b-\varepsilon_j}\).
     ///
     /// Returned exactly as assembled (never re-symmetrized), so its symmetry

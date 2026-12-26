@@ -205,6 +205,8 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
     using cpu::semiempirical::DftbSkSet;
+    using cpu::semiempirical::TdDftbChannel;
+    using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
@@ -405,6 +407,26 @@ void bind_semiempirical(nb::module_& m) {
     m.attr("kDftbSpinConstantsLdaHa") =
         nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
 
+    nb::enum_<TdDftbChannel>(m, "TdDftbChannel",
+                             "Closed-shell TD-DFTB spin symmetry.")
+        .value("singlet", TdDftbChannel::singlet)
+        .value("triplet", TdDftbChannel::triplet);
+    nb::class_<TdDftbResult>(
+        m, "TdDftbResult",
+        "Vertical excitations in eV. Matrices are flat row-major lists.")
+        .def_ro("energy_ev", &TdDftbResult::energy_ev)
+        .def_ro("oscillator_strength", &TdDftbResult::oscillator_strength)
+        .def_ro("transition_dipole", &TdDftbResult::transition_dipole)
+        .def_ro("ks_gap_ev", &TdDftbResult::ks_gap_ev)
+        .def_ro("pair_occ", &TdDftbResult::pair_occ)
+        .def_ro("pair_virt", &TdDftbResult::pair_virt)
+        .def_ro("transition_charge", &TdDftbResult::transition_charge)
+        .def_ro("casida_ev2", &TdDftbResult::casida_ev2)
+        .def_ro("n_pair", &TdDftbResult::n_pair)
+        .def_ro("n_atoms", &TdDftbResult::n_atoms)
+        .def_ro("channel", &TdDftbResult::channel)
+        .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
+
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and nanobind's base cast applies no pointer
     // offset. Drivers take it through concrete DFTB2& setters instead.
@@ -446,7 +468,7 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("spin_w_ha", &DFTB2::spin_w_ha,
                 "Per-element collinear spin constants W^A_ll' [Hartree], as "
                 "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
-                "when multiplicity != 1; ignored on a closed shell. Assign "
+                "for multiplicity != 1 or triplet td_casida. Assign "
                 "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
                 "launch() collapses each element's matrix to the HOAO "
                 "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
@@ -529,6 +551,29 @@ void bind_semiempirical(nb::module_& m) {
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
             "intensive Voigt stress [eV/A^3].")
+        .def(
+            "td_casida",
+            [](const DFTB2& self, nb::object frame_obj, int n_states,
+               TdDftbChannel channel, int n_occ_window, int n_virt_window,
+               double coupling_scale) {
+                if (cpu::task::LauncherGate{}.active())
+                    throw std::runtime_error(
+                        "DFTB has no MPI single-point task payload; "
+                        "run without the launcher");
+                auto fref = borrow_molpy_frame(frame_obj);
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, channel, n_occ_window,
+                                      n_virt_window, coupling_scale);
+            },
+            nb::arg("frame"), nb::arg("n_states"),
+            nb::arg("channel") = TdDftbChannel::singlet,
+            nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            nb::arg("coupling_scale") = 1.0,
+            "Return the lowest closed-shell mio Gamma excitations [eV] without "
+            "writing to frame. Windows count frontier orbitals (0 means all, "
+            "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
+            "spin_w_ha.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,

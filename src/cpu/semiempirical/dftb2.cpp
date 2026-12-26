@@ -3811,14 +3811,6 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         max_scc, mix_beta,
         /*dq_guess=*/nullptr);
 
-    // Overlap and gamma from the same builders the energy path uses.
-    linalg::RealMatrix H0, S;
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, frame.box, H0, S);
-    std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at, 0.0);
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            gamma[static_cast<std::size_t>(a) * n_at + b] = gam.pair(a, b);
-
     // Active window: the n_o highest occupied and n_v lowest virtual orbitals.
     const int n_o = (n_occ_window == 0) ? n_occ : std::min(n_occ_window, n_occ);
     const int n_v =
@@ -3863,7 +3855,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
 
     // Mulliken transition charges q^{ia}_A = 1/2 sum_{mu in A}
     //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
-    const linalg::RealMatrix SC = xt::linalg::dot(S, *gs.C);
+    const linalg::RealMatrix SC =
+        xt::linalg::dot(reference.workspace_->S, *gs.C);
     std::vector<int> ao_atom(static_cast<std::size_t>(n_ao), 0);
     for (int a = 0; a < n_at; ++a)
         for (int m = ao0[static_cast<std::size_t>(a)];
@@ -3880,42 +3873,40 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                 0.5 * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
     }
 
-    // Coupling kernel K and the Casida matrix Omega [eV^2]. Assembled exactly
-    // as written — never re-symmetrized, so its symmetry stays a real check.
-    out.casida_ev2.assign(static_cast<std::size_t>(n_pair) * n_pair, 0.0);
+    // Pair-major buffers are column-major X^T, Y^T to BLAS.
+    // X = sqrt(D) Q, Y = X G. Restricted full response has A+B = D+4K
+    // (DFTB+ linrespcommon.F90, actionAplusB). Compute both triangles.
+    auto weighted = out.transition_charge;
     for (int p = 0; p < n_pair; ++p) {
-        const double* qp =
-            out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int r = 0; r < n_pair; ++r) {
-            const double* qr = out.transition_charge.data()
-                               + static_cast<std::size_t>(r) * n_at;
-            double k = 0.0;
-            if (channel == TdDftbChannel::singlet) {
-                for (int a = 0; a < n_at; ++a)
-                    for (int b = 0; b < n_at; ++b)
-                        k += qp[a]
-                             * gamma[static_cast<std::size_t>(a) * n_at + b]
-                             * qr[b];
-            } else {
-                // Magnetization kernel is on-site: gamma^m_AB = delta_AB W_A.
-                for (int a = 0; a < n_at; ++a)
-                    k += qp[a] * spin_w_ev[static_cast<std::size_t>(a)] * qr[a];
-            }
-            k *= coupling_scale;
-            double om = 2.0 * std::sqrt(de[static_cast<std::size_t>(p)]) * k
-                        * std::sqrt(de[static_cast<std::size_t>(r)]);
-            if (p == r)
-                om += de[static_cast<std::size_t>(p)]
-                      * de[static_cast<std::size_t>(p)];
-            out.casida_ev2[static_cast<std::size_t>(p) * n_pair + r] = om;
-        }
+        const double scale = std::sqrt(de[p]);
+        for (int a = 0; a < n_at; ++a)
+            weighted[p * n_at + a] *= scale;
     }
+    std::vector<double> coupled(weighted.size());
+    constexpr double one = 1.0, zero = 0.0;
+    if (channel == TdDftbChannel::singlet) {
+        std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at);
+        for (int a = 0; a < n_at; ++a)
+            for (int b = 0; b < n_at; ++b)
+                gamma[a * n_at + b] = gam.pair(a, b);
+        dgemm_("N", "N", &n_at, &n_pair, &n_at, &one, gamma.data(), &n_at,
+               weighted.data(), &n_at, &zero, coupled.data(), &n_at);
+    } else {
+        for (int p = 0; p < n_pair; ++p)
+            for (int a = 0; a < n_at; ++a)
+                coupled[p * n_at + a] = weighted[p * n_at + a] * spin_w_ev[a];
+    }
+    const double factor = 4.0 * coupling_scale;
+    out.casida_ev2.resize(static_cast<std::size_t>(n_pair) * n_pair);
+    dgemm_("T", "N", &n_pair, &n_pair, &n_at, &factor, weighted.data(), &n_at,
+           coupled.data(), &n_at, &zero, out.casida_ev2.data(), &n_pair);
+    for (int p = 0; p < n_pair; ++p)
+        out.casida_ev2[p * n_pair + p] += de[p] * de[p];
 
-    linalg::RealMatrix omega = xt::zeros<double>({n_pair, n_pair});
+    linalg::RealMatrix omega = xt::empty<double>({n_pair, n_pair});
     for (int p = 0; p < n_pair; ++p)
         for (int r = 0; r < n_pair; ++r)
-            omega(p, r) =
-                out.casida_ev2[static_cast<std::size_t>(p) * n_pair + r];
+            omega(p, r) = out.casida_ev2[p * n_pair + r];
     // Full eigh: eigenvalues (ascending) + orthonormal eigenvectors F.
     auto [lambda, F] = xt::linalg::eigh(omega);
 

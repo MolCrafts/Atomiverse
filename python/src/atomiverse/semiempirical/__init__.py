@@ -137,6 +137,8 @@ DFTB0 = _cpp.DFTB0
 #:     d.boundary = atv.DftbBoundary.cluster
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
+TdDftbChannel = _cpp.TdDftbChannel
+TdDftbResult = _cpp.TdDftbResult
 
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
@@ -171,6 +173,8 @@ __all__ = [
     "PM3Result",
     "DFTB0",
     "DFTB2",
+    "TdDftbChannel",
+    "TdDftbResult",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

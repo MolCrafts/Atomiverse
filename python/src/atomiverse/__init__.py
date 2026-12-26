@@ -103,6 +103,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
 ``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
+``semiempirical.TdDftbChannel``       ``TdDftbChannel``           ``cpu::semiempirical::TdDftbChannel``
+``semiempirical.TdDftbResult``        ``TdDftbResult``            ``cpu::semiempirical::TdDftbResult``
 ``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
 ``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
 ``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
@@ -343,6 +345,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
+    "TdDftbChannel": ("atomiverse.semiempirical", "TdDftbChannel"),
+    "TdDftbResult": ("atomiverse.semiempirical", "TdDftbResult"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
     "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
     "DftbSpinConstant": ("atomiverse.semiempirical", "DftbSpinConstant"),
@@ -504,6 +508,8 @@ _PUBLIC: tuple[str, ...] = (
     "PM3Result",
     "DFTB0",
     "DFTB2",
+    "TdDftbChannel",
+    "TdDftbResult",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

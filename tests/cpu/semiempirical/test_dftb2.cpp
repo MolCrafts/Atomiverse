@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
@@ -236,6 +237,22 @@ TEST(DFTB2, ForcesMatchesDftbPlusH2Energy) {
 }
 
 // ── td_casida(): admission ─────────────────────────────────────────────
+
+TEST(DFTB2, TdCasidaUsesRestrictedFullResponse) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    const auto t = d.td_casida(f, 1, TdDftbChannel::triplet);
+    ASSERT_EQ(t.n_pair, 1);
+    const double gap = t.ks_gap_ev.at(0);
+    const double q = t.transition_charge.at(0);
+    EXPECT_NEAR(t.transition_charge.at(1), -q, 1e-10);
+    EXPECT_GT(std::abs(q), 0.5);
+    // Two equal on-site contributions, W_ss(H) = -0.072 Ha.
+    const double k = -0.072 * units::kHartreeInEv * 2 * q * q;
+    EXPECT_NEAR(t.casida_ev2.at(0), gap * (gap + 4 * k), 1e-12);
+}
 
 TEST(DFTB2, TdCasidaRejectsTripletWithoutSpinConstants) {
     auto f = qm::make_h2();
