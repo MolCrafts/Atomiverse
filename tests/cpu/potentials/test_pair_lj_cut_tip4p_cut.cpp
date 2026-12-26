@@ -400,3 +400,13 @@ TEST(PairLJCutTip4pCut, LaunchVirialTraceIsMinusThreeVdEdV) {
         [] { return make_virial_tip4p(); },
         [](double l) { return water_cluster(l); }, 0.01);
 }
+
+TEST(PairLJCutTip4pCut, NeighborCutoffCoversBothSiteOffsetsAndLJ) {
+    EXPECT_DOUBLE_EQ(make_tip4p().neighbor_cutoff(), kCut + 2 * kQDist);
+    const cpu::PairLJCutTip4pCut longer_lj{
+        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, 5};
+    EXPECT_DOUBLE_EQ(longer_lj.neighbor_cutoff(), kCut);
+    const cpu::PairLJCutTip4pCut default_coul{
+        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, 5};
+    EXPECT_DOUBLE_EQ(default_coul.neighbor_cutoff(), 5 + 2 * kQDist);
+}

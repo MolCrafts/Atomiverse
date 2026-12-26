@@ -44,9 +44,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 7, "uhf": 6, "rohf": 4, "ghf": 3}
-    assert len({r.id for r in ROWS}) == 20
+def test_hf_matrix_has_four_methods_and_twenty_four_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 6, "rohf": 4, "ghf": 3}
+    assert len({r.id for r in ROWS}) == 24
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
@@ -88,12 +88,17 @@ def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
     assert all(not participant(r, "atv.cuda").available for r in UHF.rows if r.model["basis"] == "def2-SVP")
 
 
-def test_device_force_envelope_does_not_inherit_rhf_energy_support():
-    for row in RHF.rows:
-        cuda = participant(row, "atv.cuda")
-        assert cuda.available == (row.task == "energy" or row.model["basis"] == "STO-3G")
-        if not cuda.available:
-            assert cuda.unavailable_reason
+def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
+    assert all(participant(row, "atv.cuda").available for row in RHF.rows)
+    zinc = [row for row in RHF.rows if row.model["basis"] == "def2-TZVPPD"]
+    assert len(zinc) == 4
+    assert {(r.task, r.model["cartesian"]) for r in zinc} == {
+        (task, cart) for task in ("energy", "forces") for cart in (False, True)
+    }
+    for row in zinc:
+        expected = [([30, 1, 1], 0)] if row.model["cartesian"] else [([30, 1], 1), ([30, 1, 1], 0)]
+        assert [(s.atomic_numbers, s.charge) for s in row.systems] == expected
+        assert row.model["conv_tol_grad"] == 1e-10
     assert all(not participant(row, "atv.cuda").available for row in ROHF.rows)
 
 
@@ -114,13 +119,13 @@ def test_force_workloads_have_separate_rows_nonzero_inputs_and_physical_units():
 def test_basis_conventions_and_accuracy_gates_are_declared():
     for row in ROWS:
         basis = row.model["basis"]
-        assert row.model["cartesian"] is (basis in {"STO-3G", "6-31G*"})
+        assert row.model["cartesian"] is (basis in {"STO-3G", "6-31G*"} or ".cartesian." in row.id)
         energy = checks(row)["energy_hartree"]
         assert energy.unit == "Ha" and energy.rtol == 0
         assert energy.atol <= (1e-6 if any(s.id == "water_chain16" for s in row.systems) else 1e-8)
         if basis != "STO-3G":
             assert all("smoke" not in s.tiers for s in row.systems)
-    assert {r.model["basis"] for r in RHF.rows} == {"STO-3G", "6-31G*", "def2-SVP"}
+    assert {r.model["basis"] for r in RHF.rows} == {"STO-3G", "6-31G*", "def2-SVP", "def2-TZVPPD"}
     assert all("def2-SVP" in {r.model["basis"] for r in m.rows} for m in METHODS)
 
 

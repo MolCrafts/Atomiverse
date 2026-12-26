@@ -26,7 +26,13 @@ __global__ void assemble_pulay_kernel(const prec_t* gram, prec_t* A,
         return;
     const int row = idx % dim;
     const int col = idx / dim;
-    A[idx] = row < m && col < m     ? gram[row + col * m]
+    // Scale only the quadratic objective. This leaves the constrained
+    // minimizer unchanged and keeps the LU pivot test independent of
+    // the residual magnitude as the commutators approach zero.
+    prec_t scale = 0;
+    for (int i = 0; i < m; ++i)
+        scale = fmax(scale, gram[i * (m + 1)]);
+    A[idx] = row < m && col < m ? gram[row + col * m] / (scale > 0 ? scale : 1)
              : row == m && col == m ? prec_t(0)
                                     : prec_t(-1);
     if (col == 0)

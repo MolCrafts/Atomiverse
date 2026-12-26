@@ -407,3 +407,27 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
         assert cuda.cpu_reference == "atv.cpu"
         if row_id != kb.id:
             assert row.model["fft_grid"] == [0, 0, 0]
+
+
+def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
+    output = """ DFT+U| Method MULLIKEN
+ Angular quantum momentum number L: 0
+ U(eff) = (U - J) value in [eV]: 1.000
+ Orbital Basis Set SZV-GTH-PADE
+ SCF run converged
+ DFT+U energy: 9.99
+ SCF run converged
+ DFT+U energy: -0.123
+"""
+    for spin in (1, 2):
+        output += f" DFT+U occupations of spin {spin} for the atoms of atomic kind 1: H\n"
+        for atom in (1, 2, 3):
+            output += f" {atom} 1 0.123 0.123\n Total 0.123 0.123\n"
+    output += " ENERGY| -1.0\n NUMERICAL STRESS END\n ENERGY| -1.0\n"
+    assert adapters.cp2k_h3_plus_u(output, "SZV-GTH-PADE") == {
+        "eu_ha": -0.123, "occupations": [0.123] * 12,
+    }
+    for invalid in (output.replace(" 2 1 ", " 1 1 "), output.replace(" Total", " Missing"),
+                    output.replace("spin 2", "spin 1"), output.replace("-1.0", "-1.1", 1)):
+        with pytest.raises(ScientificFailure):
+            adapters.cp2k_h3_plus_u(invalid, "SZV-GTH-PADE")
