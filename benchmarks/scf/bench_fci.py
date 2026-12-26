@@ -3,7 +3,7 @@ from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.hf import row
 
 _rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["he", "h2", "water"])
-_cpu, _, _oracle, _ = _rhf.participants
+_participants = {p.id: p for p in _rhf.participants}
 _dication = _rhf.systems[-1].model_copy(update={
     "id": "water_dication", "label": "Water dication", "charge": 2,
 })
@@ -15,8 +15,8 @@ SPEC = Method(id="fci", rows=[Row(
     task="energy",
     model={**_rhf.model, "correlation": "FCI"},
     systems=[*_rhf.systems, _dication],
-    participants=[_cpu, _oracle],
-    reference=_oracle.id,
+    participants=[_participants["atv.cpu"], _participants["pyscf.cpu"]],
+    reference="pyscf.cpu",
     checks=[
         Check(observable=name, unit="Ha", atol=1e-8,
               justification="Full-space PySCF direct_spin1 with fresh RHF converged to 1e-12 Ha.")
