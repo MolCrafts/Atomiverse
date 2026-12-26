@@ -11,9 +11,11 @@ namespace coupling {
 using Vector = std::array<double, 3>;
 using Row = std::vector<std::pair<std::size_t, double>>;
 
-// One sparse row per interface site. The same scalar weights act on x,y,z.
+/// @brief A sparse continuum-to-site map shared by all three coordinates.
 class Interface {
   public:
+    /// @param nodes Number of continuum boundary nodes.
+    /// @param rows One list of node indices and dimensionless weights per site.
     Interface(std::size_t nodes, std::vector<Row> rows)
         : nodes_(nodes), rows_(std::move(rows)) {
         if (!nodes || rows_.empty())
@@ -30,7 +32,9 @@ class Interface {
         }
     }
 
-    // H maps nodal positions or displacements to material sites.
+    /// @brief Apply the interpolation matrix H.
+    /// @param nodes Nodal positions or displacements in the caller's length units.
+    /// @return Site vectors in the same units and in input row order.
     std::vector<Vector> interpolate(std::span<const Vector> nodes) const {
         if (nodes.size() != nodes_)
             throw std::invalid_argument("wrong node count");
@@ -42,7 +46,9 @@ class Interface {
         return sites;
     }
 
-    // H transpose maps work-conjugate forces back to the continuum.
+    /// @brief Apply the work-conjugate transpose of H.
+    /// @param forces Site forces on the solid in the caller's force units.
+    /// @return Nodal loads in the same units and in node index order.
     std::vector<Vector> reactions(std::span<const Vector> forces) const {
         if (forces.size() != rows_.size())
             throw std::invalid_argument("wrong site count");

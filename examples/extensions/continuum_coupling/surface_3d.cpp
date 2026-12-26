@@ -6,8 +6,10 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "coupling_interface.h"
 
+#include <cctype>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 using namespace ATV;
@@ -19,18 +21,38 @@ void require(bool ok) {
         throw std::invalid_argument("invalid 3D coupling record or state");
 }
 
-template <class T>
-T read() {
-    T value;
-    require(bool(std::cin >> value));
-    return value;
-}
+// Never read a missing field from the next record. The partner waits for
+// a response after each frame, so that would deadlock a short request.
+class Record {
+  public:
+    Record() {
+        std::string line;
+        require(bool(std::getline(std::cin, line)) && !std::cin.eof());
+        input_.str(std::move(line));
+    }
 
-double scalar() {
-    double v = read<double>();
-    require(std::isfinite(v));
-    return v;
-}
+    template <class T>
+    T read() {
+        T value;
+        require(bool(input_ >> value));
+        require(input_.eof() || std::isspace(input_.peek()));
+        return value;
+    }
+
+    double scalar() {
+        const double v = read<double>();
+        require(std::isfinite(v));
+        return v;
+    }
+
+    void finish() {
+        input_ >> std::ws;
+        require(input_.eof());
+    }
+
+  private:
+    std::istringstream input_;
+};
 
 void send(const Vector& v) {
     for (double c : v) {
@@ -40,14 +62,18 @@ void send(const Vector& v) {
 }
 
 void run() {
-    require(read<std::string>() == "ATV-SOLID" && read<int>() == 1
-            && read<std::string>() == "lj" && read<int>() == 3);
-    const auto count = read<LocalInt>();
-    const auto nodes = read<LocalInt>();
-    const auto sites = read<LocalInt>();
-    const auto bonds = read<LocalInt>();
-    const auto steps = read<BigInt>();
-    const double dt = scalar(), stiffness = scalar();
+    Record header;
+    require(header.read<std::string>() == "ATV-SOLID" && header.read<int>() == 1
+            && header.read<std::string>() == "lj" && header.read<int>() == 3);
+    header.finish();
+    Record setup;
+    const auto count = setup.read<LocalInt>();
+    const auto nodes = setup.read<LocalInt>();
+    const auto sites = setup.read<LocalInt>();
+    const auto bonds = setup.read<LocalInt>();
+    const auto steps = setup.read<BigInt>();
+    const double dt = setup.scalar(), stiffness = setup.scalar();
+    setup.finish();
     require(count >= 2 && count <= 1000000 && nodes > 0 && nodes <= 1000000
             && sites > 0 && sites <= count && bonds > 0 && bonds <= 4000000
             && steps > 0 && dt > 0 && dt < 1 && stiffness > 0);
@@ -57,37 +83,46 @@ void run() {
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, count);
     for (LocalInt i = 0; i < count; ++i) {
+        Record record;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-            const double x = scalar();
+            const double x = record.scalar();
             require(std::abs(x) < 15.);
             frame.span(key)[i] = x + 32.;
         }
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
-            frame.span(key)[i] = scalar();
-        frame.span(kAtom_mass)[i] = scalar();
+            frame.span(key)[i] = record.scalar();
+        frame.span(kAtom_mass)[i] = record.scalar();
+        record.finish();
         require(frame.span(kAtom_mass)[i] > 0);
         frame.span(kAtom_type)[i] = 0;
     }
     for (LocalInt i = 0; i < bonds; ++i) {
-        const auto a = read<TagInt>(), b = read<TagInt>();
+        Record record;
+        const auto a = record.read<TagInt>(), b = record.read<TagInt>();
         require(a >= 0 && a < count && b >= 0 && b < count && a != b);
+        record.finish();
+        require(frame.span(kAtom_x)[a] != frame.span(kAtom_x)[b]
+                || frame.span(kAtom_y)[a] != frame.span(kAtom_y)[b]
+                || frame.span(kAtom_z)[a] != frame.span(kAtom_z)[b]);
         frame.add_bond(a, b, 0);
     }
     std::vector<coupling::Row> weights(sites);
     std::vector<TagInt> tags(sites);
     std::vector<bool> used(count);
     for (LocalInt i = 0; i < sites; ++i) {
-        const auto tag = read<TagInt>();
-        const auto size = read<LocalInt>();
+        Record record;
+        const auto tag = record.read<TagInt>();
+        const auto size = record.read<LocalInt>();
         require(tag >= 0 && tag < count && !used[tag] && size > 0
                 && size <= nodes);
         used[tag] = true;
         tags[i] = tag;
         for (LocalInt j = 0; j < size; ++j) {
-            const auto node = read<LocalInt>();
+            const auto node = record.read<LocalInt>();
             require(node >= 0 && node < nodes);
-            weights[i].emplace_back(node, scalar());
+            weights[i].emplace_back(node, record.scalar());
         }
+        record.finish();
     }
     const coupling::Interface map(nodes, std::move(weights));
     cpu::md::MD md;
@@ -102,10 +137,12 @@ void run() {
     std::cout << std::setprecision(17) << "ATV-SOLID-READY 1 lj 3\n"
               << std::flush;
     for (BigInt step = 0;; ++step) {
-        require(read<BigInt>() == step);
+        Record record;
+        require(record.read<BigInt>() == step);
         for (auto& p : boundary)
             for (double& c : p)
-                c = scalar();
+                c = record.scalar();
+        record.finish();
         const auto target = map.interpolate(boundary);
         for (LocalInt i = 0; i < count; ++i) {
             const auto tag = frame.span(kAtom_tag)[i];

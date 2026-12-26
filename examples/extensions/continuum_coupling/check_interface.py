@@ -51,3 +51,23 @@ for bad in (INIT.replace("lj", "metal"), INIT.replace("4 .25", "5 .25"),
             INIT + "0 nan", INIT + "0 0 0", INIT + "1 " + FRAME):
     result = subprocess.run([EXE], input=bad, text=True, capture_output=True, timeout=3)
     check(result.returncode == 1 and len(result.stdout.splitlines()) <= 1, "invalid input accepted")
+
+# A short line must fail while the writer is still waiting for the reply.
+# Closing stdin here would turn a protocol deadlock into an ordinary EOF.
+with subprocess.Popen([EXE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE, text=True) as md:
+    try:
+        print(INIT + "0 0 0", file=md.stdin, flush=True)
+        check(md.wait(timeout=2) == 1, "short frame accepted")
+        check(md.stdout.read().splitlines() == ["ATV-SOLID-READY 1 lj 3"], "partial reply")
+    finally:
+        if md.poll() is None:
+            md.kill()
+
+frames = f"0 {FRAME}\n1 {FRAME}\n"
+for request in (INIT.replace("1 lj", "1lj") + frames,
+                INIT.replace("1.6 .4", ".6 .4") + frames,
+                INIT + f"0 {FRAME} 1\n1 {FRAME}\n",
+                INIT + frames.rstrip() + "bad\n"):
+    result = subprocess.run([EXE], input=request, text=True, capture_output=True, timeout=3)
+    check(result.returncode == 1 and len(result.stdout.splitlines()) < 3, "record framing")

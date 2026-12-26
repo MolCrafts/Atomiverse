@@ -107,6 +107,10 @@ marginal endpoints. This is a stability condition, not an accuracy target:
 the numerical frequency $\widetilde\omega$ can be wrong well before the
 trajectory becomes unstable. Refine the step for the observable being measured.
 
+The [3D continuum coupling example](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/continuum_coupling/README.md)
+shows how to apply boundary forces as half-kicks when a separate solid
+solver supplies the motion of a nonmatching mesh.
+
 ## Boundaries and cutoffs
 
 In a cubic periodic cell of edge $L$, the usual single-image treatment of a

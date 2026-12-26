@@ -30,7 +30,9 @@ OMP_NUM_THREADS=1 python3 elastic_block.py build/surface-3d
 
 ### Setup and frames
 
-ASCII fields are separated by whitespace. Write each record with a newline.
+Separate ASCII fields with whitespace. End every record with a newline.
+Each setup row and each step uses exactly one line, without blank lines.
+Missing or extra fields cause the endpoint to close the connection.
 A, N, S, B and L denote atom, node, coupled site, bond and time-step counts.
 
 ```text
@@ -75,8 +77,8 @@ time-step negotiation is implemented by this mechanical endpoint.
 `elastic_block.py` uses one small-strain linear tetrahedron of unit density
 and unit Lamé coefficients. One vertex is fixed. Four contact atoms follow
 three free face nodes through barycentric interpolation. A fifth atom is
-only bonded to the cluster. A separate force calculation checks the MD
-state and the nodal reactions. Halving the step checks second-order energy
+only bonded to the cluster. A separate trajectory advances both the
+cluster and the tetrahedron without using any endpoint replies. Halving the step checks second-order energy
 convergence. `check_interface.py` exercises a second topology, virtual
 work, resultant, torque and malformed input.
 

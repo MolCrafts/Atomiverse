@@ -1,9 +1,10 @@
-/// @file main.cpp
+/// @file harmonic_chain.cpp
 /// @brief Couple a harmonic chain to an external displacement at its right end.
 
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/log.h"

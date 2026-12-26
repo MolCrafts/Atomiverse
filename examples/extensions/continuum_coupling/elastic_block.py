@@ -74,6 +74,8 @@ def run(exe, dt, internal=elastic):
     steps = round(1/dt)
     masses = [m for m in MASS for _ in D]
     u, v = [0.]*9, [0.]*9
+    # Advance a separate reference trajectory without feeding back MD replies.
+    ur, wr = [0.]*9, [0.]*9
     xr, vr = ATOMS, VELOCITY
     initial = .5*dot(masses, [a*a for a in vr])
     drift = error = 0.
@@ -89,22 +91,27 @@ def run(exe, dt, internal=elastic):
             f, state = data[2:11], data[11:]
             x = [a for i, a in enumerate(state) if i % 6 < 3]
             vel = [a for i, a in enumerate(state) if i % 6 >= 3]
-            force, expected, bonds, link = atom_forces(xr, face)
+            force, expected, _, link = atom_forces(xr, advance(FACE, ur, 1.))
+            bonds = atom_forces(x, face)[2]
             acc = [a/m for a, m in zip(force, masses)]
+            ref_acc = [4*(a-b)/VOLUME for a, b in zip(expected, elastic(ur))]
             restoring = internal(u)
             fe_acc = [4*(a-b)/VOLUME for a, b in zip(f, restoring)]
             if step:
                 vr = advance(vr, acc, dt/2)
+                wr = advance(wr, ref_acc, dt/2)
                 v = advance(v, fe_acc, dt/2)
             error = max(error, max(abs(a-b) for a, b in zip(
-                x+vel+f+[data[1]], xr+vr+expected+[link])))
+                x+vel+f+u+v+[data[1]], xr+vr+expected+ur+wr+[link])))
             total = (bonds + data[1] + .5*dot(masses, [a*a for a in vel])
                      + .5*dot(u, restoring) + VOLUME*dot(v, v)/8)
             drift = max(drift, abs(total-initial))
             if step < steps:
                 vr = advance(vr, acc, dt/2)
                 xr = advance(xr, vr, dt)
+                wr = advance(wr, ref_acc, dt/2)
                 v = advance(v, fe_acc, dt/2)
+                ur = advance(ur, wr, dt)
                 u = advance(u, v, dt)
         check(md.wait(timeout=3) == 0, "MD exit")
     check(error < 1e-10 and all(max(map(abs, u[k::3])) > 1e-5 for k in D), "3D response")
