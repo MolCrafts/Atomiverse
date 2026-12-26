@@ -21,6 +21,12 @@ diagnostics separate from the data rows and pass both runs through
 with the same tolerance, including the first stopping iteration and verdict
 as exact integers.
 
+The CUDA replay also checks an exactly representable joint step against
+CPU in each precision mode. The bond reaches (2 + 2 × 0.125) × 1.125 =
+2.53125. At equilibrium, both a component stop and an energy-only NaN
+guard must override pressure convergence at step 1 of a 2⁴⁰ budget.
+Run `./cell_replay --combined-only` for these checks alone.
+
 The device computes the pressure from the current extensive virial.
 Each trial uses the CPU displacement formula below. A CUB block reduction
 measures the maximum component and sum of squares while checking the

@@ -732,6 +732,12 @@ Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
 current volume.
 
+On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
+`JointIsotropicRelax` require finite coordinates, energy and virial
+components and a finite, positive volume. If a cell step encounters invalid
+state, `run()` raises an exception even with `StopOnNaN`. Check all atom
+coordinates, including those of atoms that contribute no force.
+
 **The evaluator must write the virial.** Every classical style does by
 default — the pair styles (`PairLJCut`, `PairCoulCut`, `CoulLong` +
 `KSpacePME`, `PairMorse`, `PairBuck`, `PairBorn`, `PairYukawa`, `PairWCA`,

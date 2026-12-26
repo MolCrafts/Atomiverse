@@ -122,6 +122,14 @@ requires an orthorhombic box and at least one active axis. Use the same
 axes in `StressConverged`. `JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
+All three optimizers require finite coordinates, energy and virial components
+and a finite, positive volume. On CPU, a cell step throws if any of these
+checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
+virial make the step fail and `run()` throws on retrieval. If only the energy
+is nonfinite, CUDA also throws unless you add `cuda::StopOnNaN{}` with
+`add_criterion`. With that guard, the run stops with reason `stop_on_nan`
+and `converged() == false`, even if the pressure criterion passes.
+
 This example relaxes a periodic bond in reduced units. The first step
 increases the edge from 16 to 18 and reaches the spring minimum.
 
