@@ -360,6 +360,23 @@ TEST(TDHFPack, RpaRootsLieBelowTdaRoots) {
 // Dense (n_ov ≤ threshold) vs matrix-free Davidson (threshold 0):
 // synthetic HF kernel (n_ov = 12, parity to 1e-8) and KS water (1e-7).
 TEST(TDHFPack, TdaDavidsonMatchesDense) {
+    // Three degenerate gaps. The first coordinate is an exact eigenvector,
+    // but the antisymmetric combination of the other two lies lower.
+    RealMatrix C = xt::eye<double>(4);
+    SlaterDeterminant det{C, RealVector{-1., 0., 0., 0.},
+                          RealVector{1., 0., 0., 0.}, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
+    for (int a : {1, 2, 3})
+        for (int b : {1, 2, 3}) {
+            const double v = a == b ? 0.1 : (a > 1 && b > 1 ? 0.05 : 0.);
+            eri(a, 0, b, 0) = eri(0, a, b, 0) = eri(a, 0, 0, b) =
+                eri(0, a, 0, b) = v;
+        }
+    OrbitalHessian frontier{det, eri};
+    TDHFPack one{frontier, Channel::singlet, 0.0};
+    one.dense_threshold = 0;
+    EXPECT_NEAR(one.tda(1).omega(0), 1.1, 1e-12);
+
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
     OrbitalHessian h{syn.det, syn.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {

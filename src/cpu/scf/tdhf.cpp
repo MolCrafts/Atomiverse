@@ -236,17 +236,26 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
-    const int max_subspace = std::min(n, std::max(60, 12 * k));
+    // A single coordinate can converge in the wrong symmetry sector.
+    // As in PySCF tdscf/rhf.py:TDA.get_init_guess, include the entire
+    // near-degenerate frontier. With neither Coulomb nor exchange the
+    // triplet diagonal is exactly the independent-particle gap.
+    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
+    const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
     const int max_iter = 300;
 
     std::vector<RealVector> V, W; // orthonormal subspace and A·V products
-    for (int idx : seed_indices(diag, k)) {
+    for (int idx = 0; idx < n; ++idx) {
+        if (gaps(idx) > cutoff)
+            continue;
         RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
         b(idx) = 1.0;
         V.push_back(b);
         W.push_back(0.5 * (plus_(b) + minus_(b)));
     }
 
+    const int max_subspace =
+        std::min(n, std::max(60, static_cast<int>(V.size()) + 11 * k));
     for (int iter = 0; iter < max_iter; ++iter) {
         const int m = static_cast<int>(V.size());
         RealMatrix H = xt::zeros<double>(
