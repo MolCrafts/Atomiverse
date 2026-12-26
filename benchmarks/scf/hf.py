@@ -242,6 +242,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import atomiverse_stability
+                observables.update(atomiverse_stability(solver))
             if correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
@@ -362,7 +365,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
         correlation = None
-        if correlation_method is not None:
+        if correlation_method is not None or row.task == "stability":
             mf.chkfile = None
         try:
             dm0 = None
@@ -425,6 +428,11 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.task == "stability":
+                from benchmarks.scf.bench_rhf_stability import pyscf_stability
+                roots, diagnostics = pyscf_stability(mf, row.model, participant)
+                observables.update(roots)
+                settings.update(davidson=diagnostics, **participant.options)
             if correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
                                 frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
