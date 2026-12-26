@@ -91,7 +91,10 @@ if __name__ == "__main__":
                         )
                     )
                 )
-                if spacing == 0.75 and err.max() <= 1e-8:
-                    raise ValueError("Coarse control unexpectedly passed")
-            if err.max() > 1e-8:
-                raise ValueError(f"{name}: component {err.argmax()} missed tolerance")
+                if spacing == 0.75:
+                    if err.max() <= 1e-8:
+                        raise ValueError("Coarse control unexpectedly passed")
+                elif err.max() > 1e-8:
+                    raise ValueError(
+                        f"{name}: component {err.argmax()} missed tolerance"
+                    )

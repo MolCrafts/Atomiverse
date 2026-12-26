@@ -1,6 +1,16 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "longrange.pme"
+chapter = "force-fields.md"
+label = "Electrostatic smooth particle mesh Ewald"
+scope = "Periodic CoulLong and KSpacePME through Python Evaluate and zero-step MD in neutral orthorhombic and restricted triclinic cells."
+rows = []
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "Archived CPU energy, forces and six virials against LAMMPS direct Ewald in regressions/longrange/ewald-pme. The combined CUDA replay remains pending. No live accuracy row exists."
+
+[[capabilities]]
 id = "forcefield.lj-pme"
 chapter = "force-fields.md"
 label = "LJ-PME dispersion"

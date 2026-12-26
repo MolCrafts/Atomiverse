@@ -66,6 +66,10 @@ pair_coeff * * coul/long
 pair_coeff 1 1 lepton "erfc({ALPHA}*r)/r"
 pair_coeff 1 2 lepton "-erfc({ALPHA}*r)/r"
 pair_coeff 2 2 lepton "erfc({ALPHA}*r)/r" """)
+    if method == "overlay":
+        # PPPM::compute_gf_ik uses a rounded 4π. Restore the reciprocal
+        # coefficient for C=1. Lepton is independent of dielectric.
+        sim.command(f"dielectric {12.5663706 / (4 * np.pi):.17g}")
     setting = (
         f"kmax/ewald {mesh} {mesh} {mesh}"
         if direct
@@ -147,7 +151,7 @@ def main():
             ref = reference(sim, "ewald", 16, 0)
             if compare("ewald", 12, reference(sim, "ewald", 12, 0), ref) > 1e-12:
                 raise ValueError("Unconverged bulk reference")
-            meshes = {"cpu": 128, "overlay": 192, "native": 192}
+            meshes = {"cpu": 80, "overlay": 180, "native": 180}
             for method, mesh in meshes.items():
                 for size in (mesh, mesh * 5 // 4):
                     values = (
@@ -156,8 +160,8 @@ def main():
                         else reference(sim, method, size, 0)
                     )
                     error = compare(method, size, values, ref)
-                    if method == "cpu" and error > 1e-8:
-                        raise ValueError("Insufficient PME accuracy")
+                    if method != "native" and error > 1e-8:
+                        raise ValueError(f"{method} at {size} missed the bulk target")
             report(
                 load=os.getloadavg(),
                 steps=STEPS,
@@ -196,8 +200,8 @@ def main():
                 load=os.getloadavg(),
                 steps=STEPS,
                 t_s=best["cpu"],
-                t_oracle_s=best["native"],
-                overlay_s=best["overlay"],
+                t_oracle_s=best["overlay"],
+                native_s=best["native"],
             )
 
 
