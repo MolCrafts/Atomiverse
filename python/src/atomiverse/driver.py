@@ -159,6 +159,10 @@ class Evaluate:
     def run(self, frame: object) -> None:
         """Evaluate the mounted methods on *frame*.
 
+        On CPU the returned rows keep their input order across neighbor
+        sorting. Tags, forces and charges stay aligned with input types,
+        species, masses and topology when the frame is reused.
+
         A local soft pair belongs to one driver at a time. Change its
         ``lambda_`` between runs without registering it again. Read
         ``dU_dlambda()`` after a successful run, before changing the

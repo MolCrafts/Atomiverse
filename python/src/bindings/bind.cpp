@@ -301,13 +301,12 @@ NB_MODULE(_atomiverse, m) {
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
 #endif
-                auto work = ATV::cpu::from_molpy_for_run(
-                    *frame, self.driver.units().name());
-                {
-                    nb::gil_scoped_release release;
-                    self.driver.run(work);
-                }
-                ATV::cpu::to_molpy(work, *frame);
+                ATV::cpu::internal::evaluate_molpy(
+                    *frame, self.driver.units().name(),
+                    [&](ATV::cpu::Frame& work) {
+                        nb::gil_scoped_release release;
+                        self.driver.run(work);
+                    });
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif

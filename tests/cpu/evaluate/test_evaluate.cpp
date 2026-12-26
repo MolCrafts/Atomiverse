@@ -27,6 +27,10 @@
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#ifdef ATV_HAS_MOLPY
+#include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/molpy.hpp"
+#endif
 #endif
 #if defined(ATV_HAS_IO) && defined(ATV_HAS_MINIMIZER)                          \
     && defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
@@ -329,8 +333,6 @@ TEST(Evaluate, RunWritesItsStateAsStepZero) {
 
 #if defined(ATV_HAS_MOLPY) && defined(ATV_HAS_POTENTIALS)                      \
     && defined(ATV_HAS_NEIGHBOR)
-#include "atomiverse/cpu/potentials/gb_obc2.h"
-#include "atomiverse/molpy.hpp"
 
 TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort) {
     auto frame = molrs::frame_new();
