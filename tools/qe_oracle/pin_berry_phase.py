@@ -39,6 +39,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             def read(pattern):
                 match = re.search(pattern, out)
                 if not match:
+                    print("\n".join(line for line in out.splitlines() if any(key in line for key in ("strings", "k points=", "Phase", "PHASE", "Zval", "FFT dimensions"))))
                     raise ValueError(f"{name} spin={spin} axis={axis}: missing {pattern}\n{out[-1500:]}")
                 return match[1]
 
@@ -50,7 +51,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             read(rf"(Zval\s*=\s*{charge}\.0)")
             read(rf"(FFT dimensions:\s*\(\s*{grid},\s*{grid},\s*{grid}\))")
             read(rf"(number of Kohn-Sham states=\s*{bands}\b)")
-            count = (20 if axis else 8) * spin
+            count = 20 if axis else 8
             read(rf"(number of k points=\s*{count}\b)")
             if not axis:
                 result["iterations"] = int(read(r"convergence has been achieved in\s+(\d+)"))
