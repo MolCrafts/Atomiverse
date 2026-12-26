@@ -1,9 +1,21 @@
 """Real RHF stability on converged references, one lowest root per channel."""
 
-from benchmarks.framework.specification import Check, Method
+from benchmarks.framework.specification import Check, Method, System
 from benchmarks.scf import hf
 
 _row = hf.row("RHF", "sto3g.stability", "stability", "STO-3G", ["h2", "water_chain16"])
+# Continue the canonical 4 Å chain within the 4 GB integral budget.
+_chain = _row.systems[-1]
+_row.systems.append(
+    System(
+        id="water_chain32",
+        label="32-water chain",
+        tiers=["performance"],
+        atomic_numbers=_chain.atomic_numbers * 2,
+        positions_angstrom=_chain.positions_angstrom
+        + [[x + 64, y, z] for x, y, z in _chain.positions_angstrom],
+    )
+)
 _row.capability = "hf.stability"
 _row.cuda_only = False
 _row.model.update(

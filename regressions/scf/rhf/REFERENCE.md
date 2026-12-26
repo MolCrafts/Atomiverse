@@ -1297,5 +1297,6 @@ A deterministic inverse-gap seed breaks ties across symmetry sectors.
 The `rhf_stability` benchmark measures fresh RHF and both real channels.
 The component calls in `benchmarks/scf/bench_rhf_stability.py` isolate the
 analysis on the converged reference. The 16-water chain has 112 AOs and
-2,560 rotations. The PySCF participant uses the native one-root Davidson
+2,560 rotations. The performance tier extends it to 32 waters, 224 AOs and
+10,240 rotations at the same 4 Å spacing. The PySCF participant uses the native one-root Davidson
 solver with an expanded subspace and checks normalized residuals at 1e-7 Ha.
