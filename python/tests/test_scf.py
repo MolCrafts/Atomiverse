@@ -454,3 +454,38 @@ class TestScfFailsLoud:
             method.basis = "STO-3G"
         with pytest.raises(AttributeError):
             method.n_alpha = 6
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="requires HF")
+def test_delta_scf_optional_lowdin_and_result_lifetime():
+    from atomiverse.scf import DeltaScfResult, MomStyle
+
+    frame = _make_frame([8, 1, 1], [16., 1., 1.],
+                        [(0., 0., .1173), (0., .7572, -.4692), (0., -.7572, -.4692)])
+    method = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+    plain = method.delta_scf(frame, 4, 5)
+    assert isinstance(plain, DeltaScfResult)
+    assert plain.lowdin_charge is None and plain.lowdin_spin is None
+    first = method.delta_scf(frame, 4, 5, MomStyle.IMOM, lowdin=True)
+    assert first.e_excited == pytest.approx(plain.e_excited, abs=1e-10)
+    second = method.delta_scf(frame, 3, 5, "mom", lowdin=True)
+    assert second.converged and second.iterations == method.iterations()
+    assert second.e_excited == method.energy()
+    assert second.delta_e_ev == pytest.approx(
+        (second.e_excited - second.e_ground) * _HARTREE_IN_EV
+    )
+    energy = frame.meta["energy"]
+    assert energy == pytest.approx(second.e_excited * _HARTREE_IN_EV)
+    with pytest.raises(ValueError):
+        method.delta_scf(frame, 4, 3, lowdin=True)
+    with pytest.raises(ValueError):
+        method.delta_scf(frame, 4, 5, "aufbau")
+    with pytest.raises(RuntimeError):
+        UHF("STO-3G", 5, 5, max_iter=1).delta_scf(frame, 4, 5, lowdin=True)
+    assert frame.meta["energy"] == energy
+    # PySCF 2.15.1, regressions/scf/uhf/delta-scf/lowdin.jsonl
+    for result, q, spin in [(first, .09148848491, -.81747774062),
+                            (second, .01226983667, -.57438544207)]:
+        assert result.lowdin_charge.shape == result.lowdin_spin.shape == (3,)
+        assert result.lowdin_charge[0] == pytest.approx(q, abs=1e-7)
+        assert result.lowdin_spin[0] == pytest.approx(spin, abs=1e-7)
