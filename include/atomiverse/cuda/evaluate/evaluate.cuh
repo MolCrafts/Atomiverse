@@ -11,7 +11,7 @@
 /// `cuda::scf::SCF` test path.
 ///
 /// Validation rule (build-time): at least one plugin that
-/// `provides_energy()` or `provides_force()`.
+/// `provides_energy()`, `provides_force()` or `updates_owned_charges()`.
 ///
 /// **No handler.** One pass is not a termination policy — there is no loop to terminate.
 ///
@@ -102,9 +102,10 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
             "Add `eval.set_neighbor(cuda::NeighborList{cutoff})`.");
     }
 
-    /// @brief Require at least one energy or force plugin.
+    /// @brief Require an energy, force or charge source.
     void validate_components() const override {
-        this->require_energy_or_force();
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(),
+                                                this->throw_missing);
     }
 };
 
