@@ -150,8 +150,8 @@ def _correlation_observables(hf, total, correlation, **components):
     if (not all(math.isfinite(value) for value in values.values())
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
                    - values["correlation_energy_hartree"]) > 1e-10
-            or abs(values["correlation_energy_hartree"]
-                   - sum(values[name] for name in components)) > 1e-10):
+            or (components and abs(values["correlation_energy_hartree"]
+                   - sum(values[name] for name in components)) > 1e-10)):
         raise ScientificFailure("Post-HF energy components are nonfinite or inconsistent")
     return values
 
@@ -194,7 +194,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 8: 15.999, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -217,7 +217,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
-            if post_hf_cls is not None:
+            if correlation_method == "FCI":
+                correlation = post_hf_cls(solver)
+                result = correlation.run(frame)
+            elif post_hf_cls is not None:
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
                 if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
@@ -237,12 +240,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             hf_energy = float(solver.energy())
             if not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
-            energy = hf_energy if correlation is None else float(result.e_tot)
+            energy = hf_energy if correlation_method in (None, "FCI") else float(result.e_tot)
             frame_energy = float(frame.meta["energy"])
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
-            if correlation_method == "MP2":
+            if correlation_method == "FCI":
+                observables = _correlation_observables(hf_energy, result.e_fci, result.e_corr)
+            elif correlation_method == "MP2":
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     opposite_spin_energy_hartree=result.e_corr_os, same_spin_energy_hartree=result.e_corr_ss)
@@ -269,7 +274,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             solver_type=type(solver).__name__, energy_only=row.task != "forces",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
-            if correlation is not None:
+            if correlation_method == "FCI":
+                observed.update(correlation="FCI", frozen=0)
+            elif correlation is not None:
                 observed.update(correlation=type(correlation).__name__, frozen=result.frozen,
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
@@ -308,6 +315,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     correlation_method = row.model.get("correlation")
     mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
+    fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
     if mp3 is not None and (gpu or row.model["frozen"] != 0):
         raise CapabilityUnavailable("The PySCF and NumPy MP3 oracle requires all-electron CPU RHF")
     cp = importlib.import_module("cupy") if gpu else None
@@ -322,8 +330,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    if mp2 is not None or mp3 is not None:
-        path = Path((mp2 if mp2 is not None else mp3).__file__).resolve()
+    post_hf = mp2 or mp3 or fci
+    if post_hf is not None:
+        path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
     # Include the integral/JK shared objects, not just the Python module path.
     for file in _shared_libraries(Path(pyscf.__file__).resolve().parent / "lib"):
@@ -384,7 +393,18 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
-            if mp2 is not None:
+            if fci is not None:
+                # Without molecular symmetry, singlet=False selects direct_spin1.
+                correlation = fci.FCI(mf, singlet=False)
+                shape = tuple(math.comb(mol.nao, n) for n in mol.nelec)
+                correlation.pspace_size = math.prod(shape)
+                correlation.conv_tol = 1e-12
+                correlation.conv_tol_residual = 1e-11
+                total, ci = correlation.kernel()
+                if not correlation.converged or ci.shape != shape:
+                    raise ScientificFailure("PySCF FCI failed to converge in the complete sector")
+                observables = _correlation_observables(energy, total, total - energy)
+            elif mp2 is not None:
                 correlation = mp2.MP2(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
@@ -425,7 +445,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
-            if correlation is not None:
+            if fci is not None:
+                settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
+                                pspace_size=correlation.pspace_size, sector=mol.nelec)
+            elif correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
                                 frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
             elif mp3 is not None:
