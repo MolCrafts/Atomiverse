@@ -26,7 +26,7 @@ python tools/tb_oracle/pin_td_dftb.py --sk-dir "$SK" \
   --case tools/tb_oracle/inputs/dftbplus/td_dftb_h4 \
   --case tools/tb_oracle/inputs/dftbplus/td_dftb_h2o \
   --channels singlet triplet --roots 2 |
-  python regressions/semiempirical/td-dftb/public.py
+  ATV_LOG_LEVEL=warn python regressions/semiempirical/td-dftb/public.py
 ```
 
 Each input directory contains `geo.gen` and the triplet `dftb_in.hsd`.

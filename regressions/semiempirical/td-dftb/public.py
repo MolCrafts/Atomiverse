@@ -135,7 +135,8 @@ if __name__ == "__main__":
                         ).tolist(),
                         control_error_ev=delta.tolist(),
                     )
-                )
+                ),
+                flush=True,
             )
     if required:
         raise ValueError(f"Missing cases {required}")
