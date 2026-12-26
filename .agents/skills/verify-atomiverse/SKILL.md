@@ -18,6 +18,25 @@ Before any build, oracle run, timing or job submission, check the
 current product branch and latest owner decisions. Record the handoff even
 when a required decision stops the replay. Launch below is only a wheel smoke check.
 
+## Verifying the prerequisite procedure itself
+
+Run the [read-only replay](features/public-api-prerequisites.md#read-only-replay)
+first. It checks the handoffs without launching work on the product branches.
+For a CPU build required by the tooling task, submit the following from the
+verification worktree on testbox, with `slug` set to the tooling item's name.
+
+```sh
+R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+git rev-parse HEAD
+CTEST_J=64 "$R/.tack/deps/build.sh" "$PWD" \
+  "/tmp/tack-work/atomiverse/${slug:?}/cpu" atv_tests affected -DATV_BUILD_CUDA=OFF
+```
+
+Report the verification SHA, build command, job ID, exit status and affected
+test count separately from the handoff decisions. A skill-only change can
+reach zero CTest files. Confirm the target built before reporting CPU success.
+Keep the product holds in force.
+
 ## Launch
 
 Use the paired CPython 3.12 Linux wheels from the main checkout. A private
