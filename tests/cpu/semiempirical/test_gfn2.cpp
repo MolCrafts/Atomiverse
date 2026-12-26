@@ -15,11 +15,38 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
-TEST(GFN2, LaunchRejectsUnsupportedElement) {
-    GFN2 gfn2;
-    gfn2.with_forces = false;
-    qm::expect_launch_rejects_fluorine(gfn2,
-                                       {"unsupported element", "H/C/N/O"});
+TEST(GFN2, BuildRejectsUnsupportedElement) {
+    GFN2 method;
+    cpu::Context ctx;
+    auto f = qm::make_fluorine_atom();
+    try {
+        method.build({ctx, f});
+        FAIL() << "expected throw for unsupported Z";
+    } catch (const std::runtime_error& e) {
+        const std::string msg(e.what());
+        EXPECT_NE(msg.find("unsupported element"), std::string::npos);
+        EXPECT_NE(msg.find("H/C/N/O"), std::string::npos);
+    }
+}
+
+TEST(GFN2, LaunchReusesWorkspaceUntilBasisSizeChanges) {
+    GFN2 method;
+    method.with_forces = true;
+    cpu::Context ctx;
+    auto water = qm::make_water();
+    auto stretched = qm::make_stretched_water();
+    auto h2 = qm::make_h2();
+    method.build({ctx, water});
+    method.launch({ctx, water, 0, 0});
+    const double initial = method.last_energy();
+    method.launch({ctx, stretched, 0, 1});
+    EXPECT_NE(method.last_energy(), initial);
+    method.launch({ctx, water, 0, 2});
+    EXPECT_NEAR(method.last_energy(), initial, 1e-10);
+    EXPECT_THROW(method.launch({ctx, h2, 0, 3}), std::logic_error);
+    method.build({ctx, h2});
+    method.launch({ctx, h2, 0, 4});
+    EXPECT_LT(method.last_scc_residual(), method.scc_tol);
 }
 
 TEST(GFN2, LaunchConvergesSccOnWater) {

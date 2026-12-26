@@ -2,12 +2,14 @@
 /// @brief GFN2-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
 
 namespace ATV {
 namespace cpu {
@@ -71,6 +73,11 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     const std::vector<double>& last_mulliken_dq() const { return last_dq_; }
 
   private:
+    struct SolveOut;
+    SolveOut solve(const LaunchContext& ctx);
+
+    std::optional<linalg::GeneralizedEigenSolver> eigen_;
+    linalg::RealMatrix overlap_, core_, fock_, density_;
     double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;

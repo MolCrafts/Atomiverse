@@ -14,8 +14,6 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/linalg/density.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
@@ -613,7 +611,9 @@ double dgamma_dr(double r, double gi, double gj) {
     return -std::pow(r, gexp - 1.0) / std::pow(t, 1.0 / gexp + 1.0);
 }
 
-struct SolveOut {
+} // namespace
+
+struct GFN2::SolveOut {
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
@@ -621,8 +621,9 @@ struct SolveOut {
     std::vector<Grad3> grad; // ∇E [Eh/Bohr]; empty unless want_grad
 };
 
-SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
-                    double mix_beta, bool want_grad, Runtime* host = nullptr) {
+GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
+    const Frame& f = ctx.frame;
+    const bool want_grad = with_forces && ctx.forces_requested;
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
     const StorageReal* xA = f.span(kAtom_x).data();
@@ -645,8 +646,8 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     }
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     const int n_sh = sh0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("GFN2: no basis functions");
+    if (!eigen_ || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
+        throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
     if (n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
@@ -724,8 +725,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         }
     }
 
-    linalg::RealMatrix S = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
+    auto& S = overlap_;
+    auto& H0 = core_;
+    S.fill(0.0);
+    H0.fill(0.0);
     const auto pairs = static_cast<std::size_t>(n_ao) * n_ao;
     std::vector<double> dip(3 * pairs);
     std::vector<double> quad(6 * pairs);
@@ -1093,7 +1096,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     std::vector<std::array<double, 6>> vth;
 
     // Fock matrix F = ∂E/∂P (symmetrised) for given potentials.
-    linalg::RealMatrix H = linalg::RealMatrix::from_shape(H0.shape());
+    auto& H = fock_;
     auto build_fock = [&] {
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
@@ -1114,10 +1117,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     };
 
     internal::ChargeMixer mixer(mix_beta, 6);
-    linalg::GeneralizedEigenSolver eigen(n_ao);
+    auto& eigen = *eigen_;
     const auto& Cmat = eigen.eigenvectors();
     const auto& eps_mo = eigen.eigenvalues();
-    linalg::RealMatrix P;
+    auto& P = density_;
     unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
     std::vector<double> x_in(nmix, 0.0);
     SolveOut out;
@@ -1126,7 +1129,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     // the new moments in `dn` / `mom`. Mixing that iterate would move the pin.
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
+        ctx.runtime.exec.runtime, max_scc, scc_tol,
         [&] {
             unpack(x_in, dn_in, mom_in);
             aes_eval(mom_in, vq, vmu, vth);
@@ -1140,7 +1143,11 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         },
         [&] {
             eigen.solve(H, S);
-            P = linalg::build_density_matrix(Cmat, n_occ, n_ao, 2.0);
+            // P = 2 C_occ C_occ^T. BLAS overwrites both triangles even
+            // for zero occupied orbitals (k = 0, beta = 0).
+            linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0,
+                                   Cmat.data(), n_ao, Cmat.data(), n_ao, 0.0,
+                                   P.data(), n_ao);
             moments_of(P, dn, mom);
             x_out = pack(dn, mom);
         },
@@ -1196,7 +1203,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     for (int o = 0; o < n_occ; ++o)
         for (int mu = 0; mu < n_ao; ++mu)
             H(mu, o) = eps_mo(o) * Cmat(mu, o);
-    linalg::RealMatrix W = linalg::RealMatrix::from_shape({U(n_ao), U(n_ao)});
+    auto& W = core_; // H0 is dead after the energy contraction.
     linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0, H.data(), n_ao,
                            Cmat.data(), n_ao, 0.0, W.data(), n_ao);
 
@@ -1422,9 +1429,22 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     return out;
 }
 
-} // namespace
-
-void GFN2::build(const BuildContext& /*ctx*/) {}
+void GFN2::build(const BuildContext& ctx) {
+    const int n = ctx.frame.nlocal();
+    if (n < 1)
+        throw std::invalid_argument("GFN2: empty frame");
+    const auto type = ctx.frame.span(kAtom_atomic_number);
+    int n_ao = 0;
+    for (int a = 0; a < n; ++a)
+        n_ao += n_ao_of(element_row(type[a]));
+    eigen_.emplace(n_ao);
+    const auto& shape = eigen_->eigenvectors().shape();
+    overlap_.resize(shape);
+    core_.resize(shape);
+    fock_.resize(shape);
+    density_.resize(shape);
+    last_dq_.reserve(n);
+}
 
 void GFN2::launch(const LaunchContext& ctx) {
     if (units::needs_conversion(ctx.frame, "electronic")) {
@@ -1445,8 +1465,7 @@ void GFN2::launch(const LaunchContext& ctx) {
         throw std::invalid_argument("GFN2: mix_beta must be in (0, 1]");
 
     const bool do_f = with_forces && ctx.forces_requested;
-    const auto out = solve_gfn2(f, charge, scc_tol, max_scc, mix_beta, do_f,
-                                ctx.runtime.exec.runtime);
+    const auto out = solve(ctx);
     energy_ = out.energy_eh * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
