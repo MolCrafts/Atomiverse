@@ -12,6 +12,7 @@ TEST(VeffBuilder, StepProjectsSuccessiveSpinPotentialsOntoBandGrid) {
     modes.k = modes.l = {0, 0, 0};
     density.gvec = &modes;
     density.n_g = 3;
+    density.nr = 16 * 8 * 8;
     density.nc = 9 * 8 * 8;
     const std::array<Complex, 3> local{.25, 0., 0.};
     density.V_loc_G = local;
