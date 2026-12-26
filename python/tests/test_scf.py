@@ -252,43 +252,37 @@ class TestRHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestSpinSquare:
+    @staticmethod
+    def _assert_spin_unavailable(solver):
+        for diagnostic in (solver.spin_square, solver.spin_contamination):
+            with pytest.raises(RuntimeError, match="converged"):
+                diagnostic()
+
     @pytest.mark.parametrize("method", [UHF, UKS])
     @pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
     def test_empty_channel_and_result_lifetime(self, method, counts):
         frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
         solver = method("STO-3G", *counts, charge=1)
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_square()
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_contamination()
+        self._assert_spin_unavailable(solver)
         solver.run(frame)
         assert solver.spin_square() == solver.spin_square() == 0.75
         assert solver.spin_contamination() == 0.0
         with pytest.raises(RuntimeError):
             solver.forces(molpy.Frame())
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_square()
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_contamination()
+        self._assert_spin_unavailable(solver)
         solver.forces(frame)
         assert solver.spin_square() == 0.75
         assert solver.spin_contamination() == 0.0
         with pytest.raises(RuntimeError, match="molpy.Frame"):
             solver.run(object())
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_square()
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_contamination()
+        self._assert_spin_unavailable(solver)
 
     @pytest.mark.parametrize("method", [UHF, UKS])
     def test_nonconvergence(self, method):
         solver = method("STO-3G", 9, 7, max_iter=1)
         solver.run(_o2_frame())
         assert not solver.converged()
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_square()
-        with pytest.raises(RuntimeError, match="converged"):
-            solver.spin_contamination()
+        self._assert_spin_unavailable(solver)
 
     def test_spin_exchange_preserves_contaminated_doublet(self):
         frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])

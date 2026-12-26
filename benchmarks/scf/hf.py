@@ -58,25 +58,25 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     from benchmarks.framework.specification import Participant
 
     common = dict(entrypoint="benchmarks.scf.hf:atv_adapter", engine="atomiverse", role="atv")
-    result = [Participant(id="atv.cpu", backend="cpu", required=True,
-                          options={"max_memory_mb": 4000.0}, **common)]
+    cpu = Participant(id="atv.cpu", backend="cpu", required=True,
+                      options={"max_memory_mb": 4000.0}, **common)
     reference = Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
                             entrypoint="benchmarks.scf.hf:pyscf_adapter")
     if task == "spin_square":
-        return [*result, reference]
+        return [cpu, reference]
     cuda_reason = None
     if method not in {"RHF", "UHF"}:
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"
-    result.append(Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
-                              unavailable_reason=cuda_reason, **common))
-    result.extend([
+    return [
+        cpu,
+        Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
+                    unavailable_reason=cuda_reason, **common),
         reference,
         Participant(id="gpu4pyscf.cuda", engine="gpu4pyscf", backend="cuda", role="oracle",
                     entrypoint="benchmarks.scf.hf:pyscf_adapter"),
-    ])
-    return result
+    ]
 
 
 def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
@@ -101,16 +101,16 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
         checks.append(Check(observable="spin_mixing_norm", unit="dimensionless", atol=1e-4,
                             justification="Converged alpha/beta AO density block; both engines must also exceed 0.1."))
     if task == "spin_square":
+        capability = "hf.spin_square"
         model["conv_tol_grad"] = 1e-10
         checks.append(Check(observable="spin_square", unit="dimensionless", atol=1e-9,
                             justification="Occupied spin overlap against PySCF UHF.spin_square()[0]."))
+    else:
+        capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
     selected_systems = systems(*names)
     if basis != "STO-3G":
         for selected in selected_systems:
             selected.tiers = [tier for tier in selected.tiers if tier != "smoke"]
-    capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
-    if task == "spin_square":
-        capability = "hf.spin_square"
     return Row(id=f"{method.lower()}.{suffix}", label=f"{method} {basis} {task} ({guess})",
                capability=capability, task=task, model=model, systems=selected_systems,
                participants=participants(method, basis, task, guess), reference="pyscf.cpu",
