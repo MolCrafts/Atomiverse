@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
@@ -119,6 +120,23 @@ bool replay(const std::string& style, const std::string& mode, int steps,
     for (int k = 0; k < 6; ++k)
         check("virial", f.meta.get(kStress)[k], 0);
     std::cout << '\n';
+    if (style == "lj" && mode == "vacuum" && steps == 1) {
+        // Continue from the vacuum velocities with a new first half kick.
+        field = backend::FixDfield(.125, -.25, .5);
+        field.polarization_feedback = true;
+        const double ez = .5 - 4 * std::numbers::pi * pin.pz;
+        const double expected = pin.dipole[2] + drift[0] - drift[1]
+                                + dt * dt * (2 * pin.force[2] + ez);
+        if (sim.run(f, 1) != 1)
+            throw std::runtime_error("Incomplete replacement run");
+        const double actual = observer.dipole()[2];
+        if (!std::isfinite(actual)
+            || std::abs(actual - expected) > 1e-9 * std::abs(expected)) {
+            std::cerr << "replacement dipole expected " << expected << " got "
+                      << actual << '\n';
+            passed = false;
+        }
+    }
     return passed;
 }
 } // namespace

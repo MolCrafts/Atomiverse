@@ -531,6 +531,12 @@ and the reported field is e_z/qe2f. The extra field adds its own energy
 and force to the totals. The direct configurational virial is zero by
 convention. The six checks exclude kinetic stress.
 
+After the first LJ vacuum step the replay assigns a fresh feedback field
+with D_z = 0.5 to the borrowed fix. The next dipole must equal
+μ_z(1) + 0.38 + Δt² [2 × 0.375 + 0.5 − 4π P_z(1)] within 1e−9 relative.
+The two vacuum half kicks set the incoming relative velocity. The next
+half kick must use the replacement field.
+
 The device evaluates μ with one FP64 vector reduction per block of
 owned atoms. Each block atomically adds its three components to a private
 FP64 accumulator. A scalar kernel consumes and clears it on the same stream

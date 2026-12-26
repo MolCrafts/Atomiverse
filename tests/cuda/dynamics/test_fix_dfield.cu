@@ -86,13 +86,29 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback) {
                  std::runtime_error);
     field.polarization_feedback = false;
     field.invalidate_inputs(InputChange::Cell, {runtime, device});
+    runtime.host_box.ortho = false;
+    EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}),
+                 std::runtime_error);
+}
+
+TEST_F(FixDfield, InitializeForcesRejectsFeedbackWithoutVolume) {
+    runtime.host_box.cell[0] = 0;
+    field.polarization_feedback = false;
     field.build({runtime, device});
     field.polarization_feedback = true;
     EXPECT_THROW(field.initialize_forces({runtime, device, 0, 0}),
                  std::runtime_error);
+}
+
+TEST_F(FixDfield, LaunchRejectsFeedbackWithoutVolume) {
+    runtime.host_box.cell[0] = 0;
+    field.polarization_feedback = false;
+    field.build({runtime, device});
+    field.polarization_feedback = true;
     EXPECT_THROW(field.launch({runtime, device, 0, 0}), std::runtime_error);
-    runtime.host_box.cell[0] = 32;
-    // A valid later sample must not mask a failed device-side deformation.
+}
+
+TEST_F(FixDfield, LaunchReportsZeroPolarizationForVacuumWithoutVolume) {
     ATV::cuda::Box* resident = nullptr;
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
     ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
@@ -101,6 +117,16 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback) {
     field.launch({runtime, device, 0, 0});
     field.on_retrieve({runtime, device});
     EXPECT_EQ(field.last_Pz(), 0);
+    runtime.host_box.resident = nullptr;
+    EXPECT_EQ(cudaFree(resident), cudaSuccess);
+}
+
+TEST_F(FixDfield, OnRetrieveReportsTransientVolumeFailureOnce) {
+    // A valid later sample must not mask a failed device-side deformation.
+    ATV::cuda::Box* resident = nullptr;
+    ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
+    ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
+    runtime.host_box.resident = resident;
     field.polarization_feedback = true;
     field.launch({runtime, device, 0, 0});
     runtime.host_box.resident = nullptr;
@@ -109,10 +135,27 @@ TEST_F(FixDfield, InvalidateInputsRequiresVolumeOnlyWithFeedback) {
     EXPECT_EQ(cudaFree(resident), cudaSuccess);
     field.launch({runtime, device, 0, 2});
     EXPECT_NO_THROW(field.on_retrieve({runtime, device}));
-    field.polarization_feedback = false;
-    runtime.host_box.ortho = false;
-    EXPECT_THROW(field.invalidate_inputs(InputChange::Cell, {runtime, device}),
-                 std::runtime_error);
+}
+
+TEST_F(FixDfield, GraphEpochTracksAssignmentToBorrowedField) {
+    const auto initial = field.graph_epoch();
+    field = ATV::cuda::md::FixDfield(2, 0, 0);
+    const auto changed = field.graph_epoch();
+    EXPECT_GT(changed, initial);
+    const auto same = field;
+    field = same;
+    EXPECT_EQ(field.graph_epoch(), changed);
+    auto feedback = same;
+    feedback.polarization_feedback = true;
+    field = feedback;
+    EXPECT_GT(field.graph_epoch(), changed);
+}
+
+TEST_F(FixDfield, LaunchUsesBuiltWorkspaceAfterAssignment) {
+    field = ATV::cuda::md::FixDfield(0, 0, .5);
+    field.launch({runtime, device, 0, 0});
+    field.on_retrieve({runtime, device});
+    EXPECT_EQ(field.last_Ez(), .5);
 }
 
 TEST_F(FixDfield, GraphEpochTracksFieldsAndFeedback) {

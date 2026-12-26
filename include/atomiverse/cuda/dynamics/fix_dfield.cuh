@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/core/internal/dfield_revision.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cuda/component/potential.cuh"
@@ -25,6 +25,21 @@ class FixDfield : public cuda::Potential {
     /// @param Dz z field [V/Å in real and metal].
     FixDfield(double Dx, double Dy, double Dz) noexcept
         : Dx(Dx), Dy(Dy), Dz(Dz) {}
+    FixDfield(const FixDfield&) = default;
+    FixDfield(FixDfield&&) noexcept = default;
+
+    /// @brief Replace field parameters while keeping the borrowed fix's
+    ///        revision, device storage and run-specific unit conversions.
+    /// @param other Source of the displacement vector and feedback flag.
+    /// @return This fix.
+    FixDfield& operator=(const FixDfield& other) noexcept {
+        Dx = other.Dx;
+        Dy = other.Dy;
+        Dz = other.Dz;
+        polarization_feedback = other.polarization_feedback;
+        return *this;
+    }
+
     double Dx, Dy, Dz; ///< Displacement components in run field units.
     bool polarization_feedback = false; ///< Enable constant-D feedback along z.
 
@@ -55,7 +70,7 @@ class FixDfield : public cuda::Potential {
     double last_Ez() const noexcept { return moments_.host.reported_ez; }
 
   private:
-    mutable ATV::internal::DfieldRevision revision_;
+    mutable ATV::internal::ForceArgumentRevision revision_;
     internal::Polarization<internal::DfieldSample> moments_;
     units::Conversion field_units_;
     double four_pi_k_ = 0;

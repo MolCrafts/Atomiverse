@@ -41,7 +41,7 @@ apply_field(Frame::Atoms atoms, int n, ForceFault* fault, double dx, double dy,
 } // namespace
 
 std::uint64_t FixDfield::graph_epoch() const {
-    return revision_.update(Dx, Dy, Dz, polarization_feedback);
+    return revision_.observe(Dx, Dy, Dz, polarization_feedback);
 }
 
 void FixDfield::build(const BuildContext& ctx) {

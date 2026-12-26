@@ -212,3 +212,18 @@ TEST(FixDfield, ForceRevisionInvalidatesCachedKickWhenRestoringVacuum) {
     field.polarization_feedback = false;
     EXPECT_NE(field.force_revision(), displaced);
 }
+
+TEST(FixDfield, ForceRevisionTracksAssignmentToBorrowedField) {
+    cpu::md::FixDfield field(1, 0, 0);
+    const auto initial = field.force_revision();
+    field = cpu::md::FixDfield(2, 0, 0);
+    const auto changed = field.force_revision();
+    EXPECT_GT(changed, initial);
+    const auto same = field;
+    field = same;
+    EXPECT_EQ(field.force_revision(), changed);
+    auto feedback = same;
+    feedback.polarization_feedback = true;
+    field = feedback;
+    EXPECT_GT(field.force_revision(), changed);
+}

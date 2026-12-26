@@ -572,11 +572,16 @@ sim.set_threads(1);            // 2 atoms: fork/join dwarfs the physics
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
 dfield.polarization_feedback = true;
-sim.set_observer_ref(dfield);
+sim.on(ATV::md::Phase::post_force).add_ref(dfield, 100);
 sim.build();
 sim.run(frame, 266);           // probe at 26.6 fs
 sim.run(frame, 266);           // half a polarization-oscillation period (532 steps)
 ```
+
+Between runs you can replace the borrowed field in place, for example
+`dfield = cpu::md::FixDfield(0.0, 0.0, 0.5);`. This restores vacuum
+coupling unless you set `dfield.polarization_feedback = true;` again.
+The next run uses the new field from the first half kick.
 
 Files: `fix_dfield.h` (`Dx/Dy/Dz`, `polarization_feedback`,
 `last_Pz/last_Ez/last_energy`), `src/cpu/dynamics/fix_dfield.cpp` (\(P_z\) from
