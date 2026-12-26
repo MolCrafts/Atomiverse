@@ -360,11 +360,11 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     }
 }
 
-TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
     cpu::Frame frame(1);
-    frame.span(ATV::kAtom_atomic_number)[0] = 11;
-    UHF hcore{BasisSet::Pople631G, 6, 5};
-    UHF fallback{BasisSet::Pople631G, 6, 5};
+    frame.span(ATV::kAtom_atomic_number)[0] = 18;
+    UHF hcore{BasisSet::Pople631G, 9, 9};
+    UHF fallback{BasisSet::Pople631G, 9, 9};
     fallback.init_guess = InitGuess::MINAO;
     ::testing::internal::CaptureStdout();
     for (auto* method : {&hcore, &fallback}) {
@@ -373,7 +373,7 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
         method->run(frame);
     }
     EXPECT_NE(::testing::internal::GetCapturedStdout().find(
-                  "MINAO unavailable for Z=11, using Hcore"),
+                  "MINAO unavailable for Z=18, using Hcore"),
               std::string::npos);
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }

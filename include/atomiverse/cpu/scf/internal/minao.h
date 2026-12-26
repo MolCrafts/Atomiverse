@@ -4,16 +4,25 @@
 /// Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
 /// densities given in an ANO-derived minimal basis onto the target AO basis
 /// via cross-overlap integrals. The direct solve assumes full target rank.
-/// Real centers H through F have data. Ghosts contribute target AOs only.
+/// Real centers H through Cl have data. Ghosts contribute target AOs only.
 /// Callers select Hcore for unsupported packs.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
+#include "atomiverse/cpu/scf/minao_data.h"
+
 namespace ATV {
 namespace cpu {
 namespace scf {
+
+namespace internal {
+/// @brief Look up occupied ANO-RCC shells for the CPU projector.
+/// @param Z Atomic number.
+/// @return Static contractions or nullptr for a missing element.
+const minao::ElementBasis* occupied_minao_basis(int Z);
+} // namespace internal
 
 /// @brief Check for a Cartesian, all-electron pack with data for each real atom.
 /// @param integrals Target basis and atomic centers.

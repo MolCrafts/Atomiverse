@@ -45,7 +45,7 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
     for (const auto& atom : integrals.atoms) {
         if (atom.Z == 0) // Ghost basis functions remain in the target.
             continue;
-        const auto* basis = minao::element_basis(atom.Z);
+        const auto* basis = internal::occupied_minao_basis(atom.Z);
         if (basis == nullptr)
             throw std::runtime_error("MINAO: unsupported element Z="
                                      + std::to_string(atom.Z));
@@ -116,7 +116,7 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z) {
     if (integrals.has_ecp)
         return false;
     for (const auto& atom : integrals.atoms) {
-        if (atom.Z != 0 && !minao::has_minao(atom.Z)) {
+        if (atom.Z != 0 && !internal::occupied_minao_basis(atom.Z)) {
             if (missing_z)
                 *missing_z = atom.Z;
             return false;
