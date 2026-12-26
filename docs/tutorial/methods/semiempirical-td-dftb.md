@@ -150,7 +150,7 @@ const auto bare = dftb.td_casida(h2o, 1,
 
 ### Validation
 
-The [oracle record](../../../regressions/semiempirical/td-dftb/REFERENCE.md)
+The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/td-dftb/REFERENCE.md)
 compares the two lowest roots of each spin in rectangular H₄ and asymmetric
 H₂O with DFTB+ 26.1. The absolute limits are 0.0001 eV per root and 0.000001
 per oscillator strength. For H₂ the single occupied–virtual pair gives
