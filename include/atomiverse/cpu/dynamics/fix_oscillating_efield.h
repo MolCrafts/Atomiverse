@@ -27,6 +27,7 @@ namespace md {
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
 ///     \quad t = n_{\mathrm{step}}\,\Delta t
 ///   \]
+///
 ///   \[
 ///     \mathbf{F}_i \mathrel{+}= q_i\,\texttt{qe2f}\,\mathbf{E}(t),\qquad
 ///     U \mathrel{+}= -q_i\,\texttt{qe2f}\,\mathbf{E}(t)\cdot

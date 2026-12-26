@@ -14,11 +14,13 @@ namespace ATV {
 namespace cpu {
 namespace bias {
 
+class RmsdCV;
+
 namespace internal {
 struct Tuple;
 }
 
-/// @brief Harmonic restraint. Built-in distance, angle and dihedral CVs also
+/// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
 /// contribute the requested virial. The signed torsion displacement is unwrapped.
 class HarmonicBias : public cpu::Bias {
   public:
@@ -45,6 +47,7 @@ class HarmonicBias : public cpu::Bias {
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
                                         bool);
     Compact compact_ = nullptr;
+    const RmsdCV* rmsd_ = nullptr;
     void invalidate_inputs(InputChange, const BuildContext&) override;
     double last_cv_ = 0.0;
     double last_u_ = 0.0;

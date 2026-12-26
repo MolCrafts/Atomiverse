@@ -186,6 +186,14 @@ def n2_frame() -> "molpy.Frame":
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRHF:
+    @pytest.mark.parametrize("basis", ["def2-TZVPPD", "def2-TZVPPD-Cartesian"])
+    def test_basis_round_trip(self, basis: str) -> None:
+        from atomiverse import scf
+
+        assert RHF(basis=basis).basis == basis
+        if hasattr(scf, "CudaRHF"):
+            assert scf.CudaRHF(basis=basis).basis == basis
+
     @pytest.fixture(scope="class")
     @staticmethod
     def rhf_h2o() -> tuple["molpy.Frame", "RHF"]:
@@ -275,6 +283,13 @@ class TestUHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_grid_results_require_convergence(self) -> None:
+        method = RKS(basis="STO-3G", xc="LSDA")
+        assert method.grid == "MatchPySCF"
+        for read in (method.grid_electrons, method.grid_xc_energy):
+            with pytest.raises(RuntimeError, match="converged result"):
+                read()
+
     @pytest.fixture(scope="class")
     @staticmethod
     def rks_b3lyp_h2o() -> "RKS":

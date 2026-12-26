@@ -93,7 +93,7 @@ The FP64 replay passed the componentwise 1e-9 comparison, including
 atom 2's small x force in `p4-1-1-odd`, `p5-1-1-even` and `p6-1-1-auto`.
 Those three cases detect truncation to the coarse fixed-point increment.
 The shared CUDA force accumulator preserves the remainder in a second
-integer word, with 2²⁴ residual increments per coarse increment.
+integer word, with 2³⁸ residual increments per coarse increment.
 The stencil tests in `tests/cuda/longrange/test_pme.cu` also compare
 the reciprocal term alone to the CPU solver on the same Frame.
 

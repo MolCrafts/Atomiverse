@@ -64,6 +64,12 @@ use; each has a CUDA counterpart under `cuda/` with the same name):
 The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 `cuda::PairLJCut`, `cuda::minimizer::Minimize`, etc. — same API, GPU-resident.
 
+### Solve a static finite-element problem
+
+- [`cpu::fem::StaticProblem`](finite-elements.md) joins the three parts and solves
+- [`cpu::fem::Element`](finite-elements.md), [`WeakForm`](finite-elements.md) and
+  [`LinearSolver`](finite-elements.md) are the interfaces to derive from
+
 ### Run electronic-structure calculations on the CPU
 
 Start with these CPU headers:
@@ -106,27 +112,24 @@ CUDA SCF presents the same public shape as CPU —
 `cuda::scf::UHF{basis, n_alpha, n_beta, charge}.run(frame)` / `.forces(frame)`,
 `Frame` in and out. The iteration is `cuda::Driver<scf::Phase>` (`fock`,
 `mix`, `diagonalize`, `density`, `check`). `set_evaluator` mounts that
-driver in one Plan slot. Coverage is narrower than the CPU: no KS, ROHF, or
-GHF. Device-native RHF integrals cover Cartesian shells with l ≤ 3
-(`launch_*_sp` for STO-3G s/p, `launch_*_lgt1` for Cartesian l ≤ 3,
-including a device CartToSph sandwich for spherical def2 / cc). Analytic
-forces stay on STO-3G s/p; other bases throw `launch_rhf_forces_lgt1`.
-l ≥ 4 throws `launch_eri_g`. There
-is no host ERI fill. `cuda::scf::UHF` throws outside STO-3G l ≤ 1
-(`launch_eri_sp`, `launch_uhf_forces_sp`). See
+driver in one Plan slot. See the [HF roadmap](../roadmap/hartree-fock.md)
+for basis and gradient coverage. See also
 [Switching backends](../user-guide/backend-switching.md). Start with these
 headers:
 
 - [`cuda::scf::RHF`](cuda.md)
 - [`cuda::scf::UHF`](cuda.md)
+- [`cuda::scf::D4`](cuda.md)
 - [`cuda::scf::MP2`](cuda.md)
 - [`cuda::scf::SCFEvaluator`](cuda.md)
 - [`cuda::Evaluate`](cuda.md)
 - [`cuda::single_point`](cuda.md)
 
 `cuda::scf::MP2{cuda_rhf}.run(frame)` performs canonical closed-shell
-correlation on the live device RHF workspace. Frozen core and OS/SS scaling
-are supported; MP2 forces are unavailable. Mutable calls publish the
+correlation on the live device RHF workspace with optional frozen core.
+Use `cuda::scf::MP2{cuda_uhf}.run(frame, &guess)` for standalone all-electron
+UMP2 with initial alpha and beta AO densities, or omit the guess to use
+the UHF default. Both methods accept OS/SS scaling and compute energy only. Mutable calls publish the
 correlated total in the Frame [eV] and return spin channels and energies
 [Hartree]. The extra correlation scratch budget defaults to 512 MiB,
 excluding HF and library contexts. See the [CUDA MP2 example](../tutorial/methods/scf-mp2.md#cuda-closed-shell-mp2)

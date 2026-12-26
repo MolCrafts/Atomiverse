@@ -194,22 +194,19 @@ void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step};
+    auto other = workspace_;
+    auto beta_view = beta_;
+    swap_beta(other, beta_view);
     if (delta) {
-        auto other = workspace_;
-        auto beta_view = beta_;
-        swap_beta(other, beta_view);
         delta->mix(*diis_alpha_, *diis_beta_, ctx, workspace_, other);
-        return;
-    }
-    if (polishing_)
+    } else if (polishing_) {
         diis_alpha_->canonicalize(ctx, workspace_);
-    else
-        diis_alpha_->step(ctx, workspace_);
-    BetaGuard guard(workspace_, beta_);
-    if (polishing_)
-        diis_beta_->canonicalize(ctx, workspace_);
-    else
-        diis_beta_->step(ctx, workspace_);
+        diis_beta_->canonicalize(ctx, other);
+    } else {
+        // Both Focks contain J[P_alpha + P_beta]. Extrapolate the pair
+        // with one set of weights so they retain the same Coulomb field.
+        diis_alpha_->step(ctx, workspace_, diis_beta_.get(), &other);
+    }
 }
 
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
