@@ -25,6 +25,49 @@ archived comparisons and build requirements.
 See [GPW net Mulliken DFT+U and SHAKE drift](gpw-u-and-shake.md) for the
 CP2K and LAMMPS comparisons on the landed revisions.
 
+## NVELimit and umbrella windows in Python
+
+Read backend coverage in the product [catalogue](../../../../benchmarks/roadmap.toml).
+At `dev` merge `28e7a8174` neither feature has a dedicated ID. Consult the
+`NVELimit` row in [molecular dynamics](../../../../docs/roadmap/molecular-dynamics.md)
+and the distance, angle and dihedral rows in [sampling](../../../../docs/roadmap/sampling.md).
+Check the Python surface separately from native coverage.
+
+Run each replay from its product checkout in a testbox job with the matching
+staged Python package on PYTHONPATH. Evidence paths below are relative to
+`.tack-autodev-evidence/atomiverse-capability/` in the verification workspace.
+
+### NVELimit (nve-limit-python)
+
+The landed CPU replay at `ccbb467d2` uses `import atomiverse as av`,
+`sim = av.MD(device="cpu", units="lj")` and
+`sim.set_integrator(av.NVELimit(dt=0.01, xmax=0.002))`. Use a single rank.
+The cap applies to the velocity norm after each half-kick. The CUDA native
+integrator has no corresponding Python replay in this merge.
+
+Run `tools/lammps_oracle/pin_nve_limit.py` with LAMMPS 20250722 Python
+and its library directory first on LD_LIBRARY_PATH. Compare its output
+with the JSON lines in `regressions/md/nve-limit/REFERENCE.md`. Then run
+`/opt/atv-venv/bin/python -B regressions/md/nve-limit/replay.py`.
+It reads the archived pins directly. Check positions and velocities by
+tag at steps 0–20, after 7 + 13 steps and after one 20-step run. Ordinary
+Verlet must miss the first drift. See `nve-limit-python/final/confirm.jsonl`.
+
+### Umbrella windows (umbrella-python handoff)
+
+Use the handed-over branch at `885fbff0e` with PATH, EVALUATE and MD enabled.
+The [native CUDA replay](public-replays.md#restraints) uses C++ registration.
+For CPU Python, pass atom tags to `av.DistanceCV`, `av.AngleCV` or
+`av.DihedralCV`, then call `driver.set_evaluator(av.HarmonicBias(cv, k, center))`.
+Use metal units and keep the signed dihedral displacement unwrapped.
+
+Run `/opt/atv-venv/bin/python -B regressions/sampling/umbrella/umbrella_python.py`.
+The 56 OpenMM comparisons cover `Evaluate.run(frame)` and `MD.run(frame, 0)`
+with both row orders. MD needs a VelocityVerlet integrator even at zero steps.
+Both controls that wrap the branch-cut displacement must fail. See
+`umbrella-python/verify-885fbff0.jsonl`. This handoff supplies no CUDA
+Python evidence.
+
 ## Closed-shell full CI (fci-python)
 
 Use the product checkout containing merge `e890499e6`. Read CPU and CUDA
