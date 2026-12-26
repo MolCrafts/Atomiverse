@@ -117,7 +117,7 @@ stack, which reduces the total only.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM induced dipoles (SCF) | ✓ | ○ | Thole; MetalWalls |
+| PIM induced dipoles (SCF) | ✓ | ✓ | [Thole and Tang–Toennies damping](electrodes.md#3-polarizable-coupling) |
 | Extended-Lagrangian dipoles | ✓ | ○ | |
 | QEq fluctuating charge | ✓ | ✓ | LAMMPS 22 Jul 2025 `fix qeq/point` + `coul/cut`, static and moving H₂CO. CPU PCG uses a covering half list (dense Cholesky otherwise), single-GPU PCG the full geometric list. Both replays use unshifted `PairCoulCut`. |
 | Drude / AMOEBA | ○ | ○ | |
