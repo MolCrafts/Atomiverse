@@ -34,10 +34,14 @@ namespace gpw {
 /// @param grid     Uniform real-space grid.
 /// @param atoms    Atoms carrying `rloc` [Bohr] and the `cloc` coefficients [Ha].
 /// @param periodic Apply the minimum image convention to r - R_A.
-/// @return V_loc^SR sampled on every grid point [Hartree], length grid.npts().
+/// @param[out] ionic Optional normalized ionic density [electrons/Bohr³].
+/// @param grid_loc Sample the local potential (false for analytic integrals).
+/// @return V_loc^SR [Hartree] at every grid point, or empty for analytic integrals.
 std::vector<double> local_pp_grid(const UniformGrid& grid,
                                   const std::vector<internal::GpwAtom>& atoms,
-                                  bool periodic);
+                                  bool periodic,
+                                  std::vector<double>* ionic = nullptr,
+                                  bool grid_loc = true);
 
 /// @brief Add the Hellmann-Feynman force of the grid-collocated local PP.
 ///

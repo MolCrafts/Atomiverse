@@ -35,29 +35,57 @@ constexpr long kForceChunks = 256;
 
 std::vector<double> local_pp_grid(const UniformGrid& grid,
                                   const std::vector<GpwAtom>& atoms,
-                                  bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> v(static_cast<std::size_t>(ng), 0.0);
-#pragma omp parallel for schedule(static)
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
+                                  bool periodic, std::vector<double>* ionic,
+                                  bool grid_loc) {
+    const auto ng = static_cast<std::size_t>(grid.npts());
+    std::vector<double> v(grid_loc ? ng : 0, 0.0);
+    std::vector<double> norm;
+    if (ionic) {
+        ionic->assign(ng, 0.0);
+        norm.reserve(atoms.size());
         for (const auto& a : atoms) {
-            if (a.cloc.empty())
+            const double s2 = a.rloc * a.rloc;
+            norm.push_back(a.z_val * std::pow(2.0 * M_PI * s2, -1.5));
+        }
+    }
+
+    // Both fields use the same minimum-image Gaussian. Own a contiguous z
+    // line per iteration so the transverse displacement is computed once.
+    const long nz = grid.n[2];
+#pragma omp parallel for schedule(static)
+    for (long base = 0; base < grid.npts(); base += nz) {
+        double r[3];
+        grid.point(base, r);
+        for (std::size_t i = 0; i < atoms.size(); ++i) {
+            const auto& a = atoms[i];
+            if (!ionic && a.cloc.empty())
                 continue;
             double d[3];
             mic_disp(r, a.pos, grid.L, periodic, d);
-            const double t =
-                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (a.rloc * a.rloc);
-            double poly = 0.0, tp = 1.0;
-            for (double c : a.cloc) {
-                poly += c * tp;
-                tp *= t;
+            const double xy = d[0] * d[0] + d[1] * d[1];
+            const double s2 = a.rloc * a.rloc;
+            // exp(-750) rounds to zero even with binary64 subnormals.
+            if (xy >= 1500.0 * s2)
+                continue;
+            for (long k = 0; k < nz; ++k) {
+                double dz = grid.origin[2] + grid.L[2] * k / nz - a.pos[2];
+                if (periodic && grid.L[2] > 0.0)
+                    dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
+                const double t = (xy + dz * dz) / s2;
+                const double gaussian = std::exp(-0.5 * t);
+                const auto g = static_cast<std::size_t>(base + k);
+                if (ionic)
+                    (*ionic)[g] += norm[i] * gaussian;
+                if (!grid_loc || a.cloc.empty())
+                    continue;
+                double poly = 0.0, tp = 1.0;
+                for (double c : a.cloc) {
+                    poly += c * tp;
+                    tp *= t;
+                }
+                v[g] += gaussian * poly;
             }
-            s += std::exp(-0.5 * t) * poly;
         }
-        v[static_cast<std::size_t>(g)] = s;
     }
     return v;
 }
