@@ -71,7 +71,6 @@ class DampedPair final : public Potential, public NeighborConsumer {
   private:
     AccReal cutoff_;
     potentials::internal::DampedCoulomb<DSF> law_;
-    double constant_ = 0;
     std::array<double, 3> excluded_{};
     md::PairLoop loop_;
 };

@@ -1,4 +1,3 @@
-#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/potentials/pair_damped_coulomb.cuh"
@@ -44,7 +43,6 @@ template <bool DSF>
 struct DampedPair<DSF>::State {
     potentials::internal::DampedCoulomb<DSF> law;
     CoulombWeights weights;
-    double constant = 0;
     double self = 0;
     ClusterTileEngine<DampedTerm<DSF>> tiles;
 
@@ -70,16 +68,14 @@ DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13,
 }
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) & {
-    potentials::internal::DampedCoulomb<DSF>::validate_constant(k);
-    state_->constant = k;
+    state_->law.set_constant(k);
     return *this;
 }
 
 template <bool DSF>
 void DampedPair<DSF>::build(const BuildContext& ctx) {
     auto& s = *state_;
-    const double k =
-        s.constant > 0 ? s.constant : ctx.runtime.units.coulomb_constant();
+    const double k = s.law.constant(ctx.runtime.units);
     s.self = k * s.law.self;
     s.tiles.build(
         ctx, {{ctx.frame, {k, s.law.alpha, s.law.cutoff_sq}, s.weights}, s.law},

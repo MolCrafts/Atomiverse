@@ -73,8 +73,7 @@ DampedPair<DSF>& DampedPair<DSF>::set_special_bonds(double s12, double s13,
 }
 template <bool DSF>
 DampedPair<DSF>& DampedPair<DSF>::set_coulomb_constant(double k) & {
-    potentials::internal::DampedCoulomb<DSF>::validate_constant(k);
-    constant_ = k;
+    law_.set_constant(k);
     return *this;
 }
 
@@ -101,8 +100,7 @@ void DampedPair<DSF>::launch(const LaunchContext& ctx) {
     const auto rows = md::PairRows::of(*ctx.runtime.md.pair_list);
     const Frame& frame = f;
     const StorageReal* q = frame.span(kAtom_charge);
-    const double k =
-        constant_ > 0 ? constant_ : ctx.runtime.units.coulomb_constant();
+    const double k = law_.constant(ctx.runtime.units);
     const auto sums = [&] {
         if (!frame.has_bonded() || excluded_ == std::array<double, 3>{})
             return loop_.run(ctx, rows,

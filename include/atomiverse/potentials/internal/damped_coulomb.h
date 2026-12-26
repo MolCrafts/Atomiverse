@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/core/pair_kernel.h"
+#include "atomiverse/core/unit_system.h"
 #include <numbers>
 
 namespace ATV::potentials::internal {
@@ -30,10 +31,15 @@ struct DampedCoulomb {
                     "Coulomb shell weights must be in [0,1]");
     }
 
-    static void validate_constant(double k) {
+    void set_constant(double k) {
         if (!(k > 0) || !std::isfinite(k))
             throw std::invalid_argument(
                 "Coulomb constant must be finite and positive");
+        constant_ = k;
+    }
+
+    double constant(const units::UnitSystem& units) const {
+        return constant_ > 0 ? constant_ : units.coulomb_constant();
     }
 
     // ewald_const.h, evaluated in the work precision.
@@ -59,5 +65,8 @@ struct DampedCoulomb {
         return {(screened + T(b) * r * gaussian + shift) * (inv * inv * inv),
                 energy * inv};
     }
+
+  private:
+    double constant_ = 0;
 };
 } // namespace ATV::potentials::internal
