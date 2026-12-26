@@ -56,27 +56,27 @@ def pin(case, step, mode):
                 gradients.append(solve(displaced).nuc_grad_method().kernel())
             matrix[index] = (gradients[0] - gradients[1]).ravel() / (2 * step)
         matrix = (matrix + matrix.T) / 2
-    return dict(
-        case=case,
-        mode=mode,
-        pyscf=pyscf.__version__,
-        basis=mol.basis,
-        cartesian=mol.cart,
-        spin=spin,
-        geometry_angstrom=mol.atom,
-        xc=mf.xc,
-        grid_level=mf.grids.level,
-        small_rho_cutoff=mf.small_rho_cutoff,
-        grid_response=gradient.grid_response,
-        step_bohr=step,
-        conv_tol=mf.conv_tol,
-        conv_tol_grad=mf.conv_tol_grad,
-        max_cycle=mf.max_cycle,
-        converged=mf.converged,
-        iterations=mf.cycles,
-        energy_hartree=mf.e_tot,
-        hessian_ev_a2=(matrix * (_HA_TO_EV / 0.529177210903**2)).tolist(),
-    )
+    return {
+        "case": case,
+        "mode": mode,
+        "pyscf": pyscf.__version__,
+        "basis": mol.basis,
+        "cartesian": mol.cart,
+        "spin": spin,
+        "geometry_angstrom": mol.atom,
+        "xc": mf.xc,
+        "grid_level": mf.grids.level,
+        "small_rho_cutoff": mf.small_rho_cutoff,
+        "grid_response": gradient.grid_response,
+        "step_bohr": step,
+        "conv_tol": mf.conv_tol,
+        "conv_tol_grad": mf.conv_tol_grad,
+        "max_cycle": mf.max_cycle,
+        "converged": mf.converged,
+        "iterations": mf.cycles,
+        "energy_hartree": mf.e_tot,
+        "hessian_ev_a2": (matrix * (_HA_TO_EV / 0.529177210903**2)).tolist(),
+    }
 
 
 if __name__ == "__main__":

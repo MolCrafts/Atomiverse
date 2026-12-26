@@ -20,19 +20,19 @@ def compare(row, system, threads, repeats):
     participants = {p.id: p for p in row.participants}
     cpu = atv_adapter(row, system, participants["atv.cpu"], threads)
     oracle = pyscf_adapter(row, system, participants[row.reference], threads)
-    record = dict(
-        system=system.id,
-        atoms=len(system.atomic_numbers),
-        spin=system.spin,
-        atomiverse=atomiverse.__version__,
-        pyscf=pyscf.__version__,
-        threads=threads,
-        model=row.model,
-        load_before=os.getloadavg(),
-        cpu_s=[],
-        oracle_s=[],
-        reference_iterations=[],
-    )
+    record = {
+        "system": system.id,
+        "atoms": len(system.atomic_numbers),
+        "spin": system.spin,
+        "atomiverse": atomiverse.__version__,
+        "pyscf": pyscf.__version__,
+        "threads": threads,
+        "model": row.model,
+        "load_before": os.getloadavg(),
+        "cpu_s": [],
+        "oracle_s": [],
+        "reference_iterations": [],
+    }
     for index in range(repeats):
         start = perf_counter()
         native = cpu()
