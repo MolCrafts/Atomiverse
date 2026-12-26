@@ -338,12 +338,14 @@ void bind_potentials(nb::module_& m) {
              nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
              nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
              nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
-        .def("set_special_bonds",
-             static_cast<Tip4p& (Tip4p::*)(double, double, double)&>(
-                 &Tip4p::set_special_bonds),
-             nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
-             nb::rv_policy::reference_internal,
-             "Set shared LJ and Coulomb shell weights and return self.")
+        .def(
+            "set_special_bonds",
+            [](Tip4p& pair, double s12, double s13, double s14) -> Tip4p& {
+                return pair.set_special_bonds(s12, s13, s14);
+            },
+            nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+            nb::rv_policy::reference_internal,
+            "Set shared LJ and Coulomb shell weights and return self.")
         .def("neighbor_cutoff", &Tip4p::neighbor_cutoff,
              "Required neighbor reach before skin.")
         .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
