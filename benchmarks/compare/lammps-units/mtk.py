@@ -25,7 +25,7 @@ def lj_system(x, v, length, integrator, device):
             atoms.insert(prefix + axis, column.copy())
     atoms.insert("mass", np.ones(len(x)))
     atoms.insert("type_id", np.ones(len(x), dtype=np.uint32))
-    atoms.insert("tag", np.arange(len(x), dtype=np.int64))
+    atoms.insert("tag", np.arange(len(x), dtype=np.int32))
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(length)
@@ -155,7 +155,14 @@ def replay(device):
 
 def metal(device):
     data = HERE / "data/metal"
-    frame = molpy.io.read_lammps_data((data / "data.lmp").read_bytes())
+    source = molpy.io.read_lammps_data((data / "data.lmp").read_bytes())
+    frame = molpy.Frame()
+    frame.box = source.box
+    atoms = molpy.Block()
+    for key in ("x", "y", "z", "vx", "vy", "vz", "charge", "mass", "type_id"):
+        atoms.insert(key, np.asarray(source["atoms"][key]).copy())
+    atoms.insert("tag", np.asarray(source["atoms"]["id"], dtype=np.int32) - 1)
+    frame["atoms"] = atoms
     frame.meta["units_style"] = "metal"
     sim = av.MD(device=device, units="metal")
     sim.set_integrator(av.NoseHooverNH(1000.0, 0.2, 1.0, 2.0, 0.002))
