@@ -82,3 +82,41 @@ TEST(GFN0, LaunchRejectsInvalidOccupation) {
             {charge == -10 ? "basis" : "electron count"});
     }
 }
+
+TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges) {
+    cpu::Context ctx;
+    GFN0 method;
+    auto water = qm::make_water();
+    method.build({ctx, water});
+    method.with_forces = true;
+    method.launch({ctx, water, 0, 0});
+
+    auto stretched = qm::make_stretched_water();
+    method.launch({ctx, stretched, 0, 1, false});
+    EXPECT_EQ(stretched.span(kAtom_fx)[1], 0);
+    const double energy = method.last_energy();
+    method.launch({ctx, stretched, 0, 2});
+    EXPECT_DOUBLE_EQ(method.last_energy(), energy);
+
+    auto reference = qm::make_stretched_water();
+    GFN0 fresh;
+    fresh.with_forces = true;
+    fresh.build({ctx, reference});
+    fresh.launch({ctx, reference, 0, 0});
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (int i = 0; i < 3; ++i)
+            EXPECT_EQ(stretched.span(key)[i], reference.span(key)[i]);
+}
+
+TEST(GFN0, BuildResizesResponseForLargerFrame) {
+    cpu::Context ctx;
+    GFN0 method;
+    auto hydrogen = qm::make_h2();
+    auto water = qm::make_water();
+    method.build({ctx, hydrogen});
+    EXPECT_THROW(method.launch({ctx, water, 0, 0}), std::logic_error);
+    method.build({ctx, water});
+    method.with_forces = true;
+    method.launch({ctx, water, 0, 0});
+    EXPECT_NEAR(water.span(kAtom_charge)[0], -0.70179664, 1e-7);
+}
