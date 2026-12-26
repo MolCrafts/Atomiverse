@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
-
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -56,6 +55,7 @@ void AngleCharmm::compute(const LaunchContext& ctx) {
 
         const md::ResolveView rv(ctx);
         const int nlocal = rv.n_local();
+        const auto slots = f.meta.get(kAnglePerAtom);
 
         // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
         // order i1, i2, i3).
@@ -63,7 +63,7 @@ void AngleCharmm::compute(const LaunchContext& ctx) {
         cache_.dropped_at_build = 0;
         for (int j = 0; j < nlocal; ++j) {
             const int na = num_angle[j];
-            if (na < 0 || na > f.meta.get(kAnglePerAtom))
+            if (na < 0 || na > slots)
                 throw std::runtime_error(
                     "AngleCharmm: invalid angle count on Frame");
             for (int m = 0; m < na; ++m) {
@@ -78,6 +78,10 @@ void AngleCharmm::compute(const LaunchContext& ctx) {
                     ++cache_.dropped_at_build;
                     continue;
                 }
+                if (cache_.flat.size() + 4 > cache_.flat.capacity())
+                    throw std::runtime_error(
+                        "AngleCharmm: topology outgrew reserved storage, "
+                        "start a new run after expanding the Frame");
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
                 cache_.flat.push_back(k);

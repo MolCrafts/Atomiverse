@@ -31,6 +31,16 @@ cuda = "implemented"
 reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."
 
 [[capabilities]]
+id = "forcefield.angle-charmm"
+chapter = "force-fields.md"
+label = "CHARMM angle with Urey–Bradley coupling"
+scope = "Local Evaluate and MD with per-type bending and endpoint springs."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/angle-charmm and bulk comparison in benchmarks/compare/angle-charmm."
+
+[[capabilities]]
 id = "forcefield.charmm-weighted-14"
 chapter = "force-fields.md"
 label = "Weighted CHARMM 1–4 interactions"
