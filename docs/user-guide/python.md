@@ -639,6 +639,49 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Closed-shell excitation spectra
+
+Run RKS first, then use full linear-response TDDFT to compute vertical
+excitations at that geometry. This example uses H₂ at 0.74 Å and requests
+the only occupied-to-virtual transition in STO-3G.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ExcitationChannel, RKS, TDDFT
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+
+mf = RKS("STO-3G", "PBE", tol=1e-12)
+mf.grid = "MatchPySCF"
+mf.run(frame)
+td = TDDFT(mf)
+result = td.run(1)
+print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
+print(td.run(1, ExcitationChannel.triplet).energy_ev)
+```
+
+`TDDFT` retains the reference. Its latest RKS run must have converged.
+Use a stable closed shell and a supported local, GGA or global hybrid
+functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
+providers without a response kernel raise `ValueError`.
+
+Request from one through the number of occupied orbitals times the number
+of virtual orbitals. The default channel is `ExcitationChannel.singlet`.
+The returned `ExcitedStatesResult` contains independent arrays of ascending
+energies in eV, dimensionless oscillator strengths and length-gauge dipoles
+in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
+phase. Triplet dipoles and strengths are zero. The result records the
+`channel`, `tda` (false for full response) and `alda` (true for LSDA).
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and

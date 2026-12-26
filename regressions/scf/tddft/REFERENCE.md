@@ -1371,3 +1371,39 @@ Cartesian power gives the integral of r−A with unchanged primitive
 coefficients. Adding A times overlap recovers r. Three batched projections
 per spin form the stacked D×3 matrix for contraction with X. This retains
 the time and storage bounds above.
+
+### Python full RKS response against PySCF 2.15.1
+
+The independent records in [rks-tddft.jsonl](rks-tddft.jsonl) supplement
+the PySCF 2.14.0 records above. Generate them from the repository root
+with PySCF 2.15.1 and jq, then replay with the HF Python extension.
+
+```bash
+for xc in pbe b3lyp; do
+    for case in 'h2 1 singlet' 'h2 1 triplet' 'ch4 20 singlet'; do
+        set -- $case
+        python -B tools/pyscf_oracle/pin_scf.py rks-tddft \
+            --geom "$1" --basis sto-3g --cart --charge 0 --spin 0 --xc "$xc" \
+            --nstates "$2" --conv-tol 1e-12 --channel "$3" --td-conv-tol 1e-9
+    done
+done | jq -c . > regressions/scf/tddft/rks-tddft.jsonl
+python regressions/scf/tddft/rks-tddft.py
+```
+
+The input geometries are the H₂ and tetrahedral methane presets in
+`pin_scf.py`. Both use level 3, Treutler radial grids and radii adjustment,
+NWChem pruning and no additional density cutoff. PySCF's
+`tdscf/rks.py:tddft` selects Casida for PBE and the full
+`tdscf/rhf.py:TDHF.kernel` for B3LYP. The native solver diagonalizes
+`T(A+B)T` with `T = (A−B)^(1/2)` for these stable references.
+Its unit-normalized amplitudes carry a factor √2 in the dipole,
+equivalent to PySCF's half-normalized restricted amplitudes.
+
+Require ground energies within 1e-4 Ha, every ordered root within 1e-4 eV
+(27.211386245988 eV/Ha), and summed strengths within 0.15 per multiplet.
+Group adjacent oracle roots within 1e-7 eV. Compare the Cartesian dipole
+Gram matrix within 1e-4 (e·Bohr)² per element to allow rotations of
+degenerate eigenvectors. Check the length-gauge strength identity to 1e-12.
+H₂ transverse dipoles vanish by axial symmetry (1e-10 e·Bohr), longitudinal
+magnitudes agree within 1e-4 e·Bohr and triplets are exactly dark. The H₂
+singlets must stay at least 0.05 eV from the archived TDA roots.

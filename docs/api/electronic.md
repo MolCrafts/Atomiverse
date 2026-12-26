@@ -29,6 +29,12 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::TDA
 
+::: ATV::cpu::scf::TDDFT
+
+::: ATV::cpu::scf::ExcitationChannel
+
+::: ATV::cpu::scf::ExcitedStatesResult
+
 ::: ATV::cpu::scf::KUHF
 
 ::: ATV::cpu::scf::RKS
