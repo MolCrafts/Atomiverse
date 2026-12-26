@@ -283,6 +283,11 @@ class TestUHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = RKS(basis="STO-3G", xc="OptB88VdW")
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_grid_results_require_convergence(self) -> None:
         method = RKS(basis="STO-3G", xc="LSDA")
         assert method.grid == "MatchPySCF"
@@ -316,6 +321,11 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     @pytest.fixture(scope="class")
     @staticmethod
     def uks_o2_triplet() -> tuple["molpy.Frame", "UKS"]:
