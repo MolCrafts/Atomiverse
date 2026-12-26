@@ -60,9 +60,16 @@ def compare(actual, expected, tol=1e-9):
     assert_allclose(actual, expected, rtol=tol, atol=0, equal_nan=False)
 
 
-def check(start, pin, h, xyz, w, budget, criterion, stop=False):
-    q, r = np.linalg.qr(h)
-    q *= np.sign(np.diag(r))
+def check(start, pin, h, xyz, w, budget):
+    # The imposed deformation fixes each inactive axis. QR of the full
+    # tilted cell can introduce a fictitious rotation about an active axis
+    # when it subtracts the projection of b on a (xz cases).
+    inactive = np.all(w == 0, axis=1)
+    active = np.ix_(~inactive, ~inactive)
+    q = np.eye(3)
+    if not inactive.all():
+        rotation, r = np.linalg.qr(h[active])
+        q[active] = rotation * np.sign(np.diag(r))
     compare(pin["vectors_A"], np.triu(q.T @ h).T)
     compare(pin["xyz_A"], xyz @ q)
     frame = geometry(pin)
@@ -75,8 +82,8 @@ def check(start, pin, h, xyz, w, budget, criterion, stop=False):
     )
     compare(frame.meta["stress"], (q.T @ w @ q)[VOIGT], 1e-8)
 
-    frame, result = run(start, budget, criterion)
-    assert (result.iterations, result.converged) == (1 if stop else budget, stop)
+    frame, result = run(start, budget, StressConverged(stol=1e-8))
+    assert (result.iterations, result.converged) == (budget, False)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
     assert_array_equal(atoms["tag"][order], np.arange(1, len(order) + 1))
@@ -89,7 +96,6 @@ def check(start, pin, h, xyz, w, budget, criterion, stop=False):
         np.linalg.solve(cell, pos.T),
         np.linalg.solve(np.array(start["vectors_A"]).T, np.array(start["xyz_A"]).T),
     )
-    inactive = np.all(w == 0, axis=1)
     assert_array_equal(cell[inactive], np.array(start["vectors_A"]).T[inactive])
     assert_array_equal(pos[:, inactive], np.array(start["xyz_A"])[:, inactive])
     compare(frame.meta["energy"], pin["energy_eV"])
@@ -125,7 +131,7 @@ for name in ["xy+", "xy-", "xz+", "xz-", "yz+", "yz-", "rest", "coupled", "cappe
     ):
         pin = pins.pop((name, step))
         w = virial(start, h, xyz)
-        check(start, pin, h, xyz, w, step, StressConverged(stol=1e-8))
+        check(start, pin, h, xyz, w, step)
         strain = w * BAR / (BULK * np.linalg.det(h))
         strain[~np.eye(3, dtype=bool)] *= 0.5
         cap = start["max_strain"]
