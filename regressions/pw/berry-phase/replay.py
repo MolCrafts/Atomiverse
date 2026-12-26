@@ -5,8 +5,7 @@ from pathlib import Path
 
 import molpy
 import numpy as np
-
-from atomiverse.pw import BerryPolarization, GthPseudopotential, PW, UpfPseudopotential
+from atomiverse.pw import PW, BerryPolarization, GthPseudopotential, UpfPseudopotential
 
 INPUTS = Path("tools/qe_oracle/inputs/pw-berry-phase")
 
@@ -59,17 +58,17 @@ def check(pin, result, cell):
     energy_error = abs(result.energy_ry - pin["energy_ry"]) / 2
     print(
         json.dumps(
-            dict(
-                cell=pin["cell"],
-                spin=pin["spin"],
-                delta=pin["displacement"],
-                qe=pin["version"],
-                error_ha=energy_error,
-                electronic_error_e=el_error.tolist(),
-                total_error_e=total_error.tolist(),
-                converged=result.scf_converged,
-                total_e=result.p_frac,
-            )
+            {
+                "cell": pin["cell"],
+                "spin": pin["spin"],
+                "delta": pin["displacement"],
+                "qe": pin["version"],
+                "error_ha": energy_error,
+                "electronic_error_e": el_error.tolist(),
+                "total_error_e": total_error.tolist(),
+                "converged": result.scf_converged,
+                "total_e": result.p_frac,
+            }
         ),
         flush=True,
     )
@@ -92,21 +91,21 @@ if __name__ == "__main__":
         name, spin, delta = pin["cell"], pin["spin"], pin["displacement"]
         method, frame, cell = system(name, spin, delta)
         berry = BerryPolarization()
-        if name == "si2":
+        if name in ("si2", "si2-metal"):
             occupied, empty = pin["edges_ev"]
-            assert (empty > occupied) == (delta != 0.02)
+            assert (empty > occupied) == (name == "si2" and delta != 0.02)
             if empty <= occupied:
                 with np.testing.assert_raises_regex(ValueError, "band gap"):
                     berry.compute(method, frame)
                 print(
                     json.dumps(
-                        dict(
-                            qe=pin["version"],
-                            cell=name,
-                            spin=spin,
-                            delta=delta,
-                            rejected_overlap_ev=occupied - empty,
-                        )
+                        {
+                            "qe": pin["version"],
+                            "cell": name,
+                            "spin": spin,
+                            "delta": delta,
+                            "rejected_overlap_ev": occupied - empty,
+                        }
                     )
                 )
                 continue

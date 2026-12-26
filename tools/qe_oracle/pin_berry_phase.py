@@ -1,12 +1,12 @@
 """Capture Quantum ESPRESSO 7.6 SCF and Berry summaries on unshifted meshes."""
 
 import argparse
-from itertools import product
 import json
-from pathlib import Path
 import re
 import subprocess
 import tempfile
+from itertools import product
+from pathlib import Path
 
 
 def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
@@ -21,13 +21,18 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
     bands = len(positions) * charge // 2
     grid = data["grid"]
     template = (inputs / "pw.in").read_text()
-    result = dict(cell=name, spin=spin, displacement=displacement, phases=[])
+    result = {"cell": name, "spin": spin, "displacement": displacement, "phases": []}
     with tempfile.TemporaryDirectory(dir=scratch) as work:
         # Keep the occupied-only Berry decks unchanged. Run a separate
         # six-band SCF to expose the indirect gap of the primitive cell.
-        for step in range(5 if name == "si2" else 4):
-            probe = step == 4
-            axis = 0 if probe else step
+        axes = [0, 1, 2, 3]
+        if name == "si2":
+            axes.append(None)
+        elif name == "si2-metal":
+            axes = [None]
+        for direction in axes:
+            probe = direction is None
+            axis = direction or 0
             states = bands + 2 if probe else bands
             deck = template.format(
                 calc="nscf" if axis else "scf",
@@ -44,6 +49,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             )
             proc = subprocess.run(
                 [pw],
+                check=False,
                 cwd=work,
                 input=deck,
                 text=True,
@@ -52,7 +58,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             )
             out = proc.stdout
 
-            def read(pattern):
+            def read(pattern, out=out, axis=axis):
                 match = re.search(pattern, out)
                 if not match:
                     raise ValueError(
@@ -94,9 +100,7 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             if axis and "not converged" in out:
                 raise ValueError(f"Unconverged states for {name} axis={axis}")
             if not axis:
-                iterations = int(
-                    read(r"convergence has been achieved in\s+(\d+)")
-                )
+                iterations = int(read(r"convergence has been achieved in\s+(\d+)"))
                 if probe:
                     edges = read(
                         r"highest occupied, lowest unoccupied level \(ev\):\s*"
@@ -113,12 +117,12 @@ def capture(pw, inputs, pseudo, scratch, name, spin, displacement):
             read(r"(Number of different strings\s*:\s*4\b)")
             read(rf"(direction of vector\s+{axis}\b)")
             result["phases"].append(
-                dict(
-                    ionic=float(read(r"Ionic Phase:\s*([-0-9.]+)")),
-                    electronic=float(read(r"Electronic Phase:\s*([-0-9.]+)")),
-                    total=float(read(r"TOTAL PHASE:\s*([-0-9.]+)")),
-                    modulus=int(read(r"MOD_TOT:\s*([12])")),
-                )
+                {
+                    "ionic": float(read(r"Ionic Phase:\s*([-0-9.]+)")),
+                    "electronic": float(read(r"Electronic Phase:\s*([-0-9.]+)")),
+                    "total": float(read(r"TOTAL PHASE:\s*([-0-9.]+)")),
+                    "modulus": int(read(r"MOD_TOT:\s*([12])")),
+                }
             )
     return result
 
@@ -137,6 +141,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     cases = [("si2", spin, delta) for spin in (1, 2) for delta in (0, 0.01, 0.02)]
+    cases.append(("si2-metal", 1, 0))
     records = []
     for case in cases + [("h2", 1, 0), ("si8", 1, 0)]:
         record = capture(args.pw, args.inputs, args.pseudo, args.scratch, *case)
