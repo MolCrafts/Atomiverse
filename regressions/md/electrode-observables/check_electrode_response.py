@@ -7,6 +7,7 @@ import sys
 import atomiverse as av
 import molpy
 import numpy as np
+from atomiverse import units
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -34,7 +35,7 @@ for line in sys.stdin:
         atoms.insert("charge", np.array([0.0, 0.0, 0.5])[:n])
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(40.0)
-        av.units.annotate(frame, "metal")
+        units.annotate(frame, "metal")
         sim = MD(units="metal")
         sim.set_integrator(VelocityVerlet(0.1))
         sim.set_evaluator(FixEfield(0, 0, 0))
