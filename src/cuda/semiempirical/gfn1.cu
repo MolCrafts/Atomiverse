@@ -1,11 +1,13 @@
 /// @file cuda/semiempirical/gfn1.cu
 /// @brief Isolated thermal SCC with device-resident acceptance and mixing.
 #include "../../cpu/semiempirical/gfn1_basis.h"
+#include "../../cpu/semiempirical/gfn1_single_point.h"
 #include "../../cpu/semiempirical/gfn1_symmetry.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/evaluate/single_point.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
@@ -651,6 +653,18 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
+void GFN1::run(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(
+        frame, with_forces, false,
+        [this](cpu::Frame& staged) { cuda::single_point(staged, *this); });
+}
+
+void GFN1::forces(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(
+        frame, with_forces, true,
+        [this](cpu::Frame& staged) { cuda::single_point(staged, *this); });
+}
+
 void GFN1::build(const BuildContext& ctx) {
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, *this);

@@ -2,8 +2,10 @@
 /// GFN1-xTB energy and analytic nuclear forces (organic H/C/N/O).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn1_basis.h"
+#include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
 #include <algorithm>
@@ -726,6 +728,18 @@ GFN1::GFN1(int charge, int multiplicity, double kelvin)
     : charge(charge), multiplicity(multiplicity),
       electronic_temperature(kelvin) {
     internal::Gfn1Filling::validate_temperature(kelvin);
+}
+
+void GFN1::run(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(
+        frame, with_forces, false,
+        [this](cpu::Frame& staged) { cpu::single_point(staged, *this); });
+}
+
+void GFN1::forces(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(
+        frame, with_forces, true,
+        [this](cpu::Frame& staged) { cpu::single_point(staged, *this); });
 }
 
 void GFN1::build(const BuildContext&) { (void)gpw::d3_molecular_reference(); }

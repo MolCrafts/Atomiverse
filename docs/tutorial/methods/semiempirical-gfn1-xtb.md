@@ -22,7 +22,7 @@ orbitals contain about 1.348 and 0.652 electrons.
 
 ```cpp
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include <iostream>
 
@@ -38,22 +38,21 @@ int main() {
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
     cpu::semiempirical::GFN1 method{0, 1, 10000};
-    method.with_forces = true;
-    cpu::Evaluate eval;
-    eval.set_units("metal");
-    eval.on(evaluate::Phase::evaluate).add_ref(method);
-    eval.build();
-    eval.run(frame);
+    method.forces(frame);
     std::cout << frame.meta.get(kEnergy) << " eV\n";
     for (double n : method.last_occupations())
         std::cout << n << " electrons\n";
 }
 ```
 
-For a CUDA translation unit include `atomiverse/cuda/evaluate/evaluate.cuh`
-and `atomiverse/cuda/semiempirical/gfn1.cuh`. In the example above change
-the method type to `cuda::semiempirical::GFN1` and the driver type to
-`cuda::Evaluate`. Keep the host `cpu::Frame`. The device eigensolver
+Use `method.run(frame)` for energy alone. It leaves existing forces intact.
+`method.forces(frame)` replaces them and also writes the free energy. Both
+calls use Frame units (Å and eV by default) and leave `with_forces` unchanged.
+That setting controls force evaluation when you attach the method to a driver.
+
+For a CUDA translation unit replace the GFN1 header with
+`atomiverse/cuda/semiempirical/gfn1.cuh` and use
+`cuda::semiempirical::GFN1`. Keep the host `cpu::Frame`. The device eigensolver
 needs dense matrices that fit device memory and 32-bit indexing.
 Count two orbitals per H and four per C, N
 or O. The driver reports invalid overlap and failed SCC on retrieval.

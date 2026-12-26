@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/component.cuh"
 #include <memory>
 #include <span>
@@ -31,6 +32,14 @@ class GFN1 final : public Component {
     /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
     explicit GFN1(int charge = 0, int multiplicity = 1,
                   double electronic_temperature = 0);
+
+    /// @brief Compute Helmholtz free energy without changing forces.
+    /// @param frame Molecular geometry and output energy in Frame units.
+    void run(cpu::Frame& frame);
+
+    /// @brief Compute Helmholtz free energy and replace forces with −∇A.
+    /// @param frame Molecular geometry and output energy and forces in Frame units.
+    void forces(cpu::Frame& frame);
 
     std::string name() const override { return "gfn1"; }
 
