@@ -16,6 +16,7 @@
 ///   * `nvcc` FMA contraction may fuse products the host keeps separate —
 ///     absorbed by the same bound (this file introduces no reduction; E_xc
 ///     reuses `xc_energy` from xc_lda.cu unchanged).
+#include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "internal/pbe_spin_grid.cuh"
@@ -478,9 +479,7 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
                       SpinDensityPolicy policy,
                       electronic::PbeEndpoint endpoint) {
     using electronic::PbeEndpoint;
-    if (endpoint != PbeEndpoint::Native
-        && (type != cpu::xc::XCType::PBE
-            || endpoint != PbeEndpoint::Libxc722Analytic))
+    if (!cpu::xc::internal::supports_endpoint(type, endpoint))
         throw std::invalid_argument(
             "xc_pbe_spin_grid: Libxc722Analytic requires PBE");
     const auto parameters = cpu::xc::pbe_parameters(type);

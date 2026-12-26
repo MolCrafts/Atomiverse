@@ -910,8 +910,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
                      double sigma_ab, double sigma_bb,
                      electronic::PbeEndpoint endpoint) {
     if (endpoint != electronic::PbeEndpoint::Native) {
-        if (type != XCType::PBE
-            || endpoint != electronic::PbeEndpoint::Libxc722Analytic)
+        if (!cpu::xc::internal::supports_endpoint(type, endpoint))
             throw std::invalid_argument("XC: Libxc722Analytic requires PBE");
         const auto v = electronic::internal::pbe_libxc722(
             rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb);

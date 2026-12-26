@@ -23,10 +23,9 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     double rb = rho_b[i];
     if constexpr (Policy == SpinDensityPolicy::PositivePart) {
         // PW step_spin differentiates positive-part spin densities.
-        if (ra < 0.0)
-            ra = 0.0;
-        if (rb < 0.0)
-            rb = 0.0;
+        const electronic::internal::ProjectedSpinDensity density(ra, rb);
+        ra = density.alpha;
+        rb = density.beta;
     }
 
     if (ra + rb < Pbe::cutoff) {
@@ -48,8 +47,7 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     double saa = gax_i * gax_i + gay_i * gay_i + gaz_i * gaz_i;
     double sbb = gbx_i * gbx_i + gby_i * gby_i + gbz_i * gbz_i;
     double sab = gax_i * gbx_i + gay_i * gby_i + gaz_i * gbz_i;
-    const auto point = pbe(ra, rb, saa, sab, sbb);
-    const auto [epsilon, va, vb, v_aa, v_ab, v_bb] = point;
+    const auto [epsilon, va, vb, v_aa, v_ab, v_bb] = pbe(ra, rb, saa, sab, sbb);
     exc_r[i] = epsilon;
     if constexpr (Policy == SpinDensityPolicy::PositivePart) {
         // Mask local derivatives only. Both fluxes use the raw gradients.

@@ -485,9 +485,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc,
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc,
                           electronic::PbeEndpoint endpoint) {
-    if (endpoint != electronic::PbeEndpoint::Native
-        && (xc != cpu::xc::XCType::PBE
-            || endpoint != electronic::PbeEndpoint::Libxc722Analytic))
+    if (!cpu::xc::internal::supports_endpoint(xc, endpoint))
         throw std::invalid_argument("PW XC: Libxc722Analytic requires PBE");
     int ng = ws.n_g;
     if (!ws.fft || ws.nr <= 0 || ws.nspin != 2 || ws.rho_spin_G.size() != 2) {
