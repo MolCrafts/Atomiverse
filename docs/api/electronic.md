@@ -13,9 +13,19 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::Hessian
 
+::: ATV::cpu::RESPCharges
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
+
+After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
+stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
+shows the Python equivalent.
+
+::: ATV::cpu::scf::Stability
+
+::: ATV::cpu::scf::StabilityResult
 
 ::: ATV::cpu::scf::SelectedCI
 
@@ -35,7 +45,13 @@ Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
+::: ATV::cpu::scf::ExcitationChannel
+
+::: ATV::cpu::scf::ExcitedStatesResult
+
 ::: ATV::cpu::scf::TDA
+
+::: ATV::cpu::scf::TDDFT
 
 ::: ATV::cpu::scf::KUHF
 
@@ -52,6 +68,13 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::cpu::scf::D3BJ
 
 ::: ATV::cpu::scf::UKS
+
+Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
+determinant after `run(frame)` or `forces(frame)`. The return value is a
+single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
+⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
+when the result is unavailable.
+See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
 
 ::: ATV::cpu::scf::SlaterDeterminant
 
@@ -90,6 +113,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::dispersion::d2_element
 
 ::: ATV::cpu::gpw::GpwDft
+
+::: ATV::cpu::semiempirical::GasteigerCharges
 
 ::: ATV::cpu::gpw::PlusU
 

@@ -388,3 +388,121 @@ def test_mp2_hessian_rejects_frozen_and_failed_reference():
         scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G", max_iter=1))).run(frame)
     for key, values in zip("xyz", saved):
         np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
+def test_stability_reads_latest_reference_and_owns_results():
+    rhf = scf.RHF("STO-3G")
+    analysis = scf.Stability(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        analysis.run()
+    frame = h2_frame()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    stable = analysis.run()
+    assert isinstance(stable, scf.StabilityResult)
+    assert stable.internal_stable and stable.external_stable
+    assert stable.external_eigenvalue > 0
+    assert frame.meta["energy"] == energy
+    np.testing.assert_array_equal(np.asarray(frame["atoms"]["fx"]), [0.125, 0.125])
+    seed = stable.rotated_C
+    assert seed.shape == (2, 2) and seed.flags.c_contiguous
+    # The occupied bonding orbital has equal amplitudes on the two atoms.
+    assert seed[0, 0] == pytest.approx(seed[1, 0], abs=1e-12)
+    before = seed.copy()
+    rhf.run(h2_frame(1.5))
+    del rhf
+    gc.collect()
+    unstable = analysis.run()
+    assert unstable.internal_stable and not unstable.external_stable
+    assert unstable.internal_eigenvalue > 0 > unstable.external_eigenvalue
+    assert not np.allclose(unstable.rotated_C, seed)
+    np.testing.assert_array_equal(seed, before)
+    seed[:] = 0
+    np.testing.assert_array_equal(stable.rotated_C, before)
+    with pytest.raises(AttributeError):
+        unstable.external_stable = True
+
+
+@pytest.mark.parametrize("option", [
+    {"select_cutoff": -1}, {"ci_coeff_cutoff": 1}, {"max_space": 1},
+    {"max_strings": 4097}, {"tol": float("nan")}, {"max_cycle": 0},
+    {"start_tol": 0}, {"tol_decay_rate": 2}, {"level_shift": 0},
+])
+def test_selected_ci_rejects_invalid_controls(option):
+    with pytest.raises(ValueError, match="SelectedCI"):
+        scf.SelectedCI(scf.RHF(basis="STO-3G"), **option)
+
+
+def test_selected_ci_owns_reference_and_returns_independent_arrays():
+    import atomiverse as av
+
+    method = av.SelectedCI(scf.RHF(basis="STO-3G", tol=1e-12), select_cutoff=0,
+                           ci_coeff_cutoff=0, max_strings=2)
+    gc.collect()
+    frame = h2_frame()
+    result = method.run(frame)
+    assert isinstance(result, av.SelectedCIResult)
+    assert result.converged and result.residual <= 1e-6
+    assert result.matvecs > 0 and result.workspace_bytes > 0
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-10)
+    alpha, beta, c = result.alpha, result.beta, result.coefficients
+    result.coefficients[:] = 0
+    assert np.linalg.norm(result.coefficients) == pytest.approx(1, abs=1e-12)
+    del result, method
+    gc.collect()
+    assert alpha.dtype == beta.dtype == np.uint64
+    np.testing.assert_array_equal(alpha, [1, 2])
+    np.testing.assert_array_equal(beta, alpha)
+    assert c.shape == (2, 2) and c.flags.c_contiguous
+    assert np.linalg.norm(c) == pytest.approx(1, abs=1e-12)
+
+
+def test_selected_ci_pruning_and_correlation_in_real_units():
+    rhf = scf.RHF(basis="STO-3G", tol=1e-12)
+    frame = h2_frame()
+    frame.meta["units_style"] = "real"
+    result = scf.SelectedCI(rhf, select_cutoff=0.1, ci_coeff_cutoff=0.01).run(frame)
+    assert result.coefficients.shape == (1, 1)
+    assert result.e_tot - rhf.energy() == pytest.approx(result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)
+
+
+def test_adc_retains_completed_rhf_and_preserves_frame():
+    import atomiverse
+
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G")
+    adc = atomiverse.ADC(rhf=rhf)
+    assert isinstance(adc, scf.ADC)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        adc.ip_adc2()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    result = adc.ip_adc2()
+    assert isinstance(result, atomiverse.IPADC2Result)
+    assert len(result.energy_ev) == 1
+    for field in ("energy_ev", "e_corr_mp2_ha"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, getattr(result, field))
+    del rhf
+    gc.collect()
+    projected = adc.cvs_ip_adc2(n_core=1)
+    assert projected.energy_ev == pytest.approx(result.energy_ev)
+    assert projected.e_corr_mp2_ha == pytest.approx(result.e_corr_mp2_ha)
+    assert adc.ip_adc2(n_states=1).energy_ev == pytest.approx(result.energy_ev)
+    assert frame.meta["energy"] == energy
+
+
+def test_adc_rejects_invalid_projection_and_root_counts():
+    rhf = scf.RHF("STO-3G")
+    rhf.run(h2_frame())
+    adc = scf.ADC(rhf)
+    for count in (0, 2):
+        with pytest.raises(ValueError):
+            adc.ip_adc2(count)
+        with pytest.raises(ValueError):
+            adc.cvs_ip_adc2(count)
+    assert len(adc.cvs_ip_adc2(1, n_states=2).energy_ev) == 2
+    for count in (0, 3):
+        with pytest.raises(ValueError):
+            adc.cvs_ip_adc2(1, count)

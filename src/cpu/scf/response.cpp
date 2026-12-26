@@ -15,6 +15,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
@@ -270,17 +271,36 @@ StabilityResult Stability<Method>::run() const {
             "Stability::run: no SCF result — call run(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
-    const internal::IntegralView pack = mf.integral_view_();
-
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
-    const internal::OrbitalHessian hessian{det, eri};
-    const internal::StabilityAnalysis analysis{hessian};
-
+    const auto pack = mf.integral_view_();
+    const auto no_ref = det.n_electrons(SlaterDeterminant::Spin::alpha);
+    const auto nv_ref =
+        det.occupations(SlaterDeterminant::Spin::alpha).size() - no_ref;
     StabilityResult out;
-    out.internal_eigenvalue = analysis.lowest(internal::Channel::singlet);
-    out.external_eigenvalue = analysis.lowest(internal::Channel::triplet);
+    internal::StabilityAnalysis::Root triplet;
+    const auto solve = [&](const auto& analysis) {
+        out.internal_eigenvalue =
+            analysis.lowest_pair(internal::Channel::singlet).value;
+        triplet = analysis.lowest_pair(internal::Channel::triplet);
+    };
+    if (no_ref * nv_ref
+        > internal::StabilityAnalysis::default_dense_threshold) {
+        internal::ExactJK local;
+        const auto* jk = mf.post_hf_coulomb_cache_();
+        if (!jk) {
+            local.prepare(pack, mf.max_memory_mb);
+            jk = &local;
+        }
+        solve(internal::StabilityResponse(det, *jk));
+    } else {
+        xt::xtensor<double, 4> working;
+        if (pack.ERI.size() == 0)
+            working = pack.eri_working();
+        const auto& eri = pack.ERI.size() ? pack.ERI : working;
+        const internal::OrbitalHessian hessian{det, eri};
+        solve(internal::StabilityAnalysis(hessian));
+    }
+    out.external_eigenvalue = triplet.value;
+    const auto& mode = triplet.vector;
     out.internal_stable = out.internal_eigenvalue >= -kStabilityZeroTol;
     out.external_stable = out.external_eigenvalue >= -kStabilityZeroTol;
 
@@ -289,7 +309,6 @@ StabilityResult Stability<Method>::run() const {
     if (out.external_stable)
         return out;
 
-    const RealVector mode = analysis.lowest_vector(internal::Channel::triplet);
     const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
     const int n_mo = static_cast<int>(C.shape()[1]);
     std::vector<int> occ, virt;
