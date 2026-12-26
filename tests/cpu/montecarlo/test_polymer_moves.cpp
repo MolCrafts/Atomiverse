@@ -172,6 +172,8 @@ TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
                        {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}, {8, 13, 12}});
     frame.span(kAtom_num_bond)[2] = 0;
     frame.add_bond(12, 14, 0);
+    frame.build_special_list();
+    frame.span(kAtom_image)(1, 0) = 3;
     const auto start = polymer_point(frame, 1);
     CandidateEnergy energy;
     cpu::mc::MC mc(1.0, 975);
@@ -180,9 +182,12 @@ TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
     mc.build();
     ASSERT_EQ(mc.run(frame, 0), 0);
     ASSERT_EQ(energy.calls, 1);
+    const auto initial_energy = frame.meta.get(kEnergy);
     energy.fail = true;
     EXPECT_THROW(mc.run(frame, 1), std::runtime_error);
     EXPECT_DOUBLE_EQ((polymer_point(frame, 1) - start).norm(), 0);
+    EXPECT_EQ(frame.span(kAtom_image)(1, 0), 3);
+    EXPECT_EQ(frame.meta.get(kEnergy), initial_energy);
     EXPECT_EQ(mc.attempts(), 0);
     energy.fail = false;
     EXPECT_EQ(mc.run(frame, 1), 1);

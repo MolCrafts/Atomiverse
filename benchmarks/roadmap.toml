@@ -881,6 +881,26 @@ cpu = "implemented"
 cuda = "implemented"
 reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
 [[capabilities]]
+id = "cbmc-growth"
+chapter = "sampling.md"
+label = "Terminal CBMC"
+scope = "Regrow a flexible path after its first tag with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
+id = "cbmc-endpoint"
+chapter = "sampling.md"
+label = "Fixed-endpoint CBMC"
+scope = "Regrow a flexible path interior between two anchors with stationary side branches and full-frame trial scores on one rank."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
+
+[[capabilities]]
 id = "mc-nvt"
 chapter = "sampling.md"
 label = "Canonical Metropolis translations"

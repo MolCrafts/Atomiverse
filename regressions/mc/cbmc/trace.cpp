@@ -1,4 +1,4 @@
-// Feed pinned trial energies to the production mover. Print every coordinate
+// Feed independently scored trial energies to the production mover. Print every coordinate
 // before returning a score so the consumer can check the pool order.
 #include <iomanip>
 #include <iostream>

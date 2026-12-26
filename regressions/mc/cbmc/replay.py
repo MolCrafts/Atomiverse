@@ -111,11 +111,13 @@ def replay(deck, pins, case, shifted):
     energies = np.array(scores).reshape(2, 4)
     points = np.tile(np.array(deck["positions"], dtype=float), (8, 1, 1))
     points[:, 1:3] = np.array(data["pools"]).reshape(8, 2, 3) % deck["box"]
-    actual = trace(deck, data, energies, points)
+    measured = []
     for xyz, expected in zip([deck["positions"], *points], [initial, *scores]):
         driver = sampler(deck, case, shifted, 1.0)
         driver.run(frame_for(deck, xyz), 0)
         np.testing.assert_allclose(driver.current_energy(), expected, rtol=1e-8, atol=0)
+        measured.append(driver.current_energy())
+    actual = trace(deck, data, np.array(measured[1:]), points)
     correction = ratio(deck, data, energies)
     assert abs(actual - ratio(deck, data, energies, omit_reverse=True)) > 1e-10
     for altered in ("missing", "displaced"):
@@ -130,7 +132,8 @@ def replay(deck, pins, case, shifted):
         delta = (scores[4] - initial) / temperature
         log_r = correction - delta
         assert abs(log_r + ratio(deck, data, energies, swap=True) + delta) < 1e-10
-        assert abs(actual - delta - log_r) < 1e-10
+        measured_log_r = actual - (measured[5] - measured[0]) / temperature
+        assert abs(measured_log_r - log_r) < 1e-10
         accept = math.log(deck["uniform"][-1]) < log_r
         frame = frame_for(deck, deck["positions"])
         driver = sampler(deck, case, shifted, temperature)
@@ -151,6 +154,7 @@ def replay(deck, pins, case, shifted):
                     shifted=shifted,
                     temperature=temperature,
                     log_ratio=log_r,
+                    error=abs(measured_log_r - log_r),
                     accepted=accept,
                 )
             )
