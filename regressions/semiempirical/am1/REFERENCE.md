@@ -512,7 +512,7 @@ The CUDA replay uses the same command with `--device cuda`. It also runs
 the CPU method on fresh copies of the inputs, with matching cold and
 warm starts, and checks both the absolute and relative limits above.
 
-The two symmetric Focks form one FP64 cuSOLVER DsyevjBatched problem. The 32-AO
+The two symmetric Focks form one FP64 cuSOLVER XsyevBatched problem. The 32-AO
 limit keeps both solves in the small-matrix path. Each occupied panel forms
 Pσ = Cocc,σ Cocc,σᵀ by GEMM, with an explicit zero plane for no occupied
 orbitals. The density residual is the largest elementwise change across P,

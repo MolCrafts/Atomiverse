@@ -97,7 +97,12 @@ struct NddoWorkspace {
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int unpaired = 0, beta_occupied = 0;
+#ifdef ATV_GPU_HIP
     syevjInfo_t jacobi = nullptr;
+#else
+    cusolverDnParams_t spin_params = nullptr;
+    std::size_t spin_bytes = 0;
+#endif
     double* spin_history = nullptr;
     double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;

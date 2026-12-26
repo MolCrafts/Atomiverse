@@ -367,9 +367,16 @@ NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity,
 }
 NddoWorkspace::~NddoWorkspace() { release(); }
 void NddoWorkspace::release() noexcept {
+#ifdef ATV_GPU_HIP
     if (jacobi)
         cusolverDnDestroySyevjInfo(jacobi);
     jacobi = nullptr;
+#else
+    if (spin_params)
+        cusolverDnDestroyParams(spin_params);
+    spin_params = nullptr;
+    spin_bytes = 0;
+#endif
     if (host_output)
         cudaFreeHost(host_output);
     host_output = nullptr;
@@ -549,18 +556,33 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             check_solver(cusolverDnCreate(&solver));
             check_solver(cusolverDnSetStream(solver, stream));
             if (unpaired) {
+#ifdef ATV_GPU_HIP
                 check_solver(cusolverDnCreateSyevjInfo(&jacobi));
                 check_solver(cusolverDnXsyevjSetSortEig(jacobi, 1));
                 check_solver(cusolverDnXsyevjSetMaxSweeps(jacobi, 100));
                 check_solver(cusolverDnDsyevjBatched_bufferSize(
                     solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
                     c, n, eigenvalues, &eigen_work_size, jacobi, 2));
+#else
+                check_solver(cusolverDnCreateParams(&spin_params));
+                std::size_t host_bytes = 0;
+                check_solver(cusolverDnXsyevBatched_bufferSize(
+                    solver, spin_params, CUSOLVER_EIG_MODE_VECTOR,
+                    CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
+                    eigenvalues, CUDA_R_64F, &spin_bytes, &host_bytes, 2));
+                if (host_bytes)
+                    throw std::runtime_error(
+                        "CUDA AM1 UHF requires a device-only eigensolver");
+#endif
             } else
                 check_solver(cusolverDnDsyevd_bufferSize(
                     solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
                     c, n, eigenvalues, &eigen_work_size));
-            const std::size_t bytes =
-                std::max(1, eigen_work_size) * sizeof(double);
+            std::size_t bytes = std::max(1, eigen_work_size) * sizeof(double);
+#ifndef ATV_GPU_HIP
+            if (unpaired)
+                bytes = std::max(bytes, spin_bytes);
+#endif
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&eigen_work, bytes));
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n),
                                      density_residual_workspace_bytes(n));
@@ -641,10 +663,18 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(
             n, f, c, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
+#ifdef ATV_GPU_HIP
         check_solver(cusolverDnDsyevjBatched(
             solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n,
             eigenvalues, eigen_work, eigen_work_size, metrics->spin_info,
             jacobi, 2));
+#else
+        check_solver(cusolverDnXsyevBatched(
+            solver, spin_params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
+            eigenvalues, CUDA_R_64F, eigen_work, spin_bytes, nullptr, 0,
+            metrics->spin_info, 2));
+#endif
         return;
     }
     ATV_CUDA_CHECK(
