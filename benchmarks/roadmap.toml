@@ -999,6 +999,16 @@ cuda = "implemented"
 reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
 
 [[capabilities]]
+id = "optimization.fr-cg-python"
+chapter = "optimization.md"
+label = "Fixed-step Fletcher–Reeves CG in Python"
+scope = "Local Minimize with CG(fixed_fletcher_reeves=True) on a fixed cell."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic directions and OpenMM pins in regressions/minimizer/fr-cg. Live comparison in benchmarks/compare/fr-cg-openmm."
+
+[[capabilities]]
 id = "optimization.steepest-descent"
 chapter = "optimization.md"
 label = "Mass-weighted steepest descent"
