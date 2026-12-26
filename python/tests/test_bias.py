@@ -1,0 +1,97 @@
+"""Typed umbrella construction and native driver ownership."""
+
+import gc
+from math import pi
+
+import numpy as np
+import pytest
+
+import atomiverse as av
+from _domains import needs, built
+
+
+def test_path_exports():
+    if built("ATV_BUILD_PATH"):
+        from atomiverse import bias
+
+        for name in bias.__all__:
+            assert getattr(av, name) is getattr(bias, name)
+    else:
+        from atomiverse._binding import MissingDomainError
+
+        with pytest.raises(MissingDomainError, match="ATV_BUILD_PATH"):
+            av.HarmonicBias
+
+
+@pytest.fixture
+def tagged(argon_frame):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    return argon_frame
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize(
+    "name,tags",
+    [("DistanceCV", (1, 1)), ("AngleCV", (1, 2, 1)), ("DihedralCV", (1, 2, 3, 1))],
+)
+def test_distinct_tags(name, tags):
+    with pytest.raises(ValueError, match="tags"):
+        getattr(av, name)(*tags)
+
+
+@needs("ATV_BUILD_PATH")
+def test_window_arguments():
+    cv = av.DistanceCV(tag_i=10, tag_j=11)
+    for k in (0, -1, np.nan):
+        with pytest.raises(ValueError, match="k must"):
+            av.HarmonicBias(cv, k, 0)
+    with pytest.raises(TypeError):
+        av.HarmonicBias((10, 11), 1, 0)
+    with pytest.raises(TypeError):
+        av.AngleCV(1, "2", 3)
+    bias = av.HarmonicBias(cv=cv, k=2, center=1)
+    assert bias.device == "cpu"
+    with pytest.raises(AttributeError):
+        bias.device = "cuda"
+    with pytest.raises(ValueError, match="does not match"):
+        av.single_point(None, bias, device="cuda")
+
+
+@needs("ATV_BUILD_PATH")
+def test_missing_tag(tagged):
+    bias = av.HarmonicBias(av.DistanceCV(10, 18), 1, 0)
+    with pytest.raises(RuntimeError, match="missing tag"):
+        av.Evaluate(units="lj").set_evaluator(bias).run(tagged)
+
+
+@needs("ATV_BUILD_PATH")
+def test_windows_share_coordinate_and_add(tagged):
+    cv = av.DistanceCV(10, 11)
+    first = av.HarmonicBias(cv, 2, 2.4)
+    second = av.HarmonicBias(cv, 4, 2.4)
+    del cv
+    driver = av.Evaluate(units="lj")
+    driver.set_evaluator(first).set_evaluator(second).run(tagged)
+    assert first.last_cv() == pytest.approx(3.4)
+    assert first.last_bias_energy() == pytest.approx(1)
+    assert second.last_bias_energy() == pytest.approx(2)
+    assert tagged.meta["energy"] == pytest.approx(3)
+    np.testing.assert_allclose(np.abs(tagged["atoms"]["fz"][:2]), [6, 6])
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+def test_md_retains_temporary_right_angle(tagged):
+    driver = av.MD(units="lj")
+    driver.set_integrator(av.VelocityVerlet(0.001))
+    driver.set_evaluator(av.HarmonicBias(av.AngleCV(10, 11, 13), 2, 0))
+    gc.collect()
+    driver.run(tagged, 0)
+    assert tagged.meta["energy"] == pytest.approx((pi / 2) ** 2)
+
+
+@needs("ATV_BUILD_PATH")
+def test_planar_torsion(tagged):
+    bias = av.HarmonicBias(av.DihedralCV(10, 11, 13, 12), 2, -0.5)
+    av.Evaluate(units="lj").set_evaluator(bias).run(tagged)
+    assert bias.last_cv() == pytest.approx(0, abs=1e-14)
+    assert bias.last_bias_energy() == pytest.approx(0.25)
