@@ -485,6 +485,8 @@ void write(Writer& w, const DihedralCharmmParams& p) {
     w.vec(p.K);
     w.vec_i32(p.n);
     w.vec(p.delta);
+    w.vec(p.weights);
+    w.lj_rows(p.lj14);
 }
 void write(Writer& w, const ImproperHarmonicParams& p) {
     w.vec(p.K);
@@ -916,7 +918,8 @@ MDComponentParams read_md_params(Reader& r, ComponentId id) {
     case ComponentId::BondFene:
         return BondFeneParams{r.vec(), r.vec()};
     case ComponentId::DihedralCharmm:
-        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec()};
+        return DihedralCharmmParams{r.vec(), r.vec_i32(), r.vec(), r.vec(),
+                                    r.lj_rows()};
     case ComponentId::ImproperHarmonic:
         return ImproperHarmonicParams{r.vec(), r.vec()};
     case ComponentId::PairLJCutCoulLong:

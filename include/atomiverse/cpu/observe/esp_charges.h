@@ -61,15 +61,15 @@ class MKCharges {
     double density_per_ang2 = 1.0;
 
     /// @brief Generate the MK sampling grid for a geometry.
-    /// @param frame Geometry (positions [Å], species Z in `kAtom_atomic_number`).
-    /// @return Grid points [Å], in the documented deterministic order.
+    /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
+    /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
     std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()` (determinant + shells +
     ///        c2s), read after the method ran.
-    /// @param frame   Geometry (positions [Å], species Z in `kAtom_atomic_number`).
+    /// @param frame   Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order; the total
     ///         charge constraint Σq = Z_tot − N_el holds by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
@@ -84,6 +84,8 @@ class MKCharges {
     /// @param grid_ang Grid points in the declared unit (default: Frame length).
     /// @param frame Geometry — supplies the charge sites R_A.
     /// @param q_tot Total-charge constraint in Frame charge units.
+    /// @param potential_unit Override Frame potential units (Hartree/e if unannotated).
+    /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
     std::vector<double>
@@ -105,14 +107,16 @@ class ChelpgCharges {
     double band_ang = 2.8;
 
     /// @brief Generate the CHELPG sampling grid for a geometry.
-    /// @param frame Geometry (positions [Å], species Z in `kAtom_atomic_number`).
-    /// @return Grid points [Å], in the documented deterministic order.
+    /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
+    /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
+    /// @throws std::invalid_argument for an empty geometry, nonpositive spacing,
+    ///         negative padding or nonfinite grid parameters.
     std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()`.
-    /// @param frame   Geometry (positions [Å], species Z in `kAtom_atomic_number`).
+    /// @param frame   Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order; Σq equals the
     ///         molecular net charge by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
@@ -126,6 +130,8 @@ class ChelpgCharges {
     /// @param grid_ang Grid points in the declared unit (default: Frame length).
     /// @param frame Geometry — supplies the charge sites R_A.
     /// @param q_tot Total-charge constraint in Frame charge units.
+    /// @param potential_unit Override Frame potential units (Hartree/e if unannotated).
+    /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
     std::vector<double>

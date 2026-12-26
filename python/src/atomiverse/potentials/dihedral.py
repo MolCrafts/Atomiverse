@@ -12,9 +12,8 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 #: ``cpu::DihedralCharmm(K [energy] per type, n (int ≥ 1) per type,
 #: delta [rad] per type)``. ``n`` is the number of minima per full turn, so
 #: n = 3 is the threefold barrier of an sp3-sp3 bond and δ shifts where those
-#: minima sit. This is LAMMPS ``dihedral_style charmm`` *without* the
-#: optional 1-4 LJ/Coulomb weight factors — those belong to the pair styles
-#: via special-bonds weights, not to the torsion.
+#: minima sit. Optional weights per type and cutoff-free LJTypeCoeff rows
+#: add LJ and Coulomb terms to pair energy. Exclude ordinary 1-4 pairs.
 Charmm = _cpp.DihedralCharmm
 
 #: One periodic term with amplitude K [energy], multiplicity n (0..6)
@@ -25,7 +24,7 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
-__all__ = ["MultiHarmonic", "Charmm", "TorsionTerm", "Fourier"]
+__all__ = ["Charmm", "Fourier", "MultiHarmonic", "TorsionTerm"]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

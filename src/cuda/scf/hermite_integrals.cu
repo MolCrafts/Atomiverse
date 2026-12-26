@@ -537,6 +537,8 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
             triples.push_back(
                 {components[j][0], components[j][1], components[j][2]});
     }
+    s.upload(ws.d_nprim, count, stream);
+    s.upload(ws.d_prim_off, offset, stream);
     s.upload(b.shells, shells, stream);
     s.upload(b.powers, powers, stream);
     s.upload(b.simplex, triples, stream);
@@ -623,6 +625,7 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
                         block(i, j);
         }
         s.upload(b.transform, transform_data, stream);
+        ws.d_c2s = b.transform;
         normalize<<<ws.n_shells, 16, 0, stream>>>(b, matrices);
         s.allocate(s.temp, nn);
         s.allocate(b.p, nn);

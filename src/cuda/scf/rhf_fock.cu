@@ -570,6 +570,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scf.n_occ = n_occ_;
     scf.converged = false;
     scf.n_shells = n_shells;
+    scf.n_cart = n_cart;
+    scf.max_l = *std::max_element(L_mol_.begin(), L_mol_.end());
     scf.n_prim = n_prim_;
     scf.natm = natm;
     scf.pure_s_shells = true;
@@ -854,8 +856,10 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     (void)ctx;
 }
 
-void RHFFockDevice::destroy(const SolverContext& /*ctx*/,
-                            SCFWorkspace& /*ws*/) {
+void RHFFockDevice::destroy(const SolverContext& /*ctx*/, SCFWorkspace& ws) {
+    // Hermite storage owns the ragged shell data and spherical transform.
+    ws.d_nprim = ws.d_prim_off = nullptr;
+    ws.d_c2s = nullptr;
     if (cublas_handle_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;

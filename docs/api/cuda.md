@@ -7,6 +7,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::scf::RHF
 
+::: ATV::cuda::MKCharges
+
+::: ATV::cuda::MKCharges::fit
+
+::: ATV::cuda::ChelpgCharges
+
+::: ATV::cuda::ChelpgCharges::fit
+
 ::: ATV::cuda::scf::RKS
 
 ::: ATV::cuda::scf::RKS::run
