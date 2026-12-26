@@ -26,8 +26,14 @@ Use $K_A=0.5$, $K_B=1$ in kcal/mol/Å². Order zero marks the separate
 equal-endpoint case with both constants 0.5 and distance 1.25 Å.
 Feed each source's (snapshot_id, Frame) pairs to
 `atomiverse.sampling.bidirectional_work` with two real-unit Evaluate
-drivers. Two energy evaluations per snapshot cost linear time in bond
-count for this Hamiltonian. Retain canonical energies and compare signed
+drivers. At each endpoint, the harmonic bond arithmetic takes linear
+time in the number of bonds. The public `Evaluate` path also
+imports the Frame at each endpoint. During import, `build_special_list()`
+initializes an $N$-element distance array and scans all $N$ atoms three
+times for each starting atom. This topology preparation takes $O(N^2)$
+time even for independent dimers.
+
+Retain canonical energies and compare signed
 work $(U_B-U_A)/RT$ for A and its negative for B. Match every endpoint,
 source, direction, snapshot ID, temperature and unit style exactly.
 Require finite FP64 values and relative errors at most 1e-9 against
