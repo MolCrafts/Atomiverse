@@ -77,6 +77,15 @@ TEST(RESPCharges, FitPotentialRejectsInvalidInputs) {
     f.span(kAtom_z)[0] = 0;
     EXPECT_THROW(RESPCharges{0.}.fit_potential({1}, grid, f, 0.),
                  std::invalid_argument);
+    // A coincident site within a full SIMD batch invalidates the whole fit.
+    cpu::Frame chain(16);
+    for (int i = 0; i < chain.nlocal(); ++i) {
+        chain.span(kAtom_atomic_number)[i] = 6;
+        chain.span(kAtom_x)[i] = i;
+    }
+    EXPECT_THROW(fit.fit_potential({1}, {{3, 0, 0}}, chain, 0.),
+                 std::invalid_argument);
+
     f.span(kAtom_atomic_number)[0] = 0;
     EXPECT_THROW(fit.fit_potential({1}, {{1, 0, 0}}, f, 0.),
                  std::invalid_argument);

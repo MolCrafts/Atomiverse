@@ -9,6 +9,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu {
@@ -45,13 +46,15 @@ RESPCharges::fit_potential(const std::vector<double>& values,
     const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
                z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
-    std::vector<std::array<double, 3>> sites(n);
+    std::vector<double> sx(n), sy(n), sz(n);
     std::vector<double> weights(n);
     for (int i = 0; i < n; ++i) {
         if (species[i] < 1 || species[i] > 118)
             throw std::invalid_argument(
                 "RESP requires atoms.atomic_number in 1..118");
-        sites[i] = {site(x[i]), site(y[i]), site(z[i])};
+        sx[i] = site(x[i]);
+        sy[i] = site(y[i]);
+        sz[i] = site(z[i]);
         weights[i] = ihfree_ && species[i] == 1 ? 0. : qwt_;
     }
     const bool restrained =
@@ -73,9 +76,26 @@ RESPCharges::fit_potential(const std::vector<double>& values,
             const auto& p = grid[start + k];
             const double px = probe(p[0]), py = probe(p[1]), pz = probe(p[2]);
             auto* column = panel.data() + static_cast<std::size_t>(k) * dim;
-            for (int i = 0; i < n; ++i) {
-                const double dx = px - sites[i][0], dy = py - sites[i][1],
-                             dz = pz - sites[i][2];
+            using Batch = xsimd::batch<double>;
+            constexpr int width = Batch::size;
+            int i = 0;
+            for (; i <= n - width; i += width) {
+                const auto dx =
+                    Batch(px) - Batch::load_unaligned(sx.data() + i);
+                const auto dy =
+                    Batch(py) - Batch::load_unaligned(sy.data() + i);
+                const auto dz =
+                    Batch(pz) - Batch::load_unaligned(sz.data() + i);
+                const auto r2 = dx * dx + dy * dy + dz * dz;
+                if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2))) {
+                    invalid = true;
+                    continue;
+                }
+                (Batch(units::kBohrInAngstrom) / xsimd::sqrt(r2))
+                    .store_unaligned(column + i);
+            }
+            for (; i < n; ++i) {
+                const double dx = px - sx[i], dy = py - sy[i], dz = pz - sz[i];
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0) || !std::isfinite(r2)) {
                     invalid = true;
