@@ -277,18 +277,9 @@ double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
                 "XDM invalid integrated atom or hole root");
         for (int j = 0; j < i; ++j) {
             const auto p = math::xdm_pair<Pair>(a, result[j], a1_, a2_);
-            const double r2 = sep[i * n + j] * sep[i * n + j],
-                         d2 = p.radius * p.radius;
-            double rn = r2 * r2, dn = d2 * d2, force = 0;
-            int power = 6;
-            for (double cn : {p.c6, p.c8, p.c10}) {
-                const double denom = rn * r2 + dn * d2;
-                energy -= cn / denom;
-                force += power * cn * rn / (denom * denom);
-                rn *= r2;
-                dn *= d2;
-                power += 2;
-            }
+            const double r = sep[i * n + j];
+            const auto [e, force] = math::damped_pair(p, r * r);
+            energy += e;
             for (int k = 0; k < 3; ++k) {
                 const double f =
                     force * (centers[j].pos[k] - centers[i].pos[k]);

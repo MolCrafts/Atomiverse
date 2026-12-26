@@ -65,6 +65,28 @@ ATV_XDM_HD inline Pair xdm_pair(const Atom& a, const Atom& b, double a1,
         (sqrt(c8 / c6) + sqrt(c10 / c8) + sqrt(sqrt(c10 / c6))) / 3;
     return {c6, c8, c10, a1 * rc + a2 / 0.52917720859};
 }
+
+struct PairContribution {
+    double energy;
+    double
+        force; // Multiply by the displacement from i to j for the force on i.
+};
+
+template <class Pair>
+ATV_XDM_HD inline PairContribution damped_pair(const Pair& p, double r2) {
+    const double d2 = p.radius * p.radius;
+    const double cn[] = {p.c6, p.c8, p.c10};
+    double rn = r2 * r2, dn = d2 * d2;
+    PairContribution result{};
+    for (int k = 0; k < 3; ++k) {
+        const double denom = rn * r2 + dn * d2;
+        result.energy -= cn[k] / denom;
+        result.force += (6 + 2 * k) * cn[k] * rn / (denom * denom);
+        rn *= r2;
+        dn *= d2;
+    }
+    return result;
+}
 } // namespace ATV::dispersion::internal
 
 #undef ATV_XDM_HD

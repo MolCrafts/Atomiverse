@@ -309,17 +309,9 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms,
     f[t] = {};
     if (i < n && j < i) {
         const auto c = math::xdm_pair<XDM::Pair>(atoms[i], atoms[j], a1, a2);
-        const double r = 1 / sep[size_t(i) * n + j], r2 = r * r,
-                     d2 = c.radius * c.radius;
-        const double cn[] = {c.c6, c.c8, c.c10};
-        double rn = r2 * r2, dn = d2 * d2, force = 0;
-        for (int k = 0; k < 3; ++k) {
-            const double denom = rn * r2 + dn * d2;
-            e -= cn[k] / denom;
-            force += (6 + 2 * k) * cn[k] * rn / (denom * denom);
-            rn *= r2;
-            dn *= d2;
-        }
+        const double r = 1 / sep[size_t(i) * n + j];
+        const auto [energy, force] = math::damped_pair(c, r * r);
+        e = energy;
         const auto a = centers[i].pos, b = centers[j].pos;
         f[t] = {force * (b.x - a.x), force * (b.y - a.y), force * (b.z - a.z)};
     }
