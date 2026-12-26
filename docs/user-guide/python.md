@@ -248,8 +248,9 @@ print(f"PE = {pe:.4f} eV,  KE = {ke:.4f} eV,  x[0] = {x[0]:.3f} Å")
 
 ## Brownian diffusion and drift
 
-Use `av.md.integrator.Brownian(dt, D, temperature=300, seed=1)` for
-overdamped motion. The shorter name `av.Brownian` refers to the same class.
+After `import atomiverse as av`, use `av.Brownian(dt, D, temperature=300, seed=1)`
+for overdamped motion. To import the class directly, use
+`from atomiverse.md.integrator import Brownian`.
 Each coordinate moves by `D F dt / (k_B T)` plus independent Gaussian noise
 with standard deviation `sqrt(2 D dt)`. Read positions to measure diffusion.
 The integrator leaves velocities unchanged. Do not add a thermostat or use
