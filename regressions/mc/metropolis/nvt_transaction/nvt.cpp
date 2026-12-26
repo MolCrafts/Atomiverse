@@ -1,4 +1,5 @@
 // Standalone public driver client. See REFERENCE.md for inputs and tolerances.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -13,6 +14,8 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #ifdef NVT_CUDA
+#include "atomiverse/cuda/device/compat/thrust/device_vector.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -181,6 +184,134 @@ void configure(ATV::cuda::mc::MC& driver) {
     driver.set_evaluator(ATV::cuda::PairLJCut{1, 1, 3});
     driver.build();
 }
+// Check the slots published to the final reader, where the trial itself
+// has just triggered a rebuild on the opposite side of the boundary.
+struct SlotReader final : ATV::cuda::Component {
+    thrust::device_vector<ATV::cuda::fixed_t> words;
+    thrust::device_vector<SystemScalars> results;
+    void build(const ATV::cuda::BuildContext&) override {
+        words.resize(12);
+        results.resize(2);
+    }
+    const ATV::cuda::PairList* list = nullptr;
+    std::string name() const override { return "slots"; }
+    Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+    void launch(const ATV::cuda::LaunchContext& ctx) override {
+        list = ctx.runtime.md.pair_list;
+        if (ctx.step == 0)
+            return;
+        // Compare device words immediately after commit and after rollback.
+        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        const auto& a = ctx.frame.atoms;
+        auto* dst = thrust::raw_pointer_cast(words.data()) + 6 * (ctx.step - 1);
+        for (auto* src : {a.fx, a.fy, a.fz}) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(dst, src, 2 * sizeof(*src),
+                                           cudaMemcpyDeviceToDevice, stream));
+            dst += 2;
+        }
+        ATV_CUDA_CHECK(cudaMemcpyAsync(thrust::raw_pointer_cast(results.data())
+                                           + ctx.step - 1,
+                                       ctx.frame.scalars, sizeof(SystemScalars),
+                                       cudaMemcpyDeviceToDevice, stream));
+    }
+    void on_retrieve(const ATV::cuda::BuildContext&) override {
+        ATV::cuda::fixed_t force[12];
+        SystemScalars state[2];
+        ATV_CUDA_CHECK(cudaMemcpy(force, thrust::raw_pointer_cast(words.data()),
+                                  sizeof(force), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(state,
+                                  thrust::raw_pointer_cast(results.data()),
+                                  sizeof(state), cudaMemcpyDeviceToHost));
+        for (int i = 0; i < 6; ++i) {
+            require(force[i] == force[6 + i], "force[i]");
+            require(state[0].stress[i] == state[1].stress[i],
+                    "state[0].stress[i]");
+        }
+        require(state[0].energy == state[1].energy, "state[0].energy");
+        require(state[0].energy_pair == state[1].energy_pair,
+                "state[0].energy_pair");
+        require(list != nullptr, "list");
+        require(list->num_clusters == 1, "list->num_clusters");
+        int rows[ATV::cuda::kOpenmmClusterSize];
+        ATV::cuda::pos_t x[ATV::cuda::kOpenmmClusterSize];
+        ATV_CUDA_CHECK(cudaMemcpy(rows, list->cl_orig_index, sizeof(rows),
+                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(
+            cudaMemcpy(x, list->cl_x, sizeof(x), cudaMemcpyDeviceToHost));
+        auto* row = std::find(std::begin(rows), std::end(rows), 1);
+        require(row != std::end(rows), "row");
+        require(x[row - rows] == 0.25, "x[row - rows]");
+    }
+};
+
+void rejected_rebuild() {
+    cpu::Frame accepted(2);
+    initialize(accepted);
+    cpu::Frame f(accepted);
+    f.span(kAtom_x)[1] = 11.75;
+    f.span(kAtom_image)(1, 0) = -1;
+    cpu::Evaluate eval;
+    configure(eval);
+    eval.run(accepted);
+
+    Replay replay;
+    replay.steps = {{-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
+    struct FinalReader final : ATV::cuda::Component {
+        BigInt last = -1;
+        int samples = 0;
+        std::string name() const override { return "final"; }
+        Role role() const override {
+            return role_bit(RoleFlag::FrameImmutable);
+        }
+        int frequency() const override { return 10; }
+        bool samples_final_step() const override { return true; }
+        void launch(const ATV::cuda::LaunchContext& ctx) override {
+            last = ctx.step;
+            ++samples;
+        }
+    } reader;
+    ATV::cuda::mc::MC chain(temperature, 17);
+    chain.set_mover_ref(replay);
+    chain.on(sampling::Phase::end_of_step).add(SlotReader{});
+    chain.on(sampling::Phase::end_of_step).add_ref(reader);
+    configure(chain);
+    require(chain.run(f, 3) == 3, "chain.run(f, 3)");
+    require(chain.attempts() == 3, "chain.attempts()");
+    require(chain.accepts() == 1, "chain.accepts()");
+    constexpr double tol = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 2e-5;
+    auto compare = [](double got, double ref) {
+        require(std::abs(got - ref) <= (ref == 0 ? 1e-12 : tol * std::abs(ref)),
+                "rebuild parity");
+    };
+    require(f.nlocal() == 2, "f.nlocal()");
+    require(f.nghost() == 0, "f.nghost()");
+    compare(f.meta.get(kEnergy), accepted.meta.get(kEnergy));
+    compare(chain.current_energy(), accepted.meta.get(kEnergy));
+    compare(f.meta.get(kEnergyPair), accepted.meta.get(kEnergyPair));
+    for (int i = 0; i < 2; ++i) {
+        require(f.span(kAtom_tag)[i] == i + 1, "f.span(kAtom_tag)[i]");
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            require(f.span(key)[i] == accepted.span(key)[i], "f.span(key)[i]");
+        for (int k = 0; k < 3; ++k)
+            require(f.span(kAtom_image)(i, k)
+                        == accepted.span(kAtom_image)(i, k),
+                    "rebuild image");
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            compare(f.span(key)[i], accepted.span(key)[i]);
+    }
+    for (int k = 0; k < 6; ++k)
+        compare(f.meta.get(kStress)[k], accepted.meta.get(kStress)[k]);
+    require(reader.samples == 2, "reader.samples");
+    require(reader.last == 2, "reader.last");
+    chain.unfix("slots");
+    chain.build();
+    replay.steps[0].uniform = 0;
+    chain.run(f, 3);
+    require(reader.samples == 3, "reader.samples");
+    require(reader.last == 5, "reader.last");
+    std::puts("CUDA rejected rebuild and final observer passed");
+}
+
 #endif
 
 struct Decisions final : cpu::Component {
@@ -422,7 +553,13 @@ void translations() {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+#ifdef NVT_CUDA
+    if (argc == 2 && std::string(argv[1]) == "--rebuild") {
+        rejected_rebuild();
+        return 0;
+    }
+#endif
     crossings(1);
     crossings(17);
     translations();

@@ -3,29 +3,17 @@
 #include "atomiverse/core/driver_template_impl.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/device/compat/curand_kernel.h"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/montecarlo/internal/mc.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
 template class ATV::Driver<ATV::sampling::Phase, ATV::cuda::device_tag>;
 
 namespace ATV::cuda::mc {
-namespace internal {
-struct Transaction {
-    curandStatePhilox4_32_10_t rng;
-    SystemScalars accepted;
-    BigInt accepts;
-    const Trial* replay;
-    Trial move;
-    pos_t position[3], correction[3];
-    ImageInt image[3];
-    bool commit;
-};
-} // namespace internal
 namespace {
 using internal::Transaction;
 using internal::Trial;
@@ -90,10 +78,13 @@ __global__ void metropolis(Transaction* tx, const SystemScalars* trial,
     tx->accepts += tx->commit;
 }
 
+} // namespace
+
 // Each lane owns one raw force triple. The force fault is deliberately
 // outside both snapshots, so a rejected trial cannot hide an overflow.
-__global__ void resolve(Transaction* tx, Frame::Atoms a, SystemScalars* scalars,
-                        fixed_t* saved, int n) {
+__global__ void internal::resolve(Transaction* tx, Frame::Atoms a,
+                                  SystemScalars* scalars, fixed_t* saved,
+                                  int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
@@ -124,7 +115,6 @@ __global__ void resolve(Transaction* tx, Frame::Atoms a, SystemScalars* scalars,
         a.image[3 * row + k] = tx->image[k];
     }
 }
-} // namespace
 
 TranslateMove::TranslateMove(double delta) : delta_(delta) {
     if (!(delta > 0 && std::isfinite(delta)))
@@ -256,7 +246,7 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
             transaction_, seed_, initialize,
             replay.empty() ? nullptr : thrust::raw_pointer_cast(trials.data()));
         auto snapshot = [&] {
-            resolve<<<grid_size(n), kDefaultBlock, 0, stream>>>(
+            internal::resolve<<<grid_size(n), kDefaultBlock, 0, stream>>>(
                 transaction_, f.atoms, f.scalars,
                 thrust::raw_pointer_cast(forces.data()), n);
         };

@@ -107,3 +107,15 @@ that would leave the final counts unchanged. At run boundaries check
 owned tags in order and match mechanical results by tag because Evaluate
 can reorder its private copy. As a negative control, forcing all device
 decisions to reject must fail the first required commit.
+
+## Rejection after a neighbor rebuild
+
+Run the CUDA client with `--rebuild` in each precision mode. Start the dimer
+at B, submit an empty proposal, commit the +0.5 crossing to A and reject
+the reverse crossing with u = 0.9. The end-of-step reader must see the
+same force words, energies and virial after commit and rejection, with
+atom 2 at x = 0.25 in the refreshed cluster. Compare the returned frame
+with CPU Evaluate at A using exact tags, positions and images, 1e-9 relative
+for FP64 forces and scalar results (2e-5 for FP32 force arithmetic), and
+1e-12 absolute for zero. A reader with period 10 that requests the last
+step must see steps 0 and 2, then step 5 on continuation.
