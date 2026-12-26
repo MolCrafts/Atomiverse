@@ -8,6 +8,10 @@ class Gfn1Filling {
   public:
     Gfn1Filling(int orbitals, int pairs, double kelvin);
 
+    ~Gfn1Filling();
+    Gfn1Filling(const Gfn1Filling&) = delete;
+    Gfn1Filling& operator=(const Gfn1Filling&) = delete;
+
     // Sorted spectrum [Eh]. Writes spin-summed occupations and S/kB.
     // A nonfinite entropy signals invalid spectrum or failed electron count.
     void fill(const double* spectrum, double* occ, double* entropy,
@@ -28,5 +32,7 @@ class Gfn1Filling {
   private:
     int n_, pairs_;
     double width_;
+    int blocks_;
+    double* moments_ = nullptr;
 };
 } // namespace ATV::cuda::semiempirical::internal

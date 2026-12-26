@@ -43,8 +43,12 @@ __global__ void contract(int shells, const double* q, const double* gamma,
             value += p[i * n + j] * h0[i * n + j];
     __shared__ typename Sum::TempStorage buffer;
     const double total = Sum(buffer).Sum(value);
-    if (!t)
-        result[i] = total;
+    if (!t) {
+        if constexpr (energy)
+            atomicAdd(result, total);
+        else
+            result[i] = total;
+    }
 }
 
 __global__ void add_potential(int n, const int* shell, const double* v,
@@ -55,18 +59,9 @@ __global__ void add_potential(int n, const int* shell, const double* v,
         h[i] = h0[i] + 0.5 * (v[shell[i / n]] + v[shell[i % n]]) * overlap[i];
 }
 
-__global__ void finish_energy(int n, const double* partial, double width,
-                              const double* entropy, double* internal_eh,
-                              double* free_eh) {
-    double value = 0;
-    for (int i = threadIdx.x; i < n; i += kDefaultBlock)
-        value += partial[i];
-    __shared__ typename Sum::TempStorage buffer;
-    const double total = Sum(buffer).Sum(value);
-    if (!threadIdx.x) {
-        *internal_eh = total;
-        *free_eh = total - width * *entropy;
-    }
+__global__ void finish_energy(double width, const double* entropy,
+                              const double* internal_eh, double* free_eh) {
+    *free_eh = *internal_eh - width * *entropy;
 }
 } // namespace
 
@@ -94,14 +89,14 @@ void Gfn1Scc::hamiltonian(const double* q, const double* gamma,
 void Gfn1Scc::electronic_energy(const double* q, const double* gamma,
                                 const double* gamma3, const double* density,
                                 const double* h0, double width,
-                                const double* entropy, double* scratch,
-                                double* charges, double* internal_eh,
-                                double* free_eh, cudaStream_t stream) const {
+                                const double* entropy, double* charges,
+                                double* internal_eh, double* free_eh,
+                                cudaStream_t stream) const {
+    ATV_CUDA_CHECK(cudaMemsetAsync(internal_eh, 0, sizeof(double), stream));
     contract<true><<<n_, kDefaultBlock, 0, stream>>>(
-        shells_, q, gamma, gamma3, scratch, n_, density, h0, charges);
+        shells_, q, gamma, gamma3, internal_eh, n_, density, h0, charges);
     ATV_CUDA_CHECK(cudaGetLastError());
-    finish_energy<<<1, kDefaultBlock, 0, stream>>>(n_, scratch, width, entropy,
-                                                   internal_eh, free_eh);
+    finish_energy<<<1, 1, 0, stream>>>(width, entropy, internal_eh, free_eh);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda::semiempirical::internal

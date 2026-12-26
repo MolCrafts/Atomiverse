@@ -122,6 +122,7 @@ atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
 atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
 # semiempirical
 atv_perf_cases(SOURCES semiempirical/gfn1_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
+atv_perf_cases(SOURCES semiempirical/gfn1_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/dftb0_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn0_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)

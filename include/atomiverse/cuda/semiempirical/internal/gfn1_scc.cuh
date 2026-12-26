@@ -18,14 +18,14 @@ class Gfn1Scc {
                      cudaStream_t stream) const;
 
     // Use the accepted output q and P, independent of the mixed input.
-    // scratch has orbitals entries. Excludes pair repulsion and D3.
+    // Excludes pair repulsion and D3.
     // entropy is S/kB from Gfn1Filling, width is kBT [Eh].
     void electronic_energy(const double* q, const double* gamma,
                            const double* gamma3, const double* density,
                            const double* h0, double width,
-                           const double* entropy, double* scratch,
-                           double* charges, double* internal_eh,
-                           double* free_eh, cudaStream_t stream) const;
+                           const double* entropy, double* charges,
+                           double* internal_eh, double* free_eh,
+                           cudaStream_t stream) const;
 
   private:
     int shells_, n_;

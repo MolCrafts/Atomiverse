@@ -1026,6 +1026,7 @@ atv_unit_test(cuda/semiempirical/internal/test_gfn1_geometry.cu REQUIRES SEMIEMP
 if(ATV_BUILD_CUDA)
     atv_unit_test(cuda/semiempirical/test_dftb0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
     atv_unit_test(cuda/semiempirical/test_gfn0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
+    atv_unit_test(cuda/semiempirical/test_gfn1.cu REQUIRES SEMIEMPIRICAL EVALUATE)
 endif()
 atv_unit_test(cuda/semiempirical/internal/test_nddo_fock.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIRICAL)

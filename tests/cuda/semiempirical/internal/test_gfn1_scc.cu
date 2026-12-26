@@ -17,7 +17,7 @@ class Gfn1Scc : public ::testing::Test {
         double h0[16] = {-1, 0.5, 0, 0, 0.5};
         double p[16] = {1, 0.25, 0, 0, 0.25};
         double entropy = 2;
-        double v[2], h[16], scratch[4], charge, energy, free_energy;
+        double v[2], h[16], charge, energy, free_energy;
     } host{}, *d = nullptr;
     void SetUp() override {
         host.s[10] = host.s[15] = 1;
@@ -52,8 +52,8 @@ TEST_F(Gfn1Scc, HamiltonianAppliesAtomicCubicShiftToBothShells) {
 
 TEST_F(Gfn1Scc, ElectronicEnergyCountsCubicOnceAndSubtractsEntropy) {
     Scc(1, 4).electronic_energy(d->q, d->gamma, &d->gamma3, d->p, d->h0,
-                                0.03125, &d->entropy, d->scratch, &d->charge,
-                                &d->energy, &d->free_energy, nullptr);
+                                0.03125, &d->entropy, &d->charge, &d->energy,
+                                &d->free_energy, nullptr);
     ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost),
               cudaSuccess);
     // Tr(P H0) = -9/8, quadratic = 1/8, cubic = -1/64.
