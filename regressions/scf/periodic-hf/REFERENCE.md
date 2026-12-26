@@ -175,7 +175,7 @@ the verdict after retrieval.
 
 ## Restricted finite-temperature filling
 
-Absolute gates fixed before pinning for the H₂ cells below are 1e-6 Ha
+Absolute gates fixed before pinning for the cells below are 1e-6 Ha
 for internal energy E and Helmholtz energy A, 1e-8 eV for Frame conversion,
 1e-6 per weighted occupation and per-cell entropy S (in kB), and 1e-12
 electrons per cell. Compare μ to 1e-6 Ha at 0.10 and 0.05 Ha. The colder
@@ -194,7 +194,7 @@ OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python tools/pyscf_oracle/pin_krhf_ferm
   --conv-tol 1e-12 --conv-tol-grad 1e-8
 ```
 
-[`krhf-fermi.jsonl`](krhf-fermi.jsonl) contains all 15 printed lines, including
+[`krhf-fermi.jsonl`](krhf-fermi.jsonl) contains 15 H₂ records and one H₄ record, including
 the unwrapped k vectors in inverse Bohr, FFT grid, cutoff, energies in Ha,
 and raw and weighted occupations. For example, the 1×1×2 mesh at 0.10 Ha
 gives `e_tot = -1.3376977868203779` and `e_free = -1.3580669583242102`.
@@ -214,15 +214,35 @@ The energy trace and entropy use the same incoming density, so A = E − σS
 is the Helmholtz energy of that iteration.
 
 Compile the same client as CUDA C++20 to check both public methods on the
-same cells. The device uses the CPU assembly and a cuSOLVER core guess.
-During replay, the cyclic Hermitian Jacobi rotations shared with KUHF
-diagonalize X†FX without a cuSOLVER stream wait. Each sweep costs O(m³)
-for m retained columns. A compact index maps each retained eigenvalue to
-its padded k-major address. CUB reductions bracket and count the spectrum.
-For long spectra, parallel block counts feed a device bracket update for
-64 passes. A single block completes the solve to the same stopping rule
-for any spectrum length. Before rebuilding D the graph saves the incoming
-occupations and totals. It freezes the first evaluation with |ΔA| below
-the energy threshold and max |Δoccupation| below 1e-10, or the first
-failure. Later replays only modify scratch. Nested finite-temperature
-runs are rejected before any geometry transfer.
+same cells. The last case places four H atoms at z = 0, 2, 4 and 6 Bohr
+in a 4 × 4 × 8 Bohr orthorhombic cell. Use STO-3G, a 1×1×2 mesh, a
+31×31×61 grid, 0.10 Ha width, Ewald exchange and 120 cycles without DIIS.
+PySCF 2.15.1 converges to E = −2.4711177171513 Ha and A = −2.63269882841154 Ha.
+
+A translated shell can be close to another shell or to an FFT point even
+when the translation itself exceeds the cutoff. For each axis let R bound
+the absolute displacement between unshifted centers or between a center
+and the origin-centered FFT grid. The closest point in this displacement
+box to a translation T has squared distance Σ max(0, |Tᵢ| − Rᵢ)². Only
+discard translations when this lower bound exceeds the squared cutoff.
+Nuclear Ewald sums use the nuclear span. This implements the extent
+correction in PySCF’s `pbc.tools.pbc.get_lattice_Ls` for orthorhombic cells.
+
+The CPU transform tabulates each axis Fourier matrix once per transform
+and applies it to independent grid lines. CUDA evaluates the Bloch AO sum
+on the grid and integrates the inverse-transformed nuclear potential.
+For each k pair, transform all M² products conj(φᵢ) φⱼ exp(−i Δk·r)
+together, multiply by the shifted Coulomb kernel, invert and restore the
+phase. Contracting with D conj(φ) retains every occupied contribution.
+For G grid points and K k points this costs O(K² M² G log G) for FFTs.
+A memory-limited batch of P pairs needs O(P M² G) complex grid storage.
+Grid tiles accumulate matrix elements with parallel block reductions.
+
+Batched Hermitian diagonalization of X†FX costs O(K M³). Padded overlap
+columns are excluded from the compact retained-band index. Device
+reductions compute spectrum bounds, Fermi counts, entropy and occupation
+changes. At most two captured iterations are in flight. A pinned status
+copy and stream callback stop submission after the first accepted result
+or failure. The saved occupations and totals refer to the density entering
+the Fock build. Nested finite-temperature runs are rejected before any
+geometry transfer.

@@ -14,26 +14,44 @@ __device__ double fraction(double e, double mu, double sigma) {
     return x >= 40 ? 0 : 1 / (1 + exp(x));
 }
 
-__global__ void bracket(KrhfBands a, const int* infos) {
+// One pair of extrema per block. Mark invalid input with reversed
+// infinities so that it survives the final min/max reduction.
+__global__ void bounds(KrhfBands a, const int* infos) {
+    if (a.state->accepted || a.state->failed)
+        return;
+    int i = blockIdx.x * threads + threadIdx.x;
+    bool bad = i < a.nk && infos[i] != 0;
+    bool valid = i < a.count;
+    double e = valid ? a.eps[a.valid[i]] : 0.;
+    bad |= valid && !isfinite(e);
+    double lo = bad ? -inf : (valid ? e : inf),
+           hi = bad ? inf : (valid ? e : -inf);
+    __shared__ Reduce::TempStorage tmp;
+    lo = Reduce(tmp).Reduce(lo, [](double x, double y) { return fmin(x, y); });
+    __syncthreads();
+    hi = Reduce(tmp).Reduce(hi, [](double x, double y) { return fmax(x, y); });
+    if (!threadIdx.x) {
+        a.partial[2 * blockIdx.x] = lo;
+        a.partial[2 * blockIdx.x + 1] = hi;
+    }
+}
+
+__global__ void bracket(KrhfBands a, int blocks) {
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
     __shared__ Reduce::TempStorage tmp;
     double lo = inf, hi = -inf;
-    int bad = 0;
-    for (int k = threadIdx.x; k < a.nk; k += threads)
-        bad |= infos[k] != 0;
-    for (int i = threadIdx.x; i < a.count; i += threads) {
-        double e = a.eps[a.valid[i]];
-        bad |= !isfinite(e);
-        lo = fmin(lo, e);
-        hi = fmax(hi, e);
+    for (int i = threadIdx.x; i < blocks; i += threads) {
+        lo = fmin(lo, a.partial[2 * i]);
+        hi = fmax(hi, a.partial[2 * i + 1]);
     }
-    int invalid = __syncthreads_or(bad);
     lo = Reduce(tmp).Reduce(lo, [](double x, double y) { return fmin(x, y); });
     __syncthreads();
     hi = Reduce(tmp).Reduce(hi, [](double x, double y) { return fmax(x, y); });
-    if (threadIdx.x == 0) {
+    if (!threadIdx.x) {
+        bool invalid = !isfinite(lo) || !isfinite(hi);
+        r.current = {};
         r.failed = invalid;
         r.active = !invalid && a.sigma > 0 && a.pairs < a.count;
         if (!r.active)
@@ -112,7 +130,8 @@ __global__ void scatter(KrhfBands a) {
         return;
     __shared__ Reduce::TempStorage tmp;
     double entropy = 0, electrons = 0;
-    for (int i = threadIdx.x; i < a.count; i += threads) {
+    int i = blockIdx.x * threads + threadIdx.x;
+    if (i < a.count) {
         int j = a.valid[i];
         double f =
             a.pairs == a.count ? 1. : fraction(a.eps[j], r.current.mu, a.sigma);
@@ -125,11 +144,20 @@ __global__ void scatter(KrhfBands a) {
     __syncthreads();
     entropy = Reduce(tmp).Sum(entropy);
     if (!threadIdx.x) {
-        r.current.electrons = electrons / a.nk;
-        r.current.entropy = 2 * entropy / a.nk;
-        if (!(fabs(electrons - 2. * a.pairs) <= 1e-12 * a.nk))
-            r.failed = 1;
+        atomicAdd(&r.current.electrons, electrons);
+        atomicAdd(&r.current.entropy, entropy);
     }
+}
+
+__global__ void normalize(KrhfBands a) {
+    auto& r = *a.state;
+    if (r.failed || r.accepted)
+        return;
+    if (!(fabs(r.current.electrons - 2. * a.pairs) <= 1e-12 * a.nk))
+        r.failed = 1;
+    r.current.electrons /= a.nk;
+    r.current.entropy *= 2. / a.nk;
+    r.residual = 0;
 }
 
 __global__ void save_occupations(KrhfBands a) {
@@ -146,16 +174,27 @@ __global__ void save_occupations(KrhfBands a) {
     }
 }
 
+__global__ void changes(KrhfBands a) {
+    if (a.state->accepted || a.state->failed)
+        return;
+    int i = blockIdx.x * threads + threadIdx.x;
+    double change = i < a.count ? fabs(a.occ[a.valid[i]] - a.snapshot[i]) : 0.;
+    __shared__ Reduce::TempStorage tmp;
+    change = Reduce(tmp).Reduce(change,
+                                [](double x, double y) { return fmax(x, y); });
+    if (!threadIdx.x)
+        a.partial[blockIdx.x] = change;
+}
+
 __global__ void criterion(KrhfBands a, const double* electronic, double enuc,
-                          double tol) {
+                          double tol, int blocks) {
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
     __shared__ Reduce::TempStorage tmp;
     double change = 0;
-    if (a.sigma > 0)
-        for (int i = threadIdx.x; i < a.count; i += threads)
-            change = fmax(change, fabs(a.occ[a.valid[i]] - a.snapshot[i]));
+    for (int i = threadIdx.x; i < blocks; i += threads)
+        change = fmax(change, a.partial[i]);
     change = Reduce(tmp).Reduce(change,
                                 [](double x, double y) { return fmax(x, y); });
     if (!threadIdx.x) {
@@ -171,24 +210,28 @@ __global__ void criterion(KrhfBands a, const double* electronic, double enuc,
 }
 } // namespace
 void KrhfBands::fill(const int* infos, cudaStream_t stream) const {
-    bracket<<<1, threads, 0, stream>>>(*this, infos);
+    int blocks = (count - 1) / threads + 1;
+    bounds<<<blocks, threads, 0, stream>>>(*this, infos);
+    bracket<<<1, threads, 0, stream>>>(*this, blocks);
     if (!sigma)
         return;
-    if (count > threads * 8) {
-        int blocks = (count - 1) / threads + 1;
-        for (int i = 0; i < 64; i++) {
+    if (blocks > 1) {
+        for (int i = 0; i < 96; i++) {
             partial_counts<<<blocks, threads, 0, stream>>>(*this);
             solve<<<1, threads, 0, stream>>>(*this, blocks);
         }
     }
     solve<<<1, threads, 0, stream>>>(*this, 0);
-    scatter<<<1, threads, 0, stream>>>(*this);
+    scatter<<<blocks, threads, 0, stream>>>(*this);
+    normalize<<<1, 1, 0, stream>>>(*this);
 }
 void KrhfBands::save(cudaStream_t stream) const {
     save_occupations<<<(count - 1) / threads + 1, threads, 0, stream>>>(*this);
 }
 void KrhfBands::check(const double* electronic, double enuc, double tol,
                       cudaStream_t stream) const {
-    criterion<<<1, threads, 0, stream>>>(*this, electronic, enuc, tol);
+    int blocks = (count - 1) / threads + 1;
+    changes<<<blocks, threads, 0, stream>>>(*this);
+    criterion<<<1, threads, 0, stream>>>(*this, electronic, enuc, tol, blocks);
 }
 } // namespace ATV::cuda::scf::internal

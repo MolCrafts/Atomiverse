@@ -71,6 +71,15 @@ Pass the Fermi width `sigma_ha = kBT` in Hartree as the last argument.
 The default width of zero retains the integer filling.
 
 ```cpp
+using namespace ATV;
+cpu::Frame frame(2);
+const double bohr = units::kBohrInAngstrom;
+frame.box = cpu::Box::orthorhombic(4 * bohr, 4 * bohr, 4 * bohr);
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_atomic_number)[i] = 1;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+    frame.span(kAtom_z)[i] = i * 1.4 * bohr;
+}
 cpu::scf::KRHF warm{cpu::scf::BasisSet::STO3G, {1, 1, 2}, 0, 1e-12, 40, 0.10};
 warm.run(frame);
 double a_ha = warm.free_energy();
@@ -84,6 +93,11 @@ At positive width the criterion checks the change in Helmholtz free
 energy against `tol` and the largest occupation change against 1e-10.
 The free energy per cell equals `energy() - sigma_ha * entropy()`, with
 entropy in units of kB. Both Frame fields retain the internal energy in eV.
+
+The complete example in `regressions/scf/periodic-hf/krhf-fermi.cpp`
+checks both Frame overloads against PySCF, including an H₄ chain spanning
+three quarters of the cell. Use a standalone run for CUDA smearing.
+Nested CUDA calculations require zero width.
 
 ### Integer reference values
 
