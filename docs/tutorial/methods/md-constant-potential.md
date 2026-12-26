@@ -443,10 +443,17 @@ Pipeline (all defaults): `VelocityVerlet{0.1 fs}` + `NeighborList{3.0, 0.3}` +
 `PairCoulCut{3.0}` + `ConstPotBO{η = 2 Å⁻¹}` (electroneutrality on, matrix
 rebuilt per step, `xy_image_range = 0`). 5 MD steps. An out-of-library
 `GhostChargeChecker` Component — the user-extension path, defined in the
-regression file — runs at the force phase and compares every ghost row's
+MPI regression file (`const-pot-charge-halo-mpi.cpp`)
+— runs at the force phase and compares every ghost row's
 charge against its owner's current value (tag-matched via allgather). The same
 pipeline under a forced 2×1×1 spatial decomposition (`ATV_FORCE_DIMS=2,1,1`)
 is attempted first and must be rejected at frame binding.
+
+In `GhostChargeChecker::declare_ghosts()`, request stable `kAtom_tag` and
+`kAtom_type` fields and a current `kAtom_charge` with
+`GhostField::read_each_step`. The tag identifies the owner and the type
+distinguishes electrodes from ions. Without the type declaration the charge
+comparison can pass while the checker counts no charged electrodes.
 
 The regression is one binary in two modes: the parent re-launches itself
 through the configured `mpiexec` (compile-time pin `ATV_MPIEXEC`) at np = 2;
@@ -926,13 +933,14 @@ kernel, the \(\sqrt{2}\,\eta_i\) self term, and the same RHS).
 | Electroneutrality | on (\(Q_2=-Q_1\)); default `xy_image_range = 0` (image-free) |
 
 \[
-Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722100829787}\ e,
+Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722099576314}\ e,
 \]
 
-with \(A_{11}=22.737234510126967\), \(A_{22}=10.972237977347778\),
-\(A_{12}=3.599907138217925\), \(\eta_{12}=0.860091344088193\) Å⁻¹. Shared-η
+using the metal Coulomb constant \(k_e=14.3996454784878811182\) eV·Å/e²,
+with \(A_{11}=22.737235265665812\), \(A_{22}=10.972238341945857\),
+\(A_{12}=3.599907257839759\), \(\eta_{12}=0.860091344088193\) Å⁻¹. Shared-η
 twins of the same geometry bracket it:
-\(Q(\eta{=}1.979\ \text{shared}) = 0.026126955854989\ e <
+\(Q(\eta{=}1.979\ \text{shared}) = 0.026126954986813\ e <
 Q_{\mathrm{mixed}} < Q(\eta{=}0.955\ \text{shared}) \approx 0.0678\ e\).
 
 **MetalWalls `c8ad175d` confirmation.** MetalWalls is always periodic, so its
@@ -940,9 +948,8 @@ twin carries the 2D image lattice (\(L_z = 20\,L_{xy}\)) and the pin is the
 \(L\to\infty\) limit after removing the absolutely convergent dipole-lattice
 term. At \(L_{xy} = 320\) Å MetalWalls prints
 \(Q_{\mathrm{top}} = 0.037722009201931\) e, image-corrected
-\(Q_{\mathrm{iso}} = 0.037722099576710\) e, which equals the closed form with
-the exact \(k_e = 14.399645478456184\) eV·Å/e² to +8.3e-12; the −3.322e-08
-offset from the pin is entirely the 8-digit `units::coulomb` literal. Both
+\(Q_{\mathrm{iso}} = 0.037722099576710\) e, within 1.1e-11 relative of the metal
+closed form. Both
 shared-η twins close the same way (MetalWalls 0.026126954987021 and
 0.067816772335944 e), so the per-electrode \(\eta_{ij}\) mixing rule itself is
 confirmed.
@@ -977,9 +984,17 @@ cpu::md::ConstPotBO conp(/*shared eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0, /*eta [1/Å]=*/1.979);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0, /*eta [1/Å]=*/0.955);
 conp.electroneutrality = true;
-// ... bind with sim.on(md::Phase::pre_force).add_ref(conp, -50) and run one step ...
 
-const double q_top = conp.total_charge(1);        // [e] → 0.037722100829787
+cpu::md::MD sim;
+sim.set_units("metal");
+sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+sim.set_evaluator(cpu::PairCoulCut{12.0});
+sim.set_integrator(cpu::md::VelocityVerlet{0.0});
+sim.on(md::Phase::pre_force).add_ref(conp, -50);
+sim.build();
+sim.run(frame, 1);
+
+const double q_top = conp.total_charge(1);        // [e] → 0.037722099576314
 const double resid = conp.neutrality_residual();  // ≤ 1e-12
 ```
 
@@ -987,7 +1002,7 @@ const double resid = conp.neutrality_residual();  // ≤ 1e-12
 
 | Quantity | Atomiverse gate | Pin | Tol | Notes |
 | -------- | --------------: | --: | --- | ----- |
-| Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722100829787** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
+| Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722099576314** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
 | Case 1 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-12}\) | 0 (electroneutral) | **1e-12** | projector on |
 | Case 2 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | 0 (electroneutral) | **1e-10** | 2×2 walls, `xy_image_range = 100` |
 | Case 2 \(\mathrm{sign}(Q_{\mathrm{top}})\) | \(+1\) at \(\Delta\Psi=+1\) V | \(+\) | exact | capacitive polarity |

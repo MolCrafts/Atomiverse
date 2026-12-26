@@ -635,7 +635,7 @@ comparison driver `analyze.py`). Full derivation:
 MetalWalls-style per-electrode Gaussian charge widths on the
 constant-potential BO solve (public surface:
 `ConstPotBO::add_electrode(type, Psi, eta)`), with the published elastance
-elements (units: eV, Å, e; \(k = 14.399645\) eV·Å/e² = `units::coulomb`):
+elements (units: eV, Å, e; \(k = 14.3996454784878811182\) eV·Å/e²):
 
 - \(A_{ii} = k\sqrt{2/\pi}\,\eta_i\)
 - \(A_{ij} = k\,\mathrm{erf}(\eta_{ij} r_{ij})/r_{ij}\),
@@ -658,7 +658,7 @@ forms the same RHS `b_i = Ψ_i − V_i^{elyt}` that `ConstPotBO::build_rhs_` doe
 | \(d\) (case 1) | 4 Å | 7.558904498503081 bohr | ÷0.529177210903 |
 | \(\Delta\Psi\) | 1 V | 3.674932217565499e-02 Ha/e | ÷27.211386245988 V per Ha/e |
 | \(Q\) | e | e | MW `charges.out` header: 1 a.u. = 1 e — **no conversion** |
-| \(k=e^2/4\pi\varepsilon_0\) | 14.399645 eV·Å/e² | 1 Ha·bohr/e² | 27.211386245988 × 0.529177210903 = **14.399645478456184** |
+| \(k=e^2/4\pi\varepsilon_0\) | 14.3996454784878811182 eV·Å/e² | 1 Ha·bohr/e² | 27.211386245988 × 0.529177210903 = **14.399645478456184** |
 
 Dimensional cross-check (not a number match): MW returns a charge, whose atomic
 unit *is* the elementary charge, so the only conversion that can hide an error
@@ -676,11 +676,24 @@ width — see the provenance correction below), \(d = 4\) Å,
 \(\Delta\Psi = 1\) V, electroneutral:
 
 \[
-Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722100829787}\ e
+Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722099576314}\ e
 \]
 
-(\(A_{11}=22.737234510126967\), \(A_{22}=10.972237977347778\),
-\(A_{12}=3.599907138217925\), \(\eta_{12}=0.860091344088193\) Å⁻¹).
+(\(A_{11}=22.737235265665812\), \(A_{22}=10.972238341945857\),
+\(A_{12}=3.599907257839759\), \(\eta_{12}=0.860091344088193\) Å⁻¹).
+
+Reproduce the metal-unit pin with the Reed–Lanning–Madden closed form.
+The third site has zero charge, so it contributes no field. Python 3.12.16
+and mpmath 1.4.1 give `charges[1] = 0.03772209957631391040756` e for
+step 0 and step 2.
+
+```bash
+deck=tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained
+python "$deck/pin_const_pot_bo.py" /dev/stdin <<'JSON'
+{"sites":[[0,0,18],[0,0,22],[1,1,21]],"ion_charge":0,"dx_per_step":0,
+ "cases":[{"id":"neutral","eta":[1.979,0.955],"psi":[0,1]}]}
+JSON
+```
 
 #### Why the MW twin needs an extrapolation
 
@@ -727,7 +740,11 @@ while \(\Delta S\) itself shrinks by 510×; that flatness is the evidence that
 the image model is right and that MW's isolated-limit elastance is
 26.5096590917 eV/e².
 
-#### Verdict: confirmed — residual is the truncated Coulomb constant
+#### Historical comparison with the rounded Coulomb constant
+
+The tables below retain the former ATV constant for comparison. The current
+metal-unit pin above agrees with the image-corrected MetalWalls charge
+to 1.1e-11 relative.
 
 | Quantity | Value |
 | --- | --- |
@@ -739,12 +756,8 @@ the image model is right and that MW's isolated-limit elastance is
 | \((k_{\rm exact}-k_{\rm ATV})/k_{\rm exact}\) | **3.3227e-08** |
 
 \(Q\propto 1/k\), so the −3.322e-08 offset is *entirely* the 8-digit truncation
-of `units::coulomb = 14.399645` (`include/atomiverse/core/units.h:140`) against
-27.211386245988 × 0.529177210903 = 14.399645478456184 eV·Å/e². Cancel that one
-constant and MetalWalls reproduces the pinned physics to **8e-12** — below the
-`matrix_inversion 1.0e-14` solver tolerance's own noise floor. The pin is kept
-unchanged: it is what ATV's own \(k\) produces, and the regression's 1e-9
-tolerance is a code-vs-its-own-closed-form check, not an oracle tolerance.
+of the former Coulomb constant relative to the atomic-unit conversion
+27.211386245988 × 0.529177210903 = 14.399645478456184 eV·Å/e².
 
 The same constant explains the offset for both shared-η twins, so the
 discrepancy budget is closed with no free parameter (MW at \(L=320\) Å,
@@ -762,7 +775,7 @@ per-electrode \(\eta_{ij}\) mixing rule, not just one lumped combination.
 
 | Check | Tol |
 | --- | --- |
-| \(Q_{\mathrm{top}}\) vs 0.037722100829787 e | rel ≤ 1e-9 |
+| \(Q_{\mathrm{top}}\) vs 0.037722099576314 e | rel ≤ 1e-9 |
 | \(\lvert\sum Q\rvert\) | ≤ 1e-12 e |
 
 #### Provenance correction (unit-convention slip in the pre-2026-07-29 note)
