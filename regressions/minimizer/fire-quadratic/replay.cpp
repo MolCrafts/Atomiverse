@@ -23,6 +23,23 @@ namespace backend = ATV::cpu;
 using namespace ATV;
 
 namespace {
+#ifdef FIRE_CUDA
+struct Measurements {
+    ConvergenceMetrics latest{};
+    BigInt polls = 0;
+};
+
+__global__ void sample_metrics(const ConvergenceMetrics* metrics, BigInt step,
+                               const int* enabled, Verdict* vote,
+                               Measurements* output) {
+    if (!*enabled)
+        return;
+    *vote = step == output->polls ? Verdict::Continue : Verdict::Stop;
+    ++output->polls;
+    output->latest = *metrics;
+}
+#endif
+
 using Offsets = std::vector<double>;
 
 void check(const char* field, double actual, double expected) {
@@ -43,7 +60,7 @@ double energy(const Offsets& q) {
 }
 
 void replay(double cap, const std::vector<Offsets>& path, int budget,
-            bool early = false) {
+            bool early = false, bool host_only = false) {
     const int steps = early ? 2 : budget;
     const auto& final = path.at(steps);
     const int n = 2 * final.size();
@@ -74,20 +91,61 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     fire.alpha0 = 0.5;
     fire.f_alpha = 0.5;
     fire.max_step = cap;
-#ifdef FIRE_CUDA
     struct Sample : backend::Criterion {
         ConvergenceMetrics latest{};
+        BigInt polls = 0;
+#ifdef FIRE_CUDA
+        Measurements* device = nullptr;
+        bool synchronous = false;
+        void build(const backend::BuildContext&) override {
+            if (!synchronous) {
+                ATV_CUDA_CHECK(
+                    backend::device_malloc(&device, sizeof(Measurements)));
+                ATV_CUDA_CHECK(cudaMemset(device, 0, sizeof(Measurements)));
+            }
+        }
+        DevicePolicy device_policy() const override {
+            if (synchronous)
+                return {};
+            return [this](const ConvergenceMetrics* metrics, BigInt step,
+                          const int* enabled, Verdict* vote, void* stream) {
+                sample_metrics<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                    metrics, step, enabled, vote, device);
+            };
+        }
+        void destroy(const backend::DestroyContext&) override {
+            if (device) {
+                Measurements result;
+                ATV_CUDA_CHECK(cudaMemcpy(&result, device, sizeof(result),
+                                          cudaMemcpyDeviceToHost));
+                ATV_CUDA_CHECK(cudaFree(device));
+                device = nullptr;
+                latest = result.latest;
+                polls = result.polls;
+            }
+        }
+#endif
+        void launch(const backend::LaunchContext&) override {}
         std::string name() const override { return "sample"; }
         Verdict verdict(const backend::LoopState& state) override {
+#ifdef FIRE_CUDA
+            if (!synchronous)
+                throw std::runtime_error("device sampler dispatched on host");
+#endif
+            if (state.iteration != polls)
+                throw std::runtime_error("nonconsecutive criterion index");
+            ++polls;
             latest = state.metrics;
             return Verdict::Continue;
         }
     } sample;
+#ifdef FIRE_CUDA
+    sample.synchronous = host_only;
+#else
+    (void)host_only;
 #endif
     backend::minimizer::Minimize opt;
-#ifdef FIRE_CUDA
     opt.add_criterion_ref(sample);
-#endif
     opt.set_units("metal");
     opt.set_optimizer_ref(fire);
     opt.set_evaluator(backend::BondHarmonic{{1, 4}, {4, 4}});
@@ -98,6 +156,8 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     std::cout << std::setprecision(17) << "cap=" << cap << " budget=" << budget
               << " moves=" << done << " E=" << frame.meta.get(kEnergy)
               << " reason=" << opt.stop_reason() << std::endl;
+    if (sample.polls != steps)
+        throw std::runtime_error("unexpected criterion poll count");
     if (done != steps || opt.converged() != early
         || opt.stop_reason() != (early ? "force_converged" : ""))
         throw std::runtime_error("unexpected termination or trace length");
@@ -121,19 +181,11 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
         xx += (4 + 2 * final[j]) * right_force(final, j);
     for (int c = 0; c < 6; ++c)
         check("virial", frame.meta.get(kStress)[c], c == 0 ? xx : 0);
-#ifdef FIRE_CUDA
-    if (steps) {
-        const int t = steps;
-        const auto& rec = sample.latest;
-        if (!rec.has_displacement)
-            throw std::runtime_error("missing displacement");
-#else
+#ifndef FIRE_CUDA
     if (fire.trace().size() != static_cast<size_t>(steps))
         throw std::runtime_error("unexpected trace length");
-    for (int t = 1; t <= steps; ++t) {
-        const auto& rec = fire.trace()[t - 1];
-        check("step", rec.step, t);
 #endif
+    auto check_metrics = [&](int t, const auto& rec) {
         double f2 = 0, d2 = 0, fmax = 0, dmax = 0;
         for (int j = 0; j < n / 2; ++j) {
             double f = std::abs(right_force(path[t], j));
@@ -151,7 +203,19 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
               std::sqrt(d2 / (3 * n)));
         check("energy change", rec.energy_change,
               t == 1 ? 1e30 : std::abs(energy(path[t]) - energy(path[t - 1])));
+    };
+    if (steps) {
+        if (!sample.latest.has_displacement)
+            throw std::runtime_error("missing displacement");
+        check_metrics(steps, sample.latest);
     }
+#ifndef FIRE_CUDA
+    for (int t = 1; t <= steps; ++t) {
+        const auto& rec = fire.trace()[t - 1];
+        check("step", rec.step, t);
+        check_metrics(t, rec);
+    }
+#endif
 }
 } // namespace
 
@@ -167,4 +231,7 @@ int main() {
     for (int t = 0; t <= 2; ++t)
         replay(0.9375, mixed, t);
     replay(0, free_path, 4, true);
+#ifdef FIRE_CUDA
+    replay(0, free_path, 4, true, true);
+#endif
 }
