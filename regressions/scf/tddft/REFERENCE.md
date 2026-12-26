@@ -1461,3 +1461,12 @@ threshold before comparing by index, retaining repeated roots.
 The O₂ gate stays at 1e-4 eV per root against the five values above.
 For H₂O⁺ use 1e-6 Ha per root (27.211386245988 eV/Ha), the SCF residual
 scale. Both ground-state energies use the O₂ sanity window of 1e-4 Ha.
+
+Compare all five H₂O⁺ length-gauge oscillator strengths with PySCF to
+1e-5 absolute, including the dark second root. For the four bright roots,
+estimate first-order mixing from the 1e-6 Ha residual scale divided by
+the smallest spacing among these roots (0.0157 Ha). Since the dipole
+enters quadratically, twice this fraction times the largest pinned
+strength (0.059) gives about 7.5e-6. The energy factor contributes
+less than 8e-7 at the lowest excitation (0.078 Ha). Round this estimate
+up to 1e-5. An absolute comparison also works at zero.

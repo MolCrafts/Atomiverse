@@ -34,8 +34,13 @@ for pin in map(json.loads, pins):
     mf.grid = "MatchPySCF"
     mf.run(frame)
     assert mf.converged()
-    roots = UKSTDA(mf).run(5).energy_ev
+    result = UKSTDA(mf).run(5)
+    roots = result.energy_ev
     print(pin["geom"], pin["pyscf"], mf.energy(), mf.iterations(), roots)
     assert roots[0] > 0.001 * 27.211386245988
     np.testing.assert_allclose(mf.energy(), pin["e_tot_ha"], atol=1e-4, rtol=0)
     np.testing.assert_allclose(roots, pin["excitation_ev"], atol=tolerance_ev, rtol=0)
+    if pin["geom"] == "water":
+        strengths = result.oscillator_strength
+        print("H2O+ oscillator strengths", strengths)
+        np.testing.assert_allclose(strengths, pin["oscillator_strength"], atol=1e-5, rtol=0)
