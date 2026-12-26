@@ -69,6 +69,7 @@
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
+#include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
@@ -288,12 +289,37 @@ void bind_single_point(
             });
 }
 
-/// Named quadrature policy shared by the two Python Kohn–Sham methods.
+/// Hessian and quadrature policy shared by the two Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
-void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
+void bind_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
     using Handle = MethodHandle<Method>;
     using ATV::cpu::scf::GridLevel;
+    cls.def(
+        "hessian",
+        [](Handle& self, nb::object frame) {
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            ATV::cpu::vib::HessianResult result;
+            {
+                nb::gil_scoped_release release;
+                result = ATV::cpu::scf::Hessian<Method>{self.method}.run(work);
+                if (!self.method.converged())
+                    throw std::runtime_error(
+                        "Hessian::run: restored SCF did not converge");
+            }
+            // Displaced forces belong only to the private work frame.
+            frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
+            const auto& h = result.hessian;
+            return to_matrix_array({h.data(), h.size()}, h.shape()[0],
+                                   h.shape()[1]);
+        },
+        nb::arg("frame"),
+        "Return the symmetric Cartesian energy Hessian as an independent "
+        "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
+        "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+        "reference energy is written to frame.meta['energy']. Raises "
+        "RuntimeError if an SCF fails to converge.");
     cls.def_prop_rw(
         "grid",
         [](const Handle& self) {
@@ -590,7 +616,7 @@ void bind_scf(nb::module_& m) {
             },
             "Integrated semilocal XC energy [Hartree].");
     bind_single_point(rks);
-    bind_ks_grid(rks);
+    bind_ks(rks);
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
         m, "UKS",
@@ -635,7 +661,7 @@ void bind_scf(nb::module_& m) {
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
     bind_single_point(uks);
-    bind_ks_grid(uks);
+    bind_ks(uks);
 #else
     (void)m;
 #endif
