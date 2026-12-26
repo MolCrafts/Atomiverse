@@ -25,15 +25,16 @@ def compare(line, ref, orbitals, result=None):
     )
     if result is not None:
         # Use native MO diagnostics only for the same physical state.
-        np.testing.assert_array_equal(result.alpha, a)
-        np.testing.assert_array_equal(result.beta, b)
+        alpha, beta = result.alpha, result.beta
+        np.testing.assert_array_equal(alpha, a)
+        np.testing.assert_array_equal(beta, b)
         amplitudes = result.coefficients.ravel()
         phase = _relative_sign(amplitudes, vector)
         np.testing.assert_allclose(amplitudes * phase, vector, atol=1e-6, rtol=0)
         np.testing.assert_allclose(result.e_tot, energy, atol=1e-12, rtol=0)
         energy, residual = result.e_tot, result.residual
         cycles, matvecs = result.macrocycles, result.matvecs
-        a, b, vector = result.alpha, result.beta, amplitudes
+        a, b, vector = alpha, beta, amplitudes
     for strings, expected, count in zip((a, b), ref["strings"], orbitals["sector"]):
         np.testing.assert_array_equal(strings, expected)
         if any(int(s).bit_count() != count for s in strings):

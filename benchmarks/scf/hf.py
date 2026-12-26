@@ -273,8 +273,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if correlation_method == "FCI":
                 observables = _correlation_observables(hf_energy, result.e_fci, result.e_corr)
             elif correlation_method == "SelectedCI":
-                if not abs(energy - hf_energy - result.e_corr) <= 1e-10:
-                    raise ScientificFailure("Inconsistent selected CI correlation energy")
+                _correlation_observables(hf_energy, energy, result.e_corr)
                 observables, selected = _selected_state(
                     row, correlation, energy, result.coefficients, result.alpha, result.beta,
                     converged=result.converged, tol=correlation.tol, residual=result.residual)

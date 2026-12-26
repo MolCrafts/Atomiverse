@@ -324,6 +324,18 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
         "Treutler radial/partition policy). Native defaults are preserved.");
 }
 
+template <class Method>
+auto run_ci(Method& method, nb::object frame) {
+    auto fref = borrow_molpy_frame(frame);
+    auto work = ATV::cpu::from_molpy(*fref);
+    auto result = [&] {
+        nb::gil_scoped_release release;
+        return method.run(work);
+    }();
+    ATV::cpu::to_molpy(work, *fref);
+    return result;
+}
+
 } // namespace
 #endif // ATV_HAS_HF
 
@@ -402,21 +414,9 @@ void bind_scf(nb::module_& m) {
                 new (self) FullCI(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](FullCI& self, nb::object frame_obj) {
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
-            "the RHF energy in frame.meta['energy'] in Frame units.");
+        .def("run", &run_ci<FullCI>, nb::arg("frame"),
+             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+             "the RHF energy in frame.meta['energy'] in Frame units.");
 
     using ATV::cpu::scf::SelectedCI;
     using ATV::cpu::scf::SelectedCIResult;
@@ -493,21 +493,9 @@ void bind_scf(nb::module_& m) {
         .def_ro("max_space", &SelectedCI::max_space)
         .def_ro("max_cycle", &SelectedCI::max_cycle)
         .def_ro("max_strings", &SelectedCI::max_strings)
-        .def(
-            "run",
-            [](SelectedCI& self, nb::object frame) {
-                auto fref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*fref);
-                auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
-            "publish the total in Frame units.");
+        .def("run", &run_ci<SelectedCI>, nb::arg("frame"),
+             "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
+             "publish the total in Frame units.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
