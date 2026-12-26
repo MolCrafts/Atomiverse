@@ -32,10 +32,9 @@ def spectrum(xyz, mass, k):
 
 def check(case, pins, client):
     xyz = np.array(case["xyz"], dtype=float)
-    mass = np.array(case["mass"])
     dim = xyz.size
     k, rest = case["k"], case["rest"]
-    data = [len(mass), len(case["edges"]), k, rest]
+    data = [len(xyz), len(case["edges"]), k, rest]
     for z, position in zip(case["Z"], xyz):
         data.extend([z, *position])
     for edge in case["edges"]:
@@ -48,11 +47,9 @@ def check(case, pins, client):
     h = np.array(matrix.split(), float).reshape(dim, dim)
     modes = np.array(vectors.split(), float).reshape(dim, count)
     freq = np.array(frequencies.split(), float)
-    np.testing.assert_equal(linear, int(len(mass) == 2))
+    np.testing.assert_equal(linear, int(len(xyz) == 2))
     np.testing.assert_equal(imaginary, int(k < 0))
     np.testing.assert_equal(h, h.T)
-    np.testing.assert_equal(np.all(np.diff(freq) >= 0), True)
-
     records = {
         (p["coordinate"], p["delta_angstrom"]): p for p in pins if "energy_ev" in p
     }
@@ -70,8 +67,18 @@ def check(case, pins, client):
         np.array(samples.split(), float), expected, rtol=1e-9, atol=1e-12
     )
 
-    exact = np.zeros_like(h)
-    bound = np.full_like(h, 1e-10)
+    exact, bound = curvature(case)
+    groups = check_modes(case, pins, h, freq, modes, exact, bound)
+    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+
+
+def curvature(case):
+    """Return Cartesian spring curvature and the archived FD error budget."""
+    xyz = np.asarray(case["xyz"], dtype=float)
+    dim = xyz.size
+    k, rest = case["k"], case["rest"]
+    exact = np.zeros((dim, dim))
+    bound = np.full_like(exact, 1e-10)
     for i, j in case["edges"]:
         d = xyz[j] - xyz[i]
         r = np.linalg.norm(d)
@@ -81,15 +88,30 @@ def check(case, pins, client):
                 block = np.s_[3 * p : 3 * p + 3, 3 * q : 3 * q + 3]
                 exact[block] += a if p == q else -a
                 bound[block] += 6 * abs(k) * rest * 1e-6 / (r - 0.001) ** 3
+    return exact, bound
+
+
+def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
+    """Check the projected eigenproblem for either source of curvature."""
+    xyz = np.asarray(case["xyz"], dtype=float)
+    mass = np.asarray(case["mass"])
+    k = case["k"]
+    count = freq.size
+    np.testing.assert_equal(freq.shape, (count,))
+    np.testing.assert_equal(modes.shape, (xyz.size, count))
+    np.testing.assert_equal(np.isfinite(freq).all() and np.isfinite(modes).all(), True)
+    np.testing.assert_equal(np.all(np.diff(freq) >= 0), True)
     np.testing.assert_array_less(abs(h - exact), bound)
     weights = np.repeat(np.sqrt(mass), 3)
     mw = np.outer(weights, weights)
     eps = np.max((bound / mw).sum(axis=1))
     groups = list(spectrum(xyz, mass, k))
     np.testing.assert_equal(count, sum(v.shape[1] for _, v in groups))
-    np.testing.assert_equal(freq.size, count)
     np.testing.assert_allclose(modes.T @ modes, np.eye(count), atol=1e-12, rtol=0)
     if count:
+        cart = modes / weights[:, None]
+        gram = cart.T @ (np.repeat(mass, 3)[:, None] * cart)
+        np.testing.assert_allclose(gram, np.eye(count), atol=1e-12, rtol=0)
         internal = np.column_stack([v for _, v in groups])
         projector = internal @ internal.T
         np.testing.assert_allclose(modes - projector @ modes, 0, atol=1e-12)
@@ -110,6 +132,10 @@ def check(case, pins, client):
         cluster = modes[:, first:last]
         error = np.linalg.norm(cluster @ cluster.T - basis @ basis.T, ord=2)
         np.testing.assert_array_less(error, 2 * eps / (gap - eps))
+        if precomputed:
+            target = np.sign(value) * np.sqrt(abs(value)) * CM
+            np.testing.assert_allclose(freq[first:last], target, rtol=1e-6, atol=0)
+            np.testing.assert_array_less(error, 1e-7)
         first = last
     for pin in pins:
         if "pyscf" in pin:
@@ -117,7 +143,7 @@ def check(case, pins, client):
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
-    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+    return groups
 
 
 def report(case, h, freq, modes, exact_error):

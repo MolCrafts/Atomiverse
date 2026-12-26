@@ -289,3 +289,28 @@ v by applying Q to [0; v]. This gives orthonormal mass-weighted modes
 without forming a dense projector. The two-sided transform and lift cost
 O(r n²), the eigensolve costs O((n−r)³) and storage is O(n²), in addition
 to the 2n+1 force calls. The isolated atom needs no eigensolve.
+
+### Exact Cartesian normal modes
+
+Run `python -m tools.openmm_oracle.pin_normal_modes` from the repository
+root to reproduce `normal_modes.jsonl` (Python 3.12.16, NumPy 2.5.5).
+Each group contains a signed frequency in cm⁻¹ and the mass-weighted
+projector QQᵀ from the stretch or strain basis derived above. The atom
+has no groups. The analytic OH stretch is 1071.0191711771558 cm⁻¹.
+
+Compile `normal_modes.cpp` as a standalone C++20 client linked to
+`atomiverse` with VIB enabled in double precision. Run
+`python regressions/response/vibrations/check_normal_modes.py /path/to/normal_modes`.
+The client passes the exact spring blocks in eV/Å² to
+`Hessian::run_from_cartesian`. The Frame supplies positions in Å and
+atomic numbers for the standard masses. No forces are evaluated.
+Thermochemistry fields are unused zero placeholders.
+
+Retain the signed intervals, spectral gap bounds and 1e−12 checks above.
+Additionally require relative frequency error at most 1e−6 with no
+absolute floor and spectral projector error below 1e−7. For Cartesian
+columns X = M⁻¹ᐟ²Q check XᵀMX = I within 1e−12. Require unit absolute
+overlap with the mass-weighted PySCF OH mode within 1e−12. The replay
+accepts column sign changes and rotations inside a degenerate space,
+and rejects double mass scaling, a reversed unstable frequency and an
+exchange between distinct tetrahedral eigenspaces.
