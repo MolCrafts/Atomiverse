@@ -29,7 +29,9 @@ for nonzero forces, energy and virial components. Require force_converged.
 python tools/openmm_oracle/pin_fixed_atom_minimize.py tools/openmm_oracle/inputs/fixed_atom_minimize.json
 ```
 
-[Printed records](openmm.jsonl) from OpenMM 8.6.1 Reference include native
+[Printed records](openmm.jsonl) from OpenMM 8.6.1 Reference
+(reproduced with 8.6.1.dev-b399af4, revision
+b399af4725573963b46d6c1083fdcf7a37615857) include native
 and converted values (1 eV = 96.48533212331002 kJ/mol, 1 Å = 0.1 nm).
 HarmonicBondForce uses k=2K before conversion. Only OpenMM uses zero mass
 for fixed atoms. No distance constraints are present. LocalEnergyMinimizer

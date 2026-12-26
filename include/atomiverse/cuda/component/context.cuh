@@ -124,13 +124,20 @@ struct ExecServices {
     bool energy_requested = true;
 };
 
+namespace minimizer::internal {
+struct Batch;
+}
+
 struct OptimizationServices {
+    minimizer::internal::Batch* batch = nullptr;
+    const int* enabled =
+        nullptr; ///< Device phase predicate, null outside bounded submission.
     const int* fixed = nullptr; ///< Borrowed device atoms.fixed for this run.
     int mobile = 0;             ///< Mobile rows when fixed is non-null.
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
-    std::function<void(bool)> reeval_forces;
+    std::function<void()> reeval_forces;
 };
 
 /// @brief CUDA execution context passed to components via

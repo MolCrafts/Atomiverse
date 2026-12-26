@@ -279,8 +279,8 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
-                    throw std::runtime_error(
-                        "CoulSoft requires a charge column in frame['atoms']");
+                    throw std::runtime_error("Coulomb evaluation requires a "
+                                             "charge column in frame['atoms']");
 #endif
                 auto work = ATV::cpu::from_molpy_for_run(
                     *frame, self.driver.units().name());

@@ -22,6 +22,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include "internal/esp_fit.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -441,7 +442,8 @@ template <class Correlation>
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current,
                      Correlation* correlation, bool accumulate,
-                     SelectedCI* selected, internal::IpRequest* ip) {
+                     SelectedCI* selected, internal::IpRequest* ip,
+                     internal::EspFit* esp) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -489,6 +491,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (correlation)
         correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame,
                                      accumulate);
+    if (esp)
+        esp->prepare(static_cast<cudaStream_t>(ctx.stream),
+                     &loop_->slot.cycle->workspace());
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(static_cast<cudaStream_t>(ctx.stream),
@@ -497,7 +502,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream);
+    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -531,6 +536,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                                       frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
+    } else if (esp) {
+        energy_ha_ =
+            esp->solve(&loop_->slot.cycle->workspace(), &frame.scalars->energy);
     } else if (retrieve) {
         if (loop_->analyze)
             analysis.enqueue();
@@ -560,13 +568,11 @@ const SCFWorkspace& RHF::reference_() const {
 
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*);
+                                   internal::IpRequest*, internal::EspFit*);
 #ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<internal::FCIDevice>(cuda::Context&, cuda::Frame&,
-                                                   int, bool, bool,
-                                                   internal::FCIDevice*, bool,
-                                                   SelectedCI*,
-                                                   internal::IpRequest*);
+template int RHF::drive_loop_<internal::FCIDevice>(
+    cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
+    SelectedCI*, internal::IpRequest*, internal::EspFit*);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -631,11 +637,12 @@ void RHF::run(cpu::Frame& frame) {
 
 void RHF::run(const cpu::Frame& frame) { run_readonly_(frame, nullptr); }
 
-void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip) {
+void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
+                        internal::EspFit* esp) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
         auto native = ATV::units::convert(frame, "electronic");
-        run_readonly_(native, ip);
+        run_readonly_(native, ip, esp);
         return;
     }
     // Scratch so setup cannot touch the caller's columns. No retrieve:
@@ -646,7 +653,8 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip) {
         this->setup_pass(scratch);
         drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
                          max_iter, /*nuclear_forces=*/false,
-                         /*host_current=*/true, nullptr, false, nullptr, ip);
+                         /*host_current=*/true, nullptr, false, nullptr, ip,
+                         esp);
         release_backend_();
     } catch (...) {
         energy_available_ = false;
