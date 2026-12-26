@@ -128,10 +128,23 @@ cpu::Frame make_frame() {
     return frame;
 }
 
+__global__ void stop_after(BigInt completed, BigInt limit, const int* enabled,
+                           Verdict* result) {
+    if (*enabled)
+        *result = completed >= limit ? Verdict::Stop : Verdict::Continue;
+}
+
 /// @brief Stop after `n` iterations (any LAMMPS stop condition but MAXITER).
 class StopAfter : public cuda::Criterion {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
+    DevicePolicy device_policy() const override {
+        return [limit = n_](const ConvergenceMetrics*, BigInt iteration,
+                            const int* enabled, Verdict* vote, void* stream) {
+            stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                iteration + 1, limit, enabled, vote);
+        };
+    }
     std::string name() const override { return "stop_after"; }
     Verdict verdict(const cuda::LoopState& s) override {
         return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
@@ -555,13 +568,15 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu) {
             cpu_min.set_optimizer_ref(ref_opt);
             cpu_min.set_evaluator(cpu::BondHarmonic{{0.5}, {1}});
             cpu_min.build();
-            cpu_min.run(reference, budget);
+            const auto moves = cpu_min.run(reference, budget);
 
             cuda::minimizer::Minimize gpu_min;
             gpu_min.set_optimizer_ref(gpu_opt);
             gpu_min.set_evaluator(cuda::BondHarmonic{{0.5}, {1}});
             gpu_min.build();
-            gpu_min.run(device, budget);
+            ASSERT_EQ(gpu_min.run(device, budget), moves);
+            EXPECT_EQ(gpu_min.converged(), cpu_min.converged());
+            EXPECT_EQ(gpu_min.stop_reason(), cpu_min.stop_reason());
 
             constexpr double tol = atv_test::tolerance<cuda::pos_t>(1e-11, 4);
             ASSERT_FALSE(ref_opt.trace().empty());
@@ -588,6 +603,12 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu) {
             }
             EXPECT_NEAR(device.meta.get(kEnergy), reference.meta.get(kEnergy),
                         tol);
+            for (int c = 0; c < 6; ++c) {
+                const auto stress = reference.meta.get(kStress)[c];
+                EXPECT_NEAR(device.meta.get(kStress)[c], stress,
+                            atv_test::tolerance<cuda::pos_t>(
+                                1e-9 * std::abs(stress), 16));
+            }
             EXPECT_GT(device.span(kAtom_fx)[0], 0);
             for (int i = 0; i < 2; ++i) {
                 if (i == 0 || all_fixed)
@@ -598,6 +619,10 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu) {
                 EXPECT_EQ(device.span(kAtom_image)(i, 0), 7);
                 EXPECT_NEAR(device.span(kAtom_fx)[i],
                             reference.span(kAtom_fx)[i], tol);
+                EXPECT_EQ(device.span(kAtom_fy)[i],
+                          reference.span(kAtom_fy)[i]);
+                EXPECT_EQ(device.span(kAtom_fz)[i],
+                          reference.span(kAtom_fz)[i]);
             }
         };
         cpu::minimizer::CG cg(0.125);

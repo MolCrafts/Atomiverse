@@ -707,6 +707,7 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
+            src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/fire.cu

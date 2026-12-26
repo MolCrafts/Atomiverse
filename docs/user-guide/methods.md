@@ -231,6 +231,51 @@ opt.build();
 opt.run(frame, 100);
 ```
 
+### Stopping a CUDA minimization
+
+Register criteria before calling `build()`. For example, given a metal-unit
+Frame with Lennard-Jones atoms and a box wider than twice the cutoff,
+
+```cpp
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/minimize/lbfgs.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+ATV::BigInt relax(ATV::cpu::Frame& frame) {
+    ATV::cuda::minimizer::Minimize opt;
+    opt.set_units("metal");
+    opt.set_neighbor(ATV::cuda::NeighborList{8.5});
+    opt.set_evaluator(ATV::cuda::PairLJCut{0.0103, 3.4, 8.5});
+    ATV::cuda::minimizer::LBFGS method{5, 0.01, 10};
+    method.line_search();
+    opt.set_optimizer_ref(method);
+    opt.add_criterion(ATV::cuda::ForceConverged{0.01});
+    opt.add_criterion(ATV::cuda::StopOnNaN{});
+    opt.build();
+    return opt.run(frame, 400);
+}
+```
+
+With FIRE, CG, steepest descent or L-BFGS and predicate-aware forces
+(`BondHarmonic` or `PairLJCut`), the driver submits the full move budget
+without polling for convergence. Choose a realistic budget because even
+inactive moves incur launch overhead. CG, steepest descent and L-BFGS stream
+trace records through fixed-size buffers. Host trace storage grows with the
+number of completed moves. FIRE keeps only the latest metrics. The driver
+retrieves the verdict after submission, regardless of the trace budget.
+The first terminal vote freezes the state. Only completed moves count toward
+the return value, trace and output cadence. A zero budget evaluates the
+initial forces without polling criteria. Armijo backtracking preserves the
+first accepted trial and restores the origin before reporting a failed search.
+
+A custom CUDA criterion can override `device_policy()` to bind a callback
+once per run. Enqueue a kernel on the supplied stream that reads the metrics
+and writes one vote only when the enable flag is set. The first move has
+index zero. All requirements must converge and the first stop takes priority.
+Keep `verdict()` equivalent. A host-only criterion or a component without
+predicate support selects the synchronous slow path for the whole run.
+
 See [Chapter 12](../tutorial/ch12-geometry-optimization.md).
 
 ## Monte Carlo

@@ -73,7 +73,9 @@ lj_exceptions(const LJException* __restrict__ pairs, int count,
               const pos_t* __restrict__ z,
               const tile::TypedPairCoeff* __restrict__ table, cuda::Box box_arg,
               fixed_t* fx, fixed_t* fy, fixed_t* fz, ForceFault* fault,
-              EnergyTerm energy, acc_t* stress) {
+              EnergyTerm energy, acc_t* stress, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t e = 0, v[6] = {};
@@ -123,7 +125,9 @@ lj_exceptions(const LJException* __restrict__ pairs, int count,
 
 /// LAMMPS `pair_modify tail yes`: etail/V and ptail/V from the live cell.
 __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail,
-                        EnergyTerm energy, acc_t* stress) {
+                        EnergyTerm energy, acc_t* stress, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const cuda::Box box = box_arg.current();
     const double inv_volume = 1.0 / static_cast<double>(box.volume());
     if (energy)
@@ -137,11 +141,11 @@ __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail,
 
 void internal::launch_lj_tail(const Box& box, const LJTail& tail,
                               EnergyTerm energy, acc_t* stress,
-                              cudaStream_t stream) {
+                              cudaStream_t stream, const int* enabled) {
     if (!energy && stress == nullptr)
         return;
     kernels::lj_tail<<<1, 1, 0, stream>>>(box, tail.energy, tail.virial, energy,
-                                          stress);
+                                          stress, enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -663,8 +667,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                     pairs_d, n_exceptions_, frame.atoms.x, frame.atoms.y,
                     frame.atoms.z, d_table, box, frame.atoms.fx, frame.atoms.fy,
                     frame.atoms.fz, frame.force_fault,
-                    energy_term(frame.scalars, EnergyKind::Pair, E),
-                    stress_ptr);
+                    energy_term(frame.scalars, EnergyKind::Pair, E), stress_ptr,
+                    ctx.runtime.opt.enabled);
         };
         using T = std::true_type;
         using F = std::false_type;
@@ -681,7 +685,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         internal::launch_lj_tail(
             box, tail_pref_,
             energy_term(frame.scalars, EnergyKind::Pair, energy), stress_ptr,
-            stream);
+            stream, ctx.runtime.opt.enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

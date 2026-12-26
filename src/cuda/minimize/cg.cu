@@ -22,7 +22,9 @@ __global__ void
 cg_dots(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
         const fixed_t* __restrict__ fz, const mixed_t* __restrict__ g_prev,
         const mixed_t* __restrict__ d_prev, acc_t* __restrict__ pr,
-        const int* __restrict__ fixed, int n) {
+        const int* __restrict__ fixed, int n, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
     constexpr int count = FR ? 3 : 2;
@@ -60,12 +62,16 @@ cg_dots(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
 
 /// @brief β = max(0, num / den) if den > 0 else 0 — device-resident so
 ///        the step kernel chains off it without a host round-trip.
-__global__ void pr_beta(acc_t* __restrict__ pr) {
+__global__ void pr_beta(acc_t* __restrict__ pr, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const acc_t num = pr[0], den = pr[1];
     pr[2] = (den > acc_t(0)) ? fmax(acc_t(0), num / den) : acc_t(0);
 }
 
-__global__ void fr_beta(acc_t* pr) {
+__global__ void fr_beta(acc_t* pr, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     pr[2] = ATV::minimizer::internal::fletcher_reeves_beta(pr[0], pr[1], pr[3]);
 }
 
@@ -87,7 +93,9 @@ cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
         const acc_t* __restrict__ pr, mixed_t alpha0,
         ImageInt* __restrict__ image, ForceFault* fault,
         const std::int64_t* __restrict__ tag, long long step, cuda::Box box,
-        const int* __restrict__ fixed, int n) {
+        const int* __restrict__ fixed, int n, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     if (!forces_consumable(fault, tag, step))
         return;
     box = box.current();
@@ -166,18 +174,18 @@ void CG::launch(const LaunchContext& ctx) {
     const auto& a = frame.atoms;
     auto update = [&]<bool FR>() {
         cudaMemsetAsync(d_pr_, 0, (FR ? 4 : 2) * sizeof(acc_t), stream);
-        cg_dots<FR><<<grid, block, shmem, stream>>>(a.fx, a.fy, a.fz, d_gprev_,
-                                                    d_dprev_, d_pr_,
-                                                    ctx.runtime.opt.fixed, n);
+        cg_dots<FR><<<grid, block, shmem, stream>>>(
+            a.fx, a.fy, a.fz, d_gprev_, d_dprev_, d_pr_, ctx.runtime.opt.fixed,
+            n, ctx.runtime.opt.enabled);
         if constexpr (FR)
-            fr_beta<<<1, 1, 0, stream>>>(d_pr_);
+            fr_beta<<<1, 1, 0, stream>>>(d_pr_, ctx.runtime.opt.enabled);
         else
-            pr_beta<<<1, 1, 0, stream>>>(d_pr_);
+            pr_beta<<<1, 1, 0, stream>>>(d_pr_, ctx.runtime.opt.enabled);
         cg_step<FR><<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz,
             d_xprev_, d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_),
             a.image, frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
-            ctx.runtime.opt.fixed, n);
+            ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
     };
     if (formula_ == ATV::minimizer::CGFormula::FletcherReeves)
         update.operator()<true>();
