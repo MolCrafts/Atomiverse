@@ -318,8 +318,13 @@ independent copies of the reference Frame at ±0.0005 and ±0.00025 Å.
 It prints one line per step size, with energy and Cartesian forces for
 each coordinate, positive displacement first. The checker restores the
 original row order and compares each sample with OpenMM. Paired replay
-checks energy and forces at all three step sizes to 1e−9 relative with
-exact zeros. The production Hessian and strain checks use 0.001 Å.
+requires energy agreement to 1e−9 relative at all three step sizes.
+For every force and virial component, an exact CPU zero requires an exact
+CUDA zero. Otherwise, differences up to 1e−12 eV/Å for forces or 1e−12 eV
+for virials pass to account for force quantization and cancellation.
+Larger differences must satisfy 1e−9 relative to the CPU value. These
+limits apply to the difference, regardless of the component magnitude.
+The production Hessian and strain checks use 0.001 Å.
 
 ```sh
 V=regressions/response/vibrations

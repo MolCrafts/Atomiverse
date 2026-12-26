@@ -357,7 +357,20 @@ if __name__ == "__main__":
                     other, matrix, values, vectors, _, _, replay = check(
                         fixture, pins, client, reverse
                     )
-                    np.testing.assert_allclose(replay, observed, rtol=1e-9, atol=0)
+                    np.testing.assert_allclose(
+                        replay[:, 0], observed[:, 0], rtol=1e-9, atol=0
+                    )
+                    for actual, reference_values in [
+                        (replay[:, 1:], observed[:, 1:]),
+                        (other[:, -6:], samples[:, -6:]),
+                    ]:
+                        # Apply the resolution floor to the difference only.
+                        strict = (reference_values == 0) | (
+                            abs(actual - reference_values) > 1e-12
+                        )
+                        np.testing.assert_allclose(
+                            actual[strict], reference_values[strict], rtol=1e-9, atol=0
+                        )
                     weights = np.repeat(np.sqrt(fixture["mass"]), 3)
                     mw = np.outer(weights, weights)
                     for a, b in [
