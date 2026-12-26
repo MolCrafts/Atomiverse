@@ -1,7 +1,8 @@
 /// @file cpu/scf/adc.h
 /// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
 ///
-/// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` / `ea_adc2` after
+/// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
+/// `cvs_ip_adc2` / `ea_adc2` after
 /// `mf.run` (not a member of `RHF`). Mirrors `pyscf.adc.ADC(mf)`:
 /// EE is `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
@@ -98,6 +99,15 @@ class ADC {
     ///         the system has no virtual orbitals.
     IPADC2Result ip_adc2(int n_states = 1) const;
 
+    /// @brief Core-valence separated IP-ADC(2) with all-electron MP2.
+    /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
+    /// @param n_states Lowest roots to return, including satellites, up to
+    ///        c + v c (2 o - c) for o occupied and v virtual orbitals.
+    /// @return Ascending ionization energies [eV] and MP2 correlation [Ha].
+    /// @throws std::runtime_error if the reference has no converged result.
+    /// @throws std::invalid_argument for invalid counts or no virtuals.
+    IPADC2Result cvs_ip_adc2(int n_core, int n_states = 1) const;
+
     /// @brief Strict EA-ADC(2) electron-attachment energies.
     /// @param n_states Number of lowest EA roots
     ///                 (1 ≤ n_states ≤ n_virt + n_occ·n_virt²).
@@ -108,6 +118,7 @@ class ADC {
     EAADC2Result ea_adc2(int n_states = 1) const;
 
   private:
+    IPADC2Result solve_ip(int n_states, int n_core) const;
     const Method* mf_ = nullptr;
 };
 
