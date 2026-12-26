@@ -113,6 +113,18 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "forcefield.gasteiger"
+chapter = "multiscale.md"
+label = "Gasteiger–Marsili partial charges"
+scope = "Eight connected explicit-hydrogen graphs against antechamber -c gas -eq 0, including acetate and methylammonium."
+rows = ["forcefield.gasteiger.assign"]
+cpu_rows = ["forcefield.gasteiger.assign"]
+cuda_rows = ["forcefield.gasteiger.assign"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "AmberTools 26.0 pins in regressions/multiscale/gasteiger verify GAS labels and both assign and Evaluate.run(frame) within 5e-7 e per atom and 1e-10 e for the molecular total. CUDA retains FP64 results in all three precision modes."
+
+[[capabilities]]
 id = "excited-states.rhf.cis"
 chapter = "excited-states.md"
 label = "Closed-shell RHF CIS"
