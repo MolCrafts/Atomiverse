@@ -3,8 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -231,9 +231,18 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
             for (int i = 0; i < n; ++i)
                 axis[i] = scale * q[offset++];
         }
-        const auto first = q.begin() + offset;
-        mean_spread_ = std::inner_product(first, q.end(), first, 0.0)
-                       / (static_cast<double>(P) * n);
+        // Sum the non-centroid modes in lanes (1e-9 relative tolerance
+        // for the squared radius of gyration in the harmonic regression).
+        using Batch = xsimd::batch<double>;
+        Batch squares(0.0);
+        for (; offset + Batch::size <= q.size(); offset += Batch::size) {
+            const auto values = Batch::load_unaligned(q.data() + offset);
+            squares += values * values;
+        }
+        double sum = xsimd::reduce_add(squares);
+        for (; offset < q.size(); ++offset)
+            sum += q[offset] * q[offset];
+        mean_spread_ = sum / (static_cast<double>(P) * n);
         rg2_ = mean_spread_;
         return;
     }
