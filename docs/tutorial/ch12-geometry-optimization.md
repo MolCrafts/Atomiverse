@@ -516,6 +516,9 @@ supplied Frame without moving atoms. For a CUDA build, include
 constructor and planar example. Mount physical forces with `set_evaluator`
 and any required neighbor list with `set_neighbor`. Each force evaluation
 must support graph capture, preserve row order and run at every probe.
+CUDA checks convergence on the device after each rotation search. It queues
+at most two groups of eight iterations. Once the search stops, a queued
+group exits without evaluating forces.
 
 The iteration count includes the accepting midpoint. Check `converged()`
 even if the count equals the budget. The returned Frame holds the physical

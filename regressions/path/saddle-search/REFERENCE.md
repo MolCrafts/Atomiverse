@@ -102,7 +102,13 @@ occurs on iteration nine. The planar example accepts on iteration 16.
 
 The device evaluates the rotation and translation loops with nested
 conditional graphs. Each verdict controls the next evaluation directly.
-No future iterations are queued after acceptance. The midpoint retains its
+The host submits at most two chunks of eight iterations at a time. A
+stream callback reports each completed chunk. A queued graph checks the
+device verdict before sampling another midpoint. Require seven force calls
+on the signed restart (one midpoint and three pairs), 39 on the stationary
+positive quadratic with a budget of 19 (one midpoint and one pair per
+iteration), and three when the first endpoint energy is invalid with an
+INT_MAX budget (one midpoint and the initial pair). The midpoint retains its
 packed forces and physical scalars while the endpoints are sampled. Parallel
 dot products feed products directly into CUB reductions. Reducing the squared
 projected components directly avoids cancellation near zero residual.

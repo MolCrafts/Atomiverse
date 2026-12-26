@@ -25,7 +25,7 @@ struct Trace {
 };
 
 __global__ void evaluate(gpu::Frame f, int n, Surface surface, Trace* trace) {
-    int i = threadIdx.x;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     auto a = f.atoms;
@@ -64,7 +64,8 @@ class Quadratic final : public gpu::Potential {
     std::string name() const override { return "saddle_quadratic"; }
     bool graph_capturable() const override { return true; }
     void launch(const gpu::LaunchContext& ctx) override {
-        evaluate<<<1, 2, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+        evaluate<<<(ctx.frame.n_atoms() + 255) / 256, 256, 0,
+                   static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
             ctx.frame, ctx.frame.n_atoms(), surface, trace);
     }
 };
@@ -152,11 +153,16 @@ bool translated(Trace* device, bool coupled) {
                 ok &= close(pos[k][i], 0) && close(forces[k][i], 0);
     } else {
         d.f_tol = .45;
+        ATV_CUDA_CHECK(cudaMemset(device, 0, sizeof(t)));
         ok &= d.run(f, INT_MAX) == 1 && d.converged()
               && close(f.meta.get(kEnergy), -.013552)
               && close(f.span(kAtom_fx)[0], -.264)
               && close(f.span(kAtom_fy)[0], .352)
               && close(f.meta.get(kStress)[0], .132 * -.264);
+        ATV_CUDA_CHECK(
+            cudaMemcpy(t, device, sizeof(t), cudaMemcpyDeviceToHost));
+        ok &= t[0].calls == 7;
+        std::printf("accepted calls=%d\n", t[0].calls);
     }
     return ok;
 }
@@ -176,16 +182,26 @@ int main() {
         gpu::path::Dimer d(.01, .03, 1, 1e-10, .02, 42);
         ATV_CUDA_CHECK(cudaMemset(device, 0, 2 * sizeof(Trace)));
         d.set_evaluator(Quadratic(surface, device));
+        const int budget = surface == Surface::Minimum   ? 19
+                           : surface == Surface::Invalid ? INT_MAX
+                                                         : 1;
         try {
-            int steps = d.run(f, surface == Surface::Minimum ? 2 : 1);
-            ok &= surface != Surface::Invalid
-                  && steps == (surface == Surface::Minimum ? 2 : 1)
+            int steps = d.run(f, budget);
+            ok &= surface != Surface::Invalid && steps == budget
                   && d.converged() == (surface == Surface::Signed)
                   && close(d.max_force(), 0) && close(f.meta.get(kEnergy), 0);
         } catch (const std::domain_error&) {
             if (surface != Surface::Invalid)
                 throw;
         }
+        Trace t{};
+        ATV_CUDA_CHECK(
+            cudaMemcpy(&t, device, sizeof(t), cudaMemcpyDeviceToHost));
+        std::printf("surface=%d calls=%d\n", int(surface), t.calls);
+        if (surface == Surface::Minimum)
+            ok &= t.calls == 1 + 2 * budget;
+        if (surface == Surface::Invalid)
+            ok &= t.calls == 3;
     }
     ATV_CUDA_CHECK(cudaFree(device));
     f.span(kAtom_x)[0] = .35;

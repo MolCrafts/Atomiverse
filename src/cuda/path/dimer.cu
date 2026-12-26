@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
 #include <cub/device/device_reduce.cuh>
 #include <thrust/iterator/counting_iterator.h>
@@ -15,10 +16,13 @@ using namespace ATV::path::internal;
 using Handle = cudaGraphConditionalHandle;
 using Phase = ATV::evaluate::Phase;
 
+constexpr int chunk_size = 8;
+static_assert(chunk_size <= minimizer::internal::TraceBlock::capacity);
+
 struct State {
     DimerAngles rotation;
     double dot, angle, scale, force;
-    int rotations, iterations;
+    int rotations, iterations, cap;
     bool converged, failed;
     long long step;
     SystemScalars physical;
@@ -115,6 +119,21 @@ __global__ void normalize(int size, double* mode, const State* s) {
     if (j < size)
         mode[j] /= sqrt(s->dot);
 }
+__global__ void initialize(State* s, int cap, int* enabled) {
+    s->cap = cap;
+    *enabled = 1;
+}
+__global__ void enter_chunk(const State* s, int* enabled, Handle outer) {
+    // A queued successor must not touch the accepted midpoint.
+    if (s->failed)
+        *enabled = 0;
+    cudaGraphSetConditional(outer, *enabled);
+}
+__global__ void finish_iteration(const State* s, int* enabled, Handle outer) {
+    // The translated midpoint evaluation can itself fail.
+    *enabled = !s->failed && !s->converged && s->iterations < s->cap;
+    cudaGraphSetConditional(outer, *enabled && s->iterations % chunk_size != 0);
+}
 __global__ void reset(State* s, Handle inner) {
     s->rotations = 0;
     cudaGraphSetConditional(inner, !s->failed);
@@ -144,8 +163,7 @@ __global__ void decide_rotation(State* s, double delta, double tol, int cap,
     cudaGraphSetConditional(inner, again);
 }
 __global__ void decide_translation(State* s, double dR, double f_tol,
-                                   double rot_tol, int cap, Handle outer,
-                                   Handle move) {
+                                   double rot_tol, Handle move) {
     s->force = sqrt(s->dot);
     if (!isfinite(s->force))
         s->failed = true;
@@ -156,7 +174,6 @@ __global__ void decide_translation(State* s, double dR, double f_tol,
     if (translate)
         s->scale = translation(dR, s->force) / s->force;
     cudaGraphSetConditional(move, translate);
-    cudaGraphSetConditional(outer, search && s->iterations < cap);
 }
 
 struct Search {
@@ -170,7 +187,8 @@ struct Search {
     fixed_t* packed{};
     void* temp{};
     size_t bytes{};
-    bool capturing = false;
+    minimizer::internal::Batch batch;
+    bool capturing = false, pending = false;
 
     explicit Search(Backend& b)
         : backend(b), stream(static_cast<cudaStream_t>(b.context().stream)),
@@ -180,6 +198,8 @@ struct Search {
             cudaGraph_t discard{};
             cudaStreamEndCapture(stream, &discard);
         }
+        if (pending) // Error path only. Callbacks borrow batch storage.
+            cudaStreamSynchronize(stream);
         backend.context().device_step = previous_step;
         if (exec)
             cudaGraphExecDestroy(exec);
@@ -203,8 +223,14 @@ struct Search {
         capturing = false;
         ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
     }
-    cudaGraph_t loop(cudaGraph_t parent, Handle handle, cudaGraphNode_t& node,
-                     std::span<cudaGraphNode_t> deps = {}) {
+    cudaGraph_t loop(cudaGraph_t parent, Handle handle, cudaGraphNode_t& node) {
+        cudaStreamCaptureStatus status;
+        const cudaGraphNode_t* tails = nullptr;
+        size_t count = 0;
+        ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
+            stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+        std::vector<cudaGraphNode_t> deps(tails, tails + count);
+        end();
         cudaGraphNodeParams p{};
         p.type = cudaGraphNodeTypeConditional;
         p.conditional.type = cudaGraphCondTypeWhile;
@@ -239,6 +265,9 @@ struct Search {
                                        size * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(s, 0, sizeof(State), stream));
+        batch.prepare(false, stream);
+        int* enabled = &batch.device->enabled;
+        initialize<<<1, 1, 0, stream>>>(s, cap, enabled);
         // No MD clock advance for any static evaluation, including probes.
         auto& ctx = backend.context();
         ctx.device_step = &s->step;
@@ -283,21 +312,16 @@ struct Search {
         Handle outer, inner;
         cudaGraphNode_t outer_node, inner_node;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-            &outer, graph, 1, cudaGraphCondAssignDefault));
+            &outer, graph, 0, cudaGraphCondAssignDefault));
+        begin(graph);
+        enter_chunk<<<1, 1, 0, stream>>>(s, enabled, outer);
         auto body = loop(graph, outer, outer_node);
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
             &inner, body, 0, cudaGraphCondAssignDefault));
         begin(body);
         midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, true);
         reset<<<1, 1, 0, stream>>>(s, inner);
-        cudaStreamCaptureStatus status;
-        const cudaGraphNode_t* tails = nullptr;
-        size_t count = 0;
-        ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(
-            stream, &status, nullptr, nullptr, &tails, nullptr, &count));
-        std::vector<cudaGraphNode_t> deps(tails, tails + count);
-        end();
-        begin(loop(body, inner, inner_node, deps));
+        begin(loop(body, inner, inner_node));
         endpoints(stream, mode, p);
         curvature<<<1, 1, 0, stream>>>(s, d.delta, false);
         project<<<blocks, 256, 0, stream>>>(size, p, mode, p, s, 1);
@@ -323,17 +347,28 @@ struct Search {
         graph_capture::splice_if(
             stream, side,
             [&](Handle gate) {
-                decide_translation<<<1, 1, 0, stream>>>(
-                    s, d.dR, d.f_tol, d.rot_tol, cap, outer, gate);
+                decide_translation<<<1, 1, 0, stream>>>(s, d.dR, d.f_tol,
+                                                        d.rot_tol, gate);
             },
             [&](cudaStream_t lane) {
                 displace<<<atoms, 256, 0, lane>>>(f, n, r, work, 0, s);
                 evaluate(lane);
             });
+        finish_iteration<<<1, 1, 0, stream>>>(s, enabled, outer);
         end();
         ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
-        ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+        pending = true;
+        BigInt remaining = cap;
+        while (remaining > 0) {
+            const auto count =
+                batch.next_chunk(std::min<BigInt>(remaining, chunk_size));
+            if (!count)
+                break;
+            ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+            batch.publish(stream);
+            remaining -= count;
+        }
         // Reflection is orthogonal. The physical norm also covers the final
         // translated point when the budget runs out before another rotation.
         midpoint<<<atoms, 256, 0, stream>>>(f, n, r, force, packed, s, true);
@@ -342,6 +377,7 @@ struct Search {
         ATV_CUDA_CHECK(cudaMemcpyAsync(&result, s, sizeof(State),
                                        cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        pending = false;
         return result;
     }
 };
