@@ -635,15 +635,17 @@ Complete-method solves stay outside unit tests: archived cases go to
 - [ ] `pw-analytic-stress-cpu-empty-spin`: CPU dispatch now sends every
   fixed/FD/Gaussian LSDA/PBE-family UKS request to the closed-form tensor,
   including fixed empty beta at general k and nominally empty Gaussian
-  channels; MP keeps its populated-minority domain. The final-band state
+  channels. LSDA MP1 also admits an empty minority seed. The final-band state
   records whether minority weights are exactly zero or finite tails; only an
   exact zero skips the beta orbital density, and the functional virial checks
   per-channel orbital counts for every spin ensemble. Units cover the
   empty-beta frozen tangent (nine lanes, two steps), the zero-beta spin-XC
-  tangent for five models and the extraction of empty fixed/Gaussian
-  channels at Γ and 2×2×2. Atomiverse-only finite differences of the archived
-  `regressions/pw/empty-spin/` H₂ triplet agree to 1e-9 eV/Å³ at Γ and
-  2×2×2, but no QE 7.6 capture is pinned yet, so the domain is unqualified.
+  tangent for five models and extraction from empty fixed/Gaussian/MP1
+  seeds at Γ and 2×2×2. Nine QE 7.6 LSDA pins in
+  `regressions/pw/empty-spin/` pass public energy, forces, stress and
+  both strain checks. MP1 H has signed minority tails at .025 Ry on both
+  meshes and .04 Ry at Γ. The .04 Ry mesh misses the energy limit.
+  Empty-seed PBE-family MP1 retains numerical stress.
   Spin-GGA tails (ρ_β≈1e-22–1e-27 at 14 Ry, 2×2×2) give V_xc,β ≈ 160 Ha in
   `evaluate_point` and the final-band check rejects them; this boundary is
   still open for FD and Gaussian filling.
@@ -696,8 +698,8 @@ Complete-method solves stay outside unit tests: archived cases go to
   controls, including fresh MPI2 and independent deformation runs. The
   same two request shapes used eight final solves for full-mesh Si₂
   PBEsol and two for H₃ PBE Γ, each with one analytic tensor.
-  This does not qualify MP2/3, nominally empty spin channels, MP response
-  or the compressed H₃ LSDA sample.
+  See the empty-spin entry for LSDA MP1 with an empty seed. MP2/3 and
+  MP response remain outside this matrix.
 - [x] `pw-analytic-stress-cuda-gamma-uks`: two immutable final spin ensembles,
   shared total/spin densities, nonlocal force/tensor accumulation and one
   publication for fixed occupations and nonempty spin channels. The current
@@ -976,7 +978,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | ---------- | :----: | ----- |
 | Analytic ionic forces | ✓ | [pw/rks][pw-rks]: local HF + Ewald symmetry gate; [external NC project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md): local + full off-diagonal KB, all six nonzero Si₂ force components against QE at 1e-4 Ha/Bohr. Broader elements/potentials remain unqualified |
 | Cell stress (one-SCF frozen-density strain FD) | ✓ | Current public diagnostic: fixed reference basis, physical shear and shared-μ spin/smearing free energy at strain step 2e-3. Six Γ reference-cell E/σ QE pins pass; five independent full-SCF deformation checks pass, with the LSDA-MP compressed sample explicitly failed. Not a closed-form tensor |
-| Closed-form analytic cell stress | ◐ | Fixed/FD/Gaussian scoped wave: Γ and supported general-k semilocal RKS/populated UKS share one final-band tensor, with serial/MPI2 and ARM checks. MP1 uses the same signed tensor for LSDA/PBE-family RKS and populated UKS, tested at Γ and full 2×2×2. Fixed per-k band indices do not imply a global insulating gap. Higher MP orders and nominally empty fixed/Gaussian/MP channels retain numerical paths; Γ fixed-LSDA Na>0/Nb0 has its own zero-channel tangent qualification |
+| Closed-form analytic cell stress | ◐ | Fixed/FD/Gaussian scoped wave: Γ and supported general-k semilocal RKS/populated UKS share one final-band tensor, with serial/MPI2 and ARM checks. MP1 uses the same signed tensor for LSDA/PBE-family RKS and populated UKS, tested at Γ and full 2×2×2. Fixed per-k band indices do not imply a global insulating gap. Empty seeds use the tensor for fixed/FD/Gaussian and LSDA MP1, with Γ and full 2×2×2 LSDA pins. Higher MP orders and empty-seed PBE-family MP1 retain numerical stress |
 | True GGA PBE + collinear spin-GGA | ✓ | [pw/rks][pw-rks]: symmetry/activation gates; [pw/collinear-spin][pw-spin]: O₂ absolute energy pinned to an actual QE 7.5 run, alongside magnetization and GGA activation |
 | Metallic smearing | ✓ | Current shared implementation: FD/Gaussian/MP occupation, entropy and chemical-potential pins from real QE 7.6; nine variational/endpoint units. Full-SCF stress and response have separate qualification limits |
 | Bands / DOS | ✓ | [pw/bands-dos][pw-bands]; includes spin + metallic sections |
@@ -1095,7 +1097,7 @@ coverage gaps.
 | Partial matched-model qualification | DFT+U | [H₃ Γ UKS][gpw-u] covers printed s diagonals and traces. CP2K omits DZV off-diagonals. Net stress, multi-k and CUDA remain open. |
 | Verified model and scalar boundary repair | Standard CAM-B3LYP | New standard-model evidence passes molecular E/full F and normal-domain scalar/ITYH checks. The original four failed standard-CAM comparisons remain historical records. CPU CAM and each of B88, ITYH, VWN5 and LYP pass the 1e-12 channel gate on the expanded grid. All 14 molecular CAM workloads pass. |
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
-| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ fixed-LSDA empty-beta tangent and Γ/full 2×2×2 LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, unpinned CPU empty-spin domains (dispatched, awaiting QE capture) and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
+| Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ/full 2×2×2 LSDA empty-seed fixed/FD/Gaussian/MP1 and LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, CPU empty-seed PBE-family MP1 and wider LSDA tails and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
 | Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
 | Verified repaired slice | LSDA × MP signed density near zero | One signed point law (`electronic/vwn5_endpoint.h`) continues the LSDA energy linearly through the empty channel with exact partials on CPU and CUDA; the earlier clipped potential jumped between about −.0444 Ha and zero and left the H₃ MP1 −xx strain sample unconverged. Γ H₃ reference/±xx pass QE 7.6 E/−TS/full-F/six-stress on both backends. CUDA MP stress remains the strain-FD tensor; other MP domains are unqualified. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |
