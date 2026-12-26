@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/gb_obc2.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -274,6 +275,15 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB2& method) {
                 self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+#endif
+#ifdef ATV_HAS_POTENTIALS
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
