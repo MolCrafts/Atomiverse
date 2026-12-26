@@ -135,3 +135,26 @@ for i in range(5):
             )
         )
     )
+
+# The vectorized CPU platform uses single precision for pair distances.
+# Check the same full energies outside the timing loop in double precision.
+reference = context(deck, "Reference", False)
+for moving, energy in zip(points, energies):
+    positions[1:3] = moving
+    reference.setPositions(positions)
+    expected = (
+        reference.getState(getEnergy=True)
+        .getPotentialEnergy()
+        .value_in_unit(unit.kilojoule_per_mole)
+    )
+    print(
+        json.dumps(
+            dict(
+                version=mm.version.full_version,
+                platform="Reference",
+                expected=expected,
+                energy=energy,
+            )
+        )
+    )
+    np.testing.assert_allclose(energy, expected, rtol=1e-8, atol=0)
