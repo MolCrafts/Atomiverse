@@ -19,8 +19,9 @@ from lammps import lammps
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/lammps_oracle"))
 from pin_screened_walk import gather
 
-ALPHA, RC, SKIN = 0.27, 6, 0.5
-DT, STEPS = 0.0001, 5
+ALPHA, RC, SKIN = 0.48, 12, 0.5
+REF_RC = 14
+DT, STEPS = 0.0001, 100
 EDGE = 13.0
 SIDE = EDGE * 3
 rng = np.random.default_rng(49871)
@@ -39,7 +40,7 @@ def report(**row):
     )
 
 
-def reference(sim, method, mesh, steps):
+def reference(sim, method, mesh, steps, cutoff=RC):
     direct = method == "ewald"
     side = EDGE if direct else SIDE
     pos, sign = (motif, charges) if direct else (xyz, q)
@@ -57,11 +58,11 @@ mass * 1""")
     sim.commands_string(f"""set type 1 charge 1
 set type 2 charge -1
 neighbor {SKIN} bin
-neigh_modify every 1 delay 0 check yes""")
+neigh_modify every 1 delay 0 check yes one 10000 page 1000000""")
     if method == "native":
-        sim.commands_string(f"pair_style coul/long {RC}\npair_coeff * *")
+        sim.commands_string(f"pair_style coul/long {cutoff}\npair_coeff * *")
     else:
-        sim.commands_string(f"""pair_style hybrid/overlay coul/long 0.5 lepton {RC}
+        sim.commands_string(f"""pair_style hybrid/overlay coul/long 0.5 lepton {cutoff}
 pair_coeff * * coul/long
 pair_coeff 1 1 lepton "erfc({ALPHA}*r)/r"
 pair_coeff 1 2 lepton "-erfc({ALPHA}*r)/r"
@@ -148,10 +149,16 @@ def main():
         with lammps(cmdargs=["-log", str(log), "-screen", "none"]) as sim:
             if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
                 raise ValueError("Use single-rank LAMMPS 20250722")
-            ref = reference(sim, "ewald", 16, 0)
-            if compare("ewald", 12, reference(sim, "ewald", 12, 0), ref) > 1e-12:
+            ref = reference(sim, "ewald", 16, 0, REF_RC)
+            if (
+                compare("ewald", 12, reference(sim, "ewald", 12, 0, REF_RC), ref)
+                > 1e-12
+            ):
                 raise ValueError("Unconverged bulk reference")
-            meshes = {"cpu": 80, "overlay": 180, "native": 180}
+            truncated = reference(sim, "ewald", 16, 0)
+            if compare("ewald-cutoff", 16, truncated, ref) > 1e-8:
+                raise ValueError("Unconverged real-space cutoff")
+            meshes = {"cpu": 144, "overlay": 360, "native": 360}
             for method, mesh in meshes.items():
                 for size in (mesh, mesh * 5 // 4):
                     values = (
@@ -168,6 +175,7 @@ def main():
                 threads=1,
                 alpha=ALPHA,
                 cutoff=RC,
+                reference_cutoff=REF_RC,
                 skin=SKIN,
                 dt=DT,
                 side=SIDE,
@@ -176,12 +184,13 @@ def main():
             )
             best = {}
             for rep in range(6):
+                steps = STEPS if rep else 5
                 for method, mesh in meshes.items():
                     start = perf_counter()
                     if method == "cpu":
-                        loop, values = cpu(mesh, STEPS)
+                        loop, values = cpu(mesh, steps)
                     else:
-                        values = reference(sim, method, mesh, STEPS)
+                        values = reference(sim, method, mesh, steps)
                         sim.command("log none")
                         loop = float(
                             re.findall(r"Loop time of (\S+) on", log.read_text())[-1]
@@ -190,6 +199,7 @@ def main():
                     report(
                         method=method,
                         rep=rep,
+                        steps=steps,
                         wall_s=perf_counter() - start,
                         loop_s=loop,
                         energy=values[0],
