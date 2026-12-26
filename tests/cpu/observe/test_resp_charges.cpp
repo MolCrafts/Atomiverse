@@ -22,8 +22,8 @@ TEST(RESPCharges,
     for (bool exempt : {true, false}) {
         const double v =
             .1 + 2 * .0005 * (exempt ? 1 : 2) * .2 / std::sqrt(.05);
-        auto q = RESPCharges{.0005, exempt}.fit_potential({v}, {{-1, 0, 0}},
-                                                          frame, 0.);
+        auto q = RESPCharges{.0005, exempt}.fit_potential(
+            {v * units::kHartreeInEv}, {{-1, 0, 0}}, frame, 0.);
         EXPECT_NEAR(q[0], .2, 1e-7);
         EXPECT_NEAR(q[1], -.2, 1e-7);
     }
@@ -37,8 +37,8 @@ TEST(RESPCharges, FitPotentialPreservesIonChargeAcrossFrameUnits) {
     const units::Conversion charge(native.charge(), si.charge());
     const auto grid = cpu::MKCharges{}.grid(f);
     const auto v = point_charge_potential(f, {.2, .4, .4}, grid);
-    const auto potential =
-        units::PhysicalUnits::from_style("electron").potential();
+    const auto electron = units::PhysicalUnits::from_style("electron");
+    const auto potential = electron.energy() / electron.charge();
     auto q = RESPCharges{}.fit_potential(v, grid, f, 1., potential);
     auto other =
         RESPCharges{}.fit_potential(v, grid, units::convert(f, "si"),
@@ -87,4 +87,18 @@ TEST(RESPCharges, FitPotentialReportsSingularExemptSites) {
     f.span(kAtom_y)[2] = f.span(kAtom_y)[1];
     EXPECT_THROW(RESPCharges{}.fit_potential({0.}, {{3, 0, 0}}, f, 0.),
                  std::runtime_error);
+}
+
+TEST(RESPCharges, FitPotentialReportsIterationLimit) {
+    cpu::Frame frame(2);
+    units::annotate(frame, "electron");
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[1] = 1.;
+    // Near the linear tail of the restraint, d*V = qwt for
+    // d = 1/14 - 1/15. Fixed point updates converge too slowly.
+    EXPECT_THROW(
+        RESPCharges{}.fit_potential({.0005 * 210 * units::kHartreeInEv},
+                                    {{-14, 0, 0}}, frame, 0.),
+        std::runtime_error);
 }
