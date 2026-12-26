@@ -51,6 +51,11 @@ with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
 change in atomic units must fall below `scc_tol` (default 1e-8) within
 `max_scc` iterations (default 50) or the solve raises `RuntimeError`.
 
+The iteration count includes intermediate orbital predictions. Before
+accepting convergence, GFN2 recomputes the D4 charge shift and diagonalizes
+the Fock matrix at the same input. The reported residual, energy and
+forces use this final solve.
+
 In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
 Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method

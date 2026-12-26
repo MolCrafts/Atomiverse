@@ -27,9 +27,9 @@ The absolute limit is 0.001 eV/Å per component. The energy limit is
 
 | Deck | xtb 6.8.0 TOTAL ENERGY (Eh) | Absolute energy error (eV) | Largest force error (eV/Å) |
 | --- | ---: | ---: | ---: |
-| h2o_gfn2 | −5.070383097897 | 1.151e-5 | 2.475e-7 |
-| h2o_gfn2_offeq_grad | −5.058625060526 | 1.097e-5 | 1.0113e-5 |
-| h2o_gfn2_rotated_grad | −5.058625060526 | 1.097e-5 | 7.657e-6 |
+| h2o_gfn2 | −5.070383097897 | 1.151e-5 | 2.752e-7 |
+| h2o_gfn2_offeq_grad | −5.058625060526 | 1.097e-5 | 1.0120e-5 |
+| h2o_gfn2_rotated_grad | −5.058625060526 | 1.097e-5 | 7.631e-6 |
 | formamide_gfn2_grad | −10.639349255772 | 1.895e-4 | 1.551e-4 |
 
 ### Orientation and independent derivatives
@@ -82,12 +82,38 @@ both origin contributions enter each entry, so only one triangle needs
 the contraction.
 
 For each geometry factor S = L Lᵀ once and retain L⁻¹ over the SCC cycles.
-In each cycle reduce L⁻¹ H L⁻ᵀ = Q T Qᵀ with LAPACK DSYTRD and diagonalize
-the tridiagonal T with DSTEDC. Only occupied eigenvectors Z enter P and W,
-so apply Q and L⁻ᵀ only to those columns. The resulting C = L⁻ᵀ Q Z satisfies
-H C = S C diag(ε) and Cᵀ S C = I. The backtransform costs O(number of AOs
-squared × occupied orbitals). The full solve remains cubic with quadratic
-workspace, allocated at build and reused across iterations.
+At a full solve reduce L⁻¹ H L⁻ᵀ = Q T Qᵀ with LAPACK DSYTRD and diagonalize
+the tridiagonal T with DSTEDC. The backtransform C = L⁻ᵀ Q Z gives
+H C = S C diag(ε) and Cᵀ S C = I. Only occupied columns are needed for
+the density. A reference for predicting later iterations also needs the
+virtual columns.
+
+### Intermediate orbital response
+
+At fixed geometry, project the first variation of H C = S C diag(ε)
+onto virtual orbitals a for each occupied orbital i. Since S is fixed,
+the virtual projection removes the eigenvalue derivative. Rotations
+within the occupied space leave P invariant to first order. This gives
+
+    K_ai = (C_aᵀ (H_trial − H_ref) C_i) / (ε_i − ε_a)
+    C_trial = C_occ + C_virt K
+    P_trial = 2 C_trial C_trialᵀ
+
+Use this prediction for mixing when the previous and reference maximum
+residuals are below 0.1 in atomic units and the occupied–virtual gap
+exceeds 0.01 Eh. Empty and full occupied spaces use diagonalization.
+The trial Fock updates AES and reuses the D4 shift until the residual
+falls by a factor of ten. For n orbitals, o occupied and v virtual,
+the dense projections cost O(nov). For a tile of b rows covering w
+partner columns, forming ΔH C_occ and the required density entries costs
+O(bwo). The intervals retain all nonzero Gaussian products, including
+gaps for unsorted atoms. Workspace remains O(n²).
+
+A trial residual at or below max(scc_tol, reference residual squared)
+or above twice the previous residual triggers a full solve at the same
+input. This refreshes both the D4 charge derivative and the orbitals.
+Only a diagonalized density can pass the SCC tolerance. Its orbitals
+supply both P and W for the stationary gradient.
 
 ## H2O GFN2-xTB energy
 
