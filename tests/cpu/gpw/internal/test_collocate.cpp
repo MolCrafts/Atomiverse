@@ -181,6 +181,23 @@ TEST(Collocate, BasisFunctionRadiusOfCenterDerivativeExceedsFunctionRadius) {
     }
 }
 
+TEST(Collocate, BuildCompactBasisGridSkipsEmptyRowsAndKeepsBasisIndices) {
+    UniformGrid grid;
+    grid.n[0] = 5;
+    grid.n[1] = grid.n[2] = 1;
+    grid.L[0] = 5;
+    grid.L[1] = grid.L[2] = 1;
+    const std::vector<GridBasisFunction> basis{{{30, {3, 0, 0}, {0, 0, 0}, 2}},
+                                               {{30, {8, 0, 0}, {0, 0, 0}, 1}},
+                                               {{30, {1, 0, 0}, {0, 0, 0}, -3}},
+                                               {{30, {3, 0, 0}, {0, 0, 0}, 4}}};
+    const auto compact = build_compact_basis_grid(grid, basis, false, 1e-10);
+    EXPECT_EQ(compact.gidx, (std::vector<long>{1, 3}));
+    EXPECT_EQ(compact.off, (std::vector<std::size_t>{0, 1, 3}));
+    EXPECT_EQ(compact.fu, (std::vector<int>{2, 0, 3}));
+    EXPECT_EQ(compact.fv, (std::vector<double>{-3, 2, 4}));
+}
+
 TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues) {
     // The derivative windows exceed the box and centers are unwrapped.
     // Grouping functions in batches must preserve every image sum and the

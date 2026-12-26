@@ -794,6 +794,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/exact_jk_screened_cache.cpp
         src/cpu/scf/internal/periodic_hf.cpp
         src/cpu/scf/internal/kpoint_hf.cpp
+        src/cpu/scf/internal/krhf_fermi.cpp
         src/cpu/scf/internal/cfmm_j.cpp
         src/cpu/scf/internal/density_fitting.cpp
         src/cpu/scf/internal/xc_response_kernel.cpp
@@ -911,6 +912,7 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -927,6 +929,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/uhf_fock.cu
             src/cuda/scf/uhf_density.cu
             src/cuda/scf/krhf.cu
+            src/cuda/scf/internal/krhf_fermi.cu
         )
         if(ATV_BUILD_CUDA)
             target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
@@ -1534,7 +1537,8 @@ if(ATV_BUILD_PYTHON)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_minimizer.cpp)
     endif()
     if(ATV_BUILD_VIB)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp
+            python/src/bindings/bind_phonon.cpp)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)

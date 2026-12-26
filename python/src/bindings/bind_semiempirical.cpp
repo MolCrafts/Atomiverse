@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -323,6 +324,28 @@ void bind_semiempirical(nb::module_& m) {
         "Hartree / kcal-mol detail (serial path only — under the MPI "
         "launcher the solve runs on the worker ranks and only the Frame "
         "comes back).");
+
+    using cpu::semiempirical::IPEA;
+    nb::class_<IPEA, cpu::Component>(
+        m, "IPEA",
+        "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "Set with_forces for analytic forces, compute_vip or compute_vea "
+        "for vertical ionization energy or electron affinity (eV).")
+        .def(nb::init<int, int>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1)
+        .def_ro("charge", &IPEA::charge)
+        .def_ro("multiplicity", &IPEA::multiplicity)
+        .def_rw("with_forces", &IPEA::with_forces)
+        .def_rw("compute_vip", &IPEA::compute_vip)
+        .def_rw("compute_vea", &IPEA::compute_vea)
+        .def_rw("scc_tol", &IPEA::scc_tol)
+        .def_rw("max_scc", &IPEA::max_scc)
+        .def_rw("mix_beta", &IPEA::mix_beta)
+        .def("last_energy", &IPEA::last_energy)
+        .def("last_vip", &IPEA::last_vip)
+        .def("last_vea", &IPEA::last_vea)
+        .def("last_scc_residual", &IPEA::last_scc_residual)
+        .def("last_scc_iterations", &IPEA::last_scc_iterations);
 
     nb::class_<DFTB0, cpu::Component>(m, "DFTB0",
                                       "Non-SCC mio-1-1 tight binding for "
