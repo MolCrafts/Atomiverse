@@ -1,6 +1,8 @@
 #pragma once
+#include "../harness/perf.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include <cmath>
+#include <vector>
 
 namespace {
 using namespace ATV;
@@ -29,5 +31,26 @@ cpu::Frame lj_frame(int side) {
             * kFccA;
     }
     return f;
+}
+
+// Prepare fresh frames outside the timer and measure a complete relaxation.
+template <class RunCell>
+BigInt measure_cell(atv_perf::Session& s, RunCell run) {
+    const int side = s.size(23);
+    if (side * kFccA < 2 * (kLjCutoff + kLjSkin))
+        throw atv_perf::UsageError("cell below twice cutoff + skin");
+    s.warmup([&] {
+        auto frame = lj_frame(side);
+        run(frame);
+    });
+    std::vector<cpu::Frame> frames;
+    for (int k = 0; k < s.repeats(); ++k)
+        frames.push_back(lj_frame(side));
+    std::size_t next = 0;
+    BigInt done = 0;
+    s.measure(1, "run", [&] { done = run(frames[next++]); });
+    s.metric("atoms", frames.back().nlocal(), "count");
+    s.metric("completed", done, "count");
+    return done;
 }
 } // namespace

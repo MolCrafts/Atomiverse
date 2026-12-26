@@ -19,10 +19,7 @@ ATV_PERF_CASE(s,
                0.03,
                1e-5}) {
     log_init(LogConfig{.level = spdlog::level::warn});
-    const int side = s.size(23);
     const BigInt budget = s.steps(10);
-    if (side * kFccA < 2 * (kLjCutoff + kLjSkin))
-        throw UsageError("cell below twice cutoff + skin");
     gpu::minimizer::Minimize opt;
     opt.set_units("lj");
     constexpr double gain = 0.001;
@@ -45,18 +42,8 @@ ATV_PERF_CASE(s,
                           .set_energy_shift(false));
     opt.set_neighbor(gpu::NeighborList{kLjCutoff, kLjSkin});
     opt.build();
-    s.warmup([&] {
-        auto frame = lj_frame(side);
-        opt.run(frame, budget);
-    });
-    std::vector<cpu::Frame> frames;
-    for (int k = 0; k < s.repeats(); ++k)
-        frames.push_back(lj_frame(side));
-    std::size_t next = 0;
-    BigInt done = 0;
-    s.measure(1, "run", [&] { done = opt.run(frames[next++], budget); });
-    s.metric("atoms", frames.back().nlocal(), "count");
-    s.metric("completed", done, "count");
+    const auto done = measure_cell(
+        s, [&](cpu::Frame& frame) { return opt.run(frame, budget); });
     s.check_invariant("completed_budget", done - budget, 0, "count",
                       "bulk pressure remains outside tolerance");
 }

@@ -455,12 +455,10 @@ ATV_PERF_CASE(s,
                0.03,
                1e-5}) {
     log_init(LogConfig{.level = spdlog::level::warn});
-    const int side = s.size(23);
     const BigInt budget = s.steps(10);
-    if (side * kFccA < 2 * (kLjCutoff + kLjSkin))
-        throw UsageError("cell below twice cutoff + skin");
-    Run run;
-    auto& opt = run.opt;
+    Counts counts;
+    Probe probe{counts, true};
+    cpu::minimizer::Minimize opt;
     opt.set_units("lj");
     if (s.threads() > 0)
         opt.set_threads(s.threads());
@@ -481,25 +479,13 @@ ATV_PERF_CASE(s,
     }
     opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff}.set_energy_shift(false));
     opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
-    opt.on(ATV::minimizer::Phase::force).add_ref(run.open, -2000);
+    opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
     opt.build();
-    s.warmup([&] {
-        run.frame = lj_frame(side);
-        opt.run(run.frame, budget);
+    const auto done = measure_cell(s, [&](cpu::Frame& frame) {
+        counts = {};
+        return opt.run(frame, budget);
     });
-    std::vector<cpu::Frame> frames;
-    for (int k = 0; k < s.repeats(); ++k)
-        frames.push_back(lj_frame(side));
-    std::size_t next = 0;
-    BigInt done = 0;
-    s.measure(1, "run", [&] {
-        run.counts = {};
-        done = opt.run(frames[next++], budget);
-    });
-    const auto calls =
-        run.counts.initial + run.counts.trials + run.counts.committed;
-    s.metric("atoms", frames.back().nlocal(), "count");
-    s.metric("completed", done, "count");
+    const auto calls = counts.initial + counts.trials + counts.committed;
     s.metric("force_evaluations", calls, "count");
     s.check_invariant("extra_evaluations", calls - done - 1, 0, "count",
                       "one initial force evaluation plus one per cell update");
