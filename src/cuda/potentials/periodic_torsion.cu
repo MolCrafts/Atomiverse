@@ -23,6 +23,14 @@
 
 namespace ATV {
 namespace cuda {
+DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n,
+                               std::vector<double> delta,
+                               std::vector<double> weights,
+                               std::vector<LJTypeCoeff> lj14)
+    : DihedralCharmm(K, std::move(n), std::move(delta)) {
+    set_.endpoint_ =
+        ATV::internal::Charmm14(K.size(), std::move(weights), lj14);
+}
 
 namespace {
 
@@ -35,46 +43,48 @@ struct TupleView {
 // Each thread evaluates one tuple in FP64, sums its terms and projects
 // dE/dφ onto four forces. Energy and
 // the six virial components reduce in one CUB collective.
-template <class Law>
+struct EndpointView {
+    const double* weights;
+    const ATV::internal::LJ14* pairs;
+    int stride;
+    const int* types;
+    const force_t* charge;
+    double constant;
+};
+
+template <class Law, bool Weighted>
 __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
     fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
     EnergyTerm energy, acc_t* __restrict__ stress, TupleView tuples, Law table,
-    cuda::Box box_arg, int n_tuples, const int* __restrict__ live) {
+    EndpointView endpoint, EnergyTerm pair, cuda::Box box_arg, int n_tuples,
+    const int* __restrict__ live, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<double>();
     const int q = blockIdx.x * blockDim.x + threadIdx.x;
-    acc_t v = 0;
+    acc_t v = 0, epair = 0;
     acc_t my_v[6] = {};
     DeferredForceAdds<12> adds;
-    if (q < n_tuples && q < *live && table.enabled(tuples.type[q])) {
+    if (q < n_tuples && q < *live
+        && (table.enabled(tuples.type[q])
+            || (Weighted && endpoint.weights[tuples.type[q]] > 0))) {
         const int i1 = tuples.i[q], i2 = tuples.j[q], i3 = tuples.k[q],
                   i4 = tuples.l[q], t = tuples.type[q];
         dihedral_geom::Geometry g;
         auto min_image = [&box](double& ax, double& ay, double& az) {
             box.min_image(ax, ay, az);
         };
+        double f1x = 0, f1y = 0, f1z = 0, f2x = 0, f2y = 0, f2z = 0, f3x = 0,
+               f3y = 0, f3z = 0, f4x = 0, f4y = 0, f4z = 0;
         if (dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3],
                                 y[i3], z[i3], x[i4], y[i4], z[i4], min_image,
                                 g)) {
-            double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
+
             v = acc_t(ATV::internal::torsion_force(table, t, g, f1x, f1y, f1z,
                                                    f2x, f2y, f2z, f3x, f3y, f3z,
                                                    f4x, f4y, f4z));
-            if (fx) {
-                adds.add(0, fx, i1, f1x, fault);
-                adds.add(1, fy, i1, f1y, fault);
-                adds.add(2, fz, i1, f1z, fault);
-                adds.add(3, fx, i2, f2x, fault);
-                adds.add(4, fy, i2, f2y, fault);
-                adds.add(5, fz, i2, f2z, fault);
-                adds.add(6, fx, i3, f3x, fault);
-                adds.add(7, fy, i3, f3y, fault);
-                adds.add(8, fz, i3, f3z, fault);
-                adds.add(9, fx, i4, f4x, fault);
-                adds.add(10, fy, i4, f4y, fault);
-                adds.add(11, fz, i4, f4z, fault);
-            }
             // CPU Voigt6: (−b1, F1) + (b2, F3 + F4) + (b3, F4).
             const double g34x = f3x + f4x, g34y = f3y + f4y, g34z = f3z + f4z;
             my_v[0] = acc_t(-g.b1x * f1x + g.b2x * g34x + g.b3x * f4x);
@@ -84,19 +94,63 @@ __global__ __launch_bounds__(kTorsionBlock, 4) void torsion_k(
             my_v[4] = acc_t(-g.b1x * f1z + g.b2x * g34z + g.b3x * f4z);
             my_v[5] = acc_t(-g.b1y * f1z + g.b2y * g34z + g.b3y * f4z);
         }
+        if constexpr (Weighted) {
+            if (double w = endpoint.weights[t]) {
+                const auto e = ATV::internal::charmm_endpoint(
+                    g,
+                    endpoint.pairs[endpoint.types[i1] * endpoint.stride
+                                   + endpoint.types[i4]],
+                    w,
+                    endpoint.constant * endpoint.charge[i1]
+                        * endpoint.charge[i4]);
+                epair = acc_t(e.energy);
+                f1x += e.fx;
+                f1y += e.fy;
+                f1z += e.fz;
+                f4x -= e.fx;
+                f4y -= e.fy;
+                f4z -= e.fz;
+                my_v[0] += e.dx * e.fx;
+                my_v[1] += e.dy * e.fy;
+                my_v[2] += e.dz * e.fz;
+                my_v[3] += e.dx * e.fy;
+                my_v[4] += e.dx * e.fz;
+                my_v[5] += e.dy * e.fz;
+            }
+        }
+        if (fx) {
+            adds.add(0, fx, i1, f1x, fault);
+            adds.add(1, fy, i1, f1y, fault);
+            adds.add(2, fz, i1, f1z, fault);
+            adds.add(3, fx, i2, f2x, fault);
+            adds.add(4, fy, i2, f2y, fault);
+            adds.add(5, fz, i2, f2z, fault);
+            adds.add(6, fx, i3, f3x, fault);
+            adds.add(7, fy, i3, f3y, fault);
+            adds.add(8, fz, i3, f3z, fault);
+            adds.add(9, fx, i4, f4x, fault);
+            adds.add(10, fy, i4, f4y, fault);
+            adds.add(11, fz, i4, f4z, fault);
+        }
     }
     // Null energy/stress: the step has no eflag/vflag (LAMMPS ev_set).
     if (energy || stress != nullptr) {
-        ::cuda::std::array<acc_t, 7> my_vals = {
+        constexpr int N = Weighted ? 8 : 7;
+        ::cuda::std::array<acc_t, N> my_vals = {
             v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
+        if constexpr (Weighted)
+            my_vals[7] = epair;
         using Reduce =
-            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kTorsionBlock>;
+            cub::BlockReduce<::cuda::std::array<acc_t, N>, kTorsionBlock>;
         __shared__ typename Reduce::TempStorage reduction;
         const auto out =
-            Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
+            Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, N>{});
         if (threadIdx.x == 0) {
             if (energy)
                 energy.add(out[0]);
+            if constexpr (Weighted)
+                if (pair)
+                    pair.add(out[7]);
             if (stress != nullptr) {
 #pragma unroll
                 for (int c = 0; c < 6; ++c)
@@ -122,8 +176,9 @@ DevicePtr<T> upload(const std::vector<T>& host) {
     return owner;
 }
 
-template <class Law>
-void launch_torsion(const LaunchContext& ctx, bool improper, Law table) {
+template <bool Weighted = false, class Law>
+void launch_torsion(const LaunchContext& ctx, bool improper, Law table,
+                    EndpointView endpoint = {}) {
     auto& f = ctx.frame;
     const int count = improper ? f.n_impropers() : f.n_dihedrals();
     if (count == 0)
@@ -135,7 +190,7 @@ void launch_torsion(const LaunchContext& ctx, bool improper, Law table) {
             : TupleView{f.dihedrals.atomi, f.dihedrals.atomj, f.dihedrals.atomk,
                         f.dihedrals.atoml, f.dihedrals.type};
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    torsion_k<Law>
+    torsion_k<Law, Weighted>
         <<<grid_size(count, kTorsionBlock), kTorsionBlock, 0, stream>>>(
             f.atoms.x, f.atoms.y, f.atoms.z,
             ctx.forces_requested ? f.atoms.fx : nullptr, f.atoms.fy, f.atoms.fz,
@@ -144,8 +199,12 @@ void launch_torsion(const LaunchContext& ctx, bool improper, Law table) {
                         improper ? EnergyKind::Improper : EnergyKind::Dihedral,
                         ctx.energy_requested),
             ctx.stress_requested ? &f.scalars->stress[0] : nullptr, tuples,
-            table, ctx.runtime.host_box, count,
-            improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals);
+            table, endpoint,
+            energy_term(f.scalars, EnergyKind::Pair,
+                        Weighted && ctx.energy_requested),
+            ctx.runtime.host_box, count,
+            improper ? f.impropers.n_impropers : f.dihedrals.n_dihedrals,
+            ctx.runtime.opt.enabled);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -158,6 +217,8 @@ struct PeriodicTorsionSet::State {
     DevicePtr<double> cos_delta, sin_delta;
     DevicePtr<char> active;
 
+    DevicePtr<double> weights{nullptr, cudaFree};
+    DevicePtr<ATV::internal::LJ14> pairs{nullptr, cudaFree};
     explicit State(const TorsionTable& table)
         : offset(upload(table.offset)), K(upload(table.K)), n(upload(table.n)),
           cos_delta(upload(table.cos_delta)),
@@ -181,6 +242,10 @@ void PeriodicTorsionSet::build(const BuildContext& ctx) {
         style_, improper ? f.impropers.type : f.dihedrals.type,
         improper ? f.n_impropers() : f.n_dihedrals(), table_.n_types());
     state_ = std::make_unique<State>(table_);
+    if (!endpoint_.weight.empty()) {
+        state_->weights = upload(endpoint_.weight);
+        state_->pairs = upload(endpoint_.pairs);
+    }
 }
 
 void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
@@ -191,6 +256,12 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
         state_->cos_delta.get(), state_->sin_delta.get(), state_->active.get()};
     if (topology_ == Topology::Improper)
         launch_torsion(ctx, true, ATV::internal::CvffView{table});
+    else if (state_->weights)
+        launch_torsion<true>(ctx, false, table,
+                             {state_->weights.get(), state_->pairs.get(),
+                              endpoint_.stride, ctx.frame.atoms.type,
+                              ctx.frame.atoms.charge,
+                              ctx.runtime.units.coulomb_constant()});
     else
         launch_torsion(ctx, false, table);
 }
@@ -201,6 +272,53 @@ DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n,
                                std::vector<double> delta)
     : set_(charmm_torsion_terms(K, n, delta),
            PeriodicTorsionSet::Topology::Dihedral, "DihedralCharmm") {}
+
+void DihedralCharmm::build(const BuildContext& ctx) {
+    if (const auto* respa = ctx.runtime.md.respa)
+        if (respa->level(ATV::md::RespaTerm::dihedral)
+            != respa->level(ATV::md::RespaTerm::pair))
+            throw std::invalid_argument("DihedralCharmm: pair and dihedral "
+                                        "require the same rRESPA level");
+    set_.build(ctx);
+}
+
+void DihedralCharmm::check_endpoints(
+    const Frame& f, const std::vector<const ATV::internal::Charmm14*>& terms) {
+    const auto& a = f.atoms;
+    const int n = f.n_atoms();
+    if (!a.type || !a.charge || !a.nspecial || !a.special || !a.tag
+        || !a.maxspecial || n != f.n_local())
+        throw std::invalid_argument("DihedralCharmm: provide complete Frame, "
+                                    "types, charges and build_special_list()");
+    auto read = []<typename T>(const T* src, size_t count) {
+        std::vector<T> host(count);
+        if (count)
+            ATV_CUDA_CHECK(cudaMemcpy(host.data(), src, count * sizeof(T),
+                                      cudaMemcpyDeviceToHost));
+        return host;
+    };
+    const auto tags = read(a.tag, n);
+    if (std::set<std::int64_t>(tags.begin(), tags.end()).size() != tags.size())
+        throw std::invalid_argument("DihedralCharmm: expected unique tags");
+    const auto types = read(a.type, n);
+    const auto counts = read(a.nspecial, 3 * n);
+    const auto partners = read(a.special, size_t(n) * a.maxspecial);
+    ATV::internal::CharmmGraph graph(n);
+    const auto bi = read(f.bonds.atomi, f.n_bonds()),
+               bj = read(f.bonds.atomj, f.n_bonds());
+    for (int b = 0; b < f.n_bonds(); ++b)
+        graph.bond(bi[b], bj[b]);
+    const auto& d = f.dihedrals;
+    const int nd = f.n_dihedrals();
+    const auto i = read(d.atomi, nd), j = read(d.atomj, nd),
+               k = read(d.atomk, nd), l = read(d.atoml, nd),
+               t = read(d.type, nd);
+    for (int m = 0; m < nd; ++m)
+        for (auto* p : terms)
+            graph.check(*p, t[m], i[m], j[m], k[m], l[m], types.data(),
+                        tags.data(), counts.data(), partners.data(),
+                        a.maxspecial);
+}
 
 DihedralFourier::DihedralFourier(std::vector<std::vector<TorsionTerm>> terms)
     : set_(std::move(terms), PeriodicTorsionSet::Topology::Dihedral,

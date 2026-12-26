@@ -43,6 +43,7 @@ struct Control {
 
 /// @brief Frozen per-frame scalars at the head of every slot.
 struct SlotHeader {
+    bool valid = true;
     long long step = 0;
     double cell[9] = {};
     SystemScalars scalars{};
@@ -115,14 +116,20 @@ __global__ void acquire_k(Control* c, const long long* step, long long offset,
 __global__ void pack_k(const Control* __restrict__ c,
                        unsigned char* __restrict__ buffer, Layout L,
                        Frame::Atoms a, const geom_t* __restrict__ cell,
-                       const SystemScalars* __restrict__ scalars, int n) {
+                       const SystemScalars* __restrict__ scalars, int n,
+                       const int* enabled) {
     if (!c->fresh)
         return;
     unsigned char* base = buffer + static_cast<std::size_t>(c->slot) * L.bytes;
     const auto un = static_cast<std::size_t>(n);
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    auto* h = reinterpret_cast<SlotHeader*>(base);
+    const bool valid = !enabled || *enabled;
+    if (i == 0)
+        h->valid = valid;
+    if (!valid)
+        return;
     if (i == 0) {
-        auto* h = reinterpret_cast<SlotHeader*>(base);
         h->step = c->last;
 #pragma unroll
         for (int k = 0; k < 9; ++k)
@@ -416,11 +423,15 @@ void CaptureBuffer::launch(AsyncConsumer& consumer, const LaunchContext& ctx,
         throw std::logic_error("cuda::CaptureBuffer: " + consumer.capture_name()
                                + " is not subscribed");
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    acquire_k<<<1, 1, 0, stream>>>(s.control, step, offset, force ? 1 : 0,
-                                   s.capacity);
+    // Tickets still advance after a terminal vote freezes the device step.
+    // Each speculative label needs its own invalid slot, shared by observers.
+    const bool speculative = step && ctx.runtime.opt.batch;
+    acquire_k<<<1, 1, 0, stream>>>(s.control, speculative ? nullptr : step,
+                                   speculative ? ctx.step + offset : offset,
+                                   force ? 1 : 0, s.capacity);
     pack_k<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(
         s.control, s.buffer_dev, s.layout, ctx.frame.atoms, ctx.frame.box,
-        ctx.frame.scalars, s.n);
+        ctx.frame.scalars, s.n, step ? ctx.runtime.opt.enabled : nullptr);
     const auto uid = static_cast<std::size_t>(id);
     if (s.payload_bytes[uid] > 0) {
         const void* src = consumer.payload_source(ctx);
@@ -448,6 +459,8 @@ CaptureView CaptureBuffer::view(const AsyncConsumer& consumer,
     const auto* h = reinterpret_cast<const SlotHeader*>(base);
     const auto un = static_cast<std::size_t>(s.n);
     CaptureView v;
+    if (!h->valid)
+        return v;
     v.step = ticket.step;
     v.kind = ticket.kind;
     v.n_atoms = s.n;
@@ -501,7 +514,7 @@ void AsyncConsumer::build(const BuildContext& ctx) {
         throw std::logic_error(capture_name()
                                + ": the backend publishes no device step");
     buffer_->subscribe(*this);
-    last_step_ = -1;
+    last_step_ = delivered_ = -1;
     admitted_ = false;
     on_build(ctx);
 }
@@ -519,7 +532,8 @@ void AsyncConsumer::before_launch(const LaunchContext& ctx) {
         return;
     const BigInt step = ctx.step + 1;
     buffer_->join(*this, static_cast<long long>(step), CaptureKind::step);
-    last_step_ = step;
+    if (!ctx.runtime.opt.batch)
+        last_step_ = step;
     admitted_ = true;
 }
 
@@ -559,6 +573,10 @@ void AsyncConsumer::setup_output(const LaunchContext& ctx) {
 void AsyncConsumer::final_output(const LaunchContext& ctx) {
     // LAMMPS src/min.cpp Min::run, e8c4c278a8: the final state of a
     // minimization stopped early, unless already written.
+    // Bounded submission drains the ledger before this call, so the
+    // worker's last valid delivery is visible even after invalid tickets.
+    if (ctx.runtime.opt.batch)
+        last_step_ = delivered_;
     if (ctx.step == last_step_)
         return;
     capture_now(ctx, ctx.step, CaptureKind::final_state);
@@ -577,7 +595,11 @@ void AsyncConsumer::destroy(const DestroyContext& ctx) {
 }
 
 void AsyncConsumer::consume_capture(const CaptureTicket& ticket) {
-    consume(buffer_->view(*this, ticket));
+    const auto view = buffer_->view(*this, ticket);
+    if (!view.scalars)
+        return;
+    consume(view);
+    delivered_ = ticket.step;
 }
 
 } // namespace cuda
