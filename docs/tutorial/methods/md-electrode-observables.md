@@ -18,7 +18,9 @@ no `*Config` bag and no factory.
 - `cpu::PotentialProfile` — `Observer`, default `end_of_step` @ +45, bound with
   `set_observer_ref`: the planar electrostatic potential profile \(\Psi(z)\).
 
-All sections run on CPU only. The case also registers the section
+Pass only imposed potentials to `ChargingWork`. Omit groups whose total charge
+is prescribed, as in [mixed control](md-constant-potential.md#mixed-control).
+The case also registers the section
 `thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
 has no section on this page.
 
@@ -62,7 +64,7 @@ bo.electroneutrality = true;
 
 cpu::md::MD sim;
 // … neighbor, Coulomb/PME, integrator …
-sim.set_observer_ref(bo);
+sim.on(md::Phase::pre_force).add_ref(bo, -50);
 sim.set_evaluator(cpu::electrodes::ChargingWork({1, 2}, {0.0, psi_top}));
 sim.set_observer_ref(cap);             // CapacitanceChargeFluctuation / PotentialProfile
 sim.build();

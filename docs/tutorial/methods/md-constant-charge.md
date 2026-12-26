@@ -11,14 +11,11 @@ ELECTRODE `fix electrode/conq`, whose outputs `f_conq[e]` / `v_dv` map to
 charge + freeze": the prescribed total redistributes over the electrode sites
 self-consistently in the field of the electrolyte every step.
 
-The public surface is the constant-potential component
-`cpu::md::ConstPotBO` (see [constant-potential electrodes](md-constant-potential.md#const-pot-bo-parallel-plate))
-extended by one member method `add_electrode_charge(type, Q)`. It is mounted on
-`cpu::md::MD` with `set_observer_ref` and runs at `md::Phase::pre_force`; there
-is no separate Driver or solver class and no charge solve inside `KSpace*`. The
-case runs on the CPU backend only (MD-only configure, CPU login environment
-`buildenv-gcc/2026.03-mpich`) and covers the conp↔conq duality, the potential
-response and the MD-bound path.
+Use `bo.add_electrode_charge(type, Q)` to prescribe a total in elementary
+charges. Register the component with
+`sim.on(md::Phase::pre_force).add_ref(bo, -50)`. Read the solved potential
+with `bo.electrode_potential(e)` using the zero-based registration index.
+See [mixed control](md-constant-potential.md#mixed-control) for a complete program.
 
 Case: `ctest -R '^md/constant-charge$'` — sources and oracle record in [`regressions/md/constant-charge/`](../../../regressions/md/constant-charge/). One section of the case per `##` heading below: `atv_regressions --case md/constant-charge --section <name>`.
 
@@ -141,7 +138,7 @@ cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
-sim.set_observer_ref(conq);   // default binding: pre_force @ -50
+sim.on(md::Phase::pre_force).add_ref(conq, -50);   // default binding: pre_force @ -50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
 

@@ -56,6 +56,32 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum) {
                 1e-9 * std::abs(ref.electrode_potential(1)));
     EXPECT_LT(device.solve_residual(), 1e-12);
 }
+TEST(ConstPotBO, LaunchProjectsGlobalChargeAcrossIonTiles) {
+    constexpr int n = 2051;
+    cpu::Frame f(n);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < n; ++i) {
+        f.span(kAtom_tag)[i] = n - i;
+        f.span(kAtom_type)[i] = i < 2 ? 1 : 2;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_charge)[i] = i < 2 ? 7 : 1. / 4096;
+        f.span(kAtom_x)[i] = i < 2 ? 2 * i : 1;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    StreamDeviceInput input(f);
+    ConstPotBO bo(1);
+    bo.add_electrode(1, .5);
+    bo.global_electroneutrality = true;
+    bo.build({input.context, input.frame});
+    for (int step = 0; step < 2; ++step)
+        bo.launch({input.context, input.frame, 0, step});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    bo.on_retrieve({input.context, input.frame});
+    constexpr double target = -(n - 2) / 4096.;
+    EXPECT_DOUBLE_EQ(bo.neutrality_target(), target);
+    for (double q : bo.charges())
+        EXPECT_NEAR(q, target / 2, 1e-12);
+}
 TEST(ConstPotBO, BuildRejectsCoincidentSites) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(32);

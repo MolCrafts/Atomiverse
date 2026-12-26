@@ -27,7 +27,8 @@ Related pedagogy: [Molecules and environment](molecular-environment.md)
 
 ## Practice pointers
 
-- Compose under `cpu::md::MD` with `add_electrode(type, psi)` on the Frame.
+- Select electrode groups by Frame type with `bo.add_electrode(type, psi)`.
+  See the [mixed-control example](methods/md-constant-potential.md#mixed-control).
 - Worked regression reports: [method catalog](methods/catalog.md) (search
   `const-pot`, `maze`, `pim`, `electrode`).
-- Domain is CPU-only today.
+- See [Electrodes](../roadmap/electrodes.md) for backend coverage.

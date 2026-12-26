@@ -2164,15 +2164,21 @@ python "$case_dir/check_const_pot_bo.py" "$tmp/result"
 For the single-GPU replay, add
 `target_compile_definitions(verify_bo PRIVATE BO_CUDA)` to that project
 include and configure with `-DATV_BUILD_CUDA=ON` in double precision. Use
-the same checker and pins. The pressure output requests the full virial
+the same checker and pins. To check both files and direct FP64 parity, run
+`python "$case_dir/check_const_pot_bo.py" cpu.out cuda.out`. Each file must
+contain 24 distinct finite records keyed by control, step and force mode.
+The same component bounds apply relative to CPU, with analytic zeros
+identified by the pin. The pressure output requests the full virial
 at initialization and on the reported step. The matched timing cases are
 `md.const-pot-bo-cpu` and `md.const-pot-bo-cuda`.
 
 The device solver assembles the lower triangle in FP64 and uses Cholesky
-and two triangular solves for each batch of right-hand sides. Each warp
-sums one electrode's point-ion potential and optional field, sharing
-tiles of ions with adjacent warps. An indicator reduction forms each
-entry of the Schur matrix and the constrained right-hand side. The final
+and two triangular solves for each batch of right-hand sides. Warps share
+ion tiles across electrodes and sum disjoint ion strips into the potential
+and optional field with FP64 atomics. Only the first electrode counts the
+electrolyte charge. Each constrained site scatters to its indicator column
+for each response and once for the right-hand side, costing O(mc) and
+O(m) respectively. Charging work adds one partial sum per atom block. The final
 charge correction, raw residual and group totals precede publication.
 The arithmetic and storage orders are those given above. When the
 electrodes move, rebuilding both factors costs O(m³) per step. The

@@ -18,7 +18,8 @@ __global__ void work(Frame::Atoms a, int n, const Applied* groups, int count,
     using Reduce = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ Reduce::TempStorage tmp;
     double local = 0;
-    for (int i = threadIdx.x; i < n; i += blockDim.x)
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
         for (int g = 0; g < count; ++g)
             if (a.type[i] == groups[g].type) {
                 local -= groups[g].psi * a.charge[i];
@@ -26,7 +27,7 @@ __global__ void work(Frame::Atoms a, int n, const Applied* groups, int count,
             }
     double sum = Reduce(tmp).Sum(local);
     if (!threadIdx.x) {
-        *last = sum;
+        atomicAdd(last, sum);
         if (sink)
             sink.add(sum);
     }
@@ -70,8 +71,9 @@ void ChargingWork::build(const BuildContext& ctx) {
     ATV_CUDA_CHECK(device_malloc(&state_->last, sizeof(double)));
 }
 void ChargingWork::launch(const LaunchContext& ctx) {
-    work<<<1, kDefaultBlock, 0,
-           static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(state_->last, 0, sizeof(double), stream));
+    work<<<grid_size(ctx.frame.n_local()), kDefaultBlock, 0, stream>>>(
         ctx.frame.atoms, ctx.frame.n_local(), state_->groups, types_.size(),
         state_->last,
         energy_term(ctx.frame.scalars, EnergyKind::ChargingWork,

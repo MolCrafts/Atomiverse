@@ -132,41 +132,46 @@ __global__ void indicators(System s) {
         s.response[size_t(blockIdx.y) * s.m + i] =
             s.sites[i].column == int(blockIdx.y);
 }
-// One block per Schur entry or per target. D has at most one nonzero per row.
+// Scatter each nonzero of D once per RHS. No scan over unrelated groups.
 __global__ void project(System s, bool matrix) {
-    int col = blockIdx.x;
-    const double* x = matrix ? s.response + size_t(blockIdx.y) * s.m : s.q;
-    double sum = 0;
-    for (int i = threadIdx.x; i < s.m; i += B)
-        if (s.sites[i].column == col)
-            sum += x[i];
-    __shared__ Reduce::TempStorage tmp;
-    sum = Reduce(tmp).Sum(sum);
-    if (!threadIdx.x) {
-        if (matrix) {
-            s.schur[size_t(blockIdx.y) * s.c + col] = sum;
-            if (col == blockIdx.y)
-                s.diag[col] = sum;
-        } else
-            s.lambda[col] = (s.global ? *s.target : s.targets[col]) - sum;
-    }
+    int i = blockIdx.x * B + threadIdx.x;
+    if (i >= s.m)
+        return;
+    int col = s.sites[i].column;
+    if (col < 0)
+        return;
+    if (matrix)
+        atomicAdd(s.schur + size_t(blockIdx.y) * s.c + col,
+                  s.response[size_t(blockIdx.y) * s.m + i]);
+    else
+        atomicAdd(s.lambda + col, -s.q[i]);
+}
+__global__ void finish_projection(System s, bool matrix) {
+    int col = blockIdx.x * B + threadIdx.x;
+    if (col >= s.c)
+        return;
+    if (matrix)
+        s.diag[col] = s.schur[size_t(col) * (s.c + 1)];
+    else
+        s.lambda[col] += s.global ? *s.target : s.targets[col];
 }
 using Moments = ::cuda::std::array<double, 5>;
-// Each warp owns one electrode. Adjacent warps reuse a coalesced tile
+// Each warp handles one electrode and a strip of ions. Adjacent warps reuse a coalesced tile
 // of ion positions and charges. Padded warps still load their tile rows.
 constexpr int sites_per_tile = 4;
 constexpr int lanes = warp::kSubgroupSize;
 constexpr int tile_size = sites_per_tile * lanes;
 __global__ void electrolyte(System s, Frame::Atoms a, Box box) {
     const int w = threadIdx.x / lanes, lane = threadIdx.x % lanes;
-    const int i = blockIdx.x * sites_per_tile + w;
+    const int i = blockIdx.y * sites_per_tile + w;
     const auto p = i < s.m ? s.pos[i] : double3{};
     const auto geometry = box.current().as<double>();
     __shared__ double3 coordinates[tile_size];
     __shared__ double charges[tile_size];
     double3 grad{};
     double phi = 0, total = 0;
-    for (int base = 0; base < s.n; base += tile_size) {
+    for (int base = blockIdx.x * tile_size; base < s.n;
+         base += gridDim.x * tile_size) {
         const int j = base + threadIdx.x;
         const double q = j < s.n && !s.mask[j] ? a.charge[j] : 0;
         charges[threadIdx.x] = q;
@@ -191,10 +196,21 @@ __global__ void electrolyte(System s, Frame::Atoms a, Box box) {
     auto v = Sum(tmp[w]).Reduce(Moments{phi, grad.x, grad.y, grad.z, total},
                                 SumComponents<double, 5>{});
     if (!lane && i < s.m) {
-        if (!i)
-            *s.target = v[4];
-        s.gradient[i] = {v[1], v[2], v[3]};
-        s.q[i] = s.rhs[i] = s.sites[i].psi - v[0] + s.field.x * p.x
+        if (!i && s.global)
+            atomicAdd(s.target, v[4]);
+        if (s.forces) {
+            atomicAdd(&s.gradient[i].x, v[1]);
+            atomicAdd(&s.gradient[i].y, v[2]);
+            atomicAdd(&s.gradient[i].z, v[3]);
+        }
+        atomicAdd(s.rhs + i, v[0]);
+    }
+}
+__global__ void finish_rhs(System s) {
+    int i = blockIdx.x * B + threadIdx.x;
+    if (i < s.m) {
+        const auto p = s.pos[i];
+        s.q[i] = s.rhs[i] = s.sites[i].psi - s.rhs[i] + s.field.x * p.x
                             + s.field.y * p.y + s.field.z * p.z;
     }
 }
@@ -308,7 +324,10 @@ struct ConstPotBO::State {
         if (s.c) {
             indicators<<<dim3(grid_size(s.m), s.c), B, 0, stream>>>(s);
             solve(s.m, s.c, s.factor, s.response);
-            project<<<dim3(s.c, s.c), B, 0, stream>>>(s, true);
+            ATV_CUDA_CHECK(cudaMemsetAsync(
+                s.schur, 0, size_t(s.c) * s.c * sizeof(double), stream));
+            project<<<dim3(grid_size(s.m), s.c), B, 0, stream>>>(s, true);
+            finish_projection<<<grid_size(s.c), B, 0, stream>>>(s, true);
             factor(s.c, s.schur, s.diag, 1, 3);
         }
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -506,11 +525,21 @@ void ConstPotBO::launch(const LaunchContext& ctx) {
     resolve<<<grid_size(s.n), B, 0, stream>>>(s, ctx.frame.atoms);
     if (rebuild_matrix_every_step)
         st.rebuild(ctx.runtime.host_box);
-    electrolyte<<<grid_size(s.m, sites_per_tile), tile_size, 0, stream>>>(
-        s, ctx.frame.atoms, ctx.runtime.host_box);
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.target, 0, sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.rhs, 0, s.m * sizeof(double), stream));
+    if (s.forces)
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(s.gradient, 0, s.m * sizeof(double3), stream));
+    dim3 tiles(grid_size(s.n, 4 * tile_size), grid_size(s.m, sites_per_tile));
+    electrolyte<<<tiles, tile_size, 0, stream>>>(s, ctx.frame.atoms,
+                                                 ctx.runtime.host_box);
+    finish_rhs<<<grid_size(s.m), B, 0, stream>>>(s);
     st.solve(s.m, 1, s.factor, s.q);
     if (s.c) {
-        project<<<s.c, B, 0, stream>>>(s, false);
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(s.lambda, 0, s.c * sizeof(double), stream));
+        project<<<grid_size(s.m), B, 0, stream>>>(s, false);
+        finish_projection<<<grid_size(s.c), B, 0, stream>>>(s, false);
         st.solve(s.c, 1, s.schur, s.lambda);
     }
     correct<<<grid_size(s.m), B, 0, stream>>>(s);
