@@ -785,11 +785,11 @@ reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run se
 id = "excited.tdhf"
 chapter = "excited-states.md"
 label = "RHF TDHF / RPA"
-scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde and methane."
+scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde, methane and a water trimer."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public CPU replay against PySCF 2.15.1 in regressions/scf/tddft/tdhf. Live benchmark rows pending."
+cuda = "implemented"
+reason = "Public CPU and CUDA replays against PySCF 2.15.1 in regressions/scf/tddft/tdhf. The native scf.tdhf benchmark times a water chain separately from live campaign rows."
 
 [[capabilities]]
 id = "longrange.ewald-2d"
