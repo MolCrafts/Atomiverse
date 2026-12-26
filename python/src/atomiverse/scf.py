@@ -47,8 +47,12 @@ Example::
 Constructors
 ------------
 
-``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
+    Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
+    X2C-1e core in energies and analytic forces. The read-only ``x2c``
+    property reports the choice. ECP centers and Hessians are incompatible
+    with X2C. Property operators remain untransformed.
+    With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
