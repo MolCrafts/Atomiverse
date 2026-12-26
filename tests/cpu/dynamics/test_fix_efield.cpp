@@ -12,6 +12,8 @@
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "force_revision_helpers.h"
+
 using namespace ATV;
 
 namespace {
@@ -131,4 +133,9 @@ TEST(FixEfield, LaunchUsesPreparedForceAndEnergyUnitsInEveryStyle) {
         field.launch({ctx, f, 0, 1});
         EXPECT_NEAR(field.last_energy(), 4 * force, std::abs(force) * 1e-12);
     }
+}
+
+TEST(FixEfield, ForceRevisionTracksComponents) {
+    cpu::md::FixEfield fix{1, 2, 3};
+    atv_test::check_force_revision(fix, fix.Ex, fix.Ey, fix.Ez);
 }

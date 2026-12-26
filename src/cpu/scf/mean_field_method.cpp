@@ -21,6 +21,7 @@
 #endif
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/rhf_reflection.h"
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/core/xmath.hpp>
@@ -771,8 +772,9 @@ template <typename D>
 internal::IntegralView
 MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame, bool compute_pvp) {
     // Fill into a temporary, then move into method-owned **fields** (no bag kept).
-    internal::IntegralWorkspace fill{frame, basis,       charge,     false,
-                                     ecp,   ghost_atoms, compute_pvp};
+    internal::IntegralWorkspace fill{
+        frame, basis,       charge,      false,
+        ecp,   ghost_atoms, compute_pvp, std::is_same_v<D, UHF>};
     if constexpr (requires { static_cast<const D*>(this)->periodic; }) {
         if (static_cast<const D*>(this)->periodic) {
             if (method_ != MeanFieldType::HF || spin_ != SpinType::Restricted)
@@ -1203,11 +1205,16 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             guess && guess->has_beta && guess->P_beta.dimension() == 2
             && static_cast<int>(guess->P_beta.shape()[0]) == n
             && static_cast<int>(guess->P_beta.shape()[1]) == n;
-        const bool want_minao = (init_guess == InitGuess::MINAO)
-                                && !valid_guess_alpha && minao_supported(ints);
+        const bool request_minao =
+            init_guess == InitGuess::MINAO && !valid_guess_alpha;
+        int missing_z = 0;
+        const bool want_minao =
+            request_minao && minao_supported(ints, &missing_z);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
+        else if (missing_z)
+            ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
@@ -1245,9 +1252,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_alpha = P_minao;
             P_beta = P_alpha;
         } else if (want_minao) {
-            // pyscf.scf.uhf.UHF.init_guess_by_minao: dma = dmb = ½ P_MINAO.
-            // _break_dm_spin_symm acts only when mol.spin == 0, so an open
-            // shell keeps the spin-averaged projection.
+            // PySCF UHF.init_guess_by_minao(breaksym=0) for either spin.
             P_alpha = 0.5 * P_minao;
             P_beta = 0.5 * P_minao;
         } else if (restricted) {
@@ -1258,9 +1263,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             const bool is_ks = (method_ == MeanFieldType::KS);
             // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
             // Different spin occupations already give a polarized Hcore
-            // density, so preserve its Aufbau orbitals.
+            // density. Preserve Aufbau orbitals also for a MINAO request
+            // that reached this branch because the pack was unsupported.
             const bool polarized_hcore =
-                is_hf && n_alpha != n_beta && init_guess == InitGuess::Hcore;
+                is_hf && n_alpha != n_beta
+                && (init_guess == InitGuess::Hcore || request_minao);
             const bool skip_mixing =
                 (is_ks && (n_alpha == n_beta)) || rohf || polarized_hcore;
             if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
@@ -1292,8 +1299,17 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     // corrector (opts.tol_override), else the method's own tol — restoring the
     // old corrector_loop's tolerance behavior without a second criterion.
     const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol;
-    const double eff_grad =
-        (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    double eff_grad = (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    if constexpr (std::is_same_v<D, RHF>) {
+        // Forces are first order in orbital error even when the energy is
+        // stationary. Cartesian g shells retain the trace components, and
+        // small forces can still drift at a 1e-10 DIIS residual (see the
+        // ZnH2 replay in regressions/scf/rhf/REFERENCE.md).
+        if (opts.forces && !ints.spherical()
+            && std::any_of(ints.shells.begin(), ints.shells.end(),
+                           [](const auto& shell) { return shell.l == 4; }))
+            eff_grad = std::min(eff_grad, 1e-11);
+    }
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
@@ -1373,7 +1389,23 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const bool did_converge = this->converged();
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
-    // KS retains the unmodified physical Fock from this loop. HF level shifts
+    // DensityStage advances P after the last physical build. Reuse the
+    // prepared grid and J engine so the standalone LSDA total, moments and
+    // semicanonical orbitals all refer to that accepted density.
+    if constexpr (std::is_same_v<D, RKS>) {
+        if (did_converge && !opts.nested && !opts.forces && !pcm_
+            && xc_type_ == xc::XCType::LSDA) {
+            fock_stage_->build_physical_fock_();
+            const auto e = internal::mean_field_energy_at_density(
+                restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
+                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
+                v_nuc_, e_solvent_, e_pcm_fock_half_);
+            e_total_ = e.total;
+            e_one_ = e.one_electron;
+            e_coulomb_ = e.coulomb;
+        }
+    }
+    // KS retains the unmodified physical Fock. HF level shifts
     // and the SOSCF finish use the existing unshifted canonicalization below.
     if (did_converge && !is_hf && !rohf && mom == MomStyle::Off) {
         // KS energy convergence does not constrain the eigenvalues of a DIIS
@@ -1477,6 +1509,20 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // the prologue view is stale for those; refs alone are not enough.
         last_grad_ =
             gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        if constexpr (std::is_same_v<D, RHF>) {
+            if (did_converge && !static_cast<const D*>(this)->periodic
+                && !field_active && point_charges.empty() && ghost_atoms.empty()
+                && solvent_eps_ == 0 && mom == MomStyle::Off) {
+                for (int d = 0; d < 3; ++d)
+                    ATV::scf::internal::project_rhf_reflection(
+                        static_cast<int>(ints_atoms_.size()), d,
+                        [&](int i) { return ints_atoms_[i].pos; },
+                        [&](int i) { return ints_atoms_[i].Z; },
+                        [&](int i) -> double& {
+                            return last_grad_.forces(i, d);
+                        });
+            }
+        }
         // Republish embedding-site forces for the public accessor.
         embed_site_forces_.clear();
         if (last_grad_.embedding_forces.size() > 0) {

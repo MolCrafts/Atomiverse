@@ -72,7 +72,7 @@ pressures in the run's pressure unit (``real`` atm, ``metal`` bar,
 positive = compressive). Left at ``None``, ``bulk_mod``, ``ptol`` and
 ``stol`` are 1, 1e-5 and 1e-4 eV/Å³ expressed in the run's style.
 
-Three things follow, none of which the API can check for you:
+Three details matter when configuring a run:
 
 * **The force source must write that virial.** The classical evaluators
   (``PairLJCut``, ``PairCoulCut``, ``CoulLong`` + ``KSpacePME``, the bonded
@@ -82,15 +82,13 @@ Three things follow, none of which the API can check for you:
   or a stress/pressure criterion). With a zero virial the cell simply never
   moves, and a ``PressureConverged(P_target=0)`` reports success on the
   untouched cell.
-* **The first iteration is a free one.** A step is computed from the stress
-  the *previous* iteration's force evaluation left behind, and iteration 0 has
-  no such evaluation — it reads whatever the frame arrived with, which is zero
-  on a freshly built one. At the default ``P_target=0`` that makes its scale
-  factor exactly 1, so the cell starts moving on iteration 1.
-* **Match the criterion to the algorithm.** A relaxer publishes its pressure
-  residual into the metric slot ``ForceConverged`` reads as a force, so that
-  pairing does not fail loudly — it silently compares a pressure against a
-  tolerance meant for a force.
+* **The first iteration uses the initial virial.** Minimize evaluates the
+  starting geometry before any step, even with an iteration budget of zero.
+  Each subsequent update uses the virial of the last evaluated geometry.
+* **Match the criterion to the algorithm.** Force and displacement metrics
+  measure actual atomic forces and motion. A pressure or stress criterion
+  reads the virial separately. For joint relaxation both criteria must be
+  satisfied when both are installed.
 
 Evaluators, and running under the MPI launcher
 ----------------------------------------------
@@ -219,11 +217,11 @@ class Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
         The slot is singular — ``LBFGS``, ``CG``, ``FIRE`` and the four
-        variable-cell relaxers are alternatives. A relaxer moves the *box*,
-        so pair it with ``PressureConverged`` or ``StressConverged``:
-        ``ForceConverged`` would judge a quantity the relaxer is not driving.
-        A relaxer also needs a force source that writes the virial, and skips
-        its first iteration — see this module's docstring for both gates.
+        variable-cell relaxers are alternatives. Pair a cell relaxer with
+        ``PressureConverged`` or ``StressConverged``. For joint relaxation,
+        add ``ForceConverged`` to check atomic motion as well.
+        A relaxer needs a force source that writes the virial starting
+        with the initial geometry.
         """
         if self.device == "cuda":
             supported = getattr(_cpp, "_CudaSteepestDescent", None)
@@ -287,9 +285,8 @@ class Minimize:
     def add_criterion(self, criterion: object) -> Minimize:
         """Attach a termination criterion (``Driver::add_criterion``).
 
-        The slot is plural and the verdicts compose by severity
-        (Stop > Converged > Continue), which is how a joint atom-plus-cell
-        relaxation gets both a force and a pressure test.
+        All convergence requirements must pass on the same step. A stop
+        request takes precedence even when all requirements pass.
         """
         if self.device == "cuda" and type(criterion) is not _cpp.ForceConverged:
             raise TypeError("CUDA molecular Minimize supports ForceConverged only")

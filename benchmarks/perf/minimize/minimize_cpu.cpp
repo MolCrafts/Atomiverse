@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/minimize/minimize_cpu.cpp
-/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE)
+/// @brief minimize.cpu: CPU minimizer cost per iteration (L-BFGS, CG, FIRE, SD)
 ///        and force-phase launch counts.
 ///
 /// Variant MODEL-STYLE. Models:
@@ -34,18 +34,25 @@
 #include <vector>
 
 #include "../harness/perf.h"
+#include "../md/lj_liquid.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/cell_relax.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
+#include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "cell_lj.h"
 
 namespace {
 
@@ -220,33 +227,6 @@ cpu::Frame rosen_frame(int n) {
     return f;
 }
 
-constexpr double kLjCutoff = 2.5, kLjSkin = 0.3;
-const double kFccA = std::cbrt(4.0 / 0.8); // fcc at reduced density 0.8
-constexpr double kFccBasis[4][3] = {
-    {0, 0, 0}, {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0}};
-
-cpu::Frame lj_frame(int side) {
-    const int n = 4 * side * side * side;
-    cpu::Frame f(n);
-    f.box = cpu::Box::cubic(side * kFccA);
-    for (int i = 0; i < n; ++i) {
-        const int cell = i / 4, b = i % 4;
-        f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_type)[i] = 1;
-        f.span(kAtom_mass)[i] = 1.0;
-        f.span(kAtom_x)[i] = (cell / (side * side) + kFccBasis[b][0] + 0.25
-                              + 0.04 * std::sin(i * 1.7))
-                             * kFccA;
-        f.span(kAtom_y)[i] = ((cell / side) % side + kFccBasis[b][1] + 0.25
-                              + 0.04 * std::sin(i * 2.3))
-                             * kFccA;
-        f.span(kAtom_z)[i] =
-            (cell % side + kFccBasis[b][2] + 0.25 + 0.04 * std::sin(i * 3.1))
-            * kFccA;
-    }
-    return f;
-}
-
 /// Energy per atom [ε] of the perfect fcc lattice under the shifted LJ
 /// (ε = σ = 1, cutoff 2.5): a direct sum over lattice vectors.
 double fcc_energy_per_atom() {
@@ -292,6 +272,8 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style,
         opt.set_optimizer(cpu::minimizer::CG{});
     else if (style == "fire")
         opt.set_optimizer(cpu::minimizer::FIRE{});
+    else if (lj && style == "sd")
+        opt.set_optimizer(cpu::minimizer::SteepestDescent{0.001});
     else
         throw UsageError("unknown minimizer style " + std::string(style));
     if (lj) {
@@ -317,12 +299,64 @@ double lj_energy(cpu::Frame f) {
     return f.meta.get(kEnergy);
 }
 
+// Same displaced lattice and long-minus-short interval as minimize.lbfgs.
+ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
+                  Backend::cpu,
+                  Scope::difference,
+                  "CPU L-BFGS iterations on the displaced LJ liquid",
+                  {"lbfgs", "lbfgs-ls"},
+                  0.03,
+                  2e-5}) {
+    using namespace atv_perf::liquid;
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const int side = s.size(16);
+    if (side < 1 || side * std::cbrt(1.0 / 0.0177) < 2 * kCutoff)
+        throw UsageError("LJ box must span at least twice the cutoff");
+    Counts counts;
+    double final = 0;
+    Probe probe{counts, true};
+    auto minimize = [&](BigInt budget) {
+        auto frame = displaced(side);
+        cpu::minimizer::Minimize opt;
+        opt.set_units("metal");
+        if (s.threads() > 0)
+            opt.set_threads(s.threads());
+        opt.set_neighbor(cpu::md::NeighborList<>{kCutoff});
+        opt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
+        cpu::minimizer::LBFGS lbfgs{5, 0.01, 10};
+        using cpu::minimizer::LineSearchMode;
+        lbfgs.line_search(s.variant() == "lbfgs-ls" ? LineSearchMode::Armijo
+                                                    : LineSearchMode::Fixed,
+                          1e-4, 0.9, 0.1, 1e-6);
+        opt.set_optimizer(std::move(lbfgs));
+        counts = {};
+        opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
+        opt.build();
+        const auto moves = opt.run(frame, budget);
+        final = frame.meta.get(kEnergy);
+        return moves;
+    };
+    s.warmup([&] {
+        if (minimize(2) != 2)
+            throw std::runtime_error("CPU L-BFGS stopped during warmup");
+    });
+    if (minimize(0) != 0)
+        throw std::runtime_error("CPU L-BFGS moved at zero budget");
+    const double initial = final;
+    measure_lbfgs(s, side, minimize);
+    s.metric("force_evaluations",
+             counts.initial + counts.trials + counts.committed, "count");
+    s.metric("final_energy", final, "eV");
+    s.check_invariant("energy_increase", std::max(0.0, final - initial), 0.0,
+                      "eV", "L-BFGS descends from the displaced lattice");
+}
+
 ATV_PERF_CASE(s, {"minimize.cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
-                  {"lj-lbfgs", "lj-cg", "lj-fire", "rosen-lbfgs", "rosen-cg",
-                   "rosen-fire"},
+                  {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs",
+                   "rosen-cg", "rosen-fire"},
                   0.03,
                   1e-5}) {
     // The per-step [info] lines would time the console, not the optimizer.
@@ -407,6 +441,54 @@ ATV_PERF_CASE(s, {"minimize.cpu",
                        "(positive definite verified); |F| < 1e-8 bounds "
                        "f - f_min far below 1e-10");
     }
+}
+
+// Same perturbed FCC liquid density as minimize.cpu. Count every force
+// evaluation, including setup, and report time per complete run so early
+// termination cannot be mistaken for a faster iteration.
+ATV_PERF_CASE(s,
+              {"minimize.cell-cpu",
+               Backend::cpu,
+               Scope::warm_e2e,
+               "Variable-cell relaxation of periodic LJ at reduced density 0.8",
+               {"iso", "aniso", "joint"},
+               0.03,
+               1e-5}) {
+    log_init(LogConfig{.level = spdlog::level::warn});
+    const BigInt budget = s.steps(10);
+    Counts counts;
+    Probe probe{counts, true};
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    if (s.threads() > 0)
+        opt.set_threads(s.threads());
+    constexpr double gain = 0.001;
+    if (s.variant() == "aniso") {
+        opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{0, gain});
+        opt.add_criterion(cpu::StressConverged{0, 1e-10});
+    } else {
+        if (s.variant() == "joint") {
+            cpu::minimizer::JointIsotropicRelax joint(0, 0.002);
+            joint.alpha0 = gain;
+            opt.set_optimizer(std::move(joint));
+            opt.add_criterion(cpu::ForceConverged{});
+        } else {
+            opt.set_optimizer(cpu::minimizer::IsotropicCellRelax{0, gain});
+        }
+        opt.add_criterion(cpu::PressureConverged{0, 1e-10});
+    }
+    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff}.set_energy_shift(false));
+    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
+    opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
+    opt.build();
+    const auto done = measure_cell(s, [&](cpu::Frame& frame) {
+        counts = {};
+        return opt.run(frame, budget);
+    });
+    const auto calls = counts.initial + counts.trials + counts.committed;
+    s.metric("force_evaluations", calls, "count");
+    s.check_invariant("extra_evaluations", calls - done - 1, 0, "count",
+                      "one initial force evaluation plus one per cell update");
 }
 
 } // namespace

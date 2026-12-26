@@ -32,6 +32,41 @@ cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
 rhf.run(frame);                       // same Frame, same key, same units
 ```
 
+### Choosing the angular convention
+
+Use `cpu::scf::BasisSet::Def2TZVPPD` for spherical orbitals or
+`cpu::scf::BasisSet::Def2TZVPPDCartesian` to keep every Cartesian component.
+Both choices use the same radial contractions and core potentials. The
+choice applies to every shell. A g shell has nine spherical functions or
+15 Cartesian functions, so switching conventions changes the variational
+space and can change the energy. Match the convention when comparing
+energies or forces to another program.
+
+Small force components can remain sensitive to orbital changes after
+the energy has converged. For Cartesian g shells, CPU `RHF.forces(frame)`
+requires the orbital residual to fall below the smaller of `1e-11` and
+the orbital tolerance (positive `conv_tol_grad`, otherwise `sqrt(tol)`).
+This cap does not apply to energy-only calls. Increase `max_iter` if
+the tighter check requires more iterations.
+
+CUDA `RHF.forces(frame)` uses the same convergence checks as CUDA RHF
+energy calculations. The density residual and the absolute energy
+change in Hartree must each fall below `tol`, and the orbital residual
+must fall below `sqrt(tol)`. For example, `tol=1e-12` gives an orbital
+residual limit of `1e-6`.
+
+With an HF build, select the same conventions in Python by name.
+
+```python
+from atomiverse.scf import RHF
+
+spherical = RHF(basis="def2-TZVPPD")
+cartesian = RHF(basis="def2-TZVPPD-Cartesian")
+print(spherical.basis, cartesian.basis)
+```
+
+### Open shells
+
 Open shell is the same shape. `n_alpha` and `n_beta` are constructor
 arguments, and `run` / `forces` still take one `cpu::Frame`:
 
@@ -51,22 +86,12 @@ mathematics: the code is compact and the linear algebra stays close to the
 physics. The CUDA path keeps the calculation device-resident; for the shells
 its kernels cover, no scientific data returns to the host mid-SCF.
 
-!!! warning "The CUDA SCF covers far less than the CPU one"
+!!! warning "Check the method and basis before switching"
 
-    The shape is the same; the coverage is not. Device Hartree–Fock is
-    `cuda::scf::RHF` and `cuda::scf::UHF` — there is no `RKS`, `UKS`,
-    `ROHF`, or `GHF` on device. Device-native integrals and analytic forces
-    cover Cartesian RHF shells with l ≤ 3 (`launch_*_sp` / `launch_*_lgt1`,
-    spherical def2 / cc via CartToSph) and UHF on STO-3G s/p.
-    `cuda::scf::UHF` **throws** outside that envelope
-    (`launch_eri_sp`, `launch_uhf_forces_sp`). `cuda::scf::RHF` throws
-    `launch_eri_g` (l ≥ 4) or
-    `launch_rhf_forces_lgt1` (forces outside STO-3G l ≤ 1) and does not fill
-    ERIs on the host. The plane-wave
-    backend is similarly narrower on device
-    than on host (LDA, spin-unpolarized). The
-    [roadmap](../roadmap/index.md) is the per-method statement of what each
-    backend actually does.
+    Consult the [Hartree–Fock roadmap](../roadmap/hartree-fock.md) for
+    angular momentum, effective core potential, and gradient coverage.
+    Unsupported bases raise an exception. Device RHF keeps the integrals
+    on the GPU throughout the solve.
 
 Either method also binds as an evaluator inside an outer driver, again with the
 same call on both devices:

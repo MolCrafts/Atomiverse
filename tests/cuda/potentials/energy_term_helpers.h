@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cmath>
+#include <initializer_list>
 #include <type_traits>
 
 #include <gtest/gtest.h>
@@ -19,6 +20,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "cuda/precision_helpers.h"
 
@@ -151,6 +153,49 @@ void expect_bonded_term(CpuStyle cpu_style, CudaStyle cuda_style,
     cuda::to_cpu(input.frame, host);
     cuda_style.destroy({input.context, input.frame});
     expect_only_term(host, cpu_frame, term, kParity);
+}
+
+/// Compare a single launch on chains with exactly representable coordinates.
+template <class CpuStyle, class CudaStyle>
+void expect_torsion_parity(
+    ATV::cpu::Frame& frame, CpuStyle ref, CudaStyle style,
+    std::initializer_list<const ATV::MetaKey<double>*> terms) {
+    using namespace ATV;
+    ChainsDeviceInput input(frame);
+    cpu::Context ctx;
+    ref.build({ctx, frame});
+    ref.launch({ctx, frame, 0, 0});
+    ref.destroy({ctx, frame});
+    style.build({input.context, input.frame});
+    style.launch({input.context, input.frame, 0, 0});
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    auto result = chains_frame();
+    cuda::to_cpu(input.frame, result);
+    style.destroy({input.context, input.frame});
+    for (const auto* term : terms) {
+        const double energy = frame.meta.get(*term);
+        ASSERT_GT(std::abs(energy), 0);
+        EXPECT_NEAR(result.meta.get(*term), energy, 1e-9 * std::abs(energy));
+    }
+    // At most two tuples per atom truncate under one force tick each.
+    constexpr double force_floor =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double
+            ? 0.0
+            : 2 * cuda::kForceFixedResolution;
+    for (auto axis : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        const auto cpu_force = frame.span(axis);
+        const auto gpu_force = result.span(axis);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            EXPECT_NEAR(gpu_force[i], cpu_force[i],
+                        std::max(1e-9 * std::abs(cpu_force[i]), force_floor))
+                << "atom " << i;
+    }
+    for (int i = 0; i < 6; ++i) {
+        const double expected = frame.meta.get(kStress)[i];
+        EXPECT_NEAR(result.meta.get(kStress)[i], expected,
+                    1e-9 * std::abs(expected))
+            << i;
+    }
 }
 
 } // namespace atv_test::potentials
