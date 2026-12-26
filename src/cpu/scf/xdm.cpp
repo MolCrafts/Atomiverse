@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include <algorithm>
 #include <numeric>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu::scf {
 namespace {
@@ -223,7 +224,6 @@ double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
                         std::inner_product(half_grad.begin(), half_grad.end(),
                                            half_grad.begin(), 0.);
                     const double b = math::hole(rho, (lap + grad2 / rho) / 3);
-                    std::fill(partition.begin(), partition.end(), 1.);
                     double total = 0;
                     bool at_nucleus = false;
                     for (int i = 0; i < n; ++i) {
@@ -235,10 +235,29 @@ double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
                         }
                         density[i] = neutral(*refs[i], scale[i], r[i]);
                         total += density[i];
-                        for (int j = 0; j < i; ++j) {
-                            double x = (r[i] - r[j]) / sep[i * n + j];
+                        // Evaluate each pair once. Each lane owns a different
+                        // partner and a partial product for the current center.
+                        using V = xsimd::batch<double>;
+                        const auto switching = [](auto x) {
                             for (int l = 0; l < 4; ++l)
                                 x *= 1.5 - 0.5 * x * x;
+                            return x;
+                        };
+                        const double* row = sep.data() + std::size_t(i) * n;
+                        V product(1.);
+                        int j = 0;
+                        for (; j + int(V::size) <= i; j += V::size) {
+                            const V x = switching(
+                                (V(r[i]) - V::load_unaligned(r.data() + j))
+                                / V::load_unaligned(row + j));
+                            product *= 0.5 * (1 - x);
+                            auto* partner = partition.data() + j;
+                            (V::load_unaligned(partner) * (0.5 * (1 + x)))
+                                .store_unaligned(partner);
+                        }
+                        partition[i] = xsimd::reduce_mul(product);
+                        for (; j < i; ++j) {
+                            const double x = switching((r[i] - r[j]) / row[j]);
                             partition[i] *= 0.5 * (1 - x);
                             partition[j] *= 0.5 * (1 + x);
                         }
