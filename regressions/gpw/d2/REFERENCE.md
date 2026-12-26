@@ -125,7 +125,7 @@ with a fixed orthorhombic geometry for each solve.
 Subtracting two independently converged totals exposes roundoff in the
 electronic terms even when the D2 force difference is exactly zero, as
 for the first self shell. The restricted single-grid path reduces scalar
-energies in parallel passes of up to 256 partials per block. For periodic density and
+energies in parallel passes of up to 256 partials per block. For periodic density, compact potential projection and
 resident forces it splits each scatter contribution x into a coarse part
 c = round(2¹² x) / 2¹² and a signed residual round(2⁷⁶ (x − c)).
 A signed residual overflow transfers ±2⁻¹² to the coarse sum. This keeps
@@ -134,4 +134,6 @@ in atomic units, with rounding of at most 2⁻⁷⁷ per deposit. The residuals
 are combined with the coarse values once after the scatter. Work is
 linear in the number of deposits plus output lanes. The extra word per
 lane reuses the Poisson input buffer before charge assembly for density
-and uses three words per atom for forces.
+and shares a buffer of max(N², 3A) words between compact projection
+and forces for N basis functions and A atoms. This preserves the small
+D2 increments when subtracting independently converged stresses.

@@ -383,6 +383,29 @@ TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
         EXPECT_NEAR(matrix[i], expected[i], 1e-14);
 }
 
+TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation) {
+    const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {0, 1, 2},
+                                                .off = {0, 1, 2, 3},
+                                                .fu = {0, 0, 0},
+                                                .fv = {1, 1, 1},
+                                                .npts = 3,
+                                                .weight = 1};
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, 1, boundary.stream);
+    const auto* field =
+        buffers.upload(std::vector<double>{1, 0x1p-60, -1}, boundary.stream);
+    auto* output = buffers.upload(std::vector<double>{0}, boundary.stream);
+    workspace.integrate(field, output);
+    workspace.integrate(field, output);
+    double value;
+    check_cuda(cudaMemcpyAsync(&value, output, sizeof(value),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    EXPECT_EQ(value, 0x1p-60);
+}
+
 TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState) {
     using ATV::cuda::gpw::internal::AoForceEntry;
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
