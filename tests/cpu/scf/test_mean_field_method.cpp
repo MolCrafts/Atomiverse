@@ -330,7 +330,9 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     auto frame = make_h2o();
     constexpr auto basis = BasisSet::STO3G;
     constexpr int charge = 1, n_alpha = 5, n_beta = 4;
-    const internal::IntegralWorkspace ints{frame, basis, charge, false};
+    // The explicit AO density must use the same unit-norm contractions as UHF.
+    const internal::IntegralWorkspace ints{
+        frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
     const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
     const internal::DensityBuilder density;
     SCFInitialGuess guess;
