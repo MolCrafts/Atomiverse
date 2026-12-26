@@ -69,7 +69,7 @@ def boundaries(pin, device):
     near(columns(frame, ("fx", "fy", "fz")), preserved, 0)
     near(force, preserved, 0)  # the returned array owns its memory
     assert len(method.last_result().forces_ev_a) == 0
-    evaluation = av.Evaluate(device=device).set_evaluator(method)
+    evaluation = av.Evaluate(device=device, units="metal").set_evaluator(method)
     evaluation.run(frame)
     check_pin(method, frame, pin)
     # The method keeps its public result and remains valid after owner cleanup.
@@ -99,6 +99,7 @@ def copy_state(frame):
         atoms.insert(key, np.array(frame["atoms"][key], copy=True))
     copied["atoms"] = atoms
     copied.box = frame.box
+    copied.meta["units_style"] = frame.meta["units_style"]
     return copied
 
 
@@ -114,10 +115,11 @@ def md_edits(pin, device, driver, method, frame, pins):
     x[1] += .013
     frame["atoms"].insert("x", x)
     vz = np.array(frame["atoms"]["vz"], copy=True)
-    vz[0] -= .0003
+    vz[0] -= .3
     frame["atoms"].insert("vz", vz)
     reference = copy_state(frame)
-    restart = av.MD(dt=.01, device=device)
+    # Metal units use ps, so 0.01 fs is 1e-5 ps.
+    restart = av.MD(dt=1e-5, device=device, units="metal")
     restart.set_evaluator(method_for(pin, device))
     driver.run(frame, 1)
     restart.run(reference, 1)
@@ -171,7 +173,8 @@ def composition(pin, device, pins):
     if hasattr(_cpp, "MD") and (device == "cpu" or hasattr(_cpp, "_CudaMD")):
         split_frame, whole_frame = frame_for(pin), frame_for(pin)
         split_method, whole_method = method_for(pin, device), method_for(pin, device)
-        split, whole = av.MD(dt=.01, device=device), av.MD(dt=.01, device=device)
+        split = av.MD(dt=1e-5, device=device, units="metal")
+        whole = av.MD(dt=1e-5, device=device, units="metal")
         split.set_evaluator(split_method)
         whole.set_evaluator(whole_method)
         split.run(split_frame, 0)
@@ -196,7 +199,7 @@ def composition(pin, device, pins):
         frame, method = frame_for(pin), method_for(pin, device)
         optimizer = (av.LBFGS(alpha0=.01) if device == "cpu" else
                      av.SteepestDescent(alpha=.01, device=device))
-        minimize = av.Minimize(device=device)
+        minimize = av.Minimize(device=device, units="metal")
         minimize.set_optimizer(optimizer)
         minimize.set_evaluator(method)
         minimize.add_criterion(av.ForceConverged(1e-10))
