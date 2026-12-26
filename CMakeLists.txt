@@ -507,6 +507,11 @@ if(ATV_BUILD_FEM)
 endif()
 
 if(ATV_BUILD_MINIMIZER)
+    # Keep products separate in the cancellation-sensitive tangent projection.
+    set_property(SOURCE src/cpu/minimize/projected_gradient.cpp APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>")
+    set_property(SOURCE src/cuda/minimize/projected_gradient.cu APPEND PROPERTY
+        COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp

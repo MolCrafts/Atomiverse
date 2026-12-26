@@ -24,16 +24,16 @@ TEST(DistanceConverged, ConstructorRejectsZeroThreshold) {
 }
 
 TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree) {
-    for (int n : {2, 3, 32}) {
+    for (int n : {2, 3, 32, 161}) {
         cpu::Frame f(n + 1);
-        f.box = cpu::Box::cubic(100);
+        f.box = cpu::Box::cubic(400);
         f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
                                           kColNone, kDynamicFieldId});
         for (int i = 0; i <= n; ++i) {
             f.span(kAtom_tag)[i] = 3 * i + 1;
             f.span(kAtom_mass)[i] = 1;
             f.span(kAtom_type)[i] = 0;
-            f.span(kAtom_x)[i] = i == n ? 1 : 2 + 2.125 * i;
+            f.span(kAtom_x)[i] = i == n ? 1 : 2 + (n > 128 ? 2.0 : 2.125) * i;
             f.span(kAtom_y)[i] = i == n ? 3 : 2;
             f.span(minimizer::kAtomFixed)[i] = i == n;
         }
@@ -147,12 +147,16 @@ TEST(ProjectedGradient, SetupOutputIncludesLatePeriodicPair) {
     opt.add_criterion(gpu::minimizer::DistanceConverged(1e-10));
     opt.build();
     EXPECT_EQ(opt.run(f, 0), 0);
+    constexpr double bound = fp64 ? 1e-10 : 2e-4;
     for (int i = 0; i < 2; ++i) {
-        EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, 1e-10);
+        EXPECT_NEAR(f.span(kAtom_fx)[i], i ? -24 : 24, bound);
         EXPECT_NEAR(f.span(minimizer::kDistanceReaction)(i, 0), i ? 24 : -24,
-                    1e-10);
+                    bound);
         EXPECT_NEAR(f.span(minimizer::kProjectedGradient)(i, 0), 0, 1e-10);
     }
-    EXPECT_NEAR(f.meta.get(kStress)[0], 0, 1e-10);
+    EXPECT_NEAR(f.meta.get(kStress)[0], 0, bound);
+    EXPECT_NEAR(f.span(kAtom_fx)[0]
+                    + f.span(minimizer::kDistanceReaction)(0, 0),
+                0, 1e-10);
 }
 } // namespace

@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/projected_gradient.cuh"
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <limits>
 #include <numeric>
 #include <set>
@@ -33,6 +34,7 @@ struct Row {
 };
 struct Search {
     SystemScalars saved;
+    double reduction;
     double slope, maximum, residual, alpha;
     int invalid;
     bool accepted, done, failed, error;
@@ -159,10 +161,24 @@ __device__ bool factor(Workspace w, Edge* edges, int n) {
     }
     return true;
 }
-__device__ double total(double local) {
+// The same sparse solver runs on a block for short independent trees and
+// a resident cooperative grid when the rows span multiple blocks.
+template <class Group>
+__device__ double total(Group team, Search* search, double local) {
     __shared__ Reduce::TempStorage temp;
     __shared__ double result;
     double sum = Reduce(temp).Sum(local);
+    if constexpr (std::is_same_v<Group, cooperative_groups::grid_group>) {
+        if (!team.thread_rank())
+            search->reduction = 0;
+        team.sync();
+        if (!threadIdx.x)
+            atomicAdd(&search->reduction, sum);
+        team.sync();
+        double value = search->reduction;
+        team.sync();
+        return value;
+    }
     if (!threadIdx.x)
         result = sum;
     __syncthreads();
@@ -170,24 +186,25 @@ __device__ double total(double local) {
     __syncthreads();
     return value;
 }
-__device__ bool conjugate_gradient(Workspace w, ComponentRange g) {
+template <class Group>
+__device__ bool conjugate_gradient(Group team, Workspace w, ComponentRange g) {
     auto* edges = w.edges + g.start;
     double sum = 0;
-    for (int k = threadIdx.x; k < g.count; k += block) {
+    for (int k = team.thread_rank(); k < g.count; k += team.size()) {
         auto& e = edges[k];
         e.lambda = 0;
         e.direction = e.residual / e.diag;
         sum += e.residual * e.direction;
     }
-    double rr = total(sum), threshold = rr * 1e-28;
+    double rr = total(team, w.search, sum), threshold = rr * 1e-28;
     for (BigInt iter = 0; iter < 4LL * g.count && rr > threshold; ++iter) {
-        for (int k = threadIdx.x; k < g.atoms; k += block) {
+        for (int k = team.thread_rank(); k < g.atoms; k += team.size()) {
             int i = w.vertices[g.first + k];
             w.rows[i].work = w.mobile(i) ? w.gather(i, true) : Vector{};
         }
-        __syncthreads();
+        team.sync();
         sum = 0;
-        for (int k = threadIdx.x; k < g.count; k += block) {
+        for (int k = team.thread_rank(); k < g.count; k += team.size()) {
             auto& e = edges[k];
             Vector delta{};
             for (int a = 0; a < 3; ++a)
@@ -195,58 +212,79 @@ __device__ bool conjugate_gradient(Workspace w, ComponentRange g) {
             e.product = dot(e.r, delta);
             sum += e.direction * e.product;
         }
-        double curvature = total(sum);
+        double curvature = total(team, w.search, sum);
         if (!(curvature > 0) || !isfinite(curvature))
             return false;
         sum = 0;
-        for (int k = threadIdx.x; k < g.count; k += block) {
+        for (int k = team.thread_rank(); k < g.count; k += team.size()) {
             auto& e = edges[k];
             e.lambda += rr / curvature * e.direction;
             e.residual -= rr / curvature * e.product;
             sum += e.residual * e.residual / e.diag;
         }
-        double next = total(sum);
-        for (int k = threadIdx.x; k < g.count; k += block) {
+        double next = total(team, w.search, sum);
+        for (int k = team.thread_rank(); k < g.count; k += team.size()) {
             auto& e = edges[k];
             e.direction = e.residual / e.diag + next / rr * e.direction;
         }
-        __syncthreads();
+        team.sync();
         rr = next;
     }
     return isfinite(rr) && rr <= threshold;
 }
-__global__ void coupled(Workspace w, int first, Box box, bool tangent) {
+template <class Group>
+__device__ void solve_component(Group team, Workspace w, ComponentRange g,
+                                Box box, bool tangent) {
     if (w.search->done || (!tangent && w.search->accepted))
         return;
-    auto g = w.groups[first + blockIdx.x];
     auto* edges = w.edges + g.start;
     for (int it = 0;; ++it) {
         bool ok = true, valid = true;
-        for (int k = threadIdx.x; k < g.count; k += block) {
+        for (int k = team.thread_rank(); k < g.count; k += team.size()) {
             auto& e = edges[k];
             ok &= linearize(w, e, box, tangent);
             valid &= e.diag > 0 && isfinite(e.diag);
         }
-        if (!__syncthreads_and(valid))
-            break;
-        bool feasible = __syncthreads_and(ok);
+        bool feasible;
+        if constexpr (std::is_same_v<Group, cooperative_groups::grid_group>) {
+            if (total(team, w.search, !valid) > 0)
+                break;
+            feasible = total(team, w.search, !ok) == 0;
+        } else {
+            if (!__syncthreads_and(valid))
+                break;
+            feasible = __syncthreads_and(ok);
+        }
         if (tangent && !feasible)
             break;
         if (g.count <= dense_limit ? !factor(w, edges, g.count)
-                                   : !conjugate_gradient(w, g))
+                                   : !conjugate_gradient(team, w, g))
             break;
         if (tangent || feasible)
             return;
         if (it == w.projections)
             break;
-        for (int k = threadIdx.x; k < g.atoms; k += block) {
+        for (int k = team.thread_rank(); k < g.atoms; k += team.size()) {
             int i = w.vertices[g.first + k];
             correct(w, i, w.gather(i, false));
         }
-        __syncthreads();
+        team.sync();
     }
-    if (!threadIdx.x)
+    if (!team.thread_rank())
         atomicExch(&w.search->invalid, 1);
+}
+
+__global__ void coupled(Workspace w, int first, Box box, bool tangent) {
+    solve_component(cooperative_groups::this_thread_block(), w,
+                    w.groups[first + blockIdx.x], box, tangent);
+}
+__global__ void large_trees(Workspace w, int first, int end, Box box,
+                            bool tangent) {
+    auto grid = cooperative_groups::this_grid();
+    for (int i = first; i < end; ++i) {
+        solve_component(grid, w, w.groups[i], box, tangent);
+        grid.sync();
+    }
 }
 
 __global__ void load_rows(Workspace w, Frame::Atoms a, ForceFault* fault,
@@ -265,8 +303,20 @@ __global__ void load_rows(Workspace w, Frame::Atoms a, ForceFault* fault,
     r.physical[0] = a.fx[i];
     r.physical[1] = a.fy[i];
     r.physical[2] = a.fz[i];
+    // Correct division rounding before subtracting nearly equal reactions.
+    // The two-word codec retains the low ticks lost by rounding the sum.
+    auto force = []<class Word>(Word word) {
+        double value = decode_force<double, true>(word);
+        if constexpr (std::is_same_v<Word, ForceWords>) {
+            const double residual =
+                fma(-value, kForceFixedScale, double(word.coarse))
+                + double(word.residual) / kResidualScale;
+            value += residual / kForceFixedScale;
+        }
+        return value;
+    };
     for (int d = 0; d < 3; ++d)
-        r.force[d] = decode_force<double>(r.physical[d]);
+        r.force[d] = force(r.physical[d]);
 }
 
 __global__ void propose(Workspace w) {
@@ -396,7 +446,7 @@ __global__ void commit_measure(Workspace w, SystemScalars* scalars,
 
 struct ProjectedGradient::State {
     Workspace w{};
-    int singles = 0, groups = 0;
+    int singles = 0, groups = 0, trees = 0, resident_blocks = 0;
     ~State() {
         cudaFree(w.rows);
         cudaFree(w.edges);
@@ -410,9 +460,21 @@ struct ProjectedGradient::State {
         if (singles)
             dimers<<<grid_size(singles, block), block, 0, stream>>>(
                 w, singles, box, tangent);
-        if (groups > singles)
-            coupled<<<groups - singles, block, 0, stream>>>(w, singles, box,
-                                                            tangent);
+        if (trees > singles)
+            coupled<<<trees - singles, block, 0, stream>>>(w, singles, box,
+                                                           tangent);
+        if (resident_blocks) {
+            void* args[]{&w, &trees, &groups, &box, &tangent};
+#ifdef ATV_GPU_HIP
+            ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+                reinterpret_cast<const void*>(large_trees), resident_blocks,
+                block, args, 0, stream));
+#else
+            ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
+                reinterpret_cast<const void*>(large_trees), resident_blocks,
+                block, args, 0, stream));
+#endif
+        }
     }
 };
 
@@ -500,6 +562,26 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx) {
     state.singles = std::partition(groups.begin(), groups.end(),
                                    [](auto g) { return g.count == 1; })
                     - groups.begin();
+    auto first_tree =
+        std::partition(groups.begin() + state.singles, groups.end(),
+                       [](auto g) { return g.count <= block; });
+    state.trees = first_tree - groups.begin();
+    if (first_tree != groups.end()) {
+        int device, sms, active;
+        ATV_CUDA_CHECK(cudaGetDevice(&device));
+        ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+            &sms, cudaDevAttrMultiProcessorCount, device));
+        ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+            &active, large_trees, block, 0));
+        int largest = 0;
+        for (auto it = first_tree; it != groups.end(); ++it)
+            largest = std::max(largest, it->atoms);
+        state.resident_blocks =
+            std::min(active * sms, int(grid_size(largest, block)));
+        if (!state.resident_blocks)
+            throw std::runtime_error(
+                "No resident blocks for distance projection");
+    }
     std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
     auto cursor = offsets;
     for (int k = 0; k < w.m; ++k) {

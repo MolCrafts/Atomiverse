@@ -194,13 +194,21 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
                 if (iter == projections_)
                     return false;
             }
+            // Accumulate the Newton displacement before adding it to a
+            // potentially much larger absolute coordinate.
+            for (const auto& e : group)
+                work_[e.i] = work_[e.j] = {0, 0, 0};
             for (const auto& e : group) {
                 auto delta = e.r * e.lambda;
-                if (mobile_[e.i])
-                    x_[e.i] = x_[e.i] - delta;
-                if (mobile_[e.j])
-                    x_[e.j] = x_[e.j] + delta;
+                work_[e.i] = work_[e.i] + delta;
+                work_[e.j] = work_[e.j] - delta;
             }
+            for (const auto& e : group)
+                for (int i : {e.i, e.j}) {
+                    if (mobile_[i])
+                        x_[i] = x_[i] - work_[i];
+                    work_[i] = {0, 0, 0};
+                }
             if constexpr (sizeof(StorageReal) < sizeof(double)) {
                 for (const auto& e : group)
                     for (int i : {e.i, e.j})

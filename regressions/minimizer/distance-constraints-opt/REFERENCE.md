@@ -93,10 +93,13 @@ use a fractional length tolerance of 5e-6 and absolute differences up to
 2e-4 for the 32-atom chain and shorter graphs in the same units.
 
 The component graph uses the same host tag resolution as the CPU method.
-A thread handles each independent dimer. A block follows one coupled
+A thread handles each independent dimer. A block follows one short coupled
 component through Newton corrections. For small graphs the lanes factor
 one row each in shared memory. For larger trees they alternate edge and
-vertex passes over signed incidence lists. Each vertex gathers its incident
+vertex passes over signed incidence lists. Trees exceeding a block use a
+cooperative grid sized to the largest tree and capped by device occupancy.
+Grid barriers separate incidence passes, and block sums accumulate into a
+shared device scalar for each CG reduction. Each vertex gathers its incident
 terms of $WJ^T p$ before each edge computes its row of $JWJ^T p$. The work
 bounds above are unchanged and workspace is linear outside the bounded
 local factors. Block reductions combine the slope, maxima and virial.
