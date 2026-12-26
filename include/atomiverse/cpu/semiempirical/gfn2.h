@@ -75,7 +75,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     struct SolveOut;
     SolveOut solve(const LaunchContext& ctx);
 
-    linalg::RealMatrix inverse_cholesky_, orbitals_;
+    linalg::RealMatrix inverse_cholesky_, orbitals_, reference_fock_;
     linalg::RealVector energies_;
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;

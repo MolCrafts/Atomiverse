@@ -1175,7 +1175,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     const int lwork = static_cast<int>(work_.size());
     const int liwork = static_cast<int>(iwork_.size());
     const double one = 1.0;
-    auto solve_occupied = [&] {
+    auto diagonalize = [&](int columns) {
         if (!std::all_of(H.data(), H.data() + H.size(), finite))
             throw std::invalid_argument("GFN2: non-finite Fock matrix");
         // Reduce L^-1 H L^-T = Q T Q^T in place. build_fock overwrites H.
@@ -1192,18 +1192,43 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         check(info, "dstedc");
         if (!std::all_of(eps_mo.begin(), eps_mo.end(), finite))
             throw std::runtime_error("GFN2: non-finite eigenvalue");
-        // Only occupied columns enter the density and its energy-weighted
-        // counterpart. Backtransform those columns as C = L^-T Q Z_occ.
-        if (n_occ == 0)
+        if (columns == 0)
             return;
-        dormtr_("L", "L", "N", &n_ao, &n_occ, H.data(), &n_ao,
+        dormtr_("L", "L", "N", &n_ao, &columns, H.data(), &n_ao,
                 reflectors_.data(), Cmat.data(), &n_ao, work_.data(), &lwork,
                 &info);
         check(info, "dormtr");
-        dtrmm_("L", "L", "T", "N", &n_ao, &n_occ, &one, inverse, &n_ao,
+        dtrmm_("L", "L", "T", "N", &n_ao, &columns, &one, inverse, &n_ao,
                Cmat.data(), &n_ao);
     };
     auto& P = density_;
+    const int n_virt = n_ao - n_occ;
+    // Predict only intermediate SCC densities about a fully diagonalized
+    // reference. The virtual-occupied block has no intra-band denominators.
+    auto predict = [&] {
+        using linalg::internal::gemm;
+        for (std::size_t i = 0; i < H.size(); ++i)
+            H.data()[i] -= reference_fock_.data()[i];
+        const double* occ = Cmat.data();
+        const double* virt = occ + U(n_occ) * U(n_ao);
+        double* rotation = work_.data();
+        gemm('N', 'N', n_ao, n_occ, n_ao, 1., H.data(), n_ao, occ, n_ao, 0.,
+             P.data(), n_ao);
+        gemm('T', 'N', n_virt, n_occ, n_ao, 1., virt, n_ao, P.data(), n_ao, 0.,
+             rotation, n_virt);
+        for (int i = 0; i < n_occ; ++i)
+            for (int a = 0; a < n_virt; ++a)
+                rotation[U(i) * U(n_virt) + U(a)] /=
+                    eps_mo(i) - eps_mo(n_occ + a);
+        // C_trial = C_occ + C_virt K. Quadratic terms are discarded on
+        // refresh, before the residual can certify convergence.
+        std::copy_n(occ, U(n_occ) * U(n_ao), H.data());
+        gemm('N', 'N', n_ao, n_occ, n_virt, 1., virt, n_ao, rotation, n_virt,
+             1., H.data(), n_ao);
+    };
+    double previous = 1.0;
+    double refresh = 0.0;
+    bool predicting = false;
     unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
     std::vector<double> x_in(nmix, 0.0);
     SolveOut out;
@@ -1225,19 +1250,47 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             build_fock();
         },
         [&] {
-            solve_occupied();
-            // P = 2 C_occ C_occ^T. BLAS overwrites both triangles even
-            // for zero occupied orbitals (k = 0, beta = 0).
-            linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0,
-                                   Cmat.data(), n_ao, Cmat.data(), n_ao, 0.0,
-                                   P.data(), n_ao);
-            moments_of(P, dn, mom);
-            x_out = pack(dn, mom);
+            for (;;) {
+                const bool reference =
+                    !predicting && previous < 0.02 && n_occ > 0 && n_virt > 0;
+                if (predicting) {
+                    predict();
+                } else {
+                    if (reference)
+                        std::copy_n(H.data(), H.size(), reference_fock_.data());
+                    diagonalize(reference ? n_ao : n_occ);
+                }
+                const double* c = predicting ? H.data() : Cmat.data();
+                linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c, n_ao,
+                                       c, n_ao, 0., P.data(), n_ao);
+                moments_of(P, dn, mom);
+                x_out = pack(dn, mom);
+                double residual = 0;
+                for (std::size_t i = 0; i < nmix; ++i) {
+                    const double delta = std::abs(x_out[i] - x_in[i]);
+                    if (!std::isfinite(delta))
+                        throw std::runtime_error(
+                            "GFN2: non-finite SCC residual");
+                    residual = std::max(residual, delta);
+                }
+                // Refresh at quadratic error scale or if the predictor
+                // leaves its local regime. Recheck the same SCC input.
+                if (predicting
+                    && (residual <= refresh || residual > 2 * previous)) {
+                    predicting = false;
+                    build_fock();
+                    continue;
+                }
+                if (reference && eps_mo(n_occ) - eps_mo(n_occ - 1) > 0.01) {
+                    refresh = std::max(scc_tol, residual * residual);
+                    predicting = residual < 0.02;
+                }
+                previous = residual;
+                break;
+            }
         },
         [&] {
-            double residual = 0;
-            for (std::size_t i = 0; i < nmix; ++i)
-                residual = std::max(residual, std::abs(x_out[i] - x_in[i]));
+            const double residual = previous;
             out.residual = residual;
             scc.set_residual(residual);
         },
@@ -1531,6 +1584,7 @@ void GFN2::build(const BuildContext& ctx) {
     const std::array<std::size_t, 2> shape{nbf, nbf};
     inverse_cholesky_.resize(shape);
     orbitals_.resize(shape);
+    reference_fock_.resize(shape);
     energies_.resize({nbf});
     off_diagonal_.resize(nbf);
     reflectors_.resize(nbf);
