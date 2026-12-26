@@ -384,7 +384,6 @@ struct LJCutSimdKernel : LJCutKernel {
             const double yi = y[i];
             const double zi = z[i];
             const batch_t v_xi(xi), v_yi(yi), v_zi(zi);
-            double fi_x = 0, fi_y = 0, fi_z = 0;
             batch_t acc_fix(0.0), acc_fiy(0.0), acc_fiz(0.0);
 
             int jj = 0;
@@ -591,9 +590,9 @@ struct LJCutSimdKernel : LJCutKernel {
                 }
             }
 
-            fi_x += xsimd::reduce_add(acc_fix);
-            fi_y += xsimd::reduce_add(acc_fiy);
-            fi_z += xsimd::reduce_add(acc_fiz);
+            double fi_x = xsimd::reduce_add(acc_fix);
+            double fi_y = xsimd::reduce_add(acc_fiy);
+            double fi_z = xsimd::reduce_add(acc_fiz);
             // ── Scalar tail (last jnum % W neighbors) ──────────────
             for (; jj < jnum; ++jj) {
                 const int j = nb[jj];
