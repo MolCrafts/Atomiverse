@@ -28,7 +28,7 @@ for case in _deck["cases"]:
     entry.systems = [system]
     entry.model.update(
         conv_tol=1e-14,
-        conv_tol_grad=1e-10,
+        conv_tol_grad=1e-11,
         directions=_deck["directions"],
         step=_deck["step"],
     )

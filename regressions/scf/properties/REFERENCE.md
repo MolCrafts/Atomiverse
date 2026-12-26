@@ -175,7 +175,7 @@ and highest angular momentum. The Gaussian tables in
 Each `records` entry gives the version, applied field, RHF energy (Ha,
 without nuclear field coupling), convergence and dipole (a.u.). PySCF
 `scf/hf.py` functions `kernel` and `dip_moment` use the original core plus
-$F\cdot r$ with `int1e_r` about the center of nuclear charge. Each independent
+$F\cdot r$ with `int1e_r` about the center of nuclear charge. Each archived
 solve uses energy tolerance $10^{-14}$ Ha, gradient tolerance $10^{-10}$
 and 200 cycles. Nuclei stay fixed.
 
@@ -201,7 +201,7 @@ Python call `RHF(...).polarizability(frame)` and the live benchmark in
 `benchmarks/scf/bench_polarizability.py` use one zero-field RHF reference.
 The standalone client uses $10^{-12}$ Ha and the default
 $\sqrt{\mathrm{tol}}$ DIIS threshold. The benchmark row sets $10^{-14}$ Ha,
-a $10^{-10}$ orbital gradient threshold and 200 cycles for CPU and PySCF,
+a $10^{-11}$ orbital gradient threshold and 200 cycles for CPU and PySCF,
 including each independent finite-field calculation. CUDA uses the row's
 energy threshold and cycle limit with its fixed $10^{-11}$ orbital threshold.
 The CPU–CUDA parity replay uses $10^{-13}$ Ha and a $10^{-11}$ CPU orbital
