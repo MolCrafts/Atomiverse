@@ -65,6 +65,39 @@ TEST_F(BondFeneExpand, LaunchProjectsSignedDerivativeAndPhysicalVirial) {
     EXPECT_NEAR(f.meta.get(kStress)[3], -18, 1e-12);
 }
 
+TEST_F(BondFeneExpand, LaunchAccumulatesSharedEndpointsAcrossTypesAndImages) {
+    constexpr int count = 20;
+    cpu::Frame chain(count);
+    chain.box = cpu::Box::cubic(10);
+    for (int i = 0; i < count; ++i) {
+        chain.span(kAtom_tag)[i] = i;
+        chain.span(kAtom_x)[i] = 1.25 * (i % 8);
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0;
+        chain.span(kAtom_fx)[i] = 0;
+        chain.span(kAtom_fy)[i] = chain.span(kAtom_fz)[i] = 0;
+    }
+    chain.rebuild_tag_index(0, count);
+    for (int i = 0; i < count - 1; ++i)
+        chain.add_bond(i, i + 1, i >= 10);
+    // Both types have |s|=1. Their opposite forces cancel within
+    // each chain segment and add at the junction.
+    cpu::BondFeneExpand bond({30, 30}, {1.5, 1.5}, {1, 1}, {1, 1},
+                             {0.25, 2.25});
+    bond.build({ctx, chain});
+    chain.meta.get(kEnergy) = chain.meta.get(kEnergyBond) = 0;
+    chain.meta.get(kStress).fill(0);
+    bond.launch({ctx, chain, 0, 0, true, true});
+    for (int i = 0; i < count; ++i) {
+        const double expected =
+            i == 10 ? -60 : (i == 0 || i == count - 1 ? 30 : 0);
+        EXPECT_NEAR(chain.span(kAtom_fx)[i], expected, 1e-12);
+    }
+    EXPECT_NEAR(chain.meta.get(kStress)[0], -37.5, 1e-12);
+    EXPECT_NEAR(chain.meta.get(kEnergyBond),
+                19 * (1 - 33.75 * std::log(5. / 9)), 1e-12);
+    bond.destroy({ctx, chain});
+}
+
 TEST_F(BondFeneExpand, LaunchTruncatesCoreAtMinimum) {
     const double cut = std::pow(2., 1. / 6);
     for (double r : {cut - 0.01, cut, cut + 0.01}) {

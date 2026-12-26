@@ -40,6 +40,14 @@ For s² < 2^(1/3) sigma², add 4 epsilon (b − 1/2)² and
 multiply the signed radial force by d/r. Tally d ⊗ F_i with the physical
 displacement. One pass over cached resolved bonds takes linear time.
 
+For orthorhombic boxes, equal-type runs with consecutive rows at both
+ends use xsimd batches. Each batch updates the first endpoints before
+reading the second endpoints so shared atoms retain both contributions.
+Irregular tuples, partial batches and exceptional distances use the scalar
+law. Lane reductions change summation order. The bulk comparison requires
+1e-8 relative agreement for energy and each virial component with no
+absolute allowance.
+
 ## Bulk comparison
 
 With both packages on the Python path run
