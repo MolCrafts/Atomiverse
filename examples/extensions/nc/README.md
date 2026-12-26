@@ -61,9 +61,13 @@ writes V[Ha] and dV/dr[Ha/Bohr], including their smooth-origin limits and
 Coulomb tail. Private storage is constructed once; const calls allocate
 nothing and retain no output spans. The provider is shared by const pointer,
 while each PW owns its electronic histories. PW owns all Fourier transforms,
-phases, integrations and force contractions. Unsupported USPP/PAW, NLCC and
-spin-orbit data are outside this scalar NC contract, not alternate flags in
-this example. Their admission failures belong to the existing reader tests.
+phases, integrations and force contractions.
+
+`PublishedSi` leaves `NcProjectorSetView::core_density` empty. To include
+a nonlinear core correction (NLCC), supply the core density ρ_c(r) in
+Bohr⁻³ on the same radial mesh. PW adds it to the valence density only
+when evaluating exchange and correlation. The scalar NC contract excludes
+USPP, PAW and spin-orbit data.
 
 `operators` checks the actual supplied radial tables against elementary
 Gaussian integrals: unit projector norms, s-overlap sqrt(3/5), and the
