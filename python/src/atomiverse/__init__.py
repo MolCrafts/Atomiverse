@@ -383,6 +383,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
+    "TDDFT": ("atomiverse.scf", "TDDFT"),
+    "ExcitationChannel": ("atomiverse.scf", "ExcitationChannel"),
+    "ExcitedStatesResult": ("atomiverse.scf", "ExcitedStatesResult"),
     "UKS": ("atomiverse.scf", "UKS"),
 }
 
@@ -529,6 +532,9 @@ _PUBLIC: tuple[str, ...] = (
     "MP3",
     "MP3Result",
     "RKS",
+    "TDDFT",
+    "ExcitationChannel",
+    "ExcitedStatesResult",
     "UKS",
     "CudaMP2",
     "CudaRHF",

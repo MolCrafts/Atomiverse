@@ -166,11 +166,15 @@ require_domain(__name__, "hf")
 RHF = _cpp.RHF
 UHF = _cpp.UHF
 RKS = _cpp.RKS
+TDDFT = _cpp.TDDFT
+ExcitationChannel = _cpp.ExcitationChannel
+ExcitedStatesResult = _cpp.ExcitedStatesResult
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ += ["TDDFT", "ExcitationChannel", "ExcitedStatesResult"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

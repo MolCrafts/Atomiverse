@@ -72,6 +72,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/tdhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -591,6 +592,59 @@ void bind_scf(nb::module_& m) {
             "Integrated semilocal XC energy [Hartree].");
     bind_single_point(rks);
     bind_ks_grid(rks);
+
+    using ATV::cpu::scf::ExcitationChannel;
+    using ATV::cpu::scf::ExcitedStatesResult;
+    using Response = ATV::cpu::scf::TDDFT<RKS>;
+    nb::enum_<ExcitationChannel>(m, "ExcitationChannel",
+                                 "Closed-shell spin channel.")
+        .value("singlet", ExcitationChannel::singlet)
+        .value("triplet", ExcitationChannel::triplet);
+    nb::class_<ExcitedStatesResult>(
+        m, "ExcitedStatesResult",
+        "Ordered excitations with independent length-gauge property arrays.")
+        .def_prop_ro(
+            "energy_ev",
+            [](const ExcitedStatesResult& result) {
+                return to_vector_array(result.energy_ev);
+            },
+            "Excitation energies in eV, lowest first.")
+        .def_prop_ro(
+            "oscillator_strength",
+            [](const ExcitedStatesResult& result) {
+                return to_vector_array(result.oscillator_strength);
+            },
+            "Dimensionless oscillator strengths.")
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const ExcitedStatesResult& result) {
+                const auto& mu = result.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()},
+                                       result.energy_ev.size(), 3);
+            },
+            "Transition dipoles in e Bohr, shape (n_states, 3).")
+        .def_ro("channel", &ExcitedStatesResult::channel)
+        .def_ro("tda", &ExcitedStatesResult::tda,
+                "True for the Tamm-Dancoff approximation.")
+        .def_ro("alda", &ExcitedStatesResult::alda,
+                "True for the local LSDA kernel.");
+    nb::class_<Response>(
+        m, "TDDFT",
+        "Full linear response on a converged RKS reference. Supports local, "
+        "GGA and global hybrid kernels. Range-separated exchange is "
+        "unsupported.")
+        .def(
+            "__init__",
+            [](Response* self, MethodHandle<RKS>& mf) {
+                new (self) Response(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("run", &Response::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest 1 to n_occ * n_virtual roots after "
+             "mf.run(frame). "
+             "Triplet transition dipoles and oscillator strengths are zero.");
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
         m, "UKS",
