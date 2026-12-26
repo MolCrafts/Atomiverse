@@ -62,10 +62,17 @@ int main(int argc, char** argv) {
     gpu.run(device_frame);
     ATV::cuda::scf::TDA<Device> response(gpu);
     const int roots = oxygen ? 30 : 22;
+    const auto lowest = response.run(1);
     const auto device = response.run(roots);
     if (!gpu.last_scf_on_device() || !device.tda || device.alda
         || !(std::abs(mf.energy() - gpu.energy())
              < 1e-9 * std::abs(mf.energy())))
+        return 1;
+    // A partial request must preserve the lowest root and both spin
+    // workspaces for a subsequent full-spectrum solve.
+    if (lowest.energy_ev.size() != 1
+        || !(std::abs(lowest.energy_ev.front() - result.energy_ev.front())
+             < 1e-9 * result.energy_ev.front()))
         return 1;
     // Group traces alone cannot detect duplicated roots in a degenerate
     // subspace. Check X X^T in each backend's own orbital basis.

@@ -1395,7 +1395,12 @@ AO ERIs on the UHF stream. Each contraction views its input as N rows
 and computes TᵀC, rotating the new orbital to the slowest index. Four such
 rotations yield (a,i,b,j) for Coulomb or (a,b,i,j) for exchange, fastest
 index first. Each lower-triangle element has one writer per contribution.
-The two scratch slabs are shared across all five blocks. The dense
+The two scratch slabs are shared across all five blocks. Within each spin
+row the first virtual contraction is common to Coulomb and exchange.
+The two Coulomb blocks in the β row also share the second contraction.
+Keeping these prefixes reduces the five transforms from 20 to 16 GEMMs
+when both spins contribute. The replay checks the lowest root against
+the CPU before checking all roots from the same CUDA reference. The dense
 eigensolve uses the lower triangle. Only roots above 0.001 Ha enter the
 transition calculation. For each unique AO pair, raising the first
 Cartesian power gives the integral of r−A with unchanged primitive

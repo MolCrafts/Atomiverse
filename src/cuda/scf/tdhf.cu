@@ -164,36 +164,47 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::run(int count) {
 
     ATV_CUDA_CHECK(cudaMemsetAsync(r.info, 0, 2 * sizeof(int), stream));
     constexpr double one = 1., zero = 0.;
-    auto transform = [&](Spin row, Spin col, bool exchange) {
-        if (!row.size() || !col.size())
-            return;
-        const Orbitals va{row.c + n * row.no, row.nv}, oa{row.c, row.no},
-            vb{col.c + n * col.no, col.nv}, ob{col.c, col.no};
-        // T(n,rest)^T C(n,k) -> T'(rest,k). Each GEMM rotates the
-        // contracted axis to the back, leaving the next AO contiguous.
-        // After four rotations the fastest axes are a,i,b,j or a,b,i,j.
-        const double* input = ws.ERI;
-        double* out = first;
-        int rest = n * n * n;
-        for (auto mo : {va, exchange ? vb : oa, exchange ? oa : vb, ob}) {
-            check_library(detail::gemm(r.blas, CUBLAS_OP_T, CUBLAS_OP_N, rest,
-                                       mo.count, n, &one, input, n, mo.c, n,
-                                       &zero, out, rest),
-                          "ERI GEMM");
-            rest = rest * mo.count / n;
-            input = out;
-            out = out == first ? second : first;
-        }
-        const dim3 grid((row.size() + 15) / 16, (col.size() + 15) / 16);
-        scatter<<<grid, dim3(16, 16), 0, stream>>>(a, d, input, row, col,
-                                                   exchange);
-        ATV_CUDA_CHECK(cudaGetLastError());
+    auto contract = [&](const double* input, int rest, Orbitals mo,
+                        double* out) {
+        // T(n,rest)^T C(n,k) rotates the new orbital to the slowest axis.
+        check_library(detail::gemm(r.blas, CUBLAS_OP_T, CUBLAS_OP_N, rest,
+                                   mo.count, n, &one, input, n, mo.c, n, &zero,
+                                   out, rest),
+                      "ERI GEMM");
+        return rest * mo.count / n;
     };
-    for (Spin s : {alpha, b}) {
-        transform(s, s, false);
-        transform(s, s, true);
+    for (Spin row : {alpha, b}) {
+        if (!row.size())
+            continue;
+        const Orbitals va{row.c + n * row.no, row.nv}, oa{row.c, row.no};
+        // All blocks in this spin row start with the same virtual index.
+        // Keep it in the first slab. The third contraction fits behind it:
+        // n^3 nv + n nv nv_col no <= n^4 since nv_col <= n and no + nv = n.
+        const int rest = contract(ws.ERI, n * n * n, va, first);
+        double* third = first + nn * n * row.nv;
+        // Both Coulomb blocks also share the occupied contraction. Keep
+        // that prefix in slab two (<= n^4/4), followed by the block
+        // (<= n^4/16). Exchange can overwrite its second contraction.
+        const int remaining = contract(first, rest, oa, second);
+        auto scatter_block = [&](Spin col, bool exchange) {
+            const Orbitals vb{col.c + n * col.no, col.nv}, ob{col.c, col.no};
+            // Fastest axes are a,i,b,j for Coulomb and a,b,i,j for exchange.
+            const int extent =
+                exchange ? contract(first, rest, va, second) : remaining;
+            const int last =
+                contract(second, extent, exchange ? oa : vb, third);
+            double* block = exchange ? second : second + nn * row.size();
+            contract(third, last, ob, block);
+            const dim3 grid((row.size() + 15) / 16, (col.size() + 15) / 16);
+            scatter<<<grid, dim3(16, 16), 0, stream>>>(a, d, block, row, col,
+                                                       exchange);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        };
+        scatter_block(row, false);
+        if (row.offset)
+            scatter_block(alpha, false);
+        scatter_block(row, true);
     }
-    transform(b, alpha, false);
     check_library(
         detail::syevd(r.solver, mode, lower, d, a, d, w, r.work, lwork, r.info),
         "syevd");
