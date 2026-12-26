@@ -17,6 +17,7 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/electrodes/charging_work.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
@@ -52,10 +53,14 @@
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
+#include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -64,7 +69,9 @@
 #include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
+#include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -131,7 +138,9 @@ struct MdHandle {
     std::vector<TagInt> import_tags;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
+    std::optional<cpu::md::VirtualSites> sites;
     python::SoftTerms soft_terms;
+    bool charging_work = false;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
 
@@ -210,7 +219,17 @@ struct MdHandle {
         unmirrored_.push_back(integrator.name());
     }
 
-    /// @brief Borrow a live `ConfigurationalTemperature` observer.
+    void set_sites(const cpu::md::VirtualSites& table) {
+        require_configurable_("set_observer");
+        if (sites)
+            throw nb::value_error("Register all virtual sites in one table");
+        auto& snapshot = sites.emplace(table);
+        unmirrored_.push_back("VirtualSites");
+        driver.set_observer(cpu::md::VirtualSites::Place{snapshot});
+        driver.set_observer(cpu::md::VirtualSites::Redistribute{snapshot});
+    }
+
+    /// @brief Borrow a local observer whose diagnostics remain available to Python.
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
@@ -442,6 +461,8 @@ struct MdHandle {
     /// later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -521,6 +542,68 @@ struct MdPhaseBuilder {
 } // namespace
 
 void bind_md(nb::module_& m) {
+    using Sites = cpu::md::VirtualSites;
+    nb::class_<Sites>(
+        m, "VirtualSites",
+        "Massless sites defined by Frame tags. Register one table per MD.")
+        .def(nb::init<>())
+        .def_static("tip4p_alpha", &Sites::tip4p_alpha, nb::arg("qdist"),
+                    nb::arg("r_oh"), nb::arg("theta_hoh"),
+                    "Return the TIP4P weight for two lengths and the HOH angle "
+                    "in radians.")
+        .def("add_weighted3", &Sites::add_weighted3, nb::arg("site_tag"),
+             nb::arg("p0"), nb::arg("p1"), nb::arg("p2"), nb::arg("alpha"),
+             "Weight p0 by 1-alpha and p1 and p2 by alpha/2 each.")
+        .def("add_out_of_plane3", &Sites::add_out_of_plane3,
+             nb::arg("site_tag"), nb::arg("p0"), nb::arg("p1"), nb::arg("p2"),
+             nb::arg("a"), nb::arg("b"), nb::arg("c"),
+             "Place at p0+a*d1+b*d2+c*(d1 cross d2), with di=pi-p0 and c in "
+             "inverse length.");
+
+    using cpu::md::QEq;
+    nb::class_<QEq>(m, "QEq",
+                    "Fixed-geometry point charges with an inclusive cutoff "
+                    "[length] and constrained qtot [charge].")
+        .def(nb::init<double, double>(), nb::arg("cutoff"),
+             nb::arg("qtot") = 0.)
+        .def(
+            "set_type",
+            [](QEq& self, int type, double chi, double eta) -> QEq& {
+                return self.set_type(type, chi, eta);
+            },
+            nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
+            nb::rv_policy::reference_internal,
+            "Register type_id, electronegativity [energy/charge] and positive "
+            "hardness [energy/charge²]. Return self.")
+        .def(
+            "run",
+            [](QEq& self, nb::object frame,
+               const std::optional<std::string>& style) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = cpu::from_molpy(*ref);
+                const auto name = python::resolve_units(style);
+                {
+                    nb::gil_scoped_release release;
+                    self.run(work, name);
+                }
+                // Full MD write-back would also add velocities, forces and images.
+                const auto* charge = work.span(kAtom_charge).data();
+                const std::vector<double> values(charge,
+                                                 charge + work.nlocal());
+                molrs::frame_set_column_f64(
+                    *ref, "atoms", "charge",
+                    ::rust::Slice<const double>(values.data(), values.size()));
+            },
+            nb::arg("frame"), nb::arg("units") = nb::none(),
+            "Solve a positive-definite hardness matrix in run units (default "
+            "units_style()). Write only atoms.charge in Frame units.")
+        .def_prop_ro("charges", &QEq::charges,
+                     "Charges in row order [run charge].")
+        .def_prop_ro("net_charge", &QEq::net_charge,
+                     "Sum of charges [run charge].")
+        .def_prop_ro("qeq_energy", &QEq::qeq_energy,
+                     "Minimized full QEq objective [run energy].");
+
     double constraint_tolerance = cpu::md::FixRattle::default_tolerance();
 #ifdef ATV_CUDA_PRECISION_SINGLE
     // One parameter object serves both backends; its default must be
@@ -614,6 +697,36 @@ void bind_md(nb::module_& m) {
             nb::arg("rate"), nb::arg("direction"), nb::arg("tchain") = 1,
             "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
             "engineering rate [1/time], direction 0..5, chain length tchain.");
+
+    nb::class_<cpu::electrodes::ChargingWork>(
+        m, "ChargingWork",
+        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
+        "solving charges. Supply unique electrode_types (atoms.type_id) and "
+        "matching potential_V in volts. Unlisted types contribute zero. "
+        "Requires "
+        "atoms.charge in e, metal units and a local run.")
+        .def(nb::init<std::vector<int>, std::vector<double>>(),
+             nb::arg("electrode_types"), nb::arg("potential_V"))
+        .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
+                     "Charging work at the last evaluation [eV].");
+
+    using Wave = cpu::md::FixOscillatingEfield;
+    nb::class_<Wave>(
+        m, "FixOscillatingEfield",
+        "Uniform cosine field on charged atoms in an orthorhombic box. "
+        "Edit amplitudes (run field units), period (run time) or phase "
+        "(radians) between local CPU MD runs. The integrator supplies dt.")
+        .def(nb::init<double, double, double, double, double, double>(),
+             nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), nb::arg("period"),
+             nb::arg("dt"), nb::arg("phase") = 0.)
+        .def_rw("Ex0", &Wave::Ex0)
+        .def_rw("Ey0", &Wave::Ey0)
+        .def_rw("Ez0", &Wave::Ez0)
+        .def_rw("period", &Wave::period)
+        .def_rw("phase", &Wave::phase)
+        .def_ro("dt", &Wave::dt, "Effective timestep in run time units.")
+        .def("set_timestep", &Wave::set_timestep, nb::arg("dt"),
+             "Set a positive timestep when no integrator publishes one.");
 
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",
@@ -1171,6 +1284,30 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    auto bind_wall = [&]<typename Wall>(const char* name) {
+        nb::class_<Wall> wall(m, name,
+                              "Fixed planar LJ wall in run units. Axis 0/1/2, "
+                              "side -1 low or +1 high.");
+        wall.def(nb::init<int, int, double, double, double, double>(),
+                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
+            wall.def_prop_ro("last_energy", &Wall::last_energy);
+        else
+            wall.def_prop_ro("last_reaction", &Wall::last_reaction,
+                             "Signed force on the wall along its axis.");
+        md.def(
+            "set_observer",
+            [](MdHandle& self, Wall& face) { self.set_local_observer_(face); },
+            nb::arg("comp"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
+    bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
+    bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
+    md.def(
+        "set_observer", &MdHandle::set_sites, nb::arg("comp"),
+        "Snapshot the table and install placement and redistribution at their "
+        "default orders.");
     md.def(nb::init<>())
         .def(
             "set_capture_buffer_bytes",
@@ -1347,6 +1484,19 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
+            self.set_local_evaluator(work, "ChargingWork", true);
+            self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Wave& field) {
+            self.set_local_evaluator(field, "FixOscillatingEfield", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
         md, [](MdHandle& self, auto& pair, bool coulomb) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
@@ -1428,14 +1578,10 @@ void bind_md(nb::module_& m) {
                 self.require_configurable_("on");
                 return MdPhaseBuilder{&self, phase};
             },
-            nb::arg("phase"),
-            "Escape hatch: explicit phase binding (prefer categorical "
-            "setters). The returned builder carries add_* methods for six "
-            "components only — PairLJCut, NeighborList, BondHarmonic, "
-            "AngleHarmonic, DihedralMultiHarmonic and Thermo. Every other "
-            "force source, including the whole widened real-space catalogue, "
-            "goes through set_evaluator, where phase and order are the "
-            "driver's business.")
+            nb::arg("phase"), nb::keep_alive<0, 1>(),
+            "Bind PairLJCut, NeighborList, BondHarmonic, AngleHarmonic, "
+            "DihedralMultiHarmonic, Thermo or FixEfield (post_force only). "
+            "Use set_evaluator for other force sources.")
         .def(
             "build", [](MdHandle& self) { self.driver.build(); },
             "Compile the execution plan.")
@@ -1489,8 +1635,22 @@ void bind_md(nb::module_& m) {
             "process's rank-local profile).");
 
     // ── PhaseBuilder escape hatch ──
+    const int field_order =
+        cpu::md::FixEfield{0, 0, 0}.default_bindings().front().order;
     nb::class_<MdPhaseBuilder>(m, "PhaseBuilder",
                                "Fluent builder for explicit phase binding.")
+        .def(
+            "add_efield",
+            [](MdPhaseBuilder& self, const cpu::task::FixEfieldParams& p,
+               int order) {
+                if (self.phase != ATV::md::Phase::post_force)
+                    throw nb::value_error("Use post_force for FixEfield or "
+                                          "set_evaluator for the force phase");
+                self.handle->add_on_phase(p,
+                                          cpu::md::FixEfield{p.Ex, p.Ey, p.Ez},
+                                          MDBinding{self.phase, order});
+            },
+            nb::arg("comp"), nb::arg("order") = field_order)
         .def(
             "add_pair_lj_cut",
             [](MdPhaseBuilder& self, const cpu::task::PairLJCutParams& p,

@@ -1,10 +1,12 @@
 #pragma once
 
 #include "../bias/geometry.h"
+#include "wilson_fragments.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <vector>
 
@@ -62,8 +64,9 @@ class WilsonMatrix {
     struct Entry {
         int row, leg;
     };
-    std::vector<std::vector<Entry>> incidence_;
-    Vector u_, v_, w_, temp_, residual_, normal_;
+    std::vector<size_t> offsets_;
+    std::vector<Entry> incidence_;
+    Vector workspace_;
     double scale_ = 0;
 
   public:
@@ -71,16 +74,21 @@ class WilsonMatrix {
     std::int64_t iterations = 0;
 
     void prepare(std::span<const int> fixed) {
-        incidence_.assign(fixed.size(), {});
+        offsets_.assign(fixed.size() + 1, 0);
+        for (const auto& row : rows)
+            for (int j = 0; j < row.count; ++j)
+                if (!fixed[row.atom[j]])
+                    ++offsets_[row.atom[j] + 1];
+        std::partial_sum(offsets_.begin(), offsets_.end(), offsets_.begin());
+        incidence_.resize(offsets_.back());
+        auto next = offsets_;
         for (int i = 0; i < int(rows.size()); ++i)
             for (int j = 0; j < rows[i].count; ++j) {
                 int a = rows[i].atom[j];
                 if (!fixed[a])
-                    incidence_[a].push_back({i, j});
+                    incidence_[next[a]++] = {i, j};
             }
-        auto size = std::max(rows.size(), 3 * fixed.size());
-        for (auto* v : {&u_, &v_, &w_, &temp_, &residual_, &normal_})
-            v->resize(size);
+        workspace_.resize(wilson_workspace(3 * fixed.size(), rows.size()));
     }
 
     template <class Image>
@@ -97,7 +105,7 @@ class WilsonMatrix {
             double sum = 0;
             for (int j = 0; j < row.count; ++j) {
                 auto& g = row.gradient[j];
-                if (incidence_[row.atom[j]].empty())
+                if (offsets_[row.atom[j]] == offsets_[row.atom[j] + 1])
                     std::fill_n(g, 3, 0.);
                 sum += bias::internal::dot(g, g);
             }
@@ -108,19 +116,32 @@ class WilsonMatrix {
         return true;
     }
 
-    void apply(bool transpose, std::span<const double> x,
-               std::span<double> y) const {
-        std::fill(y.begin(), y.end(), 0.);
+    // y = A x - coefficient * previous. Only previous may alias y.
+    void apply(bool transpose, std::span<const double> x, std::span<double> y,
+               std::span<const double> previous = {},
+               double coefficient = 0) const {
+        auto store = [&](size_t i, double sum) {
+            y[i] = previous.empty() ? sum : sum - coefficient * previous[i];
+        };
         if (transpose) {
-            for (size_t a = 0; a < incidence_.size(); ++a)
-                for (auto [i, j] : incidence_[a])
+            for (size_t a = 0; a + 1 < offsets_.size(); ++a) {
+                double sum[3]{};
+                for (size_t k = offsets_[a]; k < offsets_[a + 1]; ++k) {
+                    auto [i, j] = incidence_[k];
                     for (int d = 0; d < 3; ++d)
-                        y[3 * a + d] += rows[i].gradient[j][d] * x[i];
+                        sum[d] += rows[i].gradient[j][d] * x[i];
+                }
+                for (int d = 0; d < 3; ++d)
+                    store(3 * a + d, sum[d]);
+            }
         } else {
-            for (size_t i = 0; i < rows.size(); ++i)
+            for (size_t i = 0; i < rows.size(); ++i) {
+                double sum = 0;
                 for (int j = 0; j < rows[i].count; ++j)
-                    y[i] += bias::internal::dot(rows[i].gradient[j],
-                                                x.data() + 3 * rows[i].atom[j]);
+                    sum += bias::internal::dot(rows[i].gradient[j],
+                                               x.data() + 3 * rows[i].atom[j]);
+                store(i, sum);
+            }
         }
     }
 
@@ -128,11 +149,13 @@ class WilsonMatrix {
     // Explicit stationarity also handles incompatible right-hand sides.
     bool solve(bool transpose, const Vector& b, Vector& x) {
         std::fill(x.begin(), x.end(), 0.);
-        auto u = std::span(u_).first(b.size()),
-             v = std::span(v_).first(x.size());
-        auto w = std::span(w_).first(x.size());
-        auto r = std::span(residual_).first(b.size()),
-             normal = std::span(normal_).first(x.size());
+        auto scratch = std::span(workspace_);
+        auto u = scratch.first(b.size());
+        auto r = scratch.subspan(b.size(), b.size());
+        scratch = scratch.subspan(2 * b.size());
+        auto v = scratch.first(x.size());
+        auto w = scratch.subspan(x.size(), x.size());
+        auto normal = scratch.subspan(2 * x.size(), x.size());
         double beta = norm(b);
         if (!std::isfinite(beta))
             return false;
@@ -151,10 +174,7 @@ class WilsonMatrix {
         for (int k = 0; k < 256; ++k) {
             ++iterations;
             auto advance = [&](bool t, auto from, auto to, double a) {
-                auto tmp = std::span(temp_).first(to.size());
-                apply(t, from, tmp);
-                for (size_t i = 0; i < to.size(); ++i)
-                    to[i] = tmp[i] - a * to[i];
+                apply(t, from, to, to, a);
                 double length = norm(to);
                 if (length > 0)
                     for (double& z : to)
@@ -173,9 +193,7 @@ class WilsonMatrix {
                 w[i] = v[i] - s * alpha / h * w[i];
             }
             phi *= s;
-            apply(transpose, x, r);
-            for (size_t i = 0; i < r.size(); ++i)
-                r[i] -= b[i];
+            apply(transpose, x, r, b, 1);
             apply(!transpose, r, normal);
             if (norm(normal) <= tolerance)
                 return true;
