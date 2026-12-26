@@ -814,3 +814,48 @@ class TestAM1BCCCharges:
         with pytest.raises(ValueError, match="no bonds"):
             molecule = molpy.Atomistic.from_frame(_make_acetate_frame(with_bonds=False))
             av.AM1BCCCharges(method=av.AM1(charge=-1)).assign(molecule)
+
+
+class TestIPEA:
+    def test_constructor_and_controls(self):
+        from atomiverse.semiempirical import IPEA
+
+        assert IPEA is av.IPEA
+        method = IPEA(charge=2, multiplicity=1)
+        assert (method.charge, method.multiplicity) == (2, 1)
+        assert not (method.with_forces or method.compute_vip or method.compute_vea)
+        method.scc_tol, method.max_scc, method.mix_beta = 1e-9, 150, 0.3
+        assert (method.scc_tol, method.max_scc, method.mix_beta) == (1e-9, 150, 0.3)
+
+    def test_single_point_publishes_requested_results(self, ch4_frame):
+        method = av.IPEA()
+        av.single_point(ch4_frame, method)
+        assert method.last_vip() == method.last_vea() == 0
+        method.with_forces = method.compute_vip = method.compute_vea = True
+        av.single_point(ch4_frame, method)
+        assert ch4_frame.meta["energy"] == pytest.approx(method.last_energy())
+        assert method.last_energy() < 0
+        assert method.last_vip() > 0 > method.last_vea()
+        assert 0 < method.last_scc_iterations() <= method.max_scc
+        assert method.last_scc_residual() < method.scc_tol
+        for axis in "xyz":
+            force = np.asarray(ch4_frame["atoms"]["f" + axis])
+            assert np.linalg.norm(force) > 0
+            assert abs(force.sum()) < 1e-6
+
+    @pytest.mark.parametrize("charge,spin", [(0, 3), (1, 1)])
+    def test_single_point_rejects_open_shell(self, ch4_frame, charge, spin):
+        with pytest.raises(RuntimeError, match="closed.shell"):
+            av.single_point(ch4_frame, av.IPEA(charge, spin))
+
+    def test_single_point_rejects_unsupported_species(self):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(20.0)
+        atoms = molpy.Block()
+        for axis in "xyz":
+            atoms.insert(axis, np.zeros(1))
+        atoms.insert("atomic_number", np.array([9], dtype=np.uint32))
+        frame["atoms"] = atoms
+        with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+            av.single_point(frame, av.IPEA())
