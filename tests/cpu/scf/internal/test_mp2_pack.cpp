@@ -68,6 +68,29 @@ TEST(Mp2Pack, Ump2EnergyRestoresScreenedNonzeroOppositeSpinIntegral) {
     EXPECT_DOUBLE_EQ(result.e_corr_os, -integral * integral / 4);
 }
 
+TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels) {
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({19, 19, 19, 19});
+    // The last occupied alpha orbital couples to the only occupied beta
+    // orbital. Both same-spin blocks vanish for this single integral.
+    for (int p : {16, 18})
+        for (int r : {0, 1})
+            ints.ERI(p, 34 - p, r, 1 - r) = ints.ERI(r, 1 - r, p, 34 - p) = 2.;
+    RealMatrix c = xt::eye<double>(19);
+    RealVector ea = xt::ones<double>({19}), eb = ea;
+    RealVector fa = xt::zeros<double>({19}), fb = fa;
+    for (int i = 0; i < 17; ++i) {
+        ea(i) = -1.;
+        fa(i) = 1.;
+    }
+    eb(0) = -1.;
+    fb(0) = 1.;
+    const SlaterDeterminant det(c, ea, fa, 17, c, eb, fb, 1);
+    const auto result = ump2_energy(ints.view(), det, -10.);
+    EXPECT_DOUBLE_EQ(result.e_corr_os, -1.);
+    EXPECT_EQ(result.e_corr_ss, 0.);
+}
+
 TEST(Mp2Pack, Ump2EnergyHasOnlyOppositeSpinForOneDoublyOccupiedOrbital) {
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});

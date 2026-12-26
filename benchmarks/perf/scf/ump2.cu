@@ -8,6 +8,8 @@
 
 #include <chrono>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace {
 using namespace ATV;
@@ -31,6 +33,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
     std::optional<cuda::scf::UHF> device;
     std::optional<cpu::scf::MP2<cpu::scf::UHF>> cpu_mp2;
     std::optional<cuda::scf::MP2> gpu_mp2;
+    std::vector<std::pair<double, double>> samples;
+    samples.reserve(s.repeats());
     double cpu_seconds = 0, cuda_seconds = 0;
     wc::Result ref{}, result{};
     const auto pair = [&] {
@@ -48,16 +52,25 @@ ATV_PERF_CASE(s, {"scf.ump2",
         const auto middle = Clock::now();
         result = gpu_mp2->run(gpu_frame, &guess);
         const auto end = Clock::now();
-        cpu_seconds += std::chrono::duration<double>(middle - start).count();
-        cuda_seconds += std::chrono::duration<double>(end - middle).count();
+        const double cpu =
+            std::chrono::duration<double>(middle - start).count();
+        const double gpu = std::chrono::duration<double>(end - middle).count();
+        samples.emplace_back(cpu, gpu);
+        cpu_seconds += cpu;
+        cuda_seconds += gpu;
         wc::require(ref);
         wc::require(result);
         if (!device->last_scf_on_device())
             throw std::runtime_error("expected device UHF");
     };
     s.warmup(pair);
+    samples.clear();
     cpu_seconds = cuda_seconds = 0;
     s.measure(1, "pair", pair);
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        s.metric("cpu_sample_" + std::to_string(i), samples[i].first, "s");
+        s.metric("cuda_sample_" + std::to_string(i), samples[i].second, "s");
+    }
     s.metric("cpu_mean", cpu_seconds / s.repeats(), "s");
     s.metric("cuda_mean", cuda_seconds / s.repeats(), "s");
     s.metric("atoms", 3 * waters, "count");

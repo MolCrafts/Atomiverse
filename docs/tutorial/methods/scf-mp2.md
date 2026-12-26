@@ -271,6 +271,25 @@ const cpu::scf::MP2Result mp =
     cpu::scf::MP2<cpu::scf::UHF>{uhf}.run(frame, &guess);   // e_corr, e_tot [Ha]
 ```
 
+Read the unscaled same-spin and opposite-spin energies from
+`mp.e_corr_ss` and `mp.e_corr_os` in Hartree. The CPU energy calculation
+can reuse the converged UHF Coulomb integrals. It refines screened entries
+in a private copy when needed and falls back to dense integrals if the
+error bound is too large. Allow memory for a dense four-index tensor in
+that case. This happens automatically and leaves the UHF solution intact.
+
+To time a complete call from a common density, build `atv_perf` with
+`ATV_BUILD_HF=ON` and `ATV_BUILD_BENCHMARKS=ON`. From the build directory run
+
+```bash
+bin/atv_perf run --case scf.ump2-cpu --variant warm --size 13 --threads 2 --warmup 1 --repeats 5 --json -
+```
+
+Size counts water molecules in a singly charged chain. The initial
+density preparation is outside the samples. See the
+[PySCF comparison protocol](../../../regressions/scf/mp2/REFERENCE.md#water-chain-timing)
+for the alternating two-program measurement.
+
 ### Results
 
 #### Accuracy vs PySCF 2.14.0

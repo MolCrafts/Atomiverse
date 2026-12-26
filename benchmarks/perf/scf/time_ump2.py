@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import subprocess
+import tempfile
 import time
 
 import numpy as np
@@ -18,6 +19,7 @@ def main():
     parser.add_argument("--size", type=int, default=13, help="water count")
     parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
+    os.environ["OPENBLAS_NUM_THREADS"] = str(args.threads)
     pyscf.lib.num_threads(args.threads)
     geometry = [
         (element, (0, y, z + x)) for element, (x, y, z) in atoms("water", args.size)
@@ -63,7 +65,6 @@ def main():
         "--repeats",
         "1",
         "--json",
-        "-",
     ]
     print(
         json.dumps(
@@ -111,10 +112,15 @@ def main():
             ),
             flush=True,
         )
-        output = subprocess.run(
-            command, input=stdin, text=True, check=True, stdout=subprocess.PIPE
-        ).stdout
-        report = json.loads(output[output.index('[\n{"schema"') :])[0]
+        with tempfile.NamedTemporaryFile() as output:
+            subprocess.run(
+                [*command, output.name],
+                input=stdin,
+                text=True,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            report = json.load(output)[0]
         metrics = {k: v["value"] for k, v in report["metrics"].items()}
         print(
             json.dumps(
