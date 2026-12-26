@@ -539,7 +539,7 @@ electrons (a radical, an ion, triplet O₂) needs. **HF** is Hartree-Fock:
 electron exchange exactly, electron correlation not at all. **KS** is
 Kohn-Sham density-functional theory, which replaces both by an approximate
 *exchange-correlation functional* — a recipe turning the electron density
-into an energy — that you name with the `functional` argument.
+into an energy — that you name with the `xc` argument.
 
 The Python surface is the **concrete method** — `RHF`, `UHF`, `RKS`, `UKS`.
 There is no `SCF` facade and no config bag: basis, charge, multiplicity,
@@ -569,9 +569,10 @@ at construction and read-only afterwards; `tol` / `max_iter` stay writable.
 | `RKS` | `RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)` |
 | `UKS` | `UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 
-`basis` is one of `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
-`def2-TZVP`, `aug-cc-pVDZ`; `xc` is one of `LSDA`, `PBE`, `PBEsol`,
-`RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`. An
+Basis choices include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
+`def2-TZVP`, `def2-TZVPPD` and `aug-cc-pVDZ`. The `xc` names are `LSDA`, `PBE`, `PBEsol`,
+`RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`,
+`CAMB3LYP`, `PADE` and `WB97M`. An
 unsupported name raises `ValueError` listing the supported ones — there is
 no fallback basis or functional.
 
@@ -593,13 +594,9 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Open shells.** For `UHF` / `UKS` the α/β split is resolved at `run` /
-`forces` time from N_e = ΣZ − charge and the multiplicity M = 2S + 1 (S is
-the total spin: M = 1 singlet, 2 doublet, 3 triplet), as
-n_α = (N_e + M − 1)/2 and n_β = (N_e − M + 1)/2. Those are whole numbers
-only for an even N_e with an odd M or an odd N_e with an even M, so a parity
-mismatch (e.g. a doublet with an even electron count) raises `ValueError`
-there rather than at construction.
+**Open shells.** Pass the α and β electron counts to `UHF` or `UKS`.
+Their sum must equal ΣZ − charge. The solver checks this against the atoms
+at `run()` or `forces()` time.
 
 Deep path: `av.scf.RHF`, … . These methods drive their own SCF loop, so they
 are used directly; `single_point(frame, rhf)` accepts them and simply calls
@@ -638,6 +635,42 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 *Live Textbook of Physical Chemistry* §28.2, cross-checked against PySCF
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
+
+**Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
+meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
+and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
+and its doublet cation on the same grid. Each `forces()` call solves for
+the energy as well.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS, UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]]) / 1.8897261245650618
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+for method in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    method.grid = "MatchPySCF"
+    method.init_guess = "minao"
+    method.damping = 0.0
+    method.conv_tol_grad = 1e-8
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    forces = method.forces(frame)
+    assert method.converged()
+    print(method.xc, method.energy(), forces)  # Ha and eV/Å
+```
 
 ## CPU geometry minimization
 
@@ -1507,9 +1540,9 @@ pw.degauss = 0.01           #    "methfessel_paxton"; width [Ry]
 pw.extra_bands = 8          # empty states above E_F for the μ search
 ```
 
-`xc` takes the same functional names as `RKS(xc=...)`: `"LSDA"`,
+PW excludes the molecular `WB97M` name. Its `xc` choices are `"LSDA"`,
 `"PBE"` (default), `"PBEsol"`, `"RevPBE"`, `"RPBE"`, `"BLYP"`,
-`"OptB88VdW"`, `"B3LYP"`, `"PBE0"`, `"B2PLYP"`. There is no fallback — an
+`"OptB88VdW"`, `"B3LYP"`, `"PBE0"`, `"B2PLYP"`, `"CAMB3LYP"` and `"PADE"`. There is no fallback — an
 unknown name raises `ValueError` listing them.
 
 The default restricted path doubly occupies every band, so it needs an even
