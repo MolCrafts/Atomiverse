@@ -9,7 +9,7 @@ from pyscf import gto
 from pyscf.tools import molden
 
 
-def check(path, client, atoms):
+def check(path, client, atoms, cuda=None):
     mol, eps, c, occ, *_ = molden.load(str(path))
     z = mol.atom_charges()
     coords = mol.atom_coords()
@@ -43,7 +43,7 @@ def check(path, client, atoms):
     pairs = block("coefficients and distances", 5)
     forces = block("dispersion forces", 3)
 
-    def evaluate(x, coeff, a1=0.754):
+    def evaluate(client, x, coeff, a1=0.754):
         values = [
             n,
             *coeff.shape,
@@ -78,31 +78,61 @@ def check(path, client, atoms):
         np.testing.assert_allclose(f, ref_forces, atol=1e-9, rtol=0)
         np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-15)
 
-    base = evaluate(coords, c)
-    compare(base, forces)
-    print(
-        "absolute energy and max force errors",
-        abs(base[0] - expected),
-        abs(base[-1] - forces).max(),
-    )
-    compare(evaluate(coords + [1.0, -2.0, 3.0], c), forces)
     rotated = c.copy()
     for i, label in enumerate(mol.ao_labels()):
         if label.strip().endswith("2px"):
             rotated[i : i + 3] = np.roll(c[i : i + 3], 1, axis=0)
-    compare(evaluate(np.roll(coords, 1, axis=1), rotated), np.roll(forces, 1, axis=1))
-    # H/O moments from gpw/basis_data/xdm_tables.h, deliberately wrong here.
-    base[1][:, :3] = [
-        (
-            [2.8885914355298747, 18.430355994782722, 241.63646918811563]
-            if zi == 1
-            else [5.746314795951741, 28.947137771675433, 262.6174960595115]
-        )
-        for zi in z
-    ]
-    for bad in (base, evaluate(coords, c, 0.8)):
-        with np.testing.assert_raises(AssertionError):
-            compare(bad, forces)
+    clients = [client, cuda] if cuda else [client]
+    for transform, geometry, coeff, ref in (
+        ("original", coords, c, forces),
+        ("translated", coords + [1.0, -2.0, 3.0], c, forces),
+        ("rotated", np.roll(coords, 1, axis=1), rotated, np.roll(forces, 1, axis=1)),
+    ):
+        results = [evaluate(exe, geometry, coeff) for exe in clients]
+        if cuda:
+            for field, cpu, gpu in zip(
+                ("energy", "atoms", "pairs", "forces"), *results
+            ):
+                np.testing.assert_allclose(
+                    gpu,
+                    cpu,
+                    rtol=1e-9,
+                    atol=0,
+                    equal_nan=False,
+                    err_msg=f"{path.stem} {transform} CUDA parity {field}",
+                )
+                relative = np.divide(
+                    np.abs(gpu - cpu),
+                    np.abs(cpu),
+                    out=np.zeros_like(cpu),
+                    where=cpu != 0,
+                )
+                print(transform, field, "max relative", relative.max())
+        for exe, result in zip(clients, results):
+            compare(result, ref)
+            print(
+                transform,
+                exe,
+                "absolute energy and max force errors",
+                abs(result[0] - expected),
+                abs(result[-1] - ref).max(),
+            )
+        if transform == "original":
+            originals = results
+
+    for executable, base in zip(clients, originals):
+        # H/O moments from gpw/basis_data/xdm_tables.h, deliberately wrong here.
+        base[1][:, :3] = [
+            (
+                [2.8885914355298747, 18.430355994782722, 241.63646918811563]
+                if zi == 1
+                else [5.746314795951741, 28.947137771675433, 262.6174960595115]
+            )
+            for zi in z
+        ]
+        for bad in (base, evaluate(executable, coords, c, 0.8)):
+            with np.testing.assert_raises(AssertionError):
+                compare(bad, forces)
 
 
 if __name__ == "__main__":

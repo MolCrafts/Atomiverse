@@ -97,8 +97,6 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det,
                                     "and restricted determinant");
     mol = AtomList(frame);
     const auto& centers = mol.atoms;
-    scale.resize(n);
-    sep.resize(std::size_t(n) * n);
     for (int i = 0; i < n; ++i) {
         const auto& a = centers[i];
         const auto it =
@@ -111,6 +109,37 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det,
         for (double v : a.pos)
             if (!std::isfinite(v))
                 throw std::invalid_argument("XDM nonfinite position");
+    }
+    shells = ShellList(mol, basis);
+    const int nao = shells.n_basis;
+    constexpr auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& c = det.coefficients(spin);
+    const auto& occ = det.occupations(spin);
+    no = det.n_electrons(spin);
+    if (c.shape()[0] != std::size_t(nao) || no * 2 != mol.n_electrons)
+        throw std::invalid_argument(
+            "XDM requires matching neutral AO and electron counts");
+    int col = 0;
+    for (std::size_t j = 0; j < occ.size(); ++j) {
+        if (occ(j) == 0)
+            continue;
+        if (occ(j) != 1 || col >= no)
+            throw std::invalid_argument("XDM requires integer occupations");
+        columns.push_back(j);
+        ++col;
+    }
+    if (col != no)
+        throw std::invalid_argument("XDM occupied count mismatch");
+}
+internal::XDMQuadrature::XDMQuadrature(const XDMInput& input,
+                                       const SlaterDeterminant& det) {
+    const auto& [mol, shells, refs, columns, no] = input;
+    const auto& centers = mol.atoms;
+    const int n = centers.size(), nao = shells.n_basis;
+    scale.resize(n);
+    sep.resize(std::size_t(n) * n);
+    for (int i = 0; i < n; ++i) {
+        const auto& a = centers[i];
         for (int j = 0; j < i; ++j) {
             const double r = distance(a.pos, centers[j].pos);
             if (!std::isfinite(r) || r <= 1e-5)
@@ -126,23 +155,11 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det,
                                  / ((nr + 1) * (1 - q) * (1 - q))});
         }
     }
-    shells = ShellList(mol, basis);
-    const int nao = shells.n_basis;
-    constexpr auto spin = SlaterDeterminant::Spin::alpha;
-    const auto& c = det.coefficients(spin);
-    const auto& occ = det.occupations(spin);
-    no = det.n_electrons(spin);
-    if (c.shape()[0] != std::size_t(nao) || no * 2 != mol.n_electrons)
-        throw std::invalid_argument(
-            "XDM requires matching neutral AO and electron counts");
     occupied.resize(std::size_t(nao) * no);
     max_c.resize(nao);
-    int col = 0;
-    for (std::size_t j = 0; j < occ.size(); ++j) {
-        if (occ(j) == 0)
-            continue;
-        if (occ(j) != 1 || col >= no)
-            throw std::invalid_argument("XDM requires integer occupations");
+    const auto& c = det.coefficients(SlaterDeterminant::Spin::alpha);
+    for (int col = 0; col < no; ++col) {
+        const auto j = columns[col];
         for (int i = 0; i < nao; ++i) {
             if (!std::isfinite(c(i, j)))
                 throw std::invalid_argument(
@@ -150,14 +167,15 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det,
             occupied[std::size_t(i) * no + col] = c(i, j);
             max_c[i] = std::max(max_c[i], std::abs(c(i, j)));
         }
-        ++col;
     }
     det.validate(internal::IntegralWorkspace::overlap(shells));
 }
 
 double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
-    const auto [mol, shells, refs, scale, sep, occupied, max_c, nodes, no] =
-        internal::XDMInput(frame, det, basis_, references_);
+    const auto input = internal::XDMInput(frame, det, basis_, references_);
+    const auto& [mol, shells, refs, columns, no] = input;
+    const auto [scale, sep, occupied, max_c, nodes] =
+        internal::XDMQuadrature(input, det);
     const auto& centers = mol.atoms;
     const int n = frame.nlocal(), nao = shells.n_basis;
     // One radial shell per tile. Fixed tile ownership of sums makes the

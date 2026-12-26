@@ -14,7 +14,7 @@ Require 1e-7 relative for moments, volumes, polarizabilities and C6/C8/C10,
 1e-10 Ha absolute for correction energy and 1e-9 Ha/Bohr per force component.
 Forces and archived force constants hold density-derived parameters fixed.
 If exposed, require 1e-8 Ha/Bohr² per force constant. FP64 device comparisons
-require 1e-9 relative for nonzero quantities and symmetry checks at zero.
+require 1e-9 relative for every nonzero component and exact agreement at zero.
 
 ## External pins
 
@@ -97,21 +97,33 @@ partial sums. Pair diagnostics are recomputed on demand.
 
 ### CUDA replay and decomposition
 
-In a CUDA build with HF enabled, the same client CMake include adds
-`molecular_xdm_cuda`. Pass that executable to the same checker. Both
-methods consume the same Frame and supplied determinant. This comparison
-excludes orbital optimization and density response.
+To compare both public clients using the same Frame and determinant,
+continue the Bash session above on a CUDA host. The checker compares energy,
+all six atomic diagnostics, each pair coefficient and damping radius, and
+each force component before running the two negative controls. It repeats
+the comparison on translated and rotated geometries.
 
-The device processes up to 8192 points per batch. Lanes advance along
-points in each coordinate and derivative plane. Distance tiles feed the
-Becke products and the spline values give the Hirshfeld denominator.
-Stacking the five planes makes the orbital contraction one FP64 GEMM
-per batch. Each point solves the same bounded hole equation. Block sums
-for each atom accumulate into fixed slots across batches, then reduce to
-one atomic record. A triangular array of 16 by 16 atom tiles evaluates
-each pair once. Its row and negated column sums give equal and opposite
-forces, reduced in tile order. The arithmetic cost is unchanged. Device
-scratch scales as O(batch × (K + L + A) + A²), independent of the
-total number of quadrature points. Only the final atomic records, forces,
-status and scalar energy are copied back. Pair diagnostics use the same
-combination rules on demand.
+```bash
+cmake --preset cpu-unit-hf -DATV_BUILD_CUDA=ON -DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/$r/client.cmake" -B "$b/gpu"
+cmake --build "$b/gpu" --target molecular_xdm molecular_xdm_cuda --parallel
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python "$r/check.py" "$b/gpu/molecular_xdm" "$b/atoms" "$b/gpu/molecular_xdm_cuda"
+```
+
+Device setup gathers the occupied columns C, forms the raw s/p Gaussian
+overlap S and checks tr(PS) = L and PSP = P with P = CCᵀ. For exponents
+α and β the product center is (αA + βB)/(α + β). Equal Cartesian p
+directions add the variance 1/[2(α + β)] to the product of displacements.
+The radial nodes and inverse interatomic distances are computed once.
+
+Each batch holds up to 8192 points. Independent point and atom lanes
+evaluate neutral splines and share distances across Becke products. A
+product stops only when it reaches zero. Cooperative reductions form the
+two partition denominators and, after one five-panel FP64 GEMM, the
+occupied orbital sums. Each point solves the same bounded hole equation.
+Block sums accumulate across batches and reduce to one record per atom.
+Each lower-triangular 16 by 16 tile evaluates distinct pairs once.
+Atomic additions combine tile energies and opposing row and column forces.
+Setup costs O(K³ + A²). For batch size B and M supplied MO columns,
+device scratch scales as O(B(K + L + A) + A² + K² + KM).
+Only the final atomic records, forces, status and scalar energy return
+to the host. Pair diagnostics use the same combination rules on demand.

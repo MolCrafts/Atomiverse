@@ -23,6 +23,7 @@ struct Center {
     double3 pos;
     double scale, alpha, volume;
     size_t offset, count;
+    int start, nr;
 };
 struct Cubic {
     double a, b, c, d;
@@ -32,78 +33,173 @@ struct Shell {
     int center, cart;
 };
 struct Grid {
-    double *x, *y, *z, *weight, *hole, *distance, *neutral;
+    double *x, *y, *z, *weight, *hole, *distance, *neutral, *product;
 };
 struct Status {
-    double energy;
+    double energy, trace;
     int invalid;
 };
 
-// One lane per point. Cache a slab of atom distances across the
-// partition products. A whole block participates even in the last slab.
-__global__ void grid_points(Grid g, int first, int count, int n,
-                            const Center* centers,
-                            const Input::RadialNode* nodes,
-                            const leb::Point* directions, const double* sep,
-                            const Cubic* spline) {
-    __shared__ double tile[width][lanes];
-    const int t = threadIdx.x, p = blockIdx.x * lanes + t;
-    const int index = first + (p < count ? p : 0);
-    const auto node = nodes[index / angular];
-    const auto dir = directions[index % angular];
-    const auto origin = centers[node.center].pos;
-    const double x = origin.x + node.r * dir.x, y = origin.y + node.r * dir.y,
-                 z = origin.z + node.r * dir.z;
-    g.x[p] = x;
-    g.y[p] = y;
-    g.z[p] = z;
-    double total = 0;
-    bool nucleus = false;
-    for (int i = 0; i < n; ++i) {
-        const auto a = centers[i];
-        const double dx = x - a.pos.x, dy = y - a.pos.y, dz = z - a.pos.z;
-        const double r = sqrt(dx * dx + dy * dy + dz * dz);
-        g.distance[i * batch + p] = r;
-        nucleus |= r == 0;
-        const double q = r / (r + a.scale);
-        const size_t k = static_cast<size_t>(q * a.count);
-        const size_t j = k < a.count ? k : a.count - 1;
-        const auto c = spline[a.offset + j];
-        const double u = q - double(j) / a.count;
-        const double density =
-            r == 0 ? 0 : fabs(c.a + u * (c.b + u * (c.c + u * c.d))) / (r * r);
-        g.neutral[i * batch + p] = density;
-        total += density;
+using Node = cpu::scf::internal::XDMQuadrature::RadialNode;
+__global__ void radial(const Center* centers, Node* nodes) {
+    int i = blockIdx.x, j = threadIdx.x;
+    auto a = centers[i];
+    if (j >= a.nr)
+        return;
+    double q = double(j + 1) / (a.nr + 1), r = a.scale * q / (1 - q);
+    nodes[a.start + j] = {i, r,
+                          4 * std::numbers::pi * r * r * a.scale
+                              / ((a.nr + 1) * (1 - q) * (1 - q))};
+}
+
+__global__ void separations(int n, const Center* centers, double* inverse,
+                            Status* status) {
+    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
+    if (j >= n || i == j)
+        return;
+    auto a = centers[i].pos, b = centers[j].pos;
+    double x = a.x - b.x, y = a.y - b.y, z = a.z - b.z,
+           r = sqrt(x * x + y * y + z * z);
+    if (!isfinite(r) || r <= 1e-5)
+        atomicOr(&status->invalid, 2);
+    inverse[size_t(i) * n + j] = 1 / r;
+}
+
+__global__ void gather(Shell* shells, const double* raw, const int* columns,
+                       int k, int no, double* coeff, Status* status) {
+    using Max = cub::BlockReduce<double, lanes>;
+    __shared__ Max::TempStorage temp;
+    int i = blockIdx.x;
+    double m = 0;
+    for (int j = threadIdx.x; j < no; j += lanes) {
+        double c = raw[size_t(columns[j]) * k + i];
+        if (!isfinite(c))
+            atomicOr(&status->invalid, 4);
+        coeff[size_t(i) * no + j] = c;
+        m = fmax(m, fabs(c));
     }
-    double sum = 0, owner = 0;
-    for (int start = 0; start < n; start += width) {
-        const int length = min(width, n - start);
-        for (int j = 0; j < length; ++j)
-            tile[j][t] = g.distance[(start + j) * batch + p];
-        __syncthreads();
-        for (int j = 0; j < length; ++j) {
-            const int i = start + j;
-            double product = 1;
-            for (int k = 0; k < n; ++k) {
-                if (i == k)
-                    continue;
-                const double r = k >= start && k < start + length
-                                     ? tile[k - start][t]
-                                     : g.distance[k * batch + p];
-                double u = (tile[j][t] - r) / sep[size_t(i) * n + k];
-                for (int l = 0; l < 4; ++l)
-                    u *= 1.5 - 0.5 * u * u;
-                product *= 0.5 * (1 - u);
-            }
-            sum += product;
-            if (i == node.center)
-                owner = product;
+    m = Max(temp).Reduce(m, ::cuda::maximum<>{});
+    if (!threadIdx.x)
+        shells[i].max_c = m;
+}
+
+// Raw STO-3G contractions. The s/p Gaussian product has mean P and
+// Cartesian variance 1/(2p). Keep FP64 even in reduced precision builds.
+__global__ void overlap(const Shell* shells, const Center* centers, int k,
+                        double* matrix) {
+    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
+    if (j >= k)
+        return;
+    auto a = shells[i], b = shells[j];
+    auto x = centers[a.center].pos, y = centers[b.center].pos;
+    double d[] = {y.x - x.x, y.y - x.y, y.z - x.z};
+    double rr = d[0] * d[0] + d[1] * d[1] + d[2] * d[2], sum = 0;
+    for (int u = 0; u < 3; ++u)
+        for (int v = 0; v < 3; ++v) {
+            double l = a.alpha[u], r = b.alpha[v], p = l + r,
+                   t = std::numbers::pi / p;
+            double f = (a.cart < 0 ? 1 : r * d[a.cart] / p)
+                       * (b.cart < 0 ? 1 : -l * d[b.cart] / p);
+            if (a.cart >= 0 && a.cart == b.cart)
+                f += 0.5 / p;
+            sum += a.coeff[u] * b.coeff[v] * exp(-l * r * rr / p) * t * sqrt(t)
+                   * f;
         }
+    matrix[size_t(i) * k + j] = sum;
+}
+
+__global__ void validate(int k, const double* p, const double* ps,
+                         const double* psp, Status* status) {
+    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
+    if (j >= k)
+        return;
+    size_t t = size_t(i) * k + j;
+    if (!(fabs(psp[t] - p[t]) <= 1e-8))
+        atomicOr(&status->invalid, 1);
+    if (i == j)
+        atomicAdd(&status->trace, ps[t]);
+}
+
+__global__ void grid_points(Grid g, int first, int count, const Center* centers,
+                            const Node* nodes, const leb::Point* directions,
+                            const Cubic* spline) {
+    int p = blockIdx.x * lanes + threadIdx.x, i = blockIdx.y;
+    int index = first + (p < count ? p : 0);
+    auto node = nodes[index / angular];
+    auto dir = directions[index % angular];
+    auto origin = centers[node.center].pos;
+    double x = origin.x + node.r * dir.x, y = origin.y + node.r * dir.y,
+           z = origin.z + node.r * dir.z;
+    if (!i) {
+        g.x[p] = x;
+        g.y[p] = y;
+        g.z[p] = z;
+    }
+    const auto a = centers[i];
+    const double dx = x - a.pos.x, dy = y - a.pos.y, dz = z - a.pos.z;
+    const double r = sqrt(dx * dx + dy * dy + dz * dz);
+    g.distance[i * batch + p] = r;
+
+    const double q = r / (r + a.scale);
+    const size_t k = static_cast<size_t>(q * a.count);
+    const size_t j = k < a.count ? k : a.count - 1;
+    const auto c = spline[a.offset + j];
+    const double u = q - double(j) / a.count;
+    const double density =
+        r == 0 ? 0 : fabs(c.a + u * (c.b + u * (c.c + u * c.d))) / (r * r);
+    g.neutral[i * batch + p] = density;
+}
+
+// Products for different candidate owners are independent.
+__global__ void partition(Grid g, int n, const double* inverse) {
+    int p = blockIdx.x * lanes + threadIdx.x, i = blockIdx.y;
+    double r = g.distance[i * batch + p], product = 1;
+    for (int k = 0; k < n && product != 0; ++k) {
+        if (i == k)
+            continue;
+        double u = (r - g.distance[k * batch + p]) * inverse[size_t(i) * n + k];
+        for (int l = 0; l < 4; ++l)
+            u *= 1.5 - 0.5 * u * u;
+        product *= 0.5 * (1 - u);
+    }
+    g.product[i * batch + p] = product;
+}
+
+constexpr int rows = 8;
+__device__ double column_sum(double value) {
+    __shared__ double buf[rows][32];
+    int x = threadIdx.x, y = threadIdx.y;
+    buf[y][x] = value;
+    __syncthreads();
+    for (int stride = rows / 2; stride; stride /= 2) {
+        if (y < stride)
+            buf[y][x] += buf[y + stride][x];
         __syncthreads();
     }
-    g.weight[p] = p >= count || nucleus ? 0
-                                        : 2 * node.weight * dir.w * owner / sum
-                                              / fmax(total, 1e-40);
+    double result = buf[0][x];
+    __syncthreads();
+    return result;
+}
+
+__global__ void weights(Grid g, int first, int count, int n, const Node* nodes,
+                        const leb::Point* directions) {
+    int p = blockIdx.x * 32 + threadIdx.x;
+    double total = 0, sum = 0;
+    for (int i = threadIdx.y; i < n; i += rows) {
+        int j = i * batch + p;
+        total += g.neutral[j];
+        sum += g.distance[j] == 0 ? INFINITY : g.product[j];
+    }
+    total = column_sum(total);
+    sum = column_sum(sum);
+    if (!threadIdx.y) {
+        auto node = nodes[(first + (p < count ? p : 0)) / angular];
+        g.weight[p] = p >= count ? 0
+                                 : 2 * node.weight
+                                       * directions[(first + p) % angular].w
+                                       * g.product[node.center * batch + p]
+                                       / sum / fmax(total, 1e-40);
+    }
 }
 
 // The five panels of each AO are stacked along the contiguous GEMM
@@ -137,9 +233,9 @@ __global__ void gaussian(Grid g, const Center* centers, const Shell* shells,
 
 __global__ void density(Grid g, const double* mo, int pitch, int no,
                         Status* status) {
-    const int p = blockIdx.x * lanes + threadIdx.x;
+    const int p = blockIdx.x * 32 + threadIdx.x;
     double rho = 0, lap = 0, dx = 0, dy = 0, dz = 0;
-    for (int j = 0; j < no; ++j) {
+    for (int j = threadIdx.y; j < no; j += rows) {
         const auto* v = mo + size_t(j) * 5 * pitch + p;
         rho += v[0] * v[0];
         dx += v[0] * v[pitch];
@@ -147,12 +243,19 @@ __global__ void density(Grid g, const double* mo, int pitch, int no,
         dz += v[0] * v[3 * pitch];
         lap += v[0] * v[4 * pitch];
     }
+    rho = column_sum(rho);
+    lap = column_sum(lap);
+    dx = column_sum(dx);
+    dy = column_sum(dy);
+    dz = column_sum(dz);
+    if (threadIdx.y)
+        return;
     const double b =
         rho == 0
             ? 0
             : math::hole(rho, (lap + (dx * dx + dy * dy + dz * dz) / rho) / 3);
     if (!isfinite(b))
-        atomicExch(&status->invalid, 1);
+        atomicOr(&status->invalid, 1);
     g.hole[p] = b;
     g.weight[p] *= rho;
 }
@@ -185,7 +288,7 @@ __global__ void polarize(const Center* centers, const Atom* partial,
         a.alpha = a.volume * centers[i].alpha / centers[i].volume;
         if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0)
             || !isfinite(a.m1 + a.m2 + a.m3 + a.alpha + a.population))
-            atomicExch(&status->invalid, 1);
+            atomicOr(&status->invalid, 1);
         atoms[i] = a;
     }
 }
@@ -196,11 +299,10 @@ __device__ void add_force(double3& a, double3 b, double sign) {
     a.z += sign * b.z;
 }
 
-// One triangular tile owns each pair. Row and column sums scatter to
-// distinct slots, so no floating point atomic or pair matrix is needed.
+// One triangular tile owns each pair. Combine tile totals on device.
 __global__ void pairs(int n, const Center* centers, const Atom* atoms,
                       const double* sep, double a1, double a2, double3* forces,
-                      double* energies) {
+                      Status* status) {
     if (blockIdx.y > blockIdx.x)
         return;
     constexpr int size = width * width;
@@ -213,7 +315,7 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms,
     f[t] = {};
     if (i < n && j < i) {
         const auto c = math::xdm_pair<XDM::Pair>(atoms[i], atoms[j], a1, a2);
-        const double r = sep[size_t(i) * n + j], r2 = r * r,
+        const double r = 1 / sep[size_t(i) * n + j], r2 = r * r,
                      d2 = c.radius * c.radius;
         const double cn[] = {c.c6, c.c8, c.c10};
         double rn = r2 * r2, dn = d2 * d2, force = 0;
@@ -230,44 +332,25 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms,
     __syncthreads();
     e = Sum(storage).Sum(e);
     if (!t)
-        energies[blockIdx.x * (blockIdx.x + 1) / 2 + blockIdx.y] = e;
+        atomicAdd(&status->energy, e);
     if (t < width) {
         double3 row{}, col{};
         for (int k = 0; k < width; ++k) {
             add_force(row, f[t * width + k], 1);
             add_force(col, f[k * width + t], -1);
         }
-        const int a = blockIdx.x * width + t, b = blockIdx.y * width + t;
-        if (blockIdx.x == blockIdx.y)
-            add_force(row, col, 1);
-        else if (b < n)
-            forces[b * gridDim.x + blockIdx.x] = col;
-        if (a < n)
-            forces[a * gridDim.x + blockIdx.y] = row;
-    }
-}
-
-__global__ void finish(int n, int tiles, const double3* partial,
-                       const double* energies, double3* forces,
-                       Status* status) {
-    using Sum = cub::BlockReduce<double, lanes>;
-    __shared__ Sum::TempStorage storage;
-    const int t = threadIdx.x, i = blockIdx.x * lanes + t;
-    if (i < n) {
-        double3 f{};
-        for (int j = 0; j < tiles; ++j)
-            add_force(f, partial[i * tiles + j], 1);
-        forces[i] = f;
-        if (!isfinite(f.x + f.y + f.z))
-            atomicExch(&status->invalid, 1);
-    }
-    if (blockIdx.x == 0) {
-        double e = 0;
-        for (int j = t; j < tiles * (tiles + 1) / 2; j += lanes)
-            e += energies[j];
-        e = Sum(storage).Sum(e);
-        if (!t)
-            status->energy = e;
+        int a = blockIdx.x * width + t, b = blockIdx.y * width + t;
+        auto scatter = [&](int index, double3 v) {
+            if (index < n) {
+                atomicAdd(&forces[index].x, v.x);
+                atomicAdd(&forces[index].y, v.y);
+                atomicAdd(&forces[index].z, v.z);
+                if (!isfinite(v.x + v.y + v.z))
+                    atomicOr(&status->invalid, 1);
+            }
+        };
+        scatter(a, row);
+        scatter(b, col);
     }
 }
 
@@ -330,15 +413,19 @@ double XDM::run(const cpu::Frame& frame,
         for (auto c : ref.spline)
             spline.push_back({c[0], c[1], c[2], c[3]});
     }
+    int radial_count = 0;
     for (int i = 0; i < n; ++i) {
         const auto* p = in.mol.atoms[i].pos;
         const auto* ref = in.refs[i];
         centers.push_back({{p[0], p[1], p[2]},
-                           in.scale[i],
+                           ref->z == 1 ? 1. : 0.5,
                            ref->alpha,
                            ref->volume,
                            offsets[ref - references_.data()],
-                           ref->spline.size()});
+                           ref->spline.size(),
+                           radial_count,
+                           ref->z == 1 ? 40 : 60});
+        radial_count += centers.back().nr;
     }
     std::vector<Shell> shells(nao);
     for (int i = 0; i < nao; ++i) {
@@ -348,7 +435,7 @@ double XDM::run(const cpu::Frame& frame,
             throw std::logic_error("XDM expected STO-3G contraction");
         std::copy_n(s.alpha, 3, out.alpha);
         std::copy_n(s.coeff, 3, out.coeff);
-        out.max_c = in.max_c[i];
+
         out.center = in.shells.atom_of[i];
         out.cart = s.l ? s.cart : -1;
     }
@@ -360,16 +447,14 @@ double XDM::run(const cpu::Frame& frame,
     check_blas(cublasSetStream(w.blas, stream));
     constexpr size_t bytes = 32 << 20;
     check_blas(cublasSetWorkspace(w.blas, w.alloc<char>(bytes), bytes));
-    Grid g{w.alloc<double>(batch),    w.alloc<double>(batch),
-           w.alloc<double>(batch),    w.alloc<double>(batch),
-           w.alloc<double>(batch),    w.alloc<double>(batch * n),
-           w.alloc<double>(batch * n)};
+    Grid g{w.alloc<double>(batch),     w.alloc<double>(batch),
+           w.alloc<double>(batch),     w.alloc<double>(batch),
+           w.alloc<double>(batch),     w.alloc<double>(batch * n),
+           w.alloc<double>(batch * n), w.alloc<double>(batch * n)};
     auto ao = w.alloc<double>(size_t(batch) * 5 * nao),
          mo = w.alloc<double>(size_t(batch) * 5 * no);
     const int tiles = (n + width - 1) / width;
     auto partial = w.alloc<Atom>(lanes * n);
-    auto force_tiles = w.alloc<double3>(tiles * n);
-    auto energies = w.alloc<double>(tiles * (tiles + 1) / 2);
     const size_t result_size =
         sizeof(Status) + n * (sizeof(Atom) + sizeof(double3));
     ATV_CUDA_CHECK(cudaMallocHost(&w.output, result_size));
@@ -380,41 +465,70 @@ double XDM::run(const cpu::Frame& frame,
     auto a = w.upload<Center>(centers);
     auto s = w.upload<Shell>(shells);
     auto cubics = w.upload<Cubic>(spline);
-    auto nodes = w.upload<Input::RadialNode>(in.nodes);
+    auto nodes = w.alloc<Node>(radial_count);
     auto dirs = w.upload<leb::Point>(leb::grid_194);
-    auto sep = w.upload<double>(in.sep);
-    auto coeff = w.upload<double>(in.occupied);
+    auto sep = w.alloc<double>(size_t(n) * n);
+    auto coeff = w.alloc<double>(size_t(nao) * no);
     ATV_CUDA_CHECK(
         cudaMemsetAsync(partial, 0, sizeof(Atom) * lanes * n, stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(Status), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(result, 0, result_size, stream));
 
     const double one = 1, zero = 0;
-    const int points = in.nodes.size() * angular;
+    const auto& c = det.coefficients(cpu::scf::SlaterDeterminant::Spin::alpha);
+    auto raw = w.upload<double>({c.data(), c.size()});
+    auto columns = w.upload<int>(in.columns);
+    const size_t square = size_t(nao) * nao;
+    auto metric = w.alloc<double>(square), p = w.alloc<double>(square),
+         ps = w.alloc<double>(square);
+    const dim3 matrix((nao + lanes - 1) / lanes, nao);
+    radial<<<n, 64, 0, stream>>>(a, nodes);
+    separations<<<dim3((n + lanes - 1) / lanes, n), lanes, 0, stream>>>(
+        n, a, sep, status);
+    gather<<<nao, lanes, 0, stream>>>(s, raw, columns, nao, no, coeff, status);
+    overlap<<<matrix, lanes, 0, stream>>>(s, a, nao, metric);
+    // SlaterDeterminant::validate for integer occupations. Reuse S for PSP.
+    check_blas(cublasDgemm(w.blas, CUBLAS_OP_T, CUBLAS_OP_N, nao, nao, no, &one,
+                           coeff, no, coeff, no, &zero, p, nao));
+    check_blas(cublasDgemm(w.blas, CUBLAS_OP_N, CUBLAS_OP_N, nao, nao, nao,
+                           &one, p, nao, metric, nao, &zero, ps, nao));
+    check_blas(cublasDgemm(w.blas, CUBLAS_OP_N, CUBLAS_OP_N, nao, nao, nao,
+                           &one, ps, nao, p, nao, &zero, metric, nao));
+    validate<<<matrix, lanes, 0, stream>>>(nao, p, ps, metric, status);
+    const int points = radial_count * angular;
     for (int first = 0; first < points; first += batch) {
         const int count = std::min(batch, points - first);
         const int blocks = (count + lanes - 1) / lanes, pitch = blocks * lanes;
-        grid_points<<<blocks, lanes, 0, stream>>>(g, first, count, n, a, nodes,
-                                                  dirs, sep, cubics);
+        const dim3 slab(blocks, n);
+        grid_points<<<slab, lanes, 0, stream>>>(g, first, count, a, nodes, dirs,
+                                                cubics);
+        partition<<<slab, lanes, 0, stream>>>(g, n, sep);
+        weights<<<pitch / 32, dim3(32, rows), 0, stream>>>(g, first, count, n,
+                                                           nodes, dirs);
         gaussian<<<dim3(blocks, nao), lanes, 0, stream>>>(g, a, s, pitch, ao);
         check_blas(cublasDgemm(w.blas, CUBLAS_OP_N, CUBLAS_OP_T, 5 * pitch, no,
                                nao, &one, ao, 5 * pitch, coeff, no, &zero, mo,
                                5 * pitch));
-        density<<<blocks, lanes, 0, stream>>>(g, mo, pitch, no, status);
+        density<<<pitch / 32, dim3(32, rows), 0, stream>>>(g, mo, pitch, no,
+                                                           status);
         integrate<<<dim3(blocks, n), lanes, 0, stream>>>(g, partial);
     }
     polarize<<<n, lanes, 0, stream>>>(a, partial, atoms, status);
     pairs<<<dim3(tiles, tiles), width * width, 0, stream>>>(
-        n, a, atoms, sep, a1_, a2_, force_tiles, energies);
-    finish<<<(n + lanes - 1) / lanes, lanes, 0, stream>>>(
-        n, tiles, force_tiles, energies, forces, status);
+        n, a, atoms, sep, a1_, a2_, forces, status);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(w.output, result, result_size,
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto* h = static_cast<const Status*>(w.output);
+    if (h->invalid & 2)
+        throw std::invalid_argument("XDM invalid interatomic distance");
+    if (h->invalid & 4)
+        throw std::invalid_argument("XDM nonfinite occupied coefficient");
+    if (!(std::abs(h->trace - no) <= 1e-8))
+        throw std::runtime_error("XDM determinant trace mismatch");
     if (h->invalid || !std::isfinite(h->energy))
         throw std::runtime_error(
-            "XDM invalid integrated atom, hole root or pair result");
+            "XDM invalid density, integrated atom, hole root or pair result");
     const auto* values = reinterpret_cast<const Atom*>(h + 1);
     const auto* f = reinterpret_cast<const double3*>(values + n);
     std::vector<std::array<double, 3>> out(n);
