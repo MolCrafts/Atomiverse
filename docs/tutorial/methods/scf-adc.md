@@ -98,7 +98,7 @@ characterized; comparing a section against a different ADC variant, CIS(D),
 ### Shared limitations
 
 - Closed-shell RHF only; no UHF/ROHF, triplet, spin-flip or open-shell ADC.
-- No ADC(3), CVS-ADC or core excitations.
+- CVS is limited to IP-ADC(2). ADC(3) and neutral core excitations are outside this method.
 - Energies only: no oscillator strengths, Dyson orbitals / spectroscopic
   factors, densities, or analytic gradients.
 - No frozen-core option; full valence doubles on the tiny STO-3G spaces.
@@ -210,6 +210,50 @@ must have at least one of these holes. RHF and MP2 still include all electrons.
 The returned roots include satellites. For formaldehyde in STO-3G,
 `adc.cvs_ip_adc2(2, 50)` includes the dominant carbon and oxygen poles
 at entries 0 and 49 of `energy_ev`.
+
+### Ionization energies from Python
+
+Run closed-shell RHF once on a molpy Frame. Coordinates here are in Å.
+The same reference gives both valence and core ionizations.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ADC, RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-12
+rhf.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+adc = ADC(rhf)
+ordinary = adc.ip_adc2(n_states=5)
+core = adc.cvs_ip_adc2(n_core=1)
+print(ordinary.energy_ev[0], core.energy_ev[0])  # about 8.277 and 542.551 eV
+print(core.e_corr_mp2_ha)  # about -0.035546 Ha
+```
+
+Both calls return an `IPADC2Result` with read-only fields. The energies
+are in ascending order. `ADC` keeps the reference alive and reads its most
+recent calculation. Finish each call before rerunning RHF. Neither projection
+reruns RHF or changes `frame.meta["energy"]`.
+
+Both methods default to one root. For o occupied and v virtual
+orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
+count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals
+recovers ordinary IP for the same requested roots. Large spectra can require
+a dense matrix of this dimension.
 
 ### System and oracle
 

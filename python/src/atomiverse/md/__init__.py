@@ -163,10 +163,9 @@ class MD:
         sim.build()
         sim.run(frame, 1000)
 
-    Configuration is one-shot: the execution plan is compiled exactly once,
-    so after the first completed :meth:`run` every setter and :meth:`on`
-    raises ``RuntimeError``. Chunked runs of the *same* configuration stay
-    legal — a different configuration means a new ``MD`` object.
+    Driver registration is one-shot. After the first completed :meth:`run`,
+    driver setters and :meth:`on` raise ``RuntimeError``. Borrowed components
+    may support parameter edits between runs.
     """
 
     def __init__(
@@ -506,6 +505,10 @@ class MD:
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
 
+        ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
+        Use metal units without the MPI launcher. The work [eV] contributes
+        to ``energy`` and ``energy_charging_work`` and is available as ``last_work``.
+
         Gaussian methods (``RHF``, ``UHF``, ``RKS``, ``UKS``) and ``DFTB2``
         are borrowed as live native nodes/components. This driver keeps their
         Python owners alive; their diagnostics remain on the original object.
@@ -542,11 +545,14 @@ class MD:
           refuses a second thermostat beside it; the result is simply
           double-thermostatted.
         """
+        if isinstance(component, FixOscillatingEfield) and self.device != "cpu":
+            raise ValueError("FixOscillatingEfield requires local CPU MD")
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126)
+            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
+                        _cpp.ChargingWork, FixOscillatingEfield)
         ):
             self._cpp.set_evaluator(component)
         else:
@@ -697,9 +703,10 @@ class MD:
         indistinguishable from deliberate zeros, so it is caught here.
         Insert an explicit zero column to mean zero.
 
-        The plan is compiled on the FIRST call only. A completed run freezes
-        the configuration (every setter refuses afterwards), so calling
-        ``run`` again re-runs that same compiled plan — it never recompiles.
+        A completed run freezes driver registration. For a borrowed
+        ``FixOscillatingEfield``, edit amplitudes, period or phase directly.
+        The next run refreshes the boundary force before the first kick.
+        The integrator's timestep takes precedence over the field's dt.
 
         On both devices a ``run`` on the frame the previous one returned,
         unedited, continues that trajectory (LAMMPS ``run N pre no``): the
@@ -775,6 +782,10 @@ ZeroMomentum = _cpp.ZeroMomentum
 FixEfield = _cpp.FixEfield
 FixWallLJ93 = _cpp.FixWallLJ93
 FixWallLJ126 = _cpp.FixWallLJ126
+FixOscillatingEfield = _cpp.FixOscillatingEfield
+
+#: Electrode work in eV from fixed potentials [V] and current charges [e].
+ChargingWork = _cpp.ChargingWork
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -797,6 +808,8 @@ __all__ = [
     "FixEfield",
     "FixWallLJ93",
     "FixWallLJ126",
+    "ChargingWork",
+    "FixOscillatingEfield",
     "ConfigurationalTemperature",
     "PhaseBuilder",
     "FixShake",
