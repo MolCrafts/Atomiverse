@@ -346,8 +346,15 @@ Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
 ```bash
 bash tools/setup_pyscf_env.sh   # once
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py ea-adc2 \
-    --geom h2 --basis sto-3g --nstates 2 --conv-tol 1e-12
+    --geom h2 --basis sto-3g --cart --nstates 2 --conv-tol 1e-12
 ```
+
+For new EA pins the adapter checks RHF and every requested Davidson root,
+sets energy and residual thresholds to 1e-12, and requests full transition
+moments. It sorts the signed energies and spin-summed pole strengths together.
+Retain the H₂ bounds below. For additional roots use absolute energy error
+at most 1e-7 Ha and for isolated roots compare dimensionless pole strengths
+with an absolute tolerance of 1e-7.
 
 ### Pinned values
 

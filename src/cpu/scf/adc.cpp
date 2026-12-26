@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -537,11 +538,7 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
 }
 
 /// Dense non-symmetric eigenproblem for the Davidson-projected subspace.
-/// NOTE: kept as a local extern "C" binding because the ADC Davidson path
-/// (davidson_adc_ / ea_adc2 projected solves) still calls dgeev with right
-/// eigenvectors inline — those uses are out of scope for scf-review-01, which
-/// only hoists the eigenvalue-only `dgeev_real_sorted_` below onto the shared
-/// `linalg::eig_nonsymmetric`.
+/// The EE Davidson solver calls dgeev directly for right eigenvectors.
 extern "C" void dgeev_(const char* jobvl, const char* jobvr, const int* n,
                        double* a, const int* lda, double* wr, double* wi,
                        double* vl, const int* ldvl, double* vr, const int* ldvr,
@@ -549,7 +546,8 @@ extern "C" void dgeev_(const char* jobvl, const char* jobvr, const int* n,
 
 /// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
 /// Returns real eigenvalues sorted ascending (complex discarded if |Im|>tol).
-std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow) {
+std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow,
+                                       bool allow_negative = false) {
     const int n = static_cast<int>(Hrow.shape(0));
     // RealMatrix is column-major, so A(i,j) = Hrow(i,j) reproduces the old
     // hand-rolled column-major buffer bit-for-bit under dgeev.
@@ -565,7 +563,8 @@ std::vector<double> dgeev_real_sorted_(const xt::xtensor<double, 2>& Hrow) {
     real_eigs.reserve(static_cast<std::size_t>(n));
     for (std::size_t i = 0; i < wr.size(); ++i) {
         if (std::abs(wi(i)) <= 1e-8
-            && ATV::scf::internal::IpAdcSpace::eligible_root(wr(i)))
+            && (allow_negative
+                || ATV::scf::internal::IpAdcSpace::eligible_root(wr(i))))
             real_eigs.push_back(wr(i));
     }
     std::sort(real_eigs.begin(), real_eigs.end());
@@ -970,7 +969,7 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
                 H(i, k) = s[static_cast<std::size_t>(i)];
             e[static_cast<std::size_t>(k)] = 0.0;
         }
-        auto w = dgeev_real_sorted_(H);
+        auto w = dgeev_real_sorted_(H, /*allow_negative=*/true);
         if (static_cast<int>(w.size()) < nroots)
             throw std::runtime_error(
                 "ADC::ea_adc2: fewer real eigenvalues than n_states");
@@ -992,15 +991,17 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
                     + eps(static_cast<std::size_t>(nocc + b));
             }
 
-    std::vector<int> order(static_cast<std::size_t>(ns));
-    for (int i = 0; i < ns; ++i)
-        order[static_cast<std::size_t>(i)] = i;
-    std::sort(order.begin(), order.end(), [&](int a, int b) {
-        return diag[static_cast<std::size_t>(a)]
-               < diag[static_cast<std::size_t>(b)];
-    });
+    // A satellite can precede a virtual single, even for nroots <= nvir.
+    std::vector<int> order(static_cast<std::size_t>(dim));
+    std::iota(order.begin(), order.end(), 0);
+    std::partial_sort(order.begin(), order.begin() + nroots, order.end(),
+                      [&](int a, int b) {
+                          return diag[static_cast<std::size_t>(a)]
+                                 < diag[static_cast<std::size_t>(b)];
+                      });
 
-    const int max_space = std::min(dim, std::max(4 * nroots, 20));
+    const int max_space = static_cast<int>(
+        std::min<long long>(dim, std::max(4LL * nroots, 20LL)));
     const int max_cycle = 80;
     const double tol = 1e-8;
 
@@ -1044,7 +1045,7 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
             W.push_back(std::move(s));
         }
         const int m = static_cast<int>(V.size());
-        xt::xtensor<double, 2> Hm = xt::zeros<double>(
+        linalg::RealMatrix Hm = linalg::RealMatrix::from_shape(
             {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
         for (int i = 0; i < m; ++i)
             for (int j = 0; j < m; ++j) {
@@ -1057,36 +1058,15 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
                 Hm(i, j) = dot;
             }
 
-        // Dense dgeev on the projected matrix; need right eigenvectors for
-        // residual construction (reuse column-major path with jobvr='V').
-        std::vector<double> A(static_cast<std::size_t>(m * m));
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A[static_cast<std::size_t>(i + j * m)] = Hm(i, j);
-        std::vector<double> wr(static_cast<std::size_t>(m));
-        std::vector<double> wi(static_cast<std::size_t>(m));
-        std::vector<double> vr(static_cast<std::size_t>(m * m));
-        char jobvl = 'N', jobvr = 'V';
-        int ldvl = 1, ldvr = m, info = 0;
-        int lwork = -1;
-        double wkopt = 0.0;
-        std::vector<double> vl(1);
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, &wkopt, &lwork, &info);
-        lwork = static_cast<int>(wkopt);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, work.data(), &lwork, &info);
-        if (info != 0)
-            throw std::runtime_error(
-                "ADC::ea_adc2: Davidson projected dgeev failed");
+        linalg::RealVector wr, wi;
+        linalg::RealMatrix vr;
+        linalg::eig_nonsymmetric(Hm, wr, wi, &vr, "ADC::ea_adc2");
 
         // Collect real Ritz values with indices
         std::vector<std::pair<double, int>> real_ritz;
         for (int i = 0; i < m; ++i) {
-            if (std::abs(wi[static_cast<std::size_t>(i)]) <= 1e-8
-                && wr[static_cast<std::size_t>(i)] > -1e-6)
-                real_ritz.emplace_back(wr[static_cast<std::size_t>(i)], i);
+            if (std::abs(wi(i)) <= 1e-8)
+                real_ritz.emplace_back(wr(i), i);
         }
         std::sort(
             real_ritz.begin(), real_ritz.end(),
@@ -1104,7 +1084,7 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
             // Ritz vector in full space: x = V * y (y = right eigenvector)
             std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
             for (int j = 0; j < m; ++j) {
-                const double yj = vr[static_cast<std::size_t>(j + idx * m)];
+                const double yj = vr(j, idx);
                 for (int i = 0; i < dim; ++i)
                     x[static_cast<std::size_t>(i)] +=
                         yj
@@ -1132,15 +1112,14 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
             return roots;
 
         // Expand subspace with preconditioned residuals
-        if (static_cast<int>(V.size()) + nroots > max_space) {
+        if (static_cast<int>(V.size()) == max_space) {
             // Collapse onto current nroots Ritz vectors
             std::vector<std::vector<double>> Vnew;
-            std::vector<std::vector<double>> Wnew;
             for (int r = 0; r < nroots; ++r) {
                 const int idx = real_ritz[static_cast<std::size_t>(r)].second;
                 std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
                 for (int j = 0; j < m; ++j) {
-                    const double yj = vr[static_cast<std::size_t>(j + idx * m)];
+                    const double yj = vr(j, idx);
                     for (int i = 0; i < dim; ++i)
                         x[static_cast<std::size_t>(i)] +=
                             yj
@@ -1182,6 +1161,8 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
                 if (std::abs(den) > 1e-12)
                     t[static_cast<std::size_t>(i)] /= den;
             }
+            if (static_cast<int>(V.size()) == max_space)
+                break;
             V.push_back(std::move(t));
             if (!orthonormalize_last())
                 V.pop_back();
@@ -1519,10 +1500,6 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
             "ADC::ea_adc2: no SCF result — call run(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
     const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
     const RealVector& eps =
@@ -1537,13 +1514,18 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
         throw std::invalid_argument(
             "ADC::ea_adc2: no virtual orbitals (e.g. He/STO-3G — no fallback)");
     // Full EA space: 1p singles + 2p–1h doubles
+    if (n_occ > (std::numeric_limits<int>::max() - n_vir) / n_vir / n_vir)
+        throw std::overflow_error("EA-ADC dimension exceeds integer range");
     const int dim = n_vir + n_occ * n_vir * n_vir;
     if (n_states < 1 || n_states > dim)
         throw std::invalid_argument(
             "ADC::ea_adc2: n_states must be in [1, n_vir+n_occ*n_vir^2="
             + std::to_string(dim) + "]");
 
-    const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
+    const internal::IntegralView pack = mf.integral_view_();
+    const auto eri_mo = pack.ERI.size()
+                            ? ao2mo_full(pack.ERI, C, n_mo)
+                            : ao2mo_full(pack.eri_working(), C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
     const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mab =

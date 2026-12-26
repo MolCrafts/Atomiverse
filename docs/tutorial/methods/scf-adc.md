@@ -295,8 +295,10 @@ electron-attachment propagator — singles are the virtual (1p) space with
 second-order intermediate \(M_{ab}\); doubles are 2p–1h with a
 **zeroth-order** diagonal only; singles–doubles coupling is first order via
 \((ia|bc)\). Eigenproblem: non-symmetric matvec Davidson on the 1p + 2p–1h
-space, Ritz values ascending; positive \(\omega\) means endothermic
-attachment. Twin: PySCF `radc_ea`, `method='adc(2)'`, `method_type='ea'`.
+space. Roots are sorted by signed \(\omega=E(N+1)-E(N)\) in eV.
+Negative values indicate bound attachment and positive values indicate
+endothermic attachment. Requests beyond the virtual orbital count include
+the 2p–1h sector in the initial guesses. Twin: PySCF `radc_ea`, `method='adc(2)'`, `method_type='ea'`.
 `n_states` must lie in
 \([1,\,n_{\mathrm{virt}} + n_{\mathrm{occ}} n_{\mathrm{virt}}^2]\). No
 EA-ADC(2)-x and no continuum / complex absorbing potential treatment.
