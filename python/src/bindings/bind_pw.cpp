@@ -199,8 +199,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
 ///         cell.
 /// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
-///         path, `spin_polarized` with metallic smearing (no analytic stress
-///         path), incompatible multiplicity parity, empty frame.
+///         path, incompatible multiplicity parity, empty frame.
 VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
@@ -255,8 +254,7 @@ void bind_pw(nb::module_& m) {
         .def_prop_ro(
             "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
             "Electron count sum(w f) recovered from the occupations of the "
-            "last iteration — the sanity check on the Fermi-level search. 0 "
-            "on the fixed-occupation path, which never runs one.")
+            "last iteration, including fixed occupations.")
         .def_prop_ro(
             "e_entropy", [](const PWResult& r) { return r.e_entropy; },
             "The -TS term [Ry] already included in `energy`. Nonzero only "
@@ -434,7 +432,7 @@ void bind_pw(nb::module_& m) {
             "electron count have incompatible parity, or Frame species differ "
             "from the provider atomic number.")
         .def("forces", &pw_forces, nb::arg("frame"),
-             "Run one SCF and return the analytic ionic forces F = -dE/dR as "
+             "Return the analytic ionic forces F = -dE/dR as "
              "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
              "ion-ion + Kleinman-Bylander nonlocal, computed from the "
              "converged density rather than by differencing energies. The "
@@ -446,19 +444,18 @@ void bind_pw(nb::module_& m) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress, nb::arg("frame"),
-             "Run one SCF and return the analytic Nielsen-Martin cell stress "
+             "Return the cell stress "
              "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
              "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
              "compressed cell gives a positive diagonal. Reports on the cell "
              "without moving atoms: energy [eV] and the extensive virial "
              "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-             "Cost is one SCF plus twelve non-self-consistent strained "
-             "diagonalizations (the Nielsen-Martin form of the cell "
-             "derivative), not twelve full SCFs.\n\n"
+             "Consecutive forces and stress calls with unchanged inputs "
+             "share one SCF. PBE-family Fermi-Dirac stress supports both "
+             "restricted and spin-polarized calculations.\n\n"
              "Raises RuntimeError on a frame with no box (or one of zero "
              "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, on spin_polarized combined "
-             "with a smearing (no analytic stress path yet), and on a frame "
+             "without spin_polarized or smearing, and on a frame "
              "with no atoms.")
         .def_prop_ro(
             "last_result",

@@ -206,6 +206,11 @@ class TestPwKnobDefaults:
         assert pw.spin_polarized is False
         assert pw.multiplicity == 1
 
+    def test_fft_grid_roundtrip(self) -> None:
+        pw = _si2_method()
+        pw.fft_grid = (40, 42, 44)
+        assert tuple(pw.fft_grid) == (40, 42, 44)
+
     def test_smearing_defaults_to_none(self) -> None:
         """Fixed occupations by default (pw_solver.h:133)."""
         assert _si2_method().smearing == "none"
@@ -522,10 +527,9 @@ class TestPwResultFields:
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
-    def test_n_elec_occ_finite(self, si2_result: "PWResult") -> None:
-        """Σ w f (pw_solver.h:63) — the fixed-occupation path leaves it at
-        0, so this asserts finiteness rather than an electron count."""
-        assert np.isfinite(si2_result.n_elec_occ)
+    def test_n_elec_occ_fixed(self, si2_result: "PWResult") -> None:
+        """Two Si GTH-PBE-q4 atoms supply eight valence electrons."""
+        assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
     def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
         """Exactly zero when ``spin_polarized == false`` (pw_solver.h:57-59)."""
