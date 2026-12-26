@@ -512,6 +512,7 @@ atv_unit_test(cpu/montecarlo/test_volume_move.cpp REQUIRES MC)
 atv_unit_test(cpu/multiscale/test_continuum_tie.cpp REQUIRES FEM MD)
 atv_unit_test(cpu/multiscale/test_elastic_solid.cpp REQUIRES FEM MD)
 atv_unit_test(cpu/multiscale/test_link_atom.cpp)
+atv_unit_test(cpu/multiscale/test_molpy_exchange.cpp REQUIRES FEM MD MOLPY)
 atv_unit_test(cpu/multiscale/test_qmmm_electrostatic.cpp REQUIRES HF)
 atv_unit_test(cpu/multiscale/test_qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/multiscale/test_qmmm_oniom.cpp REQUIRES SEMIEMPIRICAL)
@@ -1079,6 +1080,10 @@ atv_unit_test(mpi/minimize/test_fire.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_joint_cell_relax.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_lbfgs.cpp REQUIRES MINIMIZER RANKS 2 4)
 atv_unit_test(mpi/minimize/test_sd.cpp REQUIRES MINIMIZER RANKS 2 4)
+
+# ── mpi/multiscale ────────────────────────────────────────────────────
+atv_unit_test(mpi/multiscale/test_continuum_tie.cpp
+    REQUIRES FEM MD NEIGHBOR POTENTIALS RANKS 1 2 4)
 
 # ── mpi/observe ───────────────────────────────────────────────────────
 atv_unit_test(mpi/observe/test_classical_polarization.cpp RANKS 2)

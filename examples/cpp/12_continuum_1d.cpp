@@ -105,10 +105,8 @@ int main() {
     sim.set_units("lj");
     sim.set_evaluator(cpu::BondHarmonic{{0.5}, {1.0}}); // K (r - r0)²
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
-    for (auto phase : {md::Phase::initial_integrate, md::Phase::force,
-                       md::Phase::final_integrate})
-        sim.on(phase).add_ref(solid);
-    sim.on(md::Phase::force).add_ref(tie);
+    sim.set_observer_ref(solid);
+    sim.set_observer_ref(tie);
     sim.enable_profiling(ProfileLevel::off);
     sim.build();
 

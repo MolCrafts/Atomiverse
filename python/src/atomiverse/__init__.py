@@ -114,11 +114,15 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``finite_element.LinearTetrahedron``  ``LinearTetrahedron``       ``cpu::fem::LinearTetrahedron``
 ``finite_element.QuadraticTetrahedron``   ``QuadraticTetrahedron`` ``cpu::fem::QuadraticTetrahedron``
 ``finite_element.LinearHexahedron``   ``LinearHexahedron``        ``cpu::fem::LinearHexahedron``
+``finite_element.QuadraticHexahedron``    ``QuadraticHexahedron``  ``cpu::fem::QuadraticHexahedron``
 ``finite_element.AxialBar``           ``AxialBar``                ``cpu::fem::AxialBar``
 ``finite_element.Elasticity``         ``Elasticity``              ``cpu::fem::Elasticity``
 ``finite_element.Conduction``         ``Conduction``              ``cpu::fem::Conduction``
 ``finite_element.ConjugateGradient``  ``ConjugateGradient``       ``cpu::fem::ConjugateGradient``
 ``finite_element.BandCholesky``       ``BandCholesky``            ``cpu::fem::BandCholesky``
+``multiscale.ContinuumTie``           ``ContinuumTie``            ``cpu::ContinuumTie``
+``multiscale.ElasticSolid``           ``ElasticSolid``            ``cpu::ElasticSolid``
+``multiscale.add_ties``               ``add_ties``                ``cpu::add_ties``
 ``driver.single_point``               ``single_point``            ``cpu::single_point``
 =====================================  ==========================  =========================
 
@@ -152,10 +156,11 @@ the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
 no ``device=``.
 
-``StaticProblem`` solves a static finite-element problem on a mesh of
-tetrahedra held by a ``molpy.Frame``. It is assembled from an element, a weak
+``StaticProblem`` solves a static finite-element problem on a mesh held by a
+``molpy.Frame``. It is assembled from an element, a weak
 form and a linear solver; ``help(atomiverse.finite_element)`` gives the parts
-and the mesh columns.
+and the mesh columns. In an ``MD`` run, ``ElasticSolid`` moves such a mesh and
+``ContinuumTie`` ties atoms to it; see ``help(atomiverse.multiscale)``.
 
 ``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
 and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
@@ -364,11 +369,15 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "LinearTetrahedron": ("atomiverse.finite_element", "LinearTetrahedron"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
     "LinearHexahedron": ("atomiverse.finite_element", "LinearHexahedron"),
+    "QuadraticHexahedron": ("atomiverse.finite_element", "QuadraticHexahedron"),
     "AxialBar": ("atomiverse.finite_element", "AxialBar"),
     "Elasticity": ("atomiverse.finite_element", "Elasticity"),
     "Conduction": ("atomiverse.finite_element", "Conduction"),
     "ConjugateGradient": ("atomiverse.finite_element", "ConjugateGradient"),
     "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
+    "ContinuumTie": ("atomiverse.multiscale", "ContinuumTie"),
+    "ElasticSolid": ("atomiverse.multiscale", "ElasticSolid"),
+    "add_ties": ("atomiverse.multiscale", "add_ties"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
     "PW": ("atomiverse.pw", "PW"),
@@ -522,11 +531,15 @@ _PUBLIC: tuple[str, ...] = (
     "LinearTetrahedron",
     "QuadraticTetrahedron",
     "LinearHexahedron",
+    "QuadraticHexahedron",
     "AxialBar",
     "Elasticity",
     "Conduction",
     "ConjugateGradient",
     "BandCholesky",
+    "ContinuumTie",
+    "ElasticSolid",
+    "add_ties",
     "single_point",
     "Evaluate",
     "RHF",

@@ -102,11 +102,15 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("LinearTetrahedron", "atomiverse.finite_element", "LinearTetrahedron"),
     ("QuadraticTetrahedron", "atomiverse.finite_element", "QuadraticTetrahedron"),
     ("LinearHexahedron", "atomiverse.finite_element", "LinearHexahedron"),
+    ("QuadraticHexahedron", "atomiverse.finite_element", "QuadraticHexahedron"),
     ("AxialBar", "atomiverse.finite_element", "AxialBar"),
     ("Elasticity", "atomiverse.finite_element", "Elasticity"),
     ("Conduction", "atomiverse.finite_element", "Conduction"),
     ("ConjugateGradient", "atomiverse.finite_element", "ConjugateGradient"),
     ("BandCholesky", "atomiverse.finite_element", "BandCholesky"),
+    ("ContinuumTie", "atomiverse.multiscale", "ContinuumTie"),
+    ("ElasticSolid", "atomiverse.multiscale", "ElasticSolid"),
+    ("add_ties", "atomiverse.multiscale", "add_ties"),
     # Force-field catalogue (spec py-pair-styles): unconditional, part of
     # ATV_BUILD_POTENTIALS like PairLJCut / BondHarmonic above. The deep
     # name drops the category prefix the top-level composite name carries
@@ -179,6 +183,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
     "atomiverse.finite_element": ("ATV_BUILD_FEM",),
+    "atomiverse.multiscale": ("ATV_BUILD_FEM", "ATV_BUILD_MD"),
 }
 
 _DEEP_MODULES: tuple[str, ...] = (
@@ -201,6 +206,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.scf",
     "atomiverse.vibration",
     "atomiverse.finite_element",
+    "atomiverse.multiscale",
 )
 
 
@@ -222,14 +228,14 @@ class TestDeepModulesImportable:
 
 class TestTopLevelIdentity:
     def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 68 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
+        """The base has 72 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
         semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
-        single_point, 2 vibration, 10 finite-element, 8 geometry-optimization,
+        single_point, 2 vibration, 11 finite-element, 3 multiscale, 8 geometry-optimization,
         11 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
         LJTypeCoeff, R4TypeCoeff), AngleCosine + FixEfield, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
         types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 68 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        expected = 72 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(

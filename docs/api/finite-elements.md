@@ -51,6 +51,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::LinearHexahedron
 
+::: ATV::cpu::fem::QuadraticHexahedron
+
 ::: ATV::cpu::fem::QuadraturePoint
 
 ::: ATV::cpu::fem::FaceNode
@@ -116,3 +118,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::kTieWeights
 
 ::: ATV::cpu::kNodeTieForce
+
+::: ATV::cpu::solid_from_molpy
+
+::: ATV::cpu::solid_to_molpy

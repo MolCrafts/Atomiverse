@@ -69,6 +69,11 @@ std::vector<Side> tetrahedron_sides() {
     return {{{1, 0, 0}, 0}, {{0, 1, 0}, 0}, {{0, 0, 1}, 0}, {{-1, -1, -1}, 1}};
 }
 
+std::vector<Side> hexahedron_sides() {
+    return {{{1, 0, 0}, 0},  {{0, 1, 0}, 0},  {{0, 0, 1}, 0},
+            {{-1, 0, 0}, 1}, {{0, -1, 0}, 1}, {{0, 0, -1}, 1}};
+}
+
 /// The map from the reference element to space, linearized at one point.
 struct Jacobian {
     std::array<Vec3, 3> dual; ///< gradient of each reference coordinate
@@ -259,12 +264,56 @@ LinearHexahedron::LinearHexahedron()
                          {{2, 0.25}, {3, 0.25}, {6, 0.25}, {7, 0.25}},
                          {{0, 0.25}, {1, 0.25}, {2, 0.25}, {3, 0.25}},
                          {{4, 0.25}, {5, 0.25}, {6, 0.25}, {7, 0.25}}},
-               .sides = {{{1, 0, 0}, 0},
-                         {{0, 1, 0}, 0},
-                         {{0, 0, 1}, 0},
-                         {{-1, 0, 0}, 1},
-                         {{0, -1, 0}, 1},
-                         {{0, 0, -1}, 1}}}) {}
+               .sides = hexahedron_sides()}) {}
+
+namespace {
+
+/// Three-point Gauss rule on [0, 1] along each axis.
+std::vector<QuadraturePoint> three_points_per_axis() {
+    constexpr double kOffset = 0.3872983346207417; // sqrt(3 / 5) / 2
+    constexpr std::array<std::array<double, 2>, 3> rule{
+        {{0.5 - kOffset, 5.0 / 18},
+         {0.5, 8.0 / 18},
+         {0.5 + kOffset, 5.0 / 18}}};
+    std::vector<QuadraturePoint> out;
+    for (const auto& [z, wz] : rule)
+        for (const auto& [y, wy] : rule)
+            for (const auto& [x, wx] : rule)
+                out.push_back({{x, y, z}, wx * wy * wz});
+    return out;
+}
+
+/// The shares of a uniform flux on a square of eight nodes, corners first.
+Face eight_node_face(const std::array<int, 8>& node) {
+    Face out;
+    for (int a = 0; a < 8; ++a)
+        out.push_back({node[a], a < 4 ? -1.0 / 12 : kThird});
+    return out;
+}
+
+} // namespace
+
+QuadraticHexahedron::QuadraticHexahedron()
+    : Element(
+          {.dimension = 3,
+           .order = 2,
+           .nodes = {{0, 0, 0},   {1, 0, 0},   {1, 1, 0},   {0, 1, 0},
+                     {0, 0, 1},   {1, 0, 1},   {1, 1, 1},   {0, 1, 1},
+                     {0.5, 0, 0}, {1, 0.5, 0}, {0.5, 1, 0}, {0, 0.5, 0},
+                     {0.5, 0, 1}, {1, 0.5, 1}, {0.5, 1, 1}, {0, 0.5, 1},
+                     {0, 0, 0.5}, {1, 0, 0.5}, {1, 1, 0.5}, {0, 1, 0.5}},
+           .monomials = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0},
+                         {0, 1, 1}, {1, 0, 1}, {1, 1, 1}, {2, 0, 0}, {2, 1, 0},
+                         {2, 0, 1}, {2, 1, 1}, {0, 2, 0}, {1, 2, 0}, {0, 2, 1},
+                         {1, 2, 1}, {0, 0, 2}, {1, 0, 2}, {0, 1, 2}, {1, 1, 2}},
+           .points = three_points_per_axis(),
+           .faces = {eight_node_face({0, 3, 7, 4, 11, 19, 15, 16}),
+                     eight_node_face({1, 2, 6, 5, 9, 18, 13, 17}),
+                     eight_node_face({0, 1, 5, 4, 8, 17, 12, 16}),
+                     eight_node_face({3, 2, 6, 7, 10, 18, 14, 19}),
+                     eight_node_face({0, 1, 2, 3, 8, 9, 10, 11}),
+                     eight_node_face({4, 5, 6, 7, 12, 13, 14, 15})},
+           .sides = hexahedron_sides()}) {}
 
 bool integrate(
     const Element& element, std::span<const Vec3> position,

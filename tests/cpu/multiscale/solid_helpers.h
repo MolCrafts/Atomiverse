@@ -90,6 +90,20 @@ inline cpu::Frame bar_with_atom() {
     return frame;
 }
 
+/// @brief Entry of `kStress` for the axes a and b.
+constexpr int kVoigt[6][2]{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+
+/// @brief The symmetric strain that `kStress[k]` is the response to.
+inline Mat3 strain(int k, double size) {
+    Mat3 out;
+    for (int d = 0; d < 3; ++d)
+        out(d, d) = 1;
+    const auto [a, b] = kVoigt[k];
+    out(a, b) += 0.5 * size;
+    out(b, a) += 0.5 * size;
+    return out;
+}
+
 inline void launch(cpu::Component& component, cpu::Context& context,
                    cpu::Frame& frame, Phase phase) {
     component.launch({context, frame, slot_of(phase), 0});

@@ -250,6 +250,51 @@ TEST(LinearHexahedron, IntegrateKeepsConstantStrainInASkewedCell) {
         }));
 }
 
+TEST(QuadraticHexahedron, ValuesReproduceQuadraticField) {
+    expect_values_exact(QuadraticHexahedron{}, Vec3(0.3, 0.6, 0.8));
+}
+
+TEST(QuadraticHexahedron, GradientsReproduceQuadraticField) {
+    expect_gradients_exact(QuadraticHexahedron{});
+}
+
+TEST(QuadraticHexahedron, PointsIntegrateQuarticsPerAxis) {
+    // A product of two gradients has degree 4 along each axis.
+    const QuadraticHexahedron element;
+    for (int i = 0; i <= 4; ++i)
+        for (int j = 0; j <= 4; ++j)
+            for (int k = 0; k <= 4; ++k) {
+                double sum = 0;
+                for (const auto& [at, weight] : element.points())
+                    sum += weight * std::pow(at.x(), i) * std::pow(at.y(), j)
+                           * std::pow(at.z(), k);
+                EXPECT_NEAR(sum, 1.0 / ((i + 1) * (j + 1) * (k + 1)), 1e-15);
+            }
+}
+
+TEST(QuadraticHexahedron, FacesShareUniformFlux) {
+    // Σ share g(node) is the mean of g over the side, for quadratic g.
+    const QuadraticHexahedron element;
+    ASSERT_EQ(element.faces().size(), 6u);
+    for (int f = 0; f < 6; ++f) {
+        const int normal = f / 2, a = (normal + 1) % 3, b = (normal + 2) % 3;
+        std::array<double, 6> mean{};
+        for (const auto& [node, share] : element.faces()[f]) {
+            const Vec3& at = element.nodes()[node];
+            EXPECT_EQ(at[normal], f % 2);
+            mean[0] += share;
+            mean[1] += share * at[a];
+            mean[2] += share * at[b];
+            mean[3] += share * at[a] * at[a];
+            mean[4] += share * at[b] * at[b];
+            mean[5] += share * at[a] * at[b];
+        }
+        const std::array<double, 6> exact{1, 0.5, 0.5, 1.0 / 3, 1.0 / 3, 0.25};
+        for (int m = 0; m < 6; ++m)
+            EXPECT_NEAR(mean[m], exact[m], 1e-15) << f << ' ' << m;
+    }
+}
+
 TEST(Element, ConstructorRejectsMonomialsThatFitNoShapeFunctions) {
     ElementTable table{.dimension = 1,
                        .order = 1,

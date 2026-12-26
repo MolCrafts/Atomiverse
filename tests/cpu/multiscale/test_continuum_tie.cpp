@@ -79,6 +79,47 @@ TEST(ContinuumTie, LaunchForcesAreMinusEnergyGradient) {
     }
 }
 
+TEST(ContinuumTie, LaunchStressIsMinusTheStrainDerivative) {
+    // The box, the atoms and the nodes are strained together.
+    const auto start = cube_with_atoms();
+    ContinuumTie tie(kSpring);
+    cpu::Context context;
+    auto frame = start;
+    tie.build({context, frame});
+    launch(tie, context, frame, Phase::force);
+    const auto stress = frame.meta.get(kStress);
+    const auto strained = [&](int k, double size) {
+        auto moved = start;
+        const Mat3 map = strain(k, size);
+        moved.box.set_cell(map * start.box.cell());
+        for (int i = 0; i < 2; ++i) {
+            const Vec3 at =
+                map
+                * Vec3(start.span(kAtom_x)[i], start.span(kAtom_y)[i],
+                       start.span(kAtom_z)[i]);
+            for (int d = 0; d < 3; ++d)
+                moved.span(kPosition[d])[i] = at[d];
+        }
+        for (int n = 0; n < start.block("nodes").rows(); ++n) {
+            Vec3 at;
+            for (int d = 0; d < 3; ++d)
+                at[d] =
+                    start.span(cpu::fem::kNodePosition[d])[n]
+                    + start.span(cpu::fem::Elasticity::kUnknowns[d].value)[n];
+            at = map * at;
+            for (int d = 0; d < 3; ++d)
+                moved.span(cpu::fem::Elasticity::kUnknowns[d].value)[n] =
+                    at[d] - start.span(cpu::fem::kNodePosition[d])[n];
+        }
+        return energy(tie, context, moved);
+    };
+    constexpr double h = 1e-4;
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(stress[k], -(strained(k, h) - strained(k, -h)) / (2 * h),
+                    1e-9)
+            << k;
+}
+
 TEST(ContinuumTie, LaunchBalancesForceAndTorque) {
     auto frame = cube_with_atoms();
     ContinuumTie tie(kSpring);

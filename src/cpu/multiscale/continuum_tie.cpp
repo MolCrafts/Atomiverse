@@ -3,8 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_set>
+
+#ifdef ATV_HAS_MPI
+#include <mpi.h>
+#endif
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -14,6 +20,9 @@
 namespace ATV::cpu {
 
 namespace {
+
+/// Axes of the entries of `kStress`: xx yy zz xy xz yz.
+constexpr int kVoigt[6][2]{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
 
 /// Whether a point is near enough to an element to be worth locating. The
 /// margin allows for edges that bulge past their nodes.
@@ -30,6 +39,20 @@ bool near(std::span<const Vec3> position, const Vec3& point) {
         if (point[d] < low[d] - margin || point[d] > high[d] + margin)
             return false;
     return true;
+}
+
+/// Combine the values of all ranks in place; nothing to do on one rank.
+template <typename T>
+void over_ranks(const Context& runtime, std::span<T> values, bool sum) {
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(runtime))
+        MPI_Allreduce(MPI_IN_PLACE, values.data(),
+                      static_cast<int>(values.size()),
+                      std::is_same_v<T, double> ? MPI_DOUBLE : MPI_INT,
+                      sum ? MPI_SUM : MPI_MAX, runtime.md.dd->cart_comm);
+#else
+    (void)runtime, (void)values, (void)sum;
+#endif
 }
 
 [[noreturn]] void reject(int tie, const std::string& reason) {
@@ -93,9 +116,6 @@ std::vector<DefaultBinding> ContinuumTie::default_bindings() const {
 
 void ContinuumTie::build(const BuildContext& ctx) {
     constexpr double kWeightSlack = 1e-9; // for weights read from text
-    if (multi_rank_dd(ctx.runtime))
-        throw std::runtime_error(
-            "ContinuumTie: spatial decomposition is unsupported");
     const Frame& frame = ctx.frame;
     axis_.clear();
     for (int d = 0; d < 3; ++d)
@@ -116,9 +136,13 @@ void ContinuumTie::build(const BuildContext& ctx) {
         throw std::invalid_argument(
             "ContinuumTie: 'nodes' and 'weights' of the ties differ in width");
     const TagInt* tag = frame.span(kAtom_tag).data();
-    const std::unordered_set<TagInt> tags(tag, tag + frame.nlocal());
+    const std::unordered_set<TagInt> owned(tag, tag + frame.nlocal());
+    std::vector<int> exists(ties);
+    for (int t = 0; t < ties; ++t)
+        exists[t] = owned.contains(atom[t]);
+    over_ranks(ctx.runtime, std::span(exists), /*sum=*/false);
     for (int t = 0; t < ties; ++t) {
-        if (!tags.contains(atom[t]))
+        if (!exists[t])
             reject(t, "names atom " + std::to_string(atom[t])
                           + ", which does not exist");
         double sum = 0;
@@ -132,6 +156,7 @@ void ContinuumTie::build(const BuildContext& ctx) {
             reject(t, "has weights that add up to " + std::to_string(sum)
                           + " instead of 1");
     }
+    wire_.assign(axis_.size() * nodes + 2, 0.0);
 }
 
 void ContinuumTie::launch(const LaunchContext& ctx) {
@@ -156,10 +181,17 @@ void ContinuumTie::launch(const LaunchContext& ctx) {
     const auto atom = frame.span(kTieAtom);
     const auto nodes = frame.span(kTieNodes);
     const auto weights = frame.span(kTieWeights);
-    const auto& row_of = frame.meta.get(kTagIndex);
+    const auto& row_of = frame.meta.get(kTagIndex); // owned atoms
     const int ties = frame.block("ties").rows();
     double energy = 0;
+    int evaluated = 0;
+    std::array<double, 6> virial{};
     for (int t = 0; t < ties; ++t) {
+        const auto found = row_of.find(atom[t]);
+        if (found == row_of.end())
+            continue; // another rank owns this atom
+        const int row = found->second;
+        ++evaluated;
         Vec3 point;
         for (int a = 0; a < nodes.cols(); ++a) {
             const int n = nodes(t, a);
@@ -169,7 +201,6 @@ void ContinuumTie::launch(const LaunchContext& ctx) {
             for (const int d : axis_)
                 point[d] += w * node_u[d][n];
         }
-        const int row = row_of.at(atom[t]);
         Vec3 gap(x[0][row] - point[0], x[1][row] - point[1],
                  x[2][row] - point[2]);
         frame.box.min_image(gap[0], gap[1], gap[2]);
@@ -177,12 +208,36 @@ void ContinuumTie::launch(const LaunchContext& ctx) {
         if (ctx.forces_requested)
             for (int d = 0; d < 3; ++d)
                 f[d][row] -= stiffness_ * gap[d];
+        for (int v = 0; v < 6; ++v)
+            virial[v] -= stiffness_ * gap[kVoigt[v][0]] * gap[kVoigt[v][1]];
         for (int a = 0; a < nodes.cols(); ++a)
             for (const int d : axis_)
                 node_f[d][nodes(t, a)] += weights(t, a) * stiffness_ * gap[d];
     }
-    energy_ = energy;
+    // The driver sums the energy and the stress over the ranks itself.
     frame.meta.get(kEnergy) += energy;
+    if (ctx.stress_requested)
+        for (int v = 0; v < 6; ++v)
+            frame.meta.get(kStress)[v] += virial[v];
+    energy_ = energy;
+    const std::size_t count = frame.block("nodes").rows();
+    double* out = wire_.data();
+    for (const int d : axis_)
+        out = std::copy_n(node_f[d], count, out);
+    out[0] = energy;
+    out[1] = evaluated;
+    over_ranks(ctx.runtime, std::span(wire_), /*sum=*/true);
+    const double* in = wire_.data();
+    for (const int d : axis_) {
+        std::copy_n(in, count, node_f[d]);
+        in += count;
+    }
+    energy_ = in[0];
+    if (in[1] != ties)
+        throw std::runtime_error("ContinuumTie: the ranks evaluated "
+                                 + std::to_string(std::lround(in[1]))
+                                 + " ties instead of " + std::to_string(ties)
+                                 + "; an atom was lost or is owned twice");
 }
 
 } // namespace ATV::cpu

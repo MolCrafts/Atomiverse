@@ -56,12 +56,16 @@ void add_ties(Frame& frame, const fem::Element& element,
 /// work balance although atoms and nodes do not match. The force on the nodes
 /// is left in `kNodeTieForce` for the solid: an `ElasticSolid`, or a solver
 /// outside the engine. A displacement `ux`, `uy` or `uz` that the nodes lack is
-/// zero. U enters `kEnergy`; the springs do not enter the virial.
+/// zero. U enters `kEnergy` and the springs enter `kStress`.
+///
+/// Under spatial decomposition every rank holds all nodes and ties. The rank
+/// that owns an atom evaluates its ties; the forces on the nodes are then
+/// summed, so that every rank sees the same ones.
 ///
 /// @code
 /// add_ties(frame, fem::LinearTetrahedron{}, atoms, points);
 /// ContinuumTie tie{stiffness};
-/// sim.on(md::Phase::force).add_ref(tie);
+/// sim.set_observer_ref(tie);
 /// @endcode
 class ContinuumTie : public Bias {
   public:
@@ -71,7 +75,6 @@ class ContinuumTie : public Bias {
 
     std::string name() const override { return "continuum_tie"; }
     std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
     bool requires_tag_index() const override { return true; }
 
     /// @throws std::invalid_argument for a tie that names no atom or no node,
@@ -79,12 +82,13 @@ class ContinuumTie : public Bias {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @return U of the last force evaluation [energy].
+    /// @return U of the last force evaluation, over all ranks [energy].
     double last_energy() const { return energy_; }
 
   private:
     double stiffness_, energy_ = 0;
-    std::vector<int> axis_; ///< directions in which the nodes can move
+    std::vector<int> axis_;    ///< directions in which the nodes can move
+    std::vector<double> wire_; ///< node forces, U and tie count of all ranks
 };
 
 } // namespace ATV::cpu

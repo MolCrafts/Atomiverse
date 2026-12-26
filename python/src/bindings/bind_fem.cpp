@@ -61,6 +61,11 @@ void bind_fem(nb::module_& m) {
         "Ten nodes: the corners, then the middles of the edges 01, 12, 02, "
         "03, 13 and 23 (the order of VTK).")
         .def(nb::init<>());
+    nb::class_<fem::QuadraticHexahedron, fem::Element>(
+        m, "QuadraticHexahedron",
+        "Twenty nodes: those of a LinearHexahedron, then the edge middles "
+        "around the bottom, around the top and up the sides.")
+        .def(nb::init<>());
     nb::class_<fem::LinearHexahedron, fem::Element>(
         m, "LinearHexahedron",
         "Eight nodes: around the bottom face, then around the top face (the "

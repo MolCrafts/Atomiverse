@@ -124,10 +124,20 @@ class QuadraticTetrahedron final : public Element {
 
 /// @brief Eight nodes: around the bottom face, then around the top face (the
 ///        order of VTK). Linear along each edge. The shares of a face are
-///        those of a parallelogram.
+///        those of a parallelogram. Too stiff in bending; use
+///        `QuadraticHexahedron` there.
 class LinearHexahedron final : public Element {
   public:
     LinearHexahedron();
+};
+
+/// @brief Twenty nodes: those of a `LinearHexahedron`, then the edge middles
+///        around the bottom, around the top and up the sides (the order of
+///        VTK). Quadratic along each edge. The shares of a face are those of a
+///        parallelogram; its corners have negative ones.
+class QuadraticHexahedron final : public Element {
+  public:
+    QuadraticHexahedron();
 };
 
 /// @brief Visit every quadrature point of an element placed in space.

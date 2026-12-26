@@ -39,8 +39,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -67,6 +69,11 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#ifdef ATV_HAS_FEM
+#include "atomiverse/cpu/multiscale/continuum_tie.h"
+#include "atomiverse/cpu/multiscale/elastic_solid.h"
+#include "atomiverse/cpu/multiscale/molpy_exchange.h"
+#endif
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. The four headers below
@@ -129,6 +136,10 @@ struct MdHandle {
     std::unique_ptr<cpu::Frame> work;
     std::vector<TagInt> import_tags;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
+#ifdef ATV_HAS_FEM
+    bool has_solid = false;                ///< the frame carries a solid too
+    cpu::FrameInputSnapshot solid_written; ///< that solid as run() left it
+#endif
 
     python::SoftTerms soft_terms;
     cpu::md::MD driver;
@@ -215,6 +226,44 @@ struct MdHandle {
         require_configurable_("set_observer");
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
+    }
+
+#ifdef ATV_HAS_FEM
+    /// @brief Borrow a component that couples the atoms to a solid.
+    template <typename Coupling>
+    void set_solid_(Coupling& coupling) {
+        set_local_observer_(coupling);
+        has_solid = true;
+    }
+
+    /// The solid of a molpy.Frame, which is not converted between units.
+    cpu::Frame read_solid_(const molrs::FrameRef& frame) const {
+        const auto style = molrs::frame_get_meta(frame, "units_style");
+        if (std::string(style.string_value) != driver.units().name())
+            throw std::invalid_argument(
+                "MD.run: a solid is not converted between units; give the "
+                "frame in the units of the run, "
+                + std::string(driver.units().name()));
+        return cpu::solid_from_molpy(frame);
+    }
+
+    /// Columns whose edit means another solid. Loads, holds and velocities may
+    /// change between two calls of the same trajectory.
+    static bool solid_shape_(std::string_view block,
+                             const cpu::ColumnRef& column) {
+        return block != "nodes" || column.key.size() == 1
+               || (column.key.size() == 2 && column.key[0] == 'u');
+    }
+#endif
+
+    /// The atoms of a molpy.Frame, in the units of the run.
+    cpu::Frame read_atoms_(const molrs::FrameRef& frame) const {
+        std::span<const std::string_view> elsewhere;
+#ifdef ATV_HAS_FEM
+        if (has_solid)
+            elsewhere = cpu::kSolidBlocks;
+#endif
+        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere);
     }
 
     template <typename Params, typename Component>
@@ -442,9 +491,17 @@ struct MdHandle {
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
         require_charge_column(*frame);
-        cpu::Frame incoming =
-            cpu::from_molpy_for_run(*frame, driver.units().name());
-        const bool continued = work && frame_owner.is(frame_obj);
+        bool continued = work && frame_owner.is(frame_obj);
+#ifdef ATV_HAS_FEM
+        cpu::Frame solid;
+        if (has_solid) {
+            solid = read_solid_(*frame);
+            continued = continued
+                        && solid_written.changes(solid, solid_shape_)
+                               == InputChange::None;
+        }
+#endif
+        cpu::Frame incoming = read_atoms_(*frame);
         std::unique_ptr<cpu::Frame> fresh;
         if (!continued) {
             // A new address: the driver tears the previous run down (it
@@ -474,6 +531,11 @@ struct MdHandle {
         cpu::Frame& target = fresh ? *fresh : *work;
         if (fresh)
             remember_import_order_(target);
+#ifdef ATV_HAS_FEM
+        for (auto& [name, block] : solid.blocks)
+            if (name != "atoms")
+                target.blocks.insert_or_assign(name, std::move(block));
+#endif
         {
             nb::gil_scoped_release release;
             driver.run(target, n_steps);
@@ -489,10 +551,15 @@ struct MdHandle {
         out.restore_import_order(import_tags.data(),
                                  static_cast<int>(import_tags.size()));
         cpu::to_molpy(out, *frame);
+#ifdef ATV_HAS_FEM
+        if (has_solid) {
+            cpu::solid_to_molpy(out, *frame);
+            solid_written.capture(cpu::solid_from_molpy(*frame), solid_shape_);
+        }
+#endif
         // As the next call will read it (converted to the run units).
-        written_back.capture(
-            cpu::from_molpy_for_run(*frame, driver.units().name()),
-            cpu::FrameInputSnapshot::state_input);
+        written_back.capture(read_atoms_(*frame),
+                             cpu::FrameInputSnapshot::state_input);
 #ifdef ATV_HAS_IO
         for (auto& rec : mrec_owned)
             rec->flush();
@@ -1290,6 +1357,24 @@ void bind_md(nb::module_& m) {
             nb::arg("comp"), nb::keep_alive<1, 2>(),
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
             "into the MPI task payload.")
+#ifdef ATV_HAS_FEM
+        .def(
+            "set_observer",
+            [](MdHandle& self, cpu::ContinuumTie& tie) {
+                self.set_solid_(tie);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(),
+            "Springs between atoms and a solid, borrowed. The frame carries "
+            "the solid. Not mirrored into the MPI task payload.")
+        .def(
+            "set_observer",
+            [](MdHandle& self, cpu::ElasticSolid& solid) {
+                self.set_solid_(solid);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(),
+            "Elastic solid, borrowed. The frame carries its mesh. Not "
+            "mirrored into the MPI task payload.")
+#endif
         .def(
             "set_observer",
             [](MdHandle& self, const cpu::task::InitVelocityParams& p) {

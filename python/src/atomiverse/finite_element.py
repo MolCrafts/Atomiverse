@@ -39,7 +39,8 @@ the chosen weak form is required. Any consistent unit system works.
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-A linear tetrahedron is too stiff in bending; use ``QuadraticTetrahedron``.
+The linear tetrahedron and hexahedron are too stiff in bending; use
+``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -60,6 +61,7 @@ LinearSegment = _cpp.LinearSegment
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
 LinearHexahedron = _cpp.LinearHexahedron
+QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
@@ -76,6 +78,7 @@ __all__ = [
     "LinearTetrahedron",
     "QuadraticTetrahedron",
     "LinearHexahedron",
+    "QuadraticHexahedron",
     "AxialBar",
     "Elasticity",
     "Conduction",

@@ -13,7 +13,7 @@ touching the other two.
 
 | Setter | Part | Choices |
 |---|---|---|
-| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron` |
+| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
 | `set_weak_form` | unknowns at a node, material | `AxialBar`, `Elasticity`, `Conduction` |
 | `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky` |
 
@@ -47,7 +47,8 @@ touching the other two.
 it computes itself. It throws when the residual exceeds the tolerance given to
 `StaticProblem`; the usual cause is a body that is still free to move.
 
-Linear tetrahedra are too stiff in bending. Use quadratic ones there.
+Linear tetrahedra and hexahedra are too stiff in bending. Use quadratic ones
+there.
 
 `BandCholesky` needs memory in proportion to the bandwidth, so number the nodes
 along the longest side of the body. `ConjugateGradient` needs memory for the
@@ -79,7 +80,7 @@ VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
 
 [`examples/python/cantilever.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/cantilever.py)
-builds a mesh, loads it and compares the deflection with beam theory.
+builds the meshes, loads them and compares the deflection with beam theory.
 
 ## Tie atoms to a moving solid
 
@@ -93,25 +94,43 @@ $$U_\text{tie}=\sum_t \frac k2\Bigl|x_t-\sum_a w_{ta}\,(X_a+u_a)\Bigr|^2$$
 `ElasticSolid` moves the nodes with finite elements. They carry lumped masses,
 take the velocity Verlet step of the atoms and add
 `uᵀKu/2 − f·u` to the energy. Atoms and nodes feel the exact gradient of the
-total, which conserves energy and total force. C++ on the CPU only, on one rank.
+total, which conserves energy and total force. Both run on the CPU.
 
-```cpp
-using namespace ATV;
-namespace fem = cpu::fem;
+=== "Python"
 
-const auto element = std::make_shared<fem::LinearTetrahedron>();
-cpu::add_ties(frame, *element, atom_tags, points); // weights from the mesh
+    ```python
+    from atomiverse.finite_element import Elasticity, QuadraticHexahedron
+    from atomiverse.multiscale import ContinuumTie, ElasticSolid, add_ties
 
-cpu::ContinuumTie tie{/*stiffness=*/50};
-cpu::ElasticSolid solid{/*density=*/1};
-solid.set_element(element);
-solid.set_weak_form(std::make_shared<fem::Elasticity>(100, 0.25));
+    element = QuadraticHexahedron()
+    add_ties(frame, element, atom_tags, points)  # weights from the mesh
 
-sim.on(md::Phase::force).add_ref(tie);
-for (auto phase : {md::Phase::initial_integrate, md::Phase::force,
-                   md::Phase::final_integrate})
-    sim.on(phase).add_ref(solid);
-```
+    tie = ContinuumTie(stiffness=50)
+    solid = ElasticSolid(density=1)
+    solid.set_element(element)
+    solid.set_weak_form(Elasticity(youngs_modulus=100, poisson_ratio=0.25))
+
+    sim.set_observer(solid)
+    sim.set_observer(tie)
+    ```
+
+=== "C++"
+
+    ```cpp
+    using namespace ATV;
+    namespace fem = cpu::fem;
+
+    const auto element = std::make_shared<fem::QuadraticHexahedron>();
+    cpu::add_ties(frame, *element, atom_tags, points); // weights from the mesh
+
+    cpu::ContinuumTie tie{/*stiffness=*/50};
+    cpu::ElasticSolid solid{/*density=*/1};
+    solid.set_element(element);
+    solid.set_weak_form(std::make_shared<fem::Elasticity>(100, 0.25));
+
+    sim.set_observer_ref(solid);
+    sim.set_observer_ref(tie);
+    ```
 
 The Frame of the atoms also holds the mesh and the ties:
 
@@ -137,7 +156,15 @@ must add up to one; fill short rows with a node of weight zero.
   is certain to be unstable. The bound is not sharp, so check the energy.
 - Total energy is `kEnergy + kKinetic + solid.last_kinetic_energy()`. The motion of
   the solid does not count towards the temperature of the atoms.
-- The springs do not enter the virial, so do not combine them with a barostat.
+- Between two runs on the same Frame you may change the loads, the held nodes
+  and the velocities. A new mesh or displacement needs a new trajectory; Python
+  starts one by itself.
+- With a barostat the solid, held nodes included, follows the box affinely like
+  the atoms. The springs, the elastic forces and the motion of the nodes enter
+  the pressure; the loads do not. The change of the box strains the solid.
+- Under MPI (from C++) every rank carries the whole solid and evaluates the
+  ties of its own atoms. This suits a solid that is small next to the atoms.
+  The Python launcher does not carry the coupling.
 
 [`12_continuum_1d.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/cpp/12_continuum_1d.cpp)
 follows an exact vibration through the junction of a chain and a bar;
@@ -148,7 +175,9 @@ strikes a crystal that stands on a block.
 
 Leave out `ElasticSolid`. A component of your own sets `ux`, `uy`, `uz` in the
 force phase, before the tie (`add_ref(motion, /*order=*/-1)`), and reads the
-forces on the nodes from `fx`, `fy`, `fz`. No elements are needed.
+forces on the nodes from `fx`, `fy`, `fz`. No elements are needed. With a
+barostat it must also move the nodes with the box, and on several ranks it must
+set the same displacements on each.
 [`continuum_coupling/`](https://github.com/MolCrafts/Atomiverse/tree/dev/examples/extensions/continuum_coupling)
 does this for a solver in another process, over a small text protocol.
 
