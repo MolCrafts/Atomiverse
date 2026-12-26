@@ -77,6 +77,10 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::dispersion::d2_element
 
+::: ATV::cpu::gpw::Kind
+
+::: ATV::cpu::gpw::GpwResult
+
 ::: ATV::cpu::gpw::GpwDft
 
 ::: ATV::cpu::gpw::PlusU

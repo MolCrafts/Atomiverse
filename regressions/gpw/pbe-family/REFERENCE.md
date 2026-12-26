@@ -73,3 +73,26 @@ The CUDA backend has not been rechecked against this archive.
   Perdew et al., *Phys. Rev. Lett.* **100**, 136406 (2008) — PBEsol;
   Zhang & Yang, *Phys. Rev. Lett.* **80**, 890 (1998) — revPBE;
   Hammer, Hansen & Nørskov, *Phys. Rev. B* **59**, 7413 (1999) — RPBE.
+
+## Public Python RKS replay
+
+`python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks
+(binary SHA256 `5b32a5171f6ca273d6fa7d8c47784edd9fa891104cde779b8440948ca01ee935`).
+The periodic adapter selects the final unstrained FORCE_EVAL QS energy
+(Ha) and ordered atomic forces (Ha/Bohr) after NUMERICAL STRESS END.
+From the repository root with the GPW extension installed, set
+`ATV_BENCH_CP2K` to cp2k.psmp and `CP2K_DATA_DIR` to its data directory
+for the first command.
+
+```bash
+PYTHONPATH=. python regressions/gpw/pbe-family/python_rks.py --pin
+PYTHONPATH=. python regressions/gpw/pbe-family/python_rks.py
+```
+
+The replay uses the periodic benchmark controls (DIIS depth 6, energy
+tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
+mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
+The gates above apply separately to the return values and Frame fields.
+Moving atom one by a full cell along each axis preserves the reference.
+A −0.4 Bohr x displacement must fail both gates before the original geometry
+is restored on the same solver. The native benchmark retains its stress gate.
