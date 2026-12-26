@@ -59,7 +59,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Harmonic bond / angle | ✓ | ✓ | |
+| Harmonic bond / angle | ✓ | ✓ | CPU harmonic bonds retain K r₀² with zero force and virial at coincidence, including zero-rest tethers. [evidence](../../regressions/forcefield/bond-harmonic-coincident-zero-rest) |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
 | Cosine angle (Kremer–Grest bending) | ✓ | ✓ | `AngleCosine` evaluates K(1+cos θ). C++ and Python match the acute and obtuse LAMMPS pins in FP64, including the small center force in `cosine-obtuse`. Python Evaluate also matches the two-type chain. CUDA MD accepts one angle style per run. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
 | Multi/harmonic torsion (RB) | ✓ | ✓ | `DihedralMultiHarmonic` |

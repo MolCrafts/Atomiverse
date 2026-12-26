@@ -1246,6 +1246,43 @@ own.
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
 
+#### Harmonic bonds at zero separation
+
+For a zero-rest tether, let `d` be the minimum-image displacement from
+atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
+`-2 * K * d`. Both vanish when the atoms coincide. With positive rest
+length the force direction at coincidence is undefined. The default
+evaluator follows LAMMPS and returns zero force and virial while keeping
+the energy `K * r0**2`.
+
+This example uses reduced LJ units. Bond type 1 reads entry 1 of each
+coefficient list, so entry 0 is unused.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import Evaluate
+from atomiverse.potentials import bond
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 4.0]))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
+assert frame.meta["energy_bond"] == 0
+assert not np.any(frame.meta["stress"])
+assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+```
+
 #### Weighted CHARMM torsions
 
 Use `DihedralCharmm(K, n, delta, weights, lj14)` with `Evaluate` or `MD` to
