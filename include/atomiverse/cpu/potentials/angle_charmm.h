@@ -44,8 +44,8 @@ class AngleCharmm : public Potential {
     }
     /// @brief Select the angle level for rRESPA.
     /// @return The angle force term.
-    std::optional<md::RespaTerm> respa_term() const override {
-        return md::RespaTerm::angle;
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::angle;
     }
     /// @brief Both springs depend only on geometry.
     /// @return True for every trial.
