@@ -49,7 +49,7 @@ void AngleCosineSquared::build(const BuildContext& ctx) {
         arena->reserve(n_threads, ctx.frame.capacity());
 }
 
-void AngleCosineSquared::compute(const LaunchContext& ctx) {
+void AngleCosineSquared::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const auto num_angle = f.span(kAtom_num_angle);
     const auto angle_atom = f.span(kAtom_angle_atom);

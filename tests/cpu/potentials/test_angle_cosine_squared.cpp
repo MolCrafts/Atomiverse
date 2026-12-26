@@ -43,6 +43,18 @@ TEST_F(AngleCosineSquared, ConstructorRejectsInvalidCoefficients) {
                  std::invalid_argument);
 }
 
+TEST_F(AngleCosineSquared, ProfileCategoryReportsBondedWork) {
+    EXPECT_EQ(angle.profile_category(), ProfileCategory::bond);
+}
+
+TEST_F(AngleCosineSquared, RespaTermSelectsAngleLevel) {
+    EXPECT_EQ(angle.respa_term(), ATV::md::RespaTerm::angle);
+}
+
+TEST_F(AngleCosineSquared, TrialInvariantReturnsTrue) {
+    EXPECT_TRUE(angle.trial_invariant());
+}
+
 TEST_F(AngleCosineSquared, LaunchUsesPeriodicArmsAndSecondCoefficientPair) {
     // u=(-1,0,0), v=(0,2,0). dU/dcos = -4.
     angle.launch({ctx, f, 0, 0, true, true});
