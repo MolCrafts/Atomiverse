@@ -1,12 +1,85 @@
 # scf/coupled-cluster
 
-One case; every section below is run by `atv_regressions --case scf/coupled-cluster` and keeps its own oracle record.
+## Restricted CCSD energy from the public driver
 
+[ccsd-cuda.cpp](ccsd-cuda.cpp) is a standalone C++20 client linked to
+`atomiverse` with HF enabled. Run it without arguments. Older sections below
+retain historical commands for the retired regression runner.
+
+### CUDA energy comparison
+
+With CUDA enabled compile the same client as CUDA C++20. The paired check
+requires relative agreement within 1e-9 in the reference, correlation and
+total energies, including exact agreement at zero. Each backend independently
+checks the printed PySCF values, the iteration boundary and Frame writes.
+
+The device routine uses the same spatial equations as the CPU. Four
+successive matrix products AᵀC rotate one fast AO axis into a slow MO axis
+per pass, restoring the original axis order in O(n⁵) work. In each contraction,
+the two tensors are packed with contracted axes last in matching order.
+The matrix product LRᵀ therefore sums precisely those indices. A permutation
+adds each product to the residual in (i,j,a,b) order. The two ladder products
+cost O(o⁴v² + o²v⁴) and the rings O(o³v³) for o occupied and v virtual
+orbitals. Storage is O(n⁴) for MO integrals, amplitudes and intermediates.
+The second AO rotation buffer borrows the iteration arena until the final
+transform completes. Three packing and product buffers each hold at most
+4n³ doubles. A tile with r rows and c columns satisfies rk, ck, rc ≤ 4n³
+for contraction length k. It evaluates the full reduction for each output
+exactly once, including boundary tiles. The trial vector supplies reduction
+space. For history length h ≤ 8 and amplitude length L, overwriting slot s
+changes only Gram entries Gₛⱼ = Gⱼₛ = Δtₛ · Δtⱼ. Blocks reduce products
+over L and atomically add partial sums to the new row in O(hL) work.
+The bordered solve uses partial pivoting. A grid applies the weights
+to all amplitudes. A nested device WHILE repeats the grid only if the
+previous extrapolant overflowed and a shorter history remains. Singular
+solves and nonfinite extrapolants remove the oldest vector on each retry.
+A nonfinite newest vector alone terminates the solve with an error. A conditional graph tests the unmixed increment
+after computing the mixed energy, so convergence on the cap is successful.
+
+### External pins
+
+Run each input from the repository root with PySCF 2.15.1. The JSON output
+includes the program version, options, convergence flags and energies.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py ccsd --geom h2 --basis sto-3g --cart --charge 0 --spin 0 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py ccsd --geom water --basis sto-3g --cart --charge 0 --spin 0 --conv-tol 1e-12
+```
+
+| Input and printed output | e_hf_ha | e_corr_ha | e_tot_ccsd_ha |
+|---|---:|---:|---:|
+| [H₂](ccsd-h2.json) | -1.1167593073964255 | -0.020524527098082293 | -1.1372838344945078 |
+| [H₂O](ccsd-water.json) | -74.96302313846289 | -0.04943856303196309 | -75.01246170149486 |
+
+The Cartesian STO-3G inputs use Å. H₂ lies along z from 0 to 0.74.
+Water has O at (0, 0, 0.1173) and H at (0, ±0.7572, −0.4692).
+Each energy must agree within 1e-6 Ha for both Jacobi and DIIS. The two
+correlation energies must agree within 1e-9 Ha. For helium at the origin,
+one doubly occupied STO-3G orbital leaves no virtual index for either
+excitation sum. Correlation and reported iterations must both be exactly zero.
+
+### Energy and stopping rule
+
+For canonical RHF, PySCF's `cc/ccsd.py::CCSDBase.init_amps` starts singles at
+zero and doubles at (ia|jb)/(εᵢ + εⱼ − εₐ − εᵦ). The spatial equations in
+`cc/rccsd.py::update_amps` and `cc/rintermediates.py` give the Jacobi update.
+With τᵢⱼₐᵦ = tᵢⱼₐᵦ + tᵢₐ tⱼᵦ, `rccsd.energy` gives the correlation energy
+Σᵢⱼₐᵦ τᵢⱼₐᵦ [2(ia|jb) − (ib|ja)]. The occupied-virtual Fock block vanishes.
+
+PySCF's `cc/ccsd.py::kernel` checks the energy change (1e-12 Ha) and packed
+amplitude increment norm (default 1e-5). Atomiverse uses RHF tolerance 1e-12
+and measures the largest absolute singles or doubles increment before mixing
+the full amplitude vector. It evaluates the energy after mixing and accepts
+only a residual strictly below 1e-10. The client starts with a 100-step cap,
+then repeats each nontrivial solve with the observed count and one fewer
+step. The former must converge on the final step and the latter must throw
+`std::invalid_argument`. A mutable Frame receives the total in eV and a
+const Frame retains its input energy.
 
 ## H2 CCSD/STO-3G — correlation + total energy pin
 
-Closed-shell **CCSD** on H₂ / STO-3G. Product API: `RHF::ccsd(frame)`
-(drives a fresh RHF, then spin-orbital Gauss–Stanton CCSD).
+Closed-shell **CCSD** on H₂ / STO-3G. `cpu::scf::CCSD{mf}.run(frame)` drives
+a fresh RHF calculation followed by spatial-orbital CCSD.
 
 Literature / theory:
 
@@ -134,7 +207,7 @@ x components numerically zero (~1e-16).
 
 ### Implementation (Atomiverse)
 
-Public API: `RHF::ccsd_forces(frame)` → forces [eV/Å], energy [eV] on Frame.
+Public API: `CCSD{mf}.forces(frame)` → forces [eV/Å], energy [eV] on Frame.
 
 This link implements the nuclear gradient as a **central finite difference of the
 analytic CCSD total energy** (h = 1e-4 Bohr) on the same RHF→`ccsd_energy` path
@@ -171,7 +244,7 @@ EOF
 
 ## H2O CCSD(T)/STO-3G — correlation + total energy pin
 
-Closed-shell **CCSD(T)** on H₂O / STO-3G. Product API: `RHF::ccsd_t(frame)`
+Closed-shell **CCSD(T)** on H₂O / STO-3G. Product API: `CCSD{mf}.ccsd_t(frame)`
 (drives a fresh RHF, spin-orbital Gauss–Stanton CCSD, then non-iterative (T)).
 
 Literature / theory:
@@ -282,12 +355,12 @@ The permanent oracle cross-check for **scf-review-08-ccsd-spatial-diis**. Closed
 CCSD on H₂O / STO-3G is solved three ways and all three must agree; the spatial energy
 must also match the offline PySCF `cc.CCSD` pin.
 
-1. **Spatial-orbital + amplitude DIIS** — `RHF::ccsd(frame)` (closed-shell default
-   routes to `ccsd_energy_spatial`, n_o²·n_v² storage, `CcAmplitudeDiis`) → `E_corr_spatial`.
-2. **Spin-orbital oracle** — `RHF::ccsd_t(frame)` keeps the spin-orbital Gauss–Stanton
+1. **Spatial-orbital + amplitude DIIS** — `CCSD{mf}.run(frame)` (closed-shell default
+   uses `CcsdSpatialCycle`, n_o²·n_v² storage, `CcAmplitudeDiis`) → `E_corr_spatial`.
+2. **Spin-orbital oracle** — `CCSD{mf}.ccsd_t(frame)` keeps the spin-orbital Gauss–Stanton
    kernel (spec out-of-scope; `(T)` still consumes the `CCSDSolution` SO blocks). Its
    `e_corr_ccsd` field is the SO CCSD-only correlation → `E_corr_so`.
-3. **Plain Jacobi (DIIS off)** — `RHF::ccsd(frame)` with `cc_diis = false` → `E_corr_jacobi`.
+3. **Plain Jacobi (DIIS off)** — `CCSD{mf, false}.run(frame)` → `E_corr_jacobi`.
 
 Invariants (permanent gates, both paths converged to `max|Δt| < 1e-8`):
 
@@ -296,27 +369,6 @@ Invariants (permanent gates, both paths converged to `max|Δt| < 1e-8`):
 - `|E_corr_spatial − E_corr_jacobi| ≤ 1e-9 Ha` — DIIS and Jacobi reach the same fixed
   point at equal residual tolerance.
 - `|E_corr_spatial − E_corr_golden| ≤ 1e-6 Ha` — vs the offline PySCF `cc.CCSD` literal.
-
-### Public-API note (deviation flag)
-
-`regressions/` are public-API-only consumers (README rule 1). The dual-path precedent
-`regressions/scf/multireference` reaches its two engines through two PUBLIC
-entries; this case mirrors that:
-
-| Leg | Public entry | Engine reached |
-|---|---|---|
-| spatial + DIIS | `RHF::ccsd(frame)` | closed-shell spatial fast path (post-impl) |
-| spin-orbital oracle | `RHF::ccsd_t(frame).e_corr_ccsd` | spin-orbital Gauss–Stanton (unchanged) |
-| Jacobi | `RHF::ccsd(frame)` with `cc_diis = false` | spatial, DIIS disabled |
-
-The DIIS-vs-Jacobi leg has **no existing public toggle**. It is pinned against a
-**proposed** minimal public member `RHF::cc_diis` (`bool`, default `true`; `false` →
-plain Jacobi) — a plain public data member in the house style (parameters are members,
-no `*Config` bag, no factory), the **single invented symbol** in this case. Until the
-impl adds `cc_diis` this regression is RED (compile-fail on that member). No
-internal-include precedent exists in `regressions/` (grep: only `README.md` and
-`h2_rhf_stability/REFERENCE.md` mention `internal/`, both in prose), so the case stays a
-pure public consumer rather than reaching inside.
 
 ### Geometry and settings
 

@@ -53,11 +53,15 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 
 ::: ATV::cuda::scf::MP2
 
+::: ATV::cuda::scf::CCSD< RHF >
+
 ::: ATV::cuda::scf::TDA
 
 ::: ATV::cuda::scf::FCI
 
 ::: ATV::cuda::scf::D3Zero
+
+::: ATV::cuda::scf::D3BJ
 
 ::: ATV::cuda::scf::SCF
 
