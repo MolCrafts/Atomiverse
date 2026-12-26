@@ -290,7 +290,7 @@ bin/atv_perf run --case scf.ump2-cpu --variant warm --size 13 --threads 2 --warm
 
 Size counts water molecules in a singly charged chain. The initial
 density preparation is outside the samples. See the
-[PySCF comparison protocol](../../../regressions/scf/mp2/REFERENCE.md#water-chain-timing)
+[PySCF comparison protocol](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/mp2/REFERENCE.md#water-chain-timing)
 for the alternating two-program measurement.
 
 ### Results
