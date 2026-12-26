@@ -23,7 +23,6 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -45,7 +44,7 @@ bool solve_qp(double ep, std::size_t n_occ, const RealVector& eps,
         for (std::size_t s = 0; s < Om.size(); ++s) {
             for (std::size_t m = 0; m < eps.size(); ++m) {
                 const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
-                const double t = tdm(s, m);
+                const double t = tdm(m, s);
                 sigma += t * t * d / (d * d + kEta * kEta);
             }
         }
@@ -128,17 +127,38 @@ G0W0Result G0W0<Method>::run() const {
             "G0W0::run: need at least one occupied and one virtual orbital "
             "(no fallback)");
 
-    // dRPA screening of W (α_hf = 0 Casida matrices).
-    const internal::OrbitalHessian hess{det, eri_ao};
-    if (hess.n_occ() != n_occ || hess.n_virt() != n_vir)
-        throw std::runtime_error("G0W0::run: Hessian occupation mismatch");
-
-    // Shared dRPA Hermitian reduction (α_hf = 0); G0W0 consumes Ω_s + X/Y.
-    const internal::DirectRpaResult rpa =
-        hess.direct_rpa(internal::Channel::singlet, /*alpha_hf=*/0.0);
-    const RealVector& Om = rpa.omega;
-    const RealMatrix z = std::sqrt(2.0) * (rpa.X + rpa.Y);
+    // Coulomb-only singlet Casida reduction (PySCF CasidaTDDFT.gen_vind).
+    // A-B = D is diagonal. Reuse the full MO integrals needed below for
+    // sqrt(D) [D + 4(ia|jb)] sqrt(D), without forming exchange or X-Y.
     const auto eri = ao2mo_full(eri_ao, C, n_mo);
+    const int nov = n_occ * n_vir;
+    RealVector scale = RealVector::from_shape({nov});
+    for (int u = 0; u < nov; ++u) {
+        const double gap = eps_raw(n_occ + u % n_vir) - eps_raw(u / n_vir);
+        if (!(gap > 1e-10))
+            throw std::runtime_error("G0W0::run: nonpositive dRPA gap");
+        scale(u) = std::sqrt(gap);
+    }
+    RealMatrix casida = RealMatrix::from_shape({nov, nov});
+    for (int v = 0; v < nov; ++v) {
+        for (int u = 0; u <= v; ++u) {
+            const double coupling =
+                eri(u / n_vir, n_occ + u % n_vir, v / n_vir, n_occ + v % n_vir);
+            casida(u, v) = casida(v, u) = 4 * scale(u) * coupling * scale(v);
+        }
+        const double gap = scale(v) * scale(v);
+        casida(v, v) += gap * gap;
+    }
+    auto [Om, modes] = xt::linalg::eigh(casida);
+    // Scale each eigenvector in place to sqrt(2) (X+Y).
+    for (int s = 0; s < nov; ++s) {
+        if (!(Om(s) > 1e-10))
+            throw std::runtime_error("G0W0::run: zero or imaginary dRPA pole");
+        Om(s) = std::sqrt(Om(s));
+        const double norm = std::sqrt(2.0 / Om(s));
+        for (int u = 0; u < nov; ++u)
+            modes(u, s) *= norm * scale(u);
+    }
 
     G0W0Result out;
     out.n_occ = n_occ;
@@ -147,13 +167,13 @@ G0W0Result G0W0<Method>::run() const {
     out.converged = true;
     // Contract one external orbital at a time. The two OV x MO blocks
     // replace the OV x MO x MO tensor and keep each pole scan contiguous.
-    RealMatrix pairs = RealMatrix::from_shape({Om.size(), eps_raw.size()});
+    RealMatrix pairs = RealMatrix::from_shape({n_mo, nov});
     for (int p = 0; p < n_mo; ++p) {
-        for (int a = 0; a < n_vir; ++a)
-            for (int i = 0; i < n_occ; ++i)
+        for (int i = 0; i < n_occ; ++i)
+            for (int a = 0; a < n_vir; ++a)
                 for (int m = 0; m < n_mo; ++m)
-                    pairs(a * n_occ + i, m) = eri(i, n_occ + a, p, m);
-        const RealMatrix tdm = xt::linalg::dot(z, pairs);
+                    pairs(m, i * n_vir + a) = eri(i, n_occ + a, p, m);
+        const RealMatrix tdm = xt::linalg::dot(pairs, modes);
         if (!solve_qp(eps_raw(p), n_occ, eps_raw, Om, tdm,
                       out.qp_energy_ha[static_cast<std::size_t>(p)]))
             out.converged = false;
