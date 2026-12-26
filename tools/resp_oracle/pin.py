@@ -22,16 +22,18 @@ def main():
     for deck in sorted(args.cases.resolve().glob("*.in")):
         esp = deck.with_name(deck.read_text().splitlines()[0] + ".esp")
         with tempfile.TemporaryDirectory(dir=args.scratch) as work:
+            shutil.copyfile(deck, Path(work) / "case.in")
+            shutil.copyfile(esp, Path(work) / "case.esp")
             subprocess.run(
                 [
                     exe,
                     "-O",
                     "-i",
-                    deck,
+                    "case.in",
                     "-o",
                     "case.out",
                     "-e",
-                    esp,
+                    "case.esp",
                     "-t",
                     "case.qout",
                     "-p",
