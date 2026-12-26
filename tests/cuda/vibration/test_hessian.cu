@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
 #ifdef ATV_HAS_NEIGHBOR
@@ -14,6 +15,16 @@
 
 namespace {
 using namespace ATV;
+TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation) {
+    ATV::cuda::vib::Hessian unsupported;
+    unsupported.set_evaluator(ATV::cuda::BondFene{{1}, {2}});
+    EXPECT_THROW(unsupported.build(), std::invalid_argument);
+
+    ATV::cuda::vib::Hessian early;
+    early.on(vib::Phase::force).add(ATV::cuda::BondHarmonic{{1}, {2}}, -999);
+    EXPECT_THROW(early.build(), std::invalid_argument);
+}
+
 TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);

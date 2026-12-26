@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -12,6 +13,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -23,6 +25,7 @@
 #else
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/zero.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -105,7 +108,7 @@ int main(int argc, char** argv) {
     const bool general = argc == 2 && std::string_view(argv[1]) == "general";
     if (argc != 1 && !general)
         throw std::invalid_argument("usage: fd_hessian [general]");
-    // Keep the five numeric records separate from CUDA runtime diagnostics.
+    // Keep the numeric records separate from CUDA runtime diagnostics.
     log_init({.console = false});
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
     int n, b;
@@ -153,31 +156,36 @@ int main(int argc, char** argv) {
 #else
     engine::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
 #endif
-    auto forces = driver.on(vib::Phase::force);
+    auto configure = [&](auto& target, auto phase) {
+        auto forces = target.on(phase);
 #ifndef __CUDACC__
-    forces.add(cpu::ZeroStress{}, -998);
+        if constexpr (std::is_same_v<decltype(phase), vib::Phase>)
+            forces.add(cpu::ZeroStress{}, -998);
 #endif
-    if (b || !general)
-        forces.add(engine::BondHarmonic{{k / 2}, {rest}});
-    if (angle_k)
-        forces.add(engine::AngleHarmonic{{angle_k / 2}, {theta}});
-    if (cutoff) {
+        if (b || !general)
+            forces.add(engine::BondHarmonic{{k / 2}, {rest}});
+        if (angle_k)
+            forces.add(engine::AngleHarmonic{{angle_k / 2}, {theta}});
+        if (cutoff) {
 #ifdef __CUDACC__
-        driver.set_neighbor(engine::NeighborList{cutoff, skin});
+            target.set_neighbor(engine::NeighborList{cutoff, skin});
 #else
-        driver.set_neighbor(
-            engine::md::NeighborList<>{cutoff, skin}.set_atom_sort(1));
+            target.set_neighbor(
+                engine::md::NeighborList<>{cutoff, skin}.set_atom_sort(
+                    1, 0, std::is_same_v<decltype(phase), vib::Phase>));
 #endif
-    }
-    if (epsilon)
-        forces.add(engine::PairLJCut{epsilon, sigma, cutoff}
-                       .set_energy_shift(false)
-                       .set_special_bonds(0, 1, 1));
-    if (alpha) {
-        forces.add(engine::CoulLong{alpha, cutoff})
-            .add(engine::KSpaceEwald{alpha, 1e-16});
-    }
-    forces.add_ref(samples, 1);
+        }
+        if (epsilon)
+            forces.add(engine::PairLJCut{epsilon, sigma, cutoff}
+                           .set_energy_shift(false)
+                           .set_special_bonds(0, 1, 1));
+        if (alpha) {
+            forces.add(engine::CoulLong{alpha, cutoff})
+                .add(engine::KSpaceEwald{alpha, 1e-16});
+        }
+        return forces;
+    };
+    configure(driver, vib::Phase::force).add_ref(samples, 1);
     driver.build();
     auto result = driver.run(frame);
     for (int i = 0; i < n; ++i) {
@@ -216,4 +224,29 @@ int main(int argc, char** argv) {
     print(result.hessian);
     print(result.frequencies);
     print(result.normal_modes);
+    if (general) {
+        engine::Evaluate point;
+        point.set_units("metal");
+        configure(point, evaluate::Phase::evaluate);
+        point.build();
+        // Keep the same coordinate-major, positive-first order as Hessian.
+        for (double step : {0.0005, 0.00025}) {
+            for (int j = 0; j < 3 * n; ++j) {
+                for (double delta : {step, -step}) {
+                    auto displaced = original;
+                    auto axis = j % 3 == 0   ? kAtom_x
+                                : j % 3 == 1 ? kAtom_y
+                                             : kAtom_z;
+                    displaced.span(axis)[j / 3] += delta;
+                    point.run(displaced);
+                    std::cout << displaced.meta.get(kEnergy) << ' ';
+                    for (int i = 0; i < n; ++i)
+                        std::cout << displaced.span(kAtom_fx)[i] << ' '
+                                  << displaced.span(kAtom_fy)[i] << ' '
+                                  << displaced.span(kAtom_fz)[i] << ' ';
+                }
+            }
+            std::cout << '\n';
+        }
+    }
 }

@@ -309,9 +309,17 @@ uses 1e−9 relative and 1e−12 absolute.
 ### Deck and replay
 
 Use OpenMM 8.6.1.dev-b399af4 (b399af4725573963b46d6c1083fdcf7a37615857)
-and PySCF 2.15.1. Build the standalone C++ client as above with NEIGHBOR
-and KSPACE also enabled. The checker runs the original bonds first, then
+and PySCF 2.15.1. Build the standalone C++ client as above with NEIGHBOR,
+EVALUATE and KSPACE also enabled. The checker runs the original bonds first, then
 the general deck in both input orders. Pass both clients for backend parity.
+
+For each general case the client also runs `Evaluate` in metal units on
+independent copies of the reference Frame at ±0.0005 and ±0.00025 Å.
+It prints one line per step size, with energy and Cartesian forces for
+each coordinate, positive displacement first. The checker restores the
+original row order and compares each sample with OpenMM. Paired replay
+checks energy and forces at all three step sizes to 1e−9 relative with
+exact zeros. The production Hessian and strain checks use 0.001 Å.
 
 ```sh
 V=regressions/response/vibrations

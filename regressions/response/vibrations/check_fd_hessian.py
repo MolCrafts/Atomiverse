@@ -164,7 +164,7 @@ def check(case, pins, client, reverse=False):
     if "angle" in case:
         data.extend(rows[case["angle"]])
     output = subprocess.check_output(args, input=" ".join(map(str, data)), text=True)
-    header, samples, matrix, frequencies, vectors = output.splitlines()
+    header, samples, matrix, frequencies, vectors, *refined = output.splitlines()
     linear, imaginary, count = map(int, header.split())
     h = np.array(matrix.split(), float).reshape(dim, dim)
     modes = np.array(vectors.split(), float).reshape(dim, count)
@@ -219,6 +219,20 @@ def check(case, pins, client, reverse=False):
         rtol=1e-9,
         atol=1e-8 if "strain" in case else 1e-12,
     )
+
+    observations = [samples[:, : dim + 1]]
+    for line, factor in zip(refined, case.get("refinement", [1])[1:], strict=True):
+        measured = np.array(line.split(), float).reshape(2 * dim, dim + 1)
+        if reverse:
+            measured = measured[steps][:, np.r_[0, order + 1]]
+        reference_rows = [
+            records[j, sign * 0.001 / factor] for j in range(dim) for sign in (1, -1)
+        ]
+        expected_rows = [
+            [p["energy_ev"], *np.ravel(p["force_ev_angstrom"])] for p in reference_rows
+        ]
+        np.testing.assert_allclose(measured, expected_rows, rtol=1e-9, atol=1e-12)
+        observations.append(measured)
 
     # Also check the actual stencil independently of its truncation error.
     forces = samples[:-1, 1 : dim + 1]
@@ -289,7 +303,15 @@ def check(case, pins, client, reverse=False):
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
-    return samples, h, freq, modes, groups, float(abs(h - exact).max())
+    return (
+        samples,
+        h,
+        freq,
+        modes,
+        groups,
+        float(abs(h - exact).max()),
+        np.vstack(observations),
+    )
 
 
 def report(case, h, freq, modes, exact_error):
@@ -324,7 +346,7 @@ if __name__ == "__main__":
             pins = [r for r in records if r["id"] == fixture["id"]]
             forward = None
             for reverse in [False, True] if "refinement" in fixture else [False]:
-                samples, h, freq, modes, groups, error = check(
+                samples, h, freq, modes, groups, error, observed = check(
                     fixture, pins, sys.argv[1], reverse
                 )
                 if reverse:
@@ -332,9 +354,10 @@ if __name__ == "__main__":
                 else:
                     forward = h
                 for client in sys.argv[2:]:
-                    other, matrix, values, vectors, _, _ = check(
+                    other, matrix, values, vectors, _, _, replay = check(
                         fixture, pins, client, reverse
                     )
+                    np.testing.assert_allclose(replay, observed, rtol=1e-9, atol=0)
                     weights = np.repeat(np.sqrt(fixture["mass"]), 3)
                     mw = np.outer(weights, weights)
                     for a, b in [
