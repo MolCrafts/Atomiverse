@@ -487,9 +487,9 @@ struct ScfTrace {
 __global__ void assess(ScfControl* state, const Energy* energy, const double* a,
                        const double* b, double tol, double residual_tol,
                        bool reset_on_ascent, ScfTrace* trace) {
-    if (state->status.verdict != Verdict::Continue)
+    if (!state->enabled)
         return;
-    auto& metrics = state->status.metrics;
+    auto& metrics = state->metrics;
     const double previous = state->previous;
     const double current = energy->total;
     const double delta = current - previous;
@@ -508,8 +508,25 @@ __global__ void assess(ScfControl* state, const Energy* energy, const double* a,
 }
 
 __global__ void vote_gate(const ScfControl* state, Verdict* vote) {
-    if (state->status.verdict == Verdict::Continue)
+    if (state->enabled)
         *vote = state->retain ? Verdict::Converged : Verdict::Continue;
+}
+
+struct Contribution {
+    Verdict vote;
+    bool required;
+};
+
+__global__ void compose(ScfControl* state, const Contribution* votes,
+                        int count) {
+    if (!state->enabled)
+        return;
+    driver::internal::DeviceVerdict decision;
+    for (int i = 0; i < count; ++i)
+        decision.add(i, votes[i].vote, votes[i].required);
+    state->decision = decision;
+    ++state->completed;
+    state->enabled = !state->error && decision.result() == Verdict::Continue;
 }
 
 // One workspace per solve. Complex contractions accumulate in stream order
@@ -741,7 +758,7 @@ namespace {
 #ifndef ATV_GPU_HIP
 __global__ void phase_enabled(const ScfControl* state,
                               cudaGraphConditionalHandle handle) {
-    cudaGraphSetConditional(handle, state->status.verdict == Verdict::Continue);
+    cudaGraphSetConditional(handle, state->enabled);
 }
 
 // Capture only the numerical body. The driver retains ownership of phase
@@ -830,13 +847,12 @@ class GpwConverged final : public cuda::Criterion {
         return gate ? Verdict::Converged : Verdict::Continue;
     }
     DevicePolicy device_policy() const override {
-        return
-            [](Criterion& policy, BigInt, const cuda::Frame&,
-               const cuda::Context& ctx, const DeviceVerdict*, Verdict* vote) {
-                vote_gate<<<1, 1, 0, static_cast<cudaStream_t>(ctx.stream)>>>(
-                    static_cast<GpwConverged&>(policy).device, vote);
-                check_cuda(cudaGetLastError(), "GPW criterion");
-            };
+        return [this](const ConvergenceMetrics*, BigInt, const int*,
+                      Verdict* vote, void* stream) {
+            vote_gate<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(device,
+                                                                      vote);
+            check_cuda(cudaGetLastError(), "GPW criterion");
+        };
     }
 };
 
@@ -1110,9 +1126,11 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
             if (entry.component != &loop_->ks_stage
                 && entry.component != &loop_->eigen_stage)
                 resident = false;
-    std::vector<DeviceVerdict::Contribution> votes;
+    std::vector<Contribution> votes;
+    std::vector<cuda::Criterion::DevicePolicy> policies;
     for (auto* policy : criteria_) {
-        resident &= policy->device_policy() != nullptr;
+        policies.push_back(policy->device_policy());
+        resident &= static_cast<bool>(policies.back());
         votes.push_back(
             {Verdict::Continue, policy->contributes_to_convergence()});
     }
@@ -1135,13 +1153,10 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
                                    cudaMemcpyDeviceToHost, stream),
                    "retrieve SCF control");
         check_cuda(cudaStreamSynchronize(stream), "sync SCF control");
-        if (host.status.error == DeviceVerdict::undeclared_convergence)
-            throw std::logic_error("Criterion returned Converged without "
-                                   "declaring contributes_to_convergence()");
-        if (host.status.error)
+        if (host.error)
             throw std::runtime_error("GPW eigensolver info="
-                                     + std::to_string(host.status.error));
-        metrics_ = host.status.metrics;
+                                     + std::to_string(host.error));
+        metrics_ = host.metrics;
     };
     const bool owned = this->backend_ && &this->backend_->context() == &ctx
                        && &this->backend_->frame() == &frame;
@@ -1153,9 +1168,14 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         else
             this->step_borrowed_(ctx, frame, iter);
         if (resident) {
-            this->poll_device_criteria_(
-                iter, frame, ctx, &device->status,
-                slots.as<DeviceVerdict::Contribution>());
+            DispatchGuard guard{*this};
+            auto* entries = slots.as<Contribution>();
+            for (std::size_t i = 0; i < policies.size(); ++i)
+                policies[i](&device->metrics, iter, &device->enabled,
+                            &entries[i].vote, stream);
+            compose<<<1, 1, 0, stream>>>(device, entries,
+                                         static_cast<int>(policies.size()));
+            check_cuda(cudaGetLastError(), "GPW compose");
         } else {
             // Preserve the existing synchronous contract for host-only policies.
             retrieve();
@@ -1168,12 +1188,8 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     }
     if (resident) {
         retrieve();
-        const auto& decision = host.status;
-        result_.iters = static_cast<int>(decision.completed);
-        status_.stop_requested = decision.stop_requested;
-        status_.converged = decision.verdict == Verdict::Converged;
-        if (decision.reason_index >= 0)
-            status_.reason = criteria_[decision.reason_index]->name();
+        result_.iters = static_cast<int>(host.completed);
+        this->publish_verdict_(host.decision);
     }
     if (loop_->trace) {
         std::vector<ScfTrace> rows(result_.iters);

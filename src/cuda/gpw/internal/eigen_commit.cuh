@@ -56,7 +56,7 @@ void reserve_eigen(cusolverDnHandle_t solver, void*& params, cudaDataType type,
 
 __global__ void latch_info(ScfControl* control, const int* info) {
     if (control->updating() && *info)
-        control->status.error = *info;
+        control->error = *info;
 }
 
 // The solver and GEMMs always write scratch. Only the successful trial can

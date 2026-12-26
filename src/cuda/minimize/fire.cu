@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
+#include "atomiverse/cuda/minimize/internal/batch.cuh"
 
 namespace ATV::cuda::minimizer {
 namespace internal {
@@ -20,7 +21,10 @@ namespace {
 using internal::FireState;
 
 __global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity,
-                          FireState* state, const int* fixed, int n) {
+                          FireState* state, const int* fixed, int n,
+                          const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     ::cuda::std::array<acc_t, 3> dots{};
     // Reaction forces stay on the frame but contribute zero to the mix.
@@ -47,7 +51,10 @@ __global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity,
 }
 
 __global__ void adapt(FireState* state, int n_min, mixed_t dt_max, mixed_t inc,
-                      mixed_t dec, mixed_t alpha0, mixed_t decay) {
+                      mixed_t dec, mixed_t alpha0, mixed_t decay,
+                      const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     auto& s = *state;
     const auto [power, speed2, force2] = s.dots;
     // This single thread owns the sums between successive reductions.
@@ -80,7 +87,9 @@ __global__ void adapt(FireState* state, int n_min, mixed_t dt_max, mixed_t inc,
 __global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step,
                           Box box, mixed_t* velocity, mixed_t* previous,
                           const FireState* state, mixed_t cap, const int* fixed,
-                          int n) {
+                          int n, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || (fixed && fixed[i]) || !forces_consumable(fault, a.tag, step))
         return;
@@ -133,8 +142,11 @@ void FIRE::build(const BuildContext& ctx) {
 void FIRE::launch(const LaunchContext& ctx) {
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         conv_.measure(ctx, previous_, step_, history_);
-        // ConvCheck uses an empty history to identify the first sample.
-        history_.resize(1);
+        // FIRE exposes only the latest maximum, never a trajectory.
+        if (auto* batch = ctx.runtime.opt.batch)
+            batch->trace = nullptr;
+        else
+            history_.clear();
         return;
     }
     if (!ctx.at(ATV::minimizer::Phase::search_direction))
@@ -143,13 +155,15 @@ void FIRE::launch(const LaunchContext& ctx) {
     const auto& frame = ctx.frame;
     const int n = frame.n_atoms();
     const int grid = grid_size(n);
-    fire_dots<<<grid, kDefaultBlock, 0, stream>>>(
-        frame.atoms, velocity_, state_, ctx.runtime.opt.fixed, n);
+    fire_dots<<<grid, kDefaultBlock, 0, stream>>>(frame.atoms, velocity_,
+                                                  state_, ctx.runtime.opt.fixed,
+                                                  n, ctx.runtime.opt.enabled);
     adapt<<<1, 1, 0, stream>>>(state_, n_min, dt_max, f_inc, f_dec, alpha0,
-                               f_alpha);
+                               f_alpha, ctx.runtime.opt.enabled);
     fire_step<<<grid, kDefaultBlock, 0, stream>>>(
         frame.atoms, frame.force_fault, ctx.step, ctx.runtime.host_box,
-        velocity_, previous_, state_, max_step, ctx.runtime.opt.fixed, n);
+        velocity_, previous_, state_, max_step, ctx.runtime.opt.fixed, n,
+        ctx.runtime.opt.enabled);
     ++step_;
 }
 

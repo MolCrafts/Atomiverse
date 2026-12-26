@@ -1,18 +1,20 @@
 #pragma once
-#include "atomiverse/cuda/driver/device_verdict.cuh"
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
 namespace ATV::cuda::gpw::internal {
 
 // Device state of one SCF. The density gate precedes criterion composition:
 // another requirement can prolong a run without changing its accepted P.
 struct ScfControl {
-    DeviceVerdict status;
+    driver::internal::DeviceVerdict decision;
+    ConvergenceMetrics metrics{};
+    int enabled = 1;
+    int error = 0;
+    BigInt completed = 0;
     double previous;
     BigInt trace_count;
     bool retain, reset;
-    __device__ bool updating() const {
-        return status.verdict == Verdict::Continue && !status.error && !retain;
-    }
+    __device__ bool updating() const { return enabled && !error && !retain; }
 };
 
 struct History {

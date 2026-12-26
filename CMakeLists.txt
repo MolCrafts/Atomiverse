@@ -623,7 +623,6 @@ if(ATV_BUILD_GPU)
         src/cuda/units/electronic_frame.cu
         src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
-        src/cuda/driver/device_verdict.cu
         src/cuda/component/zero.cu
     )
     if(ATV_BUILD_GPU)
@@ -708,6 +707,7 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND ATOMIVERSE_SRCS
+            src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/fire.cu
