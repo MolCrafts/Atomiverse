@@ -36,6 +36,38 @@ __global__ void add_diagonal_kernel(prec_t* __restrict__ M, prec_t lambda,
         M[i + i * n] += lambda;
 }
 
+// The constrained Pulay minimizer is unchanged by a positive scalar.
+// Keep small but independent residuals above the absolute LU pivot floor.
+// A zero Gram matrix still takes the solver's singular-history path.
+__global__ void normalize_gram(double* gram, int m) {
+    __shared__ double scale;
+    if (threadIdx.x == 0) {
+        double trace = 0;
+        for (int i = 0; i < m; i++)
+            trace += gram[i * (m + 1)];
+        scale = trace > 0 ? trace : 1;
+    }
+    __syncthreads();
+    for (int i = threadIdx.x; i < m * m; i += blockDim.x)
+        gram[i] /= scale;
+}
+
+// Scale the joint error norm before the bordered LU. A relative diagonal
+// penalty bounds coefficients for nearly dependent histories. The absolute
+// LU pivot guard would otherwise discard all history near a stationary point.
+__global__ void condition_joint_gram(double* gram, int m) {
+    __shared__ double scale;
+    if (threadIdx.x == 0) {
+        scale = 0;
+        for (int i = 0; i < m; ++i)
+            scale = fmax(scale, gram[i * m + i]);
+    }
+    __syncthreads();
+    if (scale > 0)
+        for (int i = threadIdx.x; i < m * m; i += blockDim.x)
+            gram[i] = gram[i] / scale + (i % (m + 1) == 0 ? 1e-12 : 0.0);
+}
+
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("CUDA DIIS cuBLAS status "
@@ -156,6 +188,21 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws) {
     const work_t zero = work_t(0);
     const work_t neg_one = work_t(-1);
 
+    if (scf.hermite) {
+        // In the orthonormal basis P' = 2 C'occ C'occ^T. Forming the
+        // commutator here avoids transforming a noisy AO cancellation.
+        const work_t two = 2;
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n,
+                                scf.n_occ, &two, scf.C_prime, n, scf.C_prime, n,
+                                &zero, d_temp1_, n));
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
+                                scf.F_prime, n, d_temp1_, n, &zero, d_err_, n));
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n,
+                                &neg_one, d_temp1_, n, scf.F_prime, n, &one,
+                                d_err_, n));
+        return;
+    }
+
     // ── e = Xᵀ (F P S − S P F) X  (unshifted F in scf.work) ───────────
     // t1 = P S
     check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
@@ -187,11 +234,13 @@ void DIISMixer::transform_fock_(const SolverContext& ctx, SCFWorkspace& ws) {
     const int nn = n * n;
     const work_t one = work_t(1);
     const work_t zero = work_t(0);
-    // ── F′ = Xᵀ F X → H / F_prime (EigenSolver input) ────────────────
-    check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
-                            scf.work, n, scf.X, n, &zero, d_temp1_, n));
-    check_blas(detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one,
-                            scf.X, n, d_temp1_, n, &zero, scf.F_prime, n));
+    if (!scf.hermite) {
+        // ── F′ = Xᵀ F X → H / F_prime (EigenSolver input) ────────────────
+        check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
+                                scf.work, n, scf.X, n, &zero, d_temp1_, n));
+        check_blas(detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one,
+                                scf.X, n, d_temp1_, n, &zero, scf.F_prime, n));
+    }
     ATV_CUDA_CHECK(cudaMemcpyAsync(scf.H, scf.F_prime,
                                    static_cast<size_t>(nn) * sizeof(prec_t),
                                    cudaMemcpyDeviceToDevice, stream));
@@ -204,7 +253,29 @@ void DIISMixer::canonicalize(const SolverContext& ctx, SCFWorkspace& ws) {
     transform_fock_(ctx, ws);
 }
 
-void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws) {
+void DIISMixer::push_(const SolverContext& ctx, SCFWorkspace& scf, int slot) {
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    const int nn = scf.n * scf.n;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_F_hist_ + static_cast<size_t>(slot) * nn,
+                                   scf.hermite ? scf.F_prime : scf.work,
+                                   static_cast<size_t>(nn) * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d_e_hist_ + static_cast<size_t>(slot) * nn,
+                                   d_err_,
+                                   static_cast<size_t>(nn) * sizeof(prec_t),
+                                   cudaMemcpyDeviceToDevice, stream));
+}
+
+void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
+                     DIISMixer* partner, SCFWorkspace* other) {
+    if ((partner == nullptr) != (other == nullptr)
+        || (partner
+            && (partner->max_vectors_ != max_vectors_ || partner->n_ != n_
+                || !partner->built_)))
+        throw std::invalid_argument(
+            "CUDA DIIS requires matching spin workspaces");
+    if (partner)
+        partner->measure_error_(ctx, *other);
     auto& scf = ws;
     if (scf.converged || scf.n <= 0 || !built_)
         return;
@@ -227,15 +298,9 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws) {
             slot = hist_start_;
             hist_start_ = (hist_start_ + 1) % max_vectors_;
         }
-        ATV_CUDA_CHECK(
-            cudaMemcpyAsync(d_F_hist_ + static_cast<size_t>(slot) * nn,
-                            scf.work, static_cast<size_t>(nn) * sizeof(prec_t),
-                            cudaMemcpyDeviceToDevice, stream));
-        ATV_CUDA_CHECK(
-            cudaMemcpyAsync(d_e_hist_ + static_cast<size_t>(slot) * nn, d_err_,
-                            static_cast<size_t>(nn) * sizeof(prec_t),
-                            cudaMemcpyDeviceToDevice, stream));
-
+        push_(ctx, ws, slot);
+        if (partner)
+            partner->push_(ctx, *other, slot);
         const int m = hist_count_;
         if (m >= 2) {
             // One dense contraction over physical history slots replaces
@@ -243,16 +308,40 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws) {
             check_blas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, nn,
                                    &one, d_e_hist_, nn, d_e_hist_, nn, &zero,
                                    d_B_, m));
+            if (partner) {
+                check_blas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m,
+                                       nn, &one, partner->d_e_hist_, nn,
+                                       partner->d_e_hist_, nn, &one, d_B_, m));
+                condition_joint_gram<<<1, 64, 0, stream>>>(d_B_, m);
+            }
             auto solver = static_cast<cusolverDnHandle_t>(cusolver_handle_);
+            if (!partner && scf.hermite) {
+                normalize_gram<<<1, 64, 0, stream>>>(d_B_, m);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             cuda::linalg::solve_pulay(solver, stream, d_B_, d_pulay_, d_c_,
                                       d_solver_work_, d_pivots_, d_info_, m,
                                       slot);
             check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one, d_F_hist_,
-                                   nn, d_c_, 1, &zero, scf.work, 1));
+                                   nn, d_c_, 1, &zero,
+                                   scf.hermite ? scf.F_prime : scf.work, 1));
+            if (partner)
+                check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one,
+                                       partner->d_F_hist_, nn, d_c_, 1, &zero,
+                                       other->work, 1));
         }
     }
+    finish_(ctx, ws);
+    if (partner)
+        partner->finish_(ctx, *other);
+}
 
-    transform_fock_(ctx, ws);
+void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf) {
+    const int n = scf.n;
+    const int iter = ctx.step;
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    transform_fock_(ctx, scf);
 
     // ── Level shift on F′ only (energy keeps unshifted F in work) ────
     // F′ += λ(I − P′_occ), P′_occ = C′_occ C′_occᵀ from previous diagonalize.

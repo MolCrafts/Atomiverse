@@ -20,7 +20,10 @@ void bind_torsions(nanobind::class_<Handle>& cls, Install install) {
     cls.def(
         "set_evaluator",
         [install](Handle& self, const cpu::task::DihedralCharmmParams& p) {
-            install(self, Charmm{p.K, p.n, p.delta});
+            install(self, p.weights.empty() && p.lj14.empty()
+                              ? Charmm{p.K, p.n, p.delta}
+                              : Charmm{p.K, p.n, p.delta, p.weights, p.lj14});
+            self.requires_charge |= p.weighted();
         },
         nanobind::arg("evaluator"));
     cls.def(
