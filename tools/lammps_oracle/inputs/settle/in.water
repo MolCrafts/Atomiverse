@@ -2,6 +2,7 @@ clear
 units real
 atom_style full
 boundary p p p
+processors 2 1 1
 region box block 0 24 0 24 0 24
 create_box 2 box bond/types 1 angle/types 1 extra/bond/per/atom 2 extra/angle/per/atom 1 extra/special/per/atom 2
 mass 1 15.9994

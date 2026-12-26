@@ -1,4 +1,4 @@
-"""Print single-rank LAMMPS RATTLE water snapshots in tag order."""
+"""Print two-rank LAMMPS RATTLE water snapshots in tag order."""
 
 import json
 import math
@@ -38,6 +38,7 @@ def replay(name, waters, tolerance):
         sim = lammps(cmdargs=["-log", "none", "-screen", screen.name])
         try:
             assert sim.version() == 20250722
+            rank = sim.extract_setting("world_rank")
             sim.commands_string(DECK.format(waters=waters, tolerance=tolerance))
             for count in (0, 1, 9, 90):
                 if count:
@@ -53,7 +54,7 @@ def replay(name, waters, tolerance):
         for line in screen.read().decode().splitlines():
             if "WARNING" in line and ("SHAKE" in line or "RATTLE" in line):
                 raise RuntimeError(line)
-    return records
+    return records if rank == 0 else []
 
 
 if __name__ == "__main__":
