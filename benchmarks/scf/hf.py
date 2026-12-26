@@ -194,7 +194,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 8: 15.999, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -289,7 +289,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     initial_guess="hcore" if method == "RHF" else "minao",
                     initial_guess_observability="documented native policy for declared H/O systems; no public guess getter",
                     level_shift=float(solver.level_shift),
-                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=math.sqrt(tol),
+                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=1e-11 if row.task == "polarizability" else math.sqrt(tol),
                     criterion_observability="native CUDA convergence contract; final residual values not exposed",
                     conv_tol_grad="not_exposed; requested CPU control not applied",
                     damping="not_exposed", diis_space="not_exposed", diis_start_cycle="not_exposed",

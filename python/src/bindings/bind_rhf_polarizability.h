@@ -19,8 +19,9 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve) {
                 nb::gil_scoped_release release;
                 return solve(self.method, work);
             }();
+            auto result = to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
             ATV::cpu::to_molpy(work, *frame);
-            return to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
+            return result;
         },
         nb::arg("frame"),
         "Return the static RHF dipole polarizability (3, 3) [a.u.]. "

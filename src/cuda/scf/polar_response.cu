@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
@@ -25,6 +26,8 @@ void check_solver(cusolverStatus_t status) {
 // tile writes its disjoint rows of the singlet Hessian, i fastest.
 __global__ void assemble(double* h, const double* tile, const double* eps,
                          int i, int no, int nv) {
+    i += blockIdx.z;
+    tile += blockIdx.z * (no + nv) * nv * (no + nv);
     int q = blockIdx.x * blockDim.x + threadIdx.x;
     int a = blockIdx.y * blockDim.y + threadIdx.y;
     int m = no * nv, n = no + nv;
@@ -35,6 +38,21 @@ __global__ void assemble(double* h, const double* tile, const double* eps,
                    - tile[j + n * (a + nv * (no + b))]
                    - tile[no + b + n * (a + nv * j)]
                    + (p == q ? eps[no + a] - eps[i] : 0.);
+}
+
+// Bound the two transform buffers independently of the occupied count.
+constexpr int panel_width = 8;
+constexpr int columns_per_tile = 16;
+
+__global__ void row_sums(const double* h, double* sums, int m) {
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= m)
+        return;
+    double sum = 0;
+    int start = blockIdx.y * columns_per_tile;
+    for (int j = start; j < start + columns_per_tile && j < m; ++j)
+        sum += fabs(h[row + j * m]);
+    atomicAdd(sums + row, sum);
 }
 
 struct Norms {
@@ -50,7 +68,8 @@ struct RowNorms {
         return s == s ? s : INFINITY;
     }
     __host__ __device__ Norms operator()(int row) const {
-        return {sum(h, row, m), sum(b, row, 3), sum(u, row, 3), sum(r, row, 3)};
+        return {h[row] == h[row] ? h[row] : INFINITY, sum(b, row, 3),
+                sum(u, row, 3), sum(r, row, 3)};
     }
 };
 struct MaxNorms {
@@ -106,7 +125,7 @@ void PolarResponse::build(int n, int no, int ncart, cudaStream_t stream) {
         throw std::invalid_argument(
             "CUDA CPHF requires occupied and virtual orbitals");
     int m = no * (n - no);
-    std::size_t n3 = n * n * n, m2 = m * m;
+    std::size_t n3 = n * n * n * std::min(no, panel_width), m2 = m * m;
     ATV_CUDA_CHECK(
         device_malloc(&dipoles, (3 * ncart * ncart + 2 * n3 + 2 * m2 + 9 * m)
                                     * sizeof(double)));
@@ -128,7 +147,7 @@ void PolarResponse::build(int n, int no, int ncart, cudaStream_t stream) {
     check_solver(cusolverDnDgetrf_bufferSize(solver_, m, m, lu_, m, &count));
     ATV_CUDA_CHECK(device_malloc(&work_, count * sizeof(double)));
     Rows rows(thrust::counting_iterator<int>(0),
-              RowNorms{h_, rhs_, u_, residual_, m});
+              RowNorms{first_, rhs_, u_, residual_, m});
     ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(nullptr, bytes_, rows,
                                              &packet_->norms, m, MaxNorms{},
                                              Norms{}, stream));
@@ -170,19 +189,22 @@ double PolarResponse::retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
     check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_T, CUBLAS_OP_N, no,
                                          nv, n, &minus, first_, n, n * no, cv,
                                          n, 0, &zero, rhs_, no, m, 3));
-    for (int i = 0; i < no; ++i) {
-        check_blas(cublasDgemv(blas_, CUBLAS_OP_T, n, n2 * n, &one, ws.ERI, n,
-                               ws.C + i * n, 1, &zero, first_, 1));
-        check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, n, n2, n, &one,
-                               ws.C, n, first_, n, &zero, second_, n));
-        check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, n,
-                                             nv, n, &one, second_, n, n2, cv, n,
-                                             0, &zero, first_, n, n * nv, n));
-        check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, n * nv, n, n,
-                               &one, first_, n * nv, ws.C, n, &zero, second_,
-                               n * nv));
-        assemble<<<dim3((m + 31) / 32, (nv + 7) / 8), dim3(32, 8), 0, stream>>>(
-            h_, second_, ws.eig, i, no, nv);
+    for (int i = 0; i < no; i += panel_width) {
+        const int count = std::min(panel_width, no - i);
+        // (mu nu | rho sigma) -> (i nu | rho sigma), with i outermost.
+        check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, n2 * n, count,
+                               n, &one, ws.ERI, n, ws.C + i * n, n, &zero,
+                               first_, n2 * n));
+        check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, n, n2 * count,
+                               n, &one, ws.C, n, first_, n, &zero, second_, n));
+        check_blas(cublasDgemmStridedBatched(
+            blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, nv, n, &one, second_, n, n2, cv,
+            n, 0, &zero, first_, n, n * nv, n * count));
+        check_blas(cublasDgemmStridedBatched(
+            blas_, CUBLAS_OP_N, CUBLAS_OP_N, n * nv, n, n, &one, first_, n * nv,
+            n2 * nv, ws.C, n, 0, &zero, second_, n * nv, n2 * nv, count));
+        assemble<<<dim3((m + 31) / 32, (nv + 7) / 8, count), dim3(32, 8), 0,
+                   stream>>>(h_, second_, ws.eig, i, no, nv);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     ATV_CUDA_CHECK(cudaMemcpyAsync(lu_, h_, m * m * sizeof(double),
@@ -201,8 +223,13 @@ double PolarResponse::retrieve(const SCFWorkspace& ws, cuda::Frame& frame,
                                    cudaMemcpyDeviceToDevice, stream));
     check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, m, 3, m, &one, h_,
                            m, u_, m, &minus, residual_, m));
+    ATV_CUDA_CHECK(cudaMemsetAsync(first_, 0, m * sizeof(double), stream));
+    row_sums<<<dim3((m + 127) / 128,
+                    (m + columns_per_tile - 1) / columns_per_tile),
+               128, 0, stream>>>(h_, first_, m);
+    ATV_CUDA_CHECK(cudaGetLastError());
     Rows rows(thrust::counting_iterator<int>(0),
-              RowNorms{h_, rhs_, u_, residual_, m});
+              RowNorms{first_, rhs_, u_, residual_, m});
     ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(scratch_, bytes_, rows,
                                              &packet_->norms, m, MaxNorms{},
                                              Norms{}, stream));
