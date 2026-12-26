@@ -167,8 +167,9 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
     check_cuda(ATV::cuda::device_malloc(&d_V_, v_bytes_), "malloc d_V");
     check_cuda(
         ATV::cuda::device_malloc(
-            &d_reduce_, ((static_cast<size_t>(nb) * nb + kBlock - 1) / kBlock)
-                            * sizeof(double)),
+            &d_reduce_,
+            energy_storage((static_cast<size_t>(nb) * nb + kBlock - 1) / kBlock)
+                * sizeof(double)),
         "malloc d_reduce");
     built_ = true;
 }
@@ -243,8 +244,7 @@ double ProductWeightPackDevice::frobenius(const double* d_P,
     const int blocks = static_cast<int>((n + kBlock - 1) / kBlock);
     energy_products<<<blocks, energy_threads, 0, stream_>>>(d_P, d_M, n,
                                                             d_reduce_);
-    finish_energy<<<1, energy_threads, 0, stream_>>>(d_reduce_, blocks, 1.0,
-                                                     d_reduce_);
+    finish_energy(d_reduce_, blocks, 1.0, d_reduce_, stream_);
     check_cuda(cudaGetLastError(), "frobenius reduction");
     double h = 0.0;
     check_cuda(cudaMemcpyAsync(&h, d_reduce_, sizeof(double),

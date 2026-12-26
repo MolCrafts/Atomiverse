@@ -95,23 +95,30 @@ limits above. The internal FP64 comparison uses a wrapped, asymmetric
 H/O/H cell with a 38 Bohr cutoff and a relative limit of 1e-9 for energy,
 each Cartesian force and each of the six virial entries.
 
-Standalone setup emits each accepted CPU image and its reverse from one
-cutoff decision. It packs the directed displacements, owner indices
-and species-pair indices in center order. One block per center reduces
-−A/2 and −g d ⊗ d/2 for every edge. The reverse edge supplies the other
-half. Only the center receives g d, with zero force for a self image. A
-second reduction sums the scalar and tensor partials. The work after
-image search is O(N + M) with O(N + M) storage at fixed species count.
-All copies and kernels use the solver stream. Retrieval after the SCF
-solve adds the correction before Frame unit conversion. Mounted execution
-rejects D2 because this image search requires the host geometry.
+The paired replay prints grid totals and their relative errors as JSON,
+ordered by energy, xyz forces in atom order and xx, yy, zz stress. A null
+error means a nonzero CUDA result for a zero CPU reference. Compare the
+off, wrapped_off and water_off rows with a D2-disabled solver before
+attributing a discrepancy to dispersion.
+
+CUDA reads the same padded CellList as the CPU. Each center block loads
+candidate indices, reconstructs the displacement from wrapped positions
+and translations, and tests the physical cutoff on the device. One thread
+evaluates each accepted positive image and updates the opposite force
+atomically, omitting both forces for self images. A block reduction combines
+the center force, energy and six virial components before atomic addition
+to the result. This avoids packing reverse edges or storing per-center
+tensor partials. Work and storage after image search are O(N + M) at fixed
+species count. Retrieval checks finiteness after the solve, before Frame
+unit conversion. Mounted execution rejects D2 because the candidate list
+uses host geometry.
 
 ### Reproducible electronic contributions
 
 Subtracting two independently converged totals exposes roundoff in the
 electronic terms even when the D2 force difference is exactly zero, as
 for the first self shell. The restricted single-grid path reduces scalar
-energies in a fixed tree over block partials. For periodic density and
+energies in parallel passes of up to 256 partials per block. For periodic density and
 resident forces it splits each scatter contribution x into a coarse part
 c = round(2¹² x) / 2¹² and a signed residual round(2⁷⁶ (x − c)).
 A signed residual overflow transfers ±2⁻¹² to the coarse sum. This keeps

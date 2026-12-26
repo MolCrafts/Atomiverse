@@ -143,8 +143,9 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
                                             static_cast<size_t>(ncplx_)
                                                 * sizeof(cufftDoubleComplex)),
                    "cudaMalloc c_scratch");
-        check_cuda(ATV::cuda::device_malloc(
-                       &d_e_scratch_, grid_blocks(ntot_) * sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(&d_e_scratch_,
+                                            energy_storage(grid_blocks(ntot_))
+                                                * sizeof(double)),
                    "cudaMalloc e_scratch");
     } catch (...) {
         if (r2c_)
@@ -206,8 +207,7 @@ void PoissonFftDevice::solve(const double* d_rho, double* d_v,
     const double half_w = 0.5 * weight_;
     normalize_and_energy_kernel<<<rblocks, kBlock, 0, stream_>>>(
         d_rho, d_v, ntot_, inv_n_, half_w, d_e_scratch_);
-    finish_energy<<<1, energy_threads, 0, stream_>>>(d_e_scratch_, rblocks, 1.0,
-                                                     d_e_scratch_);
+    finish_energy(d_e_scratch_, rblocks, 1.0, d_e_scratch_, stream_);
     check_cuda(cudaGetLastError(), "normalize_and_energy_kernel launch");
 
     if (d_e_hartree && d_e_hartree != d_e_scratch_) {

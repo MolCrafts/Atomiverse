@@ -72,15 +72,25 @@ def replay(client):
                 label = f"{name} {key}"
                 compare(label, difference, delta, (1e-9, 5e-6, 2e-9))
                 contributions[label] = difference
-    return contributions
+    return contributions, results
 
 
 if __name__ == "__main__":
     if len(sys.argv) not in (2, 3):
         sys.exit("usage: check.py CLIENT [CUDA_CLIENT]")
-    cpu = replay(sys.argv[1])
+    cpu, cpu_grid = replay(sys.argv[1])
     if len(sys.argv) == 3:
-        cuda = replay(sys.argv[2])
+        cuda, cuda_grid = replay(sys.argv[2])
+        # Totals include the electronic solver. Report every component,
+        # including the D2-off controls, separately from the increment gate.
+        for name, (_, reference) in cpu_grid.items():
+            actual = cuda_grid[name][1]
+            errors = [
+                abs(a - b) / abs(a) if a else (0.0 if b == 0 else None)
+                for a, b in zip(reference, actual, strict=True)
+            ]
+            print(json.dumps({"grid": name, "cpu": reference, "cuda": actual,
+                              "relative_errors": errors}))
         for label, reference in cpu.items():
             for i, (a, b) in enumerate(zip(reference, cuda[label], strict=True)):
                 if not abs(a - b) <= 1e-9 * abs(a):

@@ -299,14 +299,12 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
     // V_eff overwrites the prepared PBE density.
     energy_products<<<grid_dim, energy_threads, 0, stream_>>>(
         pbe ? d_veff_ : d_rho_, d_exc_, ntot_, d_n_tot_);
-    finish_energy<<<1, energy_threads, 0, stream_>>>(d_n_tot_, grid_dim,
-                                                     weight_, d_e_xc_);
+    finish_energy(d_n_tot_, grid_dim, weight_, d_e_xc_, stream_);
     assemble_veff_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_v_loc, d_rho_, d_veff_,
         (d_v_loc != nullptr) ? d_n_tot_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        finish_energy<<<1, energy_threads, 0, stream_>>>(d_n_tot_, grid_dim,
-                                                         weight_, d_e_loc_);
+        finish_energy(d_n_tot_, grid_dim, weight_, d_e_loc_, stream_);
 
     // 6. Optional integrate on this grid
     if (d_acc != nullptr) {
