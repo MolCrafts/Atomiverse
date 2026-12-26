@@ -161,23 +161,17 @@ build_compact_basis_grid(const UniformGrid& grid,
     const double dx0 = grid.L[0] / n0, dx1 = grid.L[1] / n1,
                  dx2 = grid.L[2] / n2;
 
-    struct Triple {
+    // The bucket index identifies the basis function. Scatter buckets in
+    // ascending order so images of the same function remain adjacent.
+    struct Sample {
         long g;
-        int u;
         double v;
     };
-    // One bucket PER BASIS FUNCTION, not per thread. A per-thread bucket makes
-    // the concatenated triple order — and therefore the summation order of every
-    // downstream density/KS contraction over this CSR — a function of which
-    // thread happened to take which `u` chunk, which a dynamic schedule varies
-    // between two runs of the same binary. Bucketing by the loop index and
-    // concatenating in ascending `u` gives one canonical layout at any thread
-    // count. (Each iteration owns its bucket, so there is still no sharing.)
-    std::vector<std::vector<Triple>> per_u(static_cast<std::size_t>(nb));
+    std::vector<std::vector<Sample>> per_u(static_cast<std::size_t>(nb));
 
 #pragma omp parallel for schedule(dynamic, 8)
     for (int u = 0; u < nb; ++u) {
-        std::vector<Triple>& out = per_u[static_cast<std::size_t>(u)];
+        auto& out = per_u[static_cast<std::size_t>(u)];
         const double rc = basis_function_radius(basis[u], eps);
         const double c[3] = {basis[u][0].center[0], basis[u][0].center[1],
                              basis[u][0].center[2]};
@@ -187,8 +181,8 @@ build_compact_basis_grid(const UniformGrid& grid,
         // image offset is carried by the raw displacement — then wrap the
         // storage index into [0,n). When the window is wider than the box
         // (2·rc ≥ L, e.g. a thin cell) multiple unwrapped cells map to the
-        // same grid point; the duplicate (g,u) triples sum correctly in the
-        // density/integration double loop, giving the multi-image χ_u.
+        // same grid point; the duplicate samples are coalesced below to
+        // give the multi-image χ_u.
         const long n[3] = {n0, n1, n2};
         const double dx[3] = {dx0, dx1, dx2};
         long lo[3], hi[3];
@@ -222,56 +216,40 @@ build_compact_basis_grid(const UniformGrid& grid,
                     const double val =
                         eval_basis_function(basis[u], r, grid.L, false);
                     if (std::fabs(val) > eps)
-                        out.push_back({g, u, val});
+                        out.push_back({g, val});
                 }
             }
         }
     }
 
-    // Concatenate in ascending `u`, then bucket by grid point via counting sort
-    // (O(nnz+ngrid), no comparison sort) into the CSR-by-point layout. The
-    // counting sort is stable, so each point's entry list comes out ordered by
-    // `u` — the canonical order, identical at every thread count.
-    std::size_t total = 0;
-    for (const auto& v : per_u)
-        total += v.size();
-    std::vector<Triple> all;
-    all.reserve(total);
-    for (auto& v : per_u) {
-        all.insert(all.end(), v.begin(), v.end());
-        std::vector<Triple>().swap(v);
-    }
-
+    // Stable counting sort directly from the buckets into CSR. Reuse
+    // each count as the next free slot once its row extent is known.
     const long ng = grid.npts();
-    std::vector<long> cnt(static_cast<std::size_t>(ng), 0);
-    for (const auto& t : all)
-        ++cnt[static_cast<std::size_t>(t.g)];
+    std::vector<std::size_t> cursor(static_cast<std::size_t>(ng), 0);
+    for (const auto& bucket : per_u)
+        for (const auto& sample : bucket)
+            ++cursor[sample.g];
 
     CompactBasisGrid cbg;
     cbg.npts = ng;
     cbg.weight = grid.weight();
-    // Active points = grid points with >=1 nonzero; assign each an index and its
-    // CSR offset (prefix sum of counts over active points only).
-    std::vector<long> g2a(static_cast<std::size_t>(ng), -1);
     cbg.off.push_back(0);
-    std::size_t run = 0;
     for (long g = 0; g < ng; ++g) {
-        if (cnt[static_cast<std::size_t>(g)] == 0)
+        const auto count = cursor[g];
+        if (count == 0)
             continue;
-        g2a[static_cast<std::size_t>(g)] = static_cast<long>(cbg.gidx.size());
+        cursor[g] = cbg.off.back();
         cbg.gidx.push_back(g);
-        run += static_cast<std::size_t>(cnt[static_cast<std::size_t>(g)]);
-        cbg.off.push_back(run);
+        cbg.off.push_back(cursor[g] + count);
     }
-    cbg.fu.resize(run);
-    cbg.fv.resize(run);
-    std::vector<std::size_t> cur(cbg.gidx.size(), 0);
-    for (const auto& t : all) {
-        const long a = g2a[static_cast<std::size_t>(t.g)];
-        const std::size_t pos = cbg.off[static_cast<std::size_t>(a)]
-                                + cur[static_cast<std::size_t>(a)]++;
-        cbg.fu[pos] = t.u;
-        cbg.fv[pos] = t.v;
+    cbg.fu.resize(cbg.off.back());
+    cbg.fv.resize(cbg.off.back());
+    for (int u = 0; u < nb; ++u) {
+        for (const auto& sample : per_u[u]) {
+            const auto pos = cursor[sample.g]++;
+            cbg.fu[pos] = u;
+            cbg.fv[pos] = sample.v;
+        }
     }
     // Coalesce duplicate (g, u) entries. A window wider than the box maps
     // several unwrapped cells of the same function onto one grid point, and
