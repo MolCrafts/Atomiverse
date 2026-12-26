@@ -72,6 +72,9 @@ void NddoWorkspace::invalidate_graph() noexcept {
     if (graph)
         cudaGraphExecDestroy(graph);
     graph = nullptr;
+    if (response_graph)
+        cudaGraphExecDestroy(response_graph);
+    response_graph = nullptr;
 }
 
 void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
@@ -84,45 +87,59 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
         && captured_energy_tol == criterion.energy_tol)
         return;
     invalidate_graph();
-    cudaGraph_t definition = nullptr;
-    ATV_CUDA_CHECK(cudaGraphCreate(&definition, 0));
-    try {
-        cudaGraphConditionalHandle loop;
-        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-            &loop, definition, 1, cudaGraphCondAssignDefault));
-        cudaGraphNodeParams params{};
-        params.type = cudaGraphNodeTypeConditional;
-        params.conditional.handle = loop;
-        params.conditional.type = cudaGraphCondTypeWhile;
-        params.conditional.size = 1;
-        cudaGraphNode_t node;
-        ATV_CUDA_CHECK(
-            cudaGraphAddNode(&node, definition, nullptr, nullptr, 0, &params));
-        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-            stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
-            cudaStreamCaptureModeThreadLocal));
-        cudaGraph_t captured = nullptr;
+    auto capture_loop = [&](cudaGraphExec_t& executable, bool response) {
+        cudaGraph_t definition = nullptr;
+        ATV_CUDA_CHECK(cudaGraphCreate(&definition, 0));
         try {
-            diagonalize(stream);
-            density(stream);
-            fock(frame, stream);
-            check(stream);
-            decide<<<1, 1, 0, stream>>>(metrics, device_checks, cap,
-                                        criterion.density_tol,
-                                        criterion.energy_tol, loop);
-            ATV_CUDA_CHECK(cudaGetLastError());
+            cudaGraphConditionalHandle loop;
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                &loop, definition, 1, cudaGraphCondAssignDefault));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.handle = loop;
+            params.conditional.type = cudaGraphCondTypeWhile;
+            params.conditional.size = 1;
+            cudaGraphNode_t node;
+            ATV_CUDA_CHECK(cudaGraphAddNode(&node, definition, nullptr, nullptr,
+                                            0, &params));
+            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                cudaStreamCaptureModeThreadLocal));
+            cudaGraph_t captured = nullptr;
+            try {
+                if (response) {
+                    rotate(frame, stream, loop);
+                } else {
+                    diagonalize(stream);
+                    density(stream);
+                    fock(frame, stream);
+                    check(stream);
+                    decide<<<1, 1, 0, stream>>>(metrics, device_checks, cap,
+                                                criterion.density_tol,
+                                                criterion.energy_tol, loop);
+                    ATV_CUDA_CHECK(cudaGetLastError());
+                }
+            } catch (...) {
+                cudaStreamEndCapture(stream, &captured);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+
+            ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, definition, 0));
         } catch (...) {
-            cudaStreamEndCapture(stream, &captured);
+            cudaGraphDestroy(definition);
             throw;
         }
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-
-        ATV_CUDA_CHECK(cudaGraphInstantiate(&graph, definition, 0));
-    } catch (...) {
         cudaGraphDestroy(definition);
+    };
+    try {
+        capture_loop(graph, false);
+        if (occupied < n)
+            capture_loop(response_graph, true);
+    } catch (...) {
+        invalidate_graph();
         throw;
     }
-    cudaGraphDestroy(definition);
     x = frame.atoms.x;
     y = frame.atoms.y;
     z = frame.atoms.z;

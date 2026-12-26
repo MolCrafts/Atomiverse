@@ -145,13 +145,15 @@ class NDDOSolver {
     int force_thread_count_() const noexcept;
     int dense_thread_count_() const noexcept;
     /// F(P) of the current SCF density, from cached two-center blocks.
-    std::vector<double> build_scf_fock_();
+    std::vector<double> build_scf_fock_(const std::vector<double>& density,
+                                        const std::vector<double>& spin);
     /// Pulay DIIS on F(P): fills `scf_fock_diis_` and the commutator norm.
     void extrapolate_fock_();
     /// One (i, j) pair's fixed-density gradient added into `forces`.
     void
     accumulate_pair_force_(int i, int j,
                            const std::array<const StorageReal*, 3>& coordinates,
+                           const std::vector<double>& projector,
                            NDDOSystem& pair, std::vector<double>& forces) const;
 
   private:

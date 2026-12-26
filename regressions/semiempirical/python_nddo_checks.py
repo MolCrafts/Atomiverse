@@ -117,6 +117,9 @@ def boundaries(pin, device):
         np.testing.assert_allclose(result.total_energy_ev, twin.total_energy_ev,
                                    rtol=1e-9, atol=0, equal_nan=False)
 
+        np.testing.assert_allclose(result.forces_ev_a, twin.forces_ev_a,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+
         # Forces are first order in the remaining density error. Use fresh
         # solves so neither backend inherits the earlier stopping density.
         precise = []

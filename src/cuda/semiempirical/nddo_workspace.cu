@@ -77,6 +77,9 @@ __global__ void initial_density(int count, int n, const NDDOAtom* atoms,
 }
 __global__ void prepare_metrics(NddoMetrics* m) {
     m->iterations = 0;
+    m->rotations = 0;
+    m->rotation_error = false;
+    m->previous_rotation = 1.e-5;
     m->energy = 0;
     m->previous_energy = HUGE_VAL;
     m->energy_delta = HUGE_VAL;
@@ -203,7 +206,7 @@ void NddoWorkspace::release(bool keep_observers) noexcept {
     metrics = nullptr;
     scratch = nullptr;
     host_metrics = nullptr;
-    h = f = c = p = next = accepted_p = pending_p = nullptr;
+    h = f = c = p = next = accepted_p = pending_p = force_p = nullptr;
     n = n_atoms = occupied = 0;
     accepted = false;
     pending = false;
@@ -305,7 +308,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             sum_atomic_heat = heat;
             const std::size_t nn = matrix_size(n);
             ATV_CUDA_CHECK(
-                ATV::cuda::device_malloc(&matrices, 7 * nn * sizeof(double)));
+                ATV::cuda::device_malloc(&matrices, 8 * nn * sizeof(double)));
             h = matrices;
             f = h + nn;
             c = f + nn;
@@ -313,6 +316,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             next = p + nn;
             accepted_p = next + nn;
             pending_p = accepted_p + nn;
+            force_p = pending_p + nn;
             ATV_CUDA_CHECK(
                 ATV::cuda::device_malloc(&atoms, n_atoms * sizeof(NDDOAtom)));
             ATV_CUDA_CHECK(
@@ -421,13 +425,16 @@ void NddoWorkspace::density(cudaStream_t stream) {
                                    cudaMemcpyDeviceToDevice, stream));
 #endif
 }
-void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
-    one_center_fock(n_atoms, n, atoms, h, p, p, f, stream, 0.5);
+void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream,
+                         const double* projector) {
+    if (!projector)
+        projector = p;
+    one_center_fock(n_atoms, n, atoms, h, projector, projector, f, stream, 0.5);
     two_center_fock(n_atoms, n, atoms,
                     reinterpret_cast<const double*>(frame.atoms.x),
                     reinterpret_cast<const double*>(frame.atoms.y),
-                    reinterpret_cast<const double*>(frame.atoms.z), p, p, f,
-                    &metrics->pair_error, stream, 0.5);
+                    reinterpret_cast<const double*>(frame.atoms.z), projector,
+                    projector, f, &metrics->pair_error, stream, 0.5);
 }
 void NddoWorkspace::check(cudaStream_t stream) {
     electronic_energy(n, p, h, f, &metrics->energy, scratch, scratch_bytes,
@@ -455,6 +462,73 @@ void NddoWorkspace::commit() noexcept {
         pending = false;
     }
 }
+#ifndef ATV_GPU_HIP
+namespace {
+__global__ void orbital_response(int occupied, int virtuals,
+                                 const double* energies, double* mixing) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= occupied * virtuals)
+        return;
+    // Same minimum gap in eV as CPU pseudo-diagonalization.
+    const double gap =
+        energies[occupied + k % virtuals] - energies[k / virtuals];
+    mixing[k] = energies[occupied] - energies[occupied - 1] >= 0.5
+                    ? -mixing[k] / gap
+                    : 0.;
+}
+
+__global__ void finish_rotation(NddoMetrics* m,
+                                cudaGraphConditionalHandle loop) {
+    ++m->rotations;
+    const double delta = m->rotation_delta;
+    m->rotation_error = m->pair_error || !isfinite(delta);
+    const bool contracting =
+        !m->rotation_error && delta <= m->previous_rotation;
+    const bool more = contracting && delta > 1.e-14 && m->rotations < 24;
+    m->use_rotation = more || (contracting && delta <= 1.e-14);
+    cudaGraphSetConditional(loop, more);
+    m->previous_rotation = delta;
+}
+
+__global__ void select_projector(int size, double* force_p,
+                                 const double* candidate,
+                                 const double* accepted, const NddoMetrics* m) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k < size)
+        force_p[k] = m->use_rotation ? candidate[k] : accepted[k];
+}
+} // namespace
+
+void NddoWorkspace::rotate(const cuda::Frame& frame, cudaStream_t stream,
+                           cudaGraphConditionalHandle loop) {
+    // Fixed reference orbitals. Reuse the SCF scratch for F Cocc, the
+    // virtual-occupied amplitudes and the response-corrected projector.
+    fock(frame, stream, force_p);
+    const int nv = n - occupied;
+    const double* virt = c + n * occupied;
+    const double one = 1, zero = 0, two = 2;
+    check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, occupied, n, &one,
+                           f, n, c, n, &zero, next, n));
+    check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, nv, occupied, n,
+                           &one, virt, n, next, n, &zero, f, nv));
+    orbital_response<<<grid_size(occupied * nv), kDefaultBlock, 0, stream>>>(
+        occupied, nv, eigenvalues, f);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(next, c, sizeof(double) * n * occupied,
+                                   cudaMemcpyDeviceToDevice, stream));
+    check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, occupied, nv,
+                           &one, virt, n, f, nv, &one, next, n));
+    check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, occupied, &two,
+                           next, n, next, n, &zero, f, n));
+    density_residual(n, force_p, f, &metrics->rotation_delta, scratch,
+                     scratch_bytes, stream);
+    finish_rotation<<<1, 1, 0, stream>>>(metrics, loop);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    select_projector<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(
+        n * n, force_p, f, p, metrics);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+#endif
 void NddoWorkspace::compute_forces(const cuda::Frame& frame,
                                    cudaStream_t stream) {
     forces_valid = false;
@@ -462,16 +536,24 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame,
         || !frame.force_fault)
         throw std::invalid_argument(
             "CUDA NDDO forces require Frame force storage");
+    const double* projector = p;
+#ifndef ATV_GPU_HIP
+    if (response_graph) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(force_p, p, sizeof(double) * n * n,
+                                       cudaMemcpyDeviceToDevice, stream));
+        ATV_CUDA_CHECK(cudaGraphLaunch(response_graph, stream));
+        projector = force_p;
+    }
+#endif
     pair_forces(n_atoms, n, atoms,
                 reinterpret_cast<const double*>(frame.atoms.x),
                 reinterpret_cast<const double*>(frame.atoms.y),
-                reinterpret_cast<const double*>(frame.atoms.z), p, forces,
-                &metrics->pair_error, stream);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->pair_error,
-                                   &metrics->pair_error, sizeof(int),
+                reinterpret_cast<const double*>(frame.atoms.z), projector,
+                forces, &metrics->pair_error, stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (host_metrics->pair_error)
+    if (host_metrics->pair_error || host_metrics->rotation_error)
         throw std::runtime_error("CUDA NDDO analytic force assembly failed");
     forces_valid = true;
 }

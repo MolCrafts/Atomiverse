@@ -184,7 +184,7 @@ void NDDOSolver::scf_prepare(const cpu::Frame& frame) {
     // (unless they exceed the builder's memory budget) and reuse them in
     // every Fock build of this SCF.
     fock_builder_.cache_two_center(system_, scf_x_, scf_y_, scf_z_);
-    scf_fock_ = build_scf_fock_();
+    scf_fock_ = build_scf_fock_(scf_density_, scf_spin_);
     scf_prev_energy_ev_ = std::numeric_limits<double>::infinity();
     scf_delta_ = std::numeric_limits<double>::infinity();
     scf_energy_delta_ = std::numeric_limits<double>::infinity();
@@ -228,16 +228,17 @@ void NDDOSolver::scf_density() {
 }
 
 void NDDOSolver::scf_fock() {
-    scf_fock_ = build_scf_fock_();
+    scf_fock_ = build_scf_fock_(scf_density_, scf_spin_);
     extrapolate_fock_();
 }
 
-std::vector<double> NDDOSolver::build_scf_fock_() {
+std::vector<double>
+NDDOSolver::build_scf_fock_(const std::vector<double>& density,
+                            const std::vector<double>& spin) {
     if (fock_builder_.has_two_center_cache(system_))
-        return fock_builder_.build_cached(system_, scf_hcore_, scf_density_,
-                                          scf_spin_);
+        return fock_builder_.build_cached(system_, scf_hcore_, density, spin);
     return fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, scf_hcore_,
-                               scf_density_, scf_spin_);
+                               density, spin);
 }
 
 void NDDOSolver::extrapolate_fock_() {
@@ -418,10 +419,35 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
         throw std::runtime_error(
             "NDDOSolver::compute_forces atom count mismatch");
     }
-    // At converged density the NDDO energy is stationary. Differentiate only
-    // each pair's scalar integrals, then contract directly with that density.
-    // Three analytic Cartesian directions are propagated together; no displaced
-    // coordinates, SCF response solve, or full-system derivative matrices.
+    // The gradient is first order in the remaining occupied-virtual
+    // residual. Relax the orbitals for its contraction only. Preserve the
+    // first accepted projector, its residual and all published SCF data.
+    const int n = system_.n_orbitals;
+    const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
+    const auto* projector = &scf_density_;
+    std::vector<double> trial, spin, fock;
+    double previous = 1.e-5;
+    for (int step = 0; step < 24; ++step) {
+        if (!diagonalizer_.pseudo_diagonalize_packed(
+                step ? fock : scf_fock_, system_.n_beta, kPseudoDiagMinGapEv,
+                scf_coeff_))
+            break;
+        density_builder_.build_packed(scf_coeff_, input, spin);
+        const double delta = max_abs_delta(step ? trial : scf_density_, spin);
+        if (delta > previous)
+            break;
+        trial.swap(spin);
+        if (delta <= 1.e-14) {
+            projector = &trial;
+            break;
+        }
+        previous = delta;
+        spin.resize(packed_size);
+        for (std::size_t k = 0; k < packed_size; ++k)
+            spin[k] = 0.5 * trial[k];
+        fock = build_scf_fock_(trial, spin);
+    }
+    // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{
         frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     const int n_threads = force_thread_count_();
@@ -441,8 +467,8 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
         for (int i = 1; i < n_atoms_; ++i) {
             try {
                 for (int j = 0; j < i; ++j)
-                    accumulate_pair_force_(i, j, coordinates, scratch.pair,
-                                           scratch.forces);
+                    accumulate_pair_force_(i, j, coordinates, *projector,
+                                           scratch.pair, scratch.forces);
             } catch (...) {
 #pragma omp critical(nddo_force_failure)
                 if (!failure)
@@ -491,7 +517,8 @@ int NDDOSolver::force_thread_count_() const noexcept {
 
 void NDDOSolver::accumulate_pair_force_(
     int i, int j, const std::array<const StorageReal*, 3>& coordinates,
-    NDDOSystem& pair, std::vector<double>& forces) const {
+    const std::vector<double>& projector, NDDOSystem& pair,
+    std::vector<double>& forces) const {
     std::array<double, 36> pair_density{}, pair_spin{};
     std::array<std::array<StorageReal, 2>, 3> positions;
     const auto& ai = system_.atoms[i];
@@ -514,8 +541,8 @@ void NDDOSolver::accumulate_pair_force_(
                                       : ai.first_ao + nu - aj.n_orbitals;
             const auto local = packed_index(mu, nu);
             const auto global = packed_index(global_mu, global_nu);
-            pair_density[local] = scf_density_[global];
-            pair_spin[local] = scf_spin_[global];
+            pair_density[local] = projector[global];
+            pair_spin[local] = 0.5 * projector[global];
         }
     }
     for (int d = 0; d < 3; ++d) {

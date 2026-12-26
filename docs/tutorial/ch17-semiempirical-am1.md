@@ -67,8 +67,13 @@ the reference program's printed precision with any numerical comparison.
 
 Forces use **three-direction analytic differentiation** of the same pair
 integrals and core–core repulsion as the energy. The derivatives are contracted
-with the converged density (P), without displaced geometries or differentiation
-through the SCF iterations.
+with a force density derived from the first converged SCF solution. For
+AM1, RM1, MNDO and PM3, `forces(frame)` corrects the residual mixing between
+occupied and virtual orbitals before this contraction. The correction leaves
+the reported SCF iteration count, energy, charges and warm start unchanged.
+If the orbital gap is below 0.5 eV or the correction fails to settle within
+24 rotations, the contraction uses the original SCF density. Check force
+sensitivity to the SCF tolerances for small gaps.
 
 At electronic stationarity the orbital-response term vanishes. NDDO treats its
 secular orbital basis as orthonormal, so no overlap Pulay term is needed.

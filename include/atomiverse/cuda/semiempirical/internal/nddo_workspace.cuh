@@ -22,6 +22,9 @@ struct NddoMetrics {
     double density_delta = 0, nuclear_energy = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
+    int rotations = 0;
+    bool use_rotation = false, rotation_error = false;
+    double rotation_delta = 0, previous_rotation = 0;
     Verdict verdict = Verdict::Continue;
     bool valid = false;
 
@@ -95,7 +98,8 @@ struct NddoWorkspace {
     void prepare(const cuda::Frame& frame, cudaStream_t stream);
     void diagonalize(cudaStream_t stream);
     void density(cudaStream_t stream);
-    void fock(const cuda::Frame& frame, cudaStream_t stream);
+    void fock(const cuda::Frame& frame, cudaStream_t stream,
+              const double* projector = nullptr);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
     void retrieve_metrics(const cuda::Context& ctx);
@@ -110,7 +114,9 @@ struct NddoWorkspace {
     int check_capacity = 0;
     void capture(const cuda::Frame& frame, cudaStream_t stream, int cap);
     void invalidate_graph() noexcept;
-    cudaGraphExec_t graph = nullptr;
+    cudaGraphExec_t graph = nullptr, response_graph = nullptr;
+    void rotate(const cuda::Frame& frame, cudaStream_t stream,
+                cudaGraphConditionalHandle loop);
     cusolverDnParams_t solver_params = nullptr;
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
@@ -132,11 +138,11 @@ struct NddoWorkspace {
     bool pending = false;
     int n_atoms = 0, n = 0, occupied = 0;
     double sum_eisol = 0, sum_atomic_heat = 0;
-    // Seven dense matrices: H, F, C, P, Pnext, Paccepted, Ppending.
+    // Dense matrices: H, F, C, P, Pnext, Paccepted, Ppending, Pforce.
     double* matrices = nullptr;
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
-    double* pending_p = nullptr;
+    double *pending_p = nullptr, *force_p = nullptr;
     double* charges = nullptr;
     double* forces =
         nullptr; // Interleaved 3*N FP64 force scratch, eV/Angstrom.
