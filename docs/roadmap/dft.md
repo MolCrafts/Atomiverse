@@ -632,10 +632,11 @@ Complete-method solves stay outside unit tests: archived cases go to
   per-channel orbital counts for every spin ensemble. Units cover the
   empty-beta frozen tangent (nine lanes, two steps), the zero-beta spin-XC
   tangent for five models and extraction from empty fixed/Gaussian/MP1
-  seeds at Γ and 2×2×2. Nine QE 7.6 LSDA pins in
+  seeds at Γ and 2×2×2. All ten QE 7.6 LSDA pins in
   `regressions/pw/empty-spin/` pass public energy, forces, stress and
-  both strain checks. MP1 H has signed minority tails at .025 Ry on both
-  meshes and .04 Ry at Γ. The .04 Ry mesh misses the energy limit.
+  both strain checks. MP1 H has negative minority populations at
+  0.025 and 0.04 Ry at both Γ and 2×2×2. The 0.04 Ry mesh now passes with
+  an absolute energy error of 6.54e-8 Ha against the 1e-5 Ha limit.
   Empty-seed PBE-family MP1 retains numerical stress.
   Spin-GGA tails (ρ_β≈1e-22–1e-27 at 14 Ry, 2×2×2) give V_xc,β ≈ 160 Ha in
   `evaluate_point` and the final-band check rejects them; this boundary is
@@ -729,13 +730,18 @@ Complete-method solves stay outside unit tests: archived cases go to
 - [ ] `gpw-general-cell-stress`: general cells and physical shear, followed
   by analytic derivatives and device assembly. Current orthorhombic fixed-P
   diagonal differences do not close a six-component tensor.
-- [x] `pw-mp-density-boundary`: one signed LSDA point law
-  (`electronic/vwn5_endpoint.h`) on CPU and CUDA continues Slater+VWN5
-  linearly through an empty (negative MP) spin channel with exact partials,
-  replacing the CPU clip and the CUDA finite-difference extension. Γ H₃
-  MP1/.04-Ry reference and ±xx decks pass QE 7.6 E/−TS/full-F/six-stress on
-  CPU (closed-form tensor) and CUDA (strain-FD tensor);
-  [pw/mp-density-boundary](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/mp-density-boundary/REFERENCE.md).
+- [x] `pw-mp-density-boundary`: all CPU collinear PW LSDA MP1 calculations,
+  including those with both spin channels populated, use QE 7.6's clipped
+  polarization. The energy per particle is weighted by the signed total
+  density. Where clipping occurs, the spin potentials need not be derivatives
+  of that energy. See [the signed-density convention](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/empty-spin/REFERENCE.md#signed-density-convention).
+  CUDA still passes the raw spin densities to `signed_lsda_point` in
+  `electronic/vwn5_endpoint.h`, which continues Slater+VWN5 linearly through
+  a negative spin channel with exact partial derivatives.
+  The [Γ H₃ MP1 0.04 Ry reference and ±xx decks](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/mp-density-boundary/REFERENCE.md)
+  passed QE 7.6 energy, −TS, forces and six stress components when both
+  backends used that continuation (CPU analytic stress, CUDA strain-FD).
+  The new CPU mesh results do not extend CUDA coverage.
 
 **P2 — expand physical models through the existing methods**
 
@@ -1090,7 +1096,7 @@ coverage gaps.
 | Pending oracle replacement | XDM | Literature supplies formulas; the numerical pins are Python reimplementations. Obtain numbers printed by an independent established engine for the same free-atom model. |
 | Partial algorithm coverage | Closed-form PW cell stress, CPU and CUDA | Scoped waves qualify CPU Γ/supported general-k semilocal fixed/FD/Gaussian RKS/populated UKS, Γ/full 2×2×2 LSDA empty-seed fixed/FD/Gaussian/MP1 and LSDA/PBE-family MP1 RKS/populated UKS with signed occupations and spin densities; CUDA Γ RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family have their own native evidence. CUDA Γ H₃ UKS FD additionally passes PBE and PW86PBE. Higher MP orders, PW86PBE MP1, CPU empty-seed PBE-family MP1 and wider LSDA tails and broader CUDA UKS FD/Gaussian/MP/k remain open; numerical NSCF strain gates do not qualify closed-form implementations. |
 | Missing response algorithm | Methfessel–Paxton DFPT | Correct MP ground-state quasi-occupations can be negative or exceed their spin degeneracy. DFPT occupation thresholds and occupied-space projectors assume probability weights; the public phonon interface rejects MP at all q and spin settings before SCF. Ground-state E/F/σ qualification does not extend to response. |
-| Verified repaired slice | LSDA × MP signed density near zero | One signed point law (`electronic/vwn5_endpoint.h`) continues the LSDA energy linearly through the empty channel with exact partials on CPU and CUDA; the earlier clipped potential jumped between about −.0444 Ha and zero and left the H₃ MP1 −xx strain sample unconverged. Γ H₃ reference/±xx pass QE 7.6 E/−TS/full-F/six-stress on both backends. CUDA MP stress remains the strain-FD tensor; other MP domains are unqualified. |
+| Backend-specific treatment | LSDA × MP signed density near zero | CPU collinear PW LSDA MP1 uses QE's clipped polarization for empty and populated spin channels. CUDA retains the linear continuation with exact partials. The Γ H₃ reference and ±xx results in `pw-mp-density-boundary` document the earlier shared law. CUDA MP stress still uses strain-FD. |
 | Verified repaired slice | Molecular spherical XC forces and range-separated integrals | CPU evidence: correct Cartesian density dual, erf Rys-root mapping and analytic derivatives, and the missing UKS long-range term. The follow-up standard-CAM repair has its own separate evidence; the earlier native-composition FD checks do not substitute for standard-functional pins. |
 | Verified repaired slice | CUDA PW XC quadrature and derivative results | GH200 evidence: 37 actual units, public result/reuse checks, builtin Si₂ QE E/full-F pin, original-source negative control and zero-error padded-stage memcheck. Private LSDA/PBE quadrature now matches CPU; force/stress results carry their own SCF status. Spin×smearing stress rejects the missing occupation derivative path. No GPW or general device-residency qualification follows from these checks. |
 | Pending public-consumer coverage | GPW dispersion forces/stress | 17 CPU section sources across D3, TS, MBD, Hirshfeld and XDM still include `internal/`. Their energy pins do not certify the whole F/σ surface. |
