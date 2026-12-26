@@ -10,7 +10,7 @@ namespace ATV::cpu::minimizer {
 void internal::BasinAcceptance::on_start(const LoopState& state) {
     attempts = accepted = 0;
     probability = 0;
-    last_accepted = false;
+    last_accepted = improved = false;
     energy = lowest = state.frame.meta.get(kEnergy);
     if (!converged || !std::isfinite(energy))
         throw std::runtime_error(
@@ -24,7 +24,7 @@ void internal::BasinAcceptance::on_start(const LoopState& state) {
 Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
     ++attempts;
     probability = 0;
-    last_accepted = false;
+    last_accepted = improved = false;
     if (!converged)
         return Outcome::Rollback;
     const double trial = state.frame.meta.get(kEnergy);
@@ -37,15 +37,10 @@ Outcome internal::BasinAcceptance::after_stages(const LoopState& state) {
     ++accepted;
     last_accepted = true;
     energy = trial;
-    lowest = std::min(lowest, trial);
+    improved = trial < lowest;
+    if (improved)
+        lowest = trial;
     return Outcome::Commit;
-}
-
-void internal::BasinAcceptance::promote(Frame& current, Frame&& trial,
-                                        Frame& best) const {
-    current = std::move(trial);
-    if (energy < best.meta.get(kEnergy))
-        best = current;
 }
 
 BasinHopping::BasinHopping(Minimize& local, double temperature,
@@ -118,8 +113,11 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops) {
         // quench starts with fresh history and its own line-search callback.
         local_.run(trial, max_iter_);
         acceptance_.converged = local_.converged();
-        if (decide_outcome_(trial, i, context) == Outcome::Commit)
-            acceptance_.promote(current, std::move(trial), best);
+        if (decide_outcome_(trial, i, context) == Outcome::Commit) {
+            current = std::move(trial);
+            if (acceptance_.improved)
+                best = current;
+        }
     }
     frame = std::move(best);
     return accepted();

@@ -73,6 +73,7 @@ TEST_F(BasinAcceptance, AfterStagesRejectsUphillWithoutChangingCurrent) {
     EXPECT_DOUBLE_EQ(rule.probability, 0.5);
     EXPECT_EQ(rule.energy, 0);
     EXPECT_FALSE(rule.last_accepted);
+    EXPECT_FALSE(rule.improved);
 }
 
 TEST_F(BasinAcceptance, AfterStagesScoresFromAcceptedUphillMinimum) {
@@ -85,14 +86,13 @@ TEST_F(BasinAcceptance, AfterStagesScoresFromAcceptedUphillMinimum) {
     EXPECT_EQ(rule.accepted, 2);
 }
 
-TEST_F(BasinAcceptance, PromoteKeepsIndependentLowestSnapshot) {
-    Frame current(frame), best(frame);
+TEST_F(BasinAcceptance, AfterStagesOnlyFlagsStrictImprovement) {
     frame.meta.get(kEnergy) = -1;
-    frame.span(kAtom_x)[0] = 3;
     ASSERT_EQ(rule.after_stages(state), Outcome::Commit);
-    rule.promote(current, std::move(frame), best);
-    current.span(kAtom_x)[0] = 4;
-    EXPECT_EQ(best.span(kAtom_x)[0], 3);
-    EXPECT_EQ(best.meta.get(kEnergy), -1);
+    EXPECT_TRUE(rule.improved);
+    EXPECT_EQ(rule.lowest, -1);
+    ASSERT_EQ(rule.after_stages(state), Outcome::Commit);
+    EXPECT_FALSE(rule.improved);
+    EXPECT_EQ(rule.lowest, -1);
 }
 } // namespace ATV::cpu::minimizer
