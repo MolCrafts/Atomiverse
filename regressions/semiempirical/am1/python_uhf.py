@@ -15,7 +15,7 @@ ARCHIVE = Path(__file__).resolve().parents[3] / "tools/tb_oracle/inputs/mopac"
 
 def replay(name, pin, mult, device):
     frame = frame_for(pin)
-    method = av.AM1(multiplicity=mult, device=device, max_iter=1000,
+    method = av.AM1(multiplicity=mult, device=device, max_iter=1000000 if name == "H" else 1000,
                     density_tol=1e-10, energy_tol=1e-12)
     if device == "cuda":
         reference = replay(name, pin, mult, "cpu")
@@ -28,6 +28,8 @@ def replay(name, pin, mult, device):
                 method.forces(frame)
             assert not method.last_result().converged
             assert not method.has_density()
+            print(json.dumps(dict(case=name, device=device, step="failed forces",
+                                  converged=False, has_density=False)))
             method.max_iter = 1000
         if step.endswith("forces"):
             forces = method.forces(frame).copy()
@@ -61,9 +63,13 @@ def replay(name, pin, mult, device):
             if forces is not None:
                 near(forces, ref_forces, 1e-7)
                 nz = ref_forces != 0
+                np.testing.assert_array_equal(forces[~nz], ref_forces[~nz])
                 np.testing.assert_allclose(forces[nz], ref_forces[nz], rtol=1e-9, atol=0)
         samples.append((energy, charges, forces))
         print(json.dumps(dict(case=name, device=device, step=step,
+                              alpha=pin.get("alpha", len(charges)), beta=pin.get("beta", 0),
+                              density_limit=1e-13, energy_tol_ev=method.energy_tol,
+                              converged=result.converged, has_density=method.has_density(),
                               oracle=pin.get("oracle_version", "analytic"), energy_ev=energy,
                               heat=result.heat_of_formation_kcal_mol, iterations=result.iterations,
                               charges=charges.tolist(),

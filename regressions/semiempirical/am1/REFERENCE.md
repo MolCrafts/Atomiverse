@@ -516,15 +516,19 @@ The two symmetric Focks form one FP64 batched Jacobi problem. The 32-AO
 limit keeps both solves in the small-matrix path. Each occupied panel forms
 Pσ = Cocc,σ Cocc,σᵀ by GEMM, with an explicit zero plane for no occupied
 orbitals. The density residual is the largest elementwise change across P,
-Pα and Pβ. A single block reduces both commutators into the six-vector Gram
-matrix and pivots the bordered system on device, restarting from the newest
-Focks on singularity. Mixing follows the physical energy reduction.
+Pα and Pβ. A strided batched product forms both FP matrices. Antisymmetrization
+gives the commutators. Block reductions accumulate just the new Gram row
+against the six stored error pairs in a circular history. A device pivot
+solve of the fixed bordered system restarts from the newest Focks on
+singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction.
 Diagonalization and matrix products cost O(n³) per iteration for n AOs.
 History costs O(n²) space with fixed depth. Direct pair contractions use
 O(A²) work for A atoms and store no pair integral table.
 
 The first iteration satisfying both thresholds freezes the densities,
-energy and iteration count. Inactive steps supply identity matrices to the
+energy and iteration count. At most two four-step chunks are in flight.
+A stream callback reads pinned verdict flags after each chunk and wakes
+the submitter. Inactive steps supply identity matrices to the
 library operations. A sticky failure or an exhausted budget prevents
 publication and history commit. One warp differentiates each unique pair
 with the spin-resolved exchange weight above.
