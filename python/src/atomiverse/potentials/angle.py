@@ -10,7 +10,10 @@ Harmonic = _cpp.AngleHarmonic
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
-__all__ = ["Harmonic", "Cosine"]
+#: Squared cosine difference with per-type K [energy] and theta0 [rad].
+CosineSquared = _cpp.AngleCosineSquared
+
+__all__ = ["Harmonic", "Cosine", "CosineSquared"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2

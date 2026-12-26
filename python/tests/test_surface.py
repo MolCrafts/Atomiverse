@@ -249,6 +249,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         # pair: the cosine bending angle and the uniform electric field.
         "NvtSllod",
         "AngleCosine",
+        "AngleCosineSquared",
         "FixEfield",
         "ChargingWork",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).

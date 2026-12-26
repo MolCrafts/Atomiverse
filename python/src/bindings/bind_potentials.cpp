@@ -20,6 +20,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
@@ -1004,6 +1005,13 @@ void bind_potentials(nb::module_& m) {
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
+
+    nb::class_<cpu::AngleCosineSquared, cpu::Component>(
+        m, "AngleCosineSquared",
+        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
+        "Supply K in run energy units and theta0 in radians per angle type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("theta0"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
