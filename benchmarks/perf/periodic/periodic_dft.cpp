@@ -155,15 +155,12 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     constexpr bool is_pw =
         std::is_same_v<std::remove_cvref_t<decltype(method.last_result())>,
                        cpu::pw::PWResult>;
-    const bool local_pw =
-        is_pw && (method.xc == XCType::PZ81 || method.xc == XCType::LSDA);
-    if constexpr (is_pw) {
-        if (local_pw)
-            method.forces(frame);
-        else
-            sigma = Derivatives::evaluate(method, frame, Derivatives::both);
-    } else
+    const bool local_pw = is_pw && cpu::xc::internal::is_slater_lsda(method.xc);
+    const bool separate_stress = !is_pw || local_pw;
+    if (separate_stress)
         method.forces(frame);
+    else if constexpr (is_pw)
+        sigma = Derivatives::evaluate(method, frame, Derivatives::both);
     const auto& force_result = method.last_result();
     if (!force_result.converged)
         throw std::runtime_error("Force SCF did not converge");
@@ -172,8 +169,7 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
                   stress_size == 6 ? 1e-9 : 1e-10,
                   "Force call did not publish its energy to Frame");
 
-    if constexpr (std::is_same_v<std::remove_cvref_t<decltype(force_result)>,
-                                 cpu::pw::PWResult>) {
+    if constexpr (is_pw) {
         require_close(force_result.n_elec_occ, expected_electrons, 1e-8,
                       "Incorrect occupied electron count");
         if (method.smearing == electronic::Smearing::none) {
@@ -291,9 +287,8 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
             return;
         }
     }
-    if (!is_pw || local_pw) {
+    if (separate_stress)
         sigma = method.stress(frame);
-    }
     if (!method.last_result().converged)
         throw std::runtime_error("Stress reference SCF did not converge");
     if constexpr (requires { method.last_result().k_frac; }) {

@@ -25,7 +25,7 @@ def main():
     rows = {
         Path(r.model["oracle_input"]).parent.name: r
         for r in method_spec("pw").rows
-        if r.model["xc"] in {"PZ81", "LSDA"}
+        if r.capability == "dft.pw.pz81"
     }
     binary = args.pw.resolve()
     binary_hash = sha256(binary)

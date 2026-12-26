@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from typing import TYPE_CHECKING
 
 from benchmarks.framework.provenance import file_hash
+from benchmarks.periodic.cases import QE_LOCAL_XC
 from benchmarks.scf.hf import (
     BOHR_IN_ANGSTROM,
     HARTREE_IN_EV,
@@ -63,9 +64,9 @@ def _observables(energy: float, forces: list, stress: list, n: int, lanes: int) 
 
 def check_qe_xc(output: str, xc: str) -> str:
     """Validate the final XC report, including numeric IDs for local XC and PW86PBE."""
-    xc = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC"}.get(xc.upper(), xc)
+    xc = QE_LOCAL_XC.get(xc.upper(), xc.upper())
     reports = re.findall(r"Exchange-correlation\s*=\s*(\S+(?:\s*\([^)]*\))?)", output, re.IGNORECASE)
-    if not reports or reports[-1].split()[0].upper() != xc.upper():
+    if not reports or reports[-1].split()[0].upper() != xc:
         raise ScientificFailure(f"Expected final QE functional {xc}, got {reports[-1:]}")
     report = reports[-1].strip()
     # QE 7.6 XClib/qe_dft_list.f90 (iexch, icorr, igcx, igcc, imeta, imetac).
@@ -75,7 +76,6 @@ def check_qe_xc(output: str, xc: str) -> str:
         "PZ": [1, 1, 0, 0, 0, 0],
         "SLA+VWN+NOGX+NOGC": [1, 2, 0, 0, 0, 0],
     }
-    xc = xc.upper()
     if xc in ids and (xc != "PBE" or "(" in report):
         actual = report.partition("(")[2].removesuffix(")").split()
         if not all(i.isdecimal() for i in actual):
@@ -444,7 +444,7 @@ def atv_observables(output: str, row: Row, system: System) -> dict:
         return _observables(values[0], forces, values[1 + 3 * n :], n, lanes)
 
     observables = parse("ATV_PERIODIC_RESULT")
-    if row.model.get("xc") in {"PZ81", "LSDA"}:
+    if row.model.get("xc") in QE_LOCAL_XC:
         match = _required(rf"^ATV_PW_OCCUPATIONS {TRIPLE}$", output, "PW occupations")
         count, entropy, moment = map(_number, match.groups())
         observables["electrons"] = count
@@ -659,11 +659,12 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 binary, cwd=scratch, args=("-in" if qe else "-i", source.name)
             )
         if qe:
-            if model["xc"] in {"PW86PBE", "PBE", "PZ81", "LSDA"}:
+            local_pw = model["xc"] in QE_LOCAL_XC
+            if local_pw or model["xc"] in {"PW86PBE", "PBE"}:
                 check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"],
-                population=model["xc"] in {"PZ81", "LSDA"},
+                population=local_pw,
             )
         else:
             version, observables = cp2k_observables(

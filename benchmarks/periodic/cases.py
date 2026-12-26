@@ -11,6 +11,7 @@ from benchmarks.framework.specification import Check, Method, Participant, Row, 
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ROOT = Path(__file__).resolve().parents[2]
+QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC"}
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
 ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 
@@ -228,8 +229,8 @@ def method_spec(method: str) -> Method:
             ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
             ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
             ("h2o-rks-skew", 0, ("PBE",)),
-            ("al2-rks-local", 0, ("PZ81", "LSDA")),
-            ("h3-uks-local", 1, ("PZ81", "LSDA")),
+            ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
+            ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
             ("h2-empty", 2, ("PZ81",)),
             ("nc-upf-kb-force", 0, ("PBE",)),
         ]
@@ -273,7 +274,7 @@ def method_spec(method: str) -> Method:
         plus_u = fixture_id.startswith("h3-uks-u-")
         cpu_only = plus_u or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
-            local_pw = pw and xc in {"PZ81", "LSDA"}
+            local_pw = pw and xc in QE_LOCAL_XC
             folder = f"{archive_id}-{xc.lower()}"
             if pw:
                 path = (
