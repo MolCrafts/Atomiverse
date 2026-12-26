@@ -82,6 +82,7 @@ H  0.000000 -0.757200 -0.469200
 H  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.740000
 """,
+        "h2-0p9A": "H 0 0 0; H 0 0 0.9",
         "h2-1p5A": "H 0 0 0; H 0 0 1.5",
         "h2-1A": """
 H  0.000000  0.000000  0.000000
@@ -263,10 +264,10 @@ def main() -> int:
         help="Virtual MO index to populate for delta-scf (default: LUMO)",
     )
     p.add_argument("--conv-tol", type=float, default=1e-12)
-    ump2 = p.add_argument_group("UMP2 reference UHF controls")
-    ump2.add_argument("--conv-tol-grad", type=float)
-    ump2.add_argument("--max-cycle", type=int)
-    ump2.add_argument("--diis-space", type=int)
+    unrestricted = p.add_argument_group("UHF, UKS and UMP2 reference controls")
+    unrestricted.add_argument("--conv-tol-grad", type=float)
+    unrestricted.add_argument("--max-cycle", type=int)
+    unrestricted.add_argument("--diis-space", type=int)
     p.add_argument(
         "--frozen",
         type=int,

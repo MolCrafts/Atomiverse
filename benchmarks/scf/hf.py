@@ -170,6 +170,8 @@ def _checked_spin_square(system: System, energy: float, s2: float) -> float:
         raise ScientificFailure("Nonfinite spin squared")
     if system.id == "h2_broken" and (s2 <= 0.0 or abs(energy + 0.9577067934055414) > 1e-8):
         raise ScientificFailure("H2 did not reach the pinned broken-symmetry solution")
+    if system.id == "o2_triplet" and abs(energy + 147.6339467854502) > 1e-8:
+        raise ScientificFailure("O2 did not reach the pinned MINAO triplet")
     return s2
 
 

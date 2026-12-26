@@ -639,6 +639,43 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Checking spin in an unrestricted calculation
+
+`UHF.spin_square()` and `UKS.spin_square()` return one dimensionless float,
+the determinant expectation ⟨S²⟩ in units of ℏ². A pure spin state has
+⟨S²⟩ = S(S + 1). For a doublet the target is 0.75. A larger value
+indicates higher-spin admixture. For UKS this describes the auxiliary
+Kohn–Sham determinant.
+
+For example, compute the spin of the OH radical at 0.96966 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.96966]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+oh = UHF("STO-3G", n_alpha=5, n_beta=4, tol=1e-12)
+oh.init_guess = "minao"
+oh.run(frame)
+print(oh.spin_square())  # about 0.753255
+```
+
+You can read the value repeatedly after `run(frame)` or `forces(frame)`.
+Before the first converged calculation and after a failed or unconverged
+attempt, the method raises `RuntimeError`. Each new attempt invalidates the
+previous result.
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and

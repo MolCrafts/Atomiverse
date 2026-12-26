@@ -92,8 +92,8 @@ class MethodHandle : public ATV::cpu::DriverNode {
   public:
     Method method; ///< Concrete C++ method; parameters are members.
 
-    bool completed =
-        false; // Invalidated even if borrowing the next Frame fails.
+    // Invalidate before borrowing the next Frame, which can itself fail.
+    bool completed = false;
 
     bool provides_energy() const override { return method.provides_energy(); }
     bool provides_force() const override { return method.provides_force(); }

@@ -267,6 +267,10 @@ class TestSpinSquare:
             solver.spin_square()
         solver.forces(frame)
         assert solver.spin_square() == 0.75
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            solver.run(object())
+        with pytest.raises(RuntimeError, match="converged"):
+            solver.spin_square()
 
     @pytest.mark.parametrize("method", [UHF, UKS])
     def test_nonconvergence(self, method):

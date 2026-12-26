@@ -24,6 +24,11 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
+``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
+as a single float. A failed or unconverged solve invalidates the previous
+result. Calling before a valid result is available raises ``RuntimeError``.
+
 Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
 and spin-down (beta) electrons share one set of spatial orbitals, i.e. a
 closed shell with every occupied orbital doubly filled; ``U``
