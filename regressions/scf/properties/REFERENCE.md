@@ -199,10 +199,13 @@ over all cases was $7.91\times10^{-7}$ a.u. or less.
 The standalone `static-polariz-h2o.cpp` checks both water pins. The public
 Python call `RHF(...).polarizability(frame)` and the live benchmark in
 `benchmarks/scf/bench_polarizability.py` use one zero-field RHF reference.
-Native settings are $10^{-12}$ Ha and 200 iterations, with the default
-$\sqrt{\mathrm{tol}}$ DIIS threshold in the standalone client and
-$10^{-11}$ in the response benchmark. The CPU–CUDA comparison uses
-$10^{-13}$ Ha and the same tight CPU orbital threshold, checking every
+The standalone client uses $10^{-12}$ Ha and the default
+$\sqrt{\mathrm{tol}}$ DIIS threshold. The benchmark row sets $10^{-14}$ Ha,
+a $10^{-10}$ orbital gradient threshold and 200 cycles for CPU and PySCF,
+including each independent finite-field calculation. CUDA uses the row's
+energy threshold and cycle limit with its fixed $10^{-11}$ orbital threshold.
+The CPU–CUDA parity replay uses $10^{-13}$ Ha and a $10^{-11}$ CPU orbital
+threshold, checking every
 tensor entry at relative tolerance $10^{-9}$ with a $10^{-12}$ a.u.
 absolute floor for zeros. The dense equivalent of PySCF
 `scf/cphf.py:solve_nos1` uses $B_b=C_v^T r_b C_o$, the singlet orbital

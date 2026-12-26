@@ -408,9 +408,6 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     dm0[mu, n+mu] = dm0[n+mu, mu] = c*s
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
-            if row.task == "polarizability":
-                mf.conv_tol = 1e-14
-                mf.conv_tol_grad = 1e-10
             energy = float(mf.kernel(dm0=dm0))
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")

@@ -22,9 +22,9 @@ def field_records(mf, directions, step):
             field = h * unit
             trial = scf.RHF(mol)
             trial.chkfile = None
-            trial.conv_tol = 1e-14
-            trial.conv_tol_grad = 1e-10
-            trial.max_cycle = 200
+            trial.conv_tol = mf.conv_tol
+            trial.conv_tol_grad = mf.conv_tol_grad
+            trial.max_cycle = mf.max_cycle
             trial.init_guess = mf.init_guess
             perturbed = core + np.einsum("i,ijk->jk", field, position)
             trial.get_hcore = lambda *_, matrix=perturbed: matrix
@@ -57,7 +57,9 @@ if __name__ == "__main__":
         )
         case["nao"] = mol.nao_nr()
         case["max_l"] = max(mol.bas_angular(i) for i in range(mol.nbas))
-        case["records"] = list(
-            field_records(scf.RHF(mol), deck["directions"], deck["step"])
-        )
+        mf = scf.RHF(mol)
+        mf.conv_tol = 1e-14
+        mf.conv_tol_grad = 1e-10
+        mf.max_cycle = 200
+        case["records"] = list(field_records(mf, deck["directions"], deck["step"]))
     args.output.write_text(json.dumps(deck, indent=2, allow_nan=False) + "\n")
