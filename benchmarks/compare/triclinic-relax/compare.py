@@ -1,5 +1,6 @@
 """Alternate one public cell step with two OpenMM CPU evaluations and affine work."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -12,10 +13,22 @@ from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
 from atomiverse.potentials.bond import Harmonic
 from openmm import unit
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--repeats",
+    type=int,
+    nargs=3,
+    metavar=("NX", "NY", "NZ"),
+    default=(25, 25, 20),
+    help="positive repeat counts along the three lattice vectors (default: %(default)s)",
+)
+REPEATS = parser.parse_args().repeats
+if min(REPEATS) < 1:
+    parser.error("--repeats requires three positive integers")
+
 THREADS = int(os.environ["OMP_NUM_THREADS"])
 EV = 96.48533212331002
 BAR = 1602176.634
-REPEATS = (25, 25, 20)
 PRIMITIVE = np.array([[5.5, 0.8, 0.4], [0.0, 5.6, 0.6], [0.0, 0.0, 6.4]])
 H = PRIMITIVE * REPEATS
 # One four-site chain per cell. Keep local, unwrapped lever arms for

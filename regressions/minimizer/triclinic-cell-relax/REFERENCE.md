@@ -71,8 +71,18 @@ and omitted periodic images.
 
 ## Matched timing
 
-With both packages installed, run
-`OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/triclinic-relax/compare.py`.
+With both packages installed, run either size. The default repeats the
+four-site cell 25 × 25 × 20 times (50,000 atoms). Use three positive
+repeat counts along the lattice vectors for a different size. The second
+command reproduces the 32,768-atom comparison.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/triclinic-relax/compare.py
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/triclinic-relax/compare.py --repeats 16 16 32
+```
+
+Keep the tilts within OpenMM’s reduced periodic box limits.
+
 Each engine evaluates the initial state and the endpoint of one affine
 step on the same wrapped chain lattice. OpenMM CPU reuses a Context.
 For its virial, sum unwrapped local positions times the site forces per
