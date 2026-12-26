@@ -275,9 +275,11 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         max_aux = std::max(max_aux, q_aux[ipb]);
     }
 
-    // Whitening acts independently on AO pairs. Pack just one triangle
+    // Whitening acts independently on AO pairs. Pack one block triangle
     // and omit pairs screened for every auxiliary block. Keep the original
-    // Schwarz threshold and per-block screen below.
+    // Schwarz threshold and per-block screen below. Within diagonal shell
+    // blocks retain both independently evaluated entries to preserve roundoff
+    // in the SCF trajectory.
     std::vector<std::size_t> offsets(pairs.size());
     std::vector<std::pair<int, int>> indices;
     for (std::size_t ip = 0; ip < pairs.size(); ++ip) {
@@ -288,9 +290,10 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         const auto& a = orb_blocks[bi];
         const auto& b = orb_blocks[bj];
         for (int ia = 0; ia < a.n_cart; ++ia)
-            for (int ib = 0; ib < (bi == bj ? ia + 1 : b.n_cart); ++ib) {
+            for (int ib = 0; ib < b.n_cart; ++ib) {
                 const int mu = a.ao_start + ia, nu = b.ao_start + ib;
-                indices.emplace_back(mu * n_ao_ + nu, nu * n_ao_ + mu);
+                const int mn = mu * n_ao_ + nu;
+                indices.emplace_back(mn, bi == bj ? mn : nu * n_ao_ + mu);
             }
     }
     RealMatrix M3 = xt::zeros<double>({indices.size(), std::size_t(n_aux_)});
@@ -302,7 +305,6 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             pairs[static_cast<std::size_t>(ipair)].first)];
         const auto& Bb = orb_blocks[static_cast<std::size_t>(
             pairs[static_cast<std::size_t>(ipair)].second)];
-        const bool diag = (&A == &Bb);
         const int na = A.n_cart;
         const int nb = Bb.n_cart;
         const double q_ab = q_pair[static_cast<std::size_t>(ipair)];
@@ -325,7 +327,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const int q0 = aux_sph_start[ipb];
             auto packed = offsets[static_cast<std::size_t>(ipair)];
             for (int ia = 0; ia < na; ++ia) {
-                for (int ib = 0; ib < (diag ? ia + 1 : nb); ++ib, ++packed) {
+                for (int ib = 0; ib < nb; ++ib, ++packed) {
                     const double* row =
                         buf.data()
                         + static_cast<std::size_t>(ia * nb + ib) * ncp;

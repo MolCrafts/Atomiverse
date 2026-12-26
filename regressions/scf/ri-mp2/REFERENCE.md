@@ -54,8 +54,9 @@ functions, the transform costs \(O(qno(n+v))\) and pair products cost
 plus \(O(v^2+32o(n+v))\) per worker. No amplitudes are retained.
 
 As in PySCF's `df/incore.py:cholesky_eri` with AO pair symmetry,
-whitening acts on one copy of each unordered AO pair. If the existing
+whitening acts on one copy of each unordered shell pair, keeping
+diagonal blocks intact. If the existing
 Schwarz bound screens a pair for every auxiliary shell, its entire row is
 zero before and after multiplication by \(W^T\). With \(r\) surviving
-pairs the product costs \(O(rq^2)\). Expanding both symmetric entries into
+AO rows the product costs \(O(rq^2)\). Expanding both symmetric entries into
 the full tensor costs \(O(n^2q)\) and preserves the exchange and MP2 layout.
