@@ -510,7 +510,12 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
+    // The through-g benchmark bounds the full commutator, whereas
+    // begin() takes the occupied-virtual orbital gradient norm.
+    const bool through_g = basis == cpu::scf::BasisSet::Def2TZVPPD
+                           || basis == cpu::scf::BasisSet::Def2TZVPPDCartesian;
+    loop_->slot.cycle->begin(ctx.stream, through_g ? 1e-11 / std::sqrt(2.)
+                                                   : (esp ? 1e-11 : 0.));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;

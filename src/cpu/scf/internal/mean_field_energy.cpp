@@ -32,7 +32,11 @@ MeanFieldEnergy mean_field_energy_at_density(
     double E_one = 0, E_J = 0;
 
     if (restricted && is_hf) {
-        E_total = double(0.5) * xt::sum((Hcore_cm + F_alpha) * P_alpha)()
+        // Diffuse AO products can be smaller than one ulp of the core
+        // energy. Round the half-trace only after accumulating all pairs.
+        E_total = 0.5
+                      * static_cast<double>(xt::sum<long double>(
+                          (Hcore_cm + F_alpha) * P_alpha)())
                   + v_nuc - e_pcm_fock_half + e_solvent;
         E_one = xt::sum(Hcore_cm * P_alpha)();
     } else if (restricted) {
