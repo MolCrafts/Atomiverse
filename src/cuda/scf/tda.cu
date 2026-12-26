@@ -81,18 +81,13 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
         pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
 
     internal::ResponseScratch<Root> s;
-    s.initialize();
     // After the first contraction the next two slabs have x*n² and
     // x*y*n elements. Direct and exchange swap x and y, with x*y = m.
     const size_t second_size = size_t(singlet ? std::max(o, v) : o) * n2;
     const size_t count = size_t(m) * m + m + n3 + second_size + m * n + m * v
-                         + (singlet ? 3 * n2 + 3 * m + 3 * k : 0);
+                         + (singlet ? 3 * (n2 + n * o + m + k) : 0);
     const size_t ints = 1 + (singlet ? pack.prim_off.size() : 0);
-    size_t free, total;
-    ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
-    if (count * sizeof(double) + ints * sizeof(int) + k * sizeof(Root) > free)
-        throw std::length_error("CUDA TDA: insufficient device memory");
-    ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
+    s.initialize(count, ints, k);
     double *A = s.data, *omega = A + m * m, *first = omega + m,
            *second = first + n3, *third = second + second_size,
            *slab = third + m * n;
@@ -103,9 +98,6 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
                                               omega, &lwork),
                   "Dsyevd_bufferSize");
     ATV_CUDA_CHECK(device_malloc(&s.work, sizeof(double) * lwork));
-    ATV_CUDA_CHECK(device_malloc(&s.status, ints * sizeof(int)));
-    ATV_CUDA_CHECK(device_malloc(&s.device, sizeof(Root) * k));
-    ATV_CUDA_CHECK(cudaMallocHost(&s.host, sizeof(Root) * k));
     if (singlet)
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.status + 1, pack.prim_off.data(),
                                        (ints - 1) * sizeof(int),
@@ -141,30 +133,12 @@ TDA<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
                                    s.work, lwork, s.status),
                   "Dsyevd");
     double* mu = nullptr;
-    if (singlet) {
-        double *ao = slab + m * v, *R = ao + 3 * n2;
-        mu = R + 3 * m;
-        launch_position_integrals(ao, ws, s.status + 1, s.stream);
-        ATV_CUDA_CHECK(cudaGetLastError());
-        for (int d = 0; d < 3; ++d) {
-            check_library(cublasDgemm(s.blas, T, N, o, n, n, &one, co, n,
-                                      ao + d * n2, n, &zero, first, o),
-                          "occupied projection");
-            check_library(cublasDgemm(s.blas, N, N, o, v, n, &one, first, o, cv,
-                                      n, &zero, R + d * m, o),
-                          "virtual projection");
-        }
-        const double scale = std::sqrt(2.0);
-        check_library(cublasDgemm(s.blas, T, N, k, 3, m, &scale, A, m, R, m,
-                                  &zero, mu, k),
-                      "transition dipoles");
-    }
+    if (singlet)
+        mu = internal::singlet_dipoles(ws, s.status + 1, s.blas, s.stream, A, k,
+                                       slab + m * v);
     publish<<<(k + 127) / 128, 128, 0, s.stream>>>(s.device, omega, mu,
                                                    s.status, k);
-    ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host, s.device, k * sizeof(Root),
-                                   cudaMemcpyDeviceToHost, s.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(s.stream));
+    s.retrieve(k);
     cpu::scf::ExcitedStatesResult result;
     result.tda = true;
     result.channel = channel;

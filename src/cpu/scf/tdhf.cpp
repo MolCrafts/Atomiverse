@@ -136,6 +136,19 @@ void check_omega2(double w2, int root) {
 
 } // namespace
 
+bool TdhfResidual::converged(bool singlet, int root, int count) const {
+    const double plus = std::sqrt(plus_squared),
+                 minus = std::sqrt(minus_squared);
+    const double full = std::sqrt(0.5 * (plus_squared + minus_squared));
+    const double scaled = full / std::sqrt(norm_squared);
+    ATV_SCF_DEBUG("TDHF residual {} {}/{} metric={:.17g} plus={:.17g} "
+                  "minus={:.17g} full={:.17g} scaled={:.17g} Ha",
+                  singlet ? "singlet" : "triplet", root, count, metric, plus,
+                  minus, full, scaled);
+    return std::abs(metric - 1) <= 1e-10 && plus < 1e-9 && minus < 1e-9
+           && full < 1e-9 && scaled < 1e-9;
+}
+
 void TDHFPack::check_n_states_(int n_states) const {
     if (n_states < 1 || n_states > hessian_.n_ov())
         throw std::invalid_argument(
@@ -996,17 +1009,12 @@ ExcitedStatesResult TDHF<Method>::run(int n_states,
                 hessian.sigma_plus(p, ch) - roots.omega(s) * q;
             const RealVector rm =
                 hessian.sigma_minus(q, ch) - roots.omega(s) * p;
-            const double plus = std::sqrt(internal::vdot(rp, rp));
-            const double minus = std::sqrt(internal::vdot(rm, rm));
-            const double norm =
-                std::sqrt(0.5 * (internal::vdot(p, p) + internal::vdot(q, q)));
-            const double residual = std::hypot(plus, minus) / std::sqrt(2.0);
-            ATV_SCF_DEBUG("TDHF residual {} {}/{} metric={:.17g} plus={:.17g} "
-                          "minus={:.17g} full={:.17g} scaled={:.17g} Ha",
-                          channel == ExcitationChannel::triplet ? "triplet"
-                                                                : "singlet",
-                          s + 1, n_states, internal::vdot(p, q), plus, minus,
-                          residual, residual / norm);
+            const internal::TdhfResidual residual{
+                internal::vdot(p, q), internal::vdot(rp, rp),
+                internal::vdot(rm, rm),
+                0.5 * (internal::vdot(p, p) + internal::vdot(q, q))};
+            residual.converged(channel == ExcitationChannel::singlet, s + 1,
+                               n_states);
         }
     }
     return excited_states_result(det, pack, roots, channel,

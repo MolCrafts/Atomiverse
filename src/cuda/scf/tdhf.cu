@@ -257,9 +257,9 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::run(int count) {
 } // namespace ATV::cuda::scf
 
 #ifndef ATV_GPU_HIP
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
+#include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/tdhf_integrals.cuh"
@@ -271,7 +271,8 @@ namespace ATV::cuda::scf {
 namespace {
 
 struct Root {
-    double omega, mu[3], metric, plus, minus, norm, floor;
+    double omega, mu[3], floor;
+    cpu::scf::internal::TdhfResidual residual;
     int info;
 };
 
@@ -334,10 +335,10 @@ __global__ void diagnostics(Root* out, const double* P, const double* Q,
                 root.mu[d] = mu[r + k * d];
     }
     double p = P[t], q = Q[t], rp = MP[t] - w * q, rm = MQ[t] - w * p;
-    atomicAdd(&root.metric, p * q);
-    atomicAdd(&root.plus, rp * rp);
-    atomicAdd(&root.minus, rm * rm);
-    atomicAdd(&root.norm, 0.5 * (p * p + q * q));
+    atomicAdd(&root.residual.metric, p * q);
+    atomicAdd(&root.residual.plus_squared, rp * rp);
+    atomicAdd(&root.residual.minus_squared, rm * rm);
+    atomicAdd(&root.residual.norm_squared, 0.5 * (p * p + q * q));
 }
 } // namespace
 
@@ -355,27 +356,19 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     if (pack.n_ao != n || pack.n_shells != ws.n_shells)
         throw std::invalid_argument(
             "CUDA TDHF requires Cartesian RHF orbitals");
-    pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
+    if (singlet)
+        pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
     const int m = o * v, n2 = n * n, mm = m * m, mk = m * k;
     internal::ResponseScratch<Root> s;
-    s.initialize();
-    auto stream = s.stream;
     // Reuse transformation storage for spectral factors, reduced matrix,
     // amplitudes and independent Hessian actions.
     const internal::TdhfIntegrals integrals(ws);
     const size_t transform = integrals.scratch_size() + 2 * mm;
     const size_t solve = 4 * mm + 4 * mk;
-    const size_t count =
-        2 * mm + 2 * m + std::max(transform, solve) + 3 * (n2 + n * o + m + k);
-    size_t free, total;
-    ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
-    if (count * sizeof(double) > free)
-        throw std::length_error("CUDA TDHF: insufficient device memory");
-    ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
-    ATV_CUDA_CHECK(
-        device_malloc(&s.status, (2 + pack.prim_off.size()) * sizeof(int)));
-    ATV_CUDA_CHECK(device_malloc(&s.device, k * sizeof(Root)));
-    ATV_CUDA_CHECK(cudaMallocHost(&s.host, k * sizeof(Root)));
+    const size_t count = 2 * mm + 2 * m + std::max(transform, solve)
+                         + (singlet ? 3 * (n2 + n * o + m + k) : 0);
+    s.initialize(count, 2 + (singlet ? pack.prim_off.size() : 0), k);
+    auto stream = s.stream;
     double *plus = s.data, *minus = plus + mm, *lambda = minus + mm,
            *w2 = lambda + m, *first = w2 + m,
            *J = first + integrals.scratch_size(), *K = J + mm;
@@ -391,7 +384,6 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     ATV_CUDA_CHECK(cudaMemsetAsync(s.device, 0, k * sizeof(Root), stream));
     const double one = 1, zero = 0;
     constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
-    const double *co = ws.C, *cv = co + n * o;
     integrals.transform(s.blas, first, J, K);
     assemble<<<(mm + 255) / 256, 256, 0, stream>>>(plus, minus, J, K, ws.eig, o,
                                                    v, singlet);
@@ -419,31 +411,15 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
     multiply(minus, Q, MQ, k);
     double* mu = nullptr;
     if (singlet) {
-        double *ao = MQ + mk, *proj = ao + 3 * n2, *R = proj + 3 * n * o;
-        mu = R + 3 * m;
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.status + 2, pack.prim_off.data(),
                                        pack.prim_off.size() * sizeof(int),
                                        cudaMemcpyHostToDevice, stream));
-        launch_position_integrals(ao, ws, s.status + 2, stream);
-        internal::check_library(
-            cublasDgemmStridedBatched(s.blas, T, N, o, n, n, &one, co, n, 0, ao,
-                                      n, n2, &zero, proj, o, o * n, 3),
-            "occupied projection");
-        internal::check_library(
-            cublasDgemmStridedBatched(s.blas, N, N, o, v, n, &one, proj, o,
-                                      o * n, cv, n, 0, &zero, R, o, m, 3),
-            "virtual projection");
-        const double scale = std::sqrt(2.);
-        internal::check_library(cublasDgemm(s.blas, T, N, k, 3, m, &scale, P, m,
-                                            R, m, &zero, mu, k),
-                                "dipoles");
+        mu = internal::singlet_dipoles(ws, s.status + 2, s.blas, stream, P, k,
+                                       MQ + mk);
     }
     diagnostics<<<(mk + 255) / 256, 256, 0, stream>>>(
         s.device, P, Q, MP, MQ, w2, lambda, mu, s.status, m, k);
-    ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(s.host, s.device, k * sizeof(Root),
-                                   cudaMemcpyDeviceToHost, stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    s.retrieve(k);
     cpu::scf::ExcitedStatesResult result;
     result.channel = channel;
     result.transition_dipole_au.resize({size_t(k), size_t(3)});
@@ -459,15 +435,7 @@ TDHF<RHF>::run(int k, cpu::scf::ExcitationChannel channel) const {
         if (!(r.omega > 1e-10))
             throw std::runtime_error(
                 "CUDA TDHF: numerically zero or invalid curvature");
-        double rp = std::sqrt(r.plus), rm = std::sqrt(r.minus),
-               full = std::sqrt(.5 * (r.plus + r.minus)),
-               scaled = full / std::sqrt(r.norm);
-        ATV_SCF_DEBUG("TDHF residual {} {}/{} metric={:.17g} plus={:.17g} "
-                      "minus={:.17g} full={:.17g} scaled={:.17g} Ha",
-                      singlet ? "singlet" : "triplet", i + 1, k, r.metric, rp,
-                      rm, full, scaled);
-        if (!(std::abs(r.metric - 1) <= 1e-10 && rp < 1e-9 && rm < 1e-9
-              && full < 1e-9 && scaled < 1e-9))
+        if (!r.residual.converged(singlet, i + 1, k))
             throw std::runtime_error(
                 "CUDA TDHF: metric or residual did not converge");
         result.energy_ev.push_back(r.omega * units::kHartreeInEv);

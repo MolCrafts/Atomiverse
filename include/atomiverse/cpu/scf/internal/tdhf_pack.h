@@ -30,6 +30,13 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
+// Host diagnostics shared by direct and matrix-free RPA solves.
+// Inputs are the metric and squared norms accumulated by either backend.
+struct TdhfResidual {
+    double metric, plus_squared, minus_squared, norm_squared;
+    bool converged(bool singlet, int root, int count) const;
+};
+
 /// @brief Lowest-roots excitation solver bound to one channel of a borrowed
 ///        OrbitalHessian. Construction is wiring only; each call solves.
 class TDHFPack {
