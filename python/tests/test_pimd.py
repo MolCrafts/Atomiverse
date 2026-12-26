@@ -44,3 +44,13 @@ def test_run_rejects_replaced_frame(argon_frame, bonded_frame):
 def test_constructor_rejects_bad_inputs(kwargs):
     with pytest.raises(ValueError):
         Pimd(**kwargs)
+
+
+def test_run_rejects_changed_inputs(argon_frame):
+    polymer = Pimd(units="lj")
+    polymer.run(argon_frame, 1)
+    atoms = argon_frame["atoms"]
+    atoms.insert("x", np.zeros(8))
+    argon_frame["atoms"] = atoms
+    with pytest.raises(ValueError, match="same unchanged Frame"):
+        polymer.run(argon_frame, 1)

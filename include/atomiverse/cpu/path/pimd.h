@@ -32,7 +32,7 @@ class Pimd {
     double temperature = 300.0;
     /// @brief LAMMPS `units` of every bead program (default lj).
     units::UnitSystem units = units::UnitSystem::lj();
-    /// @brief Nested MD timestep in run units (> 0).
+    /// @brief Timestep in run units (> 0).
     double dt = 0.5;
     /// @brief MD steps between outer bookkeeping.
     int steps_per_block = 10;
@@ -44,7 +44,7 @@ class Pimd {
     /// @brief Set the parameters for one polymer trajectory.
     /// @param n_beads Trotter number P (≥ 2).
     /// @param temperature Temperature [run units] (> 0).
-    /// @param dt Nested MD timestep [run time units] (> 0).
+    /// @param dt Timestep [run time units] (> 0).
     /// @param steps_per_block MD steps between outer blocks.
     /// @param seed Thermal seed.
     /// @param k_external Per-bead trap [energy/length²]; 0 = free particle.
@@ -77,6 +77,7 @@ class Pimd {
     double free_particle_rg2_analytic() const;
 
   private:
+    void validate_() const;
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
     void collapse_centroid_(cpu::Frame& out);

@@ -1,6 +1,7 @@
 /// @file src/cpu/path/pimd.cpp
 #include "atomiverse/cpu/path/pimd.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -106,6 +107,10 @@ Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_,
            std::uint64_t seed_, double k_external_)
     : n_beads(n_beads_), temperature(temperature_), dt(dt_),
       steps_per_block(steps_per_block_), seed(seed_), k_external(k_external_) {
+    validate_();
+}
+
+void Pimd::validate_() const {
     if (n_beads < 2)
         throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
     if (!(temperature > 0.0) || !std::isfinite(temperature))
@@ -126,6 +131,7 @@ void Pimd::set_program_builder(ProgramBuilder builder, void* user) {
 }
 
 void Pimd::ensure_built_(cpu::Frame& frame) {
+    validate_();
     const auto n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("Pimd: supply at least one atom");
@@ -136,10 +142,8 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
             throw std::invalid_argument(
                 "Pimd: supply equal finite positive atom masses");
     const double spring = compute_k_spring_(temperature, n_beads, mass, units);
-    if (n_beads < 2 || !(temperature > 0) || !(dt > 0) || !std::isfinite(dt)
-        || steps_per_block < 1 || !(spring > 0) || !std::isfinite(spring)
-        || !(k_external >= 0) || !std::isfinite(k_external))
-        throw std::invalid_argument("Pimd: invalid run parameters");
+    if (!(spring > 0) || !std::isfinite(spring))
+        throw std::invalid_argument("Pimd: spring must be finite and positive");
     if (built_) {
         const auto& first = band_->frame(0);
         if (owner_ != &frame || n != first.nlocal() || n_beads != band_->size()
@@ -188,8 +192,7 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         // Spring after optional trap / user forces (borrow springs_[s]).
         md->on(ATV::md::Phase::force)
             .add_ref(*springs_[static_cast<std::size_t>(s)]);
-        if (builder_)
-            builder_(*md, s, builder_user_);
+        builder_(*md, s, builder_user_);
         // A replica run is one bead block: its end-of-run summary would print
         // once per replica per bead block. (The summary's reduction is over the
         // driver's domain communicator, so recording here would be safe.)
