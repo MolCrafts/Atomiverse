@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 
-def compare(binary, source, output):
+def read_case(source):
     pin = json.loads(source.read_text())
     name = pin['case']
     deck = source.with_name('input.in').read_text()
@@ -27,6 +27,49 @@ def compare(binary, source, output):
     controls = f'{atoms} {mesh} {bands} {cutoff} {width} {name.split("-")[0]} {kind}\n'
     if pin['fft'] != [72, 72, 72] or pin['populations'][0] <= pin['populations'][1] + 1e-4:
         raise ValueError('unexpected FFT grid or collapsed spin')
+    return pin, deck, controls, geometry
+
+
+def error(actual, expected):
+    differences = [abs(a - b) for a, b in zip(actual, expected, strict=True)]
+    if not all(map(math.isfinite, differences)):
+        raise ValueError('nonfinite comparison')
+    return max(differences)
+
+
+def check_blocks(pin, deck, kind, blocks):
+    bands = len(pin['states'][0]['occupations']) // 2
+    coverage = {(int(block[0]), int(block[1])) for block in blocks}
+    required = {(k, spin) for k in range(len(pin['states'])) for spin in (0, 1)}
+    if len(blocks) != len(required) or coverage != required:
+        raise ValueError('incomplete band sweep')
+    qe_empty = all(f == 0 for state in pin['states'] for f in state['occupations'][bands:])
+    signs_match = True
+    beta = 0.
+    occupation_error = 0.
+    for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
+        state = pin['states'][int(index)]
+        if error(map(float, [weight, kx, ky, kz]), [state['weight'], *state['crystal']]) > 1e-12:
+            raise ValueError('k point or weight mismatch')
+        # QE stores only one of each +/-G pair at actual Gamma.
+        count = 2 * state['npw'] - 1 if 'K_POINTS gamma' in deck else state['npw']
+        if int(npw) != count:
+            raise ValueError('wavefunction basis mismatch')
+        expected = state['occupations'][int(spin)*bands:(int(spin)+1)*bands]
+        if not occupations and kind == 'fixed' and spin == '1':
+            occupations = [0.] * bands
+        occupations = list(map(float, occupations))
+        occupation_error = max(occupation_error, error(occupations, expected))
+        signs_match &= all(a * b > 0 for a, b in zip(occupations, expected, strict=True) if b != 0)
+        if spin == '1':
+            beta += float(weight) * math.fsum(occupations)
+    return beta, occupation_error, qe_empty, signs_match
+
+
+def compare(binary, source, output):
+    pin, deck, controls, geometry = read_case(source)
+    name = pin['case']
+    kind = controls.split()[-1]
     runs = []
     for mode in ('compare', 'fd'):
         run = subprocess.run([binary, mode], input=controls + geometry, capture_output=True, text=True, check=False)
@@ -56,39 +99,12 @@ def compare(binary, source, output):
     forces, stress = values[3:-6], values[-6:]
     samples = [list(map(float, fields)) for fields in rows['FD']]
     blocks = rows['BLOCK']
-    coverage = {(int(block[0]), int(block[1])) for block in blocks}
-    required = {(k, spin) for k in range(mesh**3) for spin in (0, 1)}
-    if ([sample[0] for sample in samples] != [2e-5, 1e-5]
-            or len(blocks) != len(required) or coverage != required):
-        raise ValueError('incomplete deformation or band sweep')
-
-    def error(actual, expected):
-        differences = [abs(a - b) for a, b in zip(actual, expected, strict=True)]
-        if not all(map(math.isfinite, differences)):
-            raise ValueError('nonfinite comparison')
-        return max(differences)
-
+    if [sample[0] for sample in samples] != [2e-5, 1e-5]:
+        raise ValueError('incomplete deformation sweep')
+    beta, occupation_error, qe_empty, _ = check_blocks(pin, deck, kind, blocks)
     if error([stress_energy, force_energy, *public_forces, *public_stress],
              [energy, energy, *forces, *stress]) > 1e-9:
         raise ValueError('public and combined derivatives differ')
-    qe_empty = all(f == 0 for state in pin['states'] for f in state['occupations'][bands:])
-    beta = 0.
-    occupation_error = 0.
-    for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
-        state = pin['states'][int(index)]
-        if error(map(float, [weight, kx, ky, kz]), [state['weight'], *state['crystal']]) > 1e-12:
-            raise ValueError('k point or weight mismatch')
-        # QE stores only one of each +/-G pair at actual Gamma.
-        count = 2 * state['npw'] - 1 if 'K_POINTS gamma' in deck else state['npw']
-        if int(npw) != count:
-            raise ValueError('wavefunction basis mismatch')
-        expected = state['occupations'][int(spin)*bands:(int(spin)+1)*bands]
-        if not occupations and kind == 'fixed' and spin == '1':
-            occupations = [0.] * bands
-        occupations = list(map(float, occupations))
-        occupation_error = max(occupation_error, error(occupations, expected))
-        if spin == '1':
-            beta += float(weight) * math.fsum(occupations)
     qe_beta = pin['populations'][1]
     if kind == 'mp':
         population_ok = beta < 0 and qe_beta < 0
