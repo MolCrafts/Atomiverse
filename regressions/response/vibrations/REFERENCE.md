@@ -332,8 +332,13 @@ multiplicity or symmetry number separately changes the respective entropy
 by −R ln 2, +R ln 2 or −R ln 2. A second client argument also enables
 field-by-field comparison to the first at the same tolerance.
 
-For paired replay, build the two clients as above and run
-`python regressions/response/vibrations/check_rrho.py fd_cpu fd_gpu`.
+For paired replay, build the two clients as above. With both executables
+in the repository root, run the following command from that directory.
+
+```sh
+python regressions/response/vibrations/check_rrho.py ./fd_cpu ./fd_gpu
+```
+
 After diagonalization each CUDA thread converts one eigenvalue to a
 signed wavenumber. Only positive modes contribute to the three sums
 (θ, xb, xb − ln(1−exp(−x))). CUB reduces these in FP64 within each
