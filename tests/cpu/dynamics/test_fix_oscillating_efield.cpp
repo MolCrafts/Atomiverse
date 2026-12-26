@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include "cpu/dynamics/force_revision_helpers.h"
 #include "cpu/dynamics/timestep_helpers.h"
 
 using namespace ATV;
@@ -174,4 +175,25 @@ TEST(FixOscillatingEfield, LaunchRejectsTiltedCell) {
     cpu::Context ctx;
     cpu::md::FixOscillatingEfield osc(1., 0., 0., 4., 1.);
     EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(FixOscillatingEfield, ForceRevisionTracksAmplitudeAndClockEdits) {
+    cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1., .37);
+    atv_test::check_force_revision(osc, osc.Ex0, osc.Ey0, osc.Ez0);
+    auto previous = osc.force_revision();
+    auto check = [&] {
+        const auto current = osc.force_revision();
+        EXPECT_NE(previous, current);
+        EXPECT_EQ(current, osc.force_revision());
+        previous = current;
+    };
+    osc.period *= 2;
+    check();
+    osc.phase *= -1;
+    check();
+    osc.set_timestep(.5);
+    check();
+    osc.Ex0 = 1.;
+    osc.period = 4.;
+    check();
 }
