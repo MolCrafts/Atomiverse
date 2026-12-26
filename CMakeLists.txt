@@ -371,6 +371,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/am1_solver.cpp
+        src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1_solver.cpp
         src/cpu/semiempirical/mndo_solver.cpp
         src/cpu/semiempirical/pm3_solver.cpp
@@ -641,6 +642,9 @@ if(ATV_BUILD_GPU)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+        endif()
     endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
@@ -693,6 +697,9 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
+        endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
             src/cuda/semiempirical/nddo_fock.cu
@@ -897,6 +904,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
