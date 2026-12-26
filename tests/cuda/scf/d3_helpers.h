@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "cuda/precision_helpers.h"
@@ -12,16 +13,20 @@ void check_d3_tiles(Host& host, Device& device) {
     using namespace ATV;
     host.build();
     device.build();
-    constexpr int n = 165; // One full energy block and a partial block.
+    // Five copies span a full energy block and a partial block. The
+    // minimum gap (7.5 Å) exceeds both cutoffs, so each copy retains
+    // the original 37-atom forces and contributes the same energy.
+    constexpr int group = 37, n = 5 * group;
     cpu::Frame a(n), b(n);
     for (auto* f : {&a, &b}) {
         f->box = cpu::Box::cubic(100);
         for (int i = 0; i < n; ++i) {
+            const int j = i % group;
             f->span(kAtom_tag)[i] = i + 1;
-            f->span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
-            f->span(kAtom_x)[i] = 1.125 * (i % 7);
-            f->span(kAtom_y)[i] = 1.25 * (i / 7);
-            f->span(kAtom_z)[i] = 0.25 * ((i * i) % 11);
+            f->span(kAtom_atomic_number)[i] = j % 3 == 0 ? 8 : 1;
+            f->span(kAtom_x)[i] = 1.125 * (j % 7);
+            f->span(kAtom_y)[i] = 1.25 * (j / 7);
+            f->span(kAtom_z)[i] = 10.0 * (i / group) + 0.25 * ((j * j) % 11);
         }
     }
     host.run(a);
@@ -37,6 +42,50 @@ void check_d3_tiles(Host& host, Device& device) {
     for (int i = 0; i < n; ++i)
         for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
             check(a.span(k)[i], b.span(k)[i]);
+}
+
+template <class Method>
+void check_d3_energy_requests() {
+    using namespace ATV;
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(100);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_atomic_number)[i] = 6;
+        f.span(kAtom_x)[i] = 3.0 * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    constexpr double seed = 1.0;
+    f.meta.get(kEnergy) = seed;
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(f);
+    auto& runtime = backend.context();
+    runtime.units = units::from_style("metal");
+    auto& frame = backend.frame();
+    Method method;
+    cuda::NeighborList list{32, 0.5};
+    list.build({runtime, frame});
+    method.build({runtime, frame});
+    cuda::LaunchContext ctx{runtime, frame, 0, 0};
+    list.launch(ctx);
+    ctx.forces_requested = false;
+    ctx.energy_requested = true;
+    method.launch(ctx);
+    backend.retrieve(f);
+    const double first = f.meta.get(kEnergy);
+    EXPECT_LT(first, seed);
+    ctx.energy_requested = false;
+    method.launch(ctx);
+    backend.retrieve(f);
+    EXPECT_EQ(f.meta.get(kEnergy), first);
+    ctx.energy_requested = true;
+    method.launch(ctx);
+    backend.retrieve(f);
+    EXPECT_NEAR(f.meta.get(kEnergy), 2 * first - seed, 1e-14);
+    method.destroy({runtime, frame});
+    list.destroy({runtime, frame});
+    backend.shutdown();
 }
 
 } // namespace atv_test

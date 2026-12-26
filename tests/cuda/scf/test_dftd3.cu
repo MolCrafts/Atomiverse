@@ -20,6 +20,10 @@ TEST(D3BJ, LaunchMatchesCpuAcrossDirectedTiles) {
     atv_test::check_d3_tiles(host, device);
 }
 
+TEST(D3BJ, LaunchAddsEnergyOnlyWhenRequested) {
+    atv_test::check_d3_energy_requests<cuda::scf::D3BJ>();
+}
+
 TEST(D3BJ, ConstructorRejectsVanishingRadius) {
     EXPECT_THROW((cuda::scf::D3BJ{1, 1, 0, 0}), std::invalid_argument);
 }

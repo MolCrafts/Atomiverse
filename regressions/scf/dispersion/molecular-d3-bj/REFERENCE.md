@@ -7,6 +7,16 @@ gate](../REFERENCE.md) of 1e-6 Ha around −0.0003594686557095473 Ha.
 For FP64 backend comparisons use 1e-9 relative to each nonzero CPU value
 and 1e-14 absolute in atomic units for each CPU zero.
 
+Treat only oxygen Fy in `pyscf_water.xyz` as an analytical symmetry
+zero for PBE and ωB97M, each at the input coordinates
+and after the common +1.25 Å y translation. Reflection in the plane
+y = y_O fixes oxygen, exchanges the identical hydrogens and reverses
+oxygen Fy. It preserves every distance, both cutoff decisions and the
+Hamiltonian. Thus oxygen Fy vanishes even when a floating-point sum
+leaves a residual. Require |Fy| ≤ 1e-14 Ha/Bohr independently on CPU
+and CUDA for these four values. Retain the unrounded results and apply
+the usual componentwise comparison everywhere else.
+
 ## External records
 
 The standalone simple-dftd3 1.7.0 executable supplies the same library

@@ -20,6 +20,10 @@ TEST(D3Zero, LaunchMatchesCpuAcrossDirectedTiles) {
     atv_test::check_d3_tiles(host, device);
 }
 
+TEST(D3Zero, LaunchAddsEnergyOnlyWhenRequested) {
+    atv_test::check_d3_energy_requests<cuda::scf::D3Zero>();
+}
+
 TEST(D3Zero, LaunchRejectsCoincidentAtomsEvenWithoutForces) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(100);
