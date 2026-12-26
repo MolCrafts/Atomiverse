@@ -161,7 +161,8 @@ Current surface:
   `ImproperHarmonic`; the uniform field `FixEfield` (`atomiverse.md`). A
   real-space style has no build flag of its own, so all of them are in every
   native build. The table under *MD driver* below gives the signatures and units.
-- **Electrostatics** — `PairCoulCut` (truncated Coulomb) and the Ewald
+- **Electrostatics** — `PairCoulCut` (truncated Coulomb), the damped
+  alternatives `PairCoulDSF` and `PairCoulWolf`, and the Ewald
   split `CoulLong` + `KSpacePME`. The reciprocal solver needs FFTW3, so
   `KSpacePME` is present only when the `kspace` module is built.
   `PairCoulCut` takes 1-2/1-3/1-4 weights and an explicit Coulomb constant,
@@ -292,7 +293,47 @@ look identical once the frame reaches C++, and the forgotten one produces
 finite, plausible, silently wrong numbers. If you really do mean zero,
 insert an explicit zero column and the check passes.
 
-Two electrostatic models, and they do not mix:
+**Damped electrostatics.** Choose one standalone model for a local
+`Evaluate`, `MD` or `Minimize` run. DSF uses polynomial screening and shifts
+the potential and force toward zero at the cutoff. Wolf shifts the
+energy and force independently. Both include self energy for every charge,
+even an isolated one. Neither takes a reciprocal solver.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+for key, values in zip("xyz", ([2., 3.25], [4., 4.5], [4., 4.75])):
+    atoms.insert(key, np.array(values))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([0.75, -0.5]))
+frame["atoms"] = atoms
+
+for pair in (av.PairCoulDSF, av.PairCoulWolf):
+    sim = av.Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(av.NeighborList(7, 0.5))
+    sim.set_evaluator(pair(alpha=0.32, cutoff=7))
+    sim.run(frame)
+    print(pair.__name__, frame.meta["energy"], frame.meta["stress"])
+```
+
+Use finite `alpha >= 0` in inverse run length and a finite positive
+`cutoff` in run length. The list must cover that cutoff. At and beyond it
+the pair term vanishes. Each of `s12`, `s13` and `s14` defaults to 1 and
+must lie in [0, 1]. For bonded shells a zero weight removes the bare Coulomb
+term and can leave a screened remainder. On repeated calls with a bonded
+Frame, keep bond endpoints aligned with the current rows using atom tags
+if the neighbor list reordered the atoms. See the
+[edited charge replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.py).
+Use `coulomb=None` for the run constant or pass a finite positive value in
+energy × length / charge² including any dielectric divisor.
+
+**Truncation and Ewald.** Choose one of the following instead of a damped model.
 
 ```python
 # 1. Truncated Coulomb — self-contained, no reciprocal partner.
@@ -328,7 +369,8 @@ mesh is (smaller = more accurate and costlier) and `order` is the B-spline
 interpolation order — the width in mesh points of the stencil each charge
 is spread over (≥ 3, default 6).
 
-Deep paths: `av.potentials.pair.CoulCut`, `av.longrange.CoulLong`,
+Deep paths: `av.potentials.pair.CoulDSF`, `av.potentials.pair.CoulWolf`,
+`av.potentials.pair.CoulCut`, `av.longrange.CoulLong`,
 `av.longrange.KSpacePME`.
 
 **How this is checked.** `python/tests/test_md.py` builds a rock-salt NaCl
@@ -661,6 +703,89 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Checking spin in an unrestricted calculation
+
+`UHF.spin_square()` and `UKS.spin_square()` return one dimensionless float,
+the determinant expectation ⟨S²⟩ in units of ℏ². A pure spin state has
+⟨S²⟩ = S(S + 1). For a doublet the target is 0.75. A larger value
+indicates higher-spin admixture. Both methods expose `spin_contamination()`,
+which returns ⟨S²⟩ − S(S + 1) with S = |Nα − Nβ|/2. Swapping the spin
+channels leaves this value unchanged. For UKS this describes the auxiliary
+Kohn–Sham determinant.
+
+For example, compute the spin of the OH radical at 0.96966 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.96966]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+oh = UHF("STO-3G", n_alpha=5, n_beta=4, tol=1e-12)
+oh.init_guess = "minao"
+oh.run(frame)
+print(oh.spin_square())  # about 0.753255
+print(oh.spin_contamination())  # about 0.003255
+```
+
+You can read both values repeatedly after `run(frame)` or `forces(frame)`.
+Before the first converged calculation and after a failed or unconverged
+attempt, either call raises `RuntimeError`. Each new attempt invalidates the
+previous result.
+
+### Closed-shell excitation spectra
+
+Run RKS first, then use full linear-response TDDFT to compute vertical
+excitations at that geometry. This example uses H₂ at 0.74 Å and requests
+the only occupied-to-virtual transition in STO-3G.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ExcitationChannel, RKS, TDDFT
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+
+mf = RKS("STO-3G", "PBE", tol=1e-12)
+mf.grid = "MatchPySCF"
+mf.run(frame)
+td = TDDFT(mf)
+result = td.run(1)
+print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
+print(td.run(1, ExcitationChannel.triplet).energy_ev)
+```
+
+`TDDFT` retains the reference. Its latest RKS run must have converged.
+Use a stable closed shell and a supported local, GGA or global hybrid
+functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
+providers without a response kernel raise `ValueError`.
+
+Request from one through the number of occupied orbitals times the number
+of virtual orbitals. The default channel is `ExcitationChannel.singlet`.
+The returned `ExcitedStatesResult` contains independent arrays of ascending
+energies in eV, dimensionless oscillator strengths and length-gauge dipoles
+in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
+phase. Triplet dipoles and strengths are zero. The result records the
+`channel`, `tda` (false for full response) and `alda` (true for LSDA).
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and
@@ -692,6 +817,7 @@ alternatives, not a stack:
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
+| `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 
 When a CPU `LBFGS` or `CG` line search finds no lower energy within its trial
@@ -713,6 +839,45 @@ makes the three interchangeable under one `ForceConverged`:
 ```python
 opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20.0)
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
+```
+
+For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
+`run` starts along the force. Later directions add the previous direction
+weighted by the ratio of successive squared force norms. An uphill or
+flat direction restarts along the force. The update uses `alpha0` directly
+(Å²/eV in metal units), without a line search or displacement cap. Reduce
+it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
+strong Wolfe line search and a default trial step of 0.01.
+
+This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
+toward the other on the first step.
+
+```python
+import molpy
+import numpy as np
+import atomiverse as av
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([15.0, 25.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cpu", units="metal")
+opt.set_optimizer(av.CG(alpha0=0.25, fixed_fletcher_reeves=True))
+opt.set_evaluator(Harmonic([0.25], [8.0]))
+opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 ```
 
 `FIRE`'s defaults are ASE's and assume O(1) eV/Å forces. A soft system — an Ar
@@ -805,16 +970,14 @@ skeletons with a soft modulus, not equation-of-state solvers: budget iterations
 generously and check `result.converged` rather than assuming the budget was
 enough.
 
-Under `atomiverse-launcher` (a multi-rank MPI world hosting the interpreter)
-the whole configuration is re-sent to the worker ranks as a task payload on
-every `run()`, and that payload's vocabulary is narrower than what the facade
-accepts: `PairLJCut`, the `NeighborList` and the seven optimizers. A run
-configured with any other force source raises `RuntimeError` naming the
-components it cannot carry, rather than optimizing with a term silently
-missing. Single-process runs are unaffected.
-
-Only the CPU backend is active for this surface. `device="cuda"` fails before
-build or compute; GPU materialization is explicitly deferred.
+The multi-rank MPI launcher sends the configuration to the workers on
+every `run()`. Its payload supports `PairLJCut`, `NeighborList` and the
+seven optimizers described above, with CG limited to its default policy.
+Fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+naming the components. Run these configurations locally. Before the first
+run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
+support if the other components are supported. A rejected optimizer change
+leaves the previous selection in place.
 
 ## Vibrational analysis: frequencies and thermochemistry
 
@@ -1281,7 +1444,9 @@ own.
 | `set_barostat` | `BerendsenBarostat(P, tau_P, dt, bulk_modulus=10.0)` | Berendsen isotropic barostat (`fix press/berendsen iso`) — installed *alongside* `VelocityVerlet` + a thermostat |
 | `set_neighbor` | `NeighborList(cutoff, skin=-1)` | Cell-list pair builder |
 | `set_evaluator` | `PairLJCut(ε, σ, cutoff, s12=1, s13=1, s14=1, energy_shift=True)` or `PairLJCut([LJTypeCoeff(type_i, type_j, ε, σ, cutoff=None), …], cutoff, s12=1, s13=1, s14=1, energy_shift=True)` | Lennard-Jones 12-6, single-type or per-type table |
-| `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=1)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
+| `set_evaluator` | `PairCoulDSF(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Damped shifted force Coulomb with self energy and per-atom charges |
+| `set_evaluator` | `PairCoulWolf(alpha, cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Wolf Coulomb with self energy and per-atom charges |
+| `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |

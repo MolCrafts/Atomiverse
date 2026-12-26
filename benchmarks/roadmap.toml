@@ -54,21 +54,21 @@ reason = "Standalone cut and screened Coulomb have archived LAMMPS cases in regr
 id = "forcefield.coulomb.dsf"
 chapter = "force-fields.md"
 label = "Damped shifted force Coulomb"
-scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Archived LAMMPS coul/dsf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
+reason = "Archived LAMMPS coul/dsf comparison via C++ and Python in regressions/forcefield/damped-coulomb. No live accuracy row."
 
 [[capabilities]]
 id = "forcefield.coulomb.wolf"
 chapter = "force-fields.md"
 label = "Wolf Coulomb"
-scope = "C++ Evaluate with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Archived LAMMPS coul/wolf comparison in regressions/forcefield/damped-coulomb. No live accuracy row."
+reason = "Archived LAMMPS coul/wolf comparison via C++ and Python in regressions/forcefield/damped-coulomb. No live accuracy row."
 
 [[capabilities]]
 id = "forcefield.tip4p.cut"
@@ -118,11 +118,12 @@ reason = "AmberTools 26.0 pins in regressions/multiscale/gasteiger verify GAS la
 id = "excited-states.rhf.cis"
 chapter = "excited-states.md"
 label = "Closed-shell RHF CIS"
-scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G* and CH4/STO-3G."
-rows = []
-cpu = "pending_migration"
+scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G*, CH4/STO-3G and an eight-water chain in STO-3G."
+rows = ["rhf-cis.methane", "rhf-cis.formaldehyde", "rhf-cis.water"]
+cpu_rows = ["rhf-cis.methane", "rhf-cis.formaldehyde", "rhf-cis.water"]
+cpu = "implemented"
 cuda = "pending_migration"
-reason = "Public C++ cases and PySCF pins are archived under regressions/scf/tddft/cis. No benchmark rows yet."
+reason = "Public Python RHF and TDA against live PySCF, with aligned dipole checks in regressions/scf/tddft/cis."
 
 [[capabilities]]
 id = "post-hf.rmp2.energy"
@@ -141,10 +142,11 @@ id = "post-hf.selected-ci.energy"
 chapter = "post-hf.md"
 label = "Variational selected CI"
 scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
-rows = []
-cpu = "pending_migration"
+rows = ["selected-ci.sto3g.minimal", "selected-ci.sto3g.coarse", "selected-ci.sto3g.medium",
+        "selected-ci.sto3g.default", "selected-ci.sto3g.tight", "selected-ci.sto3g.full"]
+cpu = "implemented"
 cuda = "pending_migration"
-reason = "Public C++ CPU and CUDA runs cover H2, H6 and H8 against PySCF. The scientific benchmark requires a Python participant."
+reason = "Public SelectedCI on RHF against live PySCF for six selection and pruning pairs on H2, H6 and H8."
 
 [[capabilities]]
 id = "post-hf.rmp3.energy"
@@ -348,11 +350,13 @@ reason = "Response rows not migrated."
 id = "hf.stability"
 chapter = "hartree-fock.md"
 label = "HF stability analysis"
-scope = "Noncollinear H3 does not substitute for general stability-analysis rows."
-rows = []
-cpu = "pending_migration"
+scope = "Real closed-shell RHF internal and external A+B roots and stability flags on converged Cartesian STO-3G references."
+rows = ["rhf.sto3g.stability"]
+cpu_rows = ["rhf.sto3g.stability"]
+cuda_rows = []
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "Noncollinear H3 does not substitute for general stability-analysis rows."
+reason = "The two real channels use PySCF Hessian operators. The rotated alpha seed is checked separately in regressions/scf/rhf."
 
 [[capabilities]]
 id = "hf.periodic.gamma"
@@ -458,11 +462,12 @@ reason = "Independent trajectory warm-start rows not migrated."
 id = "hf.spin_square"
 chapter = "hartree-fock.md"
 label = "Spin squared analysis"
-scope = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
-rows = []
-cpu = "pending_migration"
+scope = "Collinear UHF and UKS determinant spin squared. GHF spinors are outside this diagnostic."
+rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu_rows = ["uhf.sto3g.minao.spin_square", "uhf.sto3g.broken.spin_square"]
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "GHF Pab noncollinearity is not a complete S2 analysis benchmark."
+reason = "Live UHF spin and energy comparisons with PySCF, plus UKS LSDA pins in regressions/scf/uhf."
 
 [[capabilities]]
 id = "hf.spherical"
@@ -736,6 +741,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the original periodic tolerances and three supported stress components."
 
 [[capabilities]]
+id = "excited-states.rks-tddft"
+chapter = "excited-states.md"
+label = "Full LR-TDDFT (RKS)"
+scope = "Public Python PBE and B3LYP H2 singlets and triplets and complete CH4 singlet spectra in Cartesian STO-3G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
+
+[[capabilities]]
 id = "md.lincs"
 chapter = "molecular-dynamics.md"
 label = "LINCS distance constraints"
@@ -1006,6 +1021,16 @@ cuda = "implemented"
 reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
 
 [[capabilities]]
+id = "optimization.fr-cg-python"
+chapter = "optimization.md"
+label = "Fixed-step Fletcher–Reeves CG in Python"
+scope = "Local Minimize with CG(fixed_fletcher_reeves=True) on a fixed cell."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic directions and OpenMM pins in regressions/minimizer/fr-cg. Live comparison in benchmarks/compare/fr-cg-openmm."
+
+[[capabilities]]
 id = "optimization.steepest-descent"
 chapter = "optimization.md"
 label = "Mass-weighted steepest descent"
@@ -1024,3 +1049,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "OpenMM Reference force moments and affine energy derivatives in regressions/sampling/rmsd. No live benchmark row exists."
+
+[[capabilities]]
+id = "sampling.widom.snapshot"
+chapter = "sampling.md"
+label = "Widom snapshot insertion"
+scope = "Public Python single-species hard-sphere and cut-and-shifted Lennard-Jones insertions in orthorhombic reduced-unit snapshots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
