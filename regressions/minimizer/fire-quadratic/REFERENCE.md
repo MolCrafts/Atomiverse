@@ -59,7 +59,10 @@ Default criteria exhaust the budgets. A separate four-move run with
 thresholds (2,1,1,1,2) must stop at move two with force_converged.
 
 For CUDA, compile the same client as CUDA C++20 with `FIRE_CUDA` defined.
-The client samples the last published metrics with a neutral criterion.
+On both backends a neutral criterion checks consecutive zero-based indices
+and samples the last published metrics. Require exactly one poll per completed
+move, including the terminal move, and no poll for the initial evaluation.
+The CPU trace independently checks every checkpoint.
 Independent prefix runs cover each checkpoint without requiring a device
 optimizer to keep a trajectory. Both clients also check the extensive
 virial in eV. Each bond contributes (4 + 2q) times the right force to
@@ -72,4 +75,44 @@ thread computes coefficients (1−α, α|v|/|F|) before updating α and h.
 On reversal the coefficients are (0,0) and h shrinks. A cold start keeps
 h. Each atom applies the coefficients to (v,F), adds hF, saves that
 velocity and clips only the drift h v. Periodic wrapping updates image
-counts. The shared convergence check still reads metrics on the host.
+counts. The CUDA replay also runs the early stop with a host-only sampler.
+
+### Device decisions and bounded trace transfers
+
+The policy sampler counts completed moves on device, verifies consecutive
+indices and retains the last metrics. Its host-only counterpart takes the
+synchronous path. Both must return the same two-move state. Each active
+move reduces the four force and displacement statistics, normalizes by
+the mobile degrees of freedom and differences consecutive energies before
+the registered policies vote. Success requires at least one requirement,
+every requirement satisfied and no stop. The first stop overrides a success.
+A terminal vote disables all subsequent moves, including force initialization,
+neighbor updates and trial evaluation. Invalid capture tickets retire without
+recording. With device policies and predicate-aware components, the driver
+submits every budgeted move and reads the verdict only at final retrieval.
+A host-only criterion or a component without predicate support selects
+synchronous polling. Trace length never selects that path.
+
+CG, steepest descent and L-BFGS append one record per active move to a
+32-record device block. Every 32 submissions and at a partial tail, the
+stream copies the block asynchronously to pinned memory, runs a callback
+that appends the written prefix to the host trace, then resets the device
+count. Stream ordering protects reuse of both blocks. The callback receives
+no votes. FIRE needs neither block. Control and staging storage is
+O(number of criteria + 1), and retained host records cost O(completed moves).
+Launch work remains proportional to the requested budget even on early stop.
+
+Compile `control.cu` as a standalone CUDA C++20 client linked to `atomiverse`.
+Run it without arguments to check stops at 31, 32, 33 and 35 across repeated
+96- and 99-move submissions, stop precedence, host overrides and retirement
+of inactive capture tickets. It also requests 2^40 moves and injects a
+submission error after 96 to check that the device policy stays active and
+the completed trace survives teardown. The optional `--wide` replay also submits 2^40
+moves per run and is impractical for routine verification. The isolated
+`Batch` unit exercises indices across 2^40 directly.
+
+L-BFGS uses the same gate around trials. From the saved origin x and slope
+g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and recomputes
+the wrapped position from x. On failure the optimizer restores the saved
+images, coordinates, force words and scalar bundle. The snapshot costs O(N)
+work and storage. The pair ring and cluster tile traversal are unchanged.
