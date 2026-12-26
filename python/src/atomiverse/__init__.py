@@ -31,7 +31,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.barostat.BerendsenBarostat``     ``BerendsenBarostat``       ``cpu::md::Barostat``
 ``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
 ``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
-``md.ChargingWork``                ``ChargingWork``            ``cpu::electrodes::ChargingWork``
+``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
 ``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
 ``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
 ``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
