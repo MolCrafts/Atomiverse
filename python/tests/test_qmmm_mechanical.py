@@ -108,3 +108,15 @@ def test_evaluate_preserves_capped_geometry_across_periodic_images():
             reference = result
         else:
             np.testing.assert_allclose(result, reference, rtol=1e-12, atol=1e-12)
+
+
+def test_evaluate_preserves_distinct_image_columns():
+    frame = helium(np.array([1, 0], np.uint64))
+    images = {"ix": [-1, 2], "iy": [3, -4], "iz": [5, -6]}
+    for key, values in images.items():
+        frame["atoms"].insert(key, np.array(values, np.int32))
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+    for key, values in images.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)

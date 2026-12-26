@@ -81,9 +81,12 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
 
     const StorageReal* charge =
         coulomb == 0 ? nullptr : frame.span(kAtom_charge).data();
+    const bool image = !frame.box.is_orthorhombic() || frame.box.length(0) > 0
+                       || frame.box.length(1) > 0 || frame.box.length(2) > 0;
     double lj = 0, electrostatic = 0;
     for (int iq : qm_rows) {
         const int ti = type[iq];
+        const auto xi = x[iq], yi = y[iq], zi = z[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
         // Many MM forces can cancel on one QM site. Neumaier summation
         // retains the low bits lost before the opposite terms arrive.
@@ -103,10 +106,15 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
         for (std::size_t k = 0; k <= qm_rows.size(); ++k) {
             const int end = k < qm_rows.size() ? qm_rows[k] : n;
             for (; j < end; ++j) {
-                double dx = x[j] - x[iq];
-                double dy = y[j] - y[iq];
-                double dz = z[j] - z[iq];
-                frame.box.min_image(dx, dy, dz);
+                double dx = x[j] - xi;
+                // In free space an axial separation alone can rule out a pair
+                // before fetching the other coordinates.
+                if (!image && dx * dx >= cutoff2_)
+                    continue;
+                double dy = y[j] - yi;
+                double dz = z[j] - zi;
+                if (image)
+                    frame.box.min_image(dx, dy, dz);
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= cutoff2_ || r2 == 0.0)
                     continue;

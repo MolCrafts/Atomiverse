@@ -42,20 +42,24 @@ std::string as_string(const rust::String& value) {
     return {value.data(), value.size()};
 }
 
-void validate_columns(const molrs::FrameRef& src, const char* block,
-                      std::initializer_list<std::string_view> allowed,
-                      bool qm_mask = false) {
+using Columns = rust::Vec<rust::String>;
+
+Columns validate_columns(const molrs::FrameRef& src, const char* block,
+                         std::initializer_list<std::string_view> allowed,
+                         bool qm_mask = false) {
     if (!molrs::frame_has_block(src, block))
-        return;
-    for (const rust::String& raw : molrs::frame_block_columns(src, block)) {
+        return {};
+    auto columns = molrs::frame_block_columns(src, block);
+    for (const rust::String& raw : columns) {
         const std::string column = as_string(raw);
         if (!(qm_mask && column == "qm") && !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
                                      + std::string(block) + "." + column + "'");
     }
+    return columns;
 }
 
-void validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
+Columns validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -75,14 +79,14 @@ void validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
     // So do the line-notation facts molpy states on a parsed or embedded
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
-    validate_columns(src, "atoms",
-                     {"x",       "y",           "z",       "vx",
-                      "vy",      "vz",          "fx",      "fy",
-                      "fz",      "mass",        "charge",  "atomic_number",
-                      "type_id", "type",        "element", "formal_charge",
-                      "h_count", "is_aromatic", "tag",     "ix",
-                      "iy",      "iz"},
-                     qm_mask);
+    auto atoms = validate_columns(
+        src, "atoms", {"x",       "y",           "z",       "vx",
+                       "vy",      "vz",          "fx",      "fy",
+                       "fz",      "mass",        "charge",  "atomic_number",
+                       "type_id", "type",        "element", "formal_charge",
+                       "h_count", "is_aromatic", "tag",     "ix",
+                       "iy",      "iz"},
+        qm_mask);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -92,26 +96,25 @@ void validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
                      {"atomi", "atomj", "atomk", "atoml", "type_id", "type"});
     validate_columns(src, "impropers",
                      {"atomi", "atomj", "atomk", "atoml", "type_id", "type"});
+    return atoms;
 }
 
-bool has_column(const molrs::FrameRef& src, const char* block,
-                const char* key) {
-    for (const rust::String& raw : molrs::frame_block_columns(src, block))
-        if (as_string(raw) == key)
+bool has_column(const Columns& columns, std::string_view key) {
+    for (const auto& raw : columns)
+        if (std::string_view(raw.data(), raw.size()) == key)
             return true;
     return false;
 }
 
-::rust::Vec<double> require_f64(const molrs::FrameRef& src, const char* block,
-                                const char* col,
+::rust::Vec<double> require_f64(const molrs::FrameRef& src,
+                                const Columns& columns, const char* col,
                                 internal::EmptyHost empty_host) {
-    auto values = molrs::frame_column_f64(src, block, col);
+    auto values = molrs::frame_column_f64(src, "atoms", col);
     if (values.empty()
         && (empty_host == internal::EmptyHost::reject
-            || !has_column(src, block, col)))
-        throw std::runtime_error("cpu::from_molpy: required field '"
-                                 + std::string(block) + "." + col
-                                 + "' is missing or empty");
+            || !has_column(columns, col)))
+        throw std::runtime_error("cpu::from_molpy: required field 'atoms."
+                                 + std::string(col) + "' is missing or empty");
     return values;
 }
 
@@ -119,9 +122,10 @@ bool has_column(const molrs::FrameRef& src, const char* block,
 ///        `type_id`, molpy UInt) into its `int` Frame column.
 /// @param max Largest value the column may hold (118 for Z).
 /// @return False when the source does not carry the column.
-bool copy_identity(const molrs::FrameRef& src, const char* key,
-                   std::uint64_t max, Span<int> destination, int n) {
-    if (!has_column(src, "atoms", key))
+bool copy_identity(const molrs::FrameRef& src, const Columns& columns,
+                   const char* key, std::uint64_t max, Span<int> destination,
+                   int n) {
+    if (!has_column(columns, key))
         return false;
     auto values = molrs::frame_column_u64(src, "atoms", key);
     if (values.size() != static_cast<std::size_t>(n))
@@ -142,9 +146,9 @@ bool copy_identity(const molrs::FrameRef& src, const char* key,
 }
 
 template <typename T>
-void copy_optional_f64(const molrs::FrameRef& src, const char* key,
-                       Span<T> destination, int n) {
-    if (!has_column(src, "atoms", key))
+void copy_optional_f64(const molrs::FrameRef& src, const Columns& columns,
+                       const char* key, Span<T> destination, int n) {
+    if (!has_column(columns, key))
         return;
     auto values = molrs::frame_column_f64(src, "atoms", key);
     if (values.size() != static_cast<std::size_t>(n))
@@ -211,10 +215,10 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             bool qm_mask) try {
-    validate_exchange_schema(src, qm_mask);
-    auto x = require_f64(src, "atoms", "x", empty_host);
-    auto y = require_f64(src, "atoms", "y", empty_host);
-    auto z = require_f64(src, "atoms", "z", empty_host);
+    const auto columns = validate_exchange_schema(src, qm_mask);
+    auto x = require_f64(src, columns, "x", empty_host);
+    auto y = require_f64(src, columns, "y", empty_host);
+    auto z = require_f64(src, columns, "z", empty_host);
     const int n = checked_int(x.size(), "atom count");
     if (y.size() != x.size() || z.size() != x.size())
         throw std::runtime_error(
@@ -232,32 +236,32 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     // with the how-to (`atom_field_how_to`) instead of reading a silent 0.
     // molpy converts element symbols only on request
     // (Element::fill_atomic_numbers); `element` alone is never read as Z.
-    if (!copy_identity(src, "atomic_number", 118,
+    if (!copy_identity(src, columns, "atomic_number", 118,
                        frame.span(kAtom_atomic_number), n))
         frame.block("atoms").erase(kAtom_atomic_number.key);
     if (!copy_identity(
-            src, "type_id",
+            src, columns, "type_id",
             static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
 
-    if (qm_mask && has_column(src, "atoms", "qm")) {
+    if (qm_mask && has_column(columns, "qm")) {
         frame.block("atoms").insert(kAtomQm.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,
                                                0, kColNone, kDynamicFieldId});
-        copy_identity(src, "qm", 1, frame.span(kAtomQm), n);
+        copy_identity(src, columns, "qm", 1, frame.span(kAtomQm), n);
     }
 
-    copy_optional_f64(src, "vx", frame.span(kAtom_vx), n);
-    copy_optional_f64(src, "vy", frame.span(kAtom_vy), n);
-    copy_optional_f64(src, "vz", frame.span(kAtom_vz), n);
-    copy_optional_f64(src, "fx", frame.span(kAtom_fx), n);
-    copy_optional_f64(src, "fy", frame.span(kAtom_fy), n);
-    copy_optional_f64(src, "fz", frame.span(kAtom_fz), n);
-    copy_optional_f64(src, "mass", frame.span(kAtom_mass), n);
-    copy_optional_f64(src, "charge", frame.span(kAtom_charge), n);
+    copy_optional_f64(src, columns, "vx", frame.span(kAtom_vx), n);
+    copy_optional_f64(src, columns, "vy", frame.span(kAtom_vy), n);
+    copy_optional_f64(src, columns, "vz", frame.span(kAtom_vz), n);
+    copy_optional_f64(src, columns, "fx", frame.span(kAtom_fx), n);
+    copy_optional_f64(src, columns, "fy", frame.span(kAtom_fy), n);
+    copy_optional_f64(src, columns, "fz", frame.span(kAtom_fz), n);
+    copy_optional_f64(src, columns, "mass", frame.span(kAtom_mass), n);
+    copy_optional_f64(src, columns, "charge", frame.span(kAtom_charge), n);
 
-    if (has_column(src, "atoms", "tag")) {
+    if (has_column(columns, "tag")) {
         auto tags = molrs::frame_column_i32(src, "atoms", "tag");
         if (tags.size() != static_cast<std::size_t>(n))
             throw std::runtime_error(
@@ -271,10 +275,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     // narrowing; `frame_column_i32` rejects any other column dtype.
     static_assert(std::is_same_v<ImageInt, std::int32_t>,
                   "molpy image columns are i32; ImageInt must match");
-    auto image = frame.span(kAtom_image);
+    auto* image = frame.span(kAtom_image).data();
     const char* axes[3] = {"ix", "iy", "iz"};
     for (int d = 0; d < 3; ++d) {
-        if (!has_column(src, "atoms", axes[d]))
+        if (!has_column(columns, axes[d]))
             continue;
         auto values = molrs::frame_column_i32(src, "atoms", axes[d]);
         if (values.size() != static_cast<std::size_t>(n))
@@ -283,7 +287,7 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                                      + "' has the wrong dtype or row count");
         const auto* data = values.data();
         for (int i = 0; i < n; ++i)
-            image(i, d) = data[i];
+            image[3 * std::size_t(i) + d] = data[i];
     }
 
     const int nb = topology_rows(src, "bonds");
@@ -437,16 +441,16 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
                 "to_molpy: kColWriteBack column has unsupported dtype");
     }
 
-    const auto image = src.span(kAtom_image);
+    const auto* image = src.span(kAtom_image).data();
     const TagInt* tags = src.span(kAtom_tag).data();
     std::vector<std::int32_t> ix(static_cast<std::size_t>(n));
     std::vector<std::int32_t> iy(static_cast<std::size_t>(n));
     std::vector<std::int32_t> iz(static_cast<std::size_t>(n));
     std::vector<std::int32_t> tag_values(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i) {
-        ix[i] = image(i, 0);
-        iy[i] = image(i, 1);
-        iz[i] = image(i, 2);
+        ix[i] = image[3 * std::size_t(i) + 0];
+        iy[i] = image[3 * std::size_t(i) + 1];
+        iz[i] = image[3 * std::size_t(i) + 2];
         if (tags[i] > std::numeric_limits<std::int32_t>::max()
             || tags[i] < std::numeric_limits<std::int32_t>::min())
             throw std::runtime_error("to_molpy: atom tag does not fit i32");

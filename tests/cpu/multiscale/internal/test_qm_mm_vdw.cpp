@@ -111,3 +111,14 @@ TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1. / 9);
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }
+
+TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping) {
+    QmMmVdw pairs({}, 4);
+    cpu::Frame frame(2);
+    frame.span(kAtom_x)[1] = 9;
+    frame.span(kAtom_charge)[0] = frame.span(kAtom_charge)[1] = 1;
+    EXPECT_EQ(pairs.cross(frame, {0}, true, 1).second, 0);
+    frame.box = cpu::Box::cubic(10);
+    EXPECT_DOUBLE_EQ(pairs.cross(frame, {0}, true, 1).second, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -1);
+}
