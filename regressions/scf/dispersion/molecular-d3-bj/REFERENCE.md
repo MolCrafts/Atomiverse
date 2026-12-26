@@ -81,3 +81,8 @@ in the coordination pass. The reverse row supplies the opposite force
 without scatter. With bounded reference counts this costs O(N + P) time
 for P candidate atom pairs and O(N) extra space beyond tables and list.
 Each evaluator stores its own ordered table of q, R⁶ and R⁸.
+
+Both damping variants publish energy only when requested. Each CUDA
+block reduces its atoms' half-pair energies with CUB, with zero for
+unused lanes in the final block. One atomic addition per block converts
+the sum to run units and preserves other evaluators' contributions.

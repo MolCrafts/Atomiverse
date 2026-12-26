@@ -12,7 +12,7 @@ void check_d3_tiles(Host& host, Device& device) {
     using namespace ATV;
     host.build();
     device.build();
-    constexpr int n = 37;
+    constexpr int n = 165; // One full energy block and a partial block.
     cpu::Frame a(n), b(n);
     for (auto* f : {&a, &b}) {
         f->box = cpu::Box::cubic(100);

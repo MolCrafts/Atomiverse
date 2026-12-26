@@ -203,12 +203,10 @@ __global__ void walk(Data d, PairList list, double cutoff2, double s6,
 __global__ void publish(Data d, double* energy) {
     using Reduce = cub::BlockReduce<double, threads>;
     __shared__ typename Reduce::TempStorage temp;
-    double sum = 0;
-    for (int i = threadIdx.x; i < d.n; i += threads)
-        sum += d.energy[i];
-    const double total = Reduce(temp).Sum(sum);
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const double total = Reduce(temp).Sum(i < d.n ? d.energy[i] : 0.0);
     if (threadIdx.x == 0)
-        *energy += total * d.units.from_hartree;
+        atomicAdd(energy, total * d.units.from_hartree);
 }
 
 template <class Pair>
@@ -316,7 +314,7 @@ void Workspace<Pair>::launch(const LaunchContext& ctx, double cn_cutoff_,
         walk<Pass::chain>
             <<<blocks, threads, 0, stream>>>(d, list, cn2, s6_, s8_, a, fault);
     if (ctx.energy_requested)
-        publish<<<1, threads, 0, stream>>>(d, &ctx.frame.scalars->energy);
+        publish<<<blocks, threads, 0, stream>>>(d, &ctx.frame.scalars->energy);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace
