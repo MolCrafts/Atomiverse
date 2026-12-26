@@ -501,6 +501,11 @@ class MD:
         types are whatever this extension binds; an unsupported one raises
         ``TypeError`` listing them.
 
+        Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
+        each face alive, applies it before the first kick and after each
+        force evaluation, and updates its signed ``last_reaction`` in run
+        force units. Run without the MPI launcher.
+
         Gaussian methods (``RHF``, ``UHF``, ``RKS``, ``UKS``) and ``DFTB2``
         are borrowed as live native nodes/components. This driver keeps their
         Python owners alive; their diagnostics remain on the original object.
