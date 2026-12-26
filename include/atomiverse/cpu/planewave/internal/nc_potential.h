@@ -28,6 +28,8 @@ struct NcComposition {
 using NcProviders = std::span<
     const std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>;
 
+bool has_nonnull_providers(NcProviders potentials);
+
 NcComposition assign_nc_species(const cpu::Frame& frame,
                                 NcProviders potentials);
 

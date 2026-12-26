@@ -139,6 +139,7 @@ void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
                      "species rejection accepted-state preservation");
     frame.span(kAtom_atomic_number)[1] = 14;
     method.forces(frame);
+    force(method, frame);
 }
 } // namespace
 
@@ -180,19 +181,13 @@ int main(int argc, char** argv) {
             // Density convergence must resolve relative errors in derivatives.
             method.tol = device.tol = 1e-12;
             auto gpu = reference;
-            auto measure = [](auto& solver, cpu::Frame& input,
-                              const char* backend) {
-                const auto begin = std::chrono::steady_clock::now();
+            auto check_derivatives = [](auto& solver, cpu::Frame& input) {
                 solver.forces(input);
                 force(solver, input);
-                const auto stress = check_stress(solver, input);
-                const auto elapsed = std::chrono::steady_clock::now() - begin;
-                std::printf("Si2 %s forces+stress %.9g s\n", backend,
-                            std::chrono::duration<double>(elapsed).count());
-                return stress;
+                return check_stress(solver, input);
             };
-            const auto cpu_stress = measure(method, frame, "CPU");
-            const auto gpu_stress = measure(device, gpu, "CUDA");
+            const auto cpu_stress = check_derivatives(method, frame);
+            const auto gpu_stress = check_derivatives(device, gpu);
             auto compare = [](double actual, double expected,
                               const char* name) {
                 std::printf("%s CPU=%.17g CUDA=%.17g\n", name, expected,
@@ -214,7 +209,6 @@ int main(int argc, char** argv) {
                         "virial [eV]");
             }
             check_rejection_and_retry(device, gpu);
-            force(device, gpu);
 #else
             throw std::invalid_argument("cuda requires a CUDA installation");
 #endif
@@ -362,7 +356,6 @@ int main(int argc, char** argv) {
             nc_example::near(method.last_result().energy_ha, accepted.energy_ha,
                              0, "independent accepted electronic state");
             check_rejection_and_retry(method, frame);
-            force(method, frame);
             // Refresh the same peer object back to the original cell/geometry.
             peer.run(reference);
             energy(peer, reference);

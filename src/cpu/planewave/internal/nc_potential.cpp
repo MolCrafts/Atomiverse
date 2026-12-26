@@ -66,6 +66,12 @@ NcComposition assign_species(const cpu::Frame& frame,
 }
 } // namespace
 
+bool has_nonnull_providers(NcProviders potentials) {
+    return !potentials.empty()
+           && std::all_of(potentials.begin(), potentials.end(),
+                          [](const auto& p) { return p != nullptr; });
+}
+
 NcComposition assign_nc_species(const cpu::Frame& frame,
                                 NcProviders potentials) {
     return assign_species(frame, potentials, [](const auto& p) {
