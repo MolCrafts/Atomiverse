@@ -62,6 +62,7 @@
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 #include "atomiverse/cpu/dynamics/parrinello_rahman_npt.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -202,12 +203,12 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
-    /// @brief Borrow a live `GearPC`: its diagnostics (constraint drift,
-    ///        ξ, T_C1) stay readable on the Python object.
-    void set_gear_pc_(cpu::md::GearPC& integrator) {
+    /// @brief Borrow an integrator that has no MPI task representation.
+    template <typename Integrator>
+    void set_local_integrator_(Integrator& integrator) {
         require_configurable_("set_integrator");
-        unmirrored_.push_back("gear_pc");
         driver.set_integrator_ref(integrator);
+        unmirrored_.push_back(integrator.name());
     }
 
     /// @brief Borrow a live `ConfigurationalTemperature` observer.
@@ -716,6 +717,15 @@ void bind_md(nb::module_& m) {
         .def_ro("Q", &cpu::md::ConfigurationalThermostat::Q,
                 "Thermostat mass [energy^3 time^2/length^4].");
 
+    nb::class_<cpu::md::NVELimit, cpu::Component>(
+        m, "NVELimit",
+        "Velocity Verlet with a displacement cap after each half-kick. "
+        "Clipping changes kinetic energy. The MPI launcher cannot carry it.")
+        .def(nb::init<double, double>(), nb::arg("dt"), nb::arg("xmax"),
+             "Positive finite timestep dt [time] and maximum displacement "
+             "xmax [distance] in the run's units.")
+        .def_prop_ro("dt", &cpu::md::NVELimit::timestep, "Timestep [time].");
+
     nb::class_<cpu::md::GearPC, cpu::Component>(
         m, "GearPC",
         "Fifth-order Gear predictor-corrector integrator on the first-order "
@@ -850,9 +860,10 @@ void bind_md(nb::module_& m) {
             nb::arg("T_start"), nb::arg("T_stop"), nb::arg("damp"),
             nb::arg("dt"), nb::arg("seed"),
             "Construct with ramp temperatures T_start/T_stop [temperature], "
-            "damping "
-            "time damp [time] (LAMMPS `damp`), timestep dt [time], and RNG "
-            "seed.");
+            "damping time damp [time] (LAMMPS `damp`), timestep dt [time], "
+            "and RNG seed. On CPU and CUDA, the random force uses the "
+            "integrator's published timestep (full VelocityVerlet step or "
+            "outer rRESPA step). dt applies only if no timestep is published.");
 
     nb::class_<cpu::task::FixCsvrParams>(
         m, "CSVR",
@@ -1189,8 +1200,10 @@ void bind_md(nb::module_& m) {
             "dihedral, improper, pair or kspace to a level counted from 1 "
             "(innermost). Unset terms follow LAMMPS: bond innermost, angle "
             "with bond, dihedral with angle, improper with dihedral, pair "
-            "outermost, kspace with pair. Single rank; a fix without rRESPA "
-            "support raises at the first run().")
+            "outermost, kspace with pair. Single rank. "
+            "Langevin acts at the outermost post_force with the outer "
+            "timestep. Use set_run_span for a ramp across runs. The first "
+            "run() rejects unsupported fixes such as standalone NoseHoover.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::VelocityVerletParams& p) {
@@ -1275,14 +1288,15 @@ void bind_md(nb::module_& m) {
                                      cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "LAMMPS-style set_thermostat (CSVR).")
-        .def(
-            "set_integrator",
-            [](MdHandle& self, cpu::md::GearPC& integrator) {
-                self.set_gear_pc_(integrator);
-            },
-            nb::arg("comp"), nb::keep_alive<1, 2>(),
-            "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
-            "into the MPI task payload.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::NVELimit>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a displacement-limited Verlet integrator.")
+        .def("set_integrator",
+             &MdHandle::set_local_integrator_<cpu::md::GearPC>, nb::arg("comp"),
+             nb::keep_alive<1, 2>(),
+             "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
+             "into the MPI task payload.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {

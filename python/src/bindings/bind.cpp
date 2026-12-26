@@ -57,6 +57,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -208,6 +209,9 @@ NB_MODULE(_atomiverse, m) {
               ATV::cpu::to_molpy(work, *frame);
           });
 
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
+#endif
     struct EvaluateHandle {
 #ifdef ATV_HAS_POTENTIALS
         ATV::python::SoftTerms soft_terms;
@@ -223,6 +227,11 @@ NB_MODULE(_atomiverse, m) {
     evaluate
         .def(nb::init<>())
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        .def("set_gasteiger",
+             [](EvaluateHandle& self) {
+                 self.driver.set_evaluator(
+                     ATV::cpu::semiempirical::GasteigerCharges{});
+             })
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::semiempirical::AM1& method) {
