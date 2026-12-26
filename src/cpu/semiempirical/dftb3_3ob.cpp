@@ -16,6 +16,9 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
     std::vector<const basis_data::Dftb3obElement*> el(n);
     std::vector<double> u(n), du(n), x(n), y(n), bz(n),
         dist(static_cast<size_t>(n) * n);
+    const auto source_x = f.span(kAtom_x);
+    const auto source_y = f.span(kAtom_y);
+    const auto source_z = f.span(kAtom_z);
     int electrons = 0;
     for (int a = 0; a < n; ++a) {
         el[a] = &internal::element_3ob(z[a]);
@@ -23,9 +26,9 @@ void DFTB3::molecular(Frame& f, bool want_forces, bool accumulate,
         electrons += static_cast<int>(el[a]->n_val);
         u[a] = el[a]->hubbard_u;
         du[a] = hubbard_du_ha[z[a]];
-        x[a] = f.span(kAtom_x)[a] * units::kAngstromInBohr;
-        y[a] = f.span(kAtom_y)[a] * units::kAngstromInBohr;
-        bz[a] = f.span(kAtom_z)[a] * units::kAngstromInBohr;
+        x[a] = source_x[a] * units::kAngstromInBohr;
+        y[a] = source_y[a] * units::kAngstromInBohr;
+        bz[a] = source_z[a] * units::kAngstromInBohr;
     }
     if (electrons % 2)
         throw std::invalid_argument(

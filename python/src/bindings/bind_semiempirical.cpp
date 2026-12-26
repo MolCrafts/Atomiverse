@@ -434,7 +434,8 @@ void bind_semiempirical(nb::module_& m) {
         nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3>(m, "DFTB3",
                       "Neutral closed-shell CHNO. Choose threeob for molecular "
-                      "DampXH and assign hubbard_du_ha explicitly.")
+                      "DampXH and assign hubbard_du_ha explicitly. Pass the "
+                      "method to Evaluate.set_evaluator for a driver run.")
         .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
                 "Hubbard derivatives by atomic number [Ha].")

@@ -39,6 +39,14 @@ forces in eV/Å. A positive charge denotes electron loss. Both calls
 replace energy and charges. Only `forces` replaces the three force columns
 and returns an array of shape `(N, 3)`. A driver launch adds energy and
 requested forces to the other contributions.
+For a single evaluation through the driver, use the same geometry in Å
+and the `metal` run style. Read the results from the Frame.
+
+```python
+frame.meta["units_style"] = "metal"
+av.Evaluate(units="metal").set_evaluator(method).run(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
+```
 
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `scc_tol = 1e-8`, `max_scc = 50` and `mix_beta = 0.65`

@@ -61,6 +61,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -269,6 +270,12 @@ NB_MODULE(_atomiverse, m) {
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB2& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB3& method) {
                 self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())

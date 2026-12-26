@@ -49,3 +49,26 @@ def test_forces_overwrite_and_run_preserves_force_columns(water):
     assert method.last_scc_residual() < method.scc_tol
     for i, axis in enumerate("xyz"):
         np.testing.assert_allclose(water["atoms"]["f" + axis], force[:, i], atol=1e-7)
+
+
+def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(water):
+    atoms = molpy.Block()
+    for key in ("atomic_number", "x", "y", "z"):
+        values = np.tile(water["atoms"][key], 6)
+        if key == "x":
+            values += np.repeat(np.arange(6) * 5.0, 3)
+        atoms.insert(key, values)
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(40.0)
+    method = av.DFTB3(av.DftbSkSet.threeob)
+    method.hubbard_du_ha = av.k3obHubbardDerivsHa
+    av.Evaluate(units="metal").set_evaluator(method).run(frame)
+    energy = frame.meta["energy"]
+    charges = np.array(frame["atoms"]["charge"])
+    forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+    expected = method.forces(frame)
+    assert energy == pytest.approx(frame.meta["energy"], abs=1e-10)
+    np.testing.assert_allclose(charges, frame["atoms"]["charge"], atol=1e-10)
+    np.testing.assert_allclose(forces, expected, atol=1e-9)
