@@ -79,6 +79,8 @@ def main():
         ("outside", [8.1, 0, 0], None, 2, [(0.2, 0.9)]),
         ("opposite", [47, 1, 0], [1, -0.5], 1, [(0, 1)]),
         ("like", [3, 1, 2], [-1, -0.25], 2, [(0.2, 1)]),
+        ("overlap-lj", [0, 0, 0], None, 1, [(0, 0.5)]),
+        ("overlap-coul", [0, 0, 0], [1, -0.5], 1, [(0, 0.5)]),
     ]:
         params = dict(
             platform=args.platform,

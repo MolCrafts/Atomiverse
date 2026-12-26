@@ -40,6 +40,8 @@ class SoftCorePerturbation:
         """Evaluate A then B without integration, leaving energy and forces at B.
 
         Both couplings must lie in [0, 1], excluding 1 for powers below 1.
+        Coincident interacting sites contribute at softened couplings and
+        raise RuntimeError at the singular hard endpoint.
         Invalid couplings leave the Frame untouched and restore the initial
         coupling. Changing coupling invalidates the term's previous derivative.
         """

@@ -71,3 +71,23 @@ def test_constructor_requires_exclusive_soft_term():
         SoftCorePerturbation(pair, NeighborList(4, 0.3))
     del window
     SoftCorePerturbation(pair, NeighborList(4, 0.3))
+
+
+@pytest.mark.parametrize("charged", [False, True])
+def test_run_coincident_sites_require_softening(argon_frame, n_atoms, charged):
+    atoms = argon_frame["atoms"]
+    for axis in "xyz":
+        atoms[axis][1] = atoms[axis][0]
+    if charged:
+        atoms.insert("charge", np.ones(n_atoms))
+        term = CoulSoft(2, 1)
+    else:
+        term = LJSoft(1, 1, 2)
+    window = SoftCorePerturbation(term, NeighborList(2, 0.3), units="lj")
+    result = window.run(argon_frame, 0, 0.5)
+    assert result.energy_b > 0
+    assert result.derivative_b > result.derivative_a > 0
+    for axis in "xyz":
+        np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)
+    with pytest.raises(RuntimeError, match="coincident"):
+        window.run(argon_frame, 0.5, 1)

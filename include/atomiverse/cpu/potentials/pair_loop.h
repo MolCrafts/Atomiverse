@@ -21,6 +21,8 @@
 ///                  md::PairChunk& chunk) const;
 ///     // optional: rows that contribute nothing (e.g. q_i = 0)
 ///     bool skip(const Row& ri) const;
+///     // optional: evaluate distinct coincident sites unless singular
+///     bool singular_at_zero(int j) const;
 ///     // optional: walk rows [ii_begin, ii_end) of `rows` itself (a SIMD
 ///     // ket loop) instead of the generic survivor walk; adds their forces
 ///     // to `f` (i and every partner) and energy / virial to `acc`.
@@ -39,7 +41,7 @@
 /// (for per-pair side tables such as special-bond tiers; −1 in the all-pairs
 /// walk), the survivor index `k` within the current chunk (so `prepare` can
 /// fill `chunk.a[k]` / `chunk.b[k]` with batched factors, e.g. the Ewald
-/// erfc pair, `ewald_erfc.h`), `r2` (strictly inside `cutoff_sq()`, non-zero)
+/// erfc pair, `ewald_erfc.h`), `r2` (strictly inside `cutoff_sq()`)
 /// and the separation `r_i − r_j`.
 ///
 /// The walk (LAMMPS `PairLJCutCoulLongOMP::eval`, Newton on): geometry for a
@@ -109,7 +111,7 @@ struct PairSite {
     int j;     ///< partner row
     int entry; ///< CSR slot of the pair in the walked list (−1: all pairs)
     int k;     ///< survivor index within the current chunk
-    double r2; ///< |r_i − r_j|², inside the cutoff and non-zero
+    double r2; ///< |r_i − r_j|², inside the cutoff, nonzero by default
     double dx, dy, dz; ///< r_i − r_j
 };
 
@@ -252,6 +254,20 @@ class PairLoop {
     void reset() noexcept { source_ = nullptr; }
 
   private:
+    // Only kernels opting in can see zero distance. Report a singular
+    // endpoint after the team joins, never throw inside an OpenMP region.
+    template <class K>
+    static bool skip_zero_(const K& kernel, int i, int j, bool& singular) {
+        if constexpr (requires { kernel.singular_at_zero(j); }) {
+            if (i != j) {
+                if (!kernel.singular_at_zero(j))
+                    return false;
+                singular = true;
+            }
+        }
+        return true;
+    }
+
     // Row types are spelled through declval, not through the parameter `k`:
     // nvcc's front end (cudafe++) asserts on a requires-parameter whose type
     // names an earlier parameter, and CUDA translation units include this.
@@ -331,7 +347,8 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
     const PairRowPartition& part = partition_;
     int next_chunk = 0; // dynamic pickup counter (more chunks than threads)
 
-#pragma omp parallel num_threads(team) if (team > 1)
+    bool singular = false;
+#pragma omp parallel num_threads(team) if (team > 1) reduction(|| : singular)
     {
         // A private copy: force stores cannot alias its coefficients, so
         // they stay in registers across the scatter.
@@ -405,7 +422,13 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                         const double r2 = r2b[t];
                         surv[ns] = t;
                         r2s[ns] = r2;
-                        ns += (r2 >= rc_sq || r2 == 0.0) ? 0 : 1;
+                        ns += (r2 >= rc_sq
+                               || (r2 == 0.0
+                                   && skip_zero_(kernel, i,
+                                                 neighbors[off + base + t],
+                                                 singular)))
+                                  ? 0
+                                  : 1;
                     }
                     if constexpr (has_prepare_<Kernel>
                                   || has_prepare_rows_<Kernel>) {
@@ -480,6 +503,9 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L,
                          Voigt6{{v_xx, v_yy, v_zz, v_xy, v_xz, v_yz}}, extra);
         }
     }
+    if (singular)
+        throw std::runtime_error(
+            "singular pair interaction at coincident sites");
     return {forces.energy(), forces.virial(), forces.extra()};
 }
 
@@ -521,7 +547,8 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
         return lo;
     };
 
-#pragma omp parallel num_threads(team) if (team > 1)
+    bool singular = false;
+#pragma omp parallel num_threads(team) if (team > 1) reduction(|| : singular)
     {
         const Kernel kernel = kernel_in; // private copy, as in run()
         PairChunk chunk;
@@ -544,7 +571,8 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
                     double dz = z[i] - z[j];
                     f.box.min_image(dx, dy, dz);
                     const double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 >= rc_sq || r2 == 0.0)
+                    if (r2 >= rc_sq
+                        || (r2 == 0.0 && skip_zero_(kernel, i, j, singular)))
                         continue;
                     if constexpr (has_prepare_rows_<Kernel>) {
                         r2one[0] = r2;
@@ -581,6 +609,9 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx,
             forces.store(c, energy, vir, extra);
         }
     }
+    if (singular)
+        throw std::runtime_error(
+            "singular pair interaction at coincident sites");
     return {forces.energy(), forces.virial(), forces.extra()};
 }
 

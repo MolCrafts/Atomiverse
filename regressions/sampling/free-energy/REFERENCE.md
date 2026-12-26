@@ -125,7 +125,7 @@ OpenMM revision b399af4725573963b46d6c1083fdcf7a37615857 uses
 `openmmapi/src/CustomNonbondedForce.cpp` and
 `ReferenceCalcCustomNonbondedForceKernel::createExpressions` in
 `platforms/reference/src/ReferenceKernels.cpp` to differentiate the deck.
-For 0 < r < cutoff the appearance energy is λ times the difference between
+For 0 ≤ r < cutoff with a positive softened denominator the appearance energy is λ times the difference between
 the softened potential and the **unsoftened** cutoff value. The shift
 therefore contributes to both derivatives. The Coulomb constant is
 14.399645478487878 eV Å/e² and 1 eV converts to 96.48533212331002 kJ/mol.
@@ -141,4 +141,6 @@ therefore contributes to both derivatives. The Coulomb constant is
 {"version": "8.6.1.dev-b399af4", "case": "outside", "platform": "Reference", "positions": [[0, 0, 0], [8.1, 0, 0]], "box": 50, "charges": null, "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.2, "b": 0.9, "values": [0.0, 0.0, 0.0, 0.0, 0.0]}
 {"version": "8.6.1.dev-b399af4", "case": "opposite", "platform": "Reference", "positions": [[0, 0, 0], [47, 1, 0]], "box": 50, "charges": [1, -0.5], "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 1, "values": [0.0, -1.3768060181428505, -1.3768060181428505, -1.2618754281982523, -1.515120637671163]}
 {"version": "8.6.1.dev-b399af4", "case": "like", "platform": "Reference", "positions": [[0, 0, 0], [3, 1, 2]], "box": 50, "charges": [-1, -0.25], "power": 2, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0.2, "b": 1, "values": [0.09982653781141711, 0.5121278622170781, 0.412301324405661, 0.5053299308695623, 0.5121278622170781]}
+{"version": "8.6.1.dev-b399af4", "case": "overlap-lj", "platform": "Reference", "positions": [[0, 0, 0], [0, 0, 0]], "box": 50, "charges": null, "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 0.5, "values": [0.0, 12.00277318082226, 12.00277318082226, 4.0055463616445195, 80.00554636164452]}
+{"version": "8.6.1.dev-b399af4", "case": "overlap-coul", "platform": "Reference", "positions": [[0, 0, 0], [0, 0, 0]], "box": 50, "charges": [1, -0.5], "power": 1, "epsilon": 0.5, "sigma": 3, "cutoff": 8, "alpha": 0.5, "a": 0, "b": 0.5, "values": [0.0, -1.061879116244788, -1.061879116244788, -1.7938647507132253, -2.627714244972088]}
 ```

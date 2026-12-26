@@ -136,6 +136,11 @@ snapshots or reversed endpoints. Its pair cannot be mounted on another
 driver while the window owns it. Choose a neighbor cutoff covering the pair
 cutoff. A small skin suffices because the coordinates stay fixed.
 
+Distinct sites can overlap while the softening term is positive. At zero
+separation the force vanishes, but the energy and coupling derivative can
+remain nonzero. At coupling 1 the softening vanishes, so an overlapping LJ
+pair or two overlapping charged sites raise `RuntimeError`.
+
 Both couplings must be finite and in [0, 1]. For p below 1 the derivative
 is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
