@@ -20,6 +20,7 @@
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pme.h"
@@ -213,6 +214,9 @@ NB_MODULE(_atomiverse, m) {
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
 #endif
+#ifdef ATV_HAS_MD
+        bool charging_work = false;
+#endif
         ATV::cpu::Evaluate driver;
     };
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
@@ -278,6 +282,11 @@ NB_MODULE(_atomiverse, m) {
                         "Evaluate has no MPI task payload; run locally");
                 auto frame = borrow_molpy_frame(obj);
 #ifdef ATV_HAS_POTENTIALS
+#ifdef ATV_HAS_MD
+                if (self.charging_work)
+                    require_charging_work_inputs(*frame,
+                                                 self.driver.units().name());
+#endif
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
                     throw std::runtime_error("Coulomb evaluation requires a "
@@ -415,6 +424,14 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::electrodes::ChargingWork& work) {
+            self.driver.set_evaluator_ref(work);
+            self.charging_work = true;
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::FixEfieldParams& p) {
