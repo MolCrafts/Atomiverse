@@ -13,7 +13,7 @@ python regressions/pw/berry-phase/replay.py
 ```
 
 The deck and fractional positions are in `tools/qe_oracle/inputs/pw-berry-phase/`.
-Each [record](qe-7.6.jsonl) holds the printed SCF total energy in Ry and
+Each [Berry record](qe-7.6.jsonl) holds the printed SCF total energy in Ry and
 iteration count, then Ionic Phase, Electronic Phase, TOTAL PHASE and MOD_TOT
 for directions 1 through 3. The ideal and 0.01-displaced Si₂ energies are
 −15.67138397 and −15.67045074 Ry in both spin settings. For the displacement
@@ -28,6 +28,10 @@ four-band QE phases and energy (−15.66764787 Ry) remain in the archive
 to document the constrained calculation. The historical 0.02 checks below
 describe that calculation only. On the insulating displacement check
 Δp_ion,3 = 4δ to 1e-9 e and |Δp₃|/δ < 0.5 in both spin modes.
+
+The orthorhombic `si2-metal` control runs only the six-band SCF. QE 7.6
+prints 14.8209 and 8.7278 eV, an overlap of 6.0931 eV. The public call
+must raise a band-gap error before returning polarization.
 
 All cases use SLA VWN (1,2,0,0,0,0,0), 15/60 Ry cutoffs, fixed occupations,
 unshifted 2×2×2 SCF sampling without symmetry reduction and mixing 0.3.
