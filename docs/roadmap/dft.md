@@ -484,6 +484,14 @@ Complete-method solves stay outside unit tests: archived cases go to
   qualify any discrete caller map and its derivative as a separate contract.
   Positive-density finite differences and CPU/device parity alone do not
   close these boundary questions. [Contract and compatibility study](../developer/xc-spin-domain.md).
+- [x] `gpw-cuda-scf-control`: [periodic GPW](../tutorial/ch09-gpw.md#periodic-gpw-on-cuda)
+  evaluates energy, residuals, DIIS and stopping criteria on the GPU for
+  Γ RKS, coupled Γ UKS and multi-k calculations. The driver keeps at most
+  two chunks of four iterations in flight and reports the first terminal
+  iteration. Host-only criteria and extra phase components require
+  synchronous iteration. All 27 CPU/CUDA pairs passed the CP2K 2026.2
+  checks. Multigrid force and stress differences above 1e−9 relative
+  stayed within the corresponding CPU replay ranges.
 - [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
   assembly without re-upload, implement device AO Pulay and cold start, then
   close multi-k setup/payload and stress transfers. Native consistency and
