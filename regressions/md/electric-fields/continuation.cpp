@@ -75,14 +75,7 @@ void replay(std::string_view name, md::Phase phase, std::string_view mode) {
     }
 
     // Save the tag-1 state by value before drift can reorder rows.
-    auto row = [&] {
-        auto* tags = f.span(kAtom_tag).data();
-        auto i = std::find(tags, tags + f.nlocal(), 1) - tags;
-        if (i == f.nlocal())
-            throw std::runtime_error("Missing ion");
-        return i;
-    };
-    auto i = row();
+    auto i = ion_row(f, 1);
     const double x = f.span(kAtom_x)[i], v = f.span(kAtom_vx)[i];
     run(1);
     const double h = verlet.timestep();
@@ -91,7 +84,7 @@ void replay(std::string_view name, md::Phase phase, std::string_view mode) {
     const double kick =
         .5 * h * units::from_style("metal").velocity_impulse.scale() / 40.;
     const double half = v + kick * field.field_x(3);
-    i = row();
+    i = ion_row(f, 1);
     if (!(std::abs(f.span(kAtom_x)[i] - (x + h * half)) <= 1e-12
           && std::abs(f.span(kAtom_vx)[i] - (half + kick * field.field_x(4)))
                  <= 1e-12))

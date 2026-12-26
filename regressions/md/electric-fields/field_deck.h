@@ -38,31 +38,36 @@ void prepare_ions(cpu::Frame& f, std::string_view name) {
     }
 }
 
+std::size_t ion_row(const cpu::Frame& f, TagInt tag) {
+    const auto* tags = f.span(kAtom_tag).data();
+    const auto* end = tags + f.nlocal();
+    const auto* row = std::find(tags, end, tag);
+    if (row == end)
+        throw std::runtime_error("Missing atom");
+    return row - tags;
+}
+
 void write_state(const cpu::Frame& f, std::string_view name, int step,
                  std::string_view observation, bool velocities = false) {
     std::cout << R"({"case":")" << name << '/' << step << R"(","field":)"
               << f.meta.get(kEnergy) << R"(,"observation":")" << observation
               << '"' << R"(,"pe":)" << f.meta.get(kEnergy);
-    const auto* tags = f.span(kAtom_tag).data();
-    for (auto key : {"force", "position", "image", "velocity"}) {
-        if (!velocities && std::string_view(key) == "velocity")
+    for (std::string_view key : {"force", "position", "image", "velocity"}) {
+        if (!velocities && key == "velocity")
             continue;
         std::cout << ",\"" << key << "\":[";
         for (TagInt tag = 1; tag <= 3; ++tag) {
-            const std::size_t row =
-                std::find(tags, tags + f.nlocal(), tag) - tags;
-            if (row == f.nlocal())
-                throw std::runtime_error("Missing atom");
+            const auto row = ion_row(f, tag);
             if (tag > 1)
                 std::cout << ',';
-            if (std::string_view(key) == "force")
+            if (key == "force")
                 std::cout << f.span(kAtom_fx)[row] << ','
                           << f.span(kAtom_fy)[row] << ','
                           << f.span(kAtom_fz)[row];
-            else if (std::string_view(key) == "position")
+            else if (key == "position")
                 std::cout << f.span(kAtom_x)[row] << ',' << f.span(kAtom_y)[row]
                           << ',' << f.span(kAtom_z)[row];
-            else if (std::string_view(key) == "velocity")
+            else if (key == "velocity")
                 std::cout << f.span(kAtom_vx)[row] << ','
                           << f.span(kAtom_vy)[row] << ','
                           << f.span(kAtom_vz)[row];
