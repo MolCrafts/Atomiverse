@@ -1,6 +1,7 @@
 #pragma once
 /// Archived public client. Input is atom count, temperature, then Z and xyz [Angstrom].
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include <cmath>
 #include <iomanip>
