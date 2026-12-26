@@ -265,7 +265,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                         "Frame forces disagree with the public KS force result"
                     )
             elif row.task == "hessian":
-                hessian = solver.hessian(frame)
+                hessian = scf.Hessian(solver).run(frame)
                 size = xyz.size
                 if (
                     hessian.shape != (size, size)

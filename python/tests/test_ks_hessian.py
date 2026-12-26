@@ -6,7 +6,7 @@ import pytest
 from atomiverse._binding import _cpp, extension_available
 
 if extension_available() and hasattr(_cpp, "RKS"):
-    from atomiverse.scf import RKS, UKS
+    from atomiverse.scf import Hessian, RKS, UKS
 
     @pytest.fixture
     def molecule():
@@ -21,7 +21,10 @@ if extension_available() and hasattr(_cpp, "RKS"):
         return frame
 
     def test_hessian_dispatch():
-        assert hasattr(RKS, "hessian") and hasattr(UKS, "hessian")
+        for ks in (RKS("STO-3G", "LSDA"), UKS("STO-3G", 1, 0, "LSDA")):
+            assert callable(Hessian(ks).run)
+        with pytest.raises(TypeError):
+            Hessian(object())
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_owns_matrix_and_only_publishes_energy(molecule, unrestricted):
@@ -34,7 +37,8 @@ if extension_available() and hasattr(_cpp, "RKS"):
             key: np.array(molecule["atoms"][key])
             for key in ("x", "y", "z", "fx", "fy", "fz")
         }
-        matrix = method.hessian(molecule)
+        driver = Hessian(method)
+        matrix = driver.run(molecule)
         assert method.converged()
         assert molecule.meta["energy"] == pytest.approx(
             method.energy() * 27.211386245988
@@ -43,8 +47,9 @@ if extension_available() and hasattr(_cpp, "RKS"):
             np.testing.assert_array_equal(molecule["atoms"][key], values)
         snapshot = matrix.copy()
         matrix[0, 0] += 1
-        other = method.hessian(molecule)
-        del method, molecule
+        del method
+        other = driver.run(molecule)
+        del driver, molecule
         assert matrix.dtype == np.float64 and matrix.shape == (6, 6)
         assert np.isfinite(matrix).all()
         assert matrix[0, 0] == snapshot[0, 0] + 1
@@ -53,14 +58,14 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     def test_hessian_requires_frame():
         with pytest.raises(RuntimeError, match="molpy.Frame"):
-            RKS("STO-3G", "LSDA").hessian(object())
+            Hessian(RKS("STO-3G", "LSDA")).run(object())
 
     def test_hessian_rejects_bad_occupations(molecule):
         with pytest.raises(ValueError, match="n_alpha"):
-            UKS("STO-3G", 1, 0, "LSDA").hessian(molecule)
+            Hessian(UKS("STO-3G", 1, 0, "LSDA")).run(molecule)
 
     def test_hessian_does_not_publish_unconverged_results(molecule):
         molecule.meta["energy"] = 12.5
         with pytest.raises(RuntimeError, match="converge"):
-            RKS("6-31G", "LSDA", max_iter=1).hessian(molecule)
+            Hessian(RKS("6-31G", "LSDA", max_iter=1)).run(molecule)
         assert molecule.meta["energy"] == 12.5

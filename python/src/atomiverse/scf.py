@@ -74,6 +74,11 @@ Constructors
     initial moment rotation [radians]. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``Hessian(ks).run(frame)``
+    Keep an RKS or UKS reference and return its symmetric Cartesian energy
+    Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
+    is written to the frame. An unconverged SCF raises RuntimeError.
+
 ``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
@@ -167,10 +172,11 @@ RHF = _cpp.RHF
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 UKS = _cpp.UKS
+Hessian = _cpp.ScfHessian
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "Hessian", "backend_info"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):

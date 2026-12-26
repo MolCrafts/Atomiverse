@@ -62,6 +62,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -289,37 +290,42 @@ void bind_single_point(
             });
 }
 
-/// Hessian and quadrature policy shared by the two Python Kohn–Sham methods.
+/// The Python Hessian keeps its reference alive via nb::keep_alive.
+struct KsHessian {
+    std::variant<ATV::cpu::scf::RKS*, ATV::cpu::scf::UKS*> reference;
+
+    template <typename Method>
+    explicit KsHessian(MethodHandle<Method>& ks) : reference(&ks.method) {}
+
+    auto run(nb::object frame) const {
+        auto fref = borrow_molpy_frame(frame);
+        auto work = ATV::cpu::from_molpy(*fref);
+        ATV::cpu::vib::HessianResult result;
+        {
+            nb::gil_scoped_release release;
+            std::visit(
+                [&]<typename Method>(Method* method) {
+                    result = ATV::cpu::scf::Hessian<Method>{*method}.run(work);
+                    if (!method->converged())
+                        throw std::runtime_error(
+                            "Hessian::run: restored SCF did not converge");
+                },
+                reference);
+        }
+        // Displaced forces belong only to the private work frame.
+        frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
+        const auto& h = result.hessian;
+        return to_matrix_array({h.data(), h.size()}, h.shape()[0],
+                               h.shape()[1]);
+    }
+};
+
+/// Quadrature policy shared by the two Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
 void bind_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
     using Handle = MethodHandle<Method>;
     using ATV::cpu::scf::GridLevel;
-    cls.def(
-        "hessian",
-        [](Handle& self, nb::object frame) {
-            auto fref = borrow_molpy_frame(frame);
-            auto work = ATV::cpu::from_molpy(*fref);
-            ATV::cpu::vib::HessianResult result;
-            {
-                nb::gil_scoped_release release;
-                result = ATV::cpu::scf::Hessian<Method>{self.method}.run(work);
-                if (!self.method.converged())
-                    throw std::runtime_error(
-                        "Hessian::run: restored SCF did not converge");
-            }
-            // Displaced forces belong only to the private work frame.
-            frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
-            const auto& h = result.hessian;
-            return to_matrix_array({h.data(), h.size()}, h.shape()[0],
-                                   h.shape()[1]);
-        },
-        nb::arg("frame"),
-        "Return the symmetric Cartesian energy Hessian as an independent "
-        "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-        "differences of analytic forces use a step of 1e-4 Bohr. Only the "
-        "reference energy is written to frame.meta['energy']. Raises "
-        "RuntimeError if an SCF fails to converge.");
     cls.def_prop_rw(
         "grid",
         [](const Handle& self) {
@@ -662,6 +668,20 @@ void bind_scf(nb::module_& m) {
             "(read-only).");
     bind_single_point(uks);
     bind_ks(uks);
+
+    nb::class_<KsHessian>(m, "ScfHessian",
+                          "Cartesian energy Hessian of an RKS or UKS "
+                          "reference. Keeps the method alive.")
+        .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"),
+             nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<UKS>&>(), nb::arg("ks"),
+             nb::keep_alive<1, 2>())
+        .def("run", &KsHessian::run, nb::arg("frame"),
+             "Return the symmetric Cartesian energy Hessian as an independent "
+             "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
+             "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+             "reference energy is written to frame.meta['energy']. Raises "
+             "RuntimeError if an SCF fails to converge.");
 #else
     (void)m;
 #endif

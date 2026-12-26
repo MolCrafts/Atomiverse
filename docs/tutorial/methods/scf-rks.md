@@ -235,7 +235,7 @@ twice the displacement (0.0001 Bohr). This example computes the full
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import RKS
+from atomiverse import scf
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -247,11 +247,11 @@ for axis, name in enumerate("xyz"):
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
 
-ks = RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
+ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
 ks.grid = "MatchPySCF"
 ks.init_guess = "minao"
 ks.conv_tol_grad = 1e-8
-h = ks.hessian(frame)
+h = scf.Hessian(ks).run(frame)
 print(ks.energy(), h.shape, h[2, 5])
 ```
 

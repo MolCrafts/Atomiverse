@@ -119,7 +119,7 @@ The archived replay starts each SCF afresh with the default gradient.
 The matched calculation uses `pyscf.tools.finite_diff.kernel` on
 `mf.nuc_grad_method()` with grid response enabled, level 3 and no density
 pruning. Its scanner reuses the preceding solution. The Python call
-`UKS.hessian(frame)` uses MINAO for the reference and
+`scf.Hessian(uks).run(frame)` uses MINAO for the reference and
 the reference spin densities at each displacement.
 
 Compare every entry of the 6 × 6 matrix to the live moving-grid result
