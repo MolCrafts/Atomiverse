@@ -405,9 +405,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
-    // One worker owns both symmetric entries for each Cartesian AO pair.
+    // Each row owns (i,j) and its mirror (j,i) for every atom and axis.
+    // Balance the triangular rows and differing primitive counts dynamically.
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 1)
+#pragma omp parallel for schedule(dynamic)
 #endif
     for (int i = 0; i < n_basis; ++i) {
         int atom_i = shell_to_atom[i];
