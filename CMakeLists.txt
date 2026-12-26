@@ -512,6 +512,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/projected_gradient.cpp
         src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
@@ -721,6 +722,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/projected_gradient.cu
             src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
