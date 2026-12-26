@@ -369,8 +369,33 @@ PressureConverged = _cpp.PressureConverged
 StressConverged = _cpp.StressConverged
 MinimizeResult = _cpp.MinimizeResult
 
+
+class BasinHopping(_cpp.BasinHopping):
+    """Sample relaxed minima with a configured fixed-cell CPU Minimize.
+
+    Each run restarts the seed. Displace each coordinate uniformly within
+    ±displacement (run length units) and quench for at most max_iter steps.
+    Temperature uses run units (K in metal). The initial quench must converge.
+    A failed trial quench counts as a rejection with zero probability.
+
+    run(frame, hops) returns the accepted count and writes the best minimum.
+    Read current_energy and best_energy in run units, attempts, accepted,
+    last_probability and last_accepted after the run.
+    """
+
+    def __init__(
+        self, local: Minimize, temperature: float, displacement: float,
+        seed: int, max_iter: int,
+    ) -> None:
+        if not isinstance(local, Minimize) or local.device != "cpu":
+            raise TypeError("BasinHopping requires a CPU Minimize")
+        super().__init__(local._cpp, temperature, displacement, seed, max_iter)
+
+
+
 __all__ = [
     "Minimize",
+    "BasinHopping",
     "SteepestDescent",
     "LBFGS",
     "CG",

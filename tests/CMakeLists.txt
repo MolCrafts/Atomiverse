@@ -481,6 +481,7 @@ atv_unit_test(cpu/longrange/test_slab_corr.cpp)
 # ── cpu/minimize ──────────────────────────────────────────────────────
 atv_unit_test(cpu/minimize/test_anisotropic_cell_relax.cpp REQUIRES MINIMIZER)
 atv_unit_test(cpu/minimize/test_cell_relax.cpp REQUIRES MINIMIZER)
+atv_unit_test(cpu/minimize/test_basin_hopping.cpp REQUIRES MINIMIZER)
 atv_unit_test(cpu/minimize/test_cg.cpp REQUIRES MINIMIZER)
 atv_unit_test(core/minimize/test_internal_coordinates.cpp REQUIRES MINIMIZER)
 atv_unit_test(cpu/minimize/test_internal_coordinates.cpp REQUIRES MINIMIZER)
