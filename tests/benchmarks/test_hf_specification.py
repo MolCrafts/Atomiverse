@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
+from benchmarks.scf.bench_guess import SPEC as GUESS
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
@@ -41,6 +42,20 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
     assert hf._shared_libraries(tmp_path) == sorted(tmp_path / name for name in native)
     assert hf._shared_libraries(tmp_path, recursive=True) == sorted(
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
+
+
+def test_guess_rows_compare_initial_energies_without_converged_state():
+    assert {r.model["init_guess"] for r in GUESS.rows} == {"hcore", "minao"}
+    for row in GUESS.rows:
+        assert row.capability == "hf.guess"
+        assert row.task == "initial_energy"
+        assert row.model["cartesian"] and row.model["max_cycle"] == 1
+        assert row.model["damping"] == 0
+        assert checks(row)["energy_hartree"].atol == 1e-9
+        assert row.reference == "pyscf.cpu"
+        assert {p.id for p in row.participants} == {"atv.cpu", "pyscf.cpu"}
+        if row.model["init_guess"] == "hcore":
+            assert all(system.spin for system in row.systems)
 
 
 def test_hf_matrix_has_four_methods_and_twenty_four_distinct_scientific_rows():

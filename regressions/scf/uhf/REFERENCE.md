@@ -54,7 +54,10 @@ unmixed Hcore value for polarized systems. At equal spin populations
 the native Hcore start mixes frontier orbitals, so use it only to detect
 fallback. Passing `--force-hcore` must fail the MINAO energy comparison.
 The live `guess` benchmark compares one native iteration with PySCF
-`max_cycle=0` on the same balanced seed. Neither is a converged solve.
+`max_cycle=0` on the same initial density. The Hcore row uses only polarized
+atoms to match the unmixed PySCF control. Neither is a converged solve.
+For Cartesian d and f components, PySCF retains nonunit diagonal
+overlaps. Use Dᵢᵢ = √(Sᵢᵢ/Sᵢᵢᴾʸˢᶜᶠ) for the coordinate change below.
 
 ### Projection and comparison
 

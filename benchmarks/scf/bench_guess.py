@@ -1,4 +1,4 @@
-"""UHF energy before updating the initial MINAO density."""
+"""UHF energy before updating the initial MINAO or Hcore density."""
 
 from benchmarks.framework.specification import Check, Method, Row, System
 from benchmarks.scf.hf import participants
@@ -57,16 +57,16 @@ SPEC = Method(
     id="guess",
     rows=[
         Row(
-            id=f"guess.{suffix}.minao",
+            id=f"guess.{suffix}.{guess}",
             capability="hf.guess",
-            label=f"UHF {basis} MINAO initial energy",
+            label=f"UHF {basis} {guess} initial energy",
             task="initial_energy",
             model=dict(
                 method="UHF",
                 comparison_class="matched_accuracy",
                 basis=basis,
                 cartesian=True,
-                init_guess="minao",
+                init_guess=guess,
                 conv_tol=1e-12,
                 conv_tol_grad=1e-8,
                 max_cycle=1,
@@ -80,7 +80,7 @@ SPEC = Method(
             reference="pyscf.cpu",
             participants=[
                 p
-                for p in participants("UHF", basis, "initial_energy", "minao")
+                for p in participants("UHF", basis, "initial_energy", guess)
                 if p.backend == "cpu"
             ],
             checks=[
@@ -88,13 +88,15 @@ SPEC = Method(
                     observable="energy_hartree",
                     unit="Ha",
                     atol=1e-9,
-                    justification="PySCF balanced MINAO energy before any density update.",
+                    justification="PySCF input energy before any density update, breaksym=0.",
                 )
             ],
         )
-        for suffix, basis, systems in [
-            ("631g", "6-31G", [*atoms, salt, cluster]),
-            ("def2tzvppd", "def2-TZVPPD", [neon]),
+        for suffix, basis, guess, systems in [
+            ("631g", "6-31G", "minao", [*atoms, salt, cluster]),
+            # With equal spin populations the native Hcore start mixes orbitals.
+            ("631g", "6-31G", "hcore", [atom for atom in atoms if atom.spin]),
+            ("def2tzvppd", "def2-TZVPPD", "minao", [neon]),
         ]
     ],
 )

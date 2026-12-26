@@ -10,7 +10,6 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
-
 #include "atomiverse/cpu/scf/minao_data.h"
 
 namespace ATV {

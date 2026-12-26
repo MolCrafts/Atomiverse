@@ -373,7 +373,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if row.task == "initial_energy":
                 mf.max_cycle = 0
                 mf.chkfile = None
-                dm0 = mf.init_guess_by_minao(breaksym=0)
+                dm0 = (mf.init_guess_by_1e(breaksym=0) if mf.init_guess == "1e"
+                       else mf.init_guess_by_minao(breaksym=0))
             if row.model["neel"]:
                 # Canonical localized Neel input, not an alternative GHF solver:
                 # one up moment per H AO, rotated by theta_mu=2*pi*mu/3.
