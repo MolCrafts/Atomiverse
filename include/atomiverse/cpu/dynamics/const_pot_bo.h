@@ -22,6 +22,7 @@
 
 namespace ATV {
 namespace cpu {
+class ElastanceObserver;
 namespace md {
 
 /// @brief One electrode group: all atoms of a given type, controlled either
@@ -182,9 +183,8 @@ class ConstPotBO : public cpu::Component {
     ///        (`0` for electrode-only; \(-\sum q_{\mathrm{elyt}}\) for global).
     double neutrality_target() const { return neutrality_target_; }
 
-    /// @brief Frobenius condition number proxy \(\kappa_2(A)\approx
-    ///        \lambda_{\max}/\lambda_{\min}\) from power iteration (empty-cell
-    ///        elastance debug / MetalWalls matrix-condition tool).
+    /// @brief Diagonal proxy, ignoring mutual coupling.
+    /// @return Maximum divided by minimum diagonal of the assembled matrix.
     double matrix_condition() const;
 
     /// @brief Copy of last electrode charges [e] (length `n_electrode()`).
@@ -264,6 +264,8 @@ class ConstPotBO : public cpu::Component {
     std::vector<double> site_volume;
 
   private:
+    friend class cpu::ElastanceObserver;
+    std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().
