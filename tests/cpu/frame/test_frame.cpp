@@ -490,29 +490,31 @@ TEST(Frame, GrowInvalidatesOutstandingSpans) {
     EXPECT_EQ(x2[0], StorageReal(1.0));
 }
 
-TEST(Frame, BuildSpecialListOrdersUniquePartnersByShellThenRow) {
-    cpu::Frame frame(7);
-    for (int i = 0; i < 7; ++i)
-        frame.span(kAtom_tag)[i] = 10 - i;
+TEST(Frame, BuildSpecialListOrdersUniqueShortestShellsByRow) {
+    cpu::Frame frame(8);
+    frame.span(kAtom_tag)[1] = 11;
     frame.clear_tag_index();
-    frame.rebuild_tag_index(0, 7);
-    frame.add_bond(10, 8, 1);
-    frame.add_bond(10, 9, 1);
-    frame.add_bond(8, 7, 1);
-    frame.add_bond(9, 7, 1);
-    frame.add_bond(7, 6, 1);
-    frame.add_bond(6, 5, 1);
+    frame.rebuild_tag_index(0, 8);
+    // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
+    frame.add_bond(0, 2, 0);
+    frame.add_bond(0, 11, 0);
+    frame.add_bond(2, 3, 0);
+    frame.add_bond(11, 3, 0);
+    frame.add_bond(3, 4, 0);
+    frame.add_bond(4, 6, 0);
     frame.build_special_list();
 
     const auto counts = frame.span(kAtom_nspecial);
-    const auto special = frame.span(kAtom_special);
-    ASSERT_EQ(counts(0, 0), 2);
-    ASSERT_EQ(counts(0, 1), 3);
-    ASSERT_EQ(counts(0, 2), 4);
-    for (int i = 0; i < 4; ++i)
-        EXPECT_EQ(special(0, i), 9 - i);
-    EXPECT_EQ(counts(5, 2), 4);
-    EXPECT_EQ(counts(6, 2), 0);
+    const auto values = frame.span(kAtom_special);
+    EXPECT_EQ(counts(0, 0), 2);
+    EXPECT_EQ(counts(0, 1), 3);
+    EXPECT_EQ(counts(0, 2), 4);
+    EXPECT_EQ(values(0, 0), 11);
+    EXPECT_EQ(values(0, 1), 2);
+    EXPECT_EQ(values(0, 2), 3);
+    EXPECT_EQ(values(0, 3), 4);
+    EXPECT_EQ(counts(6, 2), 4);
+    EXPECT_EQ(counts(7, 2), 0);
 }
 
 TEST(Frame, AddBondInvalidatesTopologySpans) {
