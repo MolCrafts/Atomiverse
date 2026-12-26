@@ -24,7 +24,10 @@ inline Element element(int z) {
     return data[z - 1];
 }
 
-inline double mixed_c6(Element a, Element b) {
+#ifdef __CUDACC__
+__host__ __device__
+#endif
+    inline double mixed_c6(Element a, Element b) {
     return 2 * a.c6 * b.c6
            / (b.alpha / a.alpha * a.c6 + a.alpha / b.alpha * b.c6);
 }
