@@ -85,7 +85,19 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
     for (int iq : qm_rows) {
         const int ti = type[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
-        double qx = 0, qy = 0, qz = 0;
+        // Many MM forces can cancel on one QM site. Neumaier summation
+        // retains the low bits lost before the opposite terms arrive.
+        struct ForceSum {
+            double sum = 0, correction = 0;
+            void add(double term) {
+                const double next = sum + term;
+                correction += std::abs(sum) >= std::abs(term)
+                                  ? (sum - next) + term
+                                  : (term - next) + sum;
+                sum = next;
+            }
+            double value() const { return sum + correction; }
+        } qx, qy, qz;
         // Visit contiguous MM intervals between successive QM rows.
         int j = 0;
         for (std::size_t k = 0; k <= qm_rows.size(); ++k) {
@@ -107,20 +119,24 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
                 lj += 4 * p.eps * (s * s - s) - p.shift;
                 if (fx) {
                     const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
-                    qx -= f * dx;
-                    qy -= f * dy;
-                    qz -= f * dz;
-                    fx[j] += f * dx;
-                    fy[j] += f * dy;
-                    fz[j] += f * dz;
+                    // Round once so both atoms receive opposite pair forces.
+                    const double px = std::fma(f, dx, 0.0);
+                    const double py = std::fma(f, dy, 0.0);
+                    const double pz = std::fma(f, dz, 0.0);
+                    qx.add(-px);
+                    fx[j] += px;
+                    qy.add(-py);
+                    fy[j] += py;
+                    qz.add(-pz);
+                    fz[j] += pz;
                 }
             }
             ++j;
         }
         if (fx) {
-            fx[iq] += qx;
-            fy[iq] += qy;
-            fz[iq] += qz;
+            fx[iq] += qx.value();
+            fy[iq] += qy.value();
+            fz[iq] += qz.value();
         }
     }
     return {lj, electrostatic};

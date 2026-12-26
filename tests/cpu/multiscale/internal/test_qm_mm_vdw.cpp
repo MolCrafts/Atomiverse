@@ -94,3 +94,20 @@ TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces) {
     EXPECT_DOUBLE_EQ(neutral.first, lj);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
 }
+
+TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs) {
+    QmMmVdw pairs({}, 4);
+    cpu::Frame f(5);
+    // Coulomb forces of magnitude 1 and 1/9 cancel in mirror pairs.
+    // The weaker pair is interleaved with the stronger one.
+    const double x[] = {0, 1, 3, -1, -3};
+    for (int i = 0; i < 5; ++i) {
+        f.span(kAtom_type)[i] = 1;
+        f.span(kAtom_charge)[i] = 1;
+        f.span(kAtom_x)[i] = x[i];
+    }
+    pairs.cross(f, {0}, true, 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1. / 9);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}

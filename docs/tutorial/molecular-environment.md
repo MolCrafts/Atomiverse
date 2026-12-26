@@ -152,6 +152,9 @@ Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
 
 Use `QmmmMechanical` when the QM region should see vacuum during SCF.
 Classical charges on both sides contribute to the cross Coulomb energy.
+The evaluator uses compensated summation for the cross forces on each QM
+site to reduce roundoff when opposing MM forces nearly cancel.
+
 This example evaluates a helium atom near a charged classical site in
 metal units (Å, eV and elementary charges).
 
