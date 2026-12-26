@@ -1135,6 +1135,8 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         check_cuda(cudaStreamSynchronize(stream), "sync multi-k chi/H0 H2D");
     }
     const cpu::xc::XCType kxc = to_ks_xc(cfg.xc);
+    if (uks && ks_sg)
+        ks_sg->prepare_uks(kxc);
 
     // The evolving density and Pulay history stay on device for each spin.
     int max_m = 0;
@@ -1895,8 +1897,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     } else {
         ks_sg = std::make_unique<KsChainDevice>(to_coll(grid, eps_win_fine),
                                                 stream);
-        if (uks)
+        if (uks) {
+            ks_sg->prepare_uks(kxc);
             dev.ensure_prods(nprod_geom, uks);
+        }
     }
     ProductWeightPackDevice wpack;
     wpack.build(stream, nb, product_tables.prims.as<DevicePrimRef>(),

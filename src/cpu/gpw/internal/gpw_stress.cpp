@@ -817,6 +817,13 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
     return e_kin + e_pp + e_locgrid + e_es + e_xc + e_disp + e_dftu - e_pulay;
 }
 
+void validate_stress_projector(const GpwDft& method) {
+    for (const auto& pu : method.plus_u)
+        if (pu.projector == PlusUProjector::NetMulliken)
+            throw std::invalid_argument(
+                "Net Mulliken image strain is unsupported");
+}
+
 void validate_stress_args(const std::vector<GpwAtom>& atoms, double h,
                           const std::array<bool, 3>& axes, const char* tag) {
     if (atoms.empty())
@@ -841,6 +848,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                          double h, const std::array<bool, 3>& axes) {
     const auto& atoms = geometry.atoms;
     const auto& cell = geometry.cell;
+    validate_stress_projector(method);
     validate_stress_args(atoms, h, axes, "gpw_stress");
 
     const double vol = cell[0] * cell[1] * cell[2];
@@ -1184,6 +1192,7 @@ std::array<double, 6> gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms,
                                          const GpwDft& method, double h,
                                          const std::array<bool, 3>& axes,
                                          const linalg::RealMatrix* guess_C) {
+    validate_stress_projector(method);
     validate_stress_args(atoms, h, axes, "gpw_stress_fd");
 
     const double vol =
@@ -1265,6 +1274,7 @@ std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method,
 }
 
 std::array<double, 6> GpwDft::stress(Frame& frame) {
+    internal::validate_stress_projector(*this);
     if (units::needs_conversion(frame, "electronic")) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
