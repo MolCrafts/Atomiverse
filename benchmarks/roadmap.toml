@@ -599,6 +599,30 @@ cuda = "not_implemented"
 reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
 
 [[capabilities]]
+id = "dft.roks.energy"
+chapter = "dft.md"
+label = "ROKS molecular energy"
+scope = "Triplet O2 with Cartesian STO-3G and LSDA (VWN5), matched level-3 grid and determinant spin check."
+rows = ["roks.lsda.sto3g.energy"]
+cpu_rows = ["roks.lsda.sto3g.energy"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public ROKS against live PySCF. No CUDA ROKS binding."
+
+[[capabilities]]
+id = "dft.roks.gradient"
+chapter = "dft.md"
+label = "ROKS molecular gradient"
+scope = "Triplet O2 with Cartesian STO-3G and LSDA (VWN5), matched level-3 grid and determinant spin check, full grid response and net force check."
+rows = ["roks.lsda.sto3g.forces"]
+cpu_rows = ["roks.lsda.sto3g.forces"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public ROKS against live PySCF. No CUDA ROKS binding."
+
+[[capabilities]]
 id = "dft.d3zero.forces"
 chapter = "dft.md"
 label = "Isolated molecular PBE-D3(0)"
