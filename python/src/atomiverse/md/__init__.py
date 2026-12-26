@@ -27,11 +27,11 @@ from atomiverse._binding import _cpp, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,
+    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
     bind_evaluator as _bind_evaluator,
 )
 from atomiverse._units import resolve as _resolve_units
-from atomiverse._units import set_units, units_style
+from atomiverse._units import set_units as set_units, units_style as units_style
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
@@ -211,6 +211,9 @@ class MD:
         """Install the time integrator (``cpu::md::MD::set_integrator``).
 
         Exactly one integrator advances positions and velocities.
+        For initial relaxation, ``NVELimit(dt, xmax)`` caps speed at
+        ``xmax / dt`` after both half-kicks. Clipping changes kinetic
+        energy. The MPI launcher cannot carry this integrator.
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
@@ -243,15 +246,18 @@ class MD:
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
             _cpp.VelocityVerlet,
+            _cpp.NVELimit,
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
         ):
             raise TypeError(
-                f"set_integrator expects VelocityVerlet, NoseHooverNH, "
+                f"set_integrator expects VelocityVerlet, NVELimit, NoseHooverNH, "
                 f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
                 f"{type(component).__name__}"
             )
+        if type(component) is _cpp.NVELimit and self.device != "cpu":
+            raise ValueError("NVELimit requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
         if self.device == "cuda" and type(component) is _cpp.ParrinelloRahmanNPT:
@@ -322,8 +328,11 @@ class MD:
         set on one driver (LAMMPS one ``fix temp/csvr`` per group with
         ``fix_modify temp`` a ``compute temp/com``). A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
-        On both devices ``NoseHoover`` and ``CSVR`` take the integrator's
-        timestep in place of their own ``dt``.
+
+        On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
+        timestep published by the integrator. Langevin scales its random
+        force with the full ``VelocityVerlet`` step or the outer rRESPA step.
+        Its constructor ``dt`` applies only if no component publishes a timestep.
         """
         if getattr(self, "_nvt_sllod", False):
             raise ValueError(
@@ -375,8 +384,10 @@ class MD:
         ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
         terms follow LAMMPS: bond innermost, angle with bond, dihedral with
         angle, improper with dihedral, pair outermost, kspace with pair.
-        One rank or one GPU. A fix without rRESPA support raises at the
-        first ``run``, as LAMMPS refuses it.
+        On one rank or one GPU, Langevin acts at the outermost ``post_force``
+        with the outer timestep. Use ``set_run_span`` to ramp across runs.
+        The first ``run`` rejects unsupported fixes such as standalone
+        ``NoseHoover``.
         """
         self._cpp.set_respa([int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()})
         self._built = False
