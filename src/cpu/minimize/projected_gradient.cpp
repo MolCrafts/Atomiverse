@@ -2,11 +2,9 @@
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/cpu/minimize/internal/distance_components.h"
 #include "atomiverse/cpu/minimize/line_search.h"
-#include "atomiverse/cpu/minimize/vector_loop.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <algorithm>
 #include <cmath>
-#include <exception>
 #include <limits>
 #include <stdexcept>
 
@@ -163,7 +161,10 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
                 for (int a = 0; a < 3; ++a)
                     v[a] = StorageReal(v[a]);
     }
-    const auto project_component = [&](std::span<Edge> group) {
+    int start = 0;
+    for (int end : ends_) {
+        auto group = std::span(edges_).subspan(start, end - start);
+        start = end;
         for (int iter = 0;; ++iter) {
             bool feasible = true;
             for (auto& e : group) {
@@ -223,38 +224,8 @@ bool ProjectedGradient::project(const Box& box, bool tangent) {
                             x_[i][a] = StorageReal(x_[i][a]);
             }
         }
-        return true;
-    };
-
-    // Connected components own disjoint atoms, including fixed endpoints.
-    // Keep the first failure in component order, as in a serial traversal.
-    const int count = ends_.size();
-    int failed = count;
-    std::exception_ptr error;
-    const bool parallel =
-        count > 1 && 2 * edges_.size() >= kParallelMinElements;
-#pragma omp parallel for schedule(static) if (parallel)
-    for (int i = 0; i < count; ++i) {
-        const int start = i ? ends_[i - 1] : 0;
-        auto group = std::span(edges_).subspan(start, ends_[i] - start);
-        std::exception_ptr cause;
-        try {
-            if (project_component(group))
-                continue;
-        } catch (...) {
-            cause = std::current_exception();
-        }
-#pragma omp critical(distance_projection_failure)
-        {
-            if (i < failed) {
-                failed = i;
-                error = cause;
-            }
-        }
     }
-    if (error)
-        std::rethrow_exception(error);
-    return failed == count;
+    return true;
 }
 
 void ProjectedGradient::launch(const LaunchContext& ctx) {
