@@ -405,12 +405,14 @@ void bind_scf(nb::module_& m) {
             [](const SelectedCIResult& r) {
                 return to_owned_array<Masks>(r.alpha(), {r.alpha().size()});
             },
+            nb::rv_policy::move,
             "Sorted alpha masks. Bit zero is the lowest MO.")
         .def_prop_ro(
             "beta",
             [](const SelectedCIResult& r) {
                 return to_owned_array<Masks>(r.beta(), {r.beta().size()});
             },
+            nb::rv_policy::move,
             "Sorted beta masks. Bit zero is the lowest MO.")
         .def_prop_ro(
             "coefficients",
@@ -418,6 +420,7 @@ void bind_scf(nb::module_& m) {
                 return to_matrix_array(r.coefficients(), r.alpha().size(),
                                        r.beta().size());
             },
+            nb::rv_policy::move,
             "Normalized amplitudes with alpha rows and beta columns.");
 
     nb::class_<SelectedCI>(
