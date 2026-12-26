@@ -66,6 +66,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
@@ -524,6 +525,33 @@ void bind_scf(nb::module_& m) {
         .def_ro("ri", &MP2Result::ri);
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2", "Canonical MP2 on a CPU RHF reference.");
+
+    using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::IPADC2Result;
+    nb::class_<IPADC2Result>(
+        m, "IPADC2Result",
+        "Ionization energies and all-electron MP2 correlation.")
+        .def_ro("energy_ev", &IPADC2Result::energy_ev,
+                "Ascending ionization energies in eV.")
+        .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
+    nb::class_<Adc>(m, "ADC",
+                    "IP-ADC(2) using the latest run of a retained closed-shell "
+                    "RHF reference.")
+        .def(
+            "__init__",
+            [](Adc* self, MethodHandle<RHF>& rhf) {
+                new (self) Adc(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ionizations, up to the occupied "
+             "orbital count.")
+        .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"),
+             nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots with a hole in the lowest "
+             "n_core occupied orbitals.");
 
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
         .def_ro("e_tot", &MP3Result::e_tot)
