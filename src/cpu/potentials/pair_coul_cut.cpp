@@ -278,7 +278,9 @@ void PairCoulCut::compute(const LaunchContext& ctx) {
     kernel.rc_sq = cutoff_sq_;
     kernel.qqr2e = qqr2e_;
     const md::PairTotals sums =
-        direct ? loop_.run(ctx, rows, special_.direct_kernel(f, kernel))
+        direct ? loop_.run(ctx, rows,
+                           internal::SpecialPairRows::Direct{
+                               kernel, special_.topology(f)})
                : loop_.run(ctx, rows, kernel);
 
     f.meta.get(kEnergy) += sums.energy;

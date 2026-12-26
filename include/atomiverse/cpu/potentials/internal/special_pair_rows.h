@@ -32,6 +32,7 @@ class SpecialPairRows {
         }
     };
 
+  public:
     Topology topology(const Frame& f) const {
         return {f.span(kAtom_tag), f.span(kAtom_nspecial),
                 f.span(kAtom_special), weights_};
@@ -54,7 +55,6 @@ class SpecialPairRows {
         }
     };
 
-  public:
     void build(const Frame& frame, double s12, double s13, double s14) {
         source_ = nullptr;
         weights_ = {s12, s13, s14};
@@ -79,11 +79,6 @@ class SpecialPairRows {
         const double* scales;
         bool direct;
     };
-
-    template <class Kernel>
-    auto direct_kernel(const Frame& f, const Kernel& kernel) const {
-        return Direct<Kernel>{kernel, topology(f)};
-    }
 
     // Keep the source identity and version for PairLoop's row partition.
     // A null scale pointer selects the unit-weight SIMD walk.
@@ -121,7 +116,6 @@ class SpecialPairRows {
             const int off = pairs.firstneigh[i];
             const int jn = pairs.numneigh[i];
             firstneigh_[i] = static_cast<int>(neighbors_.size());
-            int kept = 0;
             for (int jj = 0; jj < jn; ++jj) {
                 const int j = pairs.neighbors[off + jj];
                 const double sc = owners.scale(i, j);
@@ -133,9 +127,8 @@ class SpecialPairRows {
                 if (sc != 1.0 || !scale_.empty())
                     scale_.push_back(sc);
                 neighbors_.push_back(j);
-                ++kept;
             }
-            numneigh_[i] = kept;
+            numneigh_[i] = static_cast<int>(neighbors_.size()) - firstneigh_[i];
         }
     }
 

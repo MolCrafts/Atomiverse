@@ -647,7 +647,9 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 
     md::PairTotals sums;
     if (direct) {
-        sums = loop_.run(walk, rows, special_.direct_kernel(f, base));
+        sums = loop_.run(
+            walk, rows,
+            internal::SpecialPairRows::Direct{base, special_.topology(f)});
     } else if (table_ && table_->has_r4()) {
         // The r^-4 term has its own cutoff and formula per pair: the
         // generic survivor walk with the scalar kernel.
