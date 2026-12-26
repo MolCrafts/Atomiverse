@@ -1,0 +1,61 @@
+"""Public Brownian integrator and MD slot ownership."""
+
+import gc
+
+import numpy as np
+import pytest
+
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MD")
+
+import atomiverse as av
+from atomiverse.md.integrator import Brownian
+
+
+def test_constructor():
+    assert av.Brownian is Brownian
+    move = Brownian(dt=0.01, D=0.125)
+    assert (move.dt, move.D) == (0.01, 0.125)
+    with pytest.raises(AttributeError):
+        move.D = 1
+    for args in [(0, 1), (1, -1), (1, 1, np.nan)]:
+        with pytest.raises(ValueError):
+            Brownian(*args)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_reject_extra_thermostat(first):
+    sim = av.MD(device="cpu", units="lj")
+    install = [
+        (sim.set_integrator, Brownian(0.01, 0.125)),
+        (sim.set_thermostat, av.Langevin(1.25, 1.25, 1, 0.01, 7)),
+    ]
+    if not first:
+        install.reverse()
+    install[0][0](install[0][1])
+    with pytest.raises(ValueError, match="thermostat"):
+        install[1][0](install[1][1])
+
+
+def test_run_keeps_temporary_alive_and_uses_initial_force(argon_frame, n_atoms):
+    atoms = argon_frame["atoms"]
+    atoms.insert("charge", np.ones(n_atoms))
+    atoms.insert("tag", np.arange(1, n_atoms + 1, dtype=np.int32))
+    for key in "xyz":
+        atoms[key][:] += 1
+        atoms.insert("v" + key, np.ones(n_atoms))
+    positions = []
+    for field in (0.0, 0.5):
+        frame = argon_frame.copy()
+        sim = av.MD(device="cpu", units="lj")
+        sim.set_integrator(Brownian(0.01, 0.125, temperature=1.25, seed=271828))
+        sim.set_evaluator(av.FixEfield(field, 0.0, 0.0))
+        gc.collect()
+        sim.run(frame, 1)
+        result = frame["atoms"]
+        positions.append(result["x"][np.argsort(result["tag"])])
+        np.testing.assert_array_equal(result["vx"], np.ones(n_atoms))
+        with pytest.raises(RuntimeError):
+            sim.set_integrator(Brownian(0.01, 0.125))
+    np.testing.assert_allclose(positions[1] - positions[0], 0.0005, rtol=1e-8)
