@@ -761,13 +761,10 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     S.fill(0.0);
     H0.fill(0.0);
     const auto pairs = static_cast<std::size_t>(n_ao) * n_ao;
-    std::vector<double> dip(3 * pairs);
-    std::vector<double> quad(6 * pairs);
-    auto D = [&](int k, int mu, int nu) -> double& {
-        return dip[(static_cast<std::size_t>(mu) * n_ao + nu) * 3 + k];
-    };
-    auto Q = [&](int k, int mu, int nu) -> double& {
-        return quad[(static_cast<std::size_t>(mu) * n_ao + nu) * 6 + k];
+    std::vector<std::array<double, 3>> dip(pairs);
+    std::vector<std::array<double, 6>> quad(pairs);
+    const auto pair_index = [n_ao](int mu, int nu) {
+        return static_cast<std::size_t>(mu) * n_ao + nu;
     };
 
     for (int ish = 0; ish < n_sh; ++ish) {
@@ -824,18 +821,19 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                                * ((a == b) ? 1.0 : hsc * shpoly);
             for (int u = 0; u < nai; ++u) {
                 for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v) {
-                    double s = 0, d[3], q6[6];
-                    shell_ints(si, Ai, sj, Aj, u, v, s, d, q6);
                     const int mu = si.ao0 + u;
                     const int nu = sj.ao0 + v;
+                    const auto ij = pair_index(mu, nu);
+                    const auto ji = pair_index(nu, mu);
+                    double s;
+                    shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(),
+                               quad[ij].data());
                     // Global-origin integrals are symmetric before the
                     // distinct bra and ket origin shifts below.
                     S(mu, nu) = S(nu, mu) = s;
                     H0(mu, nu) = H0(nu, mu) = s * hij;
-                    for (int k = 0; k < 3; ++k)
-                        D(k, mu, nu) = D(k, nu, mu) = d[k];
-                    for (int k = 0; k < 6; ++k)
-                        Q(k, mu, nu) = Q(k, nu, mu) = q6[k];
+                    dip[ji] = dip[ij];
+                    quad[ji] = quad[ij];
                 }
             }
         }
@@ -1025,23 +1023,18 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
 
     // Integrals with the operator origin on the bra atom:
     //   dA(k,κ,ν) = ⟨κ|r_k − R_A|ν⟩,  tA(k,κ,ν) = traceless Θ about R_A.
-    // Shift each AO pair in place after reading its global moments.
-    auto& DA = D;
-    auto& TA = Q;
     for (int mu = 0; mu < n_ao; ++mu) {
         const double* Ra = xyz[U(ao_atom[U(mu)])].data();
         const Shell& shell = shells[U(ao_shell[U(mu)])];
         for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu) {
             const double s = S(mu, nu);
-            const double d0[3] = {D(0, mu, nu), D(1, mu, nu), D(2, mu, nu)};
-            const double q0[6] = {Q(0, mu, nu), Q(1, mu, nu), Q(2, mu, nu),
-                                  Q(3, mu, nu), Q(4, mu, nu), Q(5, mu, nu)};
+            const auto ij = pair_index(mu, nu);
+            auto& d = dip[ij];
+            auto& q = quad[ij];
+            // The quadrupole shift needs the original dipole.
+            origin_shift_quad(q.data(), d.data(), Ra, s, q.data());
             for (int k = 0; k < 3; ++k)
-                DA(k, mu, nu) = d0[k] - Ra[k] * s;
-            double tq[6];
-            origin_shift_quad(q0, d0, Ra, s, tq);
-            for (int k = 0; k < 6; ++k)
-                TA(k, mu, nu) = tq[k];
+                d[U(k)] -= Ra[k] * s;
         }
     }
 
@@ -1060,9 +1053,9 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 const double p = Pm(mu, nu);
                 pop += p * S(mu, nu);
                 for (int k = 0; k < 3; ++k)
-                    m.mu[U(a)][U(k)] -= p * DA(k, mu, nu);
+                    m.mu[U(a)][U(k)] -= p * dip[pair_index(mu, nu)][U(k)];
                 for (int k = 0; k < 6; ++k)
-                    m.th[U(a)][U(k)] -= p * TA(k, mu, nu);
+                    m.th[U(a)][U(k)] -= p * quad[pair_index(mu, nu)][U(k)];
             }
             dn[U(ao_shell[U(mu)])] += pop;
         }
@@ -1148,11 +1141,11 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                 double h = 0.5 * S(mu, nu) * (va + vsh[U(ao_shell[U(nu)])]);
                 double m = 0;
                 for (int k = 0; k < 3; ++k)
-                    m += vmu[U(a)][U(k)] * DA(k, mu, nu)
-                         + vmu[U(b)][U(k)] * DA(k, nu, mu);
+                    m += vmu[U(a)][U(k)] * dip[pair_index(mu, nu)][U(k)]
+                         + vmu[U(b)][U(k)] * dip[pair_index(nu, mu)][U(k)];
                 for (int k = 0; k < 6; ++k)
-                    m += vth[U(a)][U(k)] * TA(k, mu, nu)
-                         + vth[U(b)][U(k)] * TA(k, nu, mu);
+                    m += vth[U(a)][U(k)] * quad[pair_index(mu, nu)][U(k)]
+                         + vth[U(b)][U(k)] * quad[pair_index(nu, mu)][U(k)];
                 H(mu, nu) = H(nu, mu) = H0(mu, nu) + (h - 0.5 * m);
             }
         }
@@ -1568,7 +1561,6 @@ void GFN2::launch(const LaunchContext& ctx) {
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("GFN2: mix_beta must be in (0, 1]");
 
-    const bool do_f = with_forces && ctx.forces_requested;
     const auto out = solve(ctx);
     energy_ = out.energy_eh * units::kHartreeInEv;
     scc_residual_ = out.residual;
@@ -1581,7 +1573,7 @@ void GFN2::launch(const LaunchContext& ctx) {
     for (int a = 0; a < n; ++a)
         qcol[a] =
             static_cast<StorageReal>(last_dq_[static_cast<std::size_t>(a)]);
-    if (do_f) {
+    if (!out.grad.empty()) {
         AccReal* fx = f.span(kAtom_fx);
         AccReal* fy = f.span(kAtom_fy);
         AccReal* fz = f.span(kAtom_fz);
