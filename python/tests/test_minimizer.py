@@ -434,6 +434,19 @@ def test_anisotropic_cell_relax_is_accepted_as_an_optimizer() -> None:
     assert Minimize().set_optimizer(optimizer) is not None
 
 
+def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
+    """TriclinicCellRelax constructs with its strain knobs.
+
+    Full Voigt strain, h <- (I + eps) h (cpu/minimize/triclinic_cell_relax.h:
+    16-24) — hence ``max_strain`` rather than the cubic relaxers'
+    ``max_scale``.
+    """
+    from atomiverse.minimizer import TriclinicCellRelax
+
+    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
+    assert Minimize().set_optimizer(optimizer) is not None
+
+
 def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
     from atomiverse.minimizer import StressConverged, TriclinicCellRelax
