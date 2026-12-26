@@ -435,15 +435,19 @@ void FixSettle::settle_velocities_(Frame& f) const {
                 dv[pc[c]][d] += tau[c] * e[c][d] * inv_m[pc[c]];
                 dv[qc[c]][d] -= tau[c] * e[c][d] * inv_m[qc[c]];
             }
+        // Check the projection in a translating frame. Subtracting two
+        // rounded lab velocities would lose the entire relative motion
+        // for a freely translating water.
+        const double drift[] = {vx[atom[0]], vy[atom[0]], vz[atom[0]]};
         double vnew[3][3];
         for (int a = 0; a < 3; ++a) {
             const int r = atom[a];
-            vx[r] += static_cast<StorageReal>(dv[a][0]);
-            vy[r] += static_cast<StorageReal>(dv[a][1]);
-            vz[r] += static_cast<StorageReal>(dv[a][2]);
-            vnew[a][0] = vx[r];
-            vnew[a][1] = vy[r];
-            vnew[a][2] = vz[r];
+            vnew[a][0] = (vx[r] - drift[0]) + dv[a][0];
+            vnew[a][1] = (vy[r] - drift[1]) + dv[a][1];
+            vnew[a][2] = (vz[r] - drift[2]) + dv[a][2];
+            vx[r] = static_cast<StorageReal>(drift[0] + vnew[a][0]);
+            vy[r] = static_cast<StorageReal>(drift[1] + vnew[a][1]);
+            vz[r] = static_cast<StorageReal>(drift[2] + vnew[a][2]);
         }
         // The solve is exact up to round-off; a residual well above it means
         // a corrupted (NaN / degenerate) molecule, never an approximation.

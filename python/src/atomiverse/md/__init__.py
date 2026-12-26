@@ -467,13 +467,11 @@ class MD:
                 f"FixLincs, FixSettle or ConfigurationalTemperature, got "
                 f"{type(component).__name__}"
             )
-        if self.device == "cuda" and type(component) is _cpp.FixLincs:
+        if self.device == "cuda" and type(component) in (_cpp.FixLincs, _cpp.FixSettle):
             raise ValueError(
-                "FixLincs is implemented on device='cpu' only; use FixShake "
+                f"{type(component).__name__} is implemented on device='cpu' only; use FixShake "
                 "or FixRattle with device='cuda'"
             )
-        if isinstance(component, _cpp.FixSettle):
-            self._require_same_device("FixSettle", "cpu")
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
         if configurational:
