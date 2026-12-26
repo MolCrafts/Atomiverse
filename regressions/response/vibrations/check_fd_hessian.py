@@ -37,7 +37,7 @@ def richardson(d):
     return fine, abs(fine - coarse)
 
 
-def reference(case, records, xyz, mass, pin):
+def reference(case, records, xyz):
     """All bounds depend only on the deck and independent samples."""
     dim = xyz.size
     differences = []
@@ -72,8 +72,8 @@ def reference(case, records, xyz, mass, pin):
             if min(ra, rb) < 2 - 1e-12 or abs(c) > 0.48 + 1e-12:
                 raise ValueError("angle outside the certified derivative bound")
             remainder += 5 * case["angle_k"] * step**2 / 0.2**3
-        for i in range(len(mass)):
-            for j in range(i + 1, len(mass)):
+        for i in range(len(xyz)):
+            for j in range(i + 1, len(xyz)):
                 d = xyz[j] - xyz[i]
                 r = np.linalg.norm(d)
                 if [i, j] in case["edges"]:
@@ -110,22 +110,23 @@ def reference(case, records, xyz, mass, pin):
         np.testing.assert_allclose(exact, analytic, atol=1e-8, rtol=0)
         exact = analytic
         bound = np.minimum(bound, remainder)
-    weights = np.repeat(np.sqrt(mass), 3)
-    eps = np.max((bound / np.outer(weights, weights)).sum(axis=1))
+    return exact, bound
+
+
+def pinned_spectrum(pin, weights, eps):
+    dim = len(weights)
     freq = np.array(pin["frequency_cm"])
     values = freq * abs(freq) / CM**2
     np.testing.assert_equal(np.isfinite(freq).all(), True)
     basis = np.array(pin["norm_mode"]).reshape(len(freq), dim).T * weights[:, None]
-    np.testing.assert_equal(len(freq), dim - (5 if len(mass) == 2 else 6))
-    groups = []
+    np.testing.assert_equal(len(freq), dim - (5 if dim // 3 == 2 else 6))
     for indices in np.split(
         np.arange(len(freq)), np.flatnonzero(np.diff(values) > 4 * eps) + 1
     ):
-        groups.append((values[indices], basis[:, indices]))
-    return exact, bound, groups
+        yield values[indices], basis[:, indices]
 
 
-def check(case, pins, client, reverse=False):
+def check(case, pins, client, weights, mw, reverse=False):
     general = "refinement" in case
     xyz = np.array(case["xyz"], dtype=float)
     mass = np.array(case["mass"])
@@ -239,11 +240,8 @@ def check(case, pins, client, reverse=False):
     stencil = (forces[1::2] - forces[::2]) / 0.002
     np.testing.assert_allclose(h, (stencil + stencil.T) / 2, rtol=1e-12, atol=1e-12)
     if general:
-        (pin,) = [p for p in pins if "pyscf" in p]
-        exact, bound, groups = reference(case, records, xyz, mass, pin)
-        np.testing.assert_array_less(abs(h - exact), bound)
+        exact, bound = reference(case, records, xyz)
     else:
-        groups = list(spectrum(xyz, mass, k))
         exact = np.zeros_like(h)
         bound = np.full_like(h, 1e-10)
         for i, j in case["edges"]:
@@ -255,11 +253,14 @@ def check(case, pins, client, reverse=False):
                     block = np.s_[3 * p : 3 * p + 3, 3 * q : 3 * q + 3]
                     exact[block] += a if p == q else -a
                     bound[block] += 6 * abs(k) * rest * 1e-6 / (r - 0.001) ** 3
-        np.testing.assert_array_less(abs(h - exact), bound)
-    weights = np.repeat(np.sqrt(mass), 3)
-    mw = np.outer(weights, weights)
+    np.testing.assert_array_less(abs(h - exact), bound)
     eps = np.max((bound / mw).sum(axis=1))
     np.testing.assert_array_less(abs(h / mw - exact / mw), bound / mw)
+    if general:
+        (pin,) = [p for p in pins if "pyscf" in p]
+        groups = list(pinned_spectrum(pin, weights, eps))
+    else:
+        groups = list(spectrum(xyz, mass, k))
     np.testing.assert_equal(count, sum(v.shape[1] for _, v in groups))
     np.testing.assert_equal(freq.size, count)
     np.testing.assert_allclose(modes.T @ modes, np.eye(count), atol=1e-12, rtol=0)
@@ -314,11 +315,11 @@ def check(case, pins, client, reverse=False):
     )
 
 
-def report(case, h, freq, modes, exact_error):
+def report(case_id, h, freq, modes, exact_error):
     print(
         json.dumps(
             {
-                "id": case["id"],
+                "id": case_id,
                 "max_error": exact_error,
                 "frequencies": freq.tolist(),
                 "modes": modes.tolist(),
@@ -344,10 +345,12 @@ if __name__ == "__main__":
         ]
         for fixture in json.loads(deck.read_text()):
             pins = [r for r in records if r["id"] == fixture["id"]]
+            weights = np.repeat(np.sqrt(fixture["mass"]), 3)
+            mw = np.outer(weights, weights)
             forward = None
             for reverse in [False, True] if "refinement" in fixture else [False]:
                 samples, h, freq, modes, groups, error, observed = check(
-                    fixture, pins, sys.argv[1], reverse
+                    fixture, pins, sys.argv[1], weights, mw, reverse
                 )
                 if reverse:
                     np.testing.assert_allclose(h, forward, rtol=1e-9, atol=1e-12)
@@ -355,7 +358,7 @@ if __name__ == "__main__":
                     forward = h
                 for client in sys.argv[2:]:
                     other, matrix, values, vectors, _, _, replay = check(
-                        fixture, pins, client, reverse
+                        fixture, pins, client, weights, mw, reverse
                     )
                     np.testing.assert_allclose(
                         replay[:, 0], observed[:, 0], rtol=1e-9, atol=0
@@ -371,8 +374,6 @@ if __name__ == "__main__":
                         np.testing.assert_allclose(
                             actual[strict], reference_values[strict], rtol=1e-9, atol=0
                         )
-                    weights = np.repeat(np.sqrt(fixture["mass"]), 3)
-                    mw = np.outer(weights, weights)
                     for a, b in [
                         (other, samples),
                         (matrix, h),
@@ -389,7 +390,7 @@ if __name__ == "__main__":
                         )
                         start = end
                 report(
-                    fixture | {"id": fixture["id"] + ("-reversed" if reverse else "")},
+                    fixture["id"] + ("-reversed" if reverse else ""),
                     h,
                     freq,
                     modes,

@@ -244,11 +244,7 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     }
     ws_->n_imaginary = n_imag;
 
-    // Normal modes lifted to the full 3N Cartesian basis.
-    ws_->normal_modes = xt::zeros<double>({dim, n_modes});
-    for (int i = 0; i < dim; ++i)
-        for (int k = 0; k < n_modes; ++k)
-            ws_->normal_modes(i, k) = mode(i, k);
+    ws_->normal_modes = mode;
 }
 
 } // namespace vib
