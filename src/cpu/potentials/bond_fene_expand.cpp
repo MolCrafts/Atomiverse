@@ -1,5 +1,6 @@
 /// @file cpu/potentials/bond_fene_expand.cpp
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
@@ -10,10 +11,6 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 namespace ATV::cpu {
 
@@ -45,12 +42,8 @@ BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0,
 void BondFeneExpand::build(const BuildContext& ctx) {
     cache_.flat.reserve(3 * static_cast<std::size_t>(ctx.frame.capacity())
                         * ctx.frame.meta.get(kBondPerAtom));
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = omp_get_max_threads();
-#endif
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(n_threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void BondFeneExpand::compute(const LaunchContext& ctx) {
