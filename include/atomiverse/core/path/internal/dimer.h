@@ -8,7 +8,8 @@
 
 namespace ATV::path::internal {
 inline void validate_search(const auto& d) {
-    for (double value : {d.delta, d.dR, d.rot_tol, d.f_tol})
+    const double values[] = {d.delta, d.dR, d.rot_tol, d.f_tol};
+    for (double value : values)
         if (!(value > 0) || !std::isfinite(value))
             throw std::invalid_argument(
                 "Dimer: steps and tolerances must be positive and finite");
