@@ -454,6 +454,18 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         PwLoopState& loop;
         ~ClearCallbacks() { loop.clear(); }
     } clear_callbacks{*loop_};
+    const bool frozen_slice = frozen_functional_admitted(
+        spin_polarized, smearing, xc, prob, multiplicity);
+    // The legacy device force path has no core-charge term; NLCC forces come
+    // only from the closed-form slice. Strain-FD stress is energy based and
+    // carries the core through every strained setup.
+    if (!prob.ions.core.empty() && !frozen_slice
+        && (forces_out || force_target))
+        throw std::invalid_argument(
+            "cuda::pw::PW: NLCC forces need Gamma RKS fixed/FD, collinear "
+            "Gamma fixed (both spins populated) or FD, or restricted FD on a "
+            "k mesh");
+
     // Keep the accepted result and its stress through input validation.
     cached_stress_.reset();
     result_ = PWResult{};
@@ -515,17 +527,6 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     // Davidson subspace) is geometry — built and uploaded once, here.
     solver.build_kpoints(prob.mesh, prob.ions.positions, prob.ions.vol_bohr,
                          ws.wfc);
-    const bool frozen_slice = frozen_functional_admitted(
-        spin_polarized, smearing, xc, prob, multiplicity);
-    // The legacy device force path has no core-charge term; NLCC forces come
-    // only from the closed-form slice. Strain-FD stress is energy based and
-    // carries the core through every strained setup.
-    if (!prob.ions.core.empty() && !frozen_slice
-        && (forces_out || force_target))
-        throw std::invalid_argument(
-            "cuda::pw::PW: NLCC forces need Gamma RKS fixed/FD, collinear "
-            "Gamma fixed (both spins populated) or FD, or restricted FD on a "
-            "k mesh");
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
         frozen = std::make_unique<internal::FrozenFunctionalWorkspace>(

@@ -186,6 +186,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @return The complete SCF result that produced the forces, including
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
+    /// @throws std::invalid_argument if the NLCC force path does not support the
+    ///         requested filling or k mesh. The previous result is preserved.
     PWResult& forces(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
