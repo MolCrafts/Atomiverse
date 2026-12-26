@@ -38,6 +38,10 @@ struct RemdHandle {
         // BondHarmonic indexes both tables directly by raw type.
         bool found = false;
         if (work.has_bonded()) {
+            const auto& rows = work.meta.get(cpu::kTagIndex);
+            const auto partners = work.span(kAtom_bond_atom);
+            const auto x = work.span(kAtom_x), y = work.span(kAtom_y),
+                       z = work.span(kAtom_z);
             const auto count = work.span(kAtom_num_bond);
             const auto types = work.span(kAtom_bond_type);
             for (int i = 0; i < work.nlocal(); ++i)
@@ -49,6 +53,15 @@ struct RemdHandle {
                         throw std::invalid_argument(
                             "Remd: provide finite positive K and r0 for every "
                             "bond type_id");
+                    const int other = rows.at(partners(i, j));
+                    double dx = x[i] - x[other], dy = y[i] - y[other],
+                           dz = z[i] - z[other];
+                    work.box.min_image(dx, dy, dz);
+                    const double r2 = dx * dx + dy * dy + dz * dz;
+                    if (!std::isfinite(r2) || r2 == 0)
+                        throw std::invalid_argument(
+                            "Remd: separate bonded atoms by a finite nonzero "
+                            "minimum-image distance");
                     found = true;
                 }
         }
@@ -102,7 +115,8 @@ void bind_remd(nb::module_& m) {
             "type_id. Only harmonic bonds are supported.")
         .def("run", &RemdHandle::run, nb::arg("frame"), nb::arg("n_exchanges"),
              "Start fresh replicas from frame. Write back cold coordinates and "
-             "metadata, preserving velocities, forces and box.")
+             "metadata, preserving velocities, forces and box. Supply finite "
+             "positive masses and nonzero minimum-image bond lengths.")
         .def_ro("exchange_attempts", &RemdHandle::attempts,
                 "Adjacent swaps attempted in the last completed run.")
         .def_ro("exchange_accepts", &RemdHandle::accepts,

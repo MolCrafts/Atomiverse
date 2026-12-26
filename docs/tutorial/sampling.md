@@ -146,6 +146,10 @@ interface accepts one `BondHarmonic` evaluator. Supply a nonempty bonds block
 with zero-based endpoint rows and positive coefficients for each raw
 `type_id`. Calling `set_evaluator` again replaces the copied tables.
 
+Supply finite positive masses for all atoms. Each bond must have a finite,
+nonzero minimum-image length. Invalid inputs and nonfinite replica energies
+abort the call before it writes results to the Frame.
+
 This dimer uses metal units. Both time arguments are in ps, temperatures
 are in K and the energy is in eV. The spring energy is
 \(2.5(r-4)^2\) for a distance in Å.
@@ -185,5 +189,9 @@ MD interval. A two-slot ladder has no pair on the second round.
 Each call starts fresh from the supplied Frame and restarts the seed.
 The counters describe the last completed call. The Frame receives the
 coldest slot's coordinates in input order and its serializable metadata,
-including potential energy. Its velocities, forces and box retain their
+including potential energy and the configurational virial (`stress`).
+The kinetic energy and kinetic tensor describe the replica after CSVR and
+exchange rescaling. Accumulated thermostat work stays with its temperature
+slot, so `conserved` is the sum of the final potential, kinetic and bath
+energies and may jump at an exchange. The Frame's velocities, forces and box retain their
 input values. Recompute forces before using them at the returned geometry.

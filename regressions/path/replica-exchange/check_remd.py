@@ -107,6 +107,23 @@ def first_round(steps):
 
 
 if __name__ == "__main__":
+    frame = dimer()
+    driver = av.Remd([200, 201], pin["dt"], 10, 7, pin["tau"], "metal")
+    driver.set_evaluator(bond)
+    driver.run(frame, 1)
+    assert driver.exchange_accepts == 1
+    v = positions(frame)[1] - positions(frame)[0]
+    r = np.linalg.norm(v)
+    virial = -pin["k"] * (r - pin["r0"]) * np.outer(v, v) / r
+    np.testing.assert_allclose(
+        frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]],
+        rtol=0, atol=1e-12,
+    )
+    meta = frame.meta
+    assert abs(sum(meta["stress_kinetic"][:3]) / 2 - meta["kinetic"]) < 1e-12
+    total = meta["energy"] + meta["kinetic"] + meta["thermostat_energy"]
+    assert abs(meta["conserved"] - total) < 1e-12
+
     controls = [first_round(steps) for steps in (32, 100, 400, pin["steps"])]
     assert any(controls), "reversed sign went undetected"
     a, b = [sample(pin["seed"], pin["rounds"]) for _ in range(2)]

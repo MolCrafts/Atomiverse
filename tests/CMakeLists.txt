@@ -545,6 +545,7 @@ atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTI
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_path_driver.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_pimd.cpp REQUIRES PATH MD)
+atv_unit_test(cpu/path/internal/test_remd_exchange.cpp REQUIRES PATH MD)
 atv_unit_test(cpu/path/test_remd.cpp REQUIRES PATH MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_string_method.cpp REQUIRES PATH)
 

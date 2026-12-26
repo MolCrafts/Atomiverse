@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cmath>
+#include <stdexcept>
+
 #include "atomiverse/cpu/replica/replica_set.h"
 
 namespace ATV::cpu::path::internal {
@@ -14,6 +17,14 @@ void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,
 template <class Draw>
 void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw,
                     int& attempts, int& accepts) {
+    // Validate even unpaired slots before any draws or state changes.
+    for (int i = 0; i < band.size(); ++i) {
+        const auto& meta = band.frame(i).meta;
+        if (!std::isfinite(meta.get(kEnergy))
+            || !std::isfinite(meta.get(kKinetic)))
+            throw std::runtime_error("Remd: nonfinite replica energy; check "
+                                     "the geometry and timestep");
+    }
     for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2) {
         auto& left = band.frame(i);
         auto& right = band.frame(i + 1);

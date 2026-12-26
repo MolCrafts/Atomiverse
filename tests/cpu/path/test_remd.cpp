@@ -92,50 +92,6 @@ TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins) {
     EXPECT_EQ(exchange::exchange_probability(kb, 200, 600, 0, 100), 0);
 }
 
-TEST(Remd, ExchangeRoundUsesStrictDrawsAndAlternatesEdges) {
-    auto frame = lj_block(2, 4);
-    const double kb = units::from_style("metal").boltzmann_constant();
-    cpu::IdentityReplication ladder({200, 600, 1800, 5400, 16200});
-    cpu::ReplicaSet band(frame, ladder);
-    int attempts = 0, accepts = 0;
-    std::vector<int> edges;
-    const double boundary =
-        exchange::exchange_probability(kb, 200, 600, 0, 0.03);
-    for (double draw : {0.2, 0.5, boundary, 0.0}) {
-        band.frame(0).meta.get(kEnergy) = 0;
-        band.frame(1).meta.get(kEnergy) = draw == 0 ? 100 : 0.03;
-        exchange::exchange_round(
-            band, kb, true,
-            [&](int i) {
-                edges.push_back(i);
-                return i == 0 ? draw : 0.4;
-            },
-            attempts, accepts);
-    }
-    EXPECT_EQ(attempts, 8);
-    EXPECT_EQ(accepts, 5);
-    exchange::exchange_round(
-        band, kb, false,
-        [&](int i) {
-            edges.push_back(i);
-            return 0.99;
-        },
-        attempts, accepts);
-    EXPECT_EQ(edges, (std::vector<int>{0, 2, 0, 2, 0, 2, 0, 2, 1, 3}));
-    EXPECT_EQ(attempts, 10);
-    EXPECT_EQ(accepts, 7);
-    cpu::IdentityReplication pair({200, 600});
-    cpu::ReplicaSet two(frame, pair);
-    exchange::exchange_round(
-        two, kb, false,
-        [](int) {
-            ADD_FAILURE();
-            return 0.;
-        },
-        attempts, accepts);
-    EXPECT_EQ(attempts, 10);
-}
-
 TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
     auto a = lj_block(2, 4), b = a;
     std::swap(b.span(kAtom_tag)[0], b.span(kAtom_tag)[1]);
@@ -147,7 +103,19 @@ TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
     b.meta.get(kEnergy) = 9;
     a.meta.get(kEnergyBond) = 2;
     b.meta.get(kEnergyBond) = 9;
+    a.meta.get(kKinetic) = 3;
+    b.meta.get(kKinetic) = 8;
+    a.meta.get(kStressKinetic)[0] = 6;
+    b.meta.get(kStressKinetic)[0] = 16;
+    a.meta.get(kThermostatEnergy) = 1;
+    b.meta.get(kThermostatEnergy) = -2;
     exchange::swap_replicas(a, b, 100, 400);
+    EXPECT_EQ(a.meta.get(kKinetic), 2);
+    EXPECT_EQ(b.meta.get(kKinetic), 12);
+    EXPECT_EQ(a.meta.get(kStressKinetic)[0], 4);
+    EXPECT_EQ(b.meta.get(kStressKinetic)[0], 24);
+    EXPECT_EQ(a.meta.get(kConserved), 12);
+    EXPECT_EQ(b.meta.get(kConserved), 12);
     EXPECT_EQ(a.span(kAtom_x)[0], 11);
     EXPECT_EQ(b.span(kAtom_x)[1], 3);
     EXPECT_EQ(a.span(kAtom_vx)[0], 2);

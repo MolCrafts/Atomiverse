@@ -61,3 +61,23 @@ def test_run_restarts_streams_and_writes_cold_geometry(bonded_frame, rounds, att
         np.testing.assert_array_equal(bonded_frame["atoms"][key], replay["atoms"][key])
     with pytest.raises(AttributeError):
         driver.exchange_accepts = 0
+
+
+@pytest.mark.parametrize("mass", [0.0, -1.0, np.inf, np.nan, None])
+def test_run_rejects_invalid_replica_before_writeback(bonded_frame, mass):
+    driver = av.Remd([1, 2], 0.001, units="lj")
+    driver.set_evaluator(av.BondHarmonic([2.5], [1.0]))
+    atoms = bonded_frame["atoms"]
+    if mass is None:
+        for axis in "xyz":
+            atoms[axis] = np.zeros(4)
+    else:
+        atoms["mass"] = np.array([mass, 1.0, 1.0, 1.0])
+    bonded_frame.meta["energy"] = 42.0
+    original = bonded_frame.copy()
+    with pytest.raises(ValueError, match="bond" if mass is None else "mass"):
+        driver.run(bonded_frame, 1)
+    assert bonded_frame.meta["energy"] == 42.0
+    assert driver.exchange_attempts == 0
+    for axis in "xyz":
+        np.testing.assert_array_equal(bonded_frame["atoms"][axis], original["atoms"][axis])

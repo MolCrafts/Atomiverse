@@ -8,6 +8,7 @@
 
 #include <unordered_map>
 
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
@@ -51,6 +52,13 @@ void Remd::ensure_built_(cpu::Frame& frame) {
     if (!builder_)
         throw std::runtime_error("Remd: set_program_builder before run");
 
+    // InitVelocity draws a Maxwell velocity proportional to 1/sqrt(m).
+    const auto mass = frame.span(kAtom_mass);
+    for (int i = 0; i < frame.nlocal(); ++i)
+        if (!std::isfinite(mass[i]) || mass[i] <= 0)
+            throw std::invalid_argument(
+                "Remd: supply finite positive atoms.mass for every atom");
+
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
     const int n = band_->size();
     programs_.clear();
@@ -74,6 +82,9 @@ void Remd::ensure_built_(cpu::Frame& frame) {
         md->set_thermostat(cpu::md::FixCSVR{
             t_i, thermostat_tau, dt,
             static_cast<std::uint32_t>((seed * 2654435761u) ^ (i + 1u))});
+        // MD samples kinetic observables before CSVR (+100). Exchanges
+        // and cold-slot export need the velocities after its rescaling.
+        md->on(ATV::md::Phase::end_of_step).add(cpu::md::KineticEnergy{}, 101);
         builder_(*md, t_i, builder_user_);
         // A replica run is one exchange interval: its end-of-run summary would print
         // once per replica per exchange interval. (The summary's reduction is over the
@@ -147,6 +158,20 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj) {
          {kEnergy, kEnergyPair, kEnergyBond, kEnergyAngle, kEnergyDihedral,
           kEnergyImproper, kEnergyElectronic, kEnergyChargingWork})
         std::swap(left.meta.get(key), right.meta.get(key));
+    std::swap(left.meta.get(kStress), right.meta.get(kStress));
+    std::swap(left.meta.get(kKinetic), right.meta.get(kKinetic));
+    std::swap(left.meta.get(kStressKinetic), right.meta.get(kStressKinetic));
+
+    // Heat exchanged with each bath stays in its temperature slot.
+    const auto rescale = [](Frame& f, double scale) {
+        f.meta.get(kKinetic) *= scale * scale;
+        ATV::md::rescale_kinetic_stress(f.meta.get(kStressKinetic).data(),
+                                        scale, scale, scale);
+        f.meta.get(kConserved) = f.meta.get(kEnergy) + f.meta.get(kKinetic)
+                                 + f.meta.get(kThermostatEnergy);
+    };
+    rescale(left, si);
+    rescale(right, sj);
 }
 
 void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion,
