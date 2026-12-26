@@ -28,6 +28,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
 #include "atomiverse/cpu/montecarlo/kmc.h"
@@ -458,7 +459,8 @@ void bind_mc(nb::module_& m) {
             "sample",
             [](cpu::Widom& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
-                const auto host = cpu::from_molpy(*ref);
+                const auto host = cpu::internal::materialize(
+                    *ref, cpu::internal::EmptyHost::allow);
                 units::require_frame_units(host, units::Style::lj);
                 if (!host.box.is_orthorhombic())
                     throw std::invalid_argument(

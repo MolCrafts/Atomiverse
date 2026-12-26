@@ -2,11 +2,10 @@
 
 import math
 
+import atomiverse as av
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as av
 
 
 def _host(count=1, units="lj"):
@@ -91,7 +90,13 @@ def test_tilted_cell_rejected():
     "field", ["temperature", "epsilon", "sigma", "cutoff", "n_trials"]
 )
 def test_invalid_lj_parameters(field):
-    args = dict(temperature=1.0, epsilon=1.0, sigma=1.0, cutoff=2.5, n_trials=5)
+    args = {
+        "temperature": 1.0,
+        "epsilon": 1.0,
+        "sigma": 1.0,
+        "cutoff": 2.5,
+        "n_trials": 5,
+    }
     args[field] = 0
     with pytest.raises(ValueError, match=field):
         av.Widom(**args)

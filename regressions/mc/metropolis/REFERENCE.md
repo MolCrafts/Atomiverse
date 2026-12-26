@@ -156,6 +156,28 @@ This is a **snapshot** free-volume golden (not bulk HS fluid CS μ).
 | μ_ex vs analytic | \(0.002\,k_B T\) |
 
 
+### Public Python snapshot pin
+
+Run `python -B regressions/mc/metropolis/widom_snapshot.py` with the MC
+extension and matching molpy. This replay uses the numerical parameters above
+as reduced LJ quantities with $k_B=1$, seed 20260723. The one-host weights
+are Bernoulli with mean $p=P_{\mathrm{insert}}$. Require exactly $M=500000$
+attempts, overlaps included, and an absolute mean error at most
+$5\sqrt{p(1-p)/M}$, tighter than 0.005. Require an absolute chemical
+potential error below $0.002 T$. The control uses exclusion distance 1
+instead of 2 and must fail the mean gate. An empty host has unit weight and
+zero excess potential exactly.
+
+Reproduce the analytic pin independently with Python's standard library.
+
+```bash
+python3 -B -c 'import json,math,sys; L=12.0; sigma=2.0; T=298.15; M=500000; p=1-4*math.pi*sigma**3/(3*L**3); se=math.sqrt(p*(1-p)/M); print(json.dumps(dict(reference="Widom 1963 DOI 10.1063/1.1734110",python=sys.version.split()[0],units="lj",ideal_avg=1.0,ideal_mu=0.0,L=L,sigma=sigma,T=T,trials=M,seed=20260723,p=p,se=se,lower=p-5*se,upper=p+5*se,mu_ex=-T*math.log(p),mu_abs_tol=0.002*T)))'
+```
+
+```json
+{"reference": "Widom 1963 DOI 10.1063/1.1734110", "python": "3.12.16", "units": "lj", "ideal_avg": 1.0, "ideal_mu": 0.0, "L": 12.0, "sigma": 2.0, "T": 298.15, "trials": 500000, "seed": 20260723, "p": 0.9806074527556186, "se": 0.00019502039050189535, "lower": 0.9796323508031091, "upper": 0.981582554708128, "mu_ex": 5.838686236569438, "mu_abs_tol": 0.5962999999999999}
+```
+
 ## Reference — μVT (grand-canonical) MC of the truncated-and-shifted LJ vapor
 
 ### What is checked
@@ -216,25 +238,3 @@ showing up with the predicted sign and size. At zσ³ = 0.01 the allowance
 shrinks to 0.04 atoms and the statistical term dominates. Fixed seeds make
 the run deterministic; the check is against the analytic value, never
 against our own previous output.
-
-### Public Python snapshot pin
-
-Run `python -B regressions/mc/metropolis/widom_snapshot.py` with the MC
-extension and matching molpy. This replay uses the numerical parameters above
-as reduced LJ quantities with $k_B=1$, seed 20260723. The one-host weights
-are Bernoulli with mean $p=P_{\mathrm{insert}}$. Require exactly $M=500000$
-attempts, overlaps included, and an absolute mean error at most
-$5\sqrt{p(1-p)/M}$, tighter than 0.005. Require an absolute chemical
-potential error below $0.002 T$. The control uses exclusion distance 1
-instead of 2 and must fail the mean gate. An empty host has unit weight and
-zero excess potential exactly.
-
-Reproduce the analytic pin independently with Python's standard library.
-
-```bash
-python3 -B -c 'import json,math,sys; L=12.0; sigma=2.0; T=298.15; M=500000; p=1-4*math.pi*sigma**3/(3*L**3); se=math.sqrt(p*(1-p)/M); print(json.dumps(dict(reference="Widom 1963 DOI 10.1063/1.1734110",python=sys.version.split()[0],units="lj",ideal_avg=1.0,ideal_mu=0.0,L=L,sigma=sigma,T=T,trials=M,seed=20260723,p=p,se=se,lower=p-5*se,upper=p+5*se,mu_ex=-T*math.log(p),mu_abs_tol=0.002*T)))'
-```
-
-```json
-{"reference": "Widom 1963 DOI 10.1063/1.1734110", "python": "3.12.16", "units": "lj", "ideal_avg": 1.0, "ideal_mu": 0.0, "L": 12.0, "sigma": 2.0, "T": 298.15, "trials": 500000, "seed": 20260723, "p": 0.9806074527556186, "se": 0.00019502039050189535, "lower": 0.9796323508031091, "upper": 0.981582554708128, "mu_ex": 5.838686236569438, "mu_abs_tol": 0.5962999999999999}
-```

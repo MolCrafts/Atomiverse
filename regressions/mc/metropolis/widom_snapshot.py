@@ -1,12 +1,10 @@
 """Replay the reduced-unit Widom free-volume pin in REFERENCE.md."""
 
 import json
-import math
-
-import molpy
-import numpy as np
 
 import atomiverse as av
+import molpy
+import numpy as np
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
@@ -29,13 +27,13 @@ for diameter in (2.0, 1.0):
     passed = abs(w.boltzmann_avg - p) <= bound
     print(
         json.dumps(
-            dict(
-                diameter=diameter,
-                attempts=w.n_insertions,
-                avg=w.boltzmann_avg,
-                mu_ex=w.mu_ex,
-                probability_pass=passed,
-            )
+            {
+                "diameter": diameter,
+                "attempts": w.n_insertions,
+                "avg": w.boltzmann_avg,
+                "mu_ex": w.mu_ex,
+                "probability_pass": passed,
+            }
         )
     )
     assert w.n_insertions == trials
