@@ -107,6 +107,7 @@ TEST(Metadynamics1D, LaunchEnergyOnlyTrialsPreserveClockAndForces) {
     f.span(kAtom_x)[1] = 2;
     f.box = cpu::Box::cubic(20);
     cpu::Context ctx;
+    ctx.units = units::from_style("metal");
     cpu::bias::Metadynamics1D meta(
         std::make_unique<cpu::bias::DistanceCV>(1, 2), .1, .2, 300, 10, 2);
     meta.build({ctx, f});
