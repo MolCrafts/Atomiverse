@@ -612,3 +612,12 @@ so the dressed virtual interaction needs only one tile of scratch. The
 next scheduled Jacobi step supplies the unmixed residual of the previous
 iterate. Once both residuals and the energy change pass, later scheduled
 products write only scratch and cannot change the accepted amplitudes.
+
+Each initialization thread decodes one independent amplitude. Within a
+same-spin pair sector the index $p=i(i-1)/2+j$ gives
+$i=\lfloor(1+\sqrt{1+8p})/2\rfloor$ and $j=p-i(i-1)/2$. This takes
+constant work per amplitude and avoids transferring a host index table.
+UHF and UCCSD each submit four iterations per chunk with at most two
+chunks outstanding. A stream callback publishes the completed chunk's
+stop state from pinned storage. The device retains the first accepted
+iteration even if another chunk has already been submitted.

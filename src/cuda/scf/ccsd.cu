@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/internal/delta_scf.cuh"
+#include "atomiverse/cuda/scf/internal/uccsd.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <climits>
 #include <cmath>
@@ -14,16 +15,14 @@ namespace ATV::cuda::scf {
 namespace {
 constexpr int depth = 8, tile = 256;
 struct Result {
-    int scf_steps, steps, failed;
+    int scf_steps, iterations, failed;
     double reference, corr, total, norm, maximum;
 };
 struct History {
     int count;
     double weights[depth], gram[depth * depth], change, incoming;
 };
-struct Excitation {
-    int i, j, a, b;
-};
+using internal::Excitation;
 struct Tensor {
     double* data;
     int y, z, w;
@@ -63,7 +62,9 @@ struct Cycle {
     double *gap, *vectors, *errors, *terms, *absolute;
     History* history;
     Result* result;
-    __device__ bool stopped() const { return result->failed || result->steps; }
+    __device__ bool stopped() const {
+        return result->failed || result->iterations;
+    }
 };
 __device__ int lane() { return blockDim.x * blockIdx.x + threadIdx.x; }
 __global__ void start(Result* r, const internal::DeltaStatus* s) {
@@ -111,10 +112,11 @@ __device__ void store(Cycle c, Excitation x, double value) {
         c.doubles(j, i, a, b) = c.doubles(i, j, b, a) = -value;
     }
 }
-__global__ void initialize(Cycle c) {
+__global__ void initialize(Cycle c, Orbitals u) {
     int k = lane();
     if (k >= c.length || c.result->scf_steps == 0)
         return;
+    c.entries[k] = Excitation::unpack(k, u.n, u.na, u.o - u.na);
     auto [i, j, a, b] = c.entries[k];
     int o = c.o;
     double d = c.f(i, i) - c.f(o + a, o + a);
@@ -258,7 +260,7 @@ __global__ void criterion(Cycle c, int step, double tol, int slot,
     }
     // The next scheduled update is also the unmixed residual of this iterate.
     if (step && h.incoming < tol && h.change < 1e-12 && norm < tol) {
-        r.steps = step;
+        r.iterations = step;
         r.norm = norm;
         r.maximum = *maximum;
         return;
@@ -410,26 +412,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     if (count * sizeof(double) + length * sizeof(Excitation) + workspace
         > free_bytes)
         throw std::length_error("Insufficient CUDA memory for UCCSD");
-    std::vector<Excitation> entries;
-    entries.reserve(length);
-    for (int spin = 0; spin < 2; ++spin) {
-        int oi = spin ? na : 0, oe = spin ? o : na, vi = spin ? n - na : 0,
-            ve = spin ? v : n - na;
-        for (int i = oi; i < oe; ++i)
-            for (int a = vi; a < ve; ++a)
-                entries.push_back({i, -1, a, -1});
-        for (int i = oi; i < oe; ++i)
-            for (int j = oi; j < i; ++j)
-                for (int a = vi; a < ve; ++a)
-                    for (int b = vi; b < a; ++b)
-                        entries.push_back({i, j, a, b});
-    }
-    for (int i = 0; i < na; ++i)
-        for (int j = na; j < o; ++j)
-            for (int a = 0; a < n - na; ++a)
-                for (int b = n - na; b < v; ++b)
-                    entries.push_back({i, j, a, b});
-    thrust::device_vector<Excitation> index(entries.begin(), entries.end());
+    thrust::device_vector<Excitation> index(length);
     thrust::device_vector<Result> result(1, Result{});
     thrust::device_vector<History> history(1, History{});
     thrust::device_vector<double> buffer(count, 0.);
@@ -506,8 +489,16 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                           ldb ? ldb : (tb ? k : p), a, lda ? lda : (ta ? m : k),
                           &beta, out, ldc ? ldc : p));
     };
-    for (int i = 0; i < mf_.max_iter; ++i)
+    internal::UccsdWindow<internal::DeltaStatus> scf(stream);
+    internal::UccsdWindow<Result> cc(stream);
+    constexpr int chunk = 4;
+    for (int i = 0; i < mf_.max_iter; ++i) {
+        if (i % chunk == 0 && !scf.next())
+            break;
         mf_.step_stages_(ctx, frame, i);
+        if (i % chunk == chunk - 1)
+            scf.publish(snapshot.status_.data().get());
+    }
     start<<<1, 1, 0, stream>>>(c.result, snapshot.status_.data().get());
     if (length) {
         // A transpose on each GEMM rotates the leading AO index to the
@@ -524,7 +515,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
         }
         fock<<<blocks(4 * n * n), 256, 0, stream>>>(c, u, ws.Hcore);
         integrals<<<blocks(std::max(oo, vv) * ov), 256, 0, stream>>>(c, u);
-        initialize<<<blocks(length), 256, 0, stream>>>(c);
+        initialize<<<blocks(length), 256, 0, stream>>>(c, u);
         auto evaluate = [&]() {
             energy<<<blocks(length), 256, 0, stream>>>(c);
             ATV_CUDA_CHECK(cub::DeviceReduce::Sum(
@@ -533,6 +524,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
         };
         evaluate();
         for (int step = 0;; ++step) {
+            if (step % chunk == 0 && !cc.next())
+                break;
             int slot = step % depth;
             dress<<<blocks(ov * ov), 256, 0, stream>>>(c);
             gemm(v, v, oo * v, c.half.data, c.g.data, c.fv.data, true, false,
@@ -585,6 +578,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                 break;
             mix<<<blocks(length), 256, 0, stream>>>(c, slot);
             evaluate();
+            if (step % chunk == chunk - 1)
+                cc.publish(c.result);
         }
     }
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -600,11 +595,11 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
             "CUDA UCCSD: invalid spin-conserving denominator");
     if (r.failed)
         throw std::runtime_error("CUDA UCCSD: nonfinite increment or energy");
-    if (length && !r.steps)
+    if (length && !r.iterations)
         throw std::invalid_argument("CCSD: amplitudes did not converge");
     mf_.energy_ha_ = r.reference;
     mf_.iterations_ = r.scf_steps;
-    result_ = {r.corr, length ? r.total : r.reference, r.steps, true};
+    result_ = {r.corr, length ? r.total : r.reference, r.iterations, true};
     norm_ = r.norm;
     maximum_ = r.maximum;
 }
