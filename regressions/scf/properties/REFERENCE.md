@@ -216,13 +216,22 @@ and maximum raw $|\alpha_{ab}-\alpha_{ba}|\le10^{-10}$ a.u. before averaging.
 The CUDA calculation contracts Cartesian first moments by raising one
 Gaussian exponent in the overlap recurrence, retaining its original
 normalization, then uses the RHF spherical transform where required.
-For each occupied i, four successive coefficient contractions form
+Each panel contains up to eight occupied orbitals. One matrix product
+contracts the first AO index for the panel. A second product and two
+strided batches transform the remaining indices. For each occupied i they form
 (i p | a q) for all orbitals p,q and virtual a. This tile contains both
 (ia|jb) and (ij|ab) and their exchange permutations, so it supplies the
 same singlet Hessian as CPU with O(n³) temporary storage and O(n⁵) total
 transform work. With m occupied-virtual pairs, pivoted LU solves all three
 columns of H U = −B in O(m³) work and O(m²) storage. The reported tensor
 is −4 BᵀU, subject to the CPU residual and reciprocity checks.
+Threads accumulate absolute Hessian row sums across 16-column tiles.
+A parallel maximum gives the infinity norm for the residual bound.
+
+Run `python -m pytest python/tests/test_rhf_polarizability.py` with the
+HF extension. For the six independent comparisons use the acceptance
+rows of `python -m benchmarks.scf.bench_polarizability` with PySCF 2.15.1.
+
 ## Water ESP replay with PySCF 2.15.1
 
 Run `python tools/pin_charges_oracle.py --esp-dir <scratch-directory>`

@@ -8,6 +8,7 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::scf::BasisSet
 
 ::: ATV::cpu::scf::RHF
+::: ATV::cpu::scf::Polarizability
 
 ::: ATV::cpu::scf::SelectedCI
 
