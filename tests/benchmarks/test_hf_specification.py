@@ -89,6 +89,16 @@ def test_spin_square_checks_broken_branch_and_absolute_error():
         hf._checked_spin_square(broken, -0.9108735546, 0.0)
 
 
+def test_rohf_acceptance_covers_the_same_open_shell_cases_for_energy_and_gradient():
+    expected = {("STO-3G", True, "h2_plus"), ("STO-3G", True, "o2_triplet"),
+                ("def2-SVP", False, "o2_triplet")}
+    for capability in ("hf.rohf.energy", "hf.rohf.gradient"):
+        cases = {(row.model["basis"], row.model["cartesian"], system.id)
+                 for row in ROHF.rows if row.capability == capability
+                 for system in row.systems if "acceptance" in system.tiers}
+        assert cases == expected
+
+
 def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
     branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G" and r.task != "spin_square"]
     assert {(r.task, r.model["init_guess"]) for r in branches} == {
