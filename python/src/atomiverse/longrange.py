@@ -1,4 +1,10 @@
-"""Long-range electrostatics — the two halves of one Ewald/PME split.
+"""Long-range electrostatics and Lennard-Jones dispersion.
+
+``PairLJPME(rows, cutoff, alpha, mesh, order=5, mix=LJMix.geometric,
+part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
+charge column. Install it once with a NeighborList in Evaluate or local
+MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
+See the Python guide for a two-type example.
 
 In a periodic cell the Coulomb sum ``sum q_i q_j / r_ij`` converges only
 conditionally: ``1/r`` falls off too slowly to truncate at a cutoff. An
@@ -71,8 +77,8 @@ neutral system is still expressible — insert an explicit zero column.
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
 The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
-``CoulLong`` and ``KSpaceEwald``, and asking for ``KSpacePME`` or
-``KSpacePPPM`` raises ``AttributeError`` naming the flag.
+``CoulLong`` and ``KSpaceEwald``, and asking for a mesh solver or LJ-PME enum
+raises ``AttributeError`` naming the flag.
 For the cutoff (non-Ewald) Coulomb style see
 :data:`atomiverse.potentials.pair.CoulCut`.
 """

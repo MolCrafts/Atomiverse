@@ -342,6 +342,53 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+## Periodic Lennard-Jones dispersion
+
+Use `PairLJPME` with the `kspace` module for unshifted 12–6 Lennard-Jones
+interactions with long-range dispersion. The default `LJPart.full` includes
+both the real and mesh terms. No charge column is needed.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
+    atoms.insert(axis, np.array([2.0, end]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+rows = [av.LJTypeCoeff(0, 0, 0.7, 1.1), av.LJTypeCoeff(1, 1, 1.3, 0.95)]
+pair = av.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
+                    mix=av.LJMix.arithmetic)
+driver = av.Evaluate(units="lj")
+driver.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame.meta["stress"])
+```
+
+Supply one diagonal row per zero-based type, with epsilon in energy units
+and sigma in length units. Epsilon mixes geometrically. Sigma uses the
+geometric mean by default or the arithmetic mean above. An explicit
+cross row such as `av.LJTypeCoeff(0, 1, 1.6, 1.05)` overrides both means.
+Use one cutoff below half the shortest periodic box edge and positive
+`alpha` in inverse length units. Each mesh dimension must cover the spline
+order (3–7, default 5). The box may deform while remaining orthorhombic.
+Keep the mesh, atom population, types and topology fixed.
+
+For a bonded chain, `special=(0, 0, 0.5)` excludes 1–2 and 1–3 interactions
+and halves 1–4 interactions. All three weights default to one and must lie
+in [0, 1]. To inspect the split, run separate evaluations with
+`part=av.LJPart.real` and `part=av.LJPart.reciprocal`. The latter includes
+the self and zero-mode terms. Their energies, forces and extensive virials
+sum to the full result. Use the same pair and neighbor settings with local
+single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
+FFT plans. The MPI launcher cannot serialize this evaluator.
+
 ## Force fields from molpy
 
 molpy composes a force field from LAMMPS-standard styles

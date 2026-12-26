@@ -59,6 +59,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
 ``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
 ``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
+``longrange.PairLJPME``                ``PairLJPME``                  ``cpu::PairLJPME``
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
 ``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
 ``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
