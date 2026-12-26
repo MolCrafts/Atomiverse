@@ -859,6 +859,7 @@ atv_unit_test(cuda/dynamics/test_velocity_verlet.cu REQUIRES MD NEIGHBOR POTENTI
 
 # ── cuda/evaluate ─────────────────────────────────────────────────────
 atv_unit_test(cuda/evaluate/test_evaluate.cu REQUIRES EVALUATE)
+atv_unit_test(cuda/montecarlo/test_mc.cu REQUIRES MC)
 
 # ── cuda/frame ────────────────────────────────────────────────────────
 atv_unit_test(cuda/frame/test_force_codec.cpp)

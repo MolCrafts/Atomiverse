@@ -17,7 +17,7 @@ function(atv_install_headers target)
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_MC)
-        list(APPEND excluded "^cpu/montecarlo/")
+        list(APPEND excluded "^(cpu|cuda)/montecarlo/")
     endif()
     if(NOT ATV_BUILD_MINIMIZER)
         list(APPEND excluded "^(cpu|cuda)/minimize/"
