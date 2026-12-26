@@ -264,6 +264,7 @@ __version__ = "0.1.0"
 # import time (avoids stale editable maps and circular loads).
 _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MD": ("atomiverse.md", "MD"),
+    "Remd": ("atomiverse.md", "Remd"),
     "set_units": ("atomiverse.md", "set_units"),
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
@@ -446,6 +447,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "Remd": "path",
     "BondClass2": "class2",
     "BondClass2Coeff": "class2",
     "AngleClass2": "class2",
@@ -463,6 +465,7 @@ _NAME_DOMAINS: dict[str, str] = {
 # carries, computed on first access in `__getattr__`.
 _PUBLIC: tuple[str, ...] = (
     "MD",
+    "Remd",
     "set_units",
     "units_style",
     "VelocityVerlet",
