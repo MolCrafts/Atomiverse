@@ -902,6 +902,16 @@ cuda = "implemented"
 reason = "The archived C++ comparison and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
 
 [[capabilities]]
+id = "electrodes.pim.scf"
+chapter = "electrodes.md"
+label = "Self-consistent induced dipoles"
+scope = "C++ Evaluate with minimum-image bulk polarization, optional Thole and Tang–Toennies damping, forces and virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
+
+[[capabilities]]
 id = "longrange.ewald-2d"
 chapter = "force-fields.md"
 label = "Open-z point-charge Ewald"
