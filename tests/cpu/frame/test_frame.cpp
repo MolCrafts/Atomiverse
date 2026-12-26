@@ -490,6 +490,31 @@ TEST(Frame, GrowInvalidatesOutstandingSpans) {
     EXPECT_EQ(x2[0], StorageReal(1.0));
 }
 
+TEST(Frame, BuildSpecialListOrdersUniquePartnersByShellThenRow) {
+    cpu::Frame frame(7);
+    for (int i = 0; i < 7; ++i)
+        frame.span(kAtom_tag)[i] = 10 - i;
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 7);
+    frame.add_bond(10, 8, 1);
+    frame.add_bond(10, 9, 1);
+    frame.add_bond(8, 7, 1);
+    frame.add_bond(9, 7, 1);
+    frame.add_bond(7, 6, 1);
+    frame.add_bond(6, 5, 1);
+    frame.build_special_list();
+
+    const auto counts = frame.span(kAtom_nspecial);
+    const auto special = frame.span(kAtom_special);
+    ASSERT_EQ(counts(0, 0), 2);
+    ASSERT_EQ(counts(0, 1), 3);
+    ASSERT_EQ(counts(0, 2), 4);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(special(0, i), 9 - i);
+    EXPECT_EQ(counts(5, 2), 4);
+    EXPECT_EQ(counts(6, 2), 0);
+}
+
 TEST(Frame, AddBondInvalidatesTopologySpans) {
     cpu::Frame frame(2);
     frame.clear_tag_index();

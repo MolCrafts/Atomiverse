@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -1006,29 +1005,31 @@ void Frame::build_special_list() {
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
     int widest = 0;
+    // Stamp visits with the root row so a bounded search never needs
+    // to clear or scan the entire frame between roots.
+    std::vector<int> seen(static_cast<std::size_t>(n), -1);
+    std::vector<int> pending;
     for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
-            }
-        }
         auto& out = rows[static_cast<std::size_t>(root)];
+        pending.clear();
+        pending.push_back(root);
+        seen[root] = root;
+        std::size_t begin = 0;
         for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
+            const auto end = pending.size();
+            for (auto i = begin; i < end; ++i) {
+                for (int next : adjacency[pending[i]]) {
+                    if (seen[next] == root)
+                        continue;
+                    seen[next] = root;
+                    pending.push_back(next);
+                }
+            }
+            // Preserve row order within each shortest-distance shell.
+            std::sort(pending.begin() + end, pending.end());
+            for (auto i = end; i < pending.size(); ++i)
+                out.values.push_back(tags[pending[i]]);
+            begin = end;
             if (depth == 1)
                 out.n12 = static_cast<int>(out.values.size());
             else if (depth == 2)
