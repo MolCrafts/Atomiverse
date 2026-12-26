@@ -326,11 +326,16 @@ E_{\mathrm{corr}} = E_{\mathrm{CASSCF}} - E_{\mathrm{RHF}}.
 \]
 
 CI coefficients \(\mathbf{c}\) come from the dense active-space FCI kernel;
-orbital coefficients \(\mathbf{C}\) are updated by a two-step Newton
+orbital coefficients \(\mathbf{C}\) are updated by a bounded quasi-Newton
 macro-loop on the orbital gradient built from spin-summed 1- and 2-RDMs until
 the generalized Fock is symmetric to tolerance (Roos 1987). State-specific,
 single root. The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
 casci → gradient → check`); `OrbitalGradientConverged` decides.
+The first step checks for negative core–active curvature even when symmetry
+zeros a gradient component. Later steps use inverse BFGS. An uphill trial
+is retried at half the rotation and counts against `max_macro`. Different
+starting orbitals can lead to different stationary states.
+
 `CASSCF{rhf, ncas, nelecas}.run(frame)` overwrites `kEnergy` [eV] and returns
 `CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged}`
 [Hartree] (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:

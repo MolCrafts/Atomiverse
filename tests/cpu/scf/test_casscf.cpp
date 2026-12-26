@@ -1,5 +1,6 @@
 /// @file tests/cpu/scf/test_casscf.cpp
 /// @brief Generalized Fock elements used by the orbital step.
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 
@@ -53,6 +54,40 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
                     EXPECT_NEAR(F(p, q), expected, 1e-12) << p << ", " << q;
                 }
         }
+    }
+}
+TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
+    // Opposite-spin and same-spin pairs distinguish the two exchange terms.
+    CiSolution ci;
+    ci.alphas = ci.betas = {3, 5, 6};
+    ci.c = {0.8, 0, 0, 0, -0.6, 0, 0, 0, 0};
+    xt::xtensor<double, 2> one;
+    xt::xtensor<double, 4> two;
+    make_rdm12(ci, 3, one, two);
+    xt::xtensor<double, 2> h = xt::eye<double>(4);
+    auto g = xt::xtensor<double, 4>::from_shape({4, 4, 4, 4});
+    for (int p = 0; p < 4; ++p)
+        for (int q = 0; q < 4; ++q)
+            for (int r = 0; r < 4; ++r)
+                for (int t = 0; t < 4; ++t)
+                    g(p, q, r, t) =
+                        std::cos((p + 1) * (q + 1) + (r + 1) * (t + 1));
+    const auto F = internal::casscf_fock(h, g, one, two, 1);
+    const auto curvature =
+        internal::casscf_core_active_curvature(h, g, one, two, F, 1);
+    for (int q = 1; q < 4; ++q) {
+        auto slope = [&](double theta) {
+            xt::xtensor<double, 2> U = xt::eye<double>(4);
+            U(0, 0) = U(q, q) = std::cos(theta);
+            U(q, 0) = std::sin(theta);
+            U(0, q) = -U(q, 0);
+            const auto f =
+                internal::casscf_fock(h, ao2mo_full(g, U, 4), one, two, 1);
+            return 2 * (f(q, 0) - f(0, q));
+        };
+        constexpr double delta = 1e-5;
+        EXPECT_NEAR(curvature(0, q - 1),
+                    (slope(delta) - slope(-delta)) / (2 * delta), 1e-8);
     }
 }
 } // namespace

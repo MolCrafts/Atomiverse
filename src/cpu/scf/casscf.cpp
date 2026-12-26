@@ -114,6 +114,42 @@ xt::xtensor<double, 2> internal::casscf_fock(const xt::xtensor<double, 2>& h,
     return F;
 }
 
+xt::xtensor<double, 2> internal::casscf_core_active_curvature(
+    const xt::xtensor<double, 2>& h_mo, const xt::xtensor<double, 4>& g,
+    const xt::xtensor<double, 2>& act1, const xt::xtensor<double, 4>& act2,
+    const xt::xtensor<double, 2>& F, int ncore) {
+    const int ncas = static_cast<int>(act1.shape(0));
+    auto curvature = xt::xtensor<double, 2>::from_shape(
+        {static_cast<std::size_t>(ncore), act1.shape(0)});
+    for (int i = 0; i < ncore; ++i) {
+        double bii = h_mo(i, i);
+        for (int j = 0; j < ncore; ++j)
+            bii += 2 * g(i, i, j, j) - g(i, j, i, j);
+        for (int t = 0; t < ncas; ++t) {
+            const int q = ncore + t;
+            // Half the fixed-CI second derivative of the energy under
+            // C_i' = C_q, C_q' = -C_i, from differentiating F_qi-F_iq.
+            double d = -F(i, i) - F(q, q) + 2 * h_mo(q, q) + act1(t, t) * bii
+                       + 2 * (3 * g(i, q, i, q) - g(i, i, q, q));
+            for (int j = 0; j < ncore; ++j)
+                d += 4 * g(q, q, j, j) - 2 * g(q, j, q, j);
+            for (int u = 0; u < ncas; ++u) {
+                const int U = ncore + u;
+                d -= 2 * act1(t, u) * (3 * g(i, q, i, U) - g(i, i, q, U));
+                for (int v = 0; v < ncas; ++v) {
+                    const int V = ncore + v;
+                    d +=
+                        act1(u, v) * (2 * g(q, q, U, V) - g(q, U, q, V))
+                        + act2(t, t, u, v) * g(i, i, U, V)
+                        + (act2(t, u, t, v) + act2(t, u, v, t)) * g(i, U, i, V);
+                }
+            }
+            curvature(i, t) = 2 * d;
+        }
+    }
+    return curvature;
+}
+
 namespace {
 
 /// @brief exp(K) for antisymmetric K via scaled Taylor (same as SOSCF).
@@ -217,7 +253,7 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
 void CasscfCycle::rotate() {
     if (!have_step)
         return;
-    C = xt::linalg::dot(C, exp_antisymmetric(K));
+    C = xt::linalg::dot(accepted_C, exp_antisymmetric(K));
     have_step = false;
 }
 
@@ -298,7 +334,6 @@ void CasscfCycle::gradient() {
         && e_cas > accepted_energy
                        + 64 * std::numeric_limits<double>::epsilon()
                              * std::max(1.0, std::abs(accepted_energy))) {
-        C = accepted_C;
         K *= 0.5;
         have_step = true;
         return;
@@ -309,35 +344,12 @@ void CasscfCycle::gradient() {
         // Hessian with negative core-active curvature at the RHF seed.
         // Symmetry can make the derivative of a downhill rotation zero.
         double lowest = -gmax;
-        const auto& g = g_mo;
-        for (int i = 0; i < ncore; ++i) {
-            double bii = h_mo(i, i);
-            for (int j = 0; j < ncore; ++j)
-                bii += 2 * g(i, i, j, j) - g(i, j, i, j);
-            for (int t = 0; t < ncas; ++t) {
-                const int q = ncore + t;
-                // Half the fixed-CI second derivative of the energy under
-                // C_i' = C_q, C_q' = -C_i, from differentiating F_qi-F_iq.
-                double d = -F(i, i) - F(q, q) + 2 * h_mo(q, q)
-                           + act1(t, t) * bii
-                           + 2 * (3 * g(i, q, i, q) - g(i, i, q, q));
-                for (int j = 0; j < ncore; ++j)
-                    d += 4 * g(q, q, j, j) - 2 * g(q, j, q, j);
-                for (int u = 0; u < ncas; ++u) {
-                    const int U = ncore + u;
-                    d -= 2 * act1(t, u) * (3 * g(i, q, i, U) - g(i, i, q, U));
-                    for (int v = 0; v < ncas; ++v) {
-                        const int V = ncore + v;
-                        d += act1(u, v) * (2 * g(q, q, U, V) - g(q, U, q, V))
-                             + act2(t, t, u, v) * g(i, i, U, V)
-                             + (act2(t, u, t, v) + act2(t, u, v, t))
-                                   * g(i, U, i, V);
-                    }
-                }
-                if (2 * d < lowest) {
-                    lowest = 2 * d;
-                    unstable = i * ncas + t;
-                }
+        const auto curvature = internal::casscf_core_active_curvature(
+            h_mo, g_mo, act1, act2, F, ncore);
+        for (std::size_t k = 0; k < curvature.size(); ++k) {
+            if (curvature.data()[k] < lowest) {
+                lowest = curvature.data()[k];
+                unstable = k;
             }
         }
         inverse_hessian = xt::zeros<double>({m, m});
@@ -358,7 +370,11 @@ void CasscfCycle::gradient() {
         }
         const double sy =
             std::inner_product(step.begin(), step.end(), y.begin(), 0.0);
-        if (sy > 0) {
+        const double ss =
+            std::inner_product(step.begin(), step.end(), step.begin(), 0.0);
+        const double yy =
+            std::inner_product(y.begin(), y.end(), y.begin(), 0.0);
+        if (sy > std::sqrt(std::numeric_limits<double>::epsilon() * ss * yy)) {
             for (std::size_t k = 0; k < m; ++k)
                 by[k] = std::inner_product(y.begin(), y.end(),
                                            &inverse_hessian(k, 0), 0.0);

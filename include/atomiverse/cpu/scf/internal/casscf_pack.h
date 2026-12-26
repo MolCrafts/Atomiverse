@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/casscf_pack.h
-/// @brief Private pack-based CASSCF entry (active-space FCI + orbital Newton).
+/// @brief Private pack-based CASSCF entry (active-space FCI + orbital quasi-Newton).
 #pragma once
 
 #include "atomiverse/cpu/scf/casscf.h"

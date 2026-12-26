@@ -5,7 +5,7 @@
 /// is the engine that loop calls. The step order is PySCF
 /// `pyscf/mcscf/mc1step.py` `kernel`: `rotate_mo`, then `casci`, then the
 /// orbital gradient `gen_g_hop` packs from the generalized Fock. The
-/// rotation generator is the damped inverse BFGS step,
+/// rotation generator is the bounded inverse BFGS step,
 /// not `rotate_orb_cc`'s augmented-Hessian micro-iterations.
 ///
 /// Nothing here sets a converged flag.

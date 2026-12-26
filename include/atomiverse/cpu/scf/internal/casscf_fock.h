@@ -19,4 +19,17 @@ xt::xtensor<double, 2> casscf_fock(const xt::xtensor<double, 2>& h,
                                    const xt::xtensor<double, 2>& one,
                                    const xt::xtensor<double, 4>& two, int core);
 
+/// @brief Fixed-CI diagonal orbital Hessian at the starting orbitals.
+/// @param h_mo One-electron integrals [Ha].
+/// @param g Chemist-ordered two-electron integrals [Ha].
+/// @param act1 Spin-summed active one-particle density.
+/// @param act2 Spin-summed active two-particle density.
+/// @param F Generalized Fock matrix [Ha].
+/// @param ncore Number of doubly occupied inactive orbitals.
+/// @return Curvature [Ha] indexed by core and active orbital.
+xt::xtensor<double, 2> casscf_core_active_curvature(
+    const xt::xtensor<double, 2>& h_mo, const xt::xtensor<double, 4>& g,
+    const xt::xtensor<double, 2>& act1, const xt::xtensor<double, 4>& act2,
+    const xt::xtensor<double, 2>& F, int ncore);
+
 } // namespace ATV::cpu::scf::internal

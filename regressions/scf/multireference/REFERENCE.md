@@ -597,7 +597,7 @@ done
 
 PySCF's `mcscf/mc1step.py:kernel` optimizes nonredundant rotations with
 an augmented Hessian. Atomiverse solves the same active CI problem at each
-macroiteration and uses a bounded diagonal Newton step on the orbital
+macroiteration and uses a bounded inverse BFGS step on the orbital
 gradient \(2(F_{pq}-F_{qp})\). The live comparison sets both orbital
 thresholds to 1e-8 Ha. Atomiverse tests the maximum component. PySCF
 tests the norm, energy change (1e-12 Ha), density change (3e-8) and
@@ -649,7 +649,7 @@ F_{pv}=\sum_u B_{pu}\gamma_{uv}+\sum_{uxy}(pu|xy)\Gamma_{uvxy}.
 External columns vanish. The implementation packs the two terms of the
 active columns into a single dot product per element and uses BLAS for
 the rectangular blocks. Within each orbital group only diagonal entries
-enter the Newton denominator. For \(n\) orbitals, \(c\) core and \(a\)
+enter the initial preconditioner. For \(n\) orbitals, \(c\) core and \(a\)
 active, the contraction costs at most
 \(O(n(c^2+ca^2+a^4))\) operations and \(O(n^2+na^3)\) scratch,
 excluding the existing MO integrals. This avoids the full four-index
@@ -660,3 +660,49 @@ For a larger orbital optimization, use the same water geometry and add
 32 helium atoms at \((\pm(3.2+3i),0,0)\) Å for \(i=0,\ldots,15\).
 Keep the same CAS(2,2) row parameters with a 150-macroiteration cap in
 both programs. Compare all three energies at the same absolute tolerances.
+
+#### Symmetry-stationary core–active rotation
+
+The RHF seed can have a vanishing first derivative along a downhill
+direction. At fixed CI coefficients differentiate the contraction above
+with \(C_i'=C_q, C_q'=-C_i\) for each core–active pair. The initial
+diagonal curvature is \(2(F'_{qi}-F'_{iq})\), the same observable as
+the orbital diagonal in PySCF's `mcscf/mc1step.py:gen_g_hop`.
+This costs \(O(ca(c+a^2))\). When the most negative diagonal has
+magnitude greater than the largest gradient component, start with
+0.5 rad along that direction, choosing the sign for descent.
+Otherwise use the preconditioned gradient.
+
+For \(m\) independent rotations, update the inverse Hessian with the
+accepted generator \(s\) and derivative difference \(y\) in MO pair
+coordinates. The inverse BFGS formula
+\(B'=(I-\rho s y^T)B(I-\rho y s^T)+\rho ss^T\), with
+\(\rho=1/(s^Ty)\), costs \(O(m^2)\) time and storage. Skip nonpositive
+or numerically unresolved curvature. Scale the direction to at most
+0.5 rad per component and halve uphill steps from the last accepted
+orbitals. The original orbital gradient still determines convergence.
+
+PySCF 2.15.1 gave RHF −98.5418927329103 Ha, CASSCF −98.5841911073249 Ha
+and correlation −0.04229837441459949 Ha in 30 macroiterations for this
+13-atom STO-3G input. Replay both public adapters at the row's 1e-8 Ha
+absolute limits.
+
+```python
+from benchmarks.scf.bench_casscf import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0].model_copy(deep=True)
+row.model.update(ncas=6, nelecas=6, max_macro=200)
+system = row.systems[1]
+system.atomic_numbers.extend([1, 1] + [2] * 8)
+system.positions_angstrom.extend([[0, -0.37, 4], [0, 0.37, 4]])
+system.positions_angstrom.extend(
+    [[sign * (3.2 + 3 * i), 0, 0] for i in range(4) for sign in (-1, 1)]
+)
+cpu, oracle = row.participants
+actual = atv_adapter(row, system, cpu, 1)()["observables"]
+reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+print(actual, reference)
+for check in row.checks:
+    assert abs(actual[check.observable] - reference[check.observable]) <= check.atol
+```
