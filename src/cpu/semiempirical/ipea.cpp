@@ -298,7 +298,7 @@ bool screened(double a, double b, double r2) {
 }
 
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
-                     const double B[3], linalg::RealMatrix& S, double scale,
+                     const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
@@ -321,8 +321,8 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                 }
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
-            S(nu, mu) = S(mu, nu) = scale * sij;
-            H(nu, mu) = H(mu, nu) = scale * sij * hij;
+            S(nu, mu) = S(mu, nu) = sij;
+            H(nu, mu) = H(mu, nu) = sij * hij;
         }
     }
 }
@@ -428,6 +428,27 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
     sys.cn.resize(n_at);
 }
 
+double pair_hscale(const IpeaSystem& sys, int i, int j) {
+    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
+    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
+    if (si.atom == sj.atom)
+        return 1.0;
+    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
+    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
+    const double dx = Ai[0] - Bj[0];
+    const double dy = Ai[1] - Bj[1];
+    const double dz = Ai[2] - Bj[2];
+    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
+    const double pi = 1.0 + si.shpoly * rr;
+    const double pj = 1.0 + sj.shpoly * rr;
+    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
+    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
+    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
+    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
+    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
+}
+
 void update_geometry(IpeaSystem& sys, const StorageReal* x,
                      const StorageReal* y, const StorageReal* z,
                      const int* type) {
@@ -473,24 +494,8 @@ void update_geometry(IpeaSystem& sys, const StorageReal* x,
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double* Bj =
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
-            double hij = 0.5 * (si.h + sj.h);
-            if (si.atom != sj.atom) {
-                const double dx = Ai[0] - Bj[0];
-                const double dy = Ai[1] - Bj[1];
-                const double dz = Ai[2] - Bj[2];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-                const double pi = 1.0 + si.shpoly * rr;
-                const double pj = 1.0 + sj.shpoly * rr;
-                const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-                const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-                const int ish =
-                    i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-                const int jsh =
-                    j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-                hij *= hscale_pair(ea, ish, eb, jsh) * pi * pj;
-            }
-            add_shell_block(si, Ai, sj, Bj, sys.S, 1.0, sys.H0, hij);
+            const double hij = 0.5 * (si.h + sj.h) * pair_hscale(sys, i, j);
+            add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
         }
     }
 
@@ -644,15 +649,15 @@ struct IPEA::Workspace {
     internal::IpeaOrbitals solver;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
-    std::vector<double> dEdh, q_at, q_out, occ;
+    std::vector<double> q_at, q_out, occ;
     internal::ChargeMixer mixer;
     linalg::RealMatrix H;
     SccOut out;
 
     Workspace(IpeaSystem basis, const int* type, double beta)
         : sys(std::move(basis)), solver(sys.n_ao), forces(sys.n_at),
-          gradient(sys.n_at), dEdh(sys.n_sh), q_at(sys.n_at), q_out(sys.n_sh),
-          occ(sys.n_ao), mixer(beta, 6) {
+          gradient(sys.n_at), q_at(sys.n_at), q_out(sys.n_sh), occ(sys.n_ao),
+          mixer(beta, 6) {
         mixer.reset(sys.n_sh, beta);
         d3.resize(sys.n_at);
         std::copy_n(type, sys.n_at, d3.z.begin());
@@ -783,27 +788,6 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
 
 namespace {
 
-double pair_hscale(const IpeaSystem& sys, int i, int j) {
-    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-    if (si.atom == sj.atom)
-        return 1.0;
-    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
-    const double dx = Ai[0] - Bj[0];
-    const double dy = Ai[1] - Bj[1];
-    const double dz = Ai[2] - Bj[2];
-    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-    const double pi = 1.0 + si.shpoly * rr;
-    const double pj = 1.0 + sj.shpoly * rr;
-    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
-}
-
 double dgamma_ko_dr(double r, double eta_a, double eta_b) {
     if (r < 1e-14)
         return 0;
@@ -816,7 +800,7 @@ double dgamma_ko_dr(double r, double eta_a, double eta_b) {
 
 // dE/dR [Hartree/Bohr] of the IPEA energy at frozen SCC density.
 void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
-                      std::vector<double>& dEdcn, std::vector<double>& dEdh,
+                      std::vector<double>& dEdcn,
                       std::vector<std::array<double, 3>>& g) {
     const int n_at = sys.n_at;
     std::fill(g.begin(), g.end(), std::array<double, 3>{});
@@ -824,23 +808,18 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
     const auto& W = scc.W;
     const auto& q = scc.q;
 
-    std::fill(dEdh.begin(), dEdh.end(), 0.);
     for (int i = 0; i < sys.n_sh; ++i) {
+        double dEdh = 0;
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         for (int j = 0; j < sys.n_sh; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double scale = pair_hscale(sys, i, j);
             for (int ia = 0; ia < si.nao; ++ia)
                 for (int ja = 0; ja < sj.nao; ++ja)
-                    dEdh[static_cast<std::size_t>(i)] +=
-                        P(si.ao0 + ia, sj.ao0 + ja) * scale
-                        * sys.S(si.ao0 + ia, sj.ao0 + ja);
+                    dEdh += P(si.ao0 + ia, sj.ao0 + ja) * scale
+                            * sys.S(si.ao0 + ia, sj.ao0 + ja);
         }
-    }
-    for (int i = 0; i < sys.n_sh; ++i) {
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        dEdcn[static_cast<std::size_t>(si.atom)] +=
-            dEdh[static_cast<std::size_t>(i)] * (-si.kcn);
+        dEdcn[si.atom] -= dEdh * si.kcn;
     }
 
     for (int i = 0; i < sys.n_sh; ++i) {
@@ -1071,7 +1050,7 @@ void IPEA::launch(const LaunchContext& ctx) {
 
     // Consume the neutral density before reusing the SCC buffers for ions.
     if (do_f)
-        nuclear_gradient(sys, w.out, type, d3.dedcn, w.dEdh, w.gradient);
+        nuclear_gradient(sys, w.out, type, d3.dedcn, w.gradient);
     // Geometry-only repulsion and D3 cancel in both vertical differences.
     const double kt = units::kB_ev_per_k * kIpeaEtempK / kHa2eV;
     if (compute_vip)
