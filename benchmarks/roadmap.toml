@@ -324,11 +324,11 @@ reason = "Periodic lattice/truncation model and independent oracle not migrated.
 id = "hf.periodic.krhf"
 chapter = "hartree-fock.md"
 label = "k-point RHF"
-scope = "H2/STO-3G KRHF with integer and Fermi occupations on 1x1x2, 2x1x1 and 2x1x2 meshes."
+scope = "CPU and partial CUDA public periodic surfaces need separate matched model and residency rows."
 rows = []
 cpu = "pending_migration"
 cuda = "pending_migration"
-reason = "Standalone Fermi filling has a paired PySCF 2.15.1 client. Nested CUDA smearing and benchmark qualification remain open."
+reason = "CPU and partial CUDA public periodic surfaces need separate matched model and residency rows."
 
 [[capabilities]]
 id = "hf.periodic.kuhf"
