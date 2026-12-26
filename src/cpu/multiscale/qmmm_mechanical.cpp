@@ -26,8 +26,7 @@ void QmmmMechanical::launch(const LaunchContext& ctx) {
         vdw_.cross(ctx.frame, sub_.qm_rows(),
                    ctx.forces_requested && ctx.runtime.exec.forces_requested,
                    ctx.runtime.units.coulomb_constant());
-    ctx.frame.meta.get(kEnergy) += e_vdw_ + e_coul_;
-    // Classical terms are not electronic.
+    ctx.frame.meta.get(kEnergy) += last_mm_energy();
 }
 
 } // namespace cpu

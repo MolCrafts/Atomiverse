@@ -12,6 +12,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -179,7 +180,7 @@ rust::Vec<std::uint64_t> topology_column(const molrs::FrameRef& src,
 
 std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
                                   const char* key, int n,
-                                  const std::vector<TagInt>& tags) {
+                                  std::span<const TagInt> tags) {
     const auto rows = topology_column(src, block, key, n);
     std::vector<TagInt> result;
     result.reserve(rows.size());
@@ -289,22 +290,19 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     const int na = topology_rows(src, "angles");
     const int nd = topology_rows(src, "dihedrals");
     const int ni = topology_rows(src, "impropers");
-    const TagInt* atom_tags = frame.span(kAtom_tag).data();
+    const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), x.size());
     // Strictly increasing tags prove uniqueness without a hash table. For
     // topology-free QM/MM runs the runtime builds an index on demand if a
     // mounted component requires one. Standalone imports keep their index.
     const bool topology = nb || na || nd || ni;
     if (!qm_mask || topology
-        || std::adjacent_find(atom_tags, atom_tags + n, std::greater_equal<>())
-               != atom_tags + n) {
+        || std::adjacent_find(tags.begin(), tags.end(), std::greater_equal<>())
+               != tags.end()) {
         frame.rebuild_tag_index(0, n);
         if (frame.meta.get(kTagIndex).size() != x.size())
             throw std::runtime_error(
                 "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
     }
-    std::vector<TagInt> tags;
-    if (topology)
-        tags.assign(atom_tags, atom_tags + n);
     if (nb > 0) {
         auto atomi = endpoint_tags(src, "bonds", "atomi", nb, tags);
         auto atomj = endpoint_tags(src, "bonds", "atomj", nb, tags);
