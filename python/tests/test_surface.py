@@ -33,7 +33,7 @@ namespace (pinned per row in test_namespaces.py):
   and their four movers (``TranslateMove``, ``VolumeMove``,
   ``InsertDeleteMove``, ``MoveSelector``) are public top-level names
   beside the MD surface.
-* Vibrational analysis (spec py-vib): ``Hessian`` and ``HessianResult``
+* Molecular and crystal vibration drivers and results
   are public top-level names beside the Monte Carlo surface.
 * Static finite elements: ``StaticProblem`` and its elements, weak forms and
   linear solvers are public top-level names.
@@ -134,6 +134,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MinimizeResult",
         "PairLJCut",
         "PairLJCutCoulLong",
+        "GbObc2",
         "BondClass2",
         "BondClass2Coeff",
         "AngleClass2",
@@ -152,6 +153,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "NeighborList",
         "BondHarmonic",
         "AngleHarmonic",
+        "AngleCharmm",
         "DihedralMultiHarmonic",
         "Thermo",
         "XYZ",
@@ -226,6 +228,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "CudaUHF",
         "Hessian",
         "HessianResult",
+        "Phonon",
+        "PhononResult",
+        "PhononDispersion",
+        "PhononDispersionResult",
         "StaticProblem",
         "LinearTetrahedron",
         "QuadraticTetrahedron",
@@ -255,6 +261,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "AngleCosine",
         "FixEfield",
         "ChargingWork",
+        "QEq",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
         "ImproperCvff",
         # Thermostatted NEMD of molten salts (spec nemd-thermostats, CPU):
@@ -316,9 +323,15 @@ _MC_NAMES: tuple[str, ...] = (
     "LinearKineticSolver",
 )
 
-#: The vibrational-analysis surface (spec py-vib): the finite-difference
-#: Hessian driver and its result type, both unconditional.
-_VIB_NAMES: tuple[str, ...] = ("Hessian", "HessianResult")
+#: Molecular and periodic vibration exports.
+_VIB_NAMES: tuple[str, ...] = (
+    "Hessian",
+    "HessianResult",
+    "Phonon",
+    "PhononResult",
+    "PhononDispersion",
+    "PhononDispersionResult",
+)
 
 #: The geometry-optimization growth of spec py-minimize-full: the two new
 #: optimizers, the four variable-cell relaxers and the two cell-relax
@@ -403,7 +416,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 148
+        assert len(_CANONICAL_ALL) == 155
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -677,7 +690,7 @@ class TestMonteCarloSurface:
 
 @needs("ATV_BUILD_VIB")
 class TestVibrationSurface:
-    """``Hessian`` / ``HessianResult`` are unconditional names.
+    """Molecular and crystal vibration names are unconditional.
 
     Same contract as the Monte Carlo surface, not the PW one:
     ``ATV_BUILD_VIB`` defaults ON (``cmake/AtvProductModules.cmake:27``)
@@ -692,9 +705,9 @@ class TestVibrationSurface:
         vibration = importlib.import_module("atomiverse.vibration")
         assert getattr(av, name) is getattr(vibration, name)
 
-    def test_vibration_module_exports_the_two_names(self) -> None:
-        """``atomiverse.vibration.__all__`` is exactly the driver and its
-        result type — no workspace, no component chain, no config bag."""
+    def test_vibration_module_exports_the_public_names(self) -> None:
+        """``atomiverse.vibration.__all__`` is exactly the drivers and their
+        result types — no workspace, no component chain, no config bag."""
         vibration = importlib.import_module("atomiverse.vibration")
         assert set(vibration.__all__) == set(_VIB_NAMES)
 
