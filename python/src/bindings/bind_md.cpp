@@ -17,6 +17,7 @@
 /// launcher TaskSpec path stays byte-compatible. ``MdHandle`` materializes the
 /// real C++ components on each setter and records the mirror entry.
 
+#include "atomiverse/cpu/electrodes/charging_work.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
@@ -133,6 +134,7 @@ struct MdHandle {
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
 
     python::SoftTerms soft_terms;
+    bool charging_work = false;
     cpu::md::MD driver;
     std::vector<MDComponentEntry> mirror;
 
@@ -443,6 +445,8 @@ struct MdHandle {
     /// later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
+        if (charging_work)
+            require_charging_work_inputs(*frame, driver.units().name());
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -625,6 +629,18 @@ void bind_md(nb::module_& m) {
             nb::arg("rate"), nb::arg("direction"), nb::arg("tchain") = 1,
             "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
             "engineering rate [1/time], direction 0..5, chain length tchain.");
+
+    nb::class_<cpu::electrodes::ChargingWork>(
+        m, "ChargingWork",
+        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
+        "solving charges. Supply unique electrode_types (atoms.type_id) and "
+        "matching potential_V in volts. Unlisted types contribute zero. "
+        "Requires "
+        "atoms.charge in e, metal units and a local run.")
+        .def(nb::init<std::vector<int>, std::vector<double>>(),
+             nb::arg("electrode_types"), nb::arg("potential_V"))
+        .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
+                     "Charging work at the last evaluation [eV].");
 
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",
@@ -1362,6 +1378,13 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
+            self.set_local_evaluator(work, "ChargingWork", true);
+            self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     python::bind_soft_pairs<cpu::PairLJSoft, cpu::PairCoulSoft>(
         md, [](MdHandle& self, auto& pair, bool coulomb) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",

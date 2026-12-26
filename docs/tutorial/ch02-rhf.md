@@ -327,6 +327,47 @@ cpu::scf::EOMEECCSDResult eom =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.eom_ee_ccsd(frame, /*n_states=*/1);
 ```
 
+## Check whether a converged RHF state is stable
+
+Stretching H₂ can make a converged RHF solution unstable to spin separation.
+This example uses a bond length of 1.5 Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.5]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = av.RHF("STO-3G", tol=1e-12)
+rhf.run(frame)
+result = av.Stability(rhf).run()
+print(result.internal_stable, result.external_stable)  # True False
+print(result.internal_eigenvalue, result.external_eigenvalue)  # Hartree
+```
+
+`Stability` reads the latest converged determinant without repeating SCF or
+writing the Frame. It requires real closed-shell RHF with integer occupations
+and at least one occupied and one virtual orbital. The lowest singlet and
+triplet $A+B$ eigenvalues measure stability within RHF and toward UHF,
+respectively. A value below −1e−8 Ha signals instability. This analysis
+excludes complex orbital rotations.
+
+`result.rotated_C` returns an independent NumPy matrix with AO rows and MO
+columns. For an external instability it gives an alpha orbital seed for UHF.
+The largest generator component has magnitude 20 degrees. Keep the original
+beta orbitals. For an externally stable state the matrix contains the
+original RHF coefficients. The mode sign is arbitrary.
+
 ## TDHF, CIS(D), and G0W0
 
 Full TDHF, CIS(D), and spectral G0W0 are not members of `RHF`.
