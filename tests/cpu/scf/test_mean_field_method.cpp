@@ -330,7 +330,9 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     auto frame = make_h2o();
     constexpr auto basis = BasisSet::STO3G;
     constexpr int charge = 1, n_alpha = 5, n_beta = 4;
-    const internal::IntegralWorkspace ints{frame, basis, charge, false};
+    // The explicit AO density must use the same unit-norm contractions as UHF.
+    const internal::IntegralWorkspace ints{
+        frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
     const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
     const internal::DensityBuilder density;
     SCFInitialGuess guess;
@@ -356,6 +358,24 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
                              - explicit_aufbau.determinant().density(spin)))(),
             1e-11);
     }
+}
+
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
+    cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 11;
+    UHF hcore{BasisSet::Pople631G, 6, 5};
+    UHF fallback{BasisSet::Pople631G, 6, 5};
+    fallback.init_guess = InitGuess::MINAO;
+    ::testing::internal::CaptureStdout();
+    for (auto* method : {&hcore, &fallback}) {
+        method->max_iter = 1;
+        method->set_threads(1);
+        method->run(frame);
+    }
+    EXPECT_NE(::testing::internal::GetCapturedStdout().find(
+                  "MINAO unavailable for Z=11, using Hcore"),
+              std::string::npos);
+    EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
 #ifdef ATV_HAS_EVALUATE

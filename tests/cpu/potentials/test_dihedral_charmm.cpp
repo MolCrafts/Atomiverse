@@ -135,3 +135,43 @@ TEST(DihedralCharmm, ProfileCategoryIsBond) {
     EXPECT_EQ(cpu::DihedralCharmm({0.2}, {2}, {0.0}).profile_category(),
               ProfileCategory::bond);
 }
+
+TEST(DihedralCharmm, ConstructorRejectsMalformedEndpointParameters) {
+    auto check = [](std::vector<double> weights,
+                    std::vector<LJTypeCoeff> rows) {
+        EXPECT_THROW(cpu::DihedralCharmm({0}, {1}, {0}, weights, rows),
+                     std::invalid_argument);
+    };
+    for (double w : {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN()})
+        check({w}, {{0, 0, 1, 1}});
+    check({}, {{0, 0, 1, 1}});
+    check({1}, {});
+    check({1}, {{0, 0, 1, 1, 3}});
+    check({1}, {{0, 1, 1, 1}, {1, 0, 1, 1}});
+    check({1}, {{-1, 0, 1, 1}});
+    check({1}, {{0, 0, 1, INFINITY}});
+}
+
+TEST(DihedralCharmm, LaunchAddsPairBeyondHalfBoxEvenWhenAngleIsSingular) {
+    auto f = make_right_angle_dihedral();
+    f.box = cpu::Box::cubic(10);
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_x)[i] = (9 + 2 * i) % 10;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+        f.span(kAtom_charge)[i] = 1;
+        if (i)
+            f.add_bond(i - 1, i, 0);
+    }
+    f.build_special_list();
+    cpu::Context ctx;
+    cpu::DihedralCharmm term({0}, {1}, {0}, {0.5}, {{0, 0, 0, 1}});
+    term.build({ctx, f});
+    term.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(f.meta.get(kEnergyPair), 1. / 12, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), 1. / 12, 1e-12);
+    EXPECT_EQ(f.meta.get(kEnergyDihedral), 0);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -1. / 72, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[3], 1. / 72, 1e-12);
+    EXPECT_NEAR(f.meta.get(kStress)[0], 1. / 12, 1e-12);
+    term.destroy({ctx, f});
+}
