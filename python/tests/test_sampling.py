@@ -97,20 +97,34 @@ def test_bidirectional_work_invalid_temperature(temperature):
         list(bidirectional_work(a, a, [], [], temperature=temperature))
 
 
-def test_bidirectional_work_invalid_input(frame):
-    a = av.Evaluate(units="real").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+@pytest.fixture
+def endpoint():
+    return av.Evaluate(units="real").set_evaluator(
+        av.BondHarmonic([0.0, 1.0], [0.0, 0.0])
+    )
+
+
+def test_bidirectional_work_invalid_input(frame, endpoint):
     samples = [("one", frame)]
     with pytest.raises(ValueError, match="distinct"):
-        list(bidirectional_work(a, a, [], [], temperature=300, endpoint_b="A"))
+        list(
+            bidirectional_work(
+                endpoint, endpoint, [], [], temperature=300, endpoint_b="A"
+            )
+        )
     with pytest.raises(ValueError, match="unit style"):
-        list(bidirectional_work(a, av.Evaluate(units="lj"), [], [], temperature=300))
+        list(
+            bidirectional_work(
+                endpoint, av.Evaluate(units="lj"), [], [], temperature=300
+            )
+        )
     with pytest.raises(ValueError, match="duplicate"):
-        list(bidirectional_work(a, a, samples * 2, [], temperature=300))
+        list(bidirectional_work(endpoint, endpoint, samples * 2, [], temperature=300))
     with pytest.raises(ValueError, match="snapshot ID"):
-        list(bidirectional_work(a, a, [("", frame)], [], temperature=300))
+        list(bidirectional_work(endpoint, endpoint, [("", frame)], [], temperature=300))
     frame.meta["units_style"] = "metal"
     with pytest.raises(ValueError, match="snapshot unit"):
-        list(bidirectional_work(a, a, samples, [], temperature=300))
+        list(bidirectional_work(endpoint, endpoint, samples, [], temperature=300))
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -172,11 +186,10 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
         _assert_unchanged(source, before)
 
 
-def test_bidirectional_work_rejects_nonfinite_energy(frame):
-    a = av.Evaluate(units="real").set_evaluator(av.BondHarmonic([0.0, 1.0], [0.0, 0.0]))
+def test_bidirectional_work_rejects_nonfinite_energy(frame, endpoint):
     frame["atoms"]["x"][1] = np.nan
     with pytest.raises(ValueError, match="nonfinite"):
-        list(bidirectional_work(a, a, [(1, frame)], [], temperature=300))
+        list(bidirectional_work(endpoint, endpoint, [(1, frame)], [], temperature=300))
 
 
 @pytest.mark.skipif(not hasattr(_cpp, "_CudaEvaluate"), reason="needs ATV_BUILD_CUDA")

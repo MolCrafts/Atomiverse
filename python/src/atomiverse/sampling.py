@@ -31,7 +31,6 @@ class WorkRecord:
 
 def _topology(frame: Frame):
     """Compare fixed atom order and all bonded tables, including their types."""
-    atoms = frame["atoms"]
     identity = (
         "tag",
         "id",
@@ -43,19 +42,18 @@ def _topology(frame: Frame):
         "charge",
     )
 
+    n_atoms = frame["atoms"].n_rows
     tables = {}
     for name in ("atoms", "bonds", "angles", "dihedrals", "impropers"):
         if name not in frame:
             continue
         block = frame[name]
-        columns = {}
+        columns = tables[name] = {}
         for key in block:
-            if name == "atoms" and key not in identity:
-                continue
-            column = block[key]
-            columns[key] = column.dtype, column.tobytes()
-        tables[name] = columns
-    return atoms.n_rows, tables
+            if name != "atoms" or key in identity:
+                column = block[key]
+                columns[key] = column.dtype, column.tobytes()
+    return n_atoms, tables
 
 
 def bidirectional_work(
