@@ -502,6 +502,12 @@ The vacuum case uses the uniform external-field coupling. These checks
 use fixed charges at fixed volume and make no MetalWalls binary claim.
 
 Build the standalone C++20 client against the FP64 Atomiverse library.
+The single-rank CUDA replay uses `ATV::cuda::md::FixDfield` at
+`post_force` and `ATV::cuda::md::ClassicalPolarization` at `end_of_step`.
+Both require an orthorhombic cell. The observer and feedback require
+positive volume. Only z has feedback, so x and y retain their imposed
+fields. Read the two samples after `MD::run` returns.
+
 For the CUDA replay, compile the same file as CUDA C++20 with
 `DFIELD_CUDA` defined. Feed each executable the same literature records
 in printed order and compare corresponding output columns using the

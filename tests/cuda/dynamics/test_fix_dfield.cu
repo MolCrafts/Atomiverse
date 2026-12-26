@@ -23,11 +23,13 @@ class FixDfield : public ::testing::Test {
         for (int i = 0; i < n; ++i) {
             host.span(kAtom_mass)[i] = 1;
             host.span(kAtom_tag)[i] = i + 1;
-            host.span(kAtom_charge)[i] = i % 2 ? -1 : 1;
+            // Separate opposite charges across blocks. Their common image
+            // shift cancels, leaving the small moment and the unpaired tail.
+            host.span(kAtom_charge)[i] = i < n / 2 || i == n - 1 ? 1 : -1;
             host.span(kAtom_x)[i] = i % 11;
             host.span(kAtom_y)[i] = i % 13;
             host.span(kAtom_z)[i] = i % 17;
-            host.span(kAtom_image)(i, 2) = i % 3 - 1;
+            host.span(kAtom_image)(i, 2) = i % 3 - 1 + (i == n - 1 ? 0 : 4096);
             host.span(kAtom_fx)[i] = host.span(kAtom_fy)[i] =
                 host.span(kAtom_fz)[i] = 0;
         }
