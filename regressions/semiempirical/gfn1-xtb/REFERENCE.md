@@ -232,7 +232,8 @@ U = A + TS to 10⁻¹⁰ eV using the method diagnostics.
 
 Absolute tolerances are 1e-4 eV for A, 1e-4 eV/Å
 per force component, 1e-5 e per occupation and charge, 1e-9 e for each
-electron total, and 1e-11 e for the shell residual. Enforcing integer filling
+electron total, and a finite shell residual in [0, 1e-11) e. At 0 K,
+methane must also match the xtb 6.8.0 free energy within 2e-11 eV. Enforcing integer filling
 or omitting entropy fails methane free energy at 10000 K. Using integer W
 alone fails the first hydrogen x force there.
 
@@ -307,7 +308,7 @@ result to 1e-9 relative, including exact agreement when the CPU gives zero.
 Four immutable element rows include the projected H 2s contraction. A device
 prefix sum assigns the AO ranges. The overlap eigendecomposition gives
 X = U diag(λ⁻¹ᐟ²) Uᵀ once per geometry. A conditional CUDA graph iterates
-Xᵀ H X, filling, P and shell excess while the maximum residual exceeds
+Xᵀ H X, filling, P and shell excess while the maximum residual equals or exceeds
 the requested tolerance. A sticky error terminates the graph and prevents
 publication. The bordered Anderson system retains up to six residuals,
 dropping the oldest on a singular pivot. This costs O(N³) per step and

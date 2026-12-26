@@ -23,6 +23,7 @@ def check(pin, row):
         gate(f"force {i}", f, -g * 27.211386245988 * 1.8897261245650618, 1e-4)
     if pin["temperature_K"] == 0:
         if pin["case"] == "ch4":
+            gate("6.8.0 energy", a, pin["free_energy_Eh"] * 27.211386245988, 2e-11)
             gate("6.7.1 energy", a, -4.274232224875 * 27.211386245988, 0.020)
         elif pin["case"] == "h2o":
             gate("6.7.1 energy", a, -5.768641651774 * 27.211386245988, 0.005)
@@ -39,7 +40,8 @@ def check(pin, row):
     ne = round(sum(pin["occupations"]))
     gate("count", sum(occ), ne, 1e-9)
     gate("trace", trace, ne, 1e-9)
-    gate("SCC", residual, 0, 1e-11)
+    if not 0 <= residual < 1e-11:
+        raise ValueError(("invalid SCC residual", residual))
     if not math.isfinite(entropy) or entropy < 0:
         raise ValueError("invalid entropy")
 

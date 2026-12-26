@@ -440,11 +440,16 @@ struct ThermalScc {
                         q_out[static_cast<std::size_t>(i)] = pop - si.n0;
                     }
                     out.residual = 0;
-                    for (int i = 0; i < sys.n_sh; ++i)
-                        out.residual = std::max(
-                            out.residual,
-                            std::fabs(q_out[static_cast<std::size_t>(i)]
-                                      - q[static_cast<std::size_t>(i)]));
+                    for (int i = 0; i < sys.n_sh; ++i) {
+                        const auto shell = static_cast<std::size_t>(i);
+                        const double delta = std::fabs(q_out[shell] - q[shell]);
+                        // Preserve invalid inputs for SccResidual::accepts().
+                        if (!std::isfinite(delta)) {
+                            out.residual = delta;
+                            break;
+                        }
+                        out.residual = std::max(out.residual, delta);
+                    }
                 }});
         scc.on(Phase::mix).add(SccStep{Phase::mix, "scc_mix", [this] {
                                            out.q =
@@ -483,7 +488,7 @@ struct ThermalScc {
             throw std::runtime_error(
                 "GFN1: SCC did not converge in " + std::to_string(max_scc)
                 + " iterations (residual " + std::to_string(out.residual)
-                + " e > scc_tol " + std::to_string(scc_tol)
+                + " e >= scc_tol " + std::to_string(scc_tol)
                 + "); raise max_scc or lower mix_beta");
 
         // At fixed N the occupation derivative cancels against -T dS.

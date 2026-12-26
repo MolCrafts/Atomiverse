@@ -39,7 +39,9 @@ int thermal() {
         displaced.span(kAtom_x)[0] += 0.01;
         ev.run(displaced);
         ev.run(f);
-        if (!std::cin || !(m.last_scc_residual() <= 1e-11))
+        if (!std::cin
+            || !(0 <= m.last_scc_residual()
+                 && m.last_scc_residual() < m.scc_tol))
             return 1;
         // Compare the default to explicit zero, and verify energy-only reuse
         // of the same thermodynamic state at every temperature.

@@ -14,6 +14,7 @@
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_filling.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
@@ -298,13 +299,8 @@ __device__ bool coefficients(State& st) {
     }
     return true;
 }
-struct ResidualThreshold {
-    double tolerance;
-    __host__ __device__ Verdict operator()(double residual) const {
-        return residual > tolerance ? Verdict::Continue : Verdict::Converged;
-    }
-};
-
+} // namespace
+namespace internal {
 __global__ void vote_residual(ResidualThreshold threshold,
                               const ConvergenceMetrics* metrics,
                               const int* active, Verdict* vote) {
@@ -312,38 +308,31 @@ __global__ void vote_residual(ResidualThreshold threshold,
         *vote = threshold(metrics->residual);
 }
 
-class SccResidual final : public cuda::Criterion {
-    ResidualThreshold threshold_;
+Verdict SccResidual::verdict(const LoopState& state) {
+    const auto vote = threshold_(state.metrics.residual);
+    if (vote == Verdict::Stop)
+        throw std::runtime_error("SCC: invalid or unpublished charge residual");
+    return vote;
+}
 
-  public:
-    explicit SccResidual(double tolerance) : threshold_{tolerance} {}
-    std::string name() const override { return "scc_residual"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState& state) override {
-        return threshold_(state.metrics.residual);
-    }
-    DevicePolicy device_policy() const override {
-        return [threshold = threshold_](const ConvergenceMetrics* metrics,
-                                        BigInt, const int* active,
-                                        Verdict* vote, void* stream) {
-            vote_residual<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
-                threshold, metrics, active, vote);
-        };
-    }
-};
-
+Criterion::DevicePolicy SccResidual::device_policy() const {
+    return [threshold = threshold_](const ConvergenceMetrics* metrics, BigInt,
+                                    const int* active, Verdict* vote,
+                                    void* stream) {
+        vote_residual<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            threshold, metrics, active, vote);
+    };
+}
+} // namespace internal
+namespace {
 __global__ void finish_iteration(State* state, int budget, bool required,
                                  cudaGraphConditionalHandle again) {
     auto& st = *state;
     ++st.iterations;
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
-    driver::internal::DeviceVerdict decision;
-    decision.stopped = st.error != 0;
-    decision.add(0, st.vote, required);
-    if (decision.result() == Verdict::Continue && st.iterations >= budget)
-        st.error = -4;
-    st.more = !st.error && decision.result() == Verdict::Continue;
+    st.more = internal::SccResidual::finish(st.vote, required, st.iterations,
+                                            budget, st.error);
     cudaGraphSetConditional(again, st.more);
 }
 __global__ void prepare_mix(State* state) {
@@ -721,7 +710,7 @@ struct GFN1::Workspace {
                     mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
                         s);
                 }});
-        loop.add_criterion(SccResidual{method.scc_tol});
+        loop.add_criterion(internal::SccResidual{method.scc_tol});
         loop.capture(ctx, method.max_scc);
     }
     void evaluate(Frame frame, cudaStream_t stream, bool forces,
@@ -796,6 +785,8 @@ void GFN1::on_retrieve(const BuildContext&) {
     const auto& s = work_->s;
     ATV_CUDA_CHECK(
         cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
+    if (st.error == -5)
+        throw std::runtime_error("GFN1: invalid SCC residual");
     if (st.error == -4)
         throw std::runtime_error("GFN1: SCC did not converge in "
                                  + std::to_string(st.iterations)

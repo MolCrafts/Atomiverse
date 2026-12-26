@@ -778,6 +778,7 @@ atv_unit_test(cpu/semiempirical/internal/test_dftb_gamma_lattice.cpp REQUIRES SE
 atv_unit_test(cpu/semiempirical/internal/test_dftb_spin.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_derivative.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_solver.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_scc_stages.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_gfn1_filling.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_system.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_scc_mixer.cpp REQUIRES SEMIEMPIRICAL)
@@ -1051,6 +1052,7 @@ atv_unit_test(cuda/scf/internal/test_uhf_guess.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_uhf_scf_cycle.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
+atv_unit_test(cuda/semiempirical/internal/test_gfn1_residual.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_filling.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_scc.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_geometry.cu REQUIRES SEMIEMPIRICAL)
