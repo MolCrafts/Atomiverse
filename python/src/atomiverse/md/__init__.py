@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, require_domain, backend_type, has_domain
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
@@ -531,7 +531,7 @@ class MD:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda" or isinstance(
             component, (_cpp.PairLJSoft, _cpp.PairCoulSoft)
-        ):
+        ) or (has_domain("kspace") and isinstance(component, _cpp.PairLJPME)):
             self._cpp.set_evaluator(component)
         else:
             _bind_evaluator(self._cpp, component)

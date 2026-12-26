@@ -110,12 +110,15 @@ if has_domain("kspace"):
     #: ``units`` is the run's LAMMPS style, default
     #: :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
-    __all__ = ["CoulLong", "KSpaceEwald", "KSpacePME", "KSpacePPPM"]
+    LJMix = _cpp.LJMix
+    LJPart = _cpp.LJPart
+    PairLJPME = _cpp.PairLJPME
+    __all__ = ["CoulLong", "KSpaceEwald", "KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME"]
 else:
     __all__ = ["CoulLong", "KSpaceEwald"]
 
 
 def __getattr__(name: str) -> Any:
-    if name in ("KSpacePME", "KSpacePPPM"):
+    if name in ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME"):
         raise AttributeError(missing_domain_message(f"{__name__}.{name}", "kspace"))
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

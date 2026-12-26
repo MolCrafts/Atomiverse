@@ -22,6 +22,10 @@
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "evaluator_setters.h"
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/lj_pme.h"
+#include "lj_pme_params.h"
+#endif
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "radial_setters.h"
@@ -1338,6 +1342,15 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });
+#ifdef ATV_HAS_KSPACE
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, const python::LJPMEParams& p) {
+            self.set_unmirrored_evaluator(p.component<cpu::PairLJPME>(),
+                                          "lj/pme", false);
+        },
+        nb::arg("evaluator"));
+#endif
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.

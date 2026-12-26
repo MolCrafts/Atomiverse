@@ -295,6 +295,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
     "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
+    "LJMix": ("atomiverse.longrange", "LJMix"),
+    "LJPart": ("atomiverse.longrange", "LJPart"),
+    "PairLJPME": ("atomiverse.longrange", "PairLJPME"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
@@ -401,6 +404,9 @@ _NAME_DOMAINS: dict[str, str] = {
     "PairLJClass2CoulLong": "class2",
     "KSpacePME": "kspace",
     "KSpacePPPM": "kspace",
+    "LJMix": "kspace",
+    "LJPart": "kspace",
+    "PairLJPME": "kspace",
 }
 
 # The public top-level names. `__all__` is the subset the installed extension

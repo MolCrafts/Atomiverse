@@ -35,6 +35,7 @@
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "frame_guards.h"
+#include "lj_pme_params.h"
 #include "molpy_frame_bridge.h"
 #endif
 
@@ -762,6 +763,35 @@ void bind_potentials(nb::module_& m) {
             "one at the cutoff.");
 
 #ifdef ATV_HAS_KSPACE
+    using longrange::LJMix;
+    using longrange::LJPart;
+    nb::enum_<LJMix>(m, "LJMix", "Sigma mixing rule for missing cross rows.")
+        .value("geometric", LJMix::geometric)
+        .value("arithmetic", LJMix::arithmetic);
+    nb::enum_<LJPart>(m, "LJPart",
+                      "LJ-PME contribution to energy, force and virial.")
+        .value("full", LJPart::full)
+        .value("real", LJPart::real)
+        .value("reciprocal", LJPart::reciprocal);
+    nb::class_<python::LJPMEParams>(
+        m, "PairLJPME",
+        "Periodic orthorhombic 12-6 LJ with dispersion PPPM for Evaluate or "
+        "local MD. "
+        "Supply a diagonal LJTypeCoeff per zero-based type and optional cross "
+        "overrides. "
+        "Epsilon mixes geometrically. Use a common cutoff [length], positive "
+        "alpha "
+        "[inverse length], fixed mesh dimensions >= order (3..7) and special "
+        "weights "
+        "for 1-2, 1-3 and 1-4 pairs. Keep atom types and topology fixed. "
+        "Requires a NeighborList, no charges.")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double,
+                      std::array<int, 3>, int, LJMix, LJPart,
+                      std::array<double, 3>>(),
+             nb::arg("rows"), nb::arg("cutoff"), nb::arg("alpha"),
+             nb::arg("mesh"), nb::arg("order") = 5,
+             nb::arg("mix") = LJMix::geometric, nb::arg("part") = LJPart::full,
+             nb::arg("special") = std::array<double, 3>{1, 1, 1});
     nb::class_<cpu::task::KSpacePmeParams>(
         m, "KSpacePME",
         "Reciprocal-space half of the same Ewald/PME split — smooth "
