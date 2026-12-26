@@ -120,7 +120,8 @@ TEST(BuiltinXc, EvaluateBatchPw86PbePreservesSharedCorrelationInDiluteTails) {
     XcOutput out{e, va, vb, sa, sab, sb};
     ATV::cpu::xc::BuiltinXc(XCType::PW86PBE).evaluate(in, XcOrder::First, out);
     for (std::size_t i = 0; i < a.size(); ++i) {
-        auto ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i], true);
+        SCOPED_TRACE(i);
+        const auto ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i], true);
         const auto pbe =
             evaluate_xc(XCType::PBE, a[i], b[i], aa[i], ab[i], bb[i]);
         const auto pbe_ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i]);
@@ -128,6 +129,7 @@ TEST(BuiltinXc, EvaluateBatchPw86PbePreservesSharedCorrelationInDiluteTails) {
         EXPECT_DOUBLE_EQ(ref.vsigma_ab, pbe_ref.vsigma_ab);
         parity::compare_lsda({e[i], va[i], vb[i]}, ref, "tail", a[i] + b[i]);
         parity::expect_channel(sa[i], ref.vsigma_aa, "vsigma_aa", "tail");
+        parity::expect_channel(sab[i], ref.vsigma_ab, "vsigma_ab", "tail");
         parity::expect_channel(sb[i], ref.vsigma_bb, "vsigma_bb", "tail");
     }
 }

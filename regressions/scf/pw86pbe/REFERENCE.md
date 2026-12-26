@@ -13,6 +13,10 @@ quadrature with NWChem pruning, original Becke partitioning and Treutler
 radius adjustment. PySCF's `dft/numint.py` integrates `GGA_X_PW86,GGA_C_PBE`
 in `nr_rks` and `nr_uks`. Both gradient drivers use `get_vxc_full_response`.
 Forces are the negative total energy derivatives, including moving weights.
+The dilute-tail unit check also compares the mixed gradient derivative with
+LibXC 7.2.2. For `u = A t²` and `q = 1/(1 + u + u²)`, the derivative of
+`t²(1 + u)q` with respect to `t²` at fixed density is `(1 + 2u)q²`. This
+form avoids subtracting nearly equal terms at large reduced gradients.
 Absolute bounds are 1e-8 Ha on total energy and 1e-6 Ha/Bohr on each
 Cartesian force component.
 
