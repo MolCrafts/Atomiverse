@@ -71,6 +71,11 @@ def replay(pair, alpha):
         for case in ("mixed", "edited") if name == "mixed" else (name,):
             if case == "edited":
                 tags = np.asarray(frame["atoms"]["tag"])
+                # Bond endpoints in molpy are rows. Restore the same tagged
+                # bonds after the neighbor list has sorted the atoms.
+                rows = np.argsort(tags).astype(np.uint64)
+                for key, endpoints in zip(("atomi", "atomj"), zip(*bonds), strict=True):
+                    frame["bonds"].insert(key, rows[list(endpoints)])
                 frame["atoms"].insert("charge", np.where(tags >= 6, 0, Q[tags]))
             sim.run(frame)
             atoms = frame["atoms"]
