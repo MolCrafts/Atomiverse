@@ -27,6 +27,8 @@ for model in ('lsda', 'pbe', 'pbesol', 'revpbe', 'rpbe'):
             for line in geometry.splitlines() for fields in [line.split()]
         ) + '\n'
     widths = (.002, .025, .03, .04) if model == 'lsda' else (.002, .04)
+    if model in ('pbe', 'pbesol'):
+        widths = (.002, .025, .04)
     fillings = [('mp', width) for width in widths]
     if model in ('lsda', 'pbe'):
         fillings.extend([('gaussian', .002), ('gaussian', .08), ('fermi-dirac', .02)])
