@@ -391,6 +391,7 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
 }
 
 /// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+template <bool UnraisedSP = false>
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
                                      work_t alpha_a, const work_t A[3],
@@ -458,6 +459,59 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     const int Ly2 = c_ang[1] + d_ang[1];
     const int Lz2 = c_ang[2] + d_ang[2];
     const int Ltot = Lx1 + Ly1 + Lz1 + Lx2 + Ly2 + Lz2; // ≤5 with force raise
+
+    if constexpr (UnraisedSP) {
+        // With at most one Cartesian factor per center, integrate the
+        // Gaussian fourth moment directly as a polynomial in the squared
+        // Boys variable u. An s factor has mean 1 and zero covariance.
+        auto project = [](const int axis[3], const work_t v[3]) {
+            return axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+        };
+        auto same_axis = [](const int x[3], const int y[3]) {
+            return x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+        };
+        const work_t a =
+            1 - (a_ang[0] + a_ang[1] + a_ang[2]) + project(a_ang, PA);
+        const work_t b =
+            1 - (b_ang[0] + b_ang[1] + b_ang[2]) + project(b_ang, PB);
+        const work_t c =
+            1 - (c_ang[0] + c_ang[1] + c_ang[2]) + project(c_ang, QC);
+        const work_t d =
+            1 - (d_ang[0] + d_ang[1] + d_ang[2]) + project(d_ang, QD);
+        const work_t h = work_t(0.5) / delta;
+        const work_t left = -gamma2 / delta, right = gamma1 / delta;
+        const work_t x = left * project(a_ang, PQ),
+                     y = left * project(b_ang, PQ);
+        const work_t z = right * project(c_ang, PQ),
+                     w = right * project(d_ang, PQ);
+
+        // Pair moments include the within-electron covariance.
+        const work_t ab = inv2g1 * same_axis(a_ang, b_ang);
+        const work_t cd = inv2g2 * same_axis(c_ang, d_ang);
+        const work_t l0 = a * b + ab, l1 = a * y + b * x + left * ab,
+                     l2 = x * y;
+        const work_t r0 = c * d + cd, r1 = c * w + d * z - right * cd,
+                     r2 = z * w;
+        // Each cross-electron pairing contributes h*u on matching axes.
+        const work_t ac = h * same_axis(a_ang, c_ang);
+        const work_t ad = h * same_axis(a_ang, d_ang);
+        const work_t bc = h * same_axis(b_ang, c_ang);
+        const work_t bd = h * same_axis(b_ang, d_ang);
+        const work_t p0 = l0 * r0;
+        const work_t p1 = l1 * r0 + l0 * r1 + ac * b * d + ad * b * c
+                          + bc * a * d + bd * a * c;
+        const work_t p2 = l2 * r0 + l1 * r1 + l0 * r2 + ac * (b * w + y * d)
+                          + ad * (b * z + y * c) + bc * (a * w + x * d)
+                          + bd * (a * z + x * c) + ac * bd + ad * bc;
+        const work_t p3 = l2 * r1 + l1 * r2 + ac * y * w + ad * y * z
+                          + bc * x * w + bd * x * z;
+        const work_t p4 = l2 * r2;
+        work_t boys[5]{};
+        ATV::boys_sequence(Ltot, Tval, boys);
+        return prefactor
+               * (p0 * boys[0] + p1 * boys[1] + p2 * boys[2] + p3 * boys[3]
+                  + p4 * boys[4]);
+    }
 
     work_t Fm[kDeviceREri];
     ATV::boys_sequence(Ltot, Tval, Fm);
@@ -1021,10 +1075,10 @@ __global__ void __launch_bounds__(256, 2)
                             static_cast<work_t>(shell_alpha[sd * n_prim + s]);
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
-                        result +=
-                            cp * cq * cr * cs
-                            * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
-                                                 A, aq, B, ar, C, as, D);
+                        result += cp * cq * cr * cs
+                                  * eri_prim_md_device<true>(
+                                      a_ang, b_ang, c_ang, d_ang, ap, A, aq, B,
+                                      ar, C, as, D);
                     }
                 }
             }

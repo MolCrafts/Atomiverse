@@ -422,3 +422,19 @@ For fixed angular order the work scales with primitive pairs times
 probes. Probe batches bound the partial sums to 64 MiB or one probe's
 tiles, whichever is larger. The dense design still uses one double per
 probe and site.
+
+For the molecular RHF density, the CUDA s/p electron repulsion kernel
+integrates a Gaussian moment for each primitive quartet. Let the product
+exponents be \(p,q\), the centers \(P,Q\), and \(u=t^2\) in the Boys
+integral. Completing the square gives the two electron means
+\(P-q u(P-Q)/(p+q)\) and \(Q+p u(P-Q)/(p+q)\).
+Along each axis the variances are \((1-qu/(p+q))/(2p)\) and
+\((1-pu/(p+q))/(2q)\), with covariance \(u/(2(p+q))\).
+Different axes are independent. Each p orbital contributes its coordinate
+minus its center, each s orbital a constant one. Summing the products of
+means and all disjoint covariance pairings gives a polynomial of degree
+at most four. Integrating its coefficient of \(u^m\) against the Coulomb
+weight gives that coefficient times \(F_m(pq|P-Q|^2/(p+q))\).
+This evaluates the same primitive integral with constant scalar work per
+quartet. Derivatives that raise angular momentum retain the general
+Hermite recurrence.
