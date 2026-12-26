@@ -72,6 +72,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/tdhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -366,6 +367,56 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+
+    using ATV::cpu::scf::ExcitationChannel;
+    using ATV::cpu::scf::ExcitedStatesResult;
+    using CIS = ATV::cpu::scf::TDA<RHF>;
+    nb::enum_<ExcitationChannel>(m, "ExcitationChannel",
+                                 "Closed-shell spin channel.")
+        .value("singlet", ExcitationChannel::singlet)
+        .value("triplet", ExcitationChannel::triplet);
+    nb::class_<ExcitedStatesResult>(
+        m, "ExcitedStatesResult",
+        "Excitations in ascending energy order. Array properties return "
+        "independent float64 copies.")
+        .def_ro("channel", &ExcitedStatesResult::channel)
+        .def_ro("tda", &ExcitedStatesResult::tda,
+                "Whether the Tamm-Dancoff approximation was used.")
+        .def_ro("alda", &ExcitedStatesResult::alda,
+                "Whether the ALDA kernel was applied.")
+        .def_prop_ro(
+            "energy_ev",
+            [](const ExcitedStatesResult& r) {
+                return to_vector_array(r.energy_ev);
+            },
+            "Excitation energies in eV, shape (n_states,).")
+        .def_prop_ro(
+            "oscillator_strength",
+            [](const ExcitedStatesResult& r) {
+                return to_vector_array(r.oscillator_strength);
+            },
+            "Dimensionless length-gauge strengths, shape (n_states,).")
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const ExcitedStatesResult& r) {
+                const auto& mu = r.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()},
+                                       r.energy_ev.size(), 3);
+            },
+            "Cartesian transition moments in e Bohr, shape (n_states, 3).");
+    nb::class_<CIS>(
+        m, "TDA", "CIS on a retained RHF reference. Call rhf.run(frame) first.")
+        .def(
+            "__init__",
+            [](CIS* self, MethodHandle<RHF>& ref) {
+                new (self) CIS(ref.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &CIS::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots (1 to n_occ * n_virt) of the "
+             "selected channel.");
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
