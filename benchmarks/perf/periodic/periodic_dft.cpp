@@ -2,6 +2,7 @@
 #include "atomiverse/core/units.h"
 #ifdef ATV_HAS_GPW
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include <xtensor-blas/xlinalg.hpp>
 #endif
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -77,12 +78,78 @@ void check_quadrature(const Result& result,
     }
 }
 
+#ifdef ATV_HAS_GPW
+void print_levels(const cpu::gpw::GpwResult& result, const char* source) {
+    if (!result.converged || result.eps.size() < 2
+        || result.eps_beta.size() != result.eps.size())
+        throw std::runtime_error("Incomplete Gamma UKS spectrum");
+    std::cout << std::setprecision(17) << "ATV_UKS_" << source << ' '
+              << result.e_total;
+    for (const auto* spin : {&result.eps, &result.eps_beta}) {
+        if (!std::is_sorted(spin->begin(), spin->end()))
+            throw std::runtime_error("Unordered Gamma UKS spectrum");
+        for (double e : *spin)
+            std::cout << ' ' << e;
+    }
+    std::cout << '\n';
+}
+
+// Rebuild H[P] at the published densities to check the finite-SCF fixed point.
+template <class Method>
+void check_eigenpairs(Method& method, cpu::gpw::GpwDft& probe,
+                      const cpu::Frame& frame) {
+    using Access = cpu::gpw::internal::GpwDftAccess;
+    const auto& r = method.last_result();
+    probe.max_iter = 0;
+    probe.build(frame);
+    const auto& h = Access::run(probe, Access::atoms_from_frame(probe, frame),
+                                nullptr, &r.P, &r.P_beta);
+    auto check = [&](const auto& H, const auto& C, const auto& eps) {
+        const auto n = r.S.shape(0);
+        if (C.shape(0) != n || C.shape(1) != eps.size()
+            || H.shape() != r.S.shape())
+            throw std::runtime_error("Incomplete Gamma UKS eigenvectors");
+        const auto sc = xt::linalg::dot(r.S, C);
+        const auto hc = xt::linalg::dot(H, C);
+        const auto gram = xt::linalg::dot(xt::transpose(C), sc);
+        for (std::size_t k = 0; k < eps.size(); ++k) {
+            for (std::size_t i = 0; i < n; ++i)
+                require_close(hc(i, k), eps[k] * sc(i, k), method.residual_tol,
+                              "Gamma UKS eigenpair residual");
+            for (std::size_t j = 0; j <= k; ++j)
+                require_close(gram(j, k), j == k, 1e-8, "Gamma UKS C^T S C");
+        }
+    };
+    check(h.H_ks, r.C, r.eps);
+    check(h.H_ks_beta, r.C_beta, r.eps_beta);
+    if constexpr (!std::is_same_v<Method, cpu::gpw::GpwDft>) {
+        // run replaces last_result(), so retain both unequal spin densities.
+        const auto pa = r.P, pb = r.P_beta;
+        method.max_iter = 0;
+        const auto& frozen = method.run(frame, nullptr, &pa, &pb);
+        if (!frozen.converged || frozen.iters != 0)
+            throw std::runtime_error("Expected frozen Gamma UKS result");
+        auto compare = [](const auto& actual, const auto& expected) {
+            if (actual.shape() != expected.shape())
+                throw std::runtime_error("Incomplete frozen UKS Hamiltonian");
+            for (std::size_t i = 0; i < expected.size(); ++i)
+                require_close(actual.data()[i], expected.data()[i],
+                              1e-9 * std::abs(expected.data()[i]),
+                              "Frozen UKS Hamiltonian differs from CPU");
+        };
+        compare(frozen.H_ks, h.H_ks);
+        compare(frozen.H_ks_beta, h.H_ks_beta);
+    }
+}
+#endif
+
 template <class Method, class Energy>
 void measure(Method& method, cpu::Frame& frame, Energy energy,
              double publication_scale, int stress_size, int spin,
              int expected_electrons, const char* record = "ATV_PERIODIC_RESULT",
              int expected_kpoints = 0,
-             std::span<const std::array<double, 4>> reference_quadrature = {}) {
+             std::span<const std::array<double, 4>> reference_quadrature = {},
+             bool levels = false) {
     std::array<double, 6> sigma{};
     using cpu::pw::internal::Derivatives;
     constexpr bool is_pw =
@@ -171,6 +238,10 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
             }
         }
     } else if (spin) {
+#ifdef ATV_HAS_GPW
+        if (levels)
+            print_levels(force_result, "FORCES");
+#endif
         const auto& s = force_result.S;
         const auto& pa = force_result.P;
         const auto& pb = force_result.P_beta;
@@ -379,7 +450,7 @@ int main() {
             std::vector<double> weights;
             std::string projector;
             double u_ev = 0;
-            bool gamma_centered = false, inversion = false;
+            bool gamma_centered = false, inversion = false, levels = false;
             std::vector<std::array<double, 4>> reference_quadrature;
             while (!std::cin.eof()) {
                 std::cin >> std::ws;
@@ -387,7 +458,9 @@ int main() {
                     break;
                 std::string option;
                 std::cin >> option;
-                if (option == "plus_u") {
+                if (option == "levels") {
+                    levels = true;
+                } else if (option == "plus_u") {
                     std::cin >> projector >> u_ev;
                     if (projector != "net" && projector != "gross"
                         && projector != "none")
@@ -440,12 +513,8 @@ int main() {
                 {element, std::move(orbital),
                  cpu::gpw::GthPotential(element, potential)}};
             const auto energy = [](const auto& r) { return r.e_total; };
-            auto run_gpw = [&]<class Method>() {
-                const auto xc_type = functional(xc);
-                Method method = default_grid
-                                    ? Method{kinds, xc_type}
-                                    : Method{kinds, std::stod(cutoff_token),
-                                             xc_type, subgrid_cutoffs};
+            const auto xc_type = functional(xc);
+            auto configure = [&](auto& method) {
                 if (spin) {
                     // The UKS decks use neutral hydrogen with one electron per atom.
                     if (element != molrs::Element::H || spin < 0 || spin > n
@@ -476,6 +545,13 @@ int main() {
                 method.diis_depth = diis_depth;
                 method.stress_strain_h = strain_step;
                 method.stress_axes = {true, true, true};
+            };
+            auto run_gpw = [&]<class Method>(bool run_only) {
+                Method method = default_grid
+                                    ? Method{kinds, xc_type}
+                                    : Method{kinds, std::stod(cutoff_token),
+                                             xc_type, subgrid_cutoffs};
+                configure(method);
                 if (!projector.empty()) {
                     if constexpr (requires { method.plus_u; }) {
                         using enum cpu::gpw::PlusUProjector;
@@ -506,6 +582,17 @@ int main() {
                 const auto target_x = first_x;
                 first_x += seed_shift_bohr * units::kBohrInAngstrom;
                 method.build(frame);
+                if (run_only) {
+                    require_close(method.residual_tol, 1e-5, 0,
+                                  "Unexpected GPW residual threshold");
+                    print_levels(method.run(frame), "RUN");
+                    cpu::gpw::GpwDft probe{kinds, method.cutoff_ry, xc_type,
+                                           subgrid_cutoffs};
+                    configure(probe);
+                    check_eigenpairs(method, probe, frame);
+                    first_x = target_x;
+                    return;
+                }
                 if (seed_shift_bohr != 0) {
                     measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                             0, "ATV_PERIODIC_INITIAL");
@@ -520,7 +607,7 @@ int main() {
                     nk > 1 || !points.empty() || !reference_quadrature.empty();
                 measure(method, frame, energy, units::kHartreeInEv, 3, spin,
                         expected_electrons, "ATV_PERIODIC_RESULT",
-                        bloch ? nk : 0, reference_quadrature);
+                        bloch ? nk : 0, reference_quadrature, levels);
                 if (first_atom_image != std::array<int, 3>{}) {
                     frame.span(kAtom_x)[0] += first_atom_image[0] * cell(0, 0);
                     frame.span(kAtom_y)[0] += first_atom_image[1] * cell(1, 1);
@@ -530,13 +617,17 @@ int main() {
                             0, "ATV_PERIODIC_TRANSLATED");
                 }
             };
-            if (representation == "gpw") {
-                run_gpw.operator()<cpu::gpw::GpwDft>();
-            } else {
+            // Probe levels on a fresh method before the independent forces call.
+            for (bool run_only : {true, false}) {
+                if (run_only && !levels)
+                    continue;
+                if (representation == "gpw")
+                    run_gpw.operator()<cpu::gpw::GpwDft>(run_only);
+                else
 #ifdef ATV_HAS_CUDA
-                run_gpw.operator()<cuda::gpw::GpwDft>();
+                    run_gpw.operator()<cuda::gpw::GpwDft>(run_only);
 #else
-                return cuda_unavailable(representation);
+                    return cuda_unavailable(representation);
 #endif
             }
 #endif
