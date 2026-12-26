@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include <nanobind/nanobind.h>
 #include <optional>
+#include <utility>
 
 namespace ATV::python {
 
@@ -19,26 +20,29 @@ struct DampedParams {
         configure(check);
     }
 
-    template <class Evaluator>
-    void configure(Evaluator& pair) const {
+    void configure(Pair& pair) const {
         pair.set_special_bonds(s12, s13, s14);
         if (coulomb)
             pair.set_coulomb_constant(*coulomb);
     }
 };
 
-template <class Handle, class Install>
-void bind_damped_pairs(nanobind::class_<Handle>& cls, bool direct,
-                       Install install) {
+template <bool Direct, class Handle>
+void bind_damped_pairs(nanobind::class_<Handle>& cls) {
     auto bind = [&]<class Pair>(const char* setter, const char* name) {
         cls.def(
-            direct ? "set_evaluator" : setter,
-            [install, name](Handle& self, const DampedParams<Pair>& p) {
+            Direct ? "set_evaluator" : setter,
+            [name](Handle& self, const DampedParams<Pair>& p) {
                 Pair pair(p.alpha, p.cutoff);
                 p.configure(pair);
-                install(self, std::move(pair), name);
+                if constexpr (Direct) {
+                    self.driver.set_evaluator(std::move(pair));
+                    self.requires_charge = true;
+                } else {
+                    self.set_unmirrored_evaluator(std::move(pair), name, true);
+                }
             },
-            nanobind::arg(direct ? "evaluator" : "comp"));
+            nanobind::arg(Direct ? "evaluator" : "comp"));
     };
     bind.template operator()<cpu::PairCoulDSF>("set_evaluator_pair_coul_dsf",
                                                "PairCoulDSF");

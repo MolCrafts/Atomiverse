@@ -170,10 +170,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "[e] on the frame handed to run().");
 
     if constexpr (!Direct)
-        ATV::python::bind_damped_pairs(
-            cls, false, [](Handle& self, auto pair, const char* name) {
-                self.set_unmirrored_evaluator(std::move(pair), name, true);
-            });
+        ATV::python::bind_damped_pairs<false>(cls);
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_coul_cut"),
