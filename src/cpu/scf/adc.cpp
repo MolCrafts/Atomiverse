@@ -51,10 +51,10 @@ inline int idx_ijab(int i, int j, int a, int b, int nocc, int nvir) {
 /// First-order MP2 doubles t_ij^ab = (ia|bj) / (ε_i+ε_j−ε_a−ε_b).
 /// Chemist ovvo block (ia|bj); returns [nocc,nocc,nvir,nvir].
 xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo,
-                               const RealVector& eps, int nocc, int nvir) {
-    xt::xtensor<double, 4> t2 = xt::zeros<double>(
-        {static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc),
-         static_cast<std::size_t>(nvir), static_cast<std::size_t>(nvir)});
+                               const RealVector& eps) {
+    const int nocc = static_cast<int>(ovvo.shape(0));
+    const int nvir = static_cast<int>(ovvo.shape(1));
+    auto t2 = xt::xtensor<double, 4>::from_shape({nocc, nocc, nvir, nvir});
     for (int i = 0; i < nocc; ++i) {
         for (int j = 0; j < nocc; ++j) {
             for (int a = 0; a < nvir; ++a) {
@@ -1225,7 +1225,7 @@ ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mss = compute_mss_(bl, t2, eps, n_occ, n_vir);
 
     const std::vector<double> omega_ha =
@@ -1501,16 +1501,13 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
                 xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo),
                          xt::range(0, n_occ), xt::range(0, n_occ))};
     }();
-    const auto t2 = mp2_t2_(ovvo, eps, n_occ, n_vir);
+    const auto t2 = mp2_t2_(ovvo, eps);
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
-    const auto ip_ha = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
-
     IPADC2Result out;
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
-    out.energy_ev.resize(static_cast<std::size_t>(n_states));
-    for (int s = 0; s < n_states; ++s)
-        out.energy_ev[static_cast<std::size_t>(s)] =
-            ip_ha[static_cast<std::size_t>(s)] * units::kHartreeInEv;
+    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
+    for (double& energy : out.energy_ev)
+        energy *= units::kHartreeInEv;
     return out;
 }
 
@@ -1548,7 +1545,7 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const {
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps, n_occ, n_vir);
+    const xt::xtensor<double, 4> t2 = mp2_t2_(bl.ovvo, eps);
     const xt::xtensor<double, 2> Mab =
         compute_mab_ea_(t2, bl.ovvo, eps, n_occ, n_vir);
 

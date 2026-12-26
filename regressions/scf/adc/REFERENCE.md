@@ -439,7 +439,8 @@ The pin checks every printed convergence flag before selecting the lowest
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 pin_ip_adc() {
-    python tools/pyscf_oracle/pin_scf.py ip-adc2 --basis sto-3g --cart --conv-tol 1e-12 "$@"
+    set -o pipefail
+    python tools/pyscf_oracle/pin_scf.py ip-adc2 --basis sto-3g --cart --conv-tol 1e-12 "$@" | jq -ce .
 }
 pin_ip_adc --geom water --nstates 5 --ip-space 55
 pin_ip_adc --geom water --nstates 1 --ip-space 19 --ncvs 1
