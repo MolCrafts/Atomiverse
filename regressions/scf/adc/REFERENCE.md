@@ -412,6 +412,13 @@ and `cvs_ip_adc2`. It also checks repeated projections and the identity
 projection onto all occupied orbitals. Run with `--ordinary-as-cvs` for a
 negative control. Exit 2 indicates a numerical mismatch on water.
 
+With the HF Python extension and matching molpy installed, run
+`python regressions/scf/adc/ip_adc2.py` from the project root. The client
+reads `ip_adc2.jsonl`, the six PySCF outputs below compacted with `jq -c .`.
+It checks each spectrum, the all-occupied projection, repeated CVS calls and
+the unchanged Frame energy. The core weights are PySCF diagnostics only.
+Adding `--ordinary-as-cvs` must fail with a water core IP mismatch.
+
 Both inputs are neutral singlets in Cartesian STO-3G. Positions in Å are
 O(0,0,0.1173), H(0,±0.7572,−0.4692) for water and C(0,0,0),
 O(0,0,1.21), H(0,±0.943,−0.587) for formaldehyde. RHF tolerance,
@@ -463,6 +470,31 @@ D = εⱼ + εₖ − εₐ, the blocks are −M, −Bᵀ(2I−P), −B and −D
 These are the columns of the projected PySCF action. After zeroing d²
 entries, filling the blocks costs O(cd). The nonsymmetric dense solve
 costs O(d³) time and O(d²) storage.
+
+### Low roots and integral reuse
+
+For a few low roots, use the same similarity transform S described below.
+Let A = −M, U = SB and L = −D. For x below the smallest diagonal of L,
+L − xI is positive definite. By block elimination, the number of eigenvalues
+below x equals the number below x of A − Uᵀ(L − xI)⁻¹U. Each count costs
+O(dc² + c³) with O(dc) space. Bisection to a bracket width of 1e-13 Ha
+retains multiplicities. Use the dense operator if the estimated work of
+50 counts per root exceeds the dense cost, if negative roots need filtering,
+or if the requested roots cannot all be bracketed safely below the first
+pole. This includes uncoupled satellites at the pole.
+
+For a cached RHF Coulomb tensor, bound the discarded Cartesian Frobenius
+norm by a = n_cart² times the maximum omitted integral. Let p and q bound
+the squared spectral norms of the occupied and virtual coefficient blocks
+in Cartesian coordinates. The errors in the ovvo and ovoo tensors are at
+most δ = apq and b = ap√(pq). Let G be the cached ovvo Frobenius norm and
+g twice the positive occupied–virtual gap. The MP2 energy and symmetrized
+M correction are bilinear contractions of ovvo with its denominator-scaled
+copy. Exchange has norm one, so 2I−P has norm three. Expanding both factors
+bounds either change by 3δ(2G+δ)/g. The symmetric coupling contributes at
+most √3 b to the operator norm. By the symmetric eigenvalue perturbation
+bound, reuse the cache only when their sum is at most 1e-8 Ha. Otherwise
+transform the original working integrals.
 
 ### Device algorithm and comparison
 
