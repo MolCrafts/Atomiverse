@@ -454,13 +454,13 @@ struct Search {
         curvature<<<1, 1, 0, stream>>>(s, d.delta, false);
         project<<<blocks, 256, 0, stream>>>(size, p, mode, p, s, 1);
         dot(stream, p, p);
-        graph_capture::splice_if(
-            stream, side,
+        graph_capture::splice_conditional(
+            stream, side, cudaGraphCondTypeIf,
             [&](Handle gate) {
                 decide_rotation<<<1, 1, 0, stream>>>(
                     s, d.delta, d.rot_tol, d.max_rotations, inner, gate);
             },
-            [&](cudaStream_t lane) {
+            [&](cudaStream_t lane, Handle) {
                 turn(lane, trial);
                 endpoints(lane, trial, work);
                 curvature<<<1, 1, 0, lane>>>(s, d.delta, true);
@@ -478,14 +478,14 @@ struct Search {
             ATV_CUDA_CHECK(cudaGraphCreate(&translation_graph, 0));
             begin(translation_graph);
         }
-        graph_capture::splice_if(
-            stream, side,
+        graph_capture::splice_conditional(
+            stream, side, cudaGraphCondTypeIf,
             [&](Handle gate) {
                 decide_translation<<<1, 1, 0, stream>>>(
                     s, d.dR, d.f_tol, d.rot_tol, gate, enabled, batch.votes,
                     batch.requirements, count, saddle);
             },
-            [&](cudaStream_t lane) {
+            [&](cudaStream_t lane, Handle) {
                 displace<<<atoms, 256, 0, lane>>>(f, n, r, work, 0, s);
                 evaluate(lane);
             });
