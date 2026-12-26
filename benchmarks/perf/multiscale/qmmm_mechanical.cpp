@@ -1,4 +1,6 @@
 /// @brief A central QM cube in a liquid-density nonperiodic solvent.
+#include <algorithm>
+
 #include "../harness/perf.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"

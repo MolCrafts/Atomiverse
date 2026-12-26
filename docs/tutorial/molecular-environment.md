@@ -148,6 +148,56 @@ Regressions: `h2o_rhf_631gs_cpcm`, `ief-pcm-h2o`, `pcm-grad-h2o`.
 
 ---
 
+## QM/MM mechanical embedding
+
+Use `QmmmMechanical` when the QM region should see vacuum during SCF.
+Classical charges on both sides contribute to the cross Coulomb energy.
+This example evaluates a helium atom near a charged classical site in
+metal units (Å, eV and elementary charges).
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in {
+    "x": [0., 3.], "y": [0., 0.], "z": [0., 0.], "charge": [0.2, -0.2]
+}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("atomic_number", np.array([2, 2], dtype=np.uint64))
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("qm", np.array([1, 0], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], lj_cutoff=5.0)
+term.set_engine(av.RHF("STO-3G"))
+av.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
+```
+
+Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
+QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
+POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
+Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
+
+Each bond crossing the mask adds a hydrogen at fraction `term.link_scale`
+(default 0.709, strictly between 0 and 1) from QM to MM. Supply zero-based
+atom rows in `bonds.atomi` and `bonds.atomj` plus `bonds.type_id`.
+Read the count with `term.last_n_links()`. The hydrogen force is divided
+between the endpoints with weights 1 − g and g. The real cut pair still
+interacts classically. The hydrogen has no classical site.
+
+`last_mm_energy()` includes only cross LJ and Coulomb. Mount a separate
+MM evaluator restricted to MM atoms for interactions within MM. A single
+cutoff applies to both cross terms. LJ is shifted to zero there and
+Coulomb is truncated without a shift. Diagonal LJ coefficients mix by
+Lorentz–Berthelot unless a pair row overrides them. A pair without an
+explicit or mixable coefficient contributes no LJ.
+
 ## QM/MM electrostatic embedding
 
 Same shape as AIMD: one outer `MD` (or `Evaluate` / `Minimize`) and plural

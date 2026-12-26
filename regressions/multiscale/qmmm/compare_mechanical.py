@@ -86,6 +86,13 @@ for row in map(json.loads, (HERE / "mechanical.jsonl").read_text().splitlines())
         bound = bound + abs(force) * 1e-8
         energy += e
         tolerance += abs(e) * 1e-8
+    np.testing.assert_allclose(
+        full.last_mm_energy() - full.last_coul_energy(),
+        row["lj"]["energy_kJ_mol"] / EV,
+        rtol=1e-8,
+        atol=0,
+    )
+    assert np.max(abs(f0.sum(axis=0))) <= 1e-8 * AU
     assert abs(total - energy) <= tolerance
     assert np.all(abs(f - target) <= bound)
     assert np.max(abs(f.sum(axis=0))) <= 1e-8 * AU

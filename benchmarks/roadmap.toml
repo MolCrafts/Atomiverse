@@ -870,6 +870,16 @@ cuda = "implemented"
 reason = "Public C++ comparison against PySCF and an analytic site pair in regressions/scf/embedding. No live benchmark row."
 
 [[capabilities]]
+id = "multiscale.qmmm-mechanical"
+chapter = "multiscale.md"
+label = "Mechanical QM/MM embedding"
+scope = "Single-rank Python Evaluate with vacuum RHF, projected link forces and classical cross LJ and Coulomb. MM internal energy is separate."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM and PySCF replay in regressions/multiscale/qmmm. The native multiscale.qmmm-mechanical case times the cross calculation separately."
+
+[[capabilities]]
 id = "multiscale.gb-obc2"
 chapter = "multiscale.md"
 label = "Classical OBC-II and ACE implicit solvent"
