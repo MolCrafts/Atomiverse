@@ -18,7 +18,7 @@
 ///     reuses `xc_energy` from xc_lda.cu unchanged).
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
-#include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "internal/pbe_spin_grid.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -434,52 +434,13 @@ pbe_correlation_spin(double rho_a, double rho_b, double ec_lda, double vc_lda_a,
     vc_b = vc_lda_b + H + rho * dH_drho_b;
 }
 
-template <SpinDensityPolicy Policy, electronic::PbeEndpoint Endpoint>
-__global__ void
-xc_pbe_spin_kernel(const double* __restrict__ rho_a,
-                   const double* __restrict__ rho_b, double* __restrict__ gax,
-                   double* __restrict__ gay, double* __restrict__ gaz,
-                   double* __restrict__ gbx, double* __restrict__ gby,
-                   double* __restrict__ gbz, double* __restrict__ vxc_a,
-                   double* __restrict__ vxc_b, double* __restrict__ exc_r,
-                   int nr, PbeParameters parameters) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= nr)
-        return;
-
-    double ra = rho_a[i];
-    double rb = rho_b[i];
-    if constexpr (Policy == SpinDensityPolicy::PositivePart) {
-        // PW step_spin differentiates positive-part spin densities.
-        if (ra < 0.0)
-            ra = 0.0;
-        if (rb < 0.0)
-            rb = 0.0;
-    }
-    const double rtot = ra + rb;
-    if (Endpoint == electronic::PbeEndpoint::Native && rtot < kRhoMin) {
-        vxc_a[i] = 0.0;
-        vxc_b[i] = 0.0;
-        exc_r[i] = 0.0;
-        gax[i] = gay[i] = gaz[i] = 0.0;
-        gbx[i] = gby[i] = gbz[i] = 0.0;
-        return;
-    }
-
-    const double gax_i = gax[i];
-    const double gay_i = gay[i];
-    const double gaz_i = gaz[i];
-    const double gbx_i = gbx[i];
-    const double gby_i = gby[i];
-    const double gbz_i = gbz[i];
-
-    double saa = gax_i * gax_i + gay_i * gay_i + gaz_i * gaz_i;
-    double sbb = gbx_i * gbx_i + gby_i * gby_i + gbz_i * gbz_i;
-    double sab = gax_i * gbx_i + gay_i * gby_i + gaz_i * gbz_i;
-    electronic::internal::PbeSpinValue point;
-    if constexpr (Endpoint == electronic::PbeEndpoint::Libxc722Analytic) {
-        point = electronic::internal::pbe_libxc722(ra, rb, saa, sab, sbb);
-    } else {
+namespace {
+struct NativeSpinPbe {
+    static constexpr double cutoff = electronic::internal::kXcVacuumDensity;
+    PbeParameters parameters;
+    __device__ electronic::internal::PbeSpinValue
+    operator()(double ra, double rb, double saa, double sab, double sbb) const {
+        const double rtot = ra + rb;
         saa = fmax(saa, 0.0);
         sbb = fmax(sbb, 0.0);
         const double s_ave = 0.5 * (saa + sbb);
@@ -503,31 +464,12 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
                              ec_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab,
                              vsig_c_bb, parameters.beta);
 
-        point = {ex_pbe + ec_pbe,     vrho_x_a + vc_pbe_a,
-                 vrho_x_b + vc_pbe_b, vsig_x_aa + vsig_c_aa,
-                 vsig_c_ab,           vsig_x_bb + vsig_c_bb};
+        return {ex_pbe + ec_pbe,     vrho_x_a + vc_pbe_a,
+                vrho_x_b + vc_pbe_b, vsig_x_aa + vsig_c_aa,
+                vsig_c_ab,           vsig_x_bb + vsig_c_bb};
     }
-    const auto [epsilon, va, vb, v_aa, v_ab, v_bb] = point;
-    exc_r[i] = epsilon;
-    if constexpr (Policy == SpinDensityPolicy::PositivePart) {
-        // Mask local derivatives only. Both fluxes use the raw gradients.
-        vxc_a[i] = rho_a[i] > 0 ? va : 0.;
-        vxc_b[i] = rho_b[i] > 0 ? vb : 0.;
-    } else {
-        vxc_a[i] = va;
-        vxc_b[i] = vb;
-    }
-    const double caa = 2.0 * v_aa;
-    const double cbb = 2.0 * v_bb;
-    const double cab = v_ab;
-    gax[i] = caa * gax_i + cab * gbx_i;
-    gay[i] = caa * gay_i + cab * gby_i;
-    gaz[i] = caa * gaz_i + cab * gbz_i;
-    gbx[i] = cbb * gbx_i + cab * gax_i;
-    gby[i] = cbb * gby_i + cab * gay_i;
-    gbz[i] = cbb * gbz_i + cab * gaz_i;
-}
-
+};
+} // namespace
 void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
                       const double* d_rho_b, double* d_gax_r, double* d_gay_r,
                       double* d_gaz_r, double* d_gbx_r, double* d_gby_r,
@@ -544,25 +486,13 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
     const auto parameters = cpu::xc::pbe_parameters(type);
     if (nr <= 0)
         return;
-    const auto launch = [&]<PbeEndpoint Endpoint, SpinDensityPolicy Policy>() {
-        xc_pbe_spin_kernel<Policy, Endpoint>
-            <<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-                d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
-                d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr, parameters);
-    };
-    const auto dispatch = [&]<PbeEndpoint Endpoint>() {
-        if (policy == SpinDensityPolicy::PositivePart)
-            launch.operator()<Endpoint, SpinDensityPolicy::PositivePart>();
-        else if (policy == SpinDensityPolicy::RawFunctional)
-            launch.operator()<Endpoint, SpinDensityPolicy::RawFunctional>();
-        else
-            throw std::invalid_argument(
-                "xc_pbe_spin_grid: unsupported density policy");
-    };
+    const internal::PbeSpinGrid grid{
+        d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
+        d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr,      stream,  policy};
     if (endpoint == PbeEndpoint::Native)
-        dispatch.operator()<PbeEndpoint::Native>();
+        grid.launch(NativeSpinPbe{parameters});
     else
-        dispatch.operator()<PbeEndpoint::Libxc722Analytic>();
+        grid.launch_libxc722();
 }
 
 } // namespace xc

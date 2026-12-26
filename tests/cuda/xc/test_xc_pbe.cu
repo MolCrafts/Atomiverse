@@ -635,8 +635,11 @@ TEST(XcPbe, XcPbeSpinGridRejectsUnsupportedFunctionalBeforeDeviceAccess) {
 
 TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
     constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
-    const std::vector<RawSpinPoint> points = {
-        {.2, 0, .1, 0, 0, 0, 0, 0}, {1e-13, 0}, {.2, -.01, .1, 0, 0, 0, 0, 0}};
+    const std::vector<RawSpinPoint> points = {{.2, 0, .1, 0, 0, 0, 0, 0},
+                                              {1e-13, 0},
+                                              {.2, -.01, .1, 0, 0, 0, 0, 0},
+                                              {.2, 0},
+                                              {32 - 1.6e-13, 1.6e-13, .1, .1}};
     const auto pw = run_spin_points(XCType::PBE, points,
                                     SpinDensityPolicy::PositivePart, analytic);
     const auto raw = run_spin_points(
@@ -650,6 +653,8 @@ TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential) {
                     1e-12 * std::abs(.1 * ref.vsigma_ab));
     }
     EXPECT_LT(pw[1][2], 0.);
+    EXPECT_NEAR(raw[3][1], -.24797588864295025, 1e-12);
+    EXPECT_NEAR(raw[4][1], -.4607830824284478, 1e-12);
     EXPECT_THROW(run_spin_points(XCType::PBEsol, points,
                                  SpinDensityPolicy::PositivePart, analytic),
                  std::invalid_argument);

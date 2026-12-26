@@ -220,3 +220,10 @@ $\gamma\phi^3\log(1+\operatorname{expm1}(y)/(1+Ct+C^2t^2))$.
 This is the single-log form in LibXC 7.2.2 `f_pbe_p_dev_k`. Differentiate
 the radius and polarization separately and use the gradient sum to obtain
 the correlation sigma ratio 1:2:1. No outer floor derivative enters.
+
+When the denominator rounds to unity, the leading gradient correction
+$H=\beta\phi^3 t+O(t^2)$ gives a spin derivative correction of
+$\beta\phi^2t\,d\phi/dz$. This retains the PW92 limit without cancellation
+of large minority derivatives. Only the analytic grid uses separate
+multiply and add operations for this endpoint convention. The native
+grid retains its usual compiler settings.

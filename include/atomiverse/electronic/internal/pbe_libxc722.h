@@ -188,8 +188,13 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     const double dinv = -inv2 * (1 + 2 * coefficient * t)
                         * (t * dc - coefficient * t * (du - dv) / phi);
     const double prefactor = 1.5 * (logterm * gamma);
-    const double polarized = du * (prefactor * phi2) - prefactor * (dv * phi2)
-                             - (dratio * inv + ratio * dinv) * weight;
+    // In the uniform limit H = beta phi^3 t + O(t^2) with t proportional
+    // to phi^-2. Once its denominator rounds to unity, avoid subtracting
+    // two large phi derivatives to recover the finite PW92 spin term.
+    const double polarized =
+        denom == 1 ? spin + 0.5 * beta * phi2 * t * (du - dv)
+                   : du * (prefactor * phi2) - prefactor * (dv * phi2)
+                         - (dratio * inv + ratio * dinv) * weight;
     const double dec = weight
                        * (inverse * expy * inv
                           + ratio * inv2 * (1 + 2 * coefficient * t) * t
