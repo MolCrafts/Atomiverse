@@ -84,13 +84,14 @@ void bind_phonon(nb::module_& m) {
                 return to_vector_array(
                     {r.frequencies.data(), r.frequencies.size()});
             },
-            "Ascending signed wavenumbers (3N,) in cm^-1.")
+            nb::rv_policy::move, "Ascending signed wavenumbers (3N,) in cm^-1.")
         .def_prop_ro(
             "hessian",
             [](const R& r) {
                 return to_matrix_array({r.hessian.data(), r.hessian.size()},
                                        r.hessian.shape(0), r.hessian.shape(1));
             },
+            nb::rv_policy::move,
             "Cartesian force constants (3N, 3N) in eV/Angstrom^2.")
         .def_prop_ro(
             "normal_modes",
@@ -99,6 +100,7 @@ void bind_phonon(nb::module_& m) {
                     {r.normal_modes.data(), r.normal_modes.size()},
                     r.normal_modes.shape(0), r.normal_modes.shape(1));
             },
+            nb::rv_policy::move,
             "Mass-weighted eigenvectors as columns (3N, 3N).");
 
     nb::class_<PhononHandle> phonon(m, "Phonon",
@@ -140,12 +142,13 @@ void bind_phonon(nb::module_& m) {
         .def_ro("n_branches", &Bands::n_branches)
         .def_prop_ro(
             "qfrac", [](const Bands& r) { return rows_array(r.qfrac, 3); },
-            "Fractional reciprocal coordinates (Q, 3).")
+            nb::rv_policy::move, "Fractional reciprocal coordinates (Q, 3).")
         .def_prop_ro(
             "frequencies_cm",
             [](const Bands& r) {
                 return rows_array(r.frequencies_cm, r.n_branches);
             },
+            nb::rv_policy::move,
             "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
 
     using Path = PhononDispersion;
@@ -164,6 +167,7 @@ void bind_phonon(nb::module_& m) {
                                 "coordinates");
                 p.qfrac = std::move(points);
             },
+            nb::rv_policy::move,
             "Assign (Q, 3) fractional reciprocal coordinates. Empty selects "
             "the diamond path.")
         .def("set_diamond_path", &Path::set_diamond_path, nb::arg("n_seg") = 4,
