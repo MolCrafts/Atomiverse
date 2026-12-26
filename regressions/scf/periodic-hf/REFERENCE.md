@@ -230,7 +230,14 @@ correction in PySCF’s `pbc.tools.pbc.get_lattice_Ls` for orthorhombic cells.
 
 The CPU transform tabulates each axis Fourier matrix once per transform
 and applies it to independent grid lines. CUDA evaluates the Bloch AO sum
-on the grid and integrates the inverse-transformed nuclear potential.
+in contiguous [k, AO, grid] storage and integrates the inverse-transformed
+nuclear potential. The reciprocal grid uses 4π/|G + Δk|² after wrapping.
+At zero the Hartree kernel vanishes and exchange uses K times the cell
+volume times the probe Madelung constant. Image tiles sum the overlap
+and kinetic integrals with the same Bloch phase. For s primitives with
+exponents α, β and separation R, the kinetic integral is the overlap
+times u(3 − 2uR²), where u = αβ/(α + β). Diagonalizing the overlap gives
+X = U diag(λ⁻¹ᐟ²) for λ ≥ 10⁻⁸.
 For each k pair, transform all M² products conj(φᵢ) φⱼ exp(−i Δk·r)
 together, multiply by the shifted Coulomb kernel, invert and restore the
 phase. Contracting with D conj(φ) retains every occupied contribution.
@@ -241,7 +248,9 @@ Grid tiles accumulate matrix elements with parallel block reductions.
 Batched Hermitian diagonalization of X†FX costs O(K M³). Padded overlap
 columns are excluded from the compact retained-band index. Device
 reductions compute spectrum bounds, Fermi counts, entropy and occupation
-changes. At most two captured iterations are in flight. A pinned status
+changes. At zero width a stable radix sort selects the lowest retained
+bands across k points, breaking ties in k-major order. Only the energy
+change determines integer convergence. At most two captured iterations are in flight. A pinned status
 copy and stream callback stop submission after the first accepted result
 or failure. The saved occupations and totals refer to the density entering
 the Fock build. Nested finite-temperature runs are rejected before any

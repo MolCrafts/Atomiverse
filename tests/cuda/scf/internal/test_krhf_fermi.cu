@@ -102,3 +102,18 @@ TEST_F(KrhfBands, SaveFreezesEvaluatedPopulationAfterAcceptance) {
     EXPECT_EQ(r.evaluated.electrons, 4);
     EXPECT_EQ(double(saved[0]), 2);
 }
+
+TEST_F(KrhfBands, CheckUsesOnlyEnergyChangeForIntegerFilling) {
+    bands.sigma = 0;
+    bands.pairs = 1;
+    occ[0] = 2;
+    bands.save(nullptr);
+    bands.check(bands.eps, 0, 1e-12, nullptr);
+    occ[0] = 0;
+    occ[1] = 2;
+    bands.check(bands.eps, 0, 1e-12, nullptr);
+    const ATV::cuda::scf::internal::KrhfState r = state[0];
+    EXPECT_EQ(r.iteration, 2);
+    EXPECT_EQ(r.residual, 2);
+    EXPECT_TRUE(r.accepted);
+}

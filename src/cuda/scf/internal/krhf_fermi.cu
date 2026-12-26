@@ -205,7 +205,7 @@ __global__ void criterion(KrhfBands a, const double* electronic, double enuc,
         r.residual = change;
         ++r.iteration;
         r.failed = !isfinite(free_energy);
-        r.accepted = !r.failed && r.delta < tol && change < 1e-10;
+        r.accepted = !r.failed && r.delta < tol && (!a.sigma || change < 1e-10);
     }
 }
 } // namespace

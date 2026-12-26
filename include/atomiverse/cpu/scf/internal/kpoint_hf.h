@@ -100,13 +100,16 @@ struct KrhfStatic {
     std::vector<int> nmo;
 };
 
-/// @brief Inputs for device collocation. When requested, H contains only
-/// kinetic energy and the device adds the nuclear potential after the FFT.
+/// @brief Device setup descriptors. When requested, KrhfStatic omits the
+/// grids, overlap ranks and matrices that the device computes.
 struct KrhfGrid {
     std::vector<std::array<double, 3>> images, centers;
     std::vector<int> offsets;
     std::vector<double> alpha, coeff;
-    std::vector<std::complex<double>> nuclear;
+    std::array<double, 3> lengths;
+    std::vector<std::array<double, 3>> positions;
+    std::vector<double> charges;
+    double madelung;
 };
 
 /// @brief Build the density-independent KRHF workspace (no SCF).

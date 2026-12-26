@@ -815,8 +815,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
                      "(pyscf.pbc.gto.cell.tot_electrons)"));
     const int nocc = restricted ? ne_total / 2 : 0;
 
-    std::vector<double> coords, gv;
-    grid_geometry(L, mesh.data(), coords, gv);
     const int ng = mesh[0] * mesh[1] * mesh[2];
 
     // Probe-charge Madelung on the Monkhorst–Pack supercell (tools.madelung).
@@ -826,6 +824,49 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     const double madelung =
         -2.0 * ewald_nuclear(&zprobe, rprobe, 1, Ls, kPrecision);
 
+    std::vector<double> Z(static_cast<std::size_t>(atoms.atoms.size()));
+    std::vector<std::array<double, 3>> Rarr(atoms.atoms.size());
+    for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
+        Z[static_cast<std::size_t>(a)] = static_cast<double>(atoms.atoms[a].Z);
+        Rarr[static_cast<std::size_t>(a)] = {atoms.atoms[a].pos[0],
+                                             atoms.atoms[a].pos[1],
+                                             atoms.atoms[a].pos[2]};
+    }
+    const double enuc = ewald_nuclear(
+        Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
+        static_cast<int>(atoms.atoms.size()), L, kPrecision);
+
+    Setup out;
+    out.mesh[0] = mesh[0];
+    out.mesh[1] = mesh[1];
+    out.mesh[2] = mesh[2];
+    out.nk = nk;
+    out.nao = nao;
+    out.ng = ng;
+    out.nocc = nocc;
+    out.ne_total = ne_total;
+    out.vol = vol;
+    out.enuc = enuc;
+    if (grid) {
+        grid->positions = std::move(Rarr);
+        grid->charges = std::move(Z);
+        grid->madelung = madelung;
+        grid->lengths = {L[0], L[1], L[2]};
+        grid->images = images;
+        grid->offsets.push_back(0);
+        for (const auto& sh : shells.shells) {
+            grid->centers.push_back({sh.center[0], sh.center[1], sh.center[2]});
+            grid->alpha.insert(grid->alpha.end(), sh.alpha,
+                               sh.alpha + sh.n_prim);
+            grid->coeff.insert(grid->coeff.end(), sh.coeff,
+                               sh.coeff + sh.n_prim);
+            grid->offsets.push_back(static_cast<int>(grid->alpha.size()));
+        }
+        out.kpts = std::move(kpts);
+        return out;
+    }
+    std::vector<double> coords, gv;
+    grid_geometry(L, mesh.data(), coords, gv);
     const double k0[3] = {0.0, 0.0, 0.0};
     const std::vector<double> coul_j =
         coulomb_kernel(L, mesh.data(), gv.data(), k0, false, nk, madelung, vol);
@@ -844,18 +885,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         }
     }
 
-    std::vector<double> Z(static_cast<std::size_t>(atoms.atoms.size()));
-    std::vector<std::array<double, 3>> Rarr(atoms.atoms.size());
-    for (int a = 0; a < static_cast<int>(atoms.atoms.size()); ++a) {
-        Z[static_cast<std::size_t>(a)] = static_cast<double>(atoms.atoms[a].Z);
-        Rarr[static_cast<std::size_t>(a)] = {atoms.atoms[a].pos[0],
-                                             atoms.atoms[a].pos[1],
-                                             atoms.atoms[a].pos[2]};
-    }
-    const double enuc = ewald_nuclear(
-        Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
-        static_cast<int>(atoms.atoms.size()), L, kPrecision);
-
     // Nuclear attraction, fft.get_nuc: charge = -Z, no quadrature weight.
     std::vector<std::complex<double>> vnuc_g(static_cast<std::size_t>(ng),
                                              {0.0, 0.0});
@@ -872,20 +901,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         vnuc_g[static_cast<std::size_t>(g)] =
             si_dot * coul_j[static_cast<std::size_t>(g)];
     }
-    if (grid) {
-        grid->nuclear = std::move(vnuc_g);
-        grid->images = images;
-        grid->offsets.push_back(0);
-        for (const auto& sh : shells.shells) {
-            grid->centers.push_back({sh.center[0], sh.center[1], sh.center[2]});
-            grid->alpha.insert(grid->alpha.end(), sh.alpha,
-                               sh.alpha + sh.n_prim);
-            grid->coeff.insert(grid->coeff.end(), sh.coeff,
-                               sh.coeff + sh.n_prim);
-            grid->offsets.push_back(static_cast<int>(grid->alpha.size()));
-        }
-    } else
-        fft3(vnuc_g, mesh[0], mesh[1], mesh[2], true);
+    fft3(vnuc_g, mesh[0], mesh[1], mesh[2], true);
 
     std::vector<std::vector<std::complex<double>>> ao(
         static_cast<std::size_t>(nk));
@@ -893,15 +909,14 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     std::vector<CMat> H(static_cast<std::size_t>(nk));
     std::vector<Orth> orth(static_cast<std::size_t>(nk));
     for (int k = 0; k < nk; ++k) {
-        if (!grid)
-            eval_ao_s(shells.shells, images, coords, ng, kpts[k].data(),
-                      ao[static_cast<std::size_t>(k)]);
+        eval_ao_s(shells.shells, images, coords, ng, kpts[k].data(),
+                  ao[static_cast<std::size_t>(k)]);
         const CMat Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
         S[static_cast<std::size_t>(k)] =
             bloch_1e(shells.shells, images, kpts[k].data(), false);
         CMat V = CMat::zeros(nao);
         const auto& aok = ao[static_cast<std::size_t>(k)];
-        for (int g = 0; !grid && g < ng; ++g) {
+        for (int g = 0; g < ng; ++g) {
             const double vr = vnuc_g[static_cast<std::size_t>(g)].real();
             for (int mu = 0; mu < nao; ++mu) {
                 const std::complex<double> bra =
@@ -921,17 +936,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
             canonical_x(S[static_cast<std::size_t>(k)]);
     }
 
-    Setup out;
-    out.mesh[0] = mesh[0];
-    out.mesh[1] = mesh[1];
-    out.mesh[2] = mesh[2];
-    out.nk = nk;
-    out.nao = nao;
-    out.ng = ng;
-    out.nocc = nocc;
-    out.ne_total = ne_total;
-    out.vol = vol;
-    out.enuc = enuc;
     out.kpts = std::move(kpts);
     out.coords = std::move(coords);
     out.coul_j = std::move(coul_j);
@@ -976,6 +980,8 @@ KrhfStatic pack_static(Setup s) {
     o.coords = std::move(s.coords);
     o.coul_j = std::move(s.coul_j);
     o.coul_k = std::move(s.coul_k);
+    if (s.ao.empty())
+        return o;
     o.nmo = std::vector<int>(static_cast<std::size_t>(s.nk));
     if (!s.ao.front().empty())
         o.ao.resize(static_cast<std::size_t>(s.nk * s.ng * s.nao));
