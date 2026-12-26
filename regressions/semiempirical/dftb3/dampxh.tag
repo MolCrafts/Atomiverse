@@ -4,8 +4,6 @@ Electronic solver:           Relatively robust
 Total Energy:                       -4.0689654578 H         -110.7222 eV
 mermin_energy       :real:0:
  -0.406896545778070E+001
-extrapolated0_energy:real:0:
- -0.406896545778070E+001
 forces              :real:2:3,3
   0.145678978923667E-001  0.423271232952647E-001  0.443234628416662E-002
  -0.179081772843406E-001 -0.657786037964433E-002 -0.172847790686543E-003
@@ -17,8 +15,6 @@ CASE urea
 Electronic solver:           Relatively robust
 Total Energy:                      -11.3402777996 H         -308.5847 eV
 mermin_energy       :real:0:
- -0.113402777996485E+002
-extrapolated0_energy:real:0:
  -0.113402777996485E+002
 forces              :real:2:3,8
   0.183183446014374E-001  0.384050449205576E-001  0.195031083560134E-001
@@ -39,8 +35,6 @@ Electronic solver:           Relatively robust
 Total Energy:                      -11.3402777996 H         -308.5847 eV
 mermin_energy       :real:0:
  -0.113402777996485E+002
-extrapolated0_energy:real:0:
- -0.113402777996485E+002
 forces              :real:2:3,8
   0.117290146395439E-002  0.247904506024049E-003  0.777747743818101E-003
  -0.902517827611152E-002 -0.286818538295953E-002 -0.726506815064286E-002
@@ -60,8 +54,6 @@ Electronic solver:           Relatively robust
 Total Energy:                       -8.1460754317 H         -221.6660 eV
 mermin_energy       :real:0:
  -0.814607543169370E+001
-extrapolated0_energy:real:0:
- -0.814607543169370E+001
 forces              :real:2:3,6
   0.522882064876623E-002  0.426419766697863E-001  0.614575069484090E-002
  -0.901084555924789E-002 -0.748463397655734E-002 -0.218482136043647E-002
@@ -77,8 +69,6 @@ CASE chno128
 Electronic solver:           Relatively robust
 Total Energy:                     -181.5153899894 H        -4939.2851 eV
 mermin_energy       :real:0:
- -0.181515389989429E+003
-extrapolated0_energy:real:0:
  -0.181515389989429E+003
 forces              :real:2:3,128
   0.153042960216817E-001  0.306438086271996E-001  0.187532053883795E-001
