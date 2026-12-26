@@ -86,6 +86,7 @@ if __name__ == "__main__":
         "nh3_gfn0_offeq_grad",
         "h2o_ipea_tilted",
         "ch2o_ipea_offeq",
+        "h2o_pair_ipea_switch",
     ]
     if args.include_methane:
         cases += ["ch4_ipea", "ch4_ipea_offeq_grad"]
