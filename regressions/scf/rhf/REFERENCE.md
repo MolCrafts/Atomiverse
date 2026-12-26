@@ -1228,6 +1228,23 @@ integral because derivatives with respect to Q supply the ket parity
 layers per active block. With B Cartesian AO tuples and H₁ and H₂ Hermite
 terms per pair, the direct sum costs O(B H₁ H₂) per primitive quartet.
 
+CUDA decodes the lower triangle of shell pairs and the lower triangle
+of pair pairs. A radix sort groups equal contraction shapes. At total
+degree up to three, at most 27 Cartesian tuples share a warp. Larger
+products use blocks of 128 lanes. A prefix sum maps each block to a
+Cartesian slice and up to 16 primitive quartets. Each slice shares the
+Boys recurrence and pair expansions. Primitive batches accumulate into
+the canonical Cartesian tile with FP64 atomics. For pair sizes pᵢ,
+the packed buffer takes ((Σpᵢ)² + Σpᵢ²)/2 doubles and shares storage
+with the derivative slots. When a differentiated center coincides with
+the fourth, its contribution and the translation correction cancel.
+
+The ragged Fock kernel partitions the density into two-column tiles.
+Each tile accumulates Pₖₗ [(ij|kl) − (ik|jl)/2] with compensation.
+A parallel TwoSum reduction carries the low part through core addition
+and the orthogonal basis change. The O(n⁴) contraction uses O(n³)
+partial storage shared with the basis transform.
+
 Each canonical quartet transforms one shell index at a time before
 scattering distinct shell permutations. Gradients use C P Cᵀ and C W Cᵀ
 once per solve. The exchange weight averages both ket orders. The first

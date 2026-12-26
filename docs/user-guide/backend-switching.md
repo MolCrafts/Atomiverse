@@ -55,6 +55,19 @@ change in Hartree must each fall below `tol`, and the orbital residual
 must fall below `sqrt(tol)`. For example, `tol=1e-12` gives an orbital
 residual limit of `1e-6`.
 
+For all-electron CUDA RHF through g, count Cartesian functions even
+when requesting spherical results. The dense integral index requires
+at most 215 Cartesian functions. Device memory can impose a lower
+limit because the four-index tensor and shell workspace must fit together.
+These kernels use FP64 in every precision mode. For example, with an
+existing neutral, closed-shell molecular Frame in metal units,
+
+```cpp
+ATV::cuda::scf::RHF method{
+    ATV::cpu::scf::BasisSet::Def2TZVPPDCartesian, 0, 1e-12, 200};
+const auto result = method.forces(frame);
+```
+
 With an HF build, select the same conventions in Python by name.
 
 ```python
