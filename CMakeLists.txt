@@ -912,6 +912,7 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -1536,7 +1537,8 @@ if(ATV_BUILD_PYTHON)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_minimizer.cpp)
     endif()
     if(ATV_BUILD_VIB)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp
+            python/src/bindings/bind_phonon.cpp)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
