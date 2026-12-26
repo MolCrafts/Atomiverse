@@ -87,7 +87,7 @@ namespace md {
 /// |---|---|---|
 /// | `initial_integrate` | −500 | snapshot each local constraint's reference bond vector |
 /// | `post_integrate` | 0 | position stage |
-/// | `post_force` | +100 | publish constraint virial |
+/// | `post_force` | +120 | apply constraints after site redistribution and publish virial |
 /// | `final_integrate` | +200 | RATTLE velocity stage only |
 ///
 /// The snapshot is not optional. SHAKE/RATTLE corrects along the **reference** bond
@@ -234,10 +234,10 @@ class DistanceConstraints : public cpu::Constraint,
         // and before VelocityVerlet fuses the next half-kick and drift.
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
+                    ATV::make_binding(ATV::md::Phase::post_force, 120)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::post_force, 120),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const cpu::LaunchContext& ctx) override;
