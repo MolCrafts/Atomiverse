@@ -29,17 +29,6 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 
-namespace internal {
-/// @brief Collocate normalized Gaussian ionic cores on the real-space grid.
-/// @param grid Sampling grid in Bohr.
-/// @param atoms Ionic charges and core radii in atomic units.
-/// @param periodic Use nearest periodic images for unwrapped cores.
-/// @return Positive ionic charge density in electrons per cubic Bohr.
-std::vector<double> ionic_density(const UniformGrid& grid,
-                                  const std::vector<GpwAtom>& atoms,
-                                  bool periodic);
-} // namespace internal
-
 /// @brief Collocate the GTH local short-range pseudopotential onto the grid.
 ///
 /// @param grid     Uniform real-space grid.

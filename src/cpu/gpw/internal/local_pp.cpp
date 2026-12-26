@@ -33,36 +33,6 @@ constexpr long kForceChunks = 256;
 
 } // namespace
 
-std::vector<double> internal::ionic_density(const UniformGrid& grid,
-                                            const std::vector<GpwAtom>& atoms,
-                                            bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> n(static_cast<std::size_t>(ng), 0.0);
-    // The normalization depends only on the atom, even for periodic images.
-    std::vector<double> norm;
-    norm.reserve(atoms.size());
-    for (const auto& a : atoms) {
-        const double s2 = a.rloc * a.rloc;
-        norm.push_back(a.z_val * std::pow(2.0 * M_PI * s2, -1.5));
-    }
-#pragma omp parallel for schedule(static)
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
-        for (std::size_t i = 0; i < atoms.size(); ++i) {
-            const auto& a = atoms[i];
-            const double s2 = a.rloc * a.rloc;
-            double d[3];
-            mic_disp(r, a.pos, grid.L, periodic, d);
-            const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            s += norm[i] * std::exp(-r2 / (2.0 * s2));
-        }
-        n[g] = s;
-    }
-    return n;
-}
-
 std::vector<double> local_pp_grid(const UniformGrid& grid,
                                   const std::vector<GpwAtom>& atoms,
                                   bool periodic) {
