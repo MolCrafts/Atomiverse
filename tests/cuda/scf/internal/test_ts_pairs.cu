@@ -4,6 +4,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace {
@@ -14,8 +15,8 @@ using ATV::dispersion::internal::TsPair;
 using thrust::device_vector;
 using thrust::raw_pointer_cast;
 
-TEST(TsPairs, TsPairsMatchesCpuForPartialAndPaddedTiles) {
-    for (int n : {1, 19, 37, 79}) {
+TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles) {
+    for (int n : {1, 15, 16, 17, 19, 31, 32, 33, 37, 79}) {
         SCOPED_TRACE(n);
         std::vector<double> xyz(3 * n), v(n);
         std::vector<TsAtom> atoms(n);
@@ -82,6 +83,12 @@ TEST(TsPairs, TsPairsMatchesCpuForPartialAndPaddedTiles) {
         }
         check(energy, sum);
     }
+}
+
+TEST(TsPairs, TsPairsRejectsOversizedLaunch) {
+    EXPECT_THROW(ts_pairs(65535 * 16 + 1, nullptr, nullptr, nullptr, .94, 20,
+                          nullptr, nullptr, nullptr, nullptr),
+                 std::invalid_argument);
 }
 
 TEST(TsPairs, TsPairsFlagsInvalidGeometryOrVolume) {

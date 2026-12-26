@@ -34,6 +34,16 @@ int main() {
     hf.reset_history();
     cpu::scf::TkatchenkoScheffler ts(hf, 0.94, 20);
     auto total = ts.run(frame);
+    if (frame.meta.get(kEnergy) != total.energy
+        || frame.meta.get(kEnergyElectronic) != total.energy)
+        return 3;
+    int axis = 0;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        for (int i = 0; i < n; ++i)
+            if (frame.span(key)[i] != total.forces(i, axis))
+                return 4;
+        ++axis;
+    }
     std::cout << std::setprecision(17)
               << ts.correction.energy * units::kEvInHartree << " "
               << (total.energy - bare.energy) * units::kEvInHartree << "\n";
