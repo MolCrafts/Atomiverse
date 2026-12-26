@@ -1238,3 +1238,64 @@ its trace. This scales the objective cᵀBc by a positive constant and
 leaves the constraint Σcᵢ = 1 unchanged. It prevents uniformly small
 residuals from triggering the absolute singular-pivot guard. Forming
 the scale and applying it cost O(m²) for m history vectors.
+
+## Real RHF stability from PySCF 2.15.1 operators
+
+Run from the repository root with the oracle and public Python environments
+respectively. The pin script contains all hydrogen coordinates in Å. The
+JSON Lines file records the raw Davidson roots, normalized spectra, residuals,
+lowest eigenspaces, overlap, canonical orbitals and PySCF alpha seeds.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_stability.py --output regressions/scf/rhf/rhf_stability_pyscf.jsonl
+python -B regressions/scf/rhf/check_stability.py
+```
+
+PySCF 2.15.1, Cartesian basis, symmetry disabled, core guess, RHF energy
+tolerance 1e-12 Ha, gradient tolerance 1e-8, one Davidson root at 1e-12.
+
+| System | Basis | Singlet (Ha) | Triplet (Ha) |
+| --- | --- | ---: | ---: |
+| H₂ 0.735 Å | STO-3G | 1.13517704074235 | 0.41145224160543 |
+| H₂ 1.5 Å | STO-3G | 0.70889658137357 | −0.20924716286524 |
+| H₂ 1.5 Å | 6-31G | 0.46850356815582 | −0.11593538857710 |
+| H₄ asymmetric | STO-3G | 0.47644925818662 | −0.24026085332236 |
+| H₄ rectangle | STO-3G | 0.21184086859728 | −0.29907870835569 |
+
+The pin observes the three calls to `lib.davidson` in
+`scf/stability.py:rhf_stability`. Each minimum is certified by diagonalizing
+columns of that native operator. The real-to-complex check is recorded
+separately. `soscf/newton_ah.py:gen_g_hop_rhf` and `rhf_internal` each
+multiply by two. Dividing the singlet by four recovers the $A+B$ convention,
+checked against `tdscf/rhf.py:get_ab`. The RHF-to-UHF triplet requires no
+rescaling. Require absolute errors at most 1e-6 Ha and exact flags outside
+both zero guards. PySCF uses −1e-5 on raw roots and Atomiverse uses −1e-8 Ha
+on normalized roots.
+
+The replay checks $C'^T S C'=I$ and the stable occupied space within 1e-7.
+For an unstable seed, form $Y=C^T S C'_{occ}$ and take the SVD of
+$Y_v Y_o^{-1}$. Replacing the singular values by their arctangents recovers
+the rotation tangent independently of the occupied gauge. Its normalized
+component outside the lowest PySCF triplet eigenspace must have norm at most
+1e-5. Orthogonal directions must fail wherever the complement is nonempty.
+
+### Large rotation spaces
+
+Above 512 rotations the analysis uses the AO response of PySCF
+`scf/_response_functions.py:_gen_rhf_response` and
+`scf/stability.py:_gen_hop_rhf_external`. For trial $X_{ai}$ set
+$D=C_v X C_o^T$ and $P=D+D^T$. The product is
+$\Delta_{ai}X_{ai}+[C_v^T(2J(P)-K(P))C_o]_{ai}$ for a singlet.
+Omit $J$ for the triplet. The two density terms yield the two exchange
+permutations and four times the Coulomb integral in the singlet.
+Each product costs at most $O(N^4)$ for exact J/K and $O(N^3)$ for
+projections. The solver reuses the RHF integral cache when available and
+keeps an 80-vector Davidson space with cached products. It retains the
+lowest quarter of the Ritz space on restart to separate clustered roots.
+A deterministic inverse-gap seed breaks ties across symmetry sectors.
+
+The `rhf_stability` benchmark measures fresh RHF and both real channels.
+The component calls in `benchmarks/scf/bench_rhf_stability.py` isolate the
+analysis on the converged reference. The 16-water chain has 112 AOs and
+2,560 rotations. The PySCF participant uses the native one-root Davidson
+solver with an expanded subspace and checks normalized residuals at 1e-7 Ha.
