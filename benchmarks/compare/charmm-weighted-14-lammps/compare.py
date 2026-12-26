@@ -73,7 +73,7 @@ def compare(binary, work):
         with lammps(
             cmdargs=["-log", "none", "-screen", "none", "-sf", "omp", "-pk", "omp", "8"]
         ) as sim:
-            sim.commands_string(f"""units lj
+            setup = f"""units lj
 atom_style full
 special_bonds charmm
 read_data "{data}"
@@ -90,9 +90,11 @@ neigh_modify every 1 delay 0 check yes
 comm_modify cutoff 4
 fix int all nve
 timestep 0.00001
-thermo_style custom step pe
+thermo 1
+thermo_style custom step pe pxx pyy pzz pxy pxz pyz
 thermo_modify norm no
-run 0""")
+run 0"""
+            sim.commands_string(setup)
             if (
                 sim.version() != 20250722
                 or sim.extract_setting("nthreads") != 8
@@ -130,6 +132,24 @@ run 0""")
                     ),
                     flush=True,
                 )
+                # Untimed replay. pair/local visits ordinary pairs within
+                # the outer cutoff, with the same special exclusions.
+                sim.commands_string("""compute distances all pair/local dist
+compute farthest all reduce max c_distances inputs local
+thermo_style custom step c_farthest
+run 0""")
+                farthest = sim.extract_compute("farthest", 0, 0)
+                for _ in range(40):
+                    sim.command("run 1 pre no post no")
+                    farthest = max(farthest, sim.extract_compute("farthest", 0, 0))
+                if not farthest < 2.999999:
+                    raise ValueError(f"Ordinary pair entered switch at {farthest}")
+                print(
+                    json.dumps({"version": sim.version(), "max_distance": farthest}),
+                    flush=True,
+                )
+                sim.command("clear")
+                sim.commands_string(setup)
             sim.command("run 20")
             start = time.perf_counter()
             sim.command("run 20 pre no post no")
@@ -153,7 +173,7 @@ run 0""")
                 ),
                 flush=True,
             )
-    print(json.dumps({"load_after": os.getloadavg()}))
+    print(json.dumps({"load_after": os.getloadavg()}), flush=True)
 
 
 if __name__ == "__main__":

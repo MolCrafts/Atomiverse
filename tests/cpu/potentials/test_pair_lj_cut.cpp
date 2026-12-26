@@ -454,6 +454,25 @@ TEST(PairLJCut, SetSpecialBondsScalesSingleTypePair) {
         0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
+TEST(PairLJCut, MemoryBytesOmitsUnitWeightsAfterFiltering) {
+    auto frame = pot_test::four_atom_chain();
+    auto pairs = pot_test::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    cpu::PairLJCut pair(1, 1, 6);
+    pair.set_special_bonds(1, 0, 0.5);
+    pair.build({ctx, frame});
+    pair.launch({ctx, frame, 0, 0});
+    const auto weighted = pair.memory_bytes();
+    // Keep the topology and row length fixed, but replace the half-weight
+    // 1–4 with a unit-weight 1–2. Only the scale entry disappears.
+    pairs.neighbors[0] = 1;
+    ++pairs.version;
+    pair.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(weighted, pair.memory_bytes() + sizeof(double));
+    pair.destroy({ctx, frame});
+}
+
 TEST(PairLJCut, LaunchRefreshesFilteredRowsOnSourceChange) {
     pot_test::expect_filtered_source_change(cpu::PairLJCut{1, 1, 4});
 }
