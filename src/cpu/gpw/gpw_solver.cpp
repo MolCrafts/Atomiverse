@@ -703,36 +703,6 @@ bool uses_kpath(const GpwDft& cfg) {
            || cfg.smearing != ATV::electronic::Smearing::none;
 }
 
-// Ionic core density n_ion(r) = sum_A z_A (2 pi rloc^2)^{-3/2} exp(-|r-R|^2/2 rloc^2).
-// Periodic: minimum-image displacement so unwrapped slab cores collocate through
-// their nearest image (matching the electron-density collocation in collocate.cpp).
-std::vector<double> ionic_density(const UniformGrid& grid,
-                                  const std::vector<GpwAtom>& atoms,
-                                  bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> n(static_cast<std::size_t>(ng), 0.0);
-#pragma omp parallel for schedule(static)
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
-        for (const auto& a : atoms) {
-            const double s2 = a.rloc * a.rloc;
-            const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-            double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                   dz = r[2] - a.pos[2];
-            if (periodic) {
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-            }
-            s += norm * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-        }
-        n[g] = s;
-    }
-    return n;
-}
-
 // GTH local short-range pseudopotential on the real-space grid:
 //   V_loc^SR(r) = Σ_A exp(−t/2) Σ_i C_i^A t^i,  t = |r−R_A|²/rloc_A².
 // This is the SAME short-range form gth_local_sr integrates analytically (per
@@ -4067,7 +4037,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
     // Geometry-fixed ionic density and the constant self-energy to remove.
     const std::vector<double> n_ion =
-        ionic_density(grid, atoms, !cfg.nonperiodic);
+        internal::ionic_density(grid, atoms, !cfg.nonperiodic);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
