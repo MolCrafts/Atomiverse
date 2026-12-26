@@ -979,7 +979,6 @@ void Frame::build_special_list() {
     const int n = nlocal();
     if (!has_bonded() || n == 0)
         return;
-    const TagInt* tags = span(kAtom_tag).data();
     const int* num_bond = span(kAtom_num_bond).data();
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
@@ -1049,6 +1048,7 @@ void Frame::build_special_list() {
     }
 
     grow_maxspecial(widest);
+    const TagInt* tags = span(kAtom_tag).data();
     auto nspecial = span(kAtom_nspecial);
     auto values = span(kAtom_special);
     std::size_t pos = 0;
