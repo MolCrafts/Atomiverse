@@ -361,6 +361,15 @@ also fail and retain the accepted density. Each backend supplies its own k
 because SCF acceleration changes the trajectory. OpenMOPAC supplies the
 physical observables only.
 
+Link [nddo_first_stop.cpp](../nddo_first_stop.cpp) against the same
+`atomiverse` target as the regression under test (compile as CUDA for a
+CUDA build). Run the executable without arguments. Its Check observer
+records the density residual and recomputes the absolute energy change
+from consecutive energies, including infinity on the first step. It checks
+that the first qualifying record, trace length and reported count agree.
+CUDA delivers the records after the graph completes. They describe SCF
+iterations and cannot be used to intervene in the running graph.
+
 The CUDA graph solves the lower triangle of F in FP64 with
 `cusolverDnXsyevBatched` (one matrix), forms P′ = 2 Cocc Coccᵀ, reduces
 max|P′−P| over all entries and copies P′ back to the fixed input address.
@@ -376,6 +385,9 @@ On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
 The Python comparison uses the absolute CPU twin limits from
 `nddo_mopac_cuda.cuh` of 1e-8 eV for energy, 1e-6 kcal/mol for heat of
 formation, 1e-8 e for each charge and 1e-7 eV/Å per force component.
+The Python gate also requires FP64 energy and each force component to
+agree within 1e-9 relative to CPU, with exact agreement at zero.
+These isolated molecular methods do not provide system stress.
 
 MOPAC's printed gradient is a fixed-density pair finite difference, not an
 analytic derivative. Its error was qualified using 324 independently
