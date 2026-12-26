@@ -548,6 +548,7 @@ atv_unit_test(cpu/path/test_remd.cpp REQUIRES PATH MD NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_string_method.cpp REQUIRES PATH)
 
 # ── cpu/planewave ─────────────────────────────────────────────────────
+atv_unit_test(cpu/planewave/test_berry_polarization.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/test_dfpt_phonon.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/test_norm_conserving_potential.cpp REQUIRES PW)
 atv_unit_test(cpu/planewave/test_pw_solver.cpp REQUIRES PW)

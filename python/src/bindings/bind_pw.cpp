@@ -62,6 +62,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -225,6 +226,51 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW
+    using ATV::cpu::pw::BerryPolarization;
+    using ATV::cpu::pw::BerryPolarizationResult;
+    nb::class_<BerryPolarizationResult>(
+        m, "BerryPolarizationResult",
+        "Owned Berry phases and polarization in the direct lattice basis.")
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
+                "Electronic phase [rad], averaged over spins.")
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
+                "Spin-summed electronic contribution [e].")
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
+                "Unreduced ionic sum in all directions [e].")
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
+                "Centered total [e], period 2 for restricted even valences, 1 "
+                "otherwise.")
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
+                "Cartesian dipole from selected directions [e Angstrom].")
+        .def_ro("computed", &BerryPolarizationResult::computed,
+                "Directions included in the total.")
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
+                "Whether the density converged.")
+        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
+                "SCF energy [Ry].");
+    nb::class_<BerryPolarization>(m, "BerryPolarization",
+                                  "Formal polarization for fixed-occupation "
+                                  "insulators. No band-gap check.")
+        .def(nb::init<>())
+        .def_rw("k_perp", &BerryPolarization::k_perp,
+                "Transverse mesh size per axis (>= 1).")
+        .def_rw("k_string", &BerryPolarization::k_string,
+                "Points per string excluding the repeated endpoint (>= 2).")
+        .def_rw("directions", &BerryPolarization::directions,
+                "Three lattice-axis flags. Omitted phases and totals are zero.")
+        .def(
+            "compute",
+            [](const BerryPolarization& berry, const PW& method,
+               nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return berry.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and frozen-potential strings without writing to the "
+            "periodic Frame.");
+
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
         .def_prop_ro(

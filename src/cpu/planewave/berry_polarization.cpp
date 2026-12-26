@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <stdexcept>
@@ -164,7 +165,11 @@ double string_phase_for_channel(const internal::PWKMesh& mesh,
                       n_occ, s, phis.back());
     }
 
-    const double phi0 = phis[0];
+    // Equal transverse weights. Align to the circular mean as in QE c_phase.
+    std::complex<double> mean{};
+    for (const double phi : phis)
+        mean += std::polar(1.0, phi);
+    const double phi0 = std::arg(mean);
     double acc = 0.0;
     for (const double phi : phis)
         acc += phi0 + wrap_centered(phi - phi0, two_pi);
@@ -313,7 +318,12 @@ BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const {
             out.p_el_frac[static_cast<std::size_t>(dir)] = 2.0 * phase / two_pi;
             out.computed[static_cast<std::size_t>(dir)] = true;
         }
-        assemble_totals(out, frame, /*quantum=*/2.0);
+        // A lattice translation of an odd-valence ion changes the branch by 1 e.
+        const auto& charges = prob.ions.ionic_charges;
+        const bool odd =
+            std::any_of(charges.begin(), charges.end(),
+                        [](AccReal z) { return std::lround(z) % 2 != 0; });
+        assemble_totals(out, frame, odd ? 1.0 : 2.0);
         return out;
     }
 
