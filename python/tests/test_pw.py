@@ -234,6 +234,9 @@ class TestPwKnobRoundTrip:
         (xc_names.h)."""
         with pytest.raises(ValueError, match="LSDA|PBE"):
             _si2_method(xc="NOTAFUNCTIONAL")
+        with pytest.raises(ValueError, match="supported: ") as error:
+            _si2_method(xc="WB97M")
+        assert "WB97M" not in str(error.value).split("supported: ")[1]
 
     @pytest.mark.parametrize("name", _SMEARING_NAMES)
     def test_smearing_name_roundtrip(self, name: str) -> None:
