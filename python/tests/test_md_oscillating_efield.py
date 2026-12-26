@@ -50,5 +50,6 @@ def test_live_schedule_and_integrator_clock(argon_frame, n_atoms):
         for key, amplitude in zip(("fx", "fy", "fz"), (0.03, 0.04, 0.05)):
             np.testing.assert_allclose(atoms[key], amplitude * waves[1], rtol=0, atol=1e-12)
         # eV/angstrom per atomic mass unit to angstrom/ps²
-        impulse = 0.0005 * 0.03 * sum(waves) * 9648.5332 / 39.948
-        np.testing.assert_allclose(np.asarray(atoms["vx"]) - before, impulse, rtol=1e-7)
+        ftm2v = 1.602176634e-19 * 6.02214076e23 / 10
+        impulse = 0.0005 * 0.03 * sum(waves) * ftm2v / 39.948
+        np.testing.assert_allclose(np.asarray(atoms["vx"]) - before, impulse, rtol=0, atol=1e-12)
