@@ -606,9 +606,18 @@ $10^{-9}$ to the CPU path, in addition to the PySCF bounds above.
 The accepted UHF coefficient snapshot supplies four successive contractions
 $B_{jklp}=\sum_i A_{ijkl} C_{ip}$, rotating the contracted axis to the end.
 This costs $O(n^5)$ for each of the three spin blocks in an $n$-function
-basis. The virtual ladder accumulates
-$\frac12\sum_{ef}\tau_{ij}^{ef} W_{abef}$ in tiles of both pair indices,
-so the dressed virtual interaction needs only one tile of scratch. The
+basis. Two matrix products per spin project the core Hamiltonian into
+the accepted MO basis. A block per like-spin matrix element reduces the
+occupied contribution to the physical Fock matrix. For each single
+$(i,a)$ a block reduces the $(m,e)$ terms of the update, including the
+two inner contractions over virtual and occupied orbitals. Exchanging
+$e$ and $f$ in both factors of the virtual term preserves its sign.
+
+The virtual ladder accumulates
+$\frac12\sum_{ef}\tau_{ij}^{ef} W_{abef}$ in slabs of $ab$ pairs.
+Each slab spans all $ef$ pairs and reuses the two contiguous rotation
+buffers. One matrix product contracts each slab into disjoint output
+columns, with no partial sums shared between slabs. The
 next scheduled Jacobi step supplies the unmixed residual of the previous
 iterate. Once both residuals and the energy change pass, later scheduled
 products write only scratch and cannot change the accepted amplitudes.

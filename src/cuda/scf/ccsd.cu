@@ -7,13 +7,13 @@
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "atomiverse/cuda/scf/internal/uccsd.cuh"
-#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <climits>
 #include <cmath>
 
 namespace ATV::cuda::scf {
 namespace {
-constexpr int depth = 8, tile = 256;
+constexpr int depth = 8;
 struct Result {
     int scf_steps, iterations, failed;
     double reference, corr, total, norm, maximum;
@@ -73,19 +73,19 @@ __global__ void start(Result* r, const internal::DeltaStatus* s) {
     r->failed = s->failed || !s->iterations || !isfinite(r->reference);
     r->scf_steps = r->failed ? 0 : s->iterations;
 }
-__global__ void fock(Cycle c, Orbitals u, const double* h) {
-    int k = lane(), n = u.n, p = k / (2 * n), q = k % (2 * n);
-    if (p >= 2 * n || c.stopped() || u.beta(p) != u.beta(q))
+__global__ void fock(Cycle c, Orbitals u, const double* core) {
+    int n = u.n, p = blockIdx.x / (2 * n), q = blockIdx.x % (2 * n);
+    if (c.stopped() || u.beta(p) != u.beta(q))
         return;
-    auto C = u.beta(p) ? u.cb : u.ca;
+    using Sum = cub::BlockReduce<double, 64>;
+    __shared__ Sum::TempStorage scratch;
     double value = 0;
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            value += C[u.spatial(p) * n + i] * h[i * n + j]
-                     * C[u.spatial(q) * n + j];
-    for (int i = 0; i < c.o; ++i)
+    for (int i = threadIdx.x; i < c.o; i += blockDim.x)
         value += u.g(p, i, q, i);
-    c.f(p, q) = value;
+    double occupied = Sum(scratch).Sum(value);
+    if (threadIdx.x == 0)
+        c.f(p, q) = core[(int(u.beta(p)) * n + u.spatial(p)) * n + u.spatial(q)]
+                    + occupied;
 }
 __global__ void integrals(Cycle c, Orbitals u) {
     int k = lane(), o = c.o, v = c.v;
@@ -192,19 +192,41 @@ __global__ void occupied_ladder(Cycle c, Orbitals u) {
         s += c.t(j, e) * c.ooov(m, n, i, e) - c.t(i, e) * c.ooov(m, n, j, e);
     c.occupied.data[k] += s;
 }
-__global__ void virtual_ladder(Cycle c, Orbitals u, double* w, int ab, int ef,
-                               int rows, int cols) {
-    int k = lane(), v = c.v;
+__global__ void virtual_ladder(Cycle c, Orbitals u, double* w, int ab,
+                               int rows) {
+    int k = lane(), v = c.v, cols = v * v;
     if (k >= rows * cols || c.stopped())
         return;
-    int x = ab + k / cols, y = ef + k % cols, a = x / v, b = x % v, e = y / v,
+    int x = ab + k / cols, y = k % cols, a = x / v, b = x % v, e = y / v,
         f = y % v;
     double s = u.g(c.o + a, c.o + b, c.o + e, c.o + f);
     for (int m = 0; m < c.o; ++m)
         s += c.t(m, a) * c.ovvv(m, b, f, e) - c.t(m, b) * c.ovvv(m, a, f, e);
     w[k] += s;
 }
-__global__ void update(Cycle c, int slot) {
+// Reduce over (m,e) in parallel for each (i,a). Adjacent lanes read
+// adjacent e entries of the occupied contraction.
+__global__ void singles(Cycle c, double* out) {
+    if (c.stopped())
+        return;
+    int o = c.o, v = c.v, i = blockIdx.x / v, a = blockIdx.x % v;
+    using Sum = cub::BlockReduce<double, 256>;
+    __shared__ Sum::TempStorage scratch;
+    double s = 0;
+    for (int k = threadIdx.x; k < o * v; k += blockDim.x) {
+        int m = k / v, e = k % v;
+        s +=
+            c.doubles(i, m, a, e) * c.fm(m, e) - c.t(m, e) * c.ovov(m, a, i, e);
+        for (int f = 0; f < v; ++f)
+            s -= .5 * c.doubles(i, m, f, e) * c.ovvv(m, a, f, e);
+        for (int n = 0; n < o; ++n)
+            s -= .5 * c.doubles(m, n, a, e) * c.ooov(m, n, i, e);
+    }
+    double total = Sum(scratch).Sum(s);
+    if (threadIdx.x == 0)
+        out[blockIdx.x] = total;
+}
+__global__ void update(Cycle c, int slot, const double* contracted) {
     int k = lane(), o = c.o, v = c.v;
     if (k >= c.length || c.stopped())
         return;
@@ -212,19 +234,11 @@ __global__ void update(Cycle c, int slot) {
     double s;
     auto t = c.t, d = c.doubles;
     if (j < 0) {
-        s = c.f(i, o + a);
+        s = c.f(i, o + a) + contracted[i * v + a];
         for (int e = 0; e < v; ++e)
             s += t(i, e) * c.fv(a, e);
-        for (int m = 0; m < o; ++m) {
+        for (int m = 0; m < o; ++m)
             s -= t(m, a) * c.fo(m, i);
-            for (int e = 0; e < v; ++e) {
-                s += d(i, m, a, e) * c.fm(m, e) - t(m, e) * c.ovov(m, a, i, e);
-                for (int f = 0; f < v; ++f)
-                    s -= .5 * d(i, m, e, f) * c.ovvv(m, a, e, f);
-                for (int n = 0; n < o; ++n)
-                    s -= .5 * d(m, n, a, e) * c.ooov(m, n, i, e);
-            }
-        }
     } else {
         s = c.g(i, j, a, b) + c.ladder(i, j, a, b) + c.ring(i, a, j, b)
             - c.ring(j, a, i, b) - c.ring(i, b, j, a) + c.ring(j, b, i, a);
@@ -400,11 +414,12 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
     if (16LL * n * n * n * n > INT_MAX - 256)
         throw std::length_error("UCCSD spin tensor exceeds 32-bit indexing");
     int oo = o * o, vv = v * v, ov = o * v, n4 = n * n * n * n;
-    auto pairs = [](int x) { return x * (x - 1) / 2; };
-    int length = na * (n - na) + nb * (n - nb) + pairs(na) * pairs(n - na)
-                 + pairs(nb) * pairs(n - nb) + na * nb * (n - na) * (n - nb);
+    using E = Excitation;
+    int length = na * (n - na) + nb * (n - nb) + E::pairs(na) * E::pairs(n - na)
+                 + E::pairs(nb) * E::pairs(n - nb)
+                 + na * nb * (n - na) * (n - nb);
     size_t count = 5ULL * n4 + 4 * n * n + ov * 2 + 10ULL * ov * ov
-                   + ov * (oo + vv) + oo + vv + oo * oo + tile * tile
+                   + ov * (oo + vv) + oo + vv + oo * oo
                    + (2 * depth + 3ULL) * length + 2;
     size_t free_bytes, total_bytes;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
@@ -463,7 +478,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
             take(length),
             history.data().get(),
             result.data().get()};
-    auto w = take(tile * tile), sum = take(1), maximum = take(1);
+    auto sum = take(1), maximum = take(1);
     if (cursor != buffer.data().get() + count)
         throw std::logic_error("UCCSD scratch size mismatch");
     size_t bs = 0, bm = 0;
@@ -513,7 +528,13 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                 src = dest;
             }
         }
-        fock<<<blocks(4 * n * n), 256, 0, stream>>>(c, u, ws.Hcore);
+        // Reuse the two rotation buffers for C H C^T, then the virtual ladder.
+        for (int spin = 0; spin < 2; ++spin) {
+            auto coeff = spin ? u.cb : u.ca;
+            gemm(n, n, n, coeff, ws.Hcore, tmp1);
+            gemm(n, n, n, tmp1, coeff, tmp2 + spin * n * n, false, true);
+        }
+        fock<<<4 * n * n, 64, 0, stream>>>(c, u, tmp2);
         integrals<<<blocks(std::max(oo, vv) * ov), 256, 0, stream>>>(c, u);
         initialize<<<blocks(length), 256, 0, stream>>>(c, u);
         auto evaluate = [&]() {
@@ -539,17 +560,18 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
             occupied_ladder<<<blocks(oo * oo), 256, 0, stream>>>(c, u);
             gemm(oo, vv, oo, c.occupied.data, c.tau.data, c.ladder.data, true,
                  false, .5);
-            for (int ab = 0; ab < vv; ab += tile)
-                for (int ef = 0; ef < vv; ef += tile) {
-                    int rows = std::min(tile, vv - ab),
-                        cols = std::min(tile, vv - ef);
-                    gemm(rows, cols, oo, c.tau.data + ab, c.g.data + ef, w,
-                         true, false, .25, 0, vv, vv);
-                    virtual_ladder<<<blocks(rows * cols), 256, 0, stream>>>(
-                        c, u, w, ab, ef, rows, cols);
-                    gemm(oo, rows, cols, c.tau.data + ef, w, c.ladder.data + ab,
-                         false, true, .5, 1, vv, cols, vv);
-                }
+            // Fuse independent ab tiles in both contiguous rotation buffers.
+            // Contract all ef at once so no two products share an output.
+            const int slab = 2 * n4 / vv;
+            for (int ab = 0; ab < vv; ab += slab) {
+                int rows = std::min(slab, vv - ab);
+                gemm(rows, vv, oo, c.tau.data + ab, c.g.data, tmp1, true, false,
+                     .25, 0, vv);
+                virtual_ladder<<<blocks(rows * vv), 256, 0, stream>>>(
+                    c, u, tmp1, ab, rows);
+                gemm(oo, rows, vv, c.tau.data, tmp1, c.ladder.data + ab, false,
+                     true, .5, 1, vv, vv, vv);
+            }
             gemm(ov, ov, ov, c.interaction.data, c.left.data, c.right.data,
                  false, true, -1, 1);
             permute<<<blocks(ov * ov), 256, 0, stream>>>(c, false);
@@ -568,7 +590,8 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame,
                  1);
             gemm(o, o, v, c.fm.data, c.t.data, c.right.data, false, true, .5,
                  1);
-            update<<<blocks(length), 256, 0, stream>>>(c, slot);
+            singles<<<ov, 256, 0, stream>>>(c, tmp1);
+            update<<<blocks(length), 256, 0, stream>>>(c, slot, tmp1);
             gemm(depth, depth, length, c.errors, c.errors, c.history->gram,
                  false, true);
             ATV_CUDA_CHECK(cub::DeviceReduce::Max(

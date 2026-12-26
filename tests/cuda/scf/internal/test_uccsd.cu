@@ -24,6 +24,24 @@ TEST(Excitation, UnpackCoversEachAllowedAmplitudeOnce) {
         EXPECT_TRUE(seen.emplace(i, j, a, b).second);
     }
 }
+TEST(Excitation, UnpackPreservesSectorOffsetsWhenPairsAreAbsent) {
+    auto entry = [](int rank, int n, int na, int nb) {
+        auto [i, j, a, b] = Excitation::unpack(rank, n, na, nb);
+        return std::tuple{i, j, a, b};
+    };
+    // In CPU packing order the 5-orbital sectors have sizes 6,3,6,3,36.
+    EXPECT_EQ(entry(5, 5, 3, 2), std::make_tuple(2, -1, 1, -1));
+    EXPECT_EQ(entry(6, 5, 3, 2), std::make_tuple(1, 0, 1, 0));
+    EXPECT_EQ(entry(8, 5, 3, 2), std::make_tuple(2, 1, 1, 0));
+    EXPECT_EQ(entry(9, 5, 3, 2), std::make_tuple(3, -1, 2, -1));
+    EXPECT_EQ(entry(15, 5, 3, 2), std::make_tuple(4, 3, 3, 2));
+    EXPECT_EQ(entry(17, 5, 3, 2), std::make_tuple(4, 3, 4, 3));
+    EXPECT_EQ(entry(18, 5, 3, 2), std::make_tuple(0, 3, 0, 2));
+    EXPECT_EQ(entry(53, 5, 3, 2), std::make_tuple(2, 4, 1, 4));
+    EXPECT_EQ(entry(2, 2, 1, 1), std::make_tuple(0, 1, 0, 1));
+    EXPECT_EQ(entry(0, 3, 3, 1), std::make_tuple(3, -1, 0, -1));
+    EXPECT_EQ(entry(0, 3, 1, 0), std::make_tuple(0, -1, 0, -1));
+}
 TEST(UccsdWindow, NextStopsWithinTwoPublishedChunks) {
     struct Status {
         int iterations, failed;
