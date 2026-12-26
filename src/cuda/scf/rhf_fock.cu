@@ -816,7 +816,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    if (ragged_) {
+    if (scf.orthonormal_diis()) {
         // The setup T and V buffers are dead once Hcore is assembled.
         build_G_kernel<true><<<blocks, threads, 0, stream>>>(
             scf.work, scf.P, scf.ERI, n, scf.Hcore, d_T_);

@@ -116,3 +116,21 @@ back with the final device status.
 For additional CPU parity checks run `./trajectory water-def2svp .01 5 .0001 0 2`
 for spherical orbitals and `./trajectory water-sto3g .1 5 1 0 2` for
 multiple Taylor subdivisions. Both use the water geometry above.
+
+### Ground-state precision before the impulse
+
+For both frozen and self-consistent propagation the CUDA RHF reference
+uses compensated accumulation of the AO Fock and its transform F′ = XᵀFX.
+CDIIS mixes F′ with errors [F′, P′], where P′ = 2 C′occ C′occᵀ.
+Since XᵀSX = I and P = XP′Xᵀ, this is Xᵀ(FPS − SPF)X without subtracting
+large AO products before the transformation. The two off-diagonal blocks
+give a commutator norm of √2 times the occupied–virtual gradient norm.
+The gradient limit remains 1e-12 Hartree. The transformations and polar
+correction cost O(n³) alongside the O(n⁴) dense Fock contraction.
+
+To check convergence at larger orders, use the STO-3G water chains from
+`benchmarks/perf/scf/water_chain.h` with 28, 29 and 30 waters. Set the RHF
+tolerance to 1e-10, the iteration budget to 200 and the level shift to zero.
+Apply a z kick of 1e-4 and propagate ten steps of 0.01 atomic time units.
+Check that propagation finishes and the final electron count differs from
+ten per water summed over the chain by less than 1e-9.

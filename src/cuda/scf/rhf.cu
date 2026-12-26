@@ -510,7 +510,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, after ? 1e-12 : (esp ? 1e-11 : 0.));
+    loop_->slot.cycle->begin(ctx.stream, after ? 1e-12 : (esp ? 1e-11 : 0.),
+                             static_cast<bool>(after));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;

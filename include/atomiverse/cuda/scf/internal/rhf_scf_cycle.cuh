@@ -82,7 +82,9 @@ class RhfScfCycle {
     /// @brief Zero the density and DIIS history before the first stage.
     /// @param stream CUDA stream (cudaStream_t).
     /// @param gradient_limit Optional RHF occupied–virtual gradient limit [Ha].
-    void begin(void* stream, double gradient_limit = 0);
+    /// @param response_reference Use compensated Fock transforms for RT-TD.
+    void begin(void* stream, double gradient_limit = 0,
+               bool response_reference = false);
 
     /// @brief `scf::Phase::fock` — build the unshifted AO Fock.
     void step_fock(void* stream, cuda::Frame& frame, int step);
