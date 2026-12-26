@@ -27,7 +27,16 @@ device MINAO projection used by UHF. With cross overlap B, solve SX = B
 and seed the total density X diag(f) Xᵀ using neutral atomic occupations f.
 This costs O(n³) once and avoids repeated Fock builds from a poor core
 guess. Hermite shells and elements without MINAO data retain the core start.
-Its rows give case, zero-based atom, energy in Ha, alpha, beta, total,
+During setup the uniform s/p path groups unordered AO pairs by Cartesian
+component and an estimate of Gaussian attenuation from the first primitives.
+Sorting O(n²) pairs groups similar recurrences within warps. Each pair of
+pairs still uses the original symmetry representative and fills all eight
+images, with no change to the O(n⁴) integral or its screening. Before forming
+the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
+orthonormal basis squares small normalization errors in O(n³) work. This
+limits core energy drift at tight convergence thresholds.
+
+The client rows give case, zero-based atom, energy in Ha, alpha, beta, total,
 charge and spin in electrons. Match by case and atom to the output below.
 The last geometry cycles the asymmetric water rows to (2, 0, 1).
 The input uses Angstrom coordinates from `tools/pyscf_oracle/pin_scf.py`

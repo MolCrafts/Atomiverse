@@ -23,9 +23,12 @@
 
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <thrust/sort.h>
 
 namespace ATV {
 
@@ -961,6 +964,31 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
+// Group pairs with the same Cartesian recurrence and similar Gaussian
+// attenuation. The key affects scheduling only, never integral screening.
+__global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
+                              const double* centers, const int* angular,
+                              const int* shell, const int* cart, int n,
+                              int np) {
+    const int pair = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pair >= n * n)
+        return;
+    const int i = pair % n, j = pair / n;
+    if (i > j)
+        return;
+    const int a = shell[i], b = shell[j];
+    const int kind = 4 * (angular[a] + cart[i]) + angular[b] + cart[j];
+    const double* A = centers + 3 * a;
+    const double* B = centers + 3 * b;
+    const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    const double attenuation =
+        distance2 / (1 / alpha[a * np] + 1 / alpha[b * np]);
+    const int index = j * (j + 1) / 2 + i;
+    keys[index] =
+        kind + (isfinite(attenuation) ? attenuation / (1 + attenuation) : 1.);
+    pairs[index] = pair;
+}
+
 // Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
 // __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
 __global__ void __launch_bounds__(256, 2)
@@ -968,22 +996,18 @@ __global__ void __launch_bounds__(256, 2)
                           const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
-                          int n_prim) {
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    for (int q = idx; q < n4; q += blockDim.x * gridDim.x) {
-        int sig = q / (n_ao * n_ao * n_ao);
-        int rem = q % (n_ao * n_ao * n_ao);
-        int lam = rem / (n_ao * n_ao);
-        rem = rem % (n_ao * n_ao);
-        int nu = rem / n_ao;
-        int mu = rem % n_ao;
-
-        // One owner per real-AO Coulomb symmetry orbit. All eight writes
-        // below belong to this owner, including coincident-index cases.
-        if (mu > nu || lam > sig
-            || nu * (nu + 1) / 2 + mu > sig * (sig + 1) / 2 + lam)
+                          int n_prim, const int* pairs, int count) {
+    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    for (int q = idx; q < count * count; q += blockDim.x * gridDim.x) {
+        const int i = q % count, j = q / count;
+        if (i > j)
             continue;
+        // Linear AO order on the upper triangle preserves the original
+        // symmetry owner and thus the primitive contraction order.
+        const int first = min(pairs[i], pairs[j]);
+        const int second = max(pairs[i], pairs[j]);
+        const int mu = first % n_ao, nu = first / n_ao;
+        const int lam = second % n_ao, sig = second / n_ao;
         const int sa = ao_shell[mu], sb = ao_shell[nu];
         const int sc = ao_shell[lam], sd = ao_shell[sig];
         int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
@@ -1076,15 +1100,25 @@ void launch_eri_sp(double* ERI, const double* shell_alpha,
                    const int* ao_shell, const int* ao_cart, int /*n_shells*/,
                    int n_ao, int n_prim, void* stream) {
     auto s = static_cast<cudaStream_t>(stream);
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
+    const int count = n_ao * (n_ao + 1) / 2;
     constexpr int threads = cuda::kDefaultBlock;
+    // Setup only. Sort the O(n²) pair list once for all O(n⁴) quartets.
+    thrust::device_vector<double> keys(count);
+    thrust::device_vector<int> pairs(count);
+    eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
+        thrust::raw_pointer_cast(keys.data()),
+        thrust::raw_pointer_cast(pairs.data()), shell_alpha, shell_centers,
+        shell_L, ao_shell, ao_cart, n_ao, n_prim);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    thrust::sort_by_key(thrust::cuda::par_nosync.on(s), keys.begin(),
+                        keys.end(), pairs.begin());
     // Occupancy-capped grid + grid-stride (skill: choose-launch-configuration).
     int blocks_per_sm = 0;
     cudaOccupancyMaxActiveBlocksPerMultiprocessor(
         &blocks_per_sm, compute_eri_sp_kernel, threads, /*dynSmem=*/0);
     int sm_count = 0;
     cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, 0);
-    const int cover = cuda::grid_size(n4, threads);
+    const int cover = cuda::grid_size(count * count, threads);
     const int occ_cap =
         (blocks_per_sm > 0 && sm_count > 0) ? blocks_per_sm * sm_count : cover;
     const int blocks = (cover <= occ_cap)
@@ -1092,7 +1126,8 @@ void launch_eri_sp(double* ERI, const double* shell_alpha,
                            : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim);
+        ao_cart, n_ao, n_prim, thrust::raw_pointer_cast(pairs.data()), count);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 // ── Wave 5: pure-s RHF forces + W build ───────────────────────────────

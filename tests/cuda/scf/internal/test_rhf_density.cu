@@ -9,9 +9,9 @@ TEST(RHFDensity,
      StepRestoresCoreNormalizationAndPairsPhysicalFockWithInputDensity) {
     using namespace ATV;
     ATV::cuda::Frame frame;
-    ATV::cuda::scf::SCFWorkspace ws;
     for (bool sp : {false, true}) {
         SCOPED_TRACE(sp);
+        ATV::cuda::scf::SCFWorkspace ws;
         ws.device_sp_shells = sp;
         if (!sp)
             ws.hermite =

@@ -378,6 +378,11 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);
+        // A missing symmetry image must not inherit another quartet's value.
+        ATV_CUDA_CHECK(cudaMemsetAsync(input.d_eri, 0xff,
+                                       input.n * input.n * input.n * input.n
+                                           * sizeof(double),
+                                       input.stream));
         cuda::scf::launch_eri_sp(
             input.d_eri, input.d_alpha, input.d_coefficient, input.d_center,
             input.d_angular, input.d_start, input.d_ao_shell, input.d_ao_cart,
@@ -388,6 +393,8 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
                                        got.size() * sizeof(double),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+        for (double value : got)
+            ASSERT_TRUE(std::isfinite(value)) << "s/p mask=" << mask;
         for (const auto& shells : {std::array<int, 4>{0, 1, 2, 3},
                                    {0, 0, 0, 0},
                                    {3, 3, 3, 3},
