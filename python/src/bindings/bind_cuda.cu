@@ -661,7 +661,10 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
             "LAMMPS `run_style respa` on one GPU; same arguments and rules "
-            "as the CPU MD.set_respa.")
+            "as the CPU MD.set_respa. "
+            "Langevin acts at the outermost post_force with the outer "
+            "timestep. Use set_run_span for a ramp across runs. The first "
+            "run() rejects unsupported fixes such as standalone NoseHoover.")
         .def(
             "set_capture_buffer_bytes",
             [](CudaMdHandle& self, std::uint64_t bytes) {
