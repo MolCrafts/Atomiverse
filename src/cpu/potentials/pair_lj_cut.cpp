@@ -330,23 +330,9 @@ struct LJCutKernel {
 /// Excluded / out-of-cutoff lanes are masked to zero contributions
 /// via xsimd::select — branch-free.
 ///
-/// Bit-identicality: per-lane SIMD ops on NEON / AVX use plain
-/// (non-FMA) multiplies and adds (xsimd 11.2.0 routes operator*/+
-/// to vmulq/vaddq, not vfmaq), and division uses vdivq_f64 (full
-/// IEEE divide). The horizontal accumulation into per-atom force
-/// (`fi_x`), per-thread force buffers (`fxt_ptr[j]`), energy and
-/// virial is performed by extracting lanes one at a time and
-/// adding them in the *same* linear order as the original scalar
-/// loop. This preserves the exact summation tree, so per-pair
-/// contributions are bit-identical iff the per-lane intermediates
-/// (`r2`, `fpair`, `fxp`, etc.) are bit-identical to scalar.
-///
-/// The one residual ULP risk is `-ffp-contract=on` (clang default):
-/// the *scalar* baseline may emit a fused multiply-add for
-/// `dx*dx + dy*dy + dz*dz` written in a single statement, while
-/// xsimd's batch operator+ stays unfused. We measure and report
-/// the actual delta; if it exceeds 1e-12 the spec acceptance gate
-/// (ac-012) will need a tolerance refinement (caller's call).
+/// Force sums are reduced per atom. Energy and virial are reduced per
+/// chunk, with scalar tails accumulated separately. The changed summation
+/// order is checked against LAMMPS at 1e-8 relative tolerance.
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
@@ -383,6 +369,10 @@ struct LJCutSimdKernel : LJCutKernel {
         alignas(64) double lj4_buf[16], offset_buf[16], cutsq_buf[16];
         alignas(64) std::int32_t mask_buf[16];
 
+        batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
+        batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
+        batch_t acc_e(0.0);
+
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
             const Row ri = row(i);
@@ -395,18 +385,7 @@ struct LJCutSimdKernel : LJCutKernel {
             const double zi = z[i];
             const batch_t v_xi(xi), v_yi(yi), v_zi(zi);
             double fi_x = 0, fi_y = 0, fi_z = 0;
-            // Batch accumulators for the i-force, virial and energy. Masked
-            // (out-of-cutoff) lanes contribute 0 (v_fpair is select-masked),
-            // so we accumulate whole batches and horizontal-reduce once per
-            // atom i -- far less scalar work at W=8 (AVX-512) than the old
-            // lane-by-lane add. Only the Newton-3rd-law scatter to f[j]
-            // (random index) stays scalar. (FP summation order differs from
-            // the legacy lane-serial form: results match to tolerance, not
-            // bit-for-bit.)
             batch_t acc_fix(0.0), acc_fiy(0.0), acc_fiz(0.0);
-            batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
-            batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
-            batch_t acc_e(0.0);
 
             int jj = 0;
             // ── SIMD ket loop: W neighbors per iteration ────────────
@@ -612,22 +591,9 @@ struct LJCutSimdKernel : LJCutKernel {
                 }
             }
 
-            // Horizontal-reduce the batch accumulators into the per-atom /
-            // per-thread scalars before the scalar tail adds to them.
             fi_x += xsimd::reduce_add(acc_fix);
             fi_y += xsimd::reduce_add(acc_fiy);
             fi_z += xsimd::reduce_add(acc_fiz);
-            double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
-                a_xx = xsimd::reduce_add(acc_vxx);
-                a_yy = xsimd::reduce_add(acc_vyy);
-                a_zz = xsimd::reduce_add(acc_vzz);
-                a_xy = xsimd::reduce_add(acc_vxy);
-                a_xz = xsimd::reduce_add(acc_vxz);
-                a_yz = xsimd::reduce_add(acc_vyz);
-            }
-            double e_i = xsimd::reduce_add(acc_e);
-
             // ── Scalar tail (last jnum % W neighbors) ──────────────
             for (; jj < jnum; ++jj) {
                 const int j = nb[jj];
@@ -649,28 +615,24 @@ struct LJCutSimdKernel : LJCutKernel {
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
-                    a_xx += dx * fxp;
-                    a_yy += dy * fyp;
-                    a_zz += dz * fzp;
-                    a_xy += dx * fyp;
-                    a_xz += dx * fzp;
-                    a_yz += dy * fzp;
-                }
-                e_i += t.energy;
+                if (do_virial)
+                    acc.virial.add_pair(dx, dy, dz, fxp, fyp, fzp);
+                acc.energy += t.energy;
             }
             if (do_forces) {
                 fx[i] += fi_x;
                 fy[i] += fi_y;
                 fz[i] += fi_z;
             }
-            acc.energy += e_i;
-            acc.virial.v[0] += a_xx;
-            acc.virial.v[1] += a_yy;
-            acc.virial.v[2] += a_zz;
-            acc.virial.v[3] += a_xy;
-            acc.virial.v[4] += a_xz;
-            acc.virial.v[5] += a_yz;
+        }
+        acc.energy += xsimd::reduce_add(acc_e);
+        if (do_virial) {
+            acc.virial.v[0] += xsimd::reduce_add(acc_vxx);
+            acc.virial.v[1] += xsimd::reduce_add(acc_vyy);
+            acc.virial.v[2] += xsimd::reduce_add(acc_vzz);
+            acc.virial.v[3] += xsimd::reduce_add(acc_vxy);
+            acc.virial.v[4] += xsimd::reduce_add(acc_vxz);
+            acc.virial.v[5] += xsimd::reduce_add(acc_vyz);
         }
     }
 };
