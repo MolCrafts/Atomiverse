@@ -1,5 +1,5 @@
 /// @file cpu/scf/rys_roots_iterative.cpp
-/// @brief Iterative Rys-quadrature root finder for nroots 6 and 7.
+/// @brief Iterative Rys-quadrature root finder for nroots 6 through 9.
 ///
 /// This file is a namespaced port of libcint's iterative Rys root
 /// finder — libcint dispatches nroots 6/7 to
@@ -44,7 +44,7 @@
 /// @see rys_roots_iterative.h for the public declaration and algorithm
 ///      overview.
 /// @see rys_roots.cpp for the closed-form nroots-1..5 dispatcher that
-///      routes nroots 6/7 here.
+///      routes nroots 6 through 9 here.
 
 #include "rys_roots_iterative.h"
 
@@ -72,14 +72,14 @@ constexpr double kJacobiBreakpoint = 11.0;
 // (libcint FLOCKE_EXTRA_ORDER_FOR_DP).
 constexpr int kFlockeExtraOrder = 20;
 
-// nroots <= 7. The Jacobi scheme works with 2*nroots moments and a
+// nroots <= 9. The Jacobi scheme works with 2*nroots moments and a
 // 2*nroots-long alpha/beta; the Wheeler / Schmidt working arrays scale
 // the same way. Generous fixed upper bounds keep everything on the
 // stack.
-constexpr int kNR = kIterativeRysMaxRoots;     // 7
-constexpr int kN2 = 2 * kNR;                   // 14 — moments dim
-constexpr int kMaxMoments = 2 * (kNR + 1) + 2; // 18 — Schmidt fmt
-constexpr int kMaxN1 = kNR + 1;                // 8
+constexpr int kNR = kIterativeRysMaxRoots;
+constexpr int kN2 = 2 * kNR;
+constexpr int kMaxMoments = 2 * (kNR + 1) + 2;
+constexpr int kMaxN1 = kNR + 1;
 
 // ════════════════════════════════════════════════════════════════════
 //  Jacobi / Wheeler branch (x <= 11)
@@ -87,7 +87,7 @@ constexpr int kMaxN1 = kNR + 1;                // 8
 
 // Recurrence coefficients of the shifted Jacobi polynomials on [0,1]
 // (libcint src/rys_wheeler.c). 48 entries cover all orders the
-// nroots-6/7 Wheeler recursion ever indexes (max index 2*nroots-2).
+// Wheeler recursion ever indexes (max index 2*nroots-2).
 const double kJacobiAlpha[] = {
     0.333333333333333333333333333333333333,
     0.523809523809523809523809523809523810,
@@ -390,6 +390,13 @@ void flocke_jacobi_moments(int n, double t, double* mus) {
         mu0 = (mu2 - rn * mu1) / kJacobiSn[i];
         mu2 = mu1;
         mu1 = mu0;
+    }
+    // For eight or nine roots just above SMALLX_LIMIT, the extra Miller
+    // steps can leave a seed near 1e180. Normalize the pair before storing
+    // moments so neither the remaining steps nor 1/mu0 lose range.
+    if (std::abs(mu1) > 1e100) {
+        mu2 /= mu1;
+        mu1 = 1.;
     }
     for (; i >= 0; i--) {
         double rn = (2 * i + 3) * t_inv + kJacobiRnPart2[i];
