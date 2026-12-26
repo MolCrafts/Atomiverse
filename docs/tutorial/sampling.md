@@ -73,7 +73,7 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
-| `AtomIdentityExchangeMove` | Fixed list of pairs of unbonded atom tags. Swap their spatial sites at fixed composition. |
+| `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
 
 Both CBMC movers grow the segment one bead at a time. Each candidate uses
@@ -95,6 +95,48 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+## Exchange terminal sites
+
+Pass a fixed list of tag pairs. Each trial draws one entry uniformly and
+swaps the two positions and all three image flags. Tags, types, species,
+masses, charges and bonds stay on their original rows. Each terminal must
+have exactly one bond to the same third atom, with matching bond types.
+Two unbonded atoms also qualify. Neither selected atom may occur in an
+angle, dihedral or improper. An invalid selection raises an error before
+the swap.
+
+Here the two bond lengths exchange places, so the harmonic energy stays
+at 2 eV and the move is accepted. Adding a field or other interactions can
+change the energy and the Metropolis acceptance probability.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+atoms.insert("mass", np.array([1., 12., 2.]))
+atoms.insert("x", np.array([2., 4., 5.]))
+atoms.insert("y", np.full(3, 4.))
+atoms.insert("z", np.full(3, 4.))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(300., 42, units="metal")
+mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(17, 83)]))
+mc.set_evaluator(av.BondHarmonic([2.], [1.]))
+mc.run(frame, 1)
+assert list(frame["atoms"]["x"]) == [5., 4., 2.]
+```
 
 ## Estimate an excess chemical potential from snapshots
 
