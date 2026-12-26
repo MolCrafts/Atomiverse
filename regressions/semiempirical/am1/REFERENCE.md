@@ -522,8 +522,11 @@ against the six stored error pairs in a circular history. A device pivot
 solve of the fixed bordered system restarts from the newest Focks on
 singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction.
 Diagonalization and matrix products cost O(n³) per iteration for n AOs.
-History costs O(n²) space with fixed depth. Direct pair contractions use
-O(A²) work for A atoms and store no pair integral table.
+History costs O(n²) space with fixed depth. For A atoms, CUDA UHF rotates the
+geometry-dependent integrals once per solve and stores 100 doubles per
+distinct atom pair. Each iteration contracts the same tiles with the new
+densities in O(A²) work. Even a warm start rebuilds the tiles since the
+coordinates can change between calls.
 
 The first iteration satisfying both thresholds freezes the densities,
 energy and iteration count. A CUDA conditional graph repeats the

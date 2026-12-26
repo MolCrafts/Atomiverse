@@ -399,7 +399,7 @@ void NddoWorkspace::release() noexcept {
     solver = nullptr;
     blas = nullptr;
     eigen_work = nullptr;
-    matrices = nullptr;
+    matrices = pair_tiles = nullptr;
     atoms = nullptr;
     eigenvalues = nullptr;
     charges = nullptr;
@@ -522,8 +522,11 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             const std::size_t nn = matrix_size(n);
             const auto plane = nn * (unpaired ? 2 : 1),
                        history = nn * (unpaired ? 3 : 1);
+            const std::size_t tiles =
+                unpaired ? 100 * n_atoms * (n_atoms - 1) / 2 : 0;
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-                &matrices, (nn + 3 * plane + 3 * history) * sizeof(double)));
+                &matrices,
+                (nn + 3 * plane + 3 * history + tiles) * sizeof(double)));
             h = matrices;
             f = h + nn;
             c = f + plane;
@@ -531,6 +534,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             p = next + plane;
             accepted_p = p + history;
             pending_p = accepted_p + history;
+            pair_tiles = tiles ? pending_p + history : nullptr;
             if (unpaired)
                 ATV_CUDA_CHECK(
                     cudaMallocHost(&host_output, 4 * n_atoms * sizeof(double)));
@@ -646,6 +650,14 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
     }
     prepare_metrics<<<1, 1, 0, stream>>>(metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
+    // Positions stay fixed across SCF iterations, including warm starts
+    // at a new geometry. Rebuild the pair table once for this geometry.
+    if (pair_tiles)
+        two_center_integrals(n_atoms, atoms,
+                             reinterpret_cast<const double*>(frame.atoms.x),
+                             reinterpret_cast<const double*>(frame.atoms.y),
+                             reinterpret_cast<const double*>(frame.atoms.z),
+                             pair_tiles, &metrics->pair_error, stream);
     fock(frame, stream);
     if (unpaired)
         return;
@@ -732,7 +744,7 @@ void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream) {
                     reinterpret_cast<const double*>(frame.atoms.y),
                     reinterpret_cast<const double*>(frame.atoms.z), p,
                     unpaired ? p + n * n : p, f, &metrics->pair_error, stream,
-                    unpaired ? 1.0 : 0.5, unpaired != 0);
+                    unpaired ? 1.0 : 0.5, unpaired != 0, pair_tiles);
 }
 void NddoWorkspace::check(cudaStream_t stream) {
     if (unpaired) {
