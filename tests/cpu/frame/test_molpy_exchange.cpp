@@ -23,6 +23,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
@@ -355,6 +356,25 @@ TEST(MolpyExchange, FromMolpyRejectsInvalidTopology) {
 }
 
 } // namespace
+
+TEST(MolpyExchange, MaterializeAllowsOnlyExplicitEmptyCoordinatesForSnapshots) {
+    auto fr = molrs::frame_new();
+    molrs::KeyedMetaValue units{};
+    units.key = "units_style";
+    units.dtype = molrs::MetaType::String;
+    units.string_value = "lj";
+    molrs::frame_set_meta(*fr, std::move(units));
+    const std::vector<double> empty;
+    const ::rust::Slice<const double> column(empty.data(), empty.size());
+    molrs::frame_set_column_f64(*fr, "atoms", "x", column);
+    molrs::frame_set_column_f64(*fr, "atoms", "y", column);
+    constexpr auto allow = ATV::cpu::internal::EmptyHost::allow;
+    EXPECT_THROW(ATV::cpu::internal::materialize(*fr, allow),
+                 std::runtime_error);
+    molrs::frame_set_column_f64(*fr, "atoms", "z", column);
+    EXPECT_THROW(ATV::cpu::from_molpy(*fr), std::runtime_error);
+    EXPECT_EQ(ATV::cpu::internal::materialize(*fr, allow).nlocal(), 0);
+}
 
 TEST(MolpyExchange, FromMolpyReadsPositionsAndAtomCount) {
     auto fr = make_h2_molpy();
