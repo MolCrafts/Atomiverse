@@ -82,6 +82,7 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 _SCF_METHODS: tuple[str, ...] = (
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
     "FCI", "FCIResult",
+    "CASSCF", "CASSCFResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
 
@@ -198,7 +199,9 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MP3",
         "MP3Result",
         "FCI",
+        "CASSCF",
         "FCIResult",
+        "CASSCFResult",
         "RKS",
         "UKS",
         "CudaMP2",

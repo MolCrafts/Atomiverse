@@ -91,6 +91,12 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``CASSCF(rhf, ncas, nelecas[, orb_tol, max_macro])``
+    Optimize closed-shell orbitals and active-space CI coefficients.
+    The method keeps the RHF reference alive and solves it afresh on each
+    call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
+    The Frame receives the optimized total in its own units. Energy only.
+
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
@@ -204,6 +210,11 @@ if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     FCI = _cpp.FCI
     FCIResult = _cpp.FCIResult
     __all__ += ["FCI", "FCIResult"]
+
+if hasattr(_cpp, "CASSCF") and hasattr(_cpp, "CASSCFResult"):
+    CASSCF = _cpp.CASSCF
+    CASSCFResult = _cpp.CASSCFResult
+    __all__ += ["CASSCF", "CASSCFResult"]
 
 if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2

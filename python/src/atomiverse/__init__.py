@@ -96,6 +96,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
+``scf.CASSCFResult``               ``CASSCFResult``               ``cpu::scf::CASSCFResult``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
 ``scf.CudaRHF``                       ``CudaRHF``                 ``cuda::scf::RHF``
 ``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
@@ -384,6 +385,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MP3Result": ("atomiverse.scf", "MP3Result"),
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
+    "CASSCFResult": ("atomiverse.scf", "CASSCFResult"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
@@ -536,7 +538,9 @@ _PUBLIC: tuple[str, ...] = (
     "MP3",
     "MP3Result",
     "FCI",
+    "CASSCF",
     "FCIResult",
+    "CASSCFResult",
     "RKS",
     "UKS",
     "CudaMP2",

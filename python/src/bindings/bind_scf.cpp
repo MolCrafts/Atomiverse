@@ -323,6 +323,18 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
         "Treutler radial/partition policy). Native defaults are preserved.");
 }
 
+template <typename Method>
+auto run_ci(Method& self, nb::object frame_obj) {
+    auto fref = borrow_molpy_frame(frame_obj);
+    auto work = ATV::cpu::from_molpy(*fref);
+    const auto result = [&] {
+        nb::gil_scoped_release release;
+        return self.run(work);
+    }();
+    ATV::cpu::to_molpy(work, *fref);
+    return result;
+}
+
 } // namespace
 #endif // ATV_HAS_HF
 
@@ -401,21 +413,48 @@ void bind_scf(nb::module_& m) {
                 new (self) FullCI(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &run_ci<FullCI>, nb::arg("frame"),
+             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+             "the RHF energy in frame.meta['energy'] in Frame units.");
+
+    using Casscf = ATV::cpu::scf::CASSCF<RHF>;
+    using ATV::cpu::scf::CASSCFResult;
+    nb::class_<CASSCFResult>(m, "CASSCFResult",
+                             "Optimized total and correlation energies in "
+                             "Hartree, active space and macroiteration count.")
+        .def_ro("e_casscf", &CASSCFResult::e_casscf)
+        .def_ro("e_corr", &CASSCFResult::e_corr)
+        .def_ro("ncas", &CASSCFResult::ncas)
+        .def_ro("nelecas", &CASSCFResult::nelecas)
+        .def_ro("ncore", &CASSCFResult::ncore)
+        .def_ro("iterations", &CASSCFResult::iterations)
+        .def_ro("converged", &CASSCFResult::converged);
+
+    nb::class_<Casscf>(
+        m, "CASSCF",
+        "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
+        "Defaults to max(rhf.tol, 1e-8) Hartree and 50 macroiterations.")
         .def(
-            "run",
-            [](FullCI& self, nb::object frame_obj) {
-                auto fref = borrow_molpy_frame(frame_obj);
-                auto work = ATV::cpu::from_molpy(*fref);
-                const auto result = [&] {
-                    nb::gil_scoped_release release;
-                    return self.run(work);
-                }();
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
+            "__init__",
+            [](Casscf* self, MethodHandle<RHF>& rhf, int ncas, int nelecas) {
+                new (self) Casscf(rhf.method, ncas, nelecas);
             },
-            nb::arg("frame"),
-            "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
-            "the RHF energy in frame.meta['energy'] in Frame units.");
+            nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+            nb::keep_alive<1, 2>())
+        .def(
+            "__init__",
+            [](Casscf* self, MethodHandle<RHF>& rhf, int ncas, int nelecas,
+               double orb_tol, int max_macro) {
+                new (self)
+                    Casscf(rhf.method, ncas, nelecas, orb_tol, max_macro);
+            },
+            nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+            nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def("run", &run_ci<Casscf>, nb::arg("frame"),
+             "Solve RHF afresh and optimize the orbitals. Write the correlated "
+             "total "
+             "in Frame units and return CASSCFResult. Invalid active spaces or "
+             "unconverged orbital iterations raise ValueError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
