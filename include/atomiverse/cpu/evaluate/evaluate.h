@@ -159,7 +159,8 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     }
 
     void validate_components() const override {
-        this->require_energy_or_force();
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(),
+                                                this->throw_missing);
     }
 };
 
