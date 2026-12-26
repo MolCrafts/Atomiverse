@@ -213,17 +213,16 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
         append(ws, *beta, false);
     }
     restricted_ = !beta;
-    std::size_t first_count = 0, second_count = 0;
+    const std::size_t n2 = count_ ? multiply(n_, n_) : 0;
+    const std::size_t first_count = multiply(n2, n_);
+    if (first_count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+        throw std::length_error(
+            "cuda::scf::MP2: AO cube exceeds cuBLAS int dimensions");
+    std::size_t second_count = 0;
     for (int k = 0; k < count_; ++k) {
         const auto& block = blocks_[k];
         const int nv = n_ - block.oi;
-        const std::size_t n2 = multiply(n_, n_);
-        first_count = multiply(n2, n_);
         second_count = std::max(second_count, multiply(n2, nv));
-        if (first_count
-            > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-            throw std::length_error(
-                "cuda::scf::MP2: AO cube exceeds cuBLAS int dimensions");
         Terms terms(thrust::counting_iterator<int>(0), EnergyTerm{});
         std::size_t bytes = 0;
         ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
@@ -271,18 +270,18 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale,
             check_blas(cublasSetStream(blas_, stream));
             check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_HOST));
             for (int k = 0; k < count_; ++k) {
-                const auto& spin = blocks_[k];
+                auto& spin = blocks_[k];
                 auto* bytes = static_cast<unsigned char*>(batch_pointers_)
                               + k * 3 * n_ * sizeof(double*);
-                auto* left = reinterpret_cast<const double**>(bytes);
-                auto* coeff = reinterpret_cast<const double**>(
+                spin.left = reinterpret_cast<const double**>(bytes);
+                spin.coeff = reinterpret_cast<const double**>(
                     bytes + n_ * sizeof(double*));
-                auto* output = reinterpret_cast<double**>(
+                spin.output = reinterpret_cast<double**>(
                     bytes + 2 * n_ * sizeof(double*));
                 constexpr int block = 128;
                 initialize_batches<<<(n_ + block - 1) / block, block, 0,
                                      stream>>>(
-                    left, coeff, output, second_, first_,
+                    spin.left, spin.coeff, spin.output, second_, first_,
                     spin.cj + static_cast<std::size_t>(frozen_) * n_, n_,
                     n_ - spin.oi, spin.oj - frozen_);
             }
@@ -321,16 +320,9 @@ void MP2Device::evaluate(const SCFWorkspace& ws, cuda::Frame& frame,
                                    &one, cv, n_, first_, n_, &zero, second_,
                                    nv));
             // first[a,j,sigma]. Each sigma slab shares the occupied C block.
-            auto* bytes = static_cast<unsigned char*>(batch_pointers_)
-                          + k * 3 * n_ * sizeof(double*);
-            const auto* left = reinterpret_cast<const double* const*>(bytes);
-            const auto* coeff = reinterpret_cast<const double* const*>(
-                bytes + n_ * sizeof(double*));
-            auto* output =
-                reinterpret_cast<double**>(bytes + 2 * n_ * sizeof(double*));
-            check_blas(cublasDgemmBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv,
-                                          no, n_, &one, left, nv, coeff, n_,
-                                          &zero, output, nv, n_));
+            check_blas(cublasDgemmBatched(
+                blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv, no, n_, &one, spin.left,
+                nv, spin.coeff, n_, &zero, spin.output, nv, n_));
             // second[a,j,b], the only MO block materialized for this i tile.
             check_blas(cublasDgemm(
                 blas_, CUBLAS_OP_N, CUBLAS_OP_N, nv * no, nb, n_, &one, first_,

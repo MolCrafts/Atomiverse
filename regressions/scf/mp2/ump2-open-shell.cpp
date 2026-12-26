@@ -43,35 +43,45 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     }
     frame.box = cpu::Box::cubic(20);
     SCFInitialGuess guess;
+    const auto seed_guess = [&](auto& seed) {
+        seed.run(frame);
+        if (!seed.converged())
+            return false;
+        using Spin = SlaterDeterminant::Spin;
+        const auto& det = seed.determinant();
+        guess = {det.density(Spin::alpha), det.density(Spin::beta), true, true};
+        return true;
+    };
     if (alpha == 9 && beta == 7) {
         // O2 has competing UHF stationary points. Seed with ROHF densities.
         ROHF rohf(BasisSet::STO3G, alpha, beta, charge);
         rohf.tol = 1e-12;
         rohf.max_iter = 200;
-        rohf.run(frame);
-        if (!rohf.converged())
+        if (!seed_guess(rohf))
             return false;
-        using Spin = SlaterDeterminant::Spin;
-        guess = {rohf.determinant().density(Spin::alpha),
-                 rohf.determinant().density(Spin::beta), true, true};
     } else if (atoms.size() == 2) {
         // Start both OH solves from the same open-shell pi density.
         UHF seed(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
         seed.conv_tol_grad = 1e-13;
-        seed.run(frame);
-        if (!seed.converged())
+        if (!seed_guess(seed))
             return false;
-        using Spin = SlaterDeterminant::Spin;
-        guess = {seed.determinant().density(Spin::alpha),
-                 seed.determinant().density(Spin::beta), true, true};
     }
+    const auto* initial = guess.has_alpha ? &guess : nullptr;
+    const auto consistent = [](cpu::Frame& output, double reference,
+                               const MP2Result& r) {
+        return !r.ri && r.frozen == 0
+               && std::abs(r.e_corr - r.e_corr_ss - r.e_corr_os) < 1e-12
+               && std::abs(r.e_tot - (reference + r.e_corr)) < 1e-12
+               && std::abs(output.meta.get(kEnergy) / units::kHartreeInEv
+                           - r.e_tot)
+                      < 1e-12;
+    };
 #ifdef ATV_HAS_CUDA
     cpu::Frame device_input(frame);
 #endif
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
     uhf.conv_tol_grad = 1e-11;
-    const auto result =
-        MP2<UHF>{uhf}.run(frame, guess.has_alpha ? &guess : nullptr);
+    const auto result = MP2<UHF>{uhf}.run(frame, initial);
 #ifdef ATV_HAS_CUDA
     ATV::cuda::scf::UHF device(BasisSet::STO3G, alpha, beta, charge, 1e-12,
                                200);
@@ -88,8 +98,7 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
             }
         }
     }
-    const auto gpu = ATV::cuda::scf::MP2{device}.run(
-        device_input, guess.has_alpha ? &guess : nullptr);
+    const auto gpu = ATV::cuda::scf::MP2{device}.run(device_input, initial);
     const double cuda_values[] = {device.energy(), gpu.e_corr_ss, gpu.e_corr_os,
                                   gpu.e_corr, gpu.e_tot};
 #endif
@@ -99,14 +108,10 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
                                       "total"};
     std::printf("%s converged=%d iterations=%d\n", name, uhf.converged(),
                 uhf.iterations());
-    bool ok = uhf.converged() && !result.ri && result.frozen == 0;
+    bool ok = uhf.converged() && consistent(frame, uhf.energy(), result);
 #ifdef ATV_HAS_CUDA
-    ok &= device.last_scf_on_device() && !gpu.ri && gpu.frozen == 0
-          && std::abs(gpu.e_corr - gpu.e_corr_ss - gpu.e_corr_os) < 1e-12
-          && std::abs(gpu.e_tot - (device.energy() + gpu.e_corr)) < 1e-12
-          && std::abs(device_input.meta.get(kEnergy) / units::kHartreeInEv
-                      - gpu.e_tot)
-                 < 1e-12;
+    ok &= device.last_scf_on_device()
+          && consistent(device_input, device.energy(), gpu);
 #endif
     for (int i = 0; i < 5; ++i) {
         const auto matches = [&](const char* backend, double value) {
@@ -137,13 +142,7 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
         if (!ok && i == 0)
             return false;
     }
-    return ok
-           && std::abs(result.e_corr - result.e_corr_ss - result.e_corr_os)
-                  < 1e-12
-           && std::abs(result.e_tot - (uhf.energy() + result.e_corr)) < 1e-12
-           && std::abs(frame.meta.get(kEnergy) / units::kHartreeInEv
-                       - result.e_tot)
-                  < 1e-12;
+    return ok;
 }
 } // namespace
 

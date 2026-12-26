@@ -40,6 +40,9 @@ class MP2Device {
         const double *ci, *cj, *ei, *ej;
         int oi, oj;
         bool same_spin;
+        // Non-owning slices of batch_pointers_, fixed during setup.
+        const double **left = nullptr, **coeff = nullptr;
+        double** output = nullptr;
     };
     SpinBlock blocks_[3]{};
     int count_ = 0;
