@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_EVALUATE")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 from atomiverse import NeighborList, SoftCorePerturbation
 from atomiverse.potentials.pair import CoulSoft, LJSoft
