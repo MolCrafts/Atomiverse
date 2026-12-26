@@ -380,9 +380,13 @@ Use one cutoff below half the shortest periodic box edge and positive
 order (3–7, default 5). The box may deform while remaining orthorhombic.
 Keep the mesh, atom population, types and topology fixed.
 
-For a bonded chain, `special=(0, 0, 0.5)` excludes 1–2 and 1–3 interactions
-and halves 1–4 interactions. All three weights default to one and must lie
-in [0, 1]. To inspect the split, run separate evaluations with
+Keep every bonded pair with a nonunit weight inside the real-space cutoff.
+Only pairs inside that cutoff receive a special-bond correction. The
+reciprocal contribution stays unchanged. Within the cutoff,
+`special=(0, 0, 0.5)` excludes 1–2 and 1–3 interactions and halves 1–4
+interactions. All three weights default to one and must lie in [0, 1].
+
+To inspect the split, run separate evaluations with
 `part=av.LJPart.real` and `part=av.LJPart.reciprocal`. The latter includes
 the self and zero-mode terms. Their energies, forces and extensive virials
 sum to the full result. Use the same pair and neighbor settings with local

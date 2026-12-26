@@ -68,10 +68,10 @@ cutoff. Larger ``alpha`` screens the real-space term harder and shifts work
 into the reciprocal sum; smaller ``grid_spacing`` [Å] or larger ``order``
 makes that reciprocal sum finer and costlier.
 
-Charges are Frame data: every style here reads the per-atom ``charge``
-column [e] of the ``molpy.Frame``, and ``run()`` rejects a frame that has
-no such column instead of treating the system as neutral. A genuinely
-neutral system is still expressible — insert an explicit zero column.
+Electrostatic styles require a per-atom ``charge`` column [e] on the
+``molpy.Frame``. If the column is missing, ``run()`` rejects the frame.
+If all atoms are uncharged, supply an explicit column of zeros.
+``PairLJPME`` computes dispersion and needs no ``charge`` column.
 
 ``CoulLong`` comes with the ``potentials`` module: without it, importing
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
