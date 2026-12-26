@@ -559,6 +559,10 @@ struct GFN1::Workspace {
         scc.emplace(a, n);
         check(cublasCreate(&blas));
         check(cublasSetStream(blas, stream));
+        // Conditional graph bodies cannot contain allocation nodes. Give
+        // GEMM its scratch before capture, including for split-K reductions.
+        constexpr size_t blas_bytes = 4 << 20;
+        check(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         eigen.build(n, u, s.eps, stream);
         capture(method, stream);
     }
