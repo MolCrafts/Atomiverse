@@ -134,14 +134,22 @@ Vσᵤᵥ = Σg w Vσ(g) χᵤ(g) χᵥ(g) preserves the energy derivative even 
 several periodic images contribute to one orbital. No product weight
 threshold depends on the trial density.
 
-One warp processes each active grid point. For density, lanes contract
-distinct basis rows and reduce both spin sums with CUB. For integration,
-lanes distribute each row’s upper triangle across columns and atomically
-add the two weighted contributions to the output matrices. A separate
-parallel pass mirrors the upper triangles. For k nonzeros per point and
-n basis functions, work is O(Σg k(g)² + n²). Beyond the uploaded compact
-grid, fields and output matrices, neither contraction needs a global
-workspace. The order of additions may vary between launches.
+One warp contracts each active point for density, using CUB reductions
+for both spins. Integration partitions the active list into chunks of
+512 points. Setup marks the support of each group of four AOs with a
+512-bit mask. Intersecting masks identify occupied upper 4×4 tiles.
+Two CUB scans assign storage to occupied groups and tiles. The group
+values are transposed for contiguous reads and missing entries are zero.
+A tile records which 32-point slices contain a common point.
+
+Each warp sums one pair over those slices for both spins. Two FP64
+atomic adds combine its contributions with other chunks. A parallel
+pass mirrors the upper triangles. The reduction order may vary.
+For k nonzeros per point, n basis functions, C chunks, G occupied groups
+and T occupied tiles, setup takes O(Σg k(g) + C n²) work and
+O(C n + 512 G + T) extra storage. Each iteration takes
+O(Σg k(g)² + 512 T + n²) work beyond the grid field calculation.
+The setup uses 32-bit indices for the chunk groups and tile counts.
 
 ## Status
 

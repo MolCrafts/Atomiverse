@@ -788,7 +788,12 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp) {
             continue;
         basis.gidx.push_back(g);
         for (int u = 0; u < nb; ++u) {
-            if (u == 1 || (g % 7 && u != 0 && u != 2 && u != 8))
+            // The final partial chunk has two disjoint groups in the same
+            // 32-point slices. Earlier chunks include rows wider than a warp.
+            if (basis.gidx.size() > 1024) {
+                if (u != (g % 2 ? 0 : nb - 1))
+                    continue;
+            } else if (u == 1 || (g % 7 && u != 0 && u != 2 && u != 8))
                 continue;
             if (u == 2 && g % 3 == 0)
                 continue;
