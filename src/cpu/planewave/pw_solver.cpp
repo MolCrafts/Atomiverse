@@ -421,7 +421,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // even length only if both V and every k-sphere difference fit strictly
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
-    if (use_smear && !spin_polarized) {
+    if (use_smear) {
         const auto grid = internal::compact_band_grid(
             prob.gv0, prob.mesh.gv_k, {ws.fft_nx, ws.fft_ny, ws.fft_nz});
         compact.fft_nx = grid[0];
@@ -460,6 +460,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
         const int n_bs = n_bands_eff;
         auto& wfc_sk = ws.wfc_k;
         wfc_sk.resize(static_cast<std::size_t>(2 * n_kpts));
+        std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
         std::vector<std::vector<AccReal>> evals_sk(
             static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
@@ -483,7 +484,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     davidson_ = std::make_unique<internal::DavidsonSolver>(
                         n_bs, internal::band_residual_target(tol), 40);
                     davidson_bands_ = n_bs;
-                    davidson_->prepare(ws);
+                    davidson_->prepare(band_ws);
                 }
             },
             /*diag=*/
@@ -494,21 +495,21 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     ws.bind(saved_point);
                     for (int ig = 0; ig < ws.n_g; ++ig)
                         ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-                    veff_->step(ws);
+                    veff_->step(ws, &band_ws);
 
                     for (int ik = layout.rank; ik < n_kpts;
                          ik += layout.nprocs) {
-                        ws.bind(prob.mesh.point(ik));
+                        band_ws.bind(prob.mesh.point(ik));
 
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
-                        std::swap(ws.wfc, wfc_sk[sk]);
-                        davidson_->step(ws);
-                        evals_sk[sk].assign(ws.eigenvalues.begin(),
-                                            ws.eigenvalues.end());
+                        std::swap(band_ws.wfc, wfc_sk[sk]);
+                        davidson_->step(band_ws, &seeds[ik]);
+                        evals_sk[sk].assign(band_ws.eigenvalues.begin(),
+                                            band_ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
                             evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
-                        std::swap(ws.wfc, wfc_sk[sk]);
+                        std::swap(band_ws.wfc, wfc_sk[sk]);
                     }
                 }
                 ws.bind(saved_point);

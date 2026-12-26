@@ -391,22 +391,21 @@ void DavidsonSolver::step(PWWorkspace& ws,
 
         if (idavid == 0)
             initial_worst = worst;
-        // Capacity restart: replace the basis by the Ritz block. Its images
-        // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
         const int unconverged = static_cast<int>(
             std::count_if(residual_norm2.begin(), residual_norm2.end(),
                           [&](AccReal r2) { return r2 > tolerance2; }));
         // A thin restart can repeatedly discard the nearby roots needed
         // to resolve a cluster. If progress lags the geometric path to tol,
-        // defer that restart by one residual block. The basis remains
+        // retain those directions through the remaining sweeps. The basis remains
         // bounded by the sphere and the original sweep budget.
         if (adaptive_restart_ && idavid < max_david - 1 && capacity < ng
             && n_sub + unconverged > capacity) {
             const AccReal fraction = AccReal(idavid) / (max_david - 1);
             if (worst >= initial_worst
                              * std::pow(tolerance2 / initial_worst, fraction))
-                capacity = std::min(ng, n_sub + unconverged);
+                capacity = ng;
         }
+        // A thin restart needs no new H·ψ for its retained Ritz block.
         if (idavid < max_david - 1 && capacity < ng
             && n_sub + unconverged > capacity) {
             ATV_DEBUG("[pw] Davidson restart unconverged={}", unconverged);
