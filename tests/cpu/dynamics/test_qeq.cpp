@@ -285,3 +285,26 @@ TEST(QEq, RunRejectsInvalidInputs) {
     cpu::Frame empty(0);
     EXPECT_THROW(model.run(empty, "lj"), std::invalid_argument);
 }
+
+TEST(QEq, RunCountsBothCutoffNeighborsOnPeriodicChain) {
+    constexpr int n = 32;
+    cpu::Frame frame(n);
+    frame.box = cpu::Box::orthorhombic(n, 2., 2.);
+    for (int i = 0; i < n; ++i) {
+        frame.span(kAtom_type)[i] = 1 + i % 2;
+        frame.span(kAtom_x)[i] = i - 5;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
+    }
+    cpu::md::QEq model(1.);
+    model.set_type(1, 4., 12.).set_type(2, 7., 14.);
+    model.run(frame, "lj");
+    // Each site couples to two neighbors of opposite charge at unit distance.
+    const double q = (7. - 4.) / (12. + 14. - 4.);
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(model.charges()[i], i % 2 ? -q : q, 1e-12);
+    EXPECT_NEAR(model.qeq_energy(), -3. * n * q / 4., 1e-12);
+
+    // A uniform RHS alone cannot reveal the unstable alternating mode.
+    model.set_type(1, 4., 1.).set_type(2, 4., 1.);
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+}

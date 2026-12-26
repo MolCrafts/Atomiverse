@@ -71,6 +71,20 @@ void cholesky_substitute(int n, const std::vector<double>& L,
     }
 }
 
+double coupling(const cpu::Box& box, double dx, double dy, double dz,
+                units::Conversion length, double cutoff_sq, double coulomb) {
+    // Converting absolute positions first can round a translated
+    // cutoff pair outside the inclusive boundary.
+    box.min_image(dx, dy, dz);
+    dx = length(dx);
+    dy = length(dy);
+    dz = length(dz);
+    const double r_sq = dx * dx + dy * dy + dz * dz;
+    if (!(r_sq > 0) || !std::isfinite(r_sq))
+        throw std::runtime_error("QEq: coincident atoms or invalid distance");
+    return r_sq > cutoff_sq ? 0.0 : coulomb / std::sqrt(r_sq);
+}
+
 } // namespace
 
 QEq::QEq(double cutoff_in) : QEq(cutoff_in, 0.) {}
@@ -136,8 +150,10 @@ void QEq::run(cpu::Frame& frame, std::string_view style) {
     coulomb_ = units::for_frame(run_units, frame).coulomb_constant();
     prepare_(frame);
     const std::size_t n = frame.nlocal();
-    std::vector<double> factor(n * n);
-    dense_solve_(frame, factor, length);
+    if (!periodic_solve_(frame, length)) {
+        std::vector<double> factor(n * n);
+        dense_solve_(frame, factor, length);
+    }
     write_(frame, restore);
 }
 
@@ -163,7 +179,7 @@ void QEq::build(const BuildContext& ctx) {
 
 void QEq::launch(const LaunchContext& ctx) {
     collect_params_(ctx.frame);
-    if (!residual_.empty()) {
+    if (factor_.empty() && ctx.frame.nlocal()) {
         sparse_solve_(ctx);
     } else {
         dense_solve_(ctx.frame, factor_);
@@ -224,20 +240,9 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
         const auto row = static_cast<std::size_t>(i) * n;
         factor[row + i] = eta_i_[i];
         for (int j = 0; j < i; ++j) {
-            double dx = static_cast<double>(x[j]) - static_cast<double>(x[i]);
-            double dy = static_cast<double>(y[j]) - static_cast<double>(y[i]);
-            double dz = static_cast<double>(z[j]) - static_cast<double>(z[i]);
-            // Converting absolute positions first can round a translated
-            // cutoff pair outside the inclusive boundary.
-            box.min_image(dx, dy, dz);
-            dx = length(dx);
-            dy = length(dy);
-            dz = length(dz);
-            const double r_sq = dx * dx + dy * dy + dz * dz;
-            if (!(r_sq > 0) || !std::isfinite(r_sq))
-                throw std::runtime_error(
-                    "QEq: coincident atoms or invalid distance");
-            factor[row + j] = r_sq > rc_sq ? 0.0 : coulomb_ / std::sqrt(r_sq);
+            factor[row + j] =
+                coupling(box, x[j] - double(x[i]), y[j] - double(y[i]),
+                         z[j] - double(z[i]), length, rc_sq, coulomb_);
         }
     }
     cholesky_factor(n, factor);
@@ -246,6 +251,84 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
     std::fill(t_.begin(), t_.end(), -1.);
     cholesky_substitute(n, factor, s_);
     cholesky_substitute(n, factor, t_);
+}
+
+bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length) {
+    const int n = frame.nlocal();
+    const auto& box = frame.box;
+    // A cutoff displacement spans at most cutoff / face_height in each
+    // fractional coordinate, even in a skew cell. Three bins span the
+    // whole axis without visiting a wrapped neighbor twice.
+    // Bound the grid to four bins per atom even in a mostly empty box.
+    const int limit = static_cast<int>(std::cbrt(4. * n));
+    if (limit <= 3)
+        return false;
+    std::array<int, 3> bins;
+    for (int d = 0; d < 3; ++d) {
+        const double reach = length(box.face_height(d)) / cutoff;
+        if (!(reach > 0))
+            return false;
+        bins[d] = std::max(
+            3, static_cast<int>(std::min<double>(limit, reach * (1. - 1e-10))));
+    }
+    if (*std::max_element(bins.begin(), bins.end()) == 3)
+        return false;
+
+    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+               z = frame.span(kAtom_z);
+    std::vector<int> head(static_cast<size_t>(bins[0]) * bins[1] * bins[2], -1),
+        next(n);
+    std::vector<double> row_sum(n);
+    std::vector<Edge> edges;
+    edges.reserve(n);
+    // The standalone Frame has no image rows. Insert each owner after
+    // visiting earlier owners so that every unordered pair occurs once.
+    for (int i = 0; i < n; ++i) {
+        const auto s = box.to_fractional({x[i], y[i], z[i]});
+        std::size_t neighbor[3][3];
+        std::size_t stride = 1;
+        for (int d = 0; d < 3; ++d) {
+            if (!std::isfinite(s[d]))
+                throw std::runtime_error("QEq: nonfinite position");
+            const int k =
+                std::min(bins[d] - 1,
+                         static_cast<int>((s[d] - std::floor(s[d])) * bins[d]));
+            neighbor[d][0] = (k ? k - 1 : bins[d] - 1) * stride;
+            neighbor[d][1] = k * stride;
+            neighbor[d][2] = (k + 1 == bins[d] ? 0 : k + 1) * stride;
+            stride *= bins[d];
+        }
+        for (auto a : neighbor[0])
+            for (auto b : neighbor[1])
+                for (auto c : neighbor[2])
+                    for (int j = head[a + b + c]; j >= 0; j = next[j]) {
+                        const double w =
+                            coupling(box, x[j] - double(x[i]),
+                                     y[j] - double(y[i]), z[j] - double(z[i]),
+                                     length, cutoff * cutoff, coulomb_);
+                        if (!w)
+                            continue;
+                        row_sum[i] += w;
+                        row_sum[j] += w;
+                        // Strict diagonal dominance certifies SPD. Keep a
+                        // margin for conditioning, otherwise use Cholesky.
+                        if (row_sum[i] > .9 * eta_i_[i]
+                            || row_sum[j] > .9 * eta_i_[j])
+                            return false;
+                        edges.push_back({i, j, w});
+                    }
+        int& first = head[neighbor[0][1] + neighbor[1][1] + neighbor[2][1]];
+        next[i] = first;
+        first = i;
+    }
+    residual_.resize(n);
+    direction_.resize(n);
+    product_.resize(n);
+    pcg_solve_(n, [&](auto add) {
+        for (auto edge : edges)
+            add(edge);
+    });
+    return true;
 }
 
 void QEq::sparse_solve_(const LaunchContext& ctx) {
@@ -283,11 +366,22 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
         static_cast<size_t>(list->total_pairs) <= edges_.capacity();
     if (cache)
         walk([&](Edge edge) { edges_.push_back(edge); });
-    Pair rho{};
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
         if (!std::isfinite(x[i]) || !std::isfinite(y[i])
             || !std::isfinite(z[i]))
             throw std::runtime_error("QEq: nonfinite position");
+    pcg_solve_(n, [&](auto add) {
+        if (cache)
+            for (auto edge : edges_)
+                add(edge);
+        else
+            walk(add);
+    });
+}
+
+void QEq::pcg_solve_(int n, const auto& for_each_edge) {
+    Pair rho{};
+    for (int i = 0; i < n; ++i) {
         s_[i] = t_[i] = 0;
         residual_[i] = {-chi_i_[i], -1};
         for (int d = 0; d < 2; ++d) {
@@ -306,11 +400,7 @@ void QEq::sparse_solve_(const LaunchContext& ctx) {
                 product_[j][d] += w * direction_[i][d];
             }
         };
-        if (cache)
-            for (auto edge : edges_)
-                add(edge);
-        else
-            walk(add);
+        for_each_edge(add);
     };
     const Pair initial = rho;
     auto active = [&](int d) {

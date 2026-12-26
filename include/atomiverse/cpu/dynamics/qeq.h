@@ -70,7 +70,7 @@ class QEq : public cpu::Component {
     /// @param qtot Target charge [charge].
     QEq(double cutoff, double qtot);
 
-    /// @brief Solve at fixed geometry by dense Cholesky. The hardness
+    /// @brief Solve at fixed geometry by paired PCG or Cholesky. The hardness
     /// matrix must be positive definite. Only the charge column changes.
     /// @param frame Complete geometry with force-field types. Annotated
     /// frames receive charges in their original units.
@@ -151,6 +151,8 @@ class QEq : public cpu::Component {
     };
     std::vector<Edge> edges_;
     std::vector<Pair> residual_, direction_, product_;
+    bool periodic_solve_(const cpu::Frame& frame, units::Conversion length);
+    void pcg_solve_(int n, const auto& for_each_edge);
     void sparse_solve_(const LaunchContext& ctx);
     void write_(cpu::Frame& frame, units::Conversion restore = {});
 };

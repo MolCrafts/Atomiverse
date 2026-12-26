@@ -55,10 +55,24 @@ neutrality. Thus the replay multiplies χ and η by Atomiverse's K and
 compares E/K with the printed objective. The LAMMPS pair energy excludes
 the on-site terms.
 
-Atomiverse factors H (η diagonal, J off diagonal) once by Cholesky and
-solves Hs = −χ and Ht = −1. With u = (Σs − Q)/Σt, q = s − ut has
+Atomiverse solves Hs = −χ and Ht = −1 for H with η on the diagonal and
+J off diagonal. With u = (Σs − Q)/Σt, q = s − ut has
 the requested total. Multiplying Hq = −χ + u1 by qᵀ gives
-E = (χᵀq + uQ)/2. This costs O(N³) time and O(N²) scratch space.
+E = (χᵀq + uQ)/2. For these molecular pins one Cholesky factor
+serves both solves, costing O(N³) time and O(N²) scratch space.
+
+For periodic frames without ghost rows, a displacement within the cutoff
+spans at most cutoff / face height along each fractional axis. Bins wider
+than this bound (or three bins covering the entire axis) let each site
+search the adjacent wrapped bins for earlier sites. The same minimum-image
+cutoff test gives one edge per interacting pair. If bins prune no cells
+or any row sum of J exceeds 0.9η, the solve uses Cholesky. Otherwise
+strict diagonal dominance guarantees positive definiteness and the
+Jacobi-scaled spectrum lies in [0.1, 1.9]. The MD paired PCG iteration
+uses these edges with a relative residual target of 1e-13 in the inverse
+hardness norm and checks the recomputed residual at 1e-12. With M edges,
+storage and work per iteration are O(N + M). Binning costs O(N) plus
+the number of candidate pairs.
 
 Run `python regressions/multiscale/qeq_population/check.py` with the
 installed Python package. Each nonzero charge and the full objective

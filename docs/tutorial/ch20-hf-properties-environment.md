@@ -226,8 +226,10 @@ is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites and use this dense solve
-for molecular geometries (quadratic storage, cubic time).
+be positive definite. Avoid coincident sites. For periodic cells where spatial
+bins can exclude distant pairs and each sum of off-diagonal couplings
+is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
+Other geometries use dense Cholesky (quadratic storage, cubic time).
 
 Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the
