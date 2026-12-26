@@ -4,12 +4,13 @@ import gc
 
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import built, skip_module_unless
 
-skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as av
 import molpy
+from atomiverse._binding import _cpp
 from atomiverse.longrange import Ewald2D
 
 
@@ -29,12 +30,14 @@ def test_constructor_rejects_invalid_split(args):
         Ewald2D(*args)
 
 
-@pytest.fixture(params=[av.Evaluate, av.MD])
+@pytest.fixture(params=[av.Evaluate] + ([av.MD] if built("ATV_BUILD_MD") else []))
 def slab_run(request):
+    if request.param is av.Evaluate and not hasattr(_cpp._Evaluate, "set_neighbor"):
+        pytest.skip("needs ATV_BUILD_NEIGHBOR")
     driver = request.param(units="lj")
     driver.set_neighbor(av.NeighborList(3.0, 0.2))
     driver.set_evaluator(Ewald2D(1.35, 3.0))
-    if request.param is av.MD:
+    if request.param is not av.Evaluate:
         driver.set_integrator(av.VelocityVerlet(0.001))
         return driver, (0,)
     return driver, ()
