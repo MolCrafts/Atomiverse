@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -28,7 +29,9 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -1345,6 +1348,79 @@ xt::xtensor<double, 2> internal::ip_adc_matrix(
     return h;
 }
 
+std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
+                                           const xt::xtensor<double, 2>& mij,
+                                           const xt::xtensor<double, 4>& ovoo,
+                                           const RealVector& eps, int count) {
+    const int c = space.core(), o = space.occupied(), d = space.dimension();
+    const auto dense = [&] {
+        auto roots = dgeev_real_sorted_(ip_adc_matrix(space, mij, ovoo, eps));
+        if (static_cast<int>(roots.size()) < count)
+            throw std::runtime_error(
+                "IP-ADC returned fewer real roots than requested");
+        roots.resize(count);
+        return roots;
+    };
+    // Compare ~50 Schur evaluations per root (d*c² each) with a dense
+    // eigensolve (d³). At most c eigenvalues can lie below the first pole.
+    if (count > c || 50.0 * count * c * c >= double(d) * d)
+        return dense();
+
+    // Similarity by diag(I,sqrt(2I-P)) makes both couplings -S B.
+    // P exchanges the holes and commutes with the doubles diagonal.
+    const double minus = (1 - std::sqrt(3.0)) / 2;
+    const double plus = 1 - minus;
+    const int n = d - c;
+    xt::xtensor<double, 2> coupling = xt::empty<double>({n, c});
+    std::vector<double> diagonal(n);
+    for (int r = 0; r < n; ++r) {
+        const auto [a, j, k] = space.unpack(c + r);
+        diagonal[r] = eps(o + a) - eps(j) - eps(k);
+        for (int i = 0; i < c; ++i)
+            coupling(r, i) = plus * ovoo(j, a, k, i) + minus * ovoo(k, a, j, i);
+    }
+
+    // Stay clear of poles. Above the guard the dense solve also captures
+    // uncoupled and repeated two-hole roots, which a secular equation misses.
+    const double pole = *std::min_element(diagonal.begin(), diagonal.end());
+    const double upper = pole - 1e-5 * std::max(1.0, std::abs(pole));
+    if (upper <= 0)
+        return dense();
+    xt::xtensor<double, 2> scaled = xt::empty_like(coupling);
+    const auto below = [&](double x) {
+        for (int r = 0; r < n; ++r) {
+            const double weight = 1 / (diagonal[r] - x);
+            for (int i = 0; i < c; ++i)
+                scaled(r, i) = weight * coupling(r, i);
+        }
+        // The doubles block of H-xI is positive definite, so the negative
+        // inertia equals that of its c-by-c Schur complement.
+        xt::xtensor<double, 2> h = -mij;
+        linalg::internal::gemm('N', 'T', c, c, n, -1, coupling.data(), c,
+                               scaled.data(), c, 1, h.data(), c);
+        const auto eig = xt::linalg::eigvalsh(h);
+        return static_cast<int>(std::lower_bound(eig.begin(), eig.end(), x)
+                                - eig.begin());
+    };
+    if (below(0) || below(upper) < count)
+        return dense();
+    std::vector<double> roots;
+    for (int k = 1; k <= count; ++k) {
+        double lo = 0, hi = upper;
+        while (hi - lo > 1e-13) {
+            const double mid = std::midpoint(lo, hi);
+            if (mid == lo || mid == hi)
+                break;
+            if (below(mid) < k)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        roots.push_back(std::midpoint(lo, hi));
+    }
+    return roots;
+}
+
 template <typename Method>
 IPADC2Result ADC<Method>::ip_adc2(int n_states) const {
     return solve_ip(n_states, 0);
@@ -1384,23 +1460,43 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
                                     + std::to_string(limit) + "]");
 
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-
-    const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
-    const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
-    const xt::xtensor<double, 4> t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
-    const xt::xtensor<double, 2> Mij =
-        compute_mij_ip_(t2, bl.ovvo, eps, n_occ, n_vir, space.core());
-
-    const auto ip_ha =
-        dgeev_real_sorted_(internal::ip_adc_matrix(space, Mij, bl.ovoo, eps));
-    if (static_cast<int>(ip_ha.size()) < n_states)
-        throw std::runtime_error(
-            "IP-ADC returned fewer real roots than requested");
+    // Reuse the bare RHF cache only if the omitted integrals cannot move
+    // either MP2 or an eigenvalue by more than 1e-8 Ha (see REFERENCE.md).
+    const auto eri_mo = [&] {
+        if (pack.ERI.size())
+            return ao2mo_full(pack.ERI, C, n_mo);
+        const auto* cache = mf.post_hf_coulomb_cache_();
+        const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
+        if (cache && gap > 0) {
+            if (auto bound = cache->coulomb_cache_screening_bound()) {
+                const double norm =
+                    pack.spherical()
+                        ? coefficient_norm_squared(xt::linalg::dot(pack.c2s, C))
+                        : coefficient_norm_squared(C);
+                const double delta =
+                    *bound * std::pow(pack.n_ao_cart() * norm, 2);
+                auto g = ao2mo_full(*cache, C);
+                const auto occ = xt::range(0, n_occ),
+                           vir = xt::range(n_occ, n_mo);
+                const auto ovvo = xt::view(g, occ, vir, vir, occ);
+                const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
+                const double error =
+                    delta * (std::sqrt(3.) + 3 * (2 * gnorm + delta) / gap);
+                if (error <= 1e-8)
+                    return g;
+            }
+        }
+        return ao2mo_full(pack.eri_working(), C, n_mo);
+    }();
+    const auto occ = xt::range(0, n_occ), vir = xt::range(n_occ, n_mo);
+    const xt::xtensor<double, 4> ovvo = xt::view(eri_mo, occ, vir, vir, occ);
+    const xt::xtensor<double, 4> ovoo = xt::view(eri_mo, occ, vir, occ, occ);
+    const auto t2 = mp2_t2_(eri_mo, eps, n_occ, n_vir);
+    const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
+    const auto ip_ha = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
 
     IPADC2Result out;
-    out.e_corr_mp2_ha = mp2_corr_ha_(t2, bl.ovvo, n_occ, n_vir);
+    out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
     out.energy_ev.resize(static_cast<std::size_t>(n_states));
     for (int s = 0; s < n_states; ++s)
         out.energy_ev[static_cast<std::size_t>(s)] =
