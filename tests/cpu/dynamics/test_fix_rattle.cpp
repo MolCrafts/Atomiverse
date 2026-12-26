@@ -214,6 +214,8 @@ TEST(FixRattle, LaunchFinalIntegrateRemovesBondVelocityComponents) {
     }
     rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
     rattle.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    // Both three-bond methyl groups, including the wrapped one.
+    EXPECT_EQ(rattle.last_velocity_iters(), 1);
     for (const auto& b : kBonds) {
         double r[3];
         bond(f, b[0], b[1], r);

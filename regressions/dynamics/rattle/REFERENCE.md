@@ -79,3 +79,24 @@ per engine in five alternating pairs. Set `OMP_NUM_THREADS=8` for the
 threaded comparison. This selects LAMMPS's OpenMP package and suffix,
 including `lj/cut/omp`. LAMMPS uses its standard RATTLE fix because the
 package has no `rattle/omp` style.
+
+## Coupled projection
+
+The CPU solver extends the small simultaneous velocity solves of LAMMPS
+`src/RIGID/fix_rattle.cpp` to the position Jacobian as well. For constraint
+row i let Bᵢ have entries +1 and −1 at its endpoints, rᵢ be their current
+minimum-image separation and sᵢ the direction of the correction. Solve
+
+    Aᵢⱼ = (Bᵢ M⁻¹ Bⱼᵀ) (rᵢ · sⱼ),    A g = b
+
+with diagonal atom masses M. For positions, s is the pre-drift separation
+and bᵢ = (dᵢ² − |rᵢ|²)/2. This is a Newton step since atom corrections
+are M⁻¹ Bᵀ applied to the vectors gⱼ sⱼ. For velocities, s = r and
+bᵢ = −rᵢ · (v₁ − v₂) for the two endpoints of row i, so the same
+operation removes the normal velocity directly.
+
+Two- and three-row blocks use constant-size determinant expansions per
+sweep. A triangle and three bonds sharing a center use the same equations.
+The position matrix can be nonsymmetric. Nearly singular blocks and other
+sizes use scalar sweeps. Both stages remeasure the residual on the updated
+Frame before accepting the result.
