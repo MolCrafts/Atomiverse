@@ -68,6 +68,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("NeighborList", "atomiverse.neighbor", "NeighborList"),
     ("PairLJCut", "atomiverse.potentials.pair", "LJCut"),
     ("PairLJCutCoulLong", "atomiverse.potentials.pair", "LJCutCoulLong"),
+    ("PairLJCutTip4pCut", "atomiverse.potentials.pair", "LJCutTip4pCut"),
     ("LJTypeCoeff", "atomiverse.potentials.pair", "LJTypeCoeff"),
     ("R4TypeCoeff", "atomiverse.potentials.pair", "R4TypeCoeff"),
     ("BondHarmonic", "atomiverse.potentials.bond", "Harmonic"),

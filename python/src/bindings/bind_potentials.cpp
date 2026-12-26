@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
@@ -325,6 +326,29 @@ void bind_potentials(nb::module_& m) {
             "LAMMPS `pair_modify tail yes`: add the analytic LJ tail energy "
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
+
+    using Tip4p = cpu::PairLJCutTip4pCut;
+    nb::class_<Tip4p>(
+        m, "PairLJCutTip4pCut",
+        "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
+        "and charges, and theta_hoh in radians. An oxygen with tag t needs "
+        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
+        .def(nb::init<int, int, double, double, double, double, double, double,
+                      double>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
+             nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
+             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
+        .def("set_special_bonds",
+             static_cast<Tip4p& (Tip4p::*)(double, double, double)&>(
+                 &Tip4p::set_special_bonds),
+             nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+             nb::rv_policy::reference_internal,
+             "Set shared LJ and Coulomb shell weights and return self.")
+        .def("neighbor_cutoff", &Tip4p::neighbor_cutoff,
+             "Required neighbor reach before skin.")
+        .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
+        .def("qdist", &Tip4p::qdist,
+             "Equilibrium O to M distance in run length units.");
 
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",

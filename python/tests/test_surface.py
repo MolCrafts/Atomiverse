@@ -134,6 +134,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MinimizeResult",
         "PairLJCut",
         "PairLJCutCoulLong",
+        "PairLJCutTip4pCut",
         "GbObc2",
         "BondClass2",
         "BondClass2Coeff",
