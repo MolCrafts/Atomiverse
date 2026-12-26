@@ -78,7 +78,9 @@ Constructors
 
 ``GHF(basis, n_electrons, tol=1e-10, max_iter=200, spin_rotation=0.2)``
     Real two-component spinor HF. ``spin_rotation`` forwards the native per-AO
-    initial moment rotation [radians]. After convergence,
+    initial moment rotation [radians]. For a spin-free Hamiltonian,
+    ``forces(frame)`` returns analytic forces (eV/Å in electronic units)
+    and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
 ``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``

@@ -742,20 +742,6 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                 peak = std::max(peak, std::abs(value));
         const ShellBlockPairList bpl{integrals, 1e-15 / (peak * peak)};
         const int n_pairs = static_cast<int>(bpl.pairs.size());
-        std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-        for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
-            const auto& Bl = bpl.blocks[b];
-            for (int a = 0; a < natm; ++a) {
-                const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
-                const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
-                const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-                if (dx * dx + dy * dy + dz * dz < 1e-20) {
-                    block_to_atom[b] = a;
-                    break;
-                }
-            }
-        }
-
         const int nT =
 #ifdef _OPENMP
             omp_get_max_threads();
@@ -802,10 +788,10 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                     const int nc = Bsk.n_cart, nd = Bsl.n_cart;
                     const int i0 = Bsi.ao_start, j0 = Bsj.ao_start;
                     const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
-                    const int atom_i = block_to_atom[ia];
-                    const int atom_j = block_to_atom[ib];
-                    const int atom_k = block_to_atom[ic];
-                    const int atom_l = block_to_atom[id];
+                    const int atom_i = integrals.shell_atom.at(i0);
+                    const int atom_j = integrals.shell_atom.at(j0);
+                    const int atom_k = integrals.shell_atom.at(k0);
+                    const int atom_l = integrals.shell_atom.at(l0);
                     const int block_n = na * nb * nc * nd;
 
                     deriv_A.assign(3 * block_n, 0.0);
