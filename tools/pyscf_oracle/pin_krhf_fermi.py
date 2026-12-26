@@ -6,17 +6,17 @@ import json
 import numpy as np
 import pyscf
 from pin_scf import _h2_cell, _kmesh_arg
-from pyscf.pbc import scf
+from pyscf.pbc import gto, scf
 from pyscf.scf.smearing import _fermi_smearing_occ, _smearing_optimize
 
 
-def pin(mesh, sigma, args):
-    cell = _h2_cell(0)
+def pin(cell, mesh, sigma, args, max_cycle=50):
     kpts = cell.make_kpts(mesh, wrap_around=False)
     nk = len(kpts)
     mf = scf.KRHF(cell, kpts, exxdiv="ewald")
     mf.init_guess = "1e"
     mf.diis = False
+    mf.max_cycle = max_cycle
     mf.conv_tol = args.conv_tol
     mf.conv_tol_grad = args.conv_tol_grad
     if sigma:
@@ -53,6 +53,7 @@ def pin(mesh, sigma, args):
                 "kpts": kpts.tolist(),
                 "guess": mf.init_guess,
                 "diis": mf.diis,
+                "max_cycle": mf.max_cycle,
                 "conv_tol": mf.conv_tol,
                 "conv_tol_grad": mf.conv_tol_grad,
                 "converged": bool(mf.converged),
@@ -81,4 +82,15 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for text in args.kmesh:
         for width in args.sigma_ha:
-            pin(_kmesh_arg(text, []), width, args)
+            pin(_h2_cell(0), _kmesh_arg(text, []), width, args)
+
+    chain = gto.M(
+        atom="H 0 0 0; H 0 0 2; H 0 0 4; H 0 0 6",
+        a=np.diag([4.0, 4.0, 8.0]),
+        unit="Bohr",
+        basis="sto-3g",
+        precision=1e-8,
+        mesh=np.array([31, 31, 61]),
+        verbose=0,
+    )
+    pin(chain, [1, 1, 2], 0.10, args, max_cycle=120)

@@ -25,12 +25,17 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "atomiverse/cuda/device/compat/cufft.h"
 #include <cmath>
 #include <complex>
+#include <condition_variable>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thrust/device_vector.h>
 #include <type_traits>
 #include <vector>
 
@@ -58,60 +63,10 @@ void check_sol(cusolverStatus_t s, const char* what) {
                                  + std::to_string(int(s)));
 }
 
-__global__ void k_dft_line(const Z* in, Z* out, int n, int nlines, int kind,
-                           int nx, int ny, int nz, int inverse) {
-    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= nlines * n)
-        return;
-    const int line = idx / n;
-    const int k = idx - line * n;
-    int base = 0;
-    int stride = 1;
-    if (kind == 0) {
-        base = line * nz;
-        stride = 1;
-    } else if (kind == 1) {
-        const int ix = line / nz;
-        const int iz = line - ix * nz;
-        base = iz + nz * ny * ix;
-        stride = nz;
-    } else {
-        const int iy = line / nz;
-        const int iz = line - iy * nz;
-        base = iz + nz * iy;
-        stride = ny * nz;
-    }
-    const double sign = inverse ? 1.0 : -1.0;
-    const double inv = inverse ? 1.0 / static_cast<double>(n) : 1.0;
-    double sr = 0.0, si = 0.0;
-    for (int j = 0; j < n; ++j) {
-        const Z v = in[base + j * stride];
-        const double ang = sign * 2.0 * 3.14159265358979323846
-                           * static_cast<double>(k * j)
-                           / static_cast<double>(n);
-        const double c = cos(ang);
-        const double s = sin(ang);
-        sr += v.r * c - v.i * s;
-        si += v.r * s + v.i * c;
-    }
-    out[base + k * stride] = Z{sr * inv, si * inv};
-}
-
-void fft3_dev(Z* data, Z* tmp, int nx, int ny, int nz, bool inverse,
-              cudaStream_t stream) {
-    auto launch = [&](int kind, int n, int nlines) {
-        const int ntot = nlines * n;
-        const int blk = 128;
-        const int grid = (ntot + blk - 1) / blk;
-        k_dft_line<<<grid, blk, 0, stream>>>(data, tmp, n, nlines, kind, nx, ny,
-                                             nz, inverse ? 1 : 0);
-        check_cuda(cudaMemcpyAsync(data, tmp, sizeof(Z) * nx * ny * nz,
-                                   cudaMemcpyDeviceToDevice, stream),
-                   "fft copy");
-    };
-    launch(0, nz, nx * ny);
-    launch(1, ny, nx * nz);
-    launch(2, nx, ny * nz);
+void check_fft(cufftResult status) {
+    if (status != CUFFT_SUCCESS)
+        throw std::runtime_error("KRHF: cuFFT status "
+                                 + std::to_string(int(status)));
 }
 
 __global__ void k_rho(const Z* ao, const Z* dm, Z* rho, int nk, int nao,
@@ -138,25 +93,65 @@ __global__ void k_rho(const Z* ao, const Z* dm, Z* rho, int nk, int nao,
     rho[g] = Z{rr / static_cast<double>(nk), 0.0};
 }
 
-__global__ void k_scale(Z* v, const double* coul, int ng) {
+__global__ void k_scale(Z* v, const double* coul, int ng, int count) {
     const int g = blockIdx.x * blockDim.x + threadIdx.x;
-    if (g >= ng)
+    if (g >= count)
         return;
-    v[g].r *= coul[g];
-    v[g].i *= coul[g];
+    const double w = coul[g % ng] / ng;
+    v[g].r *= w;
+    v[g].i *= w;
+}
+
+// A block integrates a tile of grid points for one matrix element.
+// Distinct tiles contribute concurrently to the same complex element.
+__device__ void integrate(Z value, Z* out) {
+    using Reduce = cub::BlockReduce<double, 128>;
+    __shared__ Reduce::TempStorage storage;
+    double real = Reduce(storage).Sum(value.r);
+    __syncthreads();
+    double imag = Reduce(storage).Sum(value.i);
+    if (!threadIdx.x) {
+        atomicAdd(&out->r, real);
+        atomicAdd(&out->i, imag);
+    }
+}
+
+__global__ void k_collocate(Z* ao, const double* coords, const double* kpts,
+                            const double* images, const double* centers,
+                            const int* offsets, const double* alpha,
+                            const double* coeff, int nimages, int ng, int nao,
+                            int count) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= count)
+        return;
+    const int m = t % nao, g = t / nao % ng, k = t / nao / ng;
+    Z sum{};
+    for (int i = 0; i < nimages; ++i) {
+        double r2 = 0, angle = 0;
+        for (int d = 0; d < 3; ++d) {
+            double shift = images[3 * i + d];
+            double dx = coords[3 * g + d] - (centers[3 * m + d] + shift);
+            r2 += dx * dx;
+            angle += kpts[3 * k + d] * shift;
+        }
+        double value = 0;
+        for (int j = offsets[m]; j < offsets[m + 1]; ++j)
+            value += coeff[j] * exp(-alpha[j] * r2);
+        sum.r += cos(angle) * value;
+        sum.i += sin(angle) * value;
+    }
+    ao[t] = sum;
 }
 
 __global__ void k_j_contract(const Z* ao, const Z* vr, Z* vj, int nk, int nao,
                              int ng, double weight) {
-    const int job = blockIdx.x * blockDim.x + threadIdx.x;
-    const int njob = nk * nao * nao;
-    if (job >= njob)
-        return;
+    const int job = blockIdx.x % (nk * nao * nao);
+    const int g = (blockIdx.x / (nk * nao * nao)) * blockDim.x + threadIdx.x;
     const int nu = job % nao;
     const int mu = (job / nao) % nao;
     const int k = job / (nao * nao);
     double sr = 0.0, si = 0.0;
-    for (int g = 0; g < ng; ++g) {
+    if (g < ng) {
         const Z a_mu = ao[(static_cast<long long>(k) * ng + g) * nao + mu];
         const Z a_nu = ao[(static_cast<long long>(k) * ng + g) * nao + nu];
         const double w = vr[g].r * weight;
@@ -164,25 +159,20 @@ __global__ void k_j_contract(const Z* ao, const Z* vr, Z* vj, int nk, int nao,
         sr += (a_mu.r * a_nu.r + a_mu.i * a_nu.i) * w;
         si += (a_mu.r * a_nu.i - a_mu.i * a_nu.r) * w;
     }
-    vj[static_cast<long long>(k) * nao * nao + mu * nao + nu] = Z{sr, si};
+    integrate({sr, si}, vj + job);
 }
 
 __global__ void k_hermitize(Z* a, int nk, int nao) {
-    const int k = blockIdx.x;
-    if (k >= nk)
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= nk * nao * nao)
         return;
-    Z* m = a + static_cast<long long>(k) * nao * nao;
-    for (int i = threadIdx.x; i < nao; i += blockDim.x) {
-        m[i * nao + i].i = 0.0;
-        for (int j = i + 1; j < nao; ++j) {
-            const Z ij = m[i * nao + j];
-            const Z ji = m[j * nao + i];
-            const double hr = 0.5 * (ij.r + ji.r);
-            const double hi = 0.5 * (ij.i - ji.i);
-            m[i * nao + j] = Z{hr, hi};
-            m[j * nao + i] = Z{hr, -hi};
-        }
-    }
+    int i = t / nao % nao, j = t % nao;
+    if (i > j)
+        return;
+    int u = t + (j - i) * (nao - 1);
+    Z x = a[t], y = a[u];
+    a[t] = {.5 * (x.r + y.r), .5 * (x.i - y.i)};
+    a[u] = {.5 * (x.r + y.r), .5 * (y.i - x.i)};
 }
 
 __global__ void k_vhf(const Z* vj, const Z* vk, Z* v, int n) {
@@ -231,22 +221,18 @@ __global__ void k_occupy(const double* eps, int* idx, double* occ, int n,
 
 __global__ void k_trace_energy(const Z* dm, const Z* H, const Z* vhf, int nk,
                                int nao, double* e_out) {
-    // One thread: nk and nao are tiny on this path.
-    double e1 = 0.0, e2 = 0.0;
-    for (int k = 0; k < nk; ++k) {
-        const Z* d = dm + static_cast<long long>(k) * nao * nao;
-        const Z* h = H + static_cast<long long>(k) * nao * nao;
-        const Z* v = vhf + static_cast<long long>(k) * nao * nao;
-        for (int i = 0; i < nao; ++i)
-            for (int j = 0; j < nao; ++j) {
-                const Z dij = d[i * nao + j];
-                const Z hij = h[j * nao + i];
-                const Z vij = v[j * nao + i];
-                e1 += dij.r * hij.r - dij.i * hij.i;
-                e2 += dij.r * vij.r - dij.i * vij.i;
-            }
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
+    double e = 0;
+    if (t < nk * nao * nao) {
+        const int j = t % nao, i = t / nao % nao, tr = t + (j - i) * (nao - 1);
+        const Z d = dm[t], h = H[tr], v = vhf[tr];
+        e = (d.r * (h.r + .5 * v.r) - d.i * (h.i + .5 * v.i)) / nk;
     }
-    e_out[0] = (e1 + 0.5 * e2) / static_cast<double>(nk);
+    using Reduce = cub::BlockReduce<double, 128>;
+    __shared__ Reduce::TempStorage tmp;
+    e = Reduce(tmp).Sum(e);
+    if (!threadIdx.x)
+        atomicAdd(e_out, e);
 }
 
 __global__ void k_aodm(const Z* ao, const Z* dm, Z* aodm, int nao, int ng,
@@ -326,21 +312,19 @@ __global__ void k_vrdm(const Z* rho, const Z* aodm, const double* coords,
 
 __global__ void k_k_accum(const Z* vrdm, const Z* ao, Z* vk, int nao, int ng,
                           int k1, double weight) {
-    const int job = blockIdx.x * blockDim.x + threadIdx.x;
-    if (job >= nao * nao)
-        return;
+    const int job = blockIdx.x % (nao * nao);
+    const int g = (blockIdx.x / (nao * nao)) * blockDim.x + threadIdx.x;
     const int p = job % nao;
     const int i = job / nao;
     double sr = 0.0, si = 0.0;
-    for (int g = 0; g < ng; ++g) {
+    if (g < ng) {
         const Z v = vrdm[static_cast<long long>(i) * ng + g];
         const Z a = ao[(static_cast<long long>(k1) * ng + g) * nao + p];
         sr += v.r * a.r - v.i * a.i;
         si += v.r * a.i + v.i * a.r;
     }
     Z* dst = vk + static_cast<long long>(k1) * nao * nao + i * nao + p;
-    dst->r += weight * sr;
-    dst->i += weight * si;
+    integrate({weight * sr, weight * si}, dst);
 }
 
 __global__ void k_zero(Z* a, int n) {
@@ -349,6 +333,53 @@ __global__ void k_zero(Z* a, int n) {
         a[i] = Z{0.0, 0.0};
 }
 
+#ifndef ATV_GPU_HIP
+// Row-major X is zero-padded beyond the retained overlap rank. Form FX
+// and then the lower triangle of X^H FX in solver column-major storage.
+__global__ void k_product(const Z* left, const Z* right, Z* out, int n,
+                          int count) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= count)
+        return;
+    int base = t / (n * n) * n * n, i = t / n % n, j = t % n;
+    Z sum{};
+    for (int a = 0; a < n; ++a) {
+        Z x = left[base + i * n + a], y = right[base + a * n + j];
+        sum.r += x.r * y.r - x.i * y.i;
+        sum.i += x.r * y.i + x.i * y.r;
+    }
+    out[t] = sum;
+}
+__global__ void k_project(const Z* x, const Z* fx, cuDoubleComplex* h,
+                          const int* ranks, int n, int count) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= count)
+        return;
+    int k = t / (n * n), base = k * n * n, i = t % n, j = t / n % n;
+    if (i < j)
+        return;
+    if (i >= ranks[k]) {
+        h[t] = make_cuDoubleComplex(i == j ? 1e8 : 0, 0);
+        return;
+    }
+    Z sum{};
+    for (int a = 0; a < n; ++a) {
+        Z u = x[base + a * n + i], v = fx[base + a * n + j];
+        sum.r += u.r * v.r + u.i * v.i;
+        sum.i += u.r * v.i - u.i * v.r;
+    }
+    h[t] = make_cuDoubleComplex(sum.r, i == j ? 0 : sum.i);
+}
+__global__ void k_unpack(const cuDoubleComplex* col, Z* row, const int* ranks,
+                         int n, int count) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= count)
+        return;
+    int k = t / (n * n), i = t / n % n, j = t % n;
+    auto z = col[k * n * n + j * n + i];
+    row[t] = i < ranks[k] && j < ranks[k] ? Z{cuCreal(z), cuCimag(z)} : Z{};
+}
+#else
 __global__ void k_xform(const Z* X, const Z* F, Z* Hp, int nao, int nmo,
                         int k) {
     // Hp = X^H F X, one block.
@@ -427,24 +458,25 @@ __global__ void k_apply_x(const Z* X, const cuDoubleComplex* Cp, Z* C, int nao,
     }
 }
 
+#endif
 __global__ void k_dm_from_c(const Z* C, const double* occ, Z* dm, int nao,
-                            int k) {
-    const Z* c = C + static_cast<long long>(k) * nao * nao;
-    Z* d = dm + static_cast<long long>(k) * nao * nao;
-    for (int i = threadIdx.x; i < nao; i += blockDim.x) {
-        for (int j = 0; j < nao; ++j) {
-            double sr = 0.0, si = 0.0;
-            for (int a = 0; a < nao; ++a) {
-                if (!(occ[a] > 0.0))
-                    continue;
-                const Z ci = c[i * nao + a];
-                const Z cj = c[j * nao + a];
-                sr += occ[a] * (ci.r * cj.r + ci.i * cj.i);
-                si += occ[a] * (ci.i * cj.r - ci.r * cj.i);
-            }
-            d[i * nao + j] = Z{sr, si};
-        }
+                            int nk) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= nk * nao * nao)
+        return;
+    int k = t / (nao * nao), i = t / nao % nao, j = t % nao;
+    const Z* c = C + k * nao * nao;
+    occ += k * nao;
+    double sr = 0.0, si = 0.0;
+    for (int a = 0; a < nao; ++a) {
+        if (!(occ[a] > 0.0))
+            continue;
+        const Z ci = c[i * nao + a];
+        const Z cj = c[j * nao + a];
+        sr += occ[a] * (ci.r * cj.r + ci.i * cj.i);
+        si += occ[a] * (ci.i * cj.r - ci.r * cj.i);
     }
+    dm[t] = {sr, si};
 }
 
 int div_up(int n, int b) { return (n + b - 1) / b; }
@@ -478,7 +510,7 @@ struct Engine {
     Z* d_F = nullptr;
     Z* d_vhf = nullptr;
     Z* d_rho = nullptr;
-    Z* d_tmp = nullptr;
+    cufftHandle jplan{}, kplan{};
     Z* d_rho1 = nullptr;
     Z* d_aodm = nullptr;
     Z* d_vrdm = nullptr;
@@ -495,8 +527,20 @@ struct Engine {
     cuDoubleComplex* d_work = nullptr;
     int* d_idx = nullptr;
     int* d_infos = nullptr;
+#ifndef ATV_GPU_HIP
+    cusolverDnParams_t params{};
+    std::size_t work_bytes{};
+    int* ranks = nullptr;
+#else
     thrust::complex<double>* d_jacobi = nullptr;
+#endif
 
+    // Stream order protects the pinned copy through the completion callback.
+    internal::KrhfState* pinned = nullptr;
+    std::mutex mutex;
+    std::condition_variable space;
+    int outstanding = 0;
+    bool stopped = false;
     internal::KrhfBands bands{};
     int* valid = nullptr;
     double tolerance = 0;
@@ -508,6 +552,11 @@ struct Engine {
     void release() {
         if (stream)
             cudaStreamSynchronize(stream);
+        if (pinned)
+            cudaFreeHost(pinned);
+        pinned = nullptr;
+        outstanding = 0;
+        stopped = false;
         if (exec)
             cudaGraphExecDestroy(exec);
         if (graph)
@@ -537,7 +586,11 @@ struct Engine {
         freep(d_F);
         freep(d_vhf);
         freep(d_rho);
-        freep(d_tmp);
+        if (jplan)
+            cufftDestroy(jplan);
+        if (kplan)
+            cufftDestroy(kplan);
+        jplan = kplan = 0;
         freep(d_rho1);
         freep(d_aodm);
         freep(d_vrdm);
@@ -554,7 +607,14 @@ struct Engine {
         freep(d_work);
         freep(d_idx);
         freep(d_infos);
+#ifndef ATV_GPU_HIP
+        freep(ranks);
+        if (params)
+            cusolverDnDestroyParams(params);
+        params = nullptr;
+#else
         freep(d_jacobi);
+#endif
         stream = nullptr;
     }
 
@@ -566,8 +626,10 @@ struct Engine {
         release();
         stream = s;
         const int mesh_k[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
+        cpu::scf::internal::KrhfGrid grid;
         const cpu::scf::internal::KrhfStatic sys =
-            cpu::scf::internal::krhf_assemble(frame, basis, mesh_k, charge);
+            cpu::scf::internal::krhf_assemble(frame, basis, mesh_k, charge,
+                                              &grid);
         nk = sys.nk;
         nao = sys.nao;
         ng = sys.ng;
@@ -598,10 +660,8 @@ struct Engine {
         auto hz = [](const std::complex<double>& z) {
             return Z{z.real(), z.imag()};
         };
-        std::vector<Z> h_ao(sys.ao.size()), h_H(sys.H.size()),
-            h_X(sys.X.size());
-        for (std::size_t i = 0; i < sys.ao.size(); ++i)
-            h_ao[i] = hz(sys.ao[i]);
+        std::vector<Z> h_H(sys.H.size()), h_X(sys.X.size());
+
         for (std::size_t i = 0; i < sys.H.size(); ++i)
             h_H[i] = hz(sys.H[i]);
         for (std::size_t i = 0; i < sys.X.size(); ++i)
@@ -609,7 +669,9 @@ struct Engine {
 
         const std::size_t nmat = static_cast<std::size_t>(nk) * nao * nao;
         try {
-            check_cuda(ATV::cuda::device_malloc(&d_ao, h_ao.size() * sizeof(Z)),
+            check_cuda(ATV::cuda::device_malloc(&d_ao, static_cast<size_t>(nk)
+                                                           * ng * nao
+                                                           * sizeof(Z)),
                        "ao");
             check_cuda(ATV::cuda::device_malloc(&d_H, nmat * sizeof(Z)), "H");
             check_cuda(ATV::cuda::device_malloc(&d_X, nmat * sizeof(Z)), "X");
@@ -622,9 +684,16 @@ struct Engine {
             check_cuda(ATV::cuda::device_malloc(
                            &d_rho, static_cast<std::size_t>(ng) * sizeof(Z)),
                        "rho");
-            check_cuda(ATV::cuda::device_malloc(
-                           &d_tmp, static_cast<std::size_t>(ng) * sizeof(Z)),
-                       "tmp");
+            if (static_cast<long long>(nao) * nao * ng
+                > std::numeric_limits<int>::max())
+                throw std::overflow_error(
+                    "KRHF: FFT batch exceeds index range");
+            int dims[]{nx, ny, nz};
+            check_fft(cufftPlan3d(&jplan, nx, ny, nz, CUFFT_Z2Z));
+            check_fft(cufftPlanMany(&kplan, 3, dims, nullptr, 1, ng, nullptr, 1,
+                                    ng, CUFFT_Z2Z, nao * nao));
+            check_fft(cufftSetStream(jplan, stream));
+            check_fft(cufftSetStream(kplan, stream));
             check_cuda(ATV::cuda::device_malloc(
                            &d_rho1, static_cast<std::size_t>(nao * nao * ng)
                                         * sizeof(Z)),
@@ -637,10 +706,7 @@ struct Engine {
                 ATV::cuda::device_malloc(
                     &d_vrdm, static_cast<std::size_t>(nao * ng) * sizeof(Z)),
                 "vrdm");
-            check_cuda(
-                ATV::cuda::device_malloc(
-                    &d_Hp, static_cast<std::size_t>(nao * nao) * sizeof(Z)),
-                "Hp");
+            check_cuda(ATV::cuda::device_malloc(&d_Hp, nmat * sizeof(Z)), "Hp");
             check_cuda(ATV::cuda::device_malloc(&d_C, nmat * sizeof(Z)), "C");
             const std::size_t norb = static_cast<std::size_t>(nk) * nao;
             check_cuda(ATV::cuda::device_malloc(&d_eps, norb * sizeof(double)),
@@ -664,18 +730,13 @@ struct Engine {
                            &d_coords, sys.coords.size() * sizeof(double)),
                        "coords");
             check_cuda(ATV::cuda::device_malloc(&d_e, sizeof(double)), "e");
-            check_cuda(ATV::cuda::device_malloc(
-                           &d_col, static_cast<std::size_t>(nao * nao)
-                                       * sizeof(cuDoubleComplex)),
+            check_cuda(ATV::cuda::device_malloc(&d_col,
+                                                nmat * sizeof(cuDoubleComplex)),
                        "col");
             check_cuda(
                 ATV::cuda::device_malloc(&d_eig, static_cast<std::size_t>(nao)
                                                      * sizeof(double)),
                 "eig");
-            check_cuda(cudaMemcpyAsync(d_ao, h_ao.data(),
-                                       h_ao.size() * sizeof(Z),
-                                       cudaMemcpyHostToDevice, stream),
-                       "H2D ao");
             check_cuda(cudaMemcpyAsync(d_H, h_H.data(), nmat * sizeof(Z),
                                        cudaMemcpyHostToDevice, stream),
                        "H2D H");
@@ -696,9 +757,43 @@ struct Engine {
                                        cudaMemcpyHostToDevice, stream),
                        "H2D coords");
 
+            {
+                using thrust::raw_pointer_cast;
+                thrust::device_vector<double> centers(
+                    grid.centers.front().data(),
+                    grid.centers.front().data() + 3 * nao),
+                    images(grid.images.front().data(),
+                           grid.images.front().data() + 3 * grid.images.size()),
+                    points(kpts.front().data(), kpts.front().data() + 3 * nk),
+                    alpha(grid.alpha), coeff(grid.coeff);
+                thrust::device_vector<int> offsets(grid.offsets);
+                int size = nk * ng * nao;
+                k_collocate<<<div_up(size, 128), 128, 0, stream>>>(
+                    d_ao, d_coords, raw_pointer_cast(points.data()),
+                    raw_pointer_cast(images.data()),
+                    raw_pointer_cast(centers.data()),
+                    raw_pointer_cast(offsets.data()),
+                    raw_pointer_cast(alpha.data()),
+                    raw_pointer_cast(coeff.data()), grid.images.size(), ng, nao,
+                    size);
+                check_cuda(cudaMemcpyAsync(d_rho, grid.nuclear.data(),
+                                           ng * sizeof(Z),
+                                           cudaMemcpyHostToDevice, stream),
+                           "nuclear potential");
+                auto* nuclear = reinterpret_cast<cufftDoubleComplex*>(d_rho);
+                check_fft(cufftExecZ2Z(jplan, nuclear, nuclear, CUFFT_INVERSE));
+                k_j_contract<<<nmat * div_up(ng, 128), 128, 0, stream>>>(
+                    d_ao, d_rho, d_H, nk, nao, ng, 1. / ng);
+                k_hermitize<<<div_up(nmat, 128), 128, 0, stream>>>(d_H, nk,
+                                                                   nao);
+                check_cuda(cudaStreamSynchronize(stream), "collocation");
+            }
             const int count = static_cast<int>(indices.size());
             check_cuda(device_malloc(&valid, count * sizeof(int)), "valid");
             bands = {nk, count, nocc, sigma, valid, d_eps, d_occ};
+            if (sigma > 0)
+                check_cuda(cudaMallocHost(&pinned, sizeof(*pinned)),
+                           "pinned verdict");
             check_cuda(device_malloc(&bands.state, sizeof(internal::KrhfState)),
                        "state");
             check_cuda(device_malloc(&bands.snapshot, count * sizeof(double)),
@@ -715,12 +810,32 @@ struct Engine {
                        "clear status");
             check_cuda(cudaMemsetAsync(d_occ, 0, norb * sizeof(double), stream),
                        "clear occupations");
+            check_sol(cusolverDnCreate(&sol), "create");
+            check_sol(cusolverDnSetStream(sol, stream), "set stream");
+#ifndef ATV_GPU_HIP
+            check_cuda(device_malloc(&ranks, nk * sizeof(int)), "ranks");
+            check_cuda(cudaMemcpyAsync(ranks, nmo.data(), nk * sizeof(int),
+                                       cudaMemcpyHostToDevice, stream),
+                       "copy ranks");
+            check_sol(cusolverDnCreateParams(&params), "solver params");
+            std::size_t host_bytes = 0;
+            check_sol(cusolverDnXsyevBatched_bufferSize(
+                          sol, params, CUSOLVER_EIG_MODE_VECTOR,
+                          CUBLAS_FILL_MODE_LOWER, nao, CUDA_C_64F, d_col, nao,
+                          CUDA_R_64F, d_eps, CUDA_C_64F, &work_bytes,
+                          &host_bytes, nk),
+                      "batched workspace");
+            if (host_bytes)
+                throw std::runtime_error(
+                    "KRHF requires device-only eigensolver workspace");
+            if (work_bytes)
+                check_cuda(device_malloc(&d_work, work_bytes),
+                           "batched workspace");
+#else
             if (sigma > 0)
                 check_cuda(device_malloc(&d_jacobi,
                                          2ULL * nao * nao * sizeof(*d_jacobi)),
                            "Jacobi workspace");
-            check_sol(cusolverDnCreate(&sol), "create");
-            check_sol(cusolverDnSetStream(sol, stream), "set stream");
             check_sol(cusolverDnZheevd_bufferSize(sol, CUSOLVER_EIG_MODE_VECTOR,
                                                   CUBLAS_FILL_MODE_LOWER, nao,
                                                   d_col, nao, d_eig, &lwork),
@@ -730,6 +845,7 @@ struct Engine {
                                                     * sizeof(cuDoubleComplex)),
                        "work");
 
+#endif
             check_cuda(cudaMemsetAsync(d_C, 0, nmat * sizeof(Z), stream),
                        "zero C");
             k_fill_d<<<(static_cast<int>(norb) + 127) / 128, 128, 0, stream>>>(
@@ -747,6 +863,21 @@ struct Engine {
     }
 
     void diagonalize_fock(const Z* fock) {
+#ifndef ATV_GPU_HIP
+        const int count = nk * nao * nao;
+        const int blocks = div_up(count, 128);
+        k_product<<<blocks, 128, 0, stream>>>(fock, d_X, d_Hp, nao, count);
+        k_project<<<blocks, 128, 0, stream>>>(d_X, d_Hp, d_col, ranks, nao,
+                                              count);
+        check_sol(cusolverDnXsyevBatched(sol, params, CUSOLVER_EIG_MODE_VECTOR,
+                                         CUBLAS_FILL_MODE_LOWER, nao,
+                                         CUDA_C_64F, d_col, nao, CUDA_R_64F,
+                                         d_eps, CUDA_C_64F, d_work, work_bytes,
+                                         nullptr, 0, d_infos, nk),
+                  "batched eigensystem");
+        k_unpack<<<blocks, 128, 0, stream>>>(d_col, d_Hp, ranks, nao, count);
+        k_product<<<blocks, 128, 0, stream>>>(d_X, d_Hp, d_C, nao, count);
+#else
         for (int k = 0; k < nk; ++k) {
             const int m = nmo[static_cast<std::size_t>(k)];
             k_xform<<<1, 64, 0, stream>>>(d_X, fock, d_Hp, nao, m, k);
@@ -769,6 +900,7 @@ struct Engine {
             }
             k_apply_x<<<m, 32, 0, stream>>>(d_X, d_col, d_C, nao, m, k);
         }
+#endif
         if (bands.sigma > 0)
             return;
         std::vector<int> info(static_cast<std::size_t>(nk));
@@ -791,10 +923,10 @@ struct Engine {
         else
             k_occupy<<<1, 1, 0, stream>>>(d_eps, d_idx, d_occ,
                                           static_cast<int>(norb), nocc);
-        for (int k = 0; k < nk; ++k)
-            k_dm_from_c<<<1, 32, 0, stream>>>(
-                d_C, d_occ + static_cast<std::size_t>(k) * nao, d_dm, nao, k);
-        k_hermitize<<<nk, 32, 0, stream>>>(d_dm, nk, nao);
+        k_dm_from_c<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(
+            d_C, d_occ, d_dm, nao, nk);
+        k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_dm, nk,
+                                                                     nao);
     }
 
     void fock() {
@@ -803,12 +935,20 @@ struct Engine {
         const std::size_t nmat = static_cast<std::size_t>(nk) * nao * nao;
         k_rho<<<div_up(ng, blk), blk, 0, stream>>>(d_ao, d_dm, d_rho, nk, nao,
                                                    ng);
-        fft3_dev(d_rho, d_tmp, nx, ny, nz, false, stream);
-        k_scale<<<div_up(ng, blk), blk, 0, stream>>>(d_rho, d_coul_j, ng);
-        fft3_dev(d_rho, d_tmp, nx, ny, nz, true, stream);
-        k_j_contract<<<div_up(nk * nao * nao, blk), blk, 0, stream>>>(
+        auto convolve = [&](cufftHandle plan, Z* rho, const double* coul,
+                            int count) {
+            auto* grid = reinterpret_cast<cufftDoubleComplex*>(rho);
+            check_fft(cufftExecZ2Z(plan, grid, grid, CUFFT_FORWARD));
+            k_scale<<<div_up(count, blk), blk, 0, stream>>>(rho, coul, ng,
+                                                            count);
+            check_fft(cufftExecZ2Z(plan, grid, grid, CUFFT_INVERSE));
+        };
+        convolve(jplan, d_rho, d_coul_j, ng);
+        k_zero<<<div_up(nmat, blk), blk, 0, stream>>>(d_vj, nmat);
+        k_j_contract<<<nmat * div_up(ng, blk), blk, 0, stream>>>(
             d_ao, d_rho, d_vj, nk, nao, ng, jw);
-        k_hermitize<<<nk, 32, 0, stream>>>(d_vj, nk, nao);
+        k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_vj, nk,
+                                                                     nao);
 
         k_zero<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(
             d_vk, static_cast<int>(nmat));
@@ -828,24 +968,22 @@ struct Engine {
                     nao, ng, k1, k2);
                 const double* coul =
                     d_coul_k + static_cast<std::size_t>((k2 * nk + k1) * ng);
-                for (int ij = 0; ij < nao * nao; ++ij) {
-                    Z* slice = d_rho1 + static_cast<std::size_t>(ij) * ng;
-                    fft3_dev(slice, d_tmp, nx, ny, nz, false, stream);
-                    k_scale<<<div_up(ng, blk), blk, 0, stream>>>(slice, coul,
-                                                                 ng);
-                    fft3_dev(slice, d_tmp, nx, ny, nz, true, stream);
-                }
+                convolve(kplan, d_rho1, coul, nao * nao * ng);
                 k_vrdm<<<div_up(ng, blk), blk, 0, stream>>>(
                     d_rho1, d_aodm, d_coords, kd[0], kd[1], kd[2], zero, d_vrdm,
                     nao, ng);
-                k_k_accum<<<div_up(nao * nao, blk), blk, 0, stream>>>(
+                k_k_accum<<<nao * nao * div_up(ng, blk), blk, 0, stream>>>(
                     d_vrdm, d_ao, d_vk, nao, ng, k1, kw);
             }
         }
-        k_hermitize<<<nk, 32, 0, stream>>>(d_vk, nk, nao);
+        k_hermitize<<<div_up(nk * nao * nao, 128), 128, 0, stream>>>(d_vk, nk,
+                                                                     nao);
         k_vhf<<<div_up(static_cast<int>(nmat), blk), blk, 0, stream>>>(
             d_vj, d_vk, d_vhf, static_cast<int>(nmat));
-        k_trace_energy<<<1, 1, 0, stream>>>(d_dm, d_H, d_vhf, nk, nao, d_e);
+        check_cuda(cudaMemsetAsync(d_e, 0, sizeof(double), stream),
+                   "reset trace");
+        k_trace_energy<<<div_up(nmat, blk), blk, 0, stream>>>(d_dm, d_H, d_vhf,
+                                                              nk, nao, d_e);
         if (!bands.sigma) {
             check_cuda(cudaMemcpyAsync(&e_ha, d_e, sizeof(double),
                                        cudaMemcpyDeviceToHost, stream),
@@ -1217,8 +1355,35 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
 #ifndef ATV_GPU_HIP
         check_cuda(cudaGraphUpload(e.exec, stream), "upload");
 #endif
-        for (int it = 0; it < cap; ++it)
+        auto publish = [](void* data) noexcept {
+            auto& engine = *static_cast<Engine*>(data);
+            {
+                std::lock_guard lock(engine.mutex);
+                engine.stopped |=
+                    engine.pinned->accepted || engine.pinned->failed;
+                --engine.outstanding;
+            }
+            engine.space.notify_one();
+        };
+        for (int it = 0; it < cap; ++it) {
+            {
+                std::unique_lock lock(e.mutex);
+                e.space.wait(lock,
+                             [&] { return e.stopped || e.outstanding < 2; });
+                if (e.stopped)
+                    break;
+                ++e.outstanding;
+            }
             check_cuda(cudaGraphLaunch(e.exec, stream), "replay");
+            check_cuda(cudaMemcpyAsync(e.pinned, e.bands.state, sizeof(result),
+                                       cudaMemcpyDeviceToHost, stream),
+                       "publish verdict");
+#ifdef ATV_GPU_HIP
+            check_cuda(hipLaunchHostFunc(stream, publish, &e), "completion");
+#else
+            check_cuda(cudaLaunchHostFunc(stream, publish, &e), "completion");
+#endif
+        }
         check_cuda(cudaMemcpyAsync(&result, e.bands.state, sizeof(result),
                                    cudaMemcpyDeviceToHost, stream),
                    "retrieve status");

@@ -1,5 +1,6 @@
 /// Public KRHF check against PySCF 2.15.1 (krhf-fermi.jsonl).
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <utility>
@@ -15,17 +16,11 @@
 
 int main() {
     using namespace ATV;
-    cpu::Frame frame(2);
-    frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
-    for (int i = 0; i < 2; ++i) {
-        frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
-        frame.span(kAtom_z)[i] = i * 1.4 * units::kBohrInAngstrom;
-    }
     struct Pin {
         std::array<int, 3> mesh;
         double sigma, energy, free_energy, entropy, mu;
         std::vector<double> weighted;
+        int atoms = 2;
     };
     const Pin pins[] = {
         {{1, 1, 2},
@@ -142,31 +137,57 @@ int main() {
          0,
          0,
          {0.5, 0.0, 0.5, 0.0, 0.5, 0.0, 0.5, 0.0}},
+        {{1, 1, 2},
+         0.1,
+         -2.4711177171512997,
+         -2.6326988284115425,
+         1.6158111126024286,
+         -0.1307083705559188,
+         {0.9976042980765191, 0.5186063188706518, 0.518606318860355,
+          4.704970248708991e-06, 0.9808991064919345, 0.9808991064916781,
+          0.001690073119359575, 0.0016900731192533982},
+         4},
     };
     bool ok = true;
     for (const auto& pin : pins) {
+        const int atoms = pin.atoms;
+        const int cycles = atoms == 4 ? 120 : 40;
+        cpu::Frame frame(atoms);
+        const double edge = 4 * units::kBohrInAngstrom;
+        frame.box =
+            cpu::Box::orthorhombic(edge, edge, atoms == 4 ? 2 * edge : edge);
+        for (int i = 0; i < atoms; ++i) {
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+            frame.span(kAtom_z)[i] =
+                i * (atoms == 4 ? 2 : 1.4) * units::kBohrInAngstrom;
+        }
         const auto [nx, ny, nz] = pin.mesh;
         const int nk = nx * ny * nz;
         cpu::scf::KRHF reference{
-            cpu::scf::BasisSet::STO3G, pin.mesh, 0, 1e-12, 40, pin.sigma};
+            cpu::scf::BasisSet::STO3G, pin.mesh, 0, 1e-12, cycles, pin.sigma};
 #ifdef __CUDACC__
-        cuda::scf::KRHF gpu{reference.basis, pin.mesh, 0, 1e-12, 40, pin.sigma};
+        cuda::scf::KRHF gpu{reference.basis, pin.mesh, 0,
+                            1e-12,           cycles,   pin.sigma};
 #endif
         for (bool write : {false, true}) {
             auto verify = [&](auto& method) -> int {
                 frame.meta.get(kEnergy) = 11;
                 frame.meta.get(kEnergyElectronic) = 12;
+                const auto start = std::chrono::steady_clock::now();
                 if (write)
                     method.run(frame);
                 else
                     method.run(std::as_const(frame));
+                const std::chrono::duration<double> elapsed =
+                    std::chrono::steady_clock::now() - start;
                 std::printf(
-                    "%dx%dx%d width=%.4g write=%d iterations=%d E=%.16g "
-                    "A=%.16g S=%.16g mu=%.16g N=%.16g\n",
-                    nx, ny, nz, pin.sigma, write, method.iterations(),
+                    "H%d %dx%dx%d width=%.4g write=%d iterations=%d E=%.16g "
+                    "A=%.16g S=%.16g mu=%.16g N=%.16g seconds=%.6g\n",
+                    atoms, nx, ny, nz, pin.sigma, write, method.iterations(),
                     method.energy(), method.free_energy(), method.entropy(),
                     method.chemical_potential().value_or(0),
-                    method.electron_count());
+                    method.electron_count(), elapsed.count());
                 auto check = [&](const char* name, double got, double want,
                                  double tol) {
                     if (!(std::abs(got - want) <= tol)) {
@@ -182,7 +203,7 @@ int main() {
                 check("A identity", method.free_energy(),
                       method.energy() - pin.sigma * method.entropy(), 1e-14);
                 check("S", method.entropy(), pin.entropy, pin.sigma ? 1e-6 : 0);
-                check("N", method.electron_count(), 2, 1e-12);
+                check("N", method.electron_count(), atoms, 1e-12);
                 if (!method.converged()
                     || method.chemical_potential().has_value()
                            != (pin.sigma > 0))
@@ -198,7 +219,7 @@ int main() {
                     return 1;
                 std::size_t i = 0;
                 for (const auto& block : method.occupations()) {
-                    if (block.size() != 2)
+                    if (block.size() != static_cast<std::size_t>(atoms))
                         return 1;
                     for (double occ : block)
                         check("weighted", occ / nk, pin.weighted.at(i++),
@@ -210,11 +231,13 @@ int main() {
                 };
                 parity("CPU E", method.energy(), reference.energy());
                 parity("CPU A", method.free_energy(), reference.free_energy());
+                parity("CPU N", method.electron_count(),
+                       reference.electron_count());
                 parity("CPU S", method.entropy(), reference.entropy());
                 parity("CPU mu", method.chemical_potential().value_or(0),
                        reference.chemical_potential().value_or(0));
                 for (int k = 0; k < nk; k++)
-                    for (int b = 0; b < 2; b++)
+                    for (int b = 0; b < atoms; b++)
                         parity("CPU occupation", method.occupations()[k][b],
                                reference.occupations()[k][b]);
 #endif

@@ -95,24 +95,6 @@ struct CMat {
     }
 };
 
-void dft_1d(std::complex<double>* v, int n, int stride, bool inverse) {
-    std::vector<std::complex<double>> in(static_cast<std::size_t>(n));
-    for (int j = 0; j < n; ++j)
-        in[static_cast<std::size_t>(j)] = v[j * stride];
-    const double sign = inverse ? 1.0 : -1.0;
-    const double inv = inverse ? 1.0 / static_cast<double>(n) : 1.0;
-    for (int k = 0; k < n; ++k) {
-        std::complex<double> s{0.0, 0.0};
-        for (int j = 0; j < n; ++j) {
-            const double ang =
-                sign * 2.0 * kPi * static_cast<double>(k * j) / n;
-            s += in[static_cast<std::size_t>(j)]
-                 * std::complex<double>(std::cos(ang), std::sin(ang));
-        }
-        v[k * stride] = s * inv;
-    }
-}
-
 std::vector<std::array<double, 3>>
 image_vectors(const double L[3], double rcut,
               const std::array<double, 3>& reach) {
@@ -217,24 +199,27 @@ void eval_ao_s(const std::vector<native::Shell>& shells,
     ao.assign(static_cast<std::size_t>(ngrids * nao), {0.0, 0.0});
     for (int mu = 0; mu < nao; ++mu) {
         const native::Shell& sh = shells[static_cast<std::size_t>(mu)];
-        if (sh.l != 0)
-            throw std::runtime_error("KRHF: l>0 collocation is not implemented "
-                                     "(missing kernel krhf_ao_lgt0)");
-        for (const auto& T : images) {
-            const std::complex<double> phase = std::exp(std::complex<double>(
-                0.0, kpt[0] * T[0] + kpt[1] * T[1] + kpt[2] * T[2]));
-            const double cx = sh.center[0] + T[0];
-            const double cy = sh.center[1] + T[1];
-            const double cz = sh.center[2] + T[2];
-            for (int g = 0; g < ngrids; ++g) {
-                const double dx = coords[g * 3] - cx;
-                const double dy = coords[g * 3 + 1] - cy;
-                const double dz = coords[g * 3 + 2] - cz;
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                double val = 0.0;
-                for (int p = 0; p < sh.n_prim; ++p)
-                    val += sh.coeff[p] * std::exp(-sh.alpha[p] * r2);
-                ao[static_cast<std::size_t>(g * nao + mu)] += phase * val;
+        // setup_krhf has already validated s shells. Each tile owns its
+        // grid points for the entire image sum.
+#pragma omp parallel for schedule(static)
+        for (int start = 0; start < ngrids; start += 512) {
+            for (const auto& T : images) {
+                const std::complex<double> phase =
+                    std::exp(std::complex<double>(
+                        0.0, kpt[0] * T[0] + kpt[1] * T[1] + kpt[2] * T[2]));
+                const double cx = sh.center[0] + T[0];
+                const double cy = sh.center[1] + T[1];
+                const double cz = sh.center[2] + T[2];
+                for (int g = start; g < std::min(start + 512, ngrids); ++g) {
+                    const double dx = coords[g * 3] - cx;
+                    const double dy = coords[g * 3 + 1] - cy;
+                    const double dz = coords[g * 3 + 2] - cz;
+                    const double r2 = dx * dx + dy * dy + dz * dz;
+                    double val = 0.0;
+                    for (int p = 0; p < sh.n_prim; ++p)
+                        val += sh.coeff[p] * std::exp(-sh.alpha[p] * r2);
+                    ao[static_cast<std::size_t>(g * nao + mu)] += phase * val;
+                }
             }
         }
     }
@@ -523,19 +508,35 @@ void fft3(std::vector<std::complex<double>>& data, int nx, int ny, int nz,
     const int ng = nx * ny * nz;
     if (static_cast<int>(data.size()) < ng)
         throw std::runtime_error("fft3: buffer shorter than the mesh");
-    // z contiguous.
-    for (int ix = 0; ix < nx; ++ix)
-        for (int iy = 0; iy < ny; ++iy)
-            dft_1d(&data[static_cast<std::size_t>(nz * (iy + ny * ix))], nz, 1,
-                   inverse);
-    for (int ix = 0; ix < nx; ++ix)
-        for (int iz = 0; iz < nz; ++iz)
-            dft_1d(&data[static_cast<std::size_t>(iz + nz * ny * ix)], ny, nz,
-                   inverse);
-    for (int iy = 0; iy < ny; ++iy)
-        for (int iz = 0; iz < nz; ++iz)
-            dft_1d(&data[static_cast<std::size_t>(iz + nz * iy)], nx, ny * nz,
-                   inverse);
+    // Transform independent lines together. A Fourier coefficient depends
+    // only on its two indices, so evaluate it once per axis.
+    int stride = 1;
+    for (int n : {nz, ny, nx}) {
+        std::vector<std::complex<double>> phase(static_cast<size_t>(n) * n);
+        for (int k = 0; k < n; ++k)
+            for (int j = 0; j < n; ++j) {
+                double angle = (inverse ? 2. : -2.) * kPi * k * j / n;
+                phase[k * n + j] = {std::cos(angle), std::sin(angle)};
+            }
+        const double scale = inverse ? 1. / n : 1.;
+#pragma omp parallel if (ng >= 4096)
+        {
+            std::vector<std::complex<double>> line(n);
+#pragma omp for schedule(static)
+            for (int t = 0; t < ng / n; ++t) {
+                auto* v = data.data() + (t / stride) * stride * n + t % stride;
+                for (int j = 0; j < n; ++j)
+                    line[j] = v[j * stride];
+                for (int k = 0; k < n; ++k) {
+                    std::complex<double> sum{};
+                    for (int j = 0; j < n; ++j)
+                        sum += line[j] * phase[k * n + j];
+                    v[k * stride] = sum * scale;
+                }
+            }
+        }
+        stride *= n;
+    }
 }
 
 namespace {
@@ -733,7 +734,8 @@ struct Setup {
 };
 
 Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
-                 int charge, const char* tag = "KRHF", bool restricted = true) {
+                 int charge, const char* tag = "KRHF", bool restricted = true,
+                 KrhfGrid* grid = nullptr) {
     if (!frame.box.is_orthorhombic())
         throw std::runtime_error(
             std::string(tag)
@@ -870,7 +872,20 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
         vnuc_g[static_cast<std::size_t>(g)] =
             si_dot * coul_j[static_cast<std::size_t>(g)];
     }
-    fft3(vnuc_g, mesh[0], mesh[1], mesh[2], true);
+    if (grid) {
+        grid->nuclear = std::move(vnuc_g);
+        grid->images = images;
+        grid->offsets.push_back(0);
+        for (const auto& sh : shells.shells) {
+            grid->centers.push_back({sh.center[0], sh.center[1], sh.center[2]});
+            grid->alpha.insert(grid->alpha.end(), sh.alpha,
+                               sh.alpha + sh.n_prim);
+            grid->coeff.insert(grid->coeff.end(), sh.coeff,
+                               sh.coeff + sh.n_prim);
+            grid->offsets.push_back(static_cast<int>(grid->alpha.size()));
+        }
+    } else
+        fft3(vnuc_g, mesh[0], mesh[1], mesh[2], true);
 
     std::vector<std::vector<std::complex<double>>> ao(
         static_cast<std::size_t>(nk));
@@ -878,14 +893,15 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     std::vector<CMat> H(static_cast<std::size_t>(nk));
     std::vector<Orth> orth(static_cast<std::size_t>(nk));
     for (int k = 0; k < nk; ++k) {
-        eval_ao_s(shells.shells, images, coords, ng, kpts[k].data(),
-                  ao[static_cast<std::size_t>(k)]);
+        if (!grid)
+            eval_ao_s(shells.shells, images, coords, ng, kpts[k].data(),
+                      ao[static_cast<std::size_t>(k)]);
         const CMat Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
         S[static_cast<std::size_t>(k)] =
             bloch_1e(shells.shells, images, kpts[k].data(), false);
         CMat V = CMat::zeros(nao);
         const auto& aok = ao[static_cast<std::size_t>(k)];
-        for (int g = 0; g < ng; ++g) {
+        for (int g = 0; !grid && g < ng; ++g) {
             const double vr = vnuc_g[static_cast<std::size_t>(g)].real();
             for (int mu = 0; mu < nao; ++mu) {
                 const std::complex<double> bra =
@@ -961,7 +977,8 @@ KrhfStatic pack_static(Setup s) {
     o.coul_j = std::move(s.coul_j);
     o.coul_k = std::move(s.coul_k);
     o.nmo = std::vector<int>(static_cast<std::size_t>(s.nk));
-    o.ao.resize(static_cast<std::size_t>(s.nk * s.ng * s.nao));
+    if (!s.ao.front().empty())
+        o.ao.resize(static_cast<std::size_t>(s.nk * s.ng * s.nao));
     o.H.resize(static_cast<std::size_t>(s.nk * s.nao * s.nao));
     o.X.resize(static_cast<std::size_t>(s.nk * s.nao * s.nao));
     for (int k = 0; k < s.nk; ++k) {
@@ -985,8 +1002,11 @@ KrhfStatic pack_static(Setup s) {
 }
 
 KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int charge) {
-    return pack_static(setup_krhf(frame, basis, k_mesh, charge));
+                         const int k_mesh[3], int charge, KrhfGrid* grid) {
+    if (grid)
+        *grid = {};
+    return pack_static(
+        setup_krhf(frame, basis, k_mesh, charge, "KRHF", true, grid));
 }
 
 KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,

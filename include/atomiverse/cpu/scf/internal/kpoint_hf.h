@@ -100,9 +100,19 @@ struct KrhfStatic {
     std::vector<int> nmo;
 };
 
+/// @brief Inputs for device collocation. When requested, H contains only
+/// kinetic energy and the device adds the nuclear potential after the FFT.
+struct KrhfGrid {
+    std::vector<std::array<double, 3>> images, centers;
+    std::vector<int> offsets;
+    std::vector<double> alpha, coeff;
+    std::vector<std::complex<double>> nuclear;
+};
+
 /// @brief Build the density-independent KRHF workspace (no SCF).
 KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int charge);
+                         const int k_mesh[3], int charge,
+                         KrhfGrid* grid = nullptr);
 
 /// @brief Pack the same static arrays for mesh-wide unrestricted populations.
 /// @param frame Orthorhombic geometry [Å].
