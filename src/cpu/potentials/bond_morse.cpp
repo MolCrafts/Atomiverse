@@ -31,7 +31,7 @@ void BondMorse::build(const BuildContext& ctx) {
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void BondMorse::compute(const LaunchContext& ctx) {
+void BondMorse::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     if (cache_.stale(ctx)) {
         const md::ResolveView view(ctx);

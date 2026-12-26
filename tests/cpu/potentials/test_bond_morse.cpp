@@ -26,6 +26,18 @@ class BondMorse : public testing::Test {
     void TearDown() override { bond.destroy({ctx, f}); }
 };
 
+TEST_F(BondMorse, ProfileCategoryReportsBond) {
+    EXPECT_EQ(bond.profile_category(), ProfileCategory::bond);
+}
+
+TEST_F(BondMorse, RespaTermUsesBondLevel) {
+    EXPECT_EQ(bond.respa_term(), md::RespaTerm::bond);
+}
+
+TEST_F(BondMorse, TrialInvariantAllowsRepeatedEvaluation) {
+    EXPECT_TRUE(bond.trial_invariant());
+}
+
 TEST_F(BondMorse, ConstructorRejectsInvalidTables) {
     EXPECT_THROW(cpu::BondMorse({}, {}, {}), std::invalid_argument);
     EXPECT_THROW(cpu::BondMorse({1}, {1, 2}, {1}), std::invalid_argument);
