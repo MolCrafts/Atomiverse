@@ -223,31 +223,33 @@ __global__ void inverse_root(System s, const double* u, double* scaled) {
         atomicCAS(&s.state->error, 0, -2);
     scaled[i] = x > 0 ? u[i] / sqrt(x) : 0;
 }
+// Accumulate the new Gram row while the shell residual is in registers.
+// Each block contributes one partial per live history entry.
+constexpr int shell_threads = 64;
 __global__ void residual(System s, double beta) {
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
-    if (i >= m)
-        return;
-    double d = s.out[i] - s.q[i];
-    if (!isfinite(d))
-        atomicCAS(&s.state->error, 0, -3);
-    atomic_max_nonneg(&s.state->residual, fabs(d));
-    atomicAdd(&s.state->trace, s.out[i] + s.neutral[i]);
-    int slot = (s.state->iterations % depth) * m + i;
-    s.diff[slot] = d;
-    s.history[slot] = s.q[i] + beta * d;
-}
-__global__ void gram(System s) {
-    int m = 2 * s.atoms, i = s.state->iterations % depth, j = blockIdx.x;
-    if (s.state->iterations < j)
-        return;
-    double dot = 0;
-    for (int k = threadIdx.x; k < m; k += blockDim.x)
-        dot += s.diff[i * m + k] * s.diff[j * m + k];
-    using Sum = cub::BlockReduce<double, kDefaultBlock>;
+    auto& st = *s.state;
+    const int row = st.iterations % depth;
+    using Products = ::cuda::std::array<double, depth>;
+    Products products{};
+    if (i < m) {
+        double d = s.out[i] - s.q[i];
+        if (!isfinite(d))
+            atomicCAS(&st.error, 0, -3);
+        atomic_max_nonneg(&st.residual, fabs(d));
+        atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
+        int slot = row * m + i;
+        s.diff[slot] = d;
+        s.history[slot] = s.q[i] + beta * d;
+        for (int j = 0; j < depth && j <= st.iterations; ++j)
+            products[j] = d * s.diff[j * m + i];
+    }
+    using Sum = cub::BlockReduce<Products, shell_threads>;
     __shared__ Sum::TempStorage tmp;
-    double value = Sum(tmp).Sum(dot);
+    const auto dots = Sum(tmp).Reduce(products, SumComponents<double, depth>{});
     if (!threadIdx.x)
-        s.state->gram[i][j] = s.state->gram[j][i] = value;
+        for (int j = 0; j < depth && j <= st.iterations; ++j)
+            atomicAdd(&st.gram[row][j], dots[j]);
 }
 // Fixed 7x7 bordered system. Match ChargeMixer's pivot floor and
 // discard only the oldest residual on a rank-deficient history.
@@ -302,6 +304,9 @@ __global__ void decide(State* state, double tolerance, int budget,
     cudaGraphSetConditional(again, st.more);
     if (!st.more)
         return;
+    const int row = (st.iterations - 1) % depth;
+    for (int j = 0; j < depth; ++j)
+        st.gram[j][row] = st.gram[row][j];
     if (st.count == depth)
         st.first = (st.first + 1) % depth;
     else
@@ -312,6 +317,9 @@ __global__ void decide(State* state, double tolerance, int budget,
     }
     if (st.count == 1)
         st.coef[0] = 1;
+    // The next row is overwritten only after the current solve has used it.
+    for (double& dot : st.gram[st.iterations % depth])
+        dot = 0;
     st.residual = st.trace = 0;
 }
 __global__ void mix(System s) {
@@ -325,25 +333,36 @@ __global__ void mix(System s) {
     s.q[i] = q;
 }
 __global__ void site_symmetries(System s) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= s.atoms)
-        return;
-    cpu::semiempirical::internal::Gfn1Symmetry symmetry;
+    const int i = blockIdx.x;
+    using Bounds = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ Bounds::TempStorage tmp;
+    __shared__ cpu::semiempirical::internal::Gfn1Symmetry symmetry;
     for (int k = 0; k < 3; ++k) {
-        double lo = s.xyz[0].x[k], hi = lo;
-        for (int j = 1; j < s.atoms; ++j) {
+        double lo = HUGE_VAL, hi = -HUGE_VAL;
+        for (int j = threadIdx.x; j < s.atoms; j += blockDim.x) {
             lo = fmin(lo, s.xyz[j].x[k]);
             hi = fmax(hi, s.xyz[j].x[k]);
         }
-        symmetry.center[k] = 0.5 * (lo + hi);
+        lo = Bounds(tmp).Reduce(lo, ::cuda::minimum<>{});
+        __syncthreads();
+        hi = Bounds(tmp).Reduce(hi, ::cuda::maximum<>{});
+        if (!threadIdx.x)
+            symmetry.center[k] = 0.5 * (lo + hi);
+        __syncthreads();
     }
-    if (!i)
-        s.state->symmetry = symmetry;
     unsigned row = 0;
-    for (int j = 0; j < s.atoms; ++j)
+    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
         if (s.z[i] == s.z[j])
             row |= symmetry.matches(s.xyz[i].x, s.xyz[j].x);
-    atomicOr(&s.state->rejected, ~row);
+    using Masks = cub::BlockReduce<unsigned, kDefaultBlock>;
+    __shared__ Masks::TempStorage masks;
+    row =
+        Masks(masks).Reduce(row, [](unsigned a, unsigned b) { return a | b; });
+    if (!threadIdx.x) {
+        if (!i)
+            s.state->symmetry = symmetry;
+        atomicOr(&s.state->rejected, ~row);
+    }
 }
 __global__ void validate(System s, bool forces) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -572,9 +591,8 @@ struct GFN1::Workspace {
             filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
             filling->excess(2 * s.atoms, s.offset, s.neutral, p, s.g.overlap,
                             s.out, stream);
-            residual<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
-                s, method.mix_beta);
-            gram<<<depth, kDefaultBlock, 0, stream>>>(s);
+            residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0,
+                       stream>>>(s, method.mix_beta);
             decide<<<1, 1, 0, stream>>>(s.state, method.scc_tol, method.max_scc,
                                         again);
             mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
@@ -606,8 +624,7 @@ struct GFN1::Workspace {
                                &s.state->entropy, s.charges, &s.state->internal,
                                &s.state->energy, stream);
         if (forces) {
-            site_symmetries<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(
-                s);
+            site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
             filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
             s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad,
                          stream);
