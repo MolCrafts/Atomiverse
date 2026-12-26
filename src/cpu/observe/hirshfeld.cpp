@@ -12,6 +12,9 @@
 namespace ATV::cpu {
 internal::HirshfeldGrid::HirshfeldGrid(const Frame& frame, const DensityGrid& g,
                                        std::span<const double> beta) {
+    auto& [origin, step, volume, ny, nz] = geometry;
+    ny = g.ny;
+    nz = g.nz;
     const int dims[] = {g.nx, g.ny, g.nz};
     const double start[] = {g.ox, g.oy, g.oz};
     const double length[] = {g.lx, g.ly, g.lz};
@@ -80,12 +83,23 @@ internal::HirshfeldGrid::HirshfeldGrid(const Frame& frame, const DensityGrid& g,
     }
 }
 
+void internal::HirshfeldGrid::validate_result(bool invalid_density,
+                                              std::span<const double> charges) {
+    if (invalid_density)
+        throw std::invalid_argument(
+            "hirshfeld: supply finite nonnegative electron density");
+    for (double q : charges)
+        if (!std::isfinite(q))
+            throw std::overflow_error("hirshfeld: nonfinite charge");
+}
+
 std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g,
                                      std::span<const double> beta) {
     const internal::HirshfeldGrid grid(frame, g, beta);
     const auto& atoms = grid.atoms;
+    const auto& [origin, step, volume, ny, nz] = grid.geometry;
     const auto n = atoms.size();
-    const auto rows = g.rho.size() / g.nz;
+    const auto rows = g.rho.size() / nz;
     const int workers =
         static_cast<int>(std::min<std::size_t>(rows, omp_get_max_threads()));
     std::vector<std::vector<double>> sums(workers, std::vector<double>(n));
@@ -96,22 +110,22 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g,
         std::vector<double> xy(n), weights(n);
 #pragma omp for schedule(static)
         for (std::size_t row = 0; row < rows; ++row) {
-            const double x = grid.origin[0] + (row / g.ny) * grid.step[0];
-            const double y = grid.origin[1] + (row % g.ny) * grid.step[1];
+            const double x = origin[0] + (row / ny) * step[0];
+            const double y = origin[1] + (row % ny) * step[1];
             for (std::size_t a = 0; a < n; ++a) {
                 const auto& atom = atoms[a];
                 const double dx = x - atom.x, dy = y - atom.y;
                 xy[a] = atom.log_norm - atom.beta * (dx * dx + dy * dy);
             }
-            for (int k = 0; k < g.nz; ++k) {
-                const double rho = g.rho[row * g.nz + k];
+            for (int k = 0; k < nz; ++k) {
+                const double rho = g.rho[row * nz + k];
                 if (rho == 0)
                     continue;
                 if (!std::isfinite(rho) || rho < 0) {
                     invalid = true;
                     continue;
                 }
-                const double z = grid.origin[2] + k * grid.step[2];
+                const double z = origin[2] + k * step[2];
                 double peak = -std::numeric_limits<double>::infinity();
                 for (std::size_t a = 0; a < n; ++a) {
                     const double dz = z - atoms[a].z;
@@ -123,24 +137,20 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g,
                     w = std::exp(w - peak);
                     denominator += w;
                 }
-                const double scale = rho * grid.volume / denominator;
+                const double scale = rho * volume / denominator;
                 for (std::size_t a = 0; a < n; ++a)
                     local[a] += weights[a] * scale;
             }
         }
     }
-    if (invalid)
-        throw std::invalid_argument(
-            "hirshfeld: supply finite nonnegative electron density");
     std::vector<double> q(n);
     for (std::size_t a = 0; a < n; ++a) {
         double population = 0;
         for (const auto& local : sums)
             population += local[a];
         q[a] = grid.charge(atoms[a].nuclear_charge - population);
-        if (!std::isfinite(q[a]))
-            throw std::overflow_error("hirshfeld: nonfinite charge");
     }
+    internal::HirshfeldGrid::validate_result(invalid, q);
     return q;
 }
 } // namespace ATV::cpu

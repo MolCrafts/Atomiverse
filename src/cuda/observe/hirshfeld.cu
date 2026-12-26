@@ -10,14 +10,10 @@
 
 namespace ATV::cuda {
 namespace {
-using Atom = cpu::internal::HirshfeldGrid::Atom;
+using cpu::internal::HirshfeldGrid;
+using Atom = HirshfeldGrid::Atom;
 constexpr int threads = 128;
 constexpr int batch_size = 65536;
-
-struct Grid {
-    double ox, oy, oz, dx, dy, dz, volume;
-    int ny, nz;
-};
 
 struct Point {
     double x, y, z, peak, scale;
@@ -45,9 +41,10 @@ struct Combine {
     }
 };
 
-__global__ void normalize(Grid grid, const Atom* atoms, int n,
-                          const double* rho, std::size_t offset, int count,
-                          Point* points, Partition* parts, unsigned* invalid) {
+__global__ void normalize(HirshfeldGrid::Geometry grid, const Atom* atoms,
+                          int n, const double* rho, std::size_t offset,
+                          int count, Point* points, Partition* parts,
+                          unsigned* invalid) {
     __shared__ Atom tile[atom_tile];
     const int base = blockIdx.x * atom_tile;
     const int width = min(atom_tile, n - base);
@@ -55,22 +52,19 @@ __global__ void normalize(Grid grid, const Atom* atoms, int n,
         tile[threadIdx.x] = atoms[base + threadIdx.x];
     __syncthreads();
     const int i = blockIdx.y * threads + threadIdx.x;
-    Point p{};
-    double density = 0;
-    if (i < count) {
-        const auto index = offset + i;
-        const auto row = index / grid.nz;
-        p.x = grid.ox + (row / grid.ny) * grid.dx;
-        p.y = grid.oy + (row % grid.ny) * grid.dy;
-        p.z = grid.oz + (index % grid.nz) * grid.dz;
-        density = rho[index];
-        if (!isfinite(density) || density < 0) {
-            atomicOr(invalid, 1u);
-            density = 0;
-        }
-    }
     if (i >= count)
         return;
+    Point p{};
+    const auto index = offset + i;
+    const auto row = index / grid.nz;
+    p.x = grid.origin[0] + (row / grid.ny) * grid.step[0];
+    p.y = grid.origin[1] + (row % grid.ny) * grid.step[1];
+    p.z = grid.origin[2] + (index % grid.nz) * grid.step[2];
+    double density = rho[index];
+    if (!isfinite(density) || density < 0) {
+        atomicOr(invalid, 1u);
+        density = 0;
+    }
     Partition part{};
     if (density > 0) {
         for (int j = 0; j < width; ++j) {
@@ -137,7 +131,8 @@ __global__ void accumulate(const Atom* atoms, const double* partial, int tiles,
 template <class T>
 auto buffer(std::size_t count) {
     T* ptr = nullptr;
-    ATV_CUDA_CHECK(device_malloc(&ptr, count * sizeof(T)));
+    if (count)
+        ATV_CUDA_CHECK(device_malloc(&ptr, count * sizeof(T)));
     return std::unique_ptr<T, decltype(&cudaFree)>(ptr, cudaFree);
 }
 } // namespace
@@ -145,16 +140,13 @@ auto buffer(std::size_t count) {
 std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
                                      const cpu::DensityGrid& g,
                                      std::span<const double> beta) {
-    const cpu::internal::HirshfeldGrid host(frame, g, beta);
-    const Grid grid{host.origin[0], host.origin[1], host.origin[2],
-                    host.step[0],   host.step[1],   host.step[2],
-                    host.volume,    g.ny,           g.nz};
+    const HirshfeldGrid host(frame, g, beta);
     const auto n = host.atoms.size();
     const auto size = g.rho.size();
     const auto capacity = std::min<std::size_t>(size, batch_size);
     const int tiles_per_point = (n + atom_tile - 1) / atom_tile;
     auto parts =
-        buffer<Partition>(tiles_per_point > 1 ? capacity * tiles_per_point : 1);
+        buffer<Partition>(tiles_per_point > 1 ? capacity * tiles_per_point : 0);
     auto atoms = buffer<Atom>(n);
     auto density = buffer<double>(size);
     auto points = buffer<Point>(capacity);
@@ -167,47 +159,40 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame,
     std::unique_ptr<double, decltype(&cudaFreeHost)> pinned(result,
                                                             cudaFreeHost);
     auto* status = reinterpret_cast<unsigned*>(result + n);
-    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaMemcpyAsync(atoms.get(), host.atoms.data(),
-                                   n * sizeof(Atom), cudaMemcpyHostToDevice,
-                                   stream));
+                                   n * sizeof(Atom), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemcpyAsync(density.get(), g.rho.data(),
                                    size * sizeof(double),
-                                   cudaMemcpyHostToDevice, stream));
-    ATV_CUDA_CHECK(
-        cudaMemsetAsync(totals.get(), 0, n * sizeof(double), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(invalid.get(), 0, sizeof(unsigned), stream));
+                                   cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemsetAsync(totals.get(), 0, n * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(invalid.get(), 0, sizeof(unsigned)));
 
     for (std::size_t offset = 0; offset < size; offset += capacity) {
         const int count = std::min(capacity, size - offset);
         const int tiles = (count + threads - 1) / threads;
-        normalize<<<dim3(tiles_per_point, tiles), threads, 0, stream>>>(
-            grid, atoms.get(), n, density.get(), offset, count, points.get(),
-            parts.get(), invalid.get());
+        normalize<<<dim3(tiles_per_point, tiles), threads>>>(
+            host.geometry, atoms.get(), n, density.get(), offset, count,
+            points.get(), parts.get(), invalid.get());
         ATV_CUDA_CHECK(cudaGetLastError());
-        if (tiles_per_point > 1)
-            merge_tiles<<<count, 32, 0, stream>>>(points.get(), parts.get(),
-                                                  tiles_per_point);
+        if (tiles_per_point > 1) {
+            merge_tiles<<<count, 32>>>(points.get(), parts.get(),
+                                       tiles_per_point);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        }
+        populations<<<dim3(n, tiles), threads>>>(atoms.get(), points.get(),
+                                                 count, partial.get());
         ATV_CUDA_CHECK(cudaGetLastError());
-        populations<<<dim3(n, tiles), threads, 0, stream>>>(
-            atoms.get(), points.get(), count, partial.get());
-        ATV_CUDA_CHECK(cudaGetLastError());
-        accumulate<<<n, threads, 0, stream>>>(
-            atoms.get(), partial.get(), tiles, totals.get(),
-            offset + count == size, host.charge.scale());
+        accumulate<<<n, threads>>>(atoms.get(), partial.get(), tiles,
+                                   totals.get(), offset + count == size,
+                                   host.charge.scale());
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     ATV_CUDA_CHECK(cudaMemcpyAsync(result, totals.get(), n * sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream));
+                                   cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpyAsync(status, invalid.get(), sizeof(unsigned),
-                                   cudaMemcpyDeviceToHost, stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (*status)
-        throw std::invalid_argument(
-            "hirshfeld: supply finite nonnegative electron density");
-    if (!std::all_of(result, result + n,
-                     [](double q) { return std::isfinite(q); }))
-        throw std::overflow_error("hirshfeld: nonfinite charge");
+                                   cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+    HirshfeldGrid::validate_result(*status, {result, n});
     return {result, result + n};
 }
 } // namespace ATV::cuda
