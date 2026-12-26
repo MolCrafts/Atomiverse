@@ -29,6 +29,7 @@ def test_run_free_gyration_is_translation_invariant(argon_frame):
     positions = {axis: np.array(atoms[axis], copy=True) for axis in "xyz"}
     radii = []
     for shift in (0.0, 1e12, 1e15):
+        atoms = argon_frame["atoms"]
         for axis, values in positions.items():
             atoms.insert(axis, values + shift)
         argon_frame["atoms"] = atoms
