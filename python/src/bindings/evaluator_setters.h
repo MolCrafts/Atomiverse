@@ -433,16 +433,19 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_dihedral_charmm"),
         [](Handle& self, const ATV::cpu::task::DihedralCharmmParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::DihedralCharmm{p.K, p.n, p.delta});
+            self.set_categorical(
+                "set_evaluator", p,
+                p.weights.empty() && p.lj14.empty()
+                    ? ATV::cpu::DihedralCharmm{p.K, p.n, p.delta}
+                    : ATV::cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                               p.lj14});
         },
         nb::arg("comp"),
         "Append the CHARMM periodic torsion evaluator, "
         "V = K(1 + cos(n phi - delta)). Reads the frame's dihedral topology; "
         "parameters are indexed by dihedral type.\n\n"
-        "This is LAMMPS `dihedral_style charmm` WITHOUT the optional 1-4 "
-        "LJ/Coulomb weight factors — those belong to the pair styles via "
-        "special-bonds weights, not to the torsion. The C++ class also "
+        "Positive weights add cutoff-free LJ14 and Coulomb terms and require "
+        "zero ordinary 1-4 scales. The C++ class also "
         "exposes a stress-skipping performance switch "
         "(`set_compute_stress`); it is not bound and stays at its default, so "
         "the torsion always contributes to the virial.");

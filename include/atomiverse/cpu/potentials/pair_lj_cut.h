@@ -17,6 +17,10 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
+namespace ATV::internal {
+struct Charmm14;
+}
+
 namespace ATV {
 namespace cpu {
 
@@ -189,6 +193,7 @@ class PairLJCut : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend struct ATV::internal::Charmm14;
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
     void refresh_cutoff_();
 

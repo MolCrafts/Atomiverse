@@ -477,7 +477,8 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
                     const std::vector<int>& shell_L,
                     const std::vector<int>& ao_start, prec_t* S_cart,
                     prec_t* T_cart, prec_t* V_cart, prec_t* ERI_cart, prec_t* S,
-                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph) {
+                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph,
+                    prec_t*& dC) {
     static_assert(std::is_same<prec_t, double>::value,
                   "spherical sandwich is double precision");
     const std::size_t n2 =
@@ -532,7 +533,6 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
         throw std::runtime_error(
             "cuda::scf::RHF: spherical AO count does not match shell L");
     }
-    prec_t* dC = nullptr;
     ATV::cuda::device_malloc(&dC, hC.size() * sizeof(prec_t));
     cudaMemcpyAsync(dC, hC.data(), hC.size() * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
@@ -579,15 +579,14 @@ void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
     cudaStreamSynchronize(stream);
     cudaFree(temp);
     cudaFree(scratch);
-    cudaFree(dC);
 }
 
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
-    int* d_nprim = nullptr;
-    int* d_prim_off = nullptr;
+    auto& d_nprim = scf.d_nprim;
+    auto& d_prim_off = scf.d_prim_off;
 
     // Pure-s broadcast ctor: expand atom block → molecular shells now.
     if (pure_s_broadcast_) {
@@ -645,6 +644,8 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scf.n_occ = n_occ_;
     scf.converged = false;
     scf.n_shells = n_shells;
+    scf.n_cart = n_cart;
+    scf.max_l = max_l;
     scf.n_prim = n_prim_;
     scf.natm = natm;
     scf.pure_s_shells = true;
@@ -863,7 +864,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
             cublas_handle_ = handle_sph;
             apply_c2s_lgt1(handle_sph, stream, h_L, h_ao_start, S_cart_d,
                            T_cart_d, V_cart_d, ERI_cart_d, scf.S, d_T_, d_V_,
-                           scf.ERI, n_cart, n);
+                           scf.ERI, n_cart, n, scf.d_c2s);
             cudaFree(S_cart_d);
             cudaFree(T_cart_d);
             cudaFree(V_cart_d);
@@ -935,8 +936,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaFree(d_work_solver);
     cudaFree(d_info);
     cudaFree(d_ao_start);
-    cudaFree(d_nprim);
-    cudaFree(d_prim_off);
     // Wave 7: d_V_nuc stays as the sole nuclear-repulsion source for SCF energy;
     // host scf.V_nuc is unused on the device-integral path.
 }
@@ -976,8 +975,12 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     (void)ctx;
 }
 
-void RHFFockDevice::destroy(const SolverContext& /*ctx*/,
-                            SCFWorkspace& /*ws*/) {
+void RHFFockDevice::destroy(const SolverContext& /*ctx*/, SCFWorkspace& ws) {
+    cudaFree(ws.d_nprim);
+    cudaFree(ws.d_prim_off);
+    cudaFree(ws.d_c2s);
+    ws.d_nprim = ws.d_prim_off = nullptr;
+    ws.d_c2s = nullptr;
     if (cublas_handle_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_handle_));
         cublas_handle_ = nullptr;

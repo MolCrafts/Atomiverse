@@ -199,6 +199,10 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cpu::AngleClass2
 
+::: ATV::cpu::DihedralCharmm
+
+::: ATV::cuda::DihedralCharmm
+
 ::: ATV::cpu::DihedralClass2
 
 ::: ATV::cpu::ImproperClass2

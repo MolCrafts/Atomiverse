@@ -11,6 +11,7 @@
 /// converted: [energy] is kcal/mol in real and eV in metal, [time] fs / ps,
 /// [temperature] K, [pressure] atm / bar, [length] Å.
 #pragma once
+#include <algorithm>
 
 #include <array>
 #include <cstddef>
@@ -966,8 +967,7 @@ inline bool operator==(const BondFeneParams& a, const BondFeneParams& b) {
 /// @brief Wire mirror of `cpu::DihedralCharmm(K, n, delta)`.
 ///
 /// Periodic Fourier torsion \(V = K\,(1 + \cos(n\varphi - \delta))\)
-/// (LAMMPS `dihedral_style charmm` without the 1-4 pair weights, which stay
-/// on the pair styles via `special_bonds`).
+/// with optional cutoff-free 1–4 terms.
 ///
 /// The FIRST payload on the wire carrying a variable-length INTEGER vector:
 /// the multiplicity `n` is an `int` in the C++ constructor and is checked
@@ -990,10 +990,17 @@ struct DihedralCharmmParams {
     std::vector<int> n;
     /// @brief Phase shifts per type δ [rad] — where those minima sit.
     std::vector<double> delta;
+    std::vector<double> weights{};   ///< Endpoint fractions by type.
+    std::vector<LJTypeCoeff> lj14{}; ///< Cutoff-free LJ rows.
+    bool weighted() const {
+        return std::any_of(weights.begin(), weights.end(),
+                           [](double w) { return w > 0; });
+    }
 };
 inline bool operator==(const DihedralCharmmParams& a,
                        const DihedralCharmmParams& b) {
-    return a.K == b.K && a.n == b.n && a.delta == b.delta;
+    return a.K == b.K && a.n == b.n && a.delta == b.delta
+           && a.weights == b.weights && detail::same_rows(a.lj14, b.lj14);
 }
 
 /// @brief Wire mirror of `cpu::ImproperHarmonic(K, chi0)`.

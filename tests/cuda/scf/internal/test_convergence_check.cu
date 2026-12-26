@@ -80,6 +80,19 @@ class ConvergenceCheck : public ::testing::Test {
     }
 };
 
+TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve) {
+    check.reset(stream, 1e-11);
+    set_entry(alpha_error, 1.5e-11);
+    EXPECT_EQ(step(0), 0);
+    EXPECT_EQ(step(1), 0);
+    set_entry(alpha_error, 1.4e-11);
+    EXPECT_EQ(step(2), 1);
+    check.reset(stream);
+    set_entry(alpha_error, 1.5e-11);
+    EXPECT_EQ(step(0), 0);
+    EXPECT_EQ(step(1), 1);
+}
+
 TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
     // Delta P is exactly zero, while the pre-extrapolation physical Fock
     // commutator is not. Density-only convergence used to accept this state.

@@ -64,7 +64,8 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx) {
                 ++cache_.dropped_at_build;
                 continue;
             }
-            if (!table_.active[static_cast<std::size_t>(t)])
+            if (!table_.active[static_cast<std::size_t>(t)]
+                && (endpoint_.weight.empty() || !endpoint_.weight[t]))
                 continue; // all-zero type: exactly no energy or force
             cache_.flat.insert(cache_.flat.end(), {i1, i2, i3, i4, t});
         }
@@ -100,67 +101,108 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    ForcePass forces(ctx);
-    forces.for_each_chunk(n_tuples, [&](int c, int q_begin, int q_end,
-                                        ForceRows tf) {
-        double energy_total = 0.0;
-        Voigt6 vir_local;
-
-        for (int q = q_begin; q < q_end; ++q) {
-            const int i1 = tup[5 * q + 0];
-            const int i2 = tup[5 * q + 1];
-            const int i3 = tup[5 * q + 2];
-            const int i4 = tup[5 * q + 3];
-            const int t = tup[5 * q + 4];
-
-            dihedral_geom::Geometry g;
-            if (!dihedral_geom::fill(x[i1], y[i1], z[i1], x[i2], y[i2], z[i2],
-                                     x[i3], y[i3], z[i3], x[i4], y[i4], z[i4],
-                                     min_image, g))
-                continue;
-
-            double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
-            if (topology_ == Topology::Improper) {
-                energy_total += ATV::internal::torsion_force(
-                    ATV::internal::CvffView{table}, t, g, f1x, f1y, f1z, f2x,
-                    f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
-            } else {
-                energy_total += ATV::internal::torsion_force(
-                    table, t, g, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z,
-                    f4x, f4y, f4z);
-            }
-            if (do_forces) {
-                tf.fx[i1] += f1x;
-                tf.fy[i1] += f1y;
-                tf.fz[i1] += f1z;
-                tf.fx[i2] += f2x;
-                tf.fy[i2] += f2y;
-                tf.fz[i2] += f2z;
-                tf.fx[i3] += f3x;
-                tf.fy[i3] += f3y;
-                tf.fz[i3] += f3z;
-                tf.fx[i4] += f4x;
-                tf.fy[i4] += f4y;
-                tf.fz[i4] += f4z;
-            }
-            if (do_virial) {
-                vir_local.add_pair(-g.b1x, -g.b1y, -g.b1z, f1x, f1y, f1z);
-                vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x, f3y + f4y,
-                                   f3z + f4z);
-                vir_local.add_pair(g.b3x, g.b3y, g.b3z, f4x, f4y, f4z);
-            }
+    auto walk = [&]<bool Weighted>() {
+        const StorageReal* charge = nullptr;
+        const int* types = nullptr;
+        if constexpr (Weighted) {
+            charge = f.span(kAtom_charge).data();
+            types = f.span(kAtom_type).data();
         }
-        forces.store(c, energy_total, vir_local);
-    });
-    const double energy_total = forces.energy();
-    const Voigt6 vir = forces.virial();
+        ForcePass forces(ctx);
+        forces.for_each_chunk(n_tuples, [&](int c, int q_begin, int q_end,
+                                            ForceRows tf) {
+            double energy_total = 0.0, pair = 0;
+            Voigt6 vir_local;
 
-    f.meta.get(kEnergy) += energy_total;
-    f.meta.get(topology_ == Topology::Improper ? kEnergyImproper
-                                               : kEnergyDihedral) +=
-        energy_total;
-    if (do_virial)
-        vir.flush_to(f.meta.get(kStress));
+            for (int q = q_begin; q < q_end; ++q) {
+                const int i1 = tup[5 * q + 0];
+                const int i2 = tup[5 * q + 1];
+                const int i3 = tup[5 * q + 2];
+                const int i4 = tup[5 * q + 3];
+                const int t = tup[5 * q + 4];
+
+                dihedral_geom::Geometry g;
+                const bool angle = dihedral_geom::fill(
+                    x[i1], y[i1], z[i1], x[i2], y[i2], z[i2], x[i3], y[i3],
+                    z[i3], x[i4], y[i4], z[i4], min_image, g);
+                if constexpr (Weighted) {
+                    if (double w = endpoint_.weight[t]) {
+                        const auto e = ATV::internal::charmm_endpoint(
+                            g,
+                            endpoint_.pairs[types[i1] * endpoint_.stride
+                                            + types[i4]],
+                            w,
+                            ctx.runtime.units.coulomb_constant() * charge[i1]
+                                * charge[i4]);
+                        pair += e.energy;
+                        if (do_forces) {
+                            tf.fx[i1] += e.fx;
+                            tf.fy[i1] += e.fy;
+                            tf.fz[i1] += e.fz;
+                            tf.fx[i4] -= e.fx;
+                            tf.fy[i4] -= e.fy;
+                            tf.fz[i4] -= e.fz;
+                        }
+                        if (do_virial)
+                            vir_local.add_pair(e.dx, e.dy, e.dz, e.fx, e.fy,
+                                               e.fz);
+                    }
+                }
+                if (!angle)
+                    continue;
+
+                double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
+                    f4z;
+                if (topology_ == Topology::Improper) {
+                    energy_total += ATV::internal::torsion_force(
+                        ATV::internal::CvffView{table}, t, g, f1x, f1y, f1z,
+                        f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
+                } else {
+                    energy_total += ATV::internal::torsion_force(
+                        table, t, g, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y,
+                        f3z, f4x, f4y, f4z);
+                }
+                if (do_forces) {
+                    tf.fx[i1] += f1x;
+                    tf.fy[i1] += f1y;
+                    tf.fz[i1] += f1z;
+                    tf.fx[i2] += f2x;
+                    tf.fy[i2] += f2y;
+                    tf.fz[i2] += f2z;
+                    tf.fx[i3] += f3x;
+                    tf.fy[i3] += f3y;
+                    tf.fz[i3] += f3z;
+                    tf.fx[i4] += f4x;
+                    tf.fy[i4] += f4y;
+                    tf.fz[i4] += f4z;
+                }
+                if (do_virial) {
+                    vir_local.add_pair(-g.b1x, -g.b1y, -g.b1z, f1x, f1y, f1z);
+                    vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x,
+                                       f3y + f4y, f3z + f4z);
+                    vir_local.add_pair(g.b3x, g.b3y, g.b3z, f4x, f4y, f4z);
+                }
+            }
+            forces.store(c, energy_total, vir_local, pair);
+        });
+        const double energy_total = forces.energy();
+        const Voigt6 vir = forces.virial();
+
+        f.meta.get(kEnergy) += energy_total;
+        if constexpr (Weighted) {
+            f.meta.get(kEnergyPair) += forces.extra();
+            f.meta.get(kEnergy) += forces.extra();
+        }
+        f.meta.get(topology_ == Topology::Improper ? kEnergyImproper
+                                                   : kEnergyDihedral) +=
+            energy_total;
+        if (do_virial)
+            vir.flush_to(f.meta.get(kStress));
+    };
+    if (endpoint_.weight.empty())
+        walk.template operator()<false>();
+    else
+        walk.template operator()<true>();
     drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 

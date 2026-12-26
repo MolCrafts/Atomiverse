@@ -398,7 +398,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, BondFeneParams>)
                     bind(cpu::BondFene{p.K, p.R0});
                 else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
-                    bind(cpu::DihedralCharmm{p.K, p.n, p.delta});
+                    bind(p.weights.empty() && p.lj14.empty()
+                             ? cpu::DihedralCharmm{p.K, p.n, p.delta}
+                             : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                                   p.lj14});
                 else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                     bind(cpu::ImproperHarmonic{p.K, p.chi0});
                 else if constexpr (std::is_same_v<P, AngleCosineParams>)
@@ -511,7 +514,11 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, BondFeneParams>)
                 driver.set_evaluator(cpu::BondFene{p.K, p.R0});
             else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
-                driver.set_evaluator(cpu::DihedralCharmm{p.K, p.n, p.delta});
+                driver.set_evaluator(
+                    p.weights.empty() && p.lj14.empty()
+                        ? cpu::DihedralCharmm{p.K, p.n, p.delta}
+                        : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                              p.lj14});
             else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                 driver.set_evaluator(cpu::ImproperHarmonic{p.K, p.chi0});
             else if constexpr (std::is_same_v<P, AngleCosineParams>)

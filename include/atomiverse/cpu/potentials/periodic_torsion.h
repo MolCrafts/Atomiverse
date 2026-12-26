@@ -6,7 +6,7 @@
 ///
 /// | Style | Terms per type | Topology |
 /// |---|---|---|
-/// | `dihedral_style charmm` (weight 0) | one `{K, n, δ}` | dihedrals |
+/// | `dihedral_style charmm` (optional 1–4) | one `{K, n, δ}` | dihedrals |
 /// | `dihedral_style fourier` | `m` × `{K, n, δ}` | dihedrals |
 /// | `improper_style cvff` | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
 ///
@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/charmm14.h"
 #include "atomiverse/core/periodic_torsion.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
@@ -26,6 +27,7 @@
 
 namespace ATV {
 namespace cpu {
+class DihedralCharmm;
 
 using ATV::TorsionTerm;
 
@@ -38,7 +40,7 @@ class PeriodicTorsionSet {
     enum class Topology { Dihedral, Improper };
 
     /// @param terms Terms per type (index = 0-based type id); a type with no
-    ///        terms, or only K = 0 terms, contributes exactly nothing.
+    ///        terms, or only K = 0 terms, has no angular contribution.
     /// @param topology Dihedral or improper columns (owner = atom 2).
     /// @param style Name used in error messages and drop reports.
     /// @throws std::invalid_argument on an empty table, a non-finite K or δ,
@@ -65,6 +67,9 @@ class PeriodicTorsionSet {
   private:
     void rebuild_tuples_(const LaunchContext& ctx);
 
+    friend DihedralCharmm;
+    friend struct ATV::internal::Charmm14;
+    ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
 
     Topology topology_;

@@ -65,8 +65,9 @@ class MP2;
 class SelectedCI;
 class ADC;
 namespace internal {
+class EspFit;
 struct IpRequest;
-}
+} // namespace internal
 template <class Method>
 class TDA;
 template <class Method>
@@ -224,9 +225,11 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
 
   private:
     friend class MP2;
+    friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
-    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip);
+    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
+                       internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;
@@ -247,7 +250,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                     bool nuclear_forces, bool host_current = false,
                     Correlation* correlation = nullptr, bool accumulate = false,
                     SelectedCI* selected = nullptr,
-                    internal::IpRequest* ip = nullptr);
+                    internal::IpRequest* ip = nullptr,
+                    internal::EspFit* esp = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
