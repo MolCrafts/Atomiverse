@@ -96,7 +96,7 @@ __global__ void integrate_products_sphere_kernel(
             if (magnitude < product.eps_drop)
                 magnitude = 0;
         }
-        window = product_window(grid, product, magnitude);
+        window = product_window(grid, product, magnitude, true);
     }
     __syncthreads();
     PotentialContraction contraction{potential};

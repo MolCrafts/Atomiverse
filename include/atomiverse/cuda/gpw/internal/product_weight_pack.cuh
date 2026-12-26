@@ -81,12 +81,10 @@ class ProductWeightPackDevice {
     void pack_weights(const double* d_P, const DeviceProductGeom* d_geom,
                       DeviceProduct* d_prods, int nprod, double eps_drop);
 
-    /// @brief Set each monom's `mag` + `L_win` to collint group maxima.
+    /// @brief Compute live density and full integration window bounds.
     ///
-    /// Twin of CPU collint group window sizing: max live \|w\| and max monom
-    /// Ltot on a geometry batch (same pol table). Without group L, monom
-    /// continuous spheres under-size s-character monoms in mixed p/d groups
-    /// vs collint `group_angular_max` (cuda-gpw-multigrid-device-ks residual).
+    /// Expand the surviving products about their common center to refine
+    /// the density radius as in CPU collint. Integration retains all powers.
     /// Tasks from `ProductSet::tasks_by_level`; uploaded once per run.
     ///
     /// @param d_prods    Device products (weight already packed).

@@ -43,11 +43,22 @@ struct ProductWindow {
 
 __device__ inline ProductWindow product_window(const CollocateGridDesc& grid,
                                                const DeviceProduct& product,
-                                               double magnitude) {
+                                               double magnitude,
+                                               bool integrate = false) {
     const int monomial = product.la[0] + product.la[1] + product.la[2]
                          + product.lb[0] + product.lb[1] + product.lb[2];
-    const int angular = product.L_win >= 0 ? product.L_win : monomial;
+    const int degree = integrate && product.integration_L >= 0
+                           ? product.integration_L
+                           : product.L_win;
+    const int angular = degree >= 0 ? degree : monomial;
     double radius = product_radius(magnitude, product.p, angular, grid.eps_win);
+    if (!integrate && product.coefficient_max < magnitude
+        && product.coefficient_max > 0) {
+        const double refined = product_radius(product.coefficient_max,
+                                              product.p, angular, grid.eps_win);
+        if (refined > 0)
+            radius = fmin(radius, refined);
+    }
     ProductWindow window{};
     // CPU single_sphere_bounds rounds up to the finest spacing and
     // includes both endpoints of every cell intersecting the sphere.

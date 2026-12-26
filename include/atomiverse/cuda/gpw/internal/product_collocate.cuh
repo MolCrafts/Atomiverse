@@ -64,7 +64,9 @@ struct DeviceProduct {
     int L_win = -1;
     double geom_mag =
         -1; ///< Collint task prefactor, negative for independent products.
-    double eps_drop = 0; ///< Absolute product screening threshold.
+    int integration_L = -1;     ///< Full task degree before density screening.
+    double coefficient_max = 0; ///< Largest shifted density coefficient.
+    double eps_drop = 0;        ///< Absolute product screening threshold.
 };
 
 /// @brief Collocate product Gaussians onto ρ (device path).

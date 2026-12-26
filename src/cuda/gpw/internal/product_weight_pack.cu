@@ -7,6 +7,9 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "product_window.cuh"
+
 #include <stdexcept>
 #include <string>
 
@@ -78,36 +81,77 @@ __global__ void pack_weights_kernel(
     prods[ip] = q;
 }
 
-/// @brief Contiguous geometry-group max\|weight\| + max Ltot → mag/L_win.
-///
-/// Products on each level are sorted by collint geometry; a task [beg,end)
-/// shares one pol table. One block per task (choose-launch-configuration —
-/// few tasks, sequential monom walk per block is fine).
+// One block per shell task. A lane accumulates a Cartesian coefficient
+// in product order, matching product_collint.cpp without a dense cxyz table.
+constexpr int kGroupThreads = 32;
+
+__device__ double shifted_power(int n, int k, double shift) {
+    double choose = 1;
+    for (int i = 1; i <= k; ++i)
+        choose = choose * (n - i + 1) / i;
+    return choose * ipow_nonneg(shift, n - k);
+}
+
 __global__ void group_max_mag_kernel(DeviceProduct* __restrict__ prods,
                                      const int* __restrict__ task_beg,
-                                     const int* __restrict__ task_end,
-                                     int ntask) {
-    const int t = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (t >= ntask)
-        return;
-    const int beg = task_beg[t];
-    const int end = task_end[t];
-    if (end <= beg)
-        return;
-    double m = 0.0;
-    int Lmax = 0;
+                                     const int* __restrict__ task_end) {
+    const int beg = task_beg[blockIdx.x];
+    const int end = task_end[blockIdx.x];
+    int extent[3] = {1, 1, 1};
+    double magnitude = 0;
+    int full = 0, live = 0;
     for (int i = beg; i < end; ++i) {
-        m = fmax(m, fabs(prods[i].weight));
-        const int Lm = prods[i].la[0] + prods[i].la[1] + prods[i].la[2]
-                       + prods[i].lb[0] + prods[i].lb[1] + prods[i].lb[2];
-        if (Lm > Lmax)
-            Lmax = Lm;
-        if (prods[i].L_win > Lmax)
-            Lmax = prods[i].L_win;
+        const auto& q = prods[i];
+        int degree = 0;
+        for (int d = 0; d < 3; ++d) {
+            const int l = q.la[d] + q.lb[d];
+            degree += l;
+            if (q.weight != 0)
+                extent[d] = max(extent[d], l + 1);
+        }
+        full = max(full, degree);
+        if (q.weight != 0)
+            live = max(live, degree);
+        magnitude = fmax(magnitude, fabs(q.weight));
     }
-    for (int i = beg; i < end; ++i) {
-        prods[i].mag = m;
-        prods[i].L_win = Lmax;
+    double peak = 0;
+    const int count = extent[0] * extent[1] * extent[2];
+    for (int j = threadIdx.x; live && j < count; j += kGroupThreads) {
+        const int powers[3] = {j / (extent[1] * extent[2]),
+                               j / extent[2] % extent[1], j % extent[2]};
+        if (powers[0] + powers[1] + powers[2] > live)
+            continue;
+        double coefficient = 0;
+        for (int i = beg; i < end; ++i) {
+            const auto& q = prods[i];
+            double term = q.weight;
+            for (int d = 0; d < 3 && term != 0; ++d) {
+                // Coefficient of x^power in (x+P-A)^la (x+P-B)^lb.
+                const int power = powers[d];
+                double axis = 0;
+                for (int k = max(0, power - q.lb[d]); k <= min(power, q.la[d]);
+                     ++k)
+                    axis +=
+                        shifted_power(q.la[d], k, q.pc[d] - q.ra[d])
+                        * shifted_power(q.lb[d], power - k, q.pc[d] - q.rb[d]);
+                term *= axis;
+            }
+            coefficient += term;
+        }
+        peak = fmax(peak, fabs(coefficient));
+    }
+    using Reduce = cub::BlockReduce<double, kGroupThreads>;
+    __shared__ Reduce::TempStorage storage;
+    const double largest = Reduce(storage).Reduce(
+        peak, [](double a, double b) { return fmax(a, b); });
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        for (int i = beg; i < end; ++i) {
+            prods[i].mag = magnitude;
+            prods[i].L_win = live;
+            prods[i].integration_L = full;
+            prods[i].coefficient_max = largest;
+        }
     }
 }
 
@@ -212,9 +256,8 @@ void ProductWeightPackDevice::apply_group_max_mag(DeviceProduct* d_prods,
     if (ntask <= 0 || d_prods == nullptr || d_task_beg == nullptr
         || d_task_end == nullptr)
         return;
-    const int blocks = (ntask + kBlock - 1) / kBlock;
-    group_max_mag_kernel<<<blocks, kBlock, 0, stream_>>>(d_prods, d_task_beg,
-                                                         d_task_end, ntask);
+    group_max_mag_kernel<<<ntask, kGroupThreads, 0, stream_>>>(
+        d_prods, d_task_beg, d_task_end);
     check_cuda(cudaGetLastError(), "group_max_mag_kernel");
 }
 

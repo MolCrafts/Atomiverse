@@ -252,3 +252,41 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
     cudaFree(d_M);
     cudaStreamDestroy(stream);
 }
+
+TEST(ProductWeightPackDevice, ApplyGroupMaxMagSeparatesLiveAndFullWindows) {
+    // 2(x+1) - 1.5(x+1) = 0.5x + 0.5. The screened d term still
+    // contributes to the angular bound for potential integration.
+    DeviceProduct products[3]{};
+    products[0].la[0] = 1;
+    products[0].ra[0] = -1;
+    products[0].weight = 2;
+    products[1].lb[0] = 1;
+    products[1].rb[0] = -1;
+    products[1].weight = -1.5;
+    products[2].la[1] = 2;
+    PrimitiveTables tables({{0, 1}}, {{0, 1}});
+    ProductWeightPackDevice pack;
+    pack.build(nullptr, 1, tables.prims, tables.contribs);
+    DeviceProduct* device = nullptr;
+    int* bounds = nullptr;
+    const int range[] = {0, 3};
+    check_cuda(cudaMalloc(&device, sizeof(products)), "products");
+    check_cuda(cudaMalloc(&bounds, sizeof(range)), "bounds");
+    check_cuda(
+        cudaMemcpy(device, products, sizeof(products), cudaMemcpyHostToDevice),
+        "upload products");
+    check_cuda(cudaMemcpy(bounds, range, sizeof(range), cudaMemcpyHostToDevice),
+               "upload bounds");
+    pack.apply_group_max_mag(device, bounds, bounds + 1, 1);
+    check_cuda(
+        cudaMemcpy(products, device, sizeof(products), cudaMemcpyDeviceToHost),
+        "read products");
+    cudaFree(bounds);
+    cudaFree(device);
+    for (const auto& q : products) {
+        EXPECT_EQ(q.L_win, 1);
+        EXPECT_EQ(q.integration_L, 2);
+        EXPECT_EQ(q.mag, 2);
+        EXPECT_EQ(q.coefficient_max, 0.5);
+    }
+}
