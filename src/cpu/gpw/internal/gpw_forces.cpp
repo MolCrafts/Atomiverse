@@ -408,35 +408,15 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
     GpwWorkspace rebuilt;
     if (!reuse) {
         // Ionic core density n_c(r) (min-image; narrow cores, matches SCF).
-        std::vector<double> n_ion(static_cast<std::size_t>(ng), 0.0);
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double s = 0.0;
-            for (const auto& a : atoms) {
-                const double s2 = a.rloc * a.rloc;
-                const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-                double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                       dz = r[2] - a.pos[2];
-                if (periodic) {
-                    dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                    dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                    dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-                }
-                s += norm
-                     * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-            }
-            n_ion[static_cast<std::size_t>(g)] = s;
-        }
+        std::vector<double> v_locsr;
+        const auto n_ion = ionic_density(grid, atoms, periodic,
+                                         analytic_loc ? nullptr : &v_locsr);
         std::vector<double> n_tot(rho.size());
         for (std::size_t g = 0; g < rho.size(); ++g)
             n_tot[g] = rho[g] - n_ion[g];
 
         const PoissonResult es = cfg.nonperiodic ? solve_poisson_mt(grid, n_tot)
                                                  : solve_poisson(grid, n_tot);
-        const std::vector<double> v_locsr =
-            analytic_loc ? std::vector<double>()
-                         : local_pp_grid(grid, atoms, periodic);
 
         if (uks) {
             if (cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
@@ -1185,29 +1165,12 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
             "GPW k-point forces require the accepted potentials");
     GpwWorkspace rebuilt;
     if (!reuse_potentials) {
-        std::vector<double> n_ion(static_cast<std::size_t>(ng), 0.0);
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double s = 0.0;
-            for (const auto& a : atoms) {
-                const double s2 = a.rloc * a.rloc;
-                const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-                double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                       dz = r[2] - a.pos[2];
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-                s += norm
-                     * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-            }
-            n_ion[static_cast<std::size_t>(g)] = s;
-        }
+        std::vector<double> v_locsr;
+        const auto n_ion = ionic_density(grid, atoms, true, &v_locsr);
         std::vector<double> n_tot(rho.size());
         for (std::size_t g = 0; g < rho.size(); ++g)
             n_tot[g] = rho[g] - n_ion[g];
         const PoissonResult es = solve_poisson(grid, n_tot);
-        const std::vector<double> v_locsr = local_pp_grid(grid, atoms, true);
         if (uks) {
             const XcOnGridSpin xc =
                 cfg.xc == xc::XCType::PBE

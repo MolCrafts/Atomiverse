@@ -9,7 +9,7 @@
 /// of the O(nb²·natoms) per-basis-pair analytic route.
 ///
 /// The two functions here MUST stay together. The energy takes V_loc^SR from
-/// `local_pp_grid`, so the gradient of that same energy needs (a) the grid V_eff
+/// `ionic_density`, so the gradient of that same energy needs (a) the grid V_eff
 /// to carry V_loc^SR (which makes the ∂χ/∂R grid term cover the basis-derivative
 /// part) and (b) `add_local_pp_hf_forces` for the term where the potential itself
 /// moves with its atom. Assembling the force from the *analytic* per-pair
@@ -29,20 +29,22 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 
-/// @brief Collocate the GTH local short-range pseudopotential onto the grid.
-///
-/// @param grid     Uniform real-space grid.
-/// @param atoms    Atoms carrying `rloc` [Bohr] and the `cloc` coefficients [Ha].
-/// @param periodic Apply the minimum image convention to r - R_A.
-/// @return V_loc^SR sampled on every grid point [Hartree], length grid.npts().
-std::vector<double> local_pp_grid(const UniformGrid& grid,
-                                  const std::vector<internal::GpwAtom>& atoms,
-                                  bool periodic);
+namespace internal {
+/// @brief Collocate Gaussian ionic cores and optionally the GTH short-range potential.
+/// @param grid Real-space grid in Bohr.
+/// @param atoms Ionic charges, radii [Bohr] and local coefficients [Ha].
+/// @param periodic Use minimum-image displacements.
+/// @param local Potential [Ha], or nullptr for analytic local integrals.
+/// @return Ionic density [electrons/Bohr³] in grid order.
+std::vector<double> ionic_density(const UniformGrid& grid,
+                                  const std::vector<GpwAtom>& atoms,
+                                  bool periodic, std::vector<double>* local);
+} // namespace internal
 
 /// @brief Add the Hellmann-Feynman force of the grid-collocated local PP.
 ///
 /// F_A += ∫ ρ(r) · exp(-t/2)·[poly'(t) - ½·poly(t)] · 2(r-R_A)/rloc² dr, i.e.
-/// -∂/∂R_A of ∫ρ V_loc^SR at fixed ρ. Pairs with `local_pp_grid`; call it exactly
+/// -∂/∂R_A of ∫ρ V_loc^SR at fixed ρ. Pairs with `ionic_density`; call it exactly
 /// when V_loc^SR was put on the grid (and then keep the analytic per-pair
 /// `gth_local_sr` out of the Pulay terms, or the basis-derivative part is counted
 /// twice).

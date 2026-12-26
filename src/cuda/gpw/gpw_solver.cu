@@ -111,7 +111,6 @@ using cpu::gpw::contracted_ST_periodic;
 using cpu::gpw::GridBasisFunction;
 using cpu::gpw::gth_nonlocal;
 using cpu::gpw::integrate_potential;
-using cpu::gpw::local_pp_grid;
 using cpu::gpw::make_uniform_grid;
 using cpu::gpw::multigrid_collocate_rho;
 using cpu::gpw::multigrid_integrate_veff;
@@ -226,33 +225,6 @@ void launch_re_dot_cm(const double* d_P, const double* d_M, int n_complex,
 // Analytic core self-energy of one normalized Gaussian core: z²/(2 rloc √π).
 double core_self_energy(const GpwAtom& a) {
     return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI));
-}
-
-// Ionic core density n_ion(r) = Σ_A z_A (2π rloc²)^{-3/2} exp(-|r-R|²/(2 rloc²)).
-std::vector<double> ionic_density(const UniformGrid& grid,
-                                  const std::vector<GpwAtom>& atoms,
-                                  bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> n(static_cast<std::size_t>(ng), 0.0);
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
-        for (const auto& a : atoms) {
-            const double s2 = a.rloc * a.rloc;
-            const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-            double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                   dz = r[2] - a.pos[2];
-            if (periodic) {
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-            }
-            s += norm * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-        }
-        n[static_cast<std::size_t>(g)] = s;
-    }
-    return n;
 }
 
 // Γ nonlocal GTH onto Vpp when local_pp_on_grid (local SR is on the grid).
@@ -1072,13 +1044,14 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     const auto ncells = static_cast<int>(geometry.products.cells.size());
     const auto stack_size = static_cast<std::size_t>(ncells) * nn;
 
-    const std::vector<double> n_ion = ionic_density(grid, atoms, true);
+    std::vector<double> v_locsr;
+    const auto n_ion =
+        cpu::gpw::internal::ionic_density(grid, atoms, true, &v_locsr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
     const double e_overlap =
         cpu::gpw::internal::core_overlap_energy(atoms, cfg.cell_, true);
-    const std::vector<double> v_locsr = local_pp_grid(grid, atoms, true);
     DeviceKsBuffers dev;
     dev.alloc_grids(npts);
     check_cuda(cudaMemcpyAsync(dev.d_n_ion, n_ion.data(), bytes,
@@ -1803,7 +1776,9 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     const auto& mg = geometry.product_grid;
     const auto& grid = geometry.grid;
 
-    const std::vector<double> n_ion = ionic_density(grid, atoms, periodic);
+    std::vector<double> v_locsr;
+    const auto n_ion = cpu::gpw::internal::ionic_density(
+        grid, atoms, periodic, local_pp_on_grid ? &v_locsr : nullptr);
     double e_self = 0.0;
     for (const auto& a : atoms)
         e_self += core_self_energy(a);
@@ -1811,9 +1786,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         cpu::gpw::internal::make_core_overlap_model(atoms, cell_, periodic);
     const double e_overlap =
         cpu::gpw::internal::core_overlap_energy(core_overlap);
-    const std::vector<double> v_locsr =
-        local_pp_on_grid ? local_pp_grid(grid, atoms, periodic)
-                         : std::vector<double>{};
 
     const bool want_resident_force = resident_force || resident_target;
     std::unique_ptr<internal::GpwForceWorkspace> force_workspace;

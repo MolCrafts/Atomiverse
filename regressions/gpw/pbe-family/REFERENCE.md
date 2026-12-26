@@ -139,6 +139,15 @@ reverse an odd derivative. Sharing this host calculation preserves the
 same rounding for the two force paths. CUDA contracts the coefficients
 on device. Fixed-density diagonal strain runs on the host after retrieval.
 
+For each ion A, setup evaluates the same Gaussian exp(−t/2) for the
+core density and the local potential, with t = |r−R_A|²/rloc². Its
+multipliers are Z_A/(2π rloc²)^(3/2) and the GTH polynomial in t,
+respectively. The orthorhombic grid lets each axis reuse squared
+minimum-image distances. For N ions this takes O(N(nx + ny + nz))
+scratch and O(N nx ny nz) work in the worst case. Rows with the first
+two axes already giving t > 1500 contribute zero in FP64. Both backends
+use this host calculation during setup, including for unwrapped ions.
+
 Both methods passed both records. The largest absolute errors across
 the two methods and both systems were below 1.58e−8 Ha, 2.64e−5 Ha/Bohr
 and 1.26e−7 Ha/Bohr³. Maximum relative CUDA errors were as follows.
