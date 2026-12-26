@@ -735,7 +735,7 @@ current volume.
 On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
 `JointIsotropicRelax` require finite coordinates, energy and virial
 components and a finite, positive volume. If a cell step encounters invalid
-state, `run()` raises an exception even with `StopOnNaN`. Check all atom
+state, `run()` raises an exception. Check all atom
 coordinates, including those of atoms that contribute no force.
 
 **The evaluator must write the virial.** Every classical style does by
