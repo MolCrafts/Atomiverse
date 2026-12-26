@@ -523,10 +523,10 @@ class TestScfSurface:
     def test_scf_module_exports_methods_and_backend_queries(self) -> None:
         """SCF exports the carried methods and their documented backend queries."""
         scf = importlib.import_module("atomiverse.scf")
-        expected = {*_SCF_METHODS, "backend_info"}
+        expected = {*_SCF_METHODS, "UCCSD", "CCSDResult", "backend_info"}
         if _HAS_CUDA_HF:
             expected.update(
-                (*_CUDA_SCF_METHODS, "cuda_backend_info", "cuda_synchronize")
+                (*_CUDA_SCF_METHODS, "CudaUCCSD", "cuda_backend_info", "cuda_synchronize")
             )
         assert set(scf.__all__) == expected
 
