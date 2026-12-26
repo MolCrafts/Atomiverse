@@ -360,9 +360,13 @@ class TestROKS:
         with pytest.raises(RuntimeError, match="converged result"):
             method.spin_contamination()
 
-    def test_run_rejects_excess_beta(self) -> None:
-        with pytest.raises(ValueError, match="n_alpha.*< n_beta"):
-            ROKS("STO-3G", 7, 9).run(_o2_frame())
+    @pytest.mark.parametrize(
+        "alpha,beta,message",
+        [(7, 9, "n_alpha.*< n_beta"), (9, 6, "inconsistent occupation")],
+    )
+    def test_run_rejects_invalid_counts(self, alpha: int, beta: int, message: str) -> None:
+        with pytest.raises(ValueError, match=message):
+            ROKS("STO-3G", alpha, beta).run(_o2_frame())
 
     def test_forces(self) -> None:
         frame = _o2_frame()
@@ -376,7 +380,9 @@ class TestROKS:
         assert forces.shape == (2, 3)
         assert forces[0, 2] < 0 < forces[1, 2]
         for axis, key in enumerate(("fx", "fy", "fz")):
-            np.testing.assert_allclose(frame["atoms"][key], forces[:, axis], rtol=0, atol=1e-8)
+            np.testing.assert_allclose(
+                frame["atoms"][key], forces[:, axis], rtol=0, atol=1e-8
+            )
 
 
 # ── forces(): array out AND fx/fy/fz written back ───────────────────

@@ -50,9 +50,27 @@ For the triplet, add 2 to this deviation to obtain ⟨S²⟩.
 With the Python extension, benchmark dependencies and PySCF installed,
 run the live energy and force comparisons from the source root.
 
-```bash
-python -m benchmarks.scf.bench_roks --tier acceptance --no-snapshot --out /tmp/roks-results
+```python
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.bench_roks import SPEC
+from benchmarks.scf.dft import atv_adapter, pyscf_adapter
+
+for row in SPEC.rows:
+    oxygen = next(s for s in row.systems if s.id == "o2_triplet")
+    participants = {p.id: p for p in row.participants}
+    cpu = atv_adapter(row, oxygen, participants["atv.cpu"], threads=1)
+    oracle = pyscf_adapter(row, oxygen, participants[row.reference], threads=1)
+    actual = cpu()["observables"]
+    expected = oracle()["observables"]
+    for check in row.checks:
+        key = check.observable
+        result = compare_values(actual[key], expected[key], check.atol, check.rtol)
+        print(row.id, key, result)
+        assert result["pass"]
 ```
+
+For a larger workload, select `o2_water16` in the example. It places O₂
+4 Å from the first oxygen in a chain of 16 water molecules along the x axis.
 
 The live comparison includes PySCF moving-grid response and checks
 energy within 1e-8 Ha and each force within 1e-6 Ha/Bohr. The
@@ -110,7 +128,7 @@ roks.run(frame);   // O₂ r = 1.2075 Å
 ### Summary
 
 ROKS analytic nuclear forces on high-spin O₂. `ROKS::forces` returns a
-`GradientResult` in eV/Å; the section converts to Ha/Bohr for the pin
+`GradientResult` in eV/Å. Convert to Ha/Bohr for the pin
 (PySCF `dft.ROKS.nuc_grad_method`). The ROHF counterpart is
 the `o2_rohf_grad` section of [scf/rohf](scf-rohf.md).
 
@@ -179,8 +197,8 @@ python tools/pyscf_oracle/pin_scf.py roks --geom o2 --basis sto-3g --cart --char
 
 ### Limitations
 
-- Single textbook case: O₂ triplet, STO-3G cart, LSDA only; no hybrid ROKS
-  gradient, no GGA/meta-GGA force pin.
+- Archived pin for triplet O₂, STO-3G cart, LSDA only; no hybrid ROKS
+  gradient or GGA/meta-GGA force pin.
 - The grid-response residual vs PySCF analytic forces the \(2\times 10^{-5}\)
   gate rather than a hard \(1\times 10^{-5}\) match to analytic PySCF.
 - `ROKS::mp2()`, `fci()`, SOSCF, level shift, density fitting throw /

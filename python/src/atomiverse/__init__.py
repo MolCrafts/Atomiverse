@@ -99,7 +99,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
-``scf.ROKS``                          ``ROKS``                     ``cpu::scf::ROKS``
+``scf.ROKS``                          ``ROKS``                    ``cpu::scf::ROKS``
 ``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``

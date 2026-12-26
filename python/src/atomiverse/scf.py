@@ -24,11 +24,10 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
-Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
-and spin-down (beta) electrons share one set of spatial orbitals, i.e. a
-closed shell with every occupied orbital doubly filled; ``U``
-(unrestricted) gives the two spin channels their own orbitals, which is
-what an open-shell system with unpaired electrons needs. ``HF``
+The prefix ``R`` denotes a closed shell with doubly occupied spatial
+orbitals. ``RO`` (restricted open shell) keeps the same spatial orbitals
+for both spins and allows extra alpha electrons. ``U`` (unrestricted)
+gives the two spin channels independent orbitals. ``HF``
 (Hartree-Fock) treats electron exchange exactly and leaves out electron
 correlation; ``KS`` (Kohn-Sham density-functional theory) replaces both by
 an approximate exchange-correlation *functional* — a recipe mapping the
