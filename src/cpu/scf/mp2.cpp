@@ -634,16 +634,18 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
 #endif
         for (int p = 0; p < nq; p += panel) {
             const int count = std::min(panel, nq - p);
-            for (int k = 0; k < count; ++k)
-                gemm('N', 'N', n, no, n, 1.0, B.data() + (p + k) * nn, n,
-                     C.data(), n, 0.0, half.data() + std::size_t(k) * no * n,
-                     n);
+            // As in DensityFitting::k_signed_, view the panel as
+            // n × (n count). Its transpose times Co gives [AO,P,i].
+            gemm('T', 'N', n * count, no, n, 1.0, B.data() + p * nn, n,
+                 C.data(), n, 0.0, half.data(), n * count);
             gemm('T', 'N', nv, no * count, n, 1.0,
                  C.data() + std::size_t(n) * no, n, half.data(), n, 0.0,
                  work.data(), nv);
-            for (std::size_t ia = 0; ia < ov; ++ia)
-                for (int k = 0; k < count; ++k)
-                    x[ia * nq + p + k] = work[k * ov + ia];
+            for (int i = 0; i < no; ++i)
+                for (int a = 0; a < nv; ++a)
+                    for (int k = 0; k < count; ++k)
+                        x[(std::size_t(i) * nv + a) * nq + p + k] =
+                            work[(std::size_t(i) * count + k) * nv + a];
         }
         // G_ji = G_ij^T. Both spin sums are invariant under a,b exchange.
         const auto stride = std::size_t(nv) * nq;

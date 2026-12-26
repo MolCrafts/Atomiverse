@@ -109,6 +109,7 @@ def test_rhf_fit_selectors_reject_unknown_names():
 def test_mp2_rebuilds_reference_fit_for_each_run():
     rhf = scf.RHF("def2-SVP", tol=1e-12)
     rhf.set_threads(1)
+    rhf.conv_tol_grad = 1e-11
     rhf.aux_basis = "def2-universal-jkfit"
     mp = scf.MP2(rhf)
     for mode, distance in (("JK", 0.74), ("JK", 0.82), ("J", 0.82), ("none", 0.82)):
@@ -116,6 +117,8 @@ def test_mp2_rebuilds_reference_fit_for_each_run():
         frame = h2_frame(distance)
         result = mp.run(frame)
         fresh = scf.RHF("def2-SVP", tol=1e-12)
+        fresh.conv_tol_grad = rhf.conv_tol_grad
+        fresh.set_threads(1)
         fresh.ri = mode
         assert result.e_tot == pytest.approx(scf.MP2(fresh).run(h2_frame(distance)).e_tot, abs=1e-11)
         assert result.ri == (mode != "none")
