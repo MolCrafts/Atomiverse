@@ -455,6 +455,28 @@ for term in system.evaluators:
 opt.run(system.frame, 2000)
 ```
 
+To write Gasteiger–Marsili charges into a molecular Frame, run a separate
+evaluation before assigning force-field parameters.
+
+```python
+device = "cpu"  # Use "cuda" for GPU assignment.
+frame = mol.to_frame()
+model = av.GasteigerCharges(charge=1, device=device)
+av.Evaluate(device=device).set_evaluator(model).run(frame)
+charges = frame["atoms"]["charge"]  # elementary charges, in atom order
+```
+
+The calculation uses explicit bonds and leaves existing atom types and other
+columns untouched. An annotated Frame receives charges in its declared units.
+For an owned array directly from the graph, use
+`charges = av.GasteigerCharges(charge=1).assign(mol)` at the charge assignment
+step above. Supply one connected `molpy.Atomistic` graph with explicit
+hydrogens. GAS typing uses the connectivity and ignores existing GAFF labels.
+The result is an owned float64 array in elementary charges, in graph order.
+The graph stays unchanged. If you omit `charge`, the model sums the graph's
+formal charges, counting missing values as zero. An unsupported GAS type or
+a disagreement with the requested total raises an error.
+
 For a periodic system keep the force field's own cutoffs (GAFF: 10 Å) — or,
 for Ewald electrostatics, replace its `coul/cut` style and compose `CoulLong` +
 `KSpacePME` / `KSpacePPPM` yourself; that is a different model, not a
@@ -1214,6 +1236,7 @@ Components register through **categorical setters**, mirroring the C++
 `cpu::md::MD` / `Driver` API (same shape as `examples/cpp/08_md_lj.cpp`):
 
 - `sim.set_integrator(VelocityVerlet(dt))`
+- `sim.set_integrator(NVELimit(dt, xmax))` for initial relaxation
 - `sim.set_thermostat(NoseHoover(T, tau_T, dt))`
 - `sim.set_barostat(BerendsenBarostat(P, tau_P, dt))` — rides alongside the
   integrator (see *Constant pressure: NPT* below)
@@ -1228,6 +1251,39 @@ Components register through **categorical setters**, mirroring the C++
   per-atom `atomic_number` column
 - `sim.set_record(MrecRecorder(path, every))` — molrec (`*.mrec`)
   trajectory on CPU **and** CUDA (see *Trajectories: MrecRecorder* below)
+
+To relax a crowded starting configuration, use `NVELimit` in the integrator
+slot. Supply a positive finite timestep and maximum distance in the run’s
+units. After each half-kick, any speed above `xmax / dt` is reduced to that
+limit while preserving direction. Massless sites skip both kicks and drift.
+**Clipping changes kinetic energy**, so start a fresh `MD` with
+`VelocityVerlet` for energy-conserving production. The MPI launcher cannot
+carry `NVELimit`.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.full(2, 5.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.NVELimit(dt=0.01, xmax=0.002))
+sim.set_neighbor(av.NeighborList(2.5, 0.3))
+sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5))
+sim.run(frame, 7)
+sim.run(frame, 13)  # Continue on the same unedited frame.
+print(frame["atoms"]["x"])
+```
 
 Escape hatch for custom phase/order: `sim.on(phase).add(comp, order=0)`. It
 covers exactly the six components listed under `_PHASE_DISPATCH` in
@@ -1259,11 +1315,12 @@ own.
 | Setter | Component | Description |
 |--------|-----------|-------------|
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
+| `set_integrator` | `NVELimit(dt, xmax)` | Limit each atom’s displacement during relaxation |
 | `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
-| `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | Langevin thermostat |
+| `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |
 | `set_thermostat` | `CSVR(T, tau, dt, seed, types=[], bias="none")` | Bussi velocity rescale (`fix temp/csvr`), CPU and CUDA; `types` = thermostatted force-field types (empty: all), `bias="com"` = `compute temp/com`; plural (one per group) |
 | `set_barostat` | `BerendsenBarostat(P, tau_P, dt, bulk_modulus=10.0)` | Berendsen isotropic barostat (`fix press/berendsen iso`) — installed *alongside* `VelocityVerlet` + a thermostat |
 | `set_neighbor` | `NeighborList(cutoff, skin=-1)` | Cell-list pair builder |
@@ -1289,6 +1346,33 @@ own.
 | `Thermo(freq)` | end_of_step | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Langevin temperature ramps with rRESPA
+
+Run this example from the repository root to heat the argon lattice from
+80 to 100 K over 200 outer steps. Each 0.001 ps step contains four inner
+steps. Langevin adds drag and noise at the outermost `post_force` using
+the full 0.001 ps timestep. A single `set_run_span` keeps the ramp going
+across both calls to `run` on the same Frame.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(units="metal")
+sim.set_respa([4])
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(80, 100, 0.1, 0.001, 42))
+sim.set_run_span(0, 200)
+sim.run(frame, 100)
+sim.run(frame, 100)
+```
+
+The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
+The `NoseHooverNH` integrator has its own level hooks.
 
 #### Weighted CHARMM torsions
 
