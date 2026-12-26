@@ -8,6 +8,12 @@
 
 namespace ATV::cpu::scf::internal {
 
+void require_krhf_width(double sigma_ha) {
+    if (!std::isfinite(sigma_ha) || sigma_ha < 0)
+        throw std::invalid_argument(
+            "KRHF: sigma_ha must be finite and nonnegative");
+}
+
 // PySCF 2.15.1 pbc/scf/smearing.py _SmearingKSCF.get_occ and
 // scf/smearing.py _fermi_smearing_occ, _smearing_optimize, _get_entropy.
 void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs,

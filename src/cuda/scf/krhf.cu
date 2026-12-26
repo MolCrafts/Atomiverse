@@ -334,13 +334,13 @@ __global__ void k_fock(const Z* H, const Z* vhf, Z* F, int n) {
     F[i] = Z{H[i].r + vhf[i].r, H[i].i + vhf[i].i};
 }
 
+#ifdef ATV_GPU_HIP
 __global__ void k_fill_d(double* a, int n, double v) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n)
         a[i] = v;
 }
 
-#ifdef ATV_GPU_HIP
 // khf.get_occ: lowest nocc across k. Stable in (k, orbital) index order.
 __global__ void k_occupy(const double* eps, int* idx, double* occ, int n,
                          int nocc) {
@@ -604,7 +604,6 @@ struct Engine {
     int ny = 0;
     int nz = 0;
     int nocc = 0;
-    int lwork = 0;
     double enuc = 0.0;
     double jw = 0.0;
     double kw = 0.0;
@@ -612,7 +611,6 @@ struct Engine {
     double previous = 0.0;
     bool have_previous = false;
     std::vector<int> nmo;
-    std::vector<std::array<double, 3>> kpts;
 
     Z* d_ao = nullptr;
     Z* d_H = nullptr;
@@ -636,7 +634,6 @@ struct Engine {
     double* d_coul_k = nullptr;
     double* d_coords = nullptr;
     double* d_e = nullptr;
-    double* d_eig = nullptr;
     double* d_occ = nullptr;
     double* d_eps = nullptr;
     cuDoubleComplex* d_col = nullptr;
@@ -654,6 +651,8 @@ struct Engine {
     std::size_t work_bytes{};
     int* ranks = nullptr;
 #else
+    int lwork = 0;
+    double* d_eig = nullptr;
     thrust::complex<double>* d_jacobi = nullptr;
 #endif
 
@@ -724,7 +723,6 @@ struct Engine {
         freep(d_coul_k);
         freep(d_coords);
         freep(d_e);
-        freep(d_eig);
         freep(d_occ);
         freep(d_eps);
         freep(d_col);
@@ -744,6 +742,7 @@ struct Engine {
             cusolverDnDestroyParams(params);
         params = nullptr;
 #else
+        freep(d_eig);
         freep(d_jacobi);
 #endif
         stream = nullptr;
@@ -757,15 +756,14 @@ struct Engine {
             throw std::runtime_error("cuda::scf::KRHF: no CUDA stream");
         release();
         stream = s;
-        const int mesh_k[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
         cpu::scf::internal::KrhfGrid grid;
 #ifdef ATV_GPU_HIP
-        const auto sys =
-            cpu::scf::internal::krhf_assemble(frame, basis, mesh_k, charge);
+        const auto sys = cpu::scf::internal::krhf_assemble(
+            frame, basis, k_mesh.data(), charge);
 #else
         const cpu::scf::internal::KrhfStatic sys =
-            cpu::scf::internal::krhf_assemble(frame, basis, mesh_k, charge,
-                                              &grid);
+            cpu::scf::internal::krhf_assemble(frame, basis, k_mesh.data(),
+                                              charge, &grid);
 #endif
         nk = sys.nk;
         nao = sys.nao;
@@ -776,7 +774,6 @@ struct Engine {
         nocc = sys.nocc;
         enuc = sys.enuc;
         nmo = sys.nmo;
-        kpts = sys.kpts;
         if (nk < 1 || nao < 1 || ng != nx * ny * nz)
             throw std::runtime_error("cuda::scf::KRHF: empty k-point system");
         if (nocc < 0
@@ -822,7 +819,7 @@ struct Engine {
                        "phase");
             check_cuda(device_malloc(&d_points, sizeof(double) * 3 * nk),
                        "k points");
-            check_cuda(cudaMemcpyAsync(d_points, kpts.data(),
+            check_cuda(cudaMemcpyAsync(d_points, sys.kpts.data(),
                                        sizeof(double) * 3 * nk,
                                        cudaMemcpyHostToDevice, stream),
                        "k points");
@@ -850,8 +847,8 @@ struct Engine {
             const std::size_t norb = static_cast<std::size_t>(nk) * nao;
             check_cuda(ATV::cuda::device_malloc(&d_eps, norb * sizeof(double)),
                        "eps");
-            check_cuda(ATV::cuda::device_malloc(&d_idx, norb * sizeof(int)),
-                       "idx");
+            if (!sigma)
+                check_cuda(device_malloc(&d_idx, norb * sizeof(int)), "idx");
             check_cuda(
                 ATV::cuda::device_malloc(&d_infos, static_cast<std::size_t>(nk)
                                                        * sizeof(int)),
@@ -872,10 +869,6 @@ struct Engine {
             check_cuda(ATV::cuda::device_malloc(&d_col,
                                                 nmat * sizeof(cuDoubleComplex)),
                        "col");
-            check_cuda(
-                ATV::cuda::device_malloc(&d_eig, static_cast<std::size_t>(nao)
-                                                     * sizeof(double)),
-                "eig");
             check_sol(cusolverDnCreate(&sol), "create");
             check_sol(cusolverDnSetStream(sol, stream), "set stream");
 #ifndef ATV_GPU_HIP
@@ -895,6 +888,10 @@ struct Engine {
                 check_cuda(device_malloc(&d_work, work_bytes),
                            "batched workspace");
 #else
+            check_cuda(
+                ATV::cuda::device_malloc(&d_eig, static_cast<std::size_t>(nao)
+                                                     * sizeof(double)),
+                "eig");
             if (sigma > 0)
                 check_cuda(device_malloc(&d_jacobi,
                                          2ULL * nao * nao * sizeof(*d_jacobi)),
@@ -1062,10 +1059,13 @@ struct Engine {
                            "sort workspace");
             }
 #endif
+#ifdef ATV_GPU_HIP
+            // Only the per-k solver leaves padded columns unwritten.
             check_cuda(cudaMemsetAsync(d_C, 0, nmat * sizeof(Z), stream),
                        "zero C");
             k_fill_d<<<(static_cast<int>(norb) + 127) / 128, 128, 0, stream>>>(
                 d_eps, static_cast<int>(norb), 1.0e8);
+#endif
             // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
             diagonalize_fock(d_H);
             density();
@@ -1240,8 +1240,6 @@ struct Engine {
             d_H, d_vhf, d_F, static_cast<int>(nmat));
     }
 
-    double energy() const { return e_ha; }
-
     double delta() {
         const double d = have_previous
                              ? std::abs(e_ha - previous)
@@ -1304,7 +1302,7 @@ class Stage : public cuda::Component {
         if (!ctx.runtime.loop.metrics)
             throw std::runtime_error(
                 "cuda::scf::KRHF: check stage has no ConvergenceMetrics");
-        const double ha = eng.energy();
+        const double ha = eng.e_ha;
         const double dha = eng.delta();
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
@@ -1456,9 +1454,7 @@ KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in,
     : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in),
       max_iter(max_iter_in), sigma_ha(sigma_ha_in),
       loop_(std::make_unique<KrhfLoop>(tol)) {
-    if (!std::isfinite(sigma_ha) || sigma_ha < 0)
-        throw std::invalid_argument(
-            "KRHF: sigma_ha must be finite and nonnegative");
+    cpu::scf::internal::require_krhf_width(sigma_ha);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -1690,7 +1686,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device,
     filling.entropy = result.evaluated.entropy;
     filling.electrons =
         sigma_ha > 0 ? result.evaluated.electrons : 2. * e.nocc / e.nk;
-    energy_ha_ = capture ? result.energy : e.energy();
+    energy_ha_ = capture ? result.energy : e.e_ha;
     iterations_ = executed;
     if (write == Write::Accumulate) {
         if (!device)

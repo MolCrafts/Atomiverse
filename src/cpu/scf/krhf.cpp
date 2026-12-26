@@ -17,7 +17,6 @@
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
-#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -159,9 +158,7 @@ KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in,
     : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in),
       max_iter(max_iter_in), sigma_ha(sigma_ha_in),
       loop_(std::make_unique<Loop>(tol)) {
-    if (!std::isfinite(sigma_ha) || sigma_ha < 0)
-        throw std::invalid_argument(
-            "KRHF: sigma_ha must be finite and nonnegative");
+    internal::require_krhf_width(sigma_ha);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -233,9 +230,8 @@ void KRHF::solve(Frame& frame, Write write) {
     require_controls(tol, max_iter);
     this->setup_pass(frame);
     try {
-        const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-        loop_->cycle =
-            internal::krhf_cycle_open(frame, basis, mesh, charge, sigma_ha);
+        loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(),
+                                                 charge, sigma_ha);
         struct Release {
             Loop* loop = nullptr;
             ~Release() {
@@ -279,9 +275,8 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
     require_controls(tol, max_iter);
-    const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-    loop_->cycle =
-        internal::krhf_cycle_open(frame, basis, mesh, charge, sigma_ha);
+    loop_->cycle = internal::krhf_cycle_open(frame, basis, k_mesh.data(),
+                                             charge, sigma_ha);
     struct Release {
         Loop* loop = nullptr;
         ~Release() {
