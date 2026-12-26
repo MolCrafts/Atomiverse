@@ -58,8 +58,12 @@ void internal::Batch::prepare(bool retain_trace, cudaStream_t stream) {
 
 BigInt internal::Batch::next_chunk(BigInt remaining) {
     std::unique_lock lock(mutex);
-    space.wait(lock, [this] { return terminal || outstanding < window; });
-    return terminal ? 0 : std::min(remaining, TraceBlock::capacity);
+    space.wait(lock, [this] {
+        return terminal || outstanding < (single_step ? 1 : 2);
+    });
+    return terminal ? 0
+                    : std::min(remaining,
+                               single_step ? BigInt{1} : TraceBlock::capacity);
 }
 
 void internal::Batch::publish(cudaStream_t stream) {
@@ -116,6 +120,22 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     if (max_iter < 0)
         throw std::invalid_argument(
             "Minimize iteration budget must be nonnegative");
+    internal::CellRun* cell = nullptr;
+    for_each_pending_mut([&](Component& c) {
+        if (auto* iso = dynamic_cast<IsotropicCellRelax*>(&c))
+            cell = &iso->run_;
+        if (auto* aniso = dynamic_cast<AnisotropicCellRelax*>(&c))
+            cell = &aniso->run_;
+        if (auto* joint = dynamic_cast<JointIsotropicRelax*>(&c))
+            cell = &joint->run_;
+    });
+    if (cell) {
+        cpu::minimizer::internal::require_unconstrained_cell(frame);
+        if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()))
+            throw std::invalid_argument(
+                "Cell relaxation requires positive finite volume");
+        cell->stop_on_nan = false;
+    }
     const auto mobile = cpu::minimizer::internal::mobile_count(frame, false);
     // Keep the immutable mask alive through graph destruction, including
     // partial teardown on failure. No mask storage for unselected runs.
@@ -156,7 +176,9 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 && t != typeid(PairLJCut) && t != typeid(NeighborList)
                 && t != typeid(AngleHarmonic) && t != typeid(DihedralFourier)
                 && t != typeid(InternalCoordinates) && !traced
-                && t != typeid(FIRE)
+                && t != typeid(FIRE) && t != typeid(IsotropicCellRelax)
+                && t != typeid(AnisotropicCellRelax)
+                && t != typeid(JointIsotropicRelax)
                 && !dynamic_cast<const internal::PredicatedForce*>(&component)
                 && !dynamic_cast<const Criterion*>(&component)
                 && !dynamic_cast<const AsyncConsumer*>(&component))
@@ -164,8 +186,36 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         });
         {
             DispatchGuard guard{*this};
+            if (cell && max_iter > 0) {
+                batch.single_step = !resident;
+                resident = true;
+            }
             for (auto* criterion : criteria_) {
-                policies.push_back(criterion->device_policy());
+                auto* p = dynamic_cast<PressureConverged*>(criterion);
+                auto* s = dynamic_cast<StressConverged*>(criterion);
+                if (p || s) {
+                    if (!cell)
+                        throw std::invalid_argument(
+                            "Cell criteria require a cell optimizer");
+                    const double unit = context.units.ev_per_cubic_angstrom();
+                    internal::CellRule rule =
+                        p ? internal::CellRule{p->target_,
+                                               units::resolve_style_default(
+                                                   p->tolerance_, 1e-5 * unit)}
+                          : internal::CellRule{
+                                s->target_,
+                                units::resolve_style_default(s->tolerance_,
+                                                             1e-4 * unit),
+                                {s->axes_[0], s->axes_[1], s->axes_[2]}};
+                    policies.push_back(rule.bind(cell->device));
+                } else {
+                    if (cell && dynamic_cast<StopOnNaN*>(criterion))
+                        cell->stop_on_nan = true;
+                    policies.push_back(criterion->device_policy());
+                    if (cell && !policies.back())
+                        throw std::invalid_argument(
+                            "Cell relaxation requires device criteria");
+                }
                 resident &= bool(policies.back());
             }
         }
@@ -232,6 +282,8 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                         policies.size(), backend_->frame().force_fault);
                 }
                 batch.publish(stream);
+                if (batch.single_step && status_.stop_requested)
+                    break;
             }
 
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -244,8 +296,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             iters = result.completed;
             if (!result.decision.invalid) {
                 metrics_ = result.metrics;
-                batch.check->last_energy_ = metrics_.energy;
-                batch.check->max_force_ = metrics_.max_force;
+                if (batch.check) {
+                    batch.check->last_energy_ = metrics_.energy;
+                    batch.check->max_force_ = metrics_.max_force;
+                }
                 if (result.fault.kinds)
                     cuda::throw_if_force_fault(backend_->frame());
             }
@@ -254,6 +308,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                     "Invalid internal geometry or unresolved Wilson gradient");
             if (result.internal_exhausted)
                 mutable_outer_status().reason = "internal_line_search_failed";
+            if (status_.stop_requested) {
+                result.decision.stopped = true;
+                result.decision.reason = driver::internal::DeviceVerdict::none;
+            }
             stopped = publish_verdict_(result.decision) != Verdict::Continue;
             opt.enabled = nullptr;
 
