@@ -155,6 +155,17 @@ void ConvCheck::destroy() {
 void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
                         BigInt step,
                         std::vector<ATV::minimizer::OptRecord>& trace) {
+    publish(ctx, x_prev, step);
+    if (auto* batch = ctx.runtime.opt.batch) {
+        if (!batch->trace)
+            batch->trace = &trace;
+    } else {
+        trace.push_back(*h_record_);
+    }
+}
+
+void ConvCheck::publish(const LaunchContext& ctx, const mixed_t* x_prev,
+                        BigInt step) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
@@ -184,8 +195,6 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
 
     if (batch) {
         batch->check = this;
-        if (!batch->trace)
-            batch->trace = &trace;
         return;
     }
 
@@ -196,7 +205,6 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
         ring->count(Metric::bytes_d2h, sizeof(*d_record_));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& rec = *h_record_;
-    trace.push_back(rec);
     if (ConvergenceMetrics* m = ctx.runtime.loop.metrics)
         publish_metrics(*m, rec, has_disp);
     last_energy_ = rec.energy;

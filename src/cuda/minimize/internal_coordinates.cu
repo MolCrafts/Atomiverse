@@ -352,7 +352,6 @@ using ATV::minimizer::Phase;
 struct InternalCoordinates::State {
     internal::WilsonTrials trials;
     ConvCheck conv;
-    std::vector<ATV::minimizer::OptRecord> trace;
 
     explicit State(const BuildContext& ctx)
         : trials(ctx.frame, ctx.runtime.opt.fixed,
@@ -434,7 +433,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx) {
             ctx.runtime.loop.status->reason = "internal_line_search_failed";
         }
     }
-    state_->conv.measure(ctx, trials.previous(), ctx.step + 1, state_->trace);
+    state_->conv.publish(ctx, trials.previous(), ctx.step + 1);
 }
 
 void InternalCoordinates::destroy(const DestroyContext&) {

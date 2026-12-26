@@ -70,6 +70,9 @@ class ConvCheck {
   private:
     friend class Minimize;
     friend class InternalCoordinates;
+    // Publish the latest sample without retaining a trajectory.
+    void publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt step);
+
     bool image_aligned_ =
         false;  ///< Previous positions already shifted by image counters.
     int n_ = 0; ///< Atom count.

@@ -10,6 +10,7 @@
 namespace {
 using namespace ATV::cuda::minimizer::internal;
 using ATV::cuda::Box;
+using WilsonMatrix = ATV::cuda::minimizer::internal::WilsonBlock;
 
 struct Data {
     WilsonLayout layout;
@@ -66,18 +67,10 @@ Data chain() {
                     {2, {0, 2}}});
 }
 
-TEST(WilsonBlock, UpdateRejectsCollinearLegs) {
-    auto data = chain();
-    measure<<<1, WilsonBlock::threads>>>(data.storage(),
-                                         data.layout.fragments[0], true);
-    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
-    EXPECT_EQ(double(data.cartesian[36]), 0);
-}
-
 TEST(WilsonRow, ResidualWrapsOnlyTorsions) {
     auto data = chain();
-    measure<<<1, WilsonBlock::threads>>>(data.storage(),
-                                         data.layout.fragments[0], false);
+    measure<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                          data.layout.fragments[0], false);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_NEAR(double(data.cartesian[37]), 6.4 - 2 * acos(-1.), 1e-14);
     EXPECT_EQ(double(data.cartesian[38]), 6.4);
@@ -100,25 +93,32 @@ __global__ void project(WilsonStorage storage, Fragment f, bool solve) {
         s.x[0] = 1;
 }
 
-class WilsonBlockTest : public ::testing::Test {
+class WilsonBlock : public ::testing::Test {
   protected:
     Data data = chain();
     std::vector<double> rhs = {2, 1, 4, 6, 3, 8, -4},
                         v = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
     void run(bool solve) {
-        measure<<<1, WilsonBlock::threads>>>(data.storage(),
-                                             data.layout.fragments[0], false);
+        measure<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                              data.layout.fragments[0], false);
         thrust::copy(v.begin(), v.end(), data.cartesian.begin() + 12);
         thrust::copy(rhs.begin(), rhs.end(), data.primitive.begin() + 21);
         data.cartesian[36] = 0;
-        project<<<1, WilsonBlock::threads>>>(data.storage(),
-                                             data.layout.fragments[0], solve);
+        project<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                              data.layout.fragments[0], solve);
         ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
         ASSERT_EQ(double(data.cartesian[36]), 1);
     }
 };
 
-TEST_F(WilsonBlockTest, ApplySatisfiesAdjointAndCosineLaw) {
+TEST_F(WilsonBlock, UpdateRejectsCollinearLegs) {
+    measure<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                          data.layout.fragments[0], true);
+    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    EXPECT_EQ(double(data.cartesian[36]), 0);
+}
+
+TEST_F(WilsonBlock, ApplySatisfiesAdjointAndCosineLaw) {
     run(false);
     double a = 0, b = 0;
     for (int i = 0; i < 12; ++i)
@@ -133,7 +133,7 @@ TEST_F(WilsonBlockTest, ApplySatisfiesAdjointAndCosineLaw) {
                 1e-13);
 }
 
-TEST_F(WilsonBlockTest, SolveProjectsOntoRankSixSubspace) {
+TEST_F(WilsonBlock, SolveProjectsOntoRankSixSubspace) {
     run(true);
     // Project off the sole left-null vector from the cosine law.
     double normal[] = {1, 1, 0, 1, 0, 0, -sqrt(2.)};
@@ -183,8 +183,8 @@ __global__ void displace(WilsonStorage storage, const Fragment* fragments,
 TEST(WilsonStep, DirectionSplitsDuplicateRowsAndRetainsIsolatedDescent) {
     Data data(3, {{2, {0, 2}}, {2, {0, 2}}}, {1, 0, 0});
     thrust::device_vector<Fragment> fragments = data.layout.fragments;
-    displace<<<2, WilsonBlock::threads>>>(data.storage(),
-                                          fragments.data().get(), 0.3);
+    displace<<<2, WilsonMatrix::threads>>>(data.storage(),
+                                           fragments.data().get(), 0.3);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(double(data.cartesian[24]), 1);
     EXPECT_EQ(double(data.cartesian[25]), 2);
@@ -199,8 +199,8 @@ TEST(WilsonStep, DirectionSplitsDuplicateRowsAndRetainsIsolatedDescent) {
 TEST(WilsonStep, TransformRejectsOversizedDisplacement) {
     Data data(2, {{2, {0, 1}}}, {1, 0});
     thrust::device_vector<Fragment> fragments = data.layout.fragments;
-    displace<<<1, WilsonBlock::threads>>>(data.storage(),
-                                          fragments.data().get(), 0.05);
+    displace<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                           fragments.data().get(), 0.05);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(double(data.cartesian[25]), 2);
     EXPECT_EQ(double(data.cartesian[24]), 0);
@@ -250,8 +250,8 @@ __global__ void tangent(WilsonStorage storage, Fragment f) {
 
 TEST(WilsonStep, TransformCorrectsTangentMotionBackToUnitSphere) {
     Data data(2, {{2, {0, 1}}}, {1, 0});
-    tangent<<<1, WilsonBlock::threads>>>(data.storage(),
-                                         data.layout.fragments[0]);
+    tangent<<<1, WilsonMatrix::threads>>>(data.storage(),
+                                          data.layout.fragments[0]);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(double(data.cartesian[6]), 1);
     EXPECT_GT(double(data.cartesian[7]), 0);
