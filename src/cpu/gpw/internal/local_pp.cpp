@@ -35,53 +35,29 @@ constexpr long kForceChunks = 256;
 
 std::vector<double> local_pp_grid(const UniformGrid& grid,
                                   const std::vector<GpwAtom>& atoms,
-                                  bool periodic, std::vector<double>* ionic,
-                                  bool grid_loc) {
-    const auto ng = static_cast<std::size_t>(grid.npts());
-    std::vector<double> v(grid_loc ? ng : 0, 0.0);
-    std::vector<double> norm;
-    if (ionic) {
-        ionic->assign(ng, 0.0);
-        norm.reserve(atoms.size());
-        for (const auto& a : atoms) {
-            const double s2 = a.rloc * a.rloc;
-            norm.push_back(a.z_val * std::pow(2.0 * M_PI * s2, -1.5));
-        }
-    }
-
+                                  bool periodic) {
+    const long ng = grid.npts();
+    std::vector<double> v(static_cast<std::size_t>(ng), 0.0);
 #pragma omp parallel for schedule(static)
-    for (long g = 0; g < grid.npts(); ++g) {
+    for (long g = 0; g < ng; ++g) {
         double r[3];
         grid.point(g, r);
-        double s = 0.0, density = 0.0;
-        for (std::size_t i = 0; i < atoms.size(); ++i) {
-            const auto& a = atoms[i];
-            if (!ionic && a.cloc.empty())
+        double s = 0.0;
+        for (const auto& a : atoms) {
+            if (a.cloc.empty())
                 continue;
             double d[3];
             mic_disp(r, a.pos, grid.L, periodic, d);
             const double t =
                 (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (a.rloc * a.rloc);
-            // Both fields share this Gaussian. exp(-750) rounds to
-            // zero even with binary64 subnormals.
-            if (t >= 1500.0)
-                continue;
-            const double gaussian = std::exp(-0.5 * t);
-            if (ionic)
-                density += norm[i] * gaussian;
-            if (!grid_loc || a.cloc.empty())
-                continue;
             double poly = 0.0, tp = 1.0;
             for (double c : a.cloc) {
                 poly += c * tp;
                 tp *= t;
             }
-            s += gaussian * poly;
+            s += std::exp(-0.5 * t) * poly;
         }
-        if (ionic)
-            (*ionic)[static_cast<std::size_t>(g)] = density;
-        if (grid_loc)
-            v[static_cast<std::size_t>(g)] = s;
+        v[static_cast<std::size_t>(g)] = s;
     }
     return v;
 }
