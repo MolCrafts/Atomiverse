@@ -82,7 +82,7 @@ __global__ void finish(double* rhs, int n, const int* info,
                        const double* energy, const double* eigen) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n && (!isfinite(rhs[i]) || !isfinite(eigen[i])))
-        atomicExch(rhs + n + 2, 1.);
+        atomicAdd(rhs + n + 2, 1.);
     if (i == 0) {
         rhs[n] = energy ? *energy : 0;
         rhs[n + 1] = *info;

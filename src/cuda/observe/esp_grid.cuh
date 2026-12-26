@@ -30,7 +30,7 @@ struct Lattice {
     int size[3];
 };
 struct Surface {
-    int first, count;
+    int first;
     double scale, r;
 };
 struct Probe {
@@ -160,7 +160,7 @@ struct EspGrid {
                     if (added)
                         for (int i = 0; i < n; ++i)
                             dirs.push_back(cpu::internal::mk_direction(i, n));
-                    groups.push_back({it->second, n, scale, r});
+                    groups.push_back({it->second, scale, r});
                     lengths.push_back(n);
                     count += n;
                 }

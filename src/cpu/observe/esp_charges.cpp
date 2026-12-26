@@ -32,7 +32,7 @@ using Sites = internal::EspSites;
 
 double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
     const double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
-    return std::sqrt(std::fma(dz, dz, std::fma(dy, dy, dx * dx)));
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /// @brief QM ESP V_k = Σ_A Z_A/|R_A−r_k| − Tr(P·⟨1/|r−r_k|⟩) [Hartree/e]
