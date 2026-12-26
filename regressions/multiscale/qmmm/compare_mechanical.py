@@ -23,17 +23,17 @@ def evaluate(row, lj, charged):
     atoms = molpy.Block()
     for axis, values in zip("xyz", np.array(row["xyz_A"]).T):
         atoms.insert(axis, values.copy())
-    atoms.insert("atomic_number", np.array(DECK["atomic_number"], np.uint32))
-    atoms.insert("type_id", np.array(DECK["types"], np.uint32))
+    atoms.insert("atomic_number", np.array(DECK["atomic_number"], np.uint64))
+    atoms.insert("type_id", np.array(DECK["types"], np.uint64))
     atoms.insert(
-        "qm", (np.arange(len(DECK["types"])) < row["qm_count"]).astype(np.uint32)
+        "qm", (np.arange(len(DECK["types"])) < row["qm_count"]).astype(np.uint64)
     )
     atoms.insert("charge", np.array(DECK["charges_e"]) * charged)
     frame["atoms"] = atoms
     if row["scale"]:
         bonds = molpy.Block()
         for key, value in dict(atomi=0, atomj=2, type_id=1).items():
-            bonds.insert(key, np.array([value], np.uint32))
+            bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
     coeffs = [av.LJTypeCoeff(*p) for p in DECK["lj_eV_A"]] if lj else []
     coupling = av.QmmmMechanical(coeffs, DECK["cutoff_A"])

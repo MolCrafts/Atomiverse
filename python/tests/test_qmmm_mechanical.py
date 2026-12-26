@@ -23,8 +23,8 @@ def helium(mask):
         x=[0.0, 3.0], y=[0.0, 0.0], z=[0.0, 0.0], charge=[0.2, -0.2]
     ).items():
         atoms.insert(key, np.array(values))
-    atoms.insert("atomic_number", np.array([2, 2], np.uint32))
-    atoms.insert("type_id", np.array([1, 1], np.uint32))
+    atoms.insert("atomic_number", np.array([2, 2], np.uint64))
+    atoms.insert("type_id", np.array([1, 1], np.uint64))
     if mask is not None:
         atoms.insert("qm", np.array(mask))
     frame["atoms"] = atoms
@@ -32,7 +32,7 @@ def helium(mask):
 
 
 def test_evaluate_retains_method_and_coupling():
-    frame = helium(np.array([1, 0], np.uint32))
+    frame = helium(np.array([1, 0], np.uint64))
     coupling = av.QmmmMechanical([av.LJTypeCoeff(1, 1, 0.001, 2.0)], 5.0)
     coupling.set_engine(av.RHF("STO-3G"))
     driver = av.Evaluate(units="metal").set_evaluator(coupling)
@@ -48,7 +48,7 @@ def test_evaluate_retains_method_and_coupling():
 
 
 @pytest.mark.parametrize(
-    "mask", [None, np.array([0, 0], np.uint32), np.array([2, 0], np.uint32), [1.0, 0.0]]
+    "mask", [None, np.array([0, 0], np.uint64), np.array([2, 0], np.uint64), [1.0, 0.0]]
 )
 def test_evaluate_rejects_invalid_mask(mask):
     coupling = av.QmmmMechanical([], 5.0)
@@ -60,5 +60,5 @@ def test_evaluate_rejects_invalid_mask(mask):
 def test_other_evaluations_keep_strict_schema():
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
         av.Evaluate(units="metal").set_evaluator(av.RHF("STO-3G")).run(
-            helium(np.array([1, 0], np.uint32))
+            helium(np.array([1, 0], np.uint64))
         )
