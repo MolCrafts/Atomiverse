@@ -796,6 +796,7 @@ FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
 VirtualSites = _cpp.VirtualSites
+QEq = _cpp.QEq
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -822,6 +823,7 @@ __all__ = [
     "FixWallLJ126",
     "FixWallLJ93",
     "VirtualSites",
+    "QEq",
     "ConfigurationalTemperature",
     "PhaseBuilder",
     "FixShake",
