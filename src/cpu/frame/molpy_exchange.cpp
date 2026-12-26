@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -188,13 +189,12 @@ rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
 
 std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
                                   const char* key, int n,
-                                  const std::vector<TagInt>& tags) {
+                                  std::span<const TagInt> tags) {
     const auto rows = endpoint_rows(src, block, key, n, tags.size());
     std::vector<TagInt> result;
     result.reserve(rows.size());
-    for (auto row : rows) {
+    for (auto row : rows)
         result.push_back(tags[row]);
-    }
     return result;
 }
 
@@ -205,8 +205,7 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
         molrs::frame_set_column_f64(dst, "atoms", key,
                                     ::rust::Slice<const double>(source, size));
     } else {
-        std::vector<double> values(size);
-        std::copy_n(source, n, values.data());
+        const std::vector<double> values(source, source + n);
         molrs::frame_set_column_f64(
             dst, "atoms", key,
             ::rust::Slice<const double>(values.data(), size));
@@ -289,8 +288,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     if (frame.meta.get(kTagIndex).size() != x.size())
         throw std::runtime_error(
             "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
-    const TagInt* atom_tags = frame.span(kAtom_tag).data();
-    const std::vector<TagInt> tags(atom_tags, atom_tags + n);
+    // Topology growth restrides only the connectivity columns.
+    const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), x.size());
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
         // Molpy already gives us owner rows. Size the fresh Frame once,

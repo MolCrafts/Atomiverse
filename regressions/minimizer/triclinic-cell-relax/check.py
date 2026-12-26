@@ -70,13 +70,12 @@ def check(start, pin, h, xyz, w, budget, criterion, stop=False):
     cell = np.asarray(frame.box.matrix)
     compare(cell, h)
     compare(pos, xyz)
-    compare(
-        np.linalg.solve(cell, pos.T),
-        np.linalg.solve(np.array(start["vectors_A"]).T, np.array(start["xyz_A"]).T),
-    )
+    initial_cell = np.array(start["vectors_A"]).T
+    initial_pos = np.array(start["xyz_A"])
+    compare(np.linalg.solve(cell, pos.T), np.linalg.solve(initial_cell, initial_pos.T))
     inactive = np.all(w == 0, axis=1)
-    assert_array_equal(cell[inactive], np.array(start["vectors_A"]).T[inactive])
-    assert_array_equal(pos[:, inactive], np.array(start["xyz_A"])[:, inactive])
+    assert_array_equal(cell[inactive], initial_cell[inactive])
+    assert_array_equal(pos[:, inactive], initial_pos[:, inactive])
     compare(frame.meta["energy"], pin["energy_eV"])
     compare(forces, pin["force_eV_A"] @ q.T)
     compare(frame.meta["stress"], w[VOIGT], 1e-8)
