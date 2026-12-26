@@ -273,13 +273,15 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         auto [w, S] = xt::linalg::eigh(H);
 
         // Ritz vectors + residuals for the k lowest roots.
-        std::vector<RealVector> x(static_cast<std::size_t>(k)),
-            res(static_cast<std::size_t>(k));
         // Thick restart as in stability.cpp. Rotate the cached products
         // with the basis so retaining nearby roots costs no kernel calls.
         const bool restart = m == max_subspace && m < n;
         const int keep = restart ? 2 * k : k;
-        std::vector<RealVector> next_v, next_w;
+        std::vector<RealVector> x, ax, res;
+        x.reserve(keep);
+        res.reserve(k);
+        if (restart)
+            ax.reserve(keep);
         bool all_conv = true;
         for (int s = 0; s < keep; ++s) {
             RealVector xs = xt::zeros<double>({static_cast<std::size_t>(n)});
@@ -291,22 +293,19 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                     as(r) += c * W[static_cast<std::size_t>(p)](r);
                 }
             }
-            if (restart) {
-                next_v.push_back(xs);
-                next_w.push_back(as);
-                if (s >= k)
-                    continue;
+            if (s < k) {
+                res.emplace_back(as - w(s) * xs);
+                if (std::sqrt(vdot(res.back(), res.back())) >= kDavidsonResTol)
+                    all_conv = false;
             }
-            RealVector rs = as - w(s) * xs;
-            if (std::sqrt(vdot(rs, rs)) >= kDavidsonResTol)
-                all_conv = false;
-            x[static_cast<std::size_t>(s)] = std::move(xs);
-            res[static_cast<std::size_t>(s)] = std::move(rs);
+            x.push_back(std::move(xs));
+            if (restart)
+                ax.push_back(std::move(as));
         }
 
         if (restart && !all_conv) {
-            V.swap(next_v);
-            W.swap(next_w);
+            V.swap(x);
+            W.swap(ax);
         }
         bool expanded = false;
         if (!all_conv && m < n) {
@@ -331,9 +330,20 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 }
             }
         }
-        if (!all_conv && m < n && !expanded)
-            throw std::runtime_error(
-                "TDHFPack::tda: Davidson stalled above the residual tolerance");
+        // Finite-difference XC can leave a residual inside the current
+        // span. Complete the basis one independent direction at a time
+        // if none of the preconditioned corrections survived projection.
+        if (!all_conv && m < n && !expanded) {
+            for (int r = 0; r < n; ++r) {
+                RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
+                t(r) = 1.0;
+                if (orthonormalize_against(t, V) > 0.0) {
+                    V.push_back(t);
+                    W.push_back(0.5 * (plus_(t) + minus_(t)));
+                    break;
+                }
+            }
+        }
 
         // At full dimension H is the complete symmetrized operator,
         // including for finite-difference XC products.

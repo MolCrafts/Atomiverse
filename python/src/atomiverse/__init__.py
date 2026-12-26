@@ -96,7 +96,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.UHF``                           ``UHF``                     ``cpu::scf::UHF``
 ``scf.ROHF``                          ``ROHF``                    ``cpu::scf::ROHF``
 ``scf.GHF``                           ``GHF``                     ``cpu::scf::GHF``
-``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>``
+``scf.TDA``                           ``TDA``                     ``cpu::scf::TDA<RHF>`` or ``TDA<RKS>``
 ``scf.RKSTDA``                        ``RKSTDA``                  ``cpu::scf::TDA<RKS>``
 ``scf.ExcitationChannel``             ``ExcitationChannel``       ``cpu::scf::ExcitationChannel``
 ``scf.ExcitedStatesResult``           ``ExcitedStatesResult``     ``cpu::scf::ExcitedStatesResult``
