@@ -517,8 +517,26 @@ identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
 
-For the CPU Python replay use
-`python -m benchmarks run --method fci --tier acceptance --threads 1 --repeats 1 --warmup 0 --out build/fci`.
+Replay the CPU Python row from the repository root with both packages
+available in the same interpreter.
+
+```python
+from benchmarks.scf.bench_fci import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row, = SPEC.rows
+cpu, oracle = row.participants
+for system in row.systems:
+    actual = atv_adapter(row, system, cpu, 1)()["observables"]
+    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+    print(system.id, actual, reference)
+    for check in row.checks:
+        name = check.observable
+        assert abs(actual[name] - reference[name]) <= check.atol
+    if system.id == "he":
+        assert actual["correlation_energy_hartree"] == 0.0
+```
+
 The row calls `scf.FCI(rhf).run(frame)` and PySCF's
 `fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
 Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
