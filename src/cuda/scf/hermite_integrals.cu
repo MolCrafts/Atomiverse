@@ -633,6 +633,14 @@ struct HermiteIntegrals::Storage {
     void* reduction = nullptr;
     size_t bytes = 0;
     std::vector<void*> allocations;
+    template <bool derivative>
+    void evaluate_quartets(cudaStream_t stream) const {
+        quartets<derivative, true><<<4096, 32, 0, stream>>>(
+            b, quartet, nq, ends, packed, split, partial, stride);
+        quartets<derivative, false><<<4096, threads, 0, stream>>>(
+            b, quartet, nq, ends, packed, split, partial, stride);
+    }
+
     ~Storage() {
         for (auto ptr : allocations)
             cudaFree(ptr);
@@ -811,10 +819,7 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     }
     ATV_CUDA_CHECK(
         cudaMemsetAsync(s.partial, 0, packed_entries * sizeof(double), stream));
-    quartets<false, true><<<4096, 32, 0, stream>>>(
-        b, s.quartet, s.nq, s.ends, s.packed, s.split, s.partial, 0);
-    quartets<false, false><<<4096, threads, 0, stream>>>(
-        b, s.quartet, s.nq, s.ends, s.packed, s.split, s.partial, 0);
+    s.evaluate_quartets<false>(stream);
     unpack<<<s.blocks, threads, 0, stream>>>(
         b, s.quartet, s.nq, s.packed, s.partial, s.scratch,
         spherical ? s.capacity : 0, ws.ERI);
@@ -833,10 +838,7 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
                                    3ull * s.stride * sizeof(double), stream));
     pairs<true><<<s.np, threads, 0, stream>>>(b, s.pair, nullptr, nullptr,
                                               nullptr, s.partial, s.stride);
-    quartets<true, true><<<4096, 32, 0, stream>>>(
-        b, s.quartet, s.nq, s.ends, s.packed, s.split, s.partial, s.stride);
-    quartets<true, false><<<4096, threads, 0, stream>>>(
-        b, s.quartet, s.nq, s.ends, s.packed, s.split, s.partial, s.stride);
+    s.evaluate_quartets<true>(stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     for (int d = 0; d < 3; d++)
         ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(

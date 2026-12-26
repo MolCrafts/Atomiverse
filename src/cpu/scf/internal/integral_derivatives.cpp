@@ -1020,21 +1020,16 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             double* lr_A = deriv_A + stride * count;
             if (lone >= 0) {
                 native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, lone, deriv_A);
-                if (beta_lr != 0.0)
-                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, lone,
-                                                    rsh.mu, lr_A);
             } else {
                 native::internal::rys_eri_block_deriv_abc(
                     Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
                     deriv_A + 2 * stride);
-                if (beta_lr != 0.0) {
-                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 0,
-                                                    rsh.mu, lr_A);
-                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 1,
-                                                    rsh.mu, lr_A + stride);
-                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 2,
-                                                    rsh.mu, lr_A + 2 * stride);
-                }
+            }
+            if (beta_lr != 0.0) {
+                for (int h = 0; h < count; ++h)
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl,
+                                                    lone >= 0 ? lone : h,
+                                                    rsh.mu, lr_A + h * stride);
             }
             // Multiplicities are BLOCK-level (matching the libcint
             // branch above and operators.cpp's Fock build): within a
