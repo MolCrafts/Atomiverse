@@ -204,11 +204,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     std::array<double, 6> stress(cpu::Frame& frame);
 
     /// @brief Most recent SCF result.
-    /// @return Owned `PWResult` (`energy` [Ry], `energy_ha` [Hartree]);
-    ///         zero-initialised before the first `run()` and re-initialised
-    ///         at the start of each `run()`. Derivative members also replace
-    ///         it with their own SCF result; a truncated solve cannot retain
-    ///         a previous call's convergence or occupation metadata.
+    /// @return Owned `PWResult` (`energy` [Ry], `energy_ha` [Hartree]),
+    ///         zero-initialised before the first solve. Input rejection
+    ///         preserves the previous accepted result. Each electronic solve,
+    ///         including one for forces or stress, resets the result when it
+    ///         begins so a truncated solve cannot retain convergence or
+    ///         occupation metadata from an earlier solve.
     const PWResult& last_result() const { return result_; }
 
     /// @brief Electronic energy/force/virial source for an outer CUDA Driver.
