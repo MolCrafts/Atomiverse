@@ -18,6 +18,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -299,6 +300,48 @@ struct PrimitiveQuartet {
 };
 
 } // namespace
+
+TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles) {
+    PrimitiveQuartet input(0b1010);
+    const int n = input.n;
+    cuda::scf::SCFWorkspace ws;
+    ws.n = n;
+    ws.n_prim = 1;
+    ws.d_shell_alpha = input.d_alpha;
+    ws.d_shell_coeff = input.d_coefficient;
+    ws.d_shell_center = input.d_center;
+    ws.d_shell_L = input.d_angular;
+    ws.d_ao_shell = input.d_ao_shell;
+    ws.d_ao_cart = input.d_ao_cart;
+    double* output;
+    std::vector<double> got(3 * n * n);
+    input.allocate(output, got.size());
+    cuda::scf::launch_position_integrals(output, ws, nullptr, input.stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), output,
+                                   got.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, input.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+
+    std::vector<cpu::scf::native::Shell> shells;
+    for (int i = 0; i < n; ++i) {
+        const int s = input.ao_shell[i];
+        const auto* c = input.center.data() + 3 * s;
+        shells.push_back({1,
+                          &input.alpha[s],
+                          &input.coefficient[s],
+                          {c[0], c[1], c[2]},
+                          input.angular[s],
+                          input.ao_cart[i]});
+    }
+    const double origin[3]{};
+    const cpu::scf::MultipoleIntegrals cpu(shells.data(), n, origin);
+    for (int axis = 0; axis < 3; ++axis)
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                EXPECT_NEAR(got[axis * n * n + j * n + i],
+                            cpu.dipole(axis)(i, j), 1e-12);
+}
 
 TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
     // Four displaced xxx primitives. The diagonal is the center times the
