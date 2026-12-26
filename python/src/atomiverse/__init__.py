@@ -407,6 +407,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
+    "TDDFT": ("atomiverse.scf", "TDDFT"),
     "UKS": ("atomiverse.scf", "UKS"),
 }
 
@@ -565,6 +566,7 @@ _PUBLIC: tuple[str, ...] = (
     "FCI",
     "FCIResult",
     "RKS",
+    "TDDFT",
     "UKS",
     "CudaMP2",
     "CudaRHF",
