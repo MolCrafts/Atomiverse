@@ -198,6 +198,10 @@ and with the component bound on MD.
 
 ### Code
 
+Select `metal` units so the box lengths are in Å, charges in e and potentials
+in volts. The default Lennard-Jones units are reduced. In metal units,
+0.1 fs is 0.0001 ps.
+
 ```cpp
 cpu::Frame frame(4);
 const double z[4]  = {8.0, 12.0, 9.0, 11.0};
@@ -220,9 +224,10 @@ conp.xy_image_range = 250;
 conp.rebuild_matrix_every_step = true;  // optional if geometry moves
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.on(md::Phase::pre_force).add_ref(conp, -50);   // default binding: pre_force @ -50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
