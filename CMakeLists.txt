@@ -894,7 +894,6 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
-            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tdhf.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
@@ -904,6 +903,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/hermite_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/tdhf.cu
             src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
