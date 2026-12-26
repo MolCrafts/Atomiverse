@@ -13,7 +13,9 @@ Cosine = _cpp.AngleCosine
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
-__all__ = ["Harmonic", "Cosine", "CosineSquared"]
+Charmm = _cpp.AngleCharmm
+
+__all__ = ["Harmonic", "Cosine", "CosineSquared", "Charmm"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2
