@@ -302,3 +302,72 @@ TEST(PimInducedDipole, LaunchIgnoresWrongSizeMuGuess) {
     EXPECT_EQ(b.last_pol_iters(), a.last_pol_iters());
     EXPECT_DOUBLE_EQ(b.last_pol_energy(), a.last_pol_energy());
 }
+
+TEST(PimInducedDipole, BuildRejectsInvalidParameterChanges) {
+    cpu::Context ctx;
+    auto f = ion_pair(3, 1, -1, 1, 2);
+    cpu::PimInducedDipole pim(20, {0, 1, 0});
+    for (double* value : {&pim.cutoff, &pim.thole_a, &pim.pol_tol, &pim.tt_b,
+                          &pim.alpha_by_type[1]}) {
+        const double saved = *value;
+        for (double invalid : {-1.0, double(NAN), double(INFINITY)}) {
+            *value = invalid;
+            EXPECT_THROW(pim.build({ctx, f}), std::invalid_argument);
+        }
+        *value = saved;
+    }
+}
+
+TEST(PimInducedDipole, LaunchDifferentiatesScreenedTensorOffAxis) {
+    cpu::Context ctx;
+    for (double second : {0.0, 1.5}) {
+        cpu::PimInducedDipole pim(20, {0, 1, second}, 0.39, 1e-13);
+        pim.tt_b = 1.5;
+        auto f = ion_pair(1, 1, -1, 1, 2);
+        f.span(kAtom_y)[1] = -2;
+        f.span(kAtom_z)[1] = 2;
+        pim.build({ctx, f});
+        pim.launch({ctx, f, 0, 0});
+        const double fx = f.span(kAtom_fx)[0];
+        EXPECT_NEAR(f.meta.get(kStress)[3], 2 * fx, 1e-13);
+        EXPECT_NEAR(f.meta.get(kStress)[4], -2 * fx, 1e-13);
+        EXPECT_NEAR(f.meta.get(kStress)[5], 4 * fx, 1e-13);
+        constexpr double h = 1e-5;
+        f.span(kAtom_x)[1] = 1 + h;
+        pim.launch({ctx, f, 0, 1});
+        const double plus = pim.last_pol_energy();
+        f.span(kAtom_x)[1] = 1 - h;
+        pim.launch({ctx, f, 0, 2});
+        EXPECT_NEAR(fx, (plus - pim.last_pol_energy()) / (2 * h), 1e-10);
+    }
+}
+
+TEST(PimInducedDipole, LaunchRequiresStrictUpdateThreshold) {
+    cpu::Context ctx;
+    auto f = ion_pair(2, 1, -1, 1, 2);
+    cpu::PimInducedDipole pim(20, {0, 1, 0}, 0, 0.25, 2);
+    pim.build({ctx, f});
+    pim.launch({ctx, f, 0, 0});
+    EXPECT_EQ(pim.last_pol_iters(), 2);
+    pim.pol_tol = 0.26;
+    pim.launch({ctx, f, 0, 1});
+    EXPECT_EQ(pim.last_pol_iters(), 1);
+}
+
+TEST(PimInducedDipole, LaunchRejectsNonfiniteUpdate) {
+    cpu::Context ctx;
+    auto f = ion_pair(2, 1, NAN, 1, 2);
+    cpu::PimInducedDipole pim(20, {0, 1, 0});
+    pim.build({ctx, f});
+    EXPECT_THROW(pim.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_FALSE(pim.last_pol_converged());
+}
+
+TEST(PimInducedDipole, LaunchRejectsGrowthBeyondBuiltWorkspace) {
+    cpu::Context ctx;
+    auto f = ion_pair(3, 1, -1, 1, 2);
+    cpu::PimInducedDipole pim(20, {0, 1, 1.5});
+    pim.build({ctx, f});
+    cpu::Frame larger(128);
+    EXPECT_THROW(pim.launch({ctx, larger, 0, 0}), std::runtime_error);
+}

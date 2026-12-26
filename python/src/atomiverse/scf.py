@@ -91,6 +91,14 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``FCI(rhf)``
+    Run fresh closed-shell RHF and full configuration interaction with
+    all electrons and orbitals (up to 14 spatial orbitals and 2,000
+    determinants). The returned ``FCIResult`` has read-only attributes
+    ``e_fci`` and ``e_corr`` in Hartree. The latter is the difference
+    from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
+    in its own units.
+
 ``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
 ``UHF``. They forward the existing public CUDA methods; unsupported basis,
 element or force envelopes raise without a CPU fallback. ``run`` computes
@@ -193,6 +201,11 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result
     __all__ += ["MP3", "MP3Result"]
+
+if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
+    FCI = _cpp.FCI
+    FCIResult = _cpp.FCIResult
+    __all__ += ["FCI", "FCIResult"]
 
 if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
