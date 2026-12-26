@@ -93,6 +93,9 @@ def check(args):
     pins, native = load(args.pins), load(args.native)
     if pins.keys() != CASES or native.keys() != CASES:
         raise ValueError("incomplete TS replay")
+    cpu = load(args.cpu) if args.cpu else None
+    if cpu is not None and cpu.keys() != CASES:
+        raise ValueError("incomplete CPU replay")
     report, passed = compare(native, pins)
     for row in report:
         name = row["case"]
@@ -108,6 +111,19 @@ def check(args):
         row["passed"] &= (
             math.isfinite(row["ts_ha"]) and row["ts_ha"] <= CORRECTION_LIMITS["energy"]
         )
+        if cpu is not None:
+            errors = row["cpu_relative"] = {}
+            for key in ("energy", "forces", "stress", "ts_ha", "volumes", "ratios"):
+                a, b = actual[key], cpu[name][key]
+                if key in ("energy", "ts_ha"):
+                    a, b = [a], [b]
+                errors[key] = 0
+                for x, y in zip(a, b, strict=True):
+                    if not math.isfinite(x) or not math.isfinite(y) or (not y and x):
+                        raise ValueError(f"{name}: invalid or mismatched zero in {key}")
+                    if y:
+                        errors[key] = max(errors[key], abs(x - y) / abs(y))
+                row["passed"] &= errors[key] <= 1e-9
         passed &= row["passed"]
         print(json.dumps(row, allow_nan=False))
     raise SystemExit(not passed)
@@ -123,6 +139,7 @@ if __name__ == "__main__":
     replay = commands.add_parser("check")
     replay.add_argument("--pins", type=Path, required=True)
     replay.add_argument("--native", type=Path, required=True)
+    replay.add_argument("--cpu", type=Path, help="also check FP64 component parity")
     replay.set_defaults(function=check)
     args = parser.parse_args()
     args.function(args)

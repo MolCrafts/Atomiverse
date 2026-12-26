@@ -245,6 +245,33 @@ PW owns all transforms, force contractions and electronic iteration. The
 [independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md)
 demonstrates that extension without a new Driver or a copied solver.
 
+## Self-consistent TS dispersion
+
+Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
+is the absolute image-shell energy threshold in Hartree. Use restricted
+Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
+atomic density for each element (H through Ar). The dispersion potential
+changes the density during SCF. The explicit correction in
+`last_result().ts_energy_ha` is already included in the total energy.
+`ts_volumes` gives effective volumes in Bohr³ in atom order and
+`ts_ratios` divides them by the corresponding free-atom volumes.
+
+For a runnable silicon example, link this C++20 program against Atomiverse
+with PW enabled and run it from the source root with the repository root
+on the compiler include path. The example reads the same asymmetric Si₃
+deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).
+
+```cpp
+#include "regressions/pw/ts-dispersion/case.h"
+
+int main() {
+    char program[] = "silicon";
+    char deck[] = "tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in";
+    char* args[] = {program, deck};
+    return replay<ATV::cpu::pw::PW>(2, args);
+}
+```
+
 ## Implementation outline
 
 ```

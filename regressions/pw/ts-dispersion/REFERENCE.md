@@ -77,8 +77,8 @@ The client checks independent PW::run and PW::forces solves with a
 | Each compression-positive stress (eV/Å³), xx yy zz xy xz yz | 2e−3 | 2e−5 |
 
 The explicit TS energy limit is 1e−7 Ha. Each effective volume and
-effective/free ratio must agree to 1e−5 relative. For a future FP64 device
-comparison require 1e−9 relative to CPU energy, each force and each virial,
+effective/free ratio must agree to 1e−5 relative. For FP64 device
+comparisons require 1e−9 relative to CPU energy, each force and each virial,
 with exact equality for zero references. Negative controls on xminus-ts
 replace ratios by unity, suppress the SCF potential, omit the denominator
 derivative, remove self images or reverse the TS xy virial. The displaced
@@ -118,3 +118,32 @@ the negative cell derivative times the transposed cell divided by Ω.
 For N atoms, G grid points, M screened incidences and L shells, the first
 update costs O(G log G + M + N² L³). Cached saturated shells cost O(N²)
 each on later sweeps. Geometry storage is O(G + M + N² L) for L cached shells.
+
+
+## Device replay
+
+Link [cuda.cu](cuda.cu) as a CUDA C++20 executable named `ts_cuda` against
+the PW library. From the source root, with the CPU replay above in
+`$B/native.jsonl`, run
+
+```bash
+D=tools/qe_oracle/inputs/pw-ts-dispersion
+ts_cuda "$D"/*.in | grep '^{"case"' > "$B/device.jsonl"
+python -m tools.qe_oracle.pin_ts_dispersion check \
+  --pins regressions/pw/ts-dispersion/pins.jsonl \
+  --native "$B/device.jsonl" --cpu "$B/native.jsonl"
+```
+
+The same component limit applies to explicit TS energy, volumes and ratios.
+Stress and virial have identical relative errors at the same fixed cell.
+
+The device screens periodic cutoff boxes in parallel and scans the flags
+to compact each site's grid points. It sums the promolecule on the grid
+and uses segmented reductions for the volumes. Pair blocks split each
+shell into image tiles. A conditional graph repeats until the shell energy
+meets the tolerance. Each pair rechecks the face-height bound with its
+current radii before reusing unit-C6 moments. The bounded cache stores
+ten scalars per pair and cached shell. Uncached shells retain the full
+image sum. The potential and its adjoint use the same compact points.
+For C box candidates the setup costs O(C log N + G + N²) including
+site lookup, with O(C + G + N²) temporary space.
