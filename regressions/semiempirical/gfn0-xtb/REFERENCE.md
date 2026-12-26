@@ -70,6 +70,17 @@ geometry and checks conservation at both geometries. Switching off
 change only the total on line 2 of a scratch copy of the methanol pin
 to −7.5 Eh and pass the copied case directory to the client.
 
+For CPU overlap screening, a primitive pair with exponents \(a,b\)
+has a common factor \(\exp[-abR^2/(a+b)]\) in both its overlap and
+gradient. Beyond exponent 80 this factor is below \(2\times10^{-35}\).
+The fixed s and p basis contributes at most cubic powers of distance
+to the derivative. Both contractions omit these terms. Using the minimum
+exponent in each orbital gives a conservative check for the whole pair.
+This keeps the quadratic orbital pair traversal but avoids evaluating
+Gaussian products at long range. EEQ and dispersion retain their own
+distance dependence. The larger case below checks the resulting energy
+and gradient against the same xTB limits.
+
 The larger gradient input follows `benchmarks/perf/semiempirical/gfn0_water.h`.
 Repeat the pinned planar water at offsets
 `4 * (i % 4, (i // 4) % 4, i // 16)` Å for zero-based indices 0 through

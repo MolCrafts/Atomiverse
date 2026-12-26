@@ -41,6 +41,18 @@ TEST(GFN0, LaunchForceMatchesCentralFiniteDifference) {
     qm::expect_force_matches_central_fd<GFN0>(qm::make_water, 1e-4, 3e-5);
 }
 
+TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
+    auto f = qm::make_h2(25.0);
+    cpu::Context ctx;
+    GFN0 method;
+    method.with_forces = true;
+    method.build({ctx, f});
+    method.launch({ctx, f, 0, 0});
+    // At 47 bohr even diffuse H overlaps vanish, inside the 60 bohr D4 cutoff.
+    EXPECT_GT(f.span(kAtom_fx)[0], 0);
+    EXPECT_LT(f.span(kAtom_fx)[1], 0);
+}
+
 TEST(GFN0, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<GFN0>(qm::make_water);
 }

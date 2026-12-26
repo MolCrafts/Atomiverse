@@ -51,33 +51,32 @@ constexpr double kAatoau = units::kAngstromInBohr;
 
 using Grad3 = std::array<double, 3>;
 
-double ao_overlap(const AO& u, const double Ru[3], const AO& v,
-                  const double Rv[3]) {
-    double s = 0;
-    for (std::size_t i = 0; i < u.alp.size(); ++i)
-        for (std::size_t j = 0; j < v.alp.size(); ++j)
-            s += u.cont[i] * v.cont[j]
-                 * primitive_overlap(u.alp[i], Ru, u.L, v.alp[j], Rv, v.L);
-    return s;
-}
+// The s/p overlap and its first derivative contain at most a cubic
+// polynomial times exp(-ab R²/(a+b)). At exponent 80 the Gaussian is
+// below 2e-35. Screen both contractions with the same exponent bound.
+constexpr double kOverlapExponent = 80.0;
 
-void ao_overlap_grad(const AO& u, const double Ru[3], const AO& v,
-                     const double Rv[3], double& s, double ds_dRu[3]) {
-    s = 0;
-    ds_dRu[0] = ds_dRu[1] = ds_dRu[2] = 0;
+double ao_overlap(const AO& u, const double Ru[3], const AO& v,
+                  const double Rv[3], double r2, Grad3* derivative = nullptr) {
+    double s = 0;
     for (std::size_t i = 0; i < u.alp.size(); ++i) {
         for (std::size_t j = 0; j < v.alp.size(); ++j) {
-            double sp = 0;
-            double dsp[3];
-            primitive_overlap_grad(u.alp[i], Ru, u.L, v.alp[j], Rv, v.L, sp,
-                                   dsp);
+            const double a = u.alp[i], b = v.alp[j];
+            if (a * b * r2 > kOverlapExponent * (a + b))
+                continue;
             const double c = u.cont[i] * v.cont[j];
-            s += c * sp;
-            ds_dRu[0] += c * dsp[0];
-            ds_dRu[1] += c * dsp[1];
-            ds_dRu[2] += c * dsp[2];
+            if (derivative) {
+                double sp, dsp[3];
+                primitive_overlap_grad(a, Ru, u.L, b, Rv, v.L, sp, dsp);
+                s += c * sp;
+                for (int k = 0; k < 3; ++k)
+                    (*derivative)[k] += c * dsp[k];
+            } else {
+                s += c * primitive_overlap(a, Ru, u.L, b, Rv, v.L);
+            }
         }
     }
+    return s;
 }
 
 // dcndr[moved * n_at + cn_atom][xyz] = d CN_{cn_atom} / d R_{moved,xyz}
@@ -442,6 +441,12 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     const int nao = static_cast<int>(aos.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
     linalg::RealMatrix S = xt::zeros<double>({nao, nao});
+    // R² > 80/min(a) + 80/min(b) excludes every primitive pair.
+    std::vector<double> extent;
+    extent.reserve(aos.size());
+    for (const auto& ao : aos)
+        extent.push_back(kOverlapExponent
+                         / *std::min_element(ao.alp.begin(), ao.alp.end()));
     // Each AO pair owns both symmetric entries. Distribute the triangular
     // rows cyclically to balance the number of overlap integrals.
 #pragma omp parallel for schedule(static, 1) if (nao > 64)
@@ -464,8 +469,10 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                 const double d = Ri[k] - Rj[k];
                 r2 += d * d;
             }
+            if (r2 > extent[mu] + extent[nu])
+                continue;
             const double r = std::sqrt(r2);
-            const double sij = ao_overlap(u, Ri, v, Rj);
+            const double sij = ao_overlap(u, Ri, v, Rj, r2);
             const double km =
                 internal::hamiltonian_scale(u, v, ei.en_ham - ej.en_ham);
             const double hjj = se[static_cast<std::size_t>(v.atom)]
@@ -482,9 +489,10 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             H(mu, nu) = H(nu, mu) = hav * shpoly * sij;
         }
     }
-    auto sol = linalg::diagonalize_fock_generalized(H, S);
-    const auto& eps = sol.first;
-    const auto& C = sol.second;
+    linalg::GeneralizedEigenSolver solver(nao);
+    solver.solve(H, S);
+    const auto& eps = solver.eigenvalues();
+    const auto& C = solver.eigenvectors();
     double e_ev = 0;
     for (int o = 0; o < n_occ; ++o)
         e_ev += 2.0 * eps(o);
@@ -531,15 +539,22 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
                    [static_cast<std::size_t>(u.shell)];
         const double hii = se[static_cast<std::size_t>(iat)]
                              [static_cast<std::size_t>(u.shell)];
-        for (int nu = 0; nu < nao; ++nu) {
+        for (int nu = 0; nu < mu; ++nu) {
             const auto& v = aos[static_cast<std::size_t>(nu)];
             const int jat = v.atom;
-            if (jat >= iat)
+            if (jat == iat)
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(iat)];
             const auto& ej = *el[static_cast<std::size_t>(jat)];
             const double* Ri = xyz[static_cast<std::size_t>(iat)].data();
             const double* Rj = xyz[static_cast<std::size_t>(jat)].data();
+            double r2 = 0;
+            for (int k = 0; k < 3; ++k) {
+                const double d = Ri[k] - Rj[k];
+                r2 += d * d;
+            }
+            if (r2 > extent[mu] + extent[nu])
+                continue;
             const double km =
                 internal::hamiltonian_scale(u, v, ei.en_ham - ej.en_ham);
             const double hjj = se[static_cast<std::size_t>(jat)]
@@ -550,9 +565,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             dshell_poly(ei.shell_poly[u.ang], ej.shell_poly[v.ang],
                         ei.rad_ang * kAatoau, ej.rad_ang * kAatoau, Ri, Rj,
                         shpoly, dsh);
-            double sij = 0;
-            double ds[3];
-            ao_overlap_grad(u, Ri, v, Rj, sij, ds);
+            Grad3 ds{};
+            const double sij = ao_overlap(u, Ri, v, Rj, r2, &ds);
             const double Pij = P(nu, mu) * kGfn0EvToAu;
             const double Hij = hav * shpoly;
             const double HPij = Hij * Pij;
