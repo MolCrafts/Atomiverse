@@ -8,6 +8,7 @@ namespace {
 using ATV::cuda::semiempirical::AM1;
 
 TEST(AM1, ConstructorRejectsUnsupportedSpin) {
+    EXPECT_THROW(AM1(1, 3), std::invalid_argument);
     EXPECT_THROW(AM1(0, 0), std::invalid_argument);
     EXPECT_THROW(AM1(0, 34), std::invalid_argument);
     if constexpr (ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::Double

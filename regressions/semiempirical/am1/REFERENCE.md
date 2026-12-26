@@ -535,6 +535,14 @@ library operations. A sticky failure or an exhausted budget prevents
 publication and history commit. One warp differentiates each unique pair
 with the spin-resolved exchange weight above.
 
+The CUDA triplet constructor check applies to RM1 and to AM1 outside
+FP64. In FP64, neutral standalone AM1 must accept multiplicity 3 for
+the pinned CH₂ triplet. The constructor rejects charged triplets.
+Only the Frame supplies the electron count, so the replay checks that
+`run` rejects triplet H (too few electrons) and triplet CH₃ (odd electron
+count). It also checks that mounting the valid CH₂ triplet in
+`Evaluate` fails because unrestricted AM1 requires a standalone solve.
+
 The unrestricted replay is independent of the closed-shell cases in
 `python_nddo.py`. It compares cold and warm energies, warm forces and
 forces after recovery from a one-iteration failure. For the H doublet and
