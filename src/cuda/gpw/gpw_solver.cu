@@ -2479,13 +2479,7 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
     int images[3];
     pair_image_counts(cell_, periodic, std::max(2 * rmax, drmax + rmax),
                       images);
-    std::vector<const GpwAtom*> all;
-    all.reserve(atoms.size());
-    bool any_nonlocal = false;
-    for (const auto& atom : atoms) {
-        all.push_back(&atom);
-        any_nonlocal |= !atom.nonlocal.empty();
-    }
+    const auto centers = cpu::gpw::internal::vpp_centers(atoms, analytic_loc);
     std::vector<internal::AoForceEntry> entries;
     // Reserve a small streaming prefix, never a Nat*nb*nb tensor.
     entries.reserve(
@@ -2499,8 +2493,8 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
                     contracted_ST_periodic(derivative[mu][k], basis[nu], cell_,
                                            images, reach, overlap, kinetic);
                     const double v =
-                        (any_nonlocal || analytic_loc)
-                            ? vpp_images(derivative[mu][k], basis[nu], all,
+                        !centers.empty()
+                            ? vpp_images(derivative[mu][k], basis[nu], centers,
                                          cell_, images, reach, analytic_loc)
                             : 0;
                     const double s = 2 * overlap, p = -2 * kinetic - 2 * v;
@@ -2508,8 +2502,7 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
                         entries.push_back({3 * a + k, mu + nu * nb, s, p});
                 }
             // Exact-zero absence of a GTH operator is not numerical screening.
-            if (atoms[a].nonlocal.empty()
-                && (!analytic_loc || atoms[a].cloc.empty()))
+            if (!cpu::gpw::internal::has_vpp_operator(atoms[a], analytic_loc))
                 continue;
             const std::vector<const GpwAtom*> only = {&atoms[a]};
             for (int mu = 0; mu < nb; ++mu)

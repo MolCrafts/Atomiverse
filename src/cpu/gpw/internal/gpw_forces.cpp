@@ -187,7 +187,7 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
                   const int m[3], double reach, bool with_local) {
-    if (a.empty() || b.empty())
+    if (centers.empty() || a.empty() || b.empty())
         return 0.0;
     const double* ac = a[0].center;
     const double* bc = b[0].center;
@@ -508,16 +508,7 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         profile ? ForceClock::now() : ForceClock::time_point{};
     // ── AO-basis Pulay terms (periodic image sums) ──────────────────────────
     // Use P_tot for kinetic / V_pp (spin-independent operators).
-    // Grid-local terms are differentiated separately. Only centers with
-    // an analytic local term or nonlocal projectors contribute to vpp_images.
-    const auto has_operator = [analytic_loc](const GpwAtom& atom) {
-        return !atom.nonlocal.empty() || (analytic_loc && !atom.cloc.empty());
-    };
-    std::vector<const GpwAtom*> centers;
-    centers.reserve(atoms.size());
-    for (const auto& atom : atoms)
-        if (has_operator(atom))
-            centers.push_back(&atom);
+    const auto centers = vpp_centers(atoms, analytic_loc);
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
@@ -543,7 +534,7 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                                           analytic_loc);
                 }
             }
-            if (!has_operator(atoms[A])) {
+            if (!has_vpp_operator(atoms[A], analytic_loc)) {
                 forces[A][k] = f;
                 continue;
             }
@@ -1479,6 +1470,20 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 }
 
 } // namespace
+
+bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc) {
+    return !atom.nonlocal.empty() || (analytic_loc && !atom.cloc.empty());
+}
+
+std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms,
+                                        bool analytic_loc) {
+    std::vector<const GpwAtom*> centers;
+    centers.reserve(atoms.size());
+    for (const auto& atom : atoms)
+        if (has_vpp_operator(atom, analytic_loc))
+            centers.push_back(&atom);
+    return centers;
+}
 
 /// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ for one spin channel.
 RealMatrix energy_weighted_gamma(const RealMatrix& C,

@@ -540,9 +540,7 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
     const auto& radii = geometry.ao.radii;
     const auto* mimg = geometry.ao.mimg;
 
-    std::vector<const GpwAtom*> all(atoms.size());
-    for (std::size_t a = 0; a < atoms.size(); ++a)
-        all[a] = &atoms[a];
+    const auto centers = vpp_centers(atoms, analytic_loc);
 
     // One-electron: Tr(Ptot T) + Tr(Ptot V_pp) − Tr(Wtot S) (Pulay).
     // RKS: Ptot = P (closed-shell total), Wtot = W.
@@ -570,8 +568,8 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
             contracted_ST_periodic(basis[mu], basis[nu], cell.data(), mimg,
                                    reach, s, t);
             const double vpp =
-                vpp_images(basis[mu], basis[nu], all, cell.data(), mimg, reach,
-                           analytic_loc);
+                vpp_images(basis[mu], basis[nu], centers, cell.data(), mimg,
+                           reach, analytic_loc);
             const double p_tot =
                 uks ? (P(mu, nu) + (*P_beta)(mu, nu)) : P(mu, nu);
             const double w_tot =

@@ -52,6 +52,13 @@ namespace internal {
 /// @brief Center derivative of one contracted Gaussian along axis k.
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
 
+/// @brief Whether this ion contributes an AO operator outside the grid.
+bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc);
+
+/// @brief Borrow contributing GTH centers in atom order for Γ forces and strain.
+std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms,
+                                        bool analytic_loc);
+
 /// @brief Γ GTH force integral over ket images within reach [Bohr].
 /// Use the same compiled product-center arithmetic for CPU and CUDA setup.
 /// Rounding at a half-cell boundary can switch the nearest projector image.
