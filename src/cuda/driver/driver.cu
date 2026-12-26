@@ -1373,6 +1373,7 @@ template class Driver<gpw::Phase, cuda::device_tag>;
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 template class Driver<nddo::Phase, cuda::device_tag>;
+template class Driver<scc::Phase, cuda::device_tag>;
 #endif
 
 } // namespace ATV
