@@ -24,6 +24,7 @@ namespace ATV::cuda::internal {
 /// @param stress Six-component virial accumulator [eV]; null skips it.
 /// @param stream Stream to enqueue on.
 void launch_lj_tail(const Box& box, const LJTail& tail, EnergyTerm energy,
-                    acc_t* stress, cudaStream_t stream);
+                    acc_t* stress, cudaStream_t stream,
+                    const int* enabled = nullptr);
 
 } // namespace ATV::cuda::internal
