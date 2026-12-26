@@ -412,7 +412,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 finite_diff = importlib.import_module("pyscf.tools.finite_diff")
                 gradient = solver.nuc_grad_method()
                 gradient.grid_response = row.model["grid_response"]
-                tensor = finite_diff.kernel(gradient, displacement=row.model["step_bohr"])
+                tensor = finite_diff.kernel(
+                    gradient, displacement=row.model["step_bohr"]
+                )
                 size = 3 * mol.natm
                 matrix = tensor.transpose(0, 2, 1, 3).reshape(size, size)
                 observables["hessian_ev_a2"] = (

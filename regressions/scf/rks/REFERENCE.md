@@ -526,7 +526,7 @@ No optimize pass required (ratio ≤ 10).
 Nuclear Hessian of the restricted Kohn–Sham energy via central finite
 difference of the **analytic** RKS nuclear forces (`RKS::forces` / KS
 gradient with grid-response XC), LSDA (Slater–VWN5) / STO-3G on water.
-Public API: `cpu::scf::RKS{XCType::LSDA}.hessian(frame)`. Observable is the
+Public API: `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)`. Observable is the
 dense Cartesian Hessian in eV/Å² (Frame/vib contract).
 
 Full analytic CPKS (PySCF `hessian.RKS` closed form with nuclear XC second
@@ -617,6 +617,31 @@ Gated Cartesian elements (eV/Å²) — FD twin pin:
 | \(H_{zz}(5,5)\) | +26.895192808433 |
 | \(H_{yy}(7,7)\) | +47.406666805220 |
 | \(H_{zz}(8,8)\) | +26.895192389626 |
+
+### Python replay and moving-grid comparison
+
+From the repository root, run the independent pin and the public comparison
+with PySCF 2.15.1 and an HF-enabled Python installation.
+
+```bash
+python tools/pyscf_oracle/pin_ks_hessian.py --cases water --mode both
+python -m benchmarks.compare.ks_hessian --system water --threads 4
+```
+
+`hessian_2.14.0.json` transcribes the 14 archived (row, column, eV/Å²)
+triples and reference energy above. The energy must agree within
+1e-6 Ha. `hessian_2.15.1.jsonl` records two independent PySCF runs.
+The archived replay starts each SCF afresh with the default gradient.
+The matched calculation uses `pyscf.tools.finite_diff.kernel` on
+`mf.nuc_grad_method()` with grid response enabled, level 3 and no density
+pruning. Its scanner reuses the preceding solution. The Python call
+`RKS.hessian(frame)` uses MINAO for the reference and
+a fresh MINAO guess at each displacement.
+
+Compare every entry of the 9 × 9 matrix to the live moving-grid result
+within 0.02 eV/Å². Require a maximum antisymmetric residual of 1e-8 eV/Å²
+and reject a sign-reversed matrix. The benchmark row
+`rks.lsda.sto3g.hessian` also exercises ethane.
 
 ### Tolerance and its rationale
 

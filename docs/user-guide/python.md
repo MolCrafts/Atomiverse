@@ -593,6 +593,16 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
+**Cartesian Hessians.** Call `ks.hessian(frame)` on
+[RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
+[UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
+independent symmetric float64 array in eV/Å². Index `3*a + i` selects
+atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
+analytic forces at 6N displaced geometries and restores the reference
+energy. It leaves the frame's positions and forces unchanged. Use an
+exact-integral method with analytic forces. A failed SCF raises
+`RuntimeError`. This calculation does not produce frequencies or modes.
+
 **Open shells.** For `UHF` / `UKS` the α/β split is resolved at `run` /
 `forces` time from N_e = ΣZ − charge and the multiplicity M = 2S + 1 (S is
 the total spin: M = 1 singlet, 2 doublet, 3 triplet), as

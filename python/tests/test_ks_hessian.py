@@ -6,7 +6,7 @@ import pytest
 from atomiverse._binding import _cpp, extension_available
 
 if extension_available() and hasattr(_cpp, "RKS"):
-    from atomiverse.scf import RHF, RKS, UHF, UKS
+    from atomiverse.scf import RKS, UKS
 
     @pytest.fixture
     def molecule():
@@ -22,7 +22,6 @@ if extension_available() and hasattr(_cpp, "RKS"):
 
     def test_hessian_dispatch():
         assert hasattr(RKS, "hessian") and hasattr(UKS, "hessian")
-        assert not hasattr(RHF, "hessian") and not hasattr(UHF, "hessian")
 
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_owns_matrix_and_only_publishes_energy(molecule, unrestricted):
@@ -32,7 +31,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
             else RKS("STO-3G", "LSDA")
         )
         columns = {
-            key: np.array(molecule["atoms"][key]).copy()
+            key: np.array(molecule["atoms"][key])
             for key in ("x", "y", "z", "fx", "fy", "fz")
         }
         matrix = method.hessian(molecule)

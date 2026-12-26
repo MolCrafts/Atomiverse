@@ -41,6 +41,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::UKS
 
+::: ATV::cpu::scf::Hessian
+
 ::: ATV::cpu::scf::SlaterDeterminant
 
 ::: ATV::cpu::scf::SpinType
