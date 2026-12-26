@@ -528,16 +528,22 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         profile ? ForceClock::now() : ForceClock::time_point{};
     // ── AO-basis Pulay terms (periodic image sums) ──────────────────────────
     // Use P_tot for kinetic / V_pp (spin-independent operators).
-    std::vector<const GpwAtom*> all(static_cast<std::size_t>(na));
-    for (int atom = 0; atom < na; ++atom)
-        all[static_cast<std::size_t>(atom)] = &atoms[atom];
+    // Grid-local terms are differentiated separately. Only centers with
+    // an analytic local term or nonlocal projectors contribute to vpp_images.
+    const auto has_operator = [analytic_loc](const GpwAtom& atom) {
+        return !atom.nonlocal.empty() || (analytic_loc && !atom.cloc.empty());
+    };
+    std::vector<const GpwAtom*> centers;
+    centers.reserve(atoms.size());
+    for (const auto& atom : atoms)
+        if (has_operator(atom))
+            centers.push_back(&atom);
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
     for (int A = 0; A < na; ++A) {
         for (int k = 0; k < 3; ++k) {
             double f = 0.0;
-            const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
 
             for (int mu = atom_off[A]; mu < atom_off[A + 1]; ++mu) {
                 const GridBasisFunction& dmu = dphi[mu][k];
@@ -550,12 +556,18 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                                            mimg, reach, s, t);
                     f += 2.0 * (*W_use)(mu, nu) * s; // + W dS (+U fold inside)
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
-                    f -= 2.0 * Ptot(mu, nu)
-                         * vpp_images(dmu, basis[nu], all, geometry.cell.data(),
-                                      mimg, reach,
-                                      analytic_loc); // - P dV_pp(basis)
+                    if (!centers.empty())
+                        f -= 2.0 * Ptot(mu, nu)
+                             * vpp_images(dmu, basis[nu], centers,
+                                          geometry.cell.data(), mimg, reach,
+                                          analytic_loc);
                 }
             }
+            if (!has_operator(atoms[A])) {
+                forces[A][k] = f;
+                continue;
+            }
+            const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
             // GTH operator-center derivative (∂_C, trans. inv.): +2 Σ_{μ,ν} P dμ·v_A·ν.
             for (int mu = 0; mu < nb; ++mu) {
                 const GridBasisFunction& dmu = dphi[mu][k];
