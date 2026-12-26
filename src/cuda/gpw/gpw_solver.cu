@@ -2142,11 +2142,22 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                     wpack.d_V(), stream);
     };
 
-    // Boundary-only V download (final payload / max_iter==0). Not mid-SCF.
-    auto download_V_host = [&]() -> RealMatrix {
-        RealMatrix V = xt::zeros<double>({nb, nb});
-        wpack.download_V(V.data());
-        return V;
+    // Fixed-density and iterative runs both assemble H on the device.
+    auto download_hamiltonian = [&](const double* alpha,
+                                    const double* beta = nullptr) {
+        result_.H_ks = xt::zeros<double>({nb, nb});
+        check_cuda(cudaMemcpyAsync(result_.H_ks.data(), alpha, mat_bytes,
+                                   cudaMemcpyDeviceToHost, stream),
+                   "final H_ks payload");
+        if (beta) {
+            result_.H_ks_beta = xt::zeros<double>({nb, nb});
+            check_cuda(cudaMemcpyAsync(result_.H_ks_beta.data(), beta,
+                                       mat_bytes, cudaMemcpyDeviceToHost,
+                                       stream),
+                       "final H_ks beta payload");
+        }
+        check_cuda(cudaStreamSynchronize(stream),
+                   "final accepted-state payload fence");
     };
 
     // ── Collinear UKS (Padé LSD / spin GGA; dual device DIIS, single grid) ──
@@ -2239,14 +2250,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             energies.download(result_, workspace, ks_sg.get(), true);
             result_.P = Pa;
             result_.P_beta = Pb;
-            // Boundary host H.
-            const RealMatrix Vb =
-                download_V_host(); // last integration was beta
-            // Rebuild Va: integrate alpha for host H (boundary only).
-            integrate_compact(ks_sg->d_veff());
-            const RealMatrix Va = download_V_host();
-            result_.H_ks = H0 + Va;
-            result_.H_ks_beta = H0 + Vb;
+            download_hamiltonian(d_Ha, d_Hb);
             result_.S = S;
             result_.converged = true;
             result_.iters = 0;
@@ -2288,17 +2292,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             // belongs to the final physical orbitals, even for a partial SCF.
             ao_a.download_P(Pa.data());
             ao_b.download_P(Pb.data());
-            // H_ks: boundary D2H of assembled device H (no host H0+V rebuild).
-            result_.H_ks = xt::zeros<double>({nb, nb});
-            result_.H_ks_beta = xt::zeros<double>({nb, nb});
-            check_cuda(cudaMemcpyAsync(result_.H_ks.data(), d_Ha, mat_bytes,
-                                       cudaMemcpyDeviceToHost, stream),
-                       "D2H H_ks alpha payload");
-            check_cuda(cudaMemcpyAsync(result_.H_ks_beta.data(), d_Hb,
-                                       mat_bytes, cudaMemcpyDeviceToHost,
-                                       stream),
-                       "D2H H_ks beta payload");
-            check_cuda(cudaStreamSynchronize(stream), "sync UKS H_ks payload");
+            download_hamiltonian(d_Ha, d_Hb);
             result_.s2 = spin_contamination_s2(result_.C, result_.C_beta, S,
                                                n_alpha, n_beta);
             result_.P = Pa;
@@ -2406,9 +2400,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         build_energy_device(true);
         energies.download(result_, workspace, host_mg ? nullptr : fine, false);
         result_.P = P;
-        // Boundary: host H for last_result.
-        const RealMatrix Vgrid = download_V_host();
-        result_.H_ks = H0 + Vgrid;
+        download_hamiltonian(d_H_work);
         result_.S = S;
         result_.converged = true;
         result_.iters = 0;
@@ -2461,12 +2453,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                      result_.C.data());
             ao_scf.download_P(P.data());
         }
-        result_.H_ks = xt::zeros<double>({nb, nb});
-        check_cuda(cudaMemcpyAsync(result_.H_ks.data(), d_H_work, mat_bytes,
-                                   cudaMemcpyDeviceToHost, stream),
-                   "final H_ks payload");
-        check_cuda(cudaStreamSynchronize(stream),
-                   "final accepted-state payload fence");
+        download_hamiltonian(d_H_work);
         result_.P = P;
         result_.S = S;
         if (live_force) {
