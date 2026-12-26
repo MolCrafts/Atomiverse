@@ -844,9 +844,11 @@ print(oh.spin_contamination())  # about 0.003255
 ```
 
 You can read both values repeatedly after `run(frame)` or `forces(frame)`.
+For UKS, a successful `scf.Hessian(ks).run(frame)` also makes both values
+available for the restored reference geometry.
 Before the first converged calculation and after a failed or unconverged
 attempt, either call raises `RuntimeError`. Each new attempt invalidates the
-previous result.
+previous result, even if the Hessian call fails while reading the frame.
 
 ### Closed-shell excitation spectra
 

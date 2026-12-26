@@ -345,31 +345,37 @@ void bind_single_point(
 
 /// The Python Hessian keeps its reference alive via nb::keep_alive.
 struct KsHessian {
-    std::variant<ATV::cpu::scf::RKS*, ATV::cpu::scf::UKS*> reference;
+    std::variant<MethodHandle<ATV::cpu::scf::RKS>*,
+                 MethodHandle<ATV::cpu::scf::UKS>*>
+        reference;
 
     template <typename Method>
-    explicit KsHessian(MethodHandle<Method>& ks) : reference(&ks.method) {}
+    explicit KsHessian(MethodHandle<Method>& ks) : reference(&ks) {}
 
     auto run(nb::object frame) const {
-        auto fref = borrow_molpy_frame(frame);
-        auto work = ATV::cpu::from_molpy(*fref);
-        ATV::cpu::vib::HessianResult result;
-        {
-            nb::gil_scoped_release release;
-            std::visit(
-                [&]<typename Method>(Method* method) {
-                    result = ATV::cpu::scf::Hessian<Method>{*method}.run(work);
-                    if (!method->converged())
+        return std::visit(
+            [&]<typename Method>(MethodHandle<Method>* ks) {
+                ks->completed = false;
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::vib::HessianResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result =
+                        ATV::cpu::scf::Hessian<Method>{ks->method}.run(work);
+                    if (!ks->method.converged())
                         throw std::runtime_error(
                             "Hessian::run: restored SCF did not converge");
-                },
-                reference);
-        }
-        // Displaced forces belong only to the private work frame.
-        frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
-        const auto& h = result.hessian;
-        return to_matrix_array({h.data(), h.size()}, h.shape()[0],
-                               h.shape()[1]);
+                }
+                // Displaced forces belong only to the private work frame.
+                frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
+                const auto& h = result.hessian;
+                auto matrix = to_matrix_array({h.data(), h.size()},
+                                              h.shape()[0], h.shape()[1]);
+                ks->completed = true;
+                return matrix;
+            },
+            reference);
     }
 };
 
