@@ -286,6 +286,8 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
 _MC_NAMES: tuple[str, ...] = (
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",
