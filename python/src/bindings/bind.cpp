@@ -84,6 +84,9 @@ void bind_mc(nb::module_& m);
 #ifdef ATV_HAS_MINIMIZER
 void bind_minimizer(nb::module_& m);
 #endif
+#ifdef ATV_HAS_PATH
+void bind_path(nb::module_& m);
+#endif
 #ifdef ATV_HAS_VIB
 void bind_vib(nb::module_& m);
 #endif
@@ -489,6 +492,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MINIMIZER
     bind_minimizer(m);
+#endif
+#ifdef ATV_HAS_PATH
+    bind_path(m);
 #endif
 #ifdef ATV_HAS_VIB
     bind_vib(m);

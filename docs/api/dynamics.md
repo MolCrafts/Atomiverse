@@ -417,3 +417,33 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::vib::PhononDispersion
 
 ::: ATV::cpu::vib::PhononDispersionResult
+
+## Nudged elastic bands
+
+`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
+Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
+`run(initial_frame, max_iter)`. Both Frames need the same declared units,
+box, unique atom tags, atom types and species where supplied, and matching
+bonds. Supply bond topology only. Interpolation follows Cartesian positions
+in initial tag order. Choose periodic images before calling the method.
+At an energy extremum, the tangent uses the ratio of the two energy
+differences. Short image spacing alone does not invalidate the direction.
+An undefined tangent raises `ValueError`, for example when three consecutive
+images have equal energies or the weighted displacements cancel.
+
+The image count includes both endpoints and must be at least three.
+The spring constant has units of energy per squared length. Band L-BFGS
+retains `memory` curvature pairs and limits each Cartesian displacement to
+`max_step` in length units. After `climb_after` ordinary iterations the
+highest interior image climbs. Its zero-based `climbing_image` index is
+−1 while inactive. Convergence requires every interior atomic projected
+force norm below `ftol` (energy per length) and an active climber when
+requested. The return value is `iterations`. Read `converged` and `images`
+for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+
+::: ATV::cpu::PathDriver
+
+::: ATV::cpu::path::NebCoupling
+
+::: ATV::cpu::path::BandLBFGS
