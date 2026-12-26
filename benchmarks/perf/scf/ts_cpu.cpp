@@ -1,5 +1,5 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
-#include "water_chain.h"
+#include "ts.h"
 namespace {
 using namespace ATV;
 using namespace atv_perf;
@@ -10,26 +10,7 @@ ATV_PERF_CASE(s, {"scf.ts-cpu",
                   {"warm"},
                   0.03,
                   1e-4}) {
-    const int waters = s.size(4);
-    if (waters < 1)
-        throw UsageError("positive water count required");
-    auto frame = water_chain::make(waters);
-    frame.box = cpu::Box{};
-    cpu::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, water_chain::kScfTol,
-                     water_chain::kMaxIterations);
-    cpu::scf::TkatchenkoScheffler ts(hf, .94, 20);
-    auto run = [&] {
-        hf.reset_history();
-        ts.run(frame);
-    };
-    s.warmup(run);
-    s.measure(1, "call", run);
-    if (!std::isfinite(ts.correction.energy))
-        throw std::runtime_error("nonfinite TS energy");
-    s.metric("atoms", 3 * waters, "count");
-    s.metric("iterations", hf.iterations(), "count");
-    s.metric("grid_points", ts.grid_points, "count");
-    s.metric("nao", 7 * waters, "count");
-    s.metric("occupied_virtual", 10 * waters * waters, "count");
+    water_chain::measure_ts<cpu::scf::RHF, cpu::scf::TkatchenkoScheffler>(
+        s, [](auto& hf, auto&) { hf.reset_history(); });
 }
 } // namespace

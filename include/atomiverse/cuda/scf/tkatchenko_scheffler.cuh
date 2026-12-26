@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
 namespace ATV::cuda::scf {
@@ -15,14 +16,7 @@ class TkatchenkoScheffler {
     /// @return RHF + TS energy [eV] and forces [eV/Å].
     cpu::scf::GradientResult run(cpu::Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.
-    struct Atom {
-        double volume; ///< Hirshfeld third-moment ratio.
-        double alpha;  ///< Polarizability [Bohr³].
-        double c6;     ///< C6 [Ha Bohr⁶].
-        double radius; ///< Effective radius [Bohr].
-        double
-            adjoint; ///< Energy derivative with respect to volume ratio [Ha].
-    };
+    using Atom = cpu::scf::TkatchenkoScheffler::Atom;
     std::size_t grid_points = 0; ///< Signed quadrature size before screening.
     std::vector<Atom> atoms;     ///< Scaled parameters of the last calculation.
     cpu::scf::GradientResult correction; ///< TS alone [eV and eV/Å].

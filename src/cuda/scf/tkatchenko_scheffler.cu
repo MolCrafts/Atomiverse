@@ -1,13 +1,11 @@
+#include "atomiverse/cpu/scf/internal/ts_host.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/scf/internal/ts_grid.cuh"
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
 namespace ATV::cuda::scf {
 TkatchenkoScheffler::TkatchenkoScheffler(RHF& hf, double sr, double damping)
     : hf_(hf), sr_(sr), damping_(damping) {
-    if (!std::isfinite(sr) || sr <= 0 || !std::isfinite(damping)
-        || damping <= 0)
-        throw std::invalid_argument(
-            "TS requires finite positive damping parameters");
+    cpu::scf::internal::validate_ts_damping(sr, damping);
 }
 cpu::scf::GradientResult TkatchenkoScheffler::run(cpu::Frame& frame) {
     if (units::needs_conversion(frame, "electronic"))
@@ -23,16 +21,7 @@ cpu::scf::GradientResult TkatchenkoScheffler::run(cpu::Frame& frame) {
     grid.prepare(reference, nullptr);
     grid.evaluate(reference);
     grid.retrieve(*this);
-    result.energy += correction.energy;
-    result.forces += correction.forces;
-    frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = result.energy;
-    int d = 0;
-    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
-        auto column = frame.span(key);
-        for (size_t i = 0; i < frame.nlocal(); i++)
-            column[i] = result.forces(i, d);
-        ++d;
-    }
+    cpu::scf::internal::apply_ts_correction(frame, result, correction);
     return result;
 }
 } // namespace ATV::cuda::scf
