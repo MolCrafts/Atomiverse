@@ -68,7 +68,6 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
-#include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
@@ -76,6 +75,7 @@
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
+#include "internal/compact_grid.cuh"
 
 #include <algorithm>
 #include <array>
@@ -157,13 +157,8 @@ constexpr double kDiisAscentResetHa = 1.0e-3;
 /// Matches CPU product mass-margin drop (multigrid.cpp); drop monoms below
 /// `eps * kProductMassMargin` when packing live density weights.
 constexpr double kProductMassMargin = 1.0e-4;
-/// Fine-level monom sphere eps factor (product-collocate-pbc Si charge hold).
-constexpr double kSphereRadiusEpsFine = kProductMassMargin;
-/// Coarse-level monom sphere eps factor. Matches CPU collint `kProductWindowEps`
-/// (multigrid.cpp) — monom continuous lacks cmax refine, so fine stays
-/// mass-margin (product-si); coarse uses collint-class 0.02 with group mag +
-/// group Ltot (L_win). Not an eps-fit scan: same constant as host collint.
-constexpr double kSphereRadiusEpsCoarse = 2.0e-2;
+/// All multigrid levels use the collint window from cpu/gpw/internal/multigrid.cpp.
+constexpr double kProductWindowEps = 2.0e-2;
 
 void check_cuda(cudaError_t e, const char* what) {
     if (e != cudaSuccess)
@@ -402,11 +397,6 @@ cpu::xc::XCType to_ks_xc(cpu::xc::XCType xc) {
 struct DeviceKsBuffers {
     double* d_n_ion = nullptr;
     double* d_v_loc = nullptr;
-    DeviceProduct* d_prods = nullptr;   ///< RKS products / UKS α
-    DeviceProduct* d_prods_b = nullptr; ///< UKS β products
-    double* d_acc = nullptr;            ///< RKS acc / UKS α
-    double* d_acc_b = nullptr;          ///< UKS β acc
-    int nprod_cap = 0;
     long npts = 0;
 
     void alloc_grids(long n) {
@@ -416,31 +406,6 @@ struct DeviceKsBuffers {
         check_cuda(ATV::cuda::device_malloc(&d_n_ion, bytes), "malloc d_n_ion");
         check_cuda(ATV::cuda::device_malloc(&d_v_loc, bytes), "malloc d_v_loc");
     }
-    void ensure_prods(int nprod, bool uks = false) {
-        if (nprod <= nprod_cap && (!uks || d_prods_b != nullptr))
-            return;
-        free_prods();
-        nprod_cap = nprod;
-        if (nprod <= 0)
-            return;
-        check_cuda(
-            ATV::cuda::device_malloc(&d_prods, static_cast<size_t>(nprod)
-                                                   * sizeof(DeviceProduct)),
-            "malloc d_prods");
-        check_cuda(ATV::cuda::device_malloc(&d_acc, static_cast<size_t>(nprod)
-                                                        * sizeof(double)),
-                   "malloc d_acc");
-        if (uks) {
-            check_cuda(ATV::cuda::device_malloc(&d_prods_b,
-                                                static_cast<size_t>(nprod)
-                                                    * sizeof(DeviceProduct)),
-                       "malloc d_prods_b");
-            check_cuda(
-                ATV::cuda::device_malloc(&d_acc_b, static_cast<size_t>(nprod)
-                                                       * sizeof(double)),
-                "malloc d_acc_b");
-        }
-    }
     void free_grids() {
         if (d_n_ion)
             cudaFree(d_n_ion);
@@ -449,25 +414,29 @@ struct DeviceKsBuffers {
         d_n_ion = d_v_loc = nullptr;
         npts = 0;
     }
-    void free_prods() {
-        if (d_prods)
-            cudaFree(d_prods);
-        if (d_prods_b)
-            cudaFree(d_prods_b);
-        if (d_acc)
-            cudaFree(d_acc);
-        if (d_acc_b)
-            cudaFree(d_acc_b);
-        d_prods = d_prods_b = nullptr;
-        d_acc = d_acc_b = nullptr;
-        nprod_cap = 0;
-    }
-    void free() {
-        free_grids();
-        free_prods();
-    }
-    ~DeviceKsBuffers() { free(); }
+    ~DeviceKsBuffers() { free_grids(); }
 };
+
+// Adjoint of compact_density on the same screened AO support. One thread
+// accumulates a grid point's weighted outer product into the AO potential.
+__global__ void compact_potential(internal::DeviceCbgView grid, int nb,
+                                  double weight, const double* potential,
+                                  double* matrix) {
+    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    if (a >= grid.n_active)
+        return;
+    const double vw = potential[grid.gidx[a]] * weight;
+    for (auto i = grid.off[a]; i < grid.off[a + 1]; ++i) {
+        const auto u = static_cast<size_t>(grid.fu[i]);
+        for (auto j = i; j < grid.off[a + 1]; ++j) {
+            const auto v = static_cast<size_t>(grid.fu[j]);
+            const double value = vw * grid.fv[i] * grid.fv[j];
+            atomicAdd(matrix + u * nb + v, value);
+            if (u != v)
+                atomicAdd(matrix + v * nb + u, value);
+        }
+    }
+}
 
 /// RAII device buffer (move-only; typed via as<T>()).
 struct DeviceBuf {
@@ -622,16 +591,18 @@ struct DeviceProductTables {
                 geom.push_back(g);
             }
             counts[l] = static_cast<int>(geom.size());
-            level.geom.upload(geom, stream, "upload product geometry");
 
             const auto& tasks = products.tasks_by_level[l];
             std::vector<int> beg, end;
             beg.reserve(tasks.size());
             end.reserve(tasks.size());
             for (const auto& task : tasks) {
+                for (int i = task.beg; i < task.end; ++i)
+                    geom[i].geom_mag = task.geom_mag;
                 beg.push_back(task.beg);
                 end.push_back(task.end);
             }
+            level.geom.upload(geom, stream, "upload product geometry");
             level.ntask = static_cast<int>(tasks.size());
             level.task_beg.upload(beg, stream, "upload product task begins");
             level.task_end.upload(end, stream, "upload product task ends");
@@ -656,8 +627,7 @@ class ProductMultigridWorkspace {
           d_integrals_(mg.levels.size()) {
         MultigridDesc desc;
         for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-            const double window =
-                eps * (l == 0 ? kSphereRadiusEpsFine : kSphereRadiusEpsCoarse);
+            const double window = eps * kProductWindowEps;
             desc.levels.push_back(to_coll(mg.levels[l], window));
             const int count = tables_.counts[l];
             if (count == 0)
@@ -2006,9 +1976,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     result_ = GpwResult{};
     const bool periodic = true;
     const double eps = eps_default;
-    // Fine monom: mass-margin class (Si SG charge). Coarse monom: collint
-    // window class so multi-level residual matches CPU collint MG.
-    const double eps_win_fine = eps * kSphereRadiusEpsFine;
     const bool uks = is_uks();
 
     const auto& atoms = geometry.atoms;
@@ -2059,13 +2026,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         throw std::runtime_error(
             "cuda::gpw::GpwDft::run: empty product list after build_products "
             "(basis/radius screening dropped every pair)");
-    const int nprod_geom = product_tables.counts.front();
-    const auto& fine_products = product_tables.levels.front();
-    const auto* d_geom0 = fine_products.geom.as<DeviceProductGeom>();
-    const auto* d_task_beg = fine_products.task_beg.as<int>();
-    const auto* d_task_end = fine_products.task_end.as<int>();
-    const int ntask = fine_products.ntask;
-
     CanonicalOrth orth(S, lindep_threshold);
     if (orth.s_min < -1e-8)
         throw std::runtime_error(
@@ -2110,6 +2070,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     const double eps_drop = eps * kProductMassMargin;
     const bool use_diis = diis_depth > 0;
 
+    internal::DeviceCbgView compact;
+    DeviceBuf indices, offsets, functions, values, rho, rho_beta;
     // Single-grid chain (RKS/UKS) vs multi-grid chain (RKS only).
     std::unique_ptr<KsChainDevice> ks_sg;
     std::unique_ptr<ProductMultigridWorkspace> ks_mg;
@@ -2117,11 +2079,25 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         ks_mg = std::make_unique<ProductMultigridWorkspace>(mg, product_tables,
                                                             eps, stream);
     } else {
-        ks_sg = std::make_unique<KsChainDevice>(to_coll(grid, eps_win_fine),
-                                                stream);
+        ks_sg = std::make_unique<KsChainDevice>(to_coll(grid), stream);
         if (uks)
             ks_sg->prepare_uks(kxc);
-        dev.ensure_prods(nprod_geom, uks);
+        const auto& grid_basis = geometry.cbg;
+        indices.upload(grid_basis.gidx, stream, "compact indices");
+        offsets.upload(grid_basis.off, stream, "compact offsets");
+        functions.upload(grid_basis.fu, stream, "compact functions");
+        values.upload(grid_basis.fv, stream, "compact values");
+        compact = {indices.as<long>(),
+                   offsets.as<size_t>(),
+                   functions.as<int>(),
+                   values.as<double>(),
+                   nullptr,
+                   static_cast<int>(grid_basis.gidx.size()),
+                   npts};
+        check_cuda(ATV::cuda::device_malloc(&rho.p, bytes), "compact density");
+        if (uks)
+            check_cuda(ATV::cuda::device_malloc(&rho_beta.p, bytes),
+                       "compact beta density");
     }
     ProductWeightPackDevice wpack;
     wpack.build(stream, nb, product_tables.prims.as<DevicePrimRef>(),
@@ -2167,6 +2143,17 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         d_Pa = pa_buf.as<double>();
         d_Pb = pb_buf.as<double>();
     }
+
+    auto integrate_compact = [&](const double* potential) {
+        check_cuda(cudaMemsetAsync(wpack.d_V(), 0, mat_bytes, stream),
+                   "zero compact potential");
+        if (compact.n_active) {
+            compact_potential<<<(compact.n_active + 255) / 256, 256, 0,
+                                stream>>>(compact, nb, w_grid, potential,
+                                          wpack.d_V());
+            check_cuda(cudaGetLastError(), "integrate compact potential");
+        }
+    };
 
     // Boundary-only V download (final payload / max_iter==0). Not mid-SCF.
     auto download_V_host = [&]() -> RealMatrix {
@@ -2232,28 +2219,20 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         double* d_Ha = ha_buf.as<double>();
         double* d_Hb = hb_buf.as<double>();
 
-        /// Mid-SCF: pack from device P, KS, scatter, H=H0+V on device.
+        /// Mid-SCF: collocate device P, KS, integrate, H=H0+V on device.
         auto build_uks_energy_device = [&](const double* d_Pa_use,
                                            const double* d_Pb_use,
                                            bool store_grids) {
-            wpack.pack_weights(d_Pa_use, d_geom0, dev.d_prods, nprod_geom,
-                               eps_drop);
-            wpack.pack_weights(d_Pb_use, d_geom0, dev.d_prods_b, nprod_geom,
-                               eps_drop);
-            if (ntask > 0) {
-                wpack.apply_group_max_mag(dev.d_prods, d_task_beg, d_task_end,
-                                          ntask);
-                wpack.apply_group_max_mag(dev.d_prods_b, d_task_beg, d_task_end,
-                                          ntask);
-            }
-
-            const auto e = ks_sg->run_uks(
-                dev.d_prods, nprod_geom, dev.d_prods_b, nprod_geom, dev.d_n_ion,
-                d_vloc_arg, dev.d_acc, dev.d_acc_b, kxc);
-
-            wpack.scatter_acc(d_geom0, dev.d_acc, nprod_geom, w_grid);
+            internal::compact_density(compact, nb, d_Pa_use, rho.as<double>(),
+                                      stream);
+            internal::compact_density(compact, nb, d_Pb_use,
+                                      rho_beta.as<double>(), stream);
+            const auto e =
+                ks_sg->run_uks_from_rho(rho.as<double>(), rho_beta.as<double>(),
+                                        dev.d_n_ion, d_vloc_arg, kxc);
+            integrate_compact(ks_sg->d_veff());
             launch_add_mats(d_H0, wpack.d_V(), d_Ha, nb * nb, stream);
-            wpack.scatter_acc(d_geom0, dev.d_acc_b, nprod_geom, w_grid);
+            integrate_compact(ks_sg->d_veff_b());
             launch_add_mats(d_H0, wpack.d_V(), d_Hb, nb * nb, stream);
 
             if (store_grids) {
@@ -2298,9 +2277,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
             result_.P = Pa;
             result_.P_beta = Pb;
             // Boundary host H.
-            const RealMatrix Vb = download_V_host(); // last scatter was beta
-            // Rebuild Va: re-scatter alpha for host H (boundary only).
-            wpack.scatter_acc(d_geom0, dev.d_acc, nprod_geom, w_grid);
+            const RealMatrix Vb =
+                download_V_host(); // last integration was beta
+            // Rebuild Va: integrate alpha for host H (boundary only).
+            integrate_compact(ks_sg->d_veff());
             const RealMatrix Va = download_V_host();
             result_.H_ks = H0 + Va;
             result_.H_ks_beta = H0 + Vb;
@@ -2403,17 +2383,11 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         KsEnergyView grid_energy{};
 
         if (!use_mg) {
-            // Single-grid device product KS (cuda-gpw-product-collocate-pbc):
-            // pack P→weights → sphere-window PBC collocate → Poisson/XC →
-            // integrate → scatter V_AO. No mid-SCF P/ρ/V_AO DH (iron law).
-            // Immutable compact-basis geometry is retained for resident forces / payload.
-            wpack.pack_weights(d_P_use, d_geom0, dev.d_prods, nprod_geom,
-                               eps_drop);
-            if (ntask > 0)
-                wpack.apply_group_max_mag(dev.d_prods, d_task_beg, d_task_end,
-                                          ntask);
-            grid_energy = ks_sg->run(dev.d_prods, nprod_geom, dev.d_n_ion,
-                                     d_vloc_arg, dev.d_acc, kxc);
+            internal::compact_density(compact, nb, d_P_use, rho.as<double>(),
+                                      stream);
+            grid_energy =
+                ks_sg->run_from_rho(rho.as<double>(), dev.d_n_ion, d_vloc_arg,
+                                    nullptr, 0, nullptr, kxc);
             if (store_grids && std::getenv("ATV_GPW_CUDA_TRACE") != nullptr) {
                 e = grid_energy.download();
                 // Diagnostic: ∫ρ after device product collocate (PBC check).
@@ -2429,11 +2403,11 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                            "D2H charge diag");
                 check_cuda(cudaStreamSynchronize(stream), "sync chg");
                 std::fprintf(stderr,
-                             "[cuda gpw sg] nprod=%d  Q_el=%.6f  "
+                             "[cuda gpw sg] active=%d  Q_el=%.6f  "
                              "eH=%.6f eXC=%.6f\n",
-                             nprod_geom, q_el, e.e_hartree, e.e_xc);
+                             compact.n_active, q_el, e.e_hartree, e.e_xc);
             }
-            wpack.scatter_acc(d_geom0, dev.d_acc, nprod_geom, w_grid);
+            integrate_compact(ks_sg->d_veff());
             if (store_grids) {
                 std::vector<double> veff(static_cast<std::size_t>(npts));
                 std::vector<double> v_es(static_cast<std::size_t>(npts));

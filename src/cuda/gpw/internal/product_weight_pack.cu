@@ -62,6 +62,8 @@ __global__ void pack_weights_kernel(
         w = 0.0;
     DeviceProduct q;
     q.p = g.p;
+    q.geom_mag = g.geom_mag;
+    q.eps_drop = eps_drop;
     q.weight = w;
     // Per-monom default; apply_group_max_mag lifts mag + L_win to group max.
     q.mag = fabs(w);

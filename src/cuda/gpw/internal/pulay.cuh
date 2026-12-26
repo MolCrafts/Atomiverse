@@ -61,7 +61,8 @@ __global__ void gram_row(const History* ring, const ScfControl* control,
 // A single lane owns this small, variable-order system. Leave H untouched
 // on a singular pivot or nonfinite coefficient.
 __global__ void solve_border(History* ring, const ScfControl* control,
-                             double* gram, int depth, double* rhs) {
+                             double* gram, int depth, double* rhs,
+                             double pivot_floor) {
     if (control && !control->updating())
         return;
     ring->valid = false;
@@ -87,7 +88,7 @@ __global__ void solve_border(History* ring, const ScfControl* control,
         for (int i = k + 1; i < n; ++i)
             if (fabs(a[i * n + k]) > fabs(a[p * n + k]))
                 p = i;
-        if (a[p * n + k] == 0)
+        if (a[p * n + k] == 0 || fabs(a[p * n + k]) < pivot_floor)
             return;
         if (p != k) {
             for (int j = k; j < n; ++j) {
@@ -152,8 +153,9 @@ struct Pulay {
                                             depth, weight, add);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    void solve() const {
-        solve_border<<<1, 1, 0, stream>>>(ring, control, gram, depth, rhs);
+    void solve(double pivot_floor) const {
+        solve_border<<<1, 1, 0, stream>>>(ring, control, gram, depth, rhs,
+                                          pivot_floor);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     void mix(double* h, const double* hist, int n, size_t stride) const {

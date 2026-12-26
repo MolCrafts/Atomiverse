@@ -283,6 +283,31 @@ TEST(KpointDiisEigenDevice, AdvanceMinimizesSquaredResidualsForSignedWeights) {
     }
 }
 
+TEST(KpointDiisEigenDevice, AdvanceKeepsLatestHamiltonianForSmallPivot) {
+    const CplxMatrix identity = {{1.0, 0.0}, {0.0, 1.0}};
+    const CplxMatrix seed = {{1.0, 0.0}, {0.0, 0.0}};
+    const CplxMatrix first = {{1.0, 0.0}, {0.0, -1.0}};
+    const CplxMatrix latest = {{-1.0, 1e-8}, {1e-8, 1.0}};
+    KpointDiisEigenDevice diis;
+    diis.build(nullptr, 2, 2, 2, 2, 1, 1.0, {1.0, 0.0});
+    for (int k = 0; k < 2; ++k) {
+        diis.upload_SX_k(k, identity.data(), identity.data(), 2);
+        diis.upload_P_k(k, seed.data());
+    }
+    diis.residual({first.data(), first.data()});
+    diis.advance();
+    for (int k = 0; k < 2; ++k)
+        diis.upload_P_k(k, seed.data());
+    // The second pivot is 2e-16. Extrapolating would select the first
+    // Hamiltonian (zero residual), reversing the occupied orbital.
+    diis.residual({latest.data(), first.data()});
+    diis.advance();
+    CplxMatrix actual = xt::zeros<Cplx>({2, 2});
+    diis.download_P_k(0, actual.data());
+    EXPECT_NEAR(actual(0, 0).real(), 1.0, 1e-14);
+    EXPECT_NEAR(actual(0, 1).real(), -5e-9, 1e-14);
+}
+
 TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostResidual) {
     // cuda-gpw-kpoint-h-residency: device RM H → ingest → residual_from_device
     // must match host residual(H) path (no full H D2H required in product).

@@ -364,7 +364,7 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     push(*this, false);
     if (beta)
         push(*beta, true);
-    mixer.solve();
+    mixer.solve(0.0);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
     if (beta) {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);

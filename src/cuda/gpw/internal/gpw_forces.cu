@@ -5,7 +5,7 @@
 /// in the force hot path. Formulas match CPU `assemble_gpw_forces` grid
 /// terms (Quickstep GPW forces).
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
+#include "compact_grid.cuh"
 
 #include <cmath>
 
@@ -270,27 +270,6 @@ void force_check(cudaError_t error, const char* operation) {
         throw std::runtime_error(std::string("GpwForceWorkspace: ") + operation
                                  + ": " + cudaGetErrorString(error));
 }
-// One thread owns one sparse grid point. Reproduce the legacy compact-basis
-// triangular contraction, including its exact screened chi support and order.
-__global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
-                                       const double* P, double* rho) {
-    const int a = blockIdx.x * blockDim.x + threadIdx.x;
-    if (a >= cbg.n_active)
-        return;
-    const auto start = cbg.off[a], end = cbg.off[a + 1];
-    double total = 0;
-    for (auto i = start; i < end; ++i) {
-        const int u = cbg.fu[i];
-        const double value = cbg.fv[i];
-        const double* row = P + static_cast<std::size_t>(u) * nb;
-        total += value * value * row[u];
-        double upper = 0;
-        for (auto j = i + 1; j < end; ++j)
-            upper += row[cbg.fu[j]] * cbg.fv[j];
-        total += 2 * value * upper;
-    }
-    rho[cbg.gidx[a]] = total;
-}
 // Independent immutable entries stream through contiguous memory. Each thread
 // contracts one entry with device P/W; atom-lane sums use native FP64 atomics.
 // Grid stride covers long sparse lists with fixed launch dimensions and tails.
@@ -470,17 +449,7 @@ void GpwForceWorkspace::evaluate(const double* P, const double* W,
                                       state.grid.periodic, state.force,
                                       state.stream);
     if (local_pp_on_grid) {
-        force_check(cudaMemsetAsync(state.rho, 0,
-                                    state.cbg.npts * sizeof(double),
-                                    state.stream),
-                    "initialize compact density");
-        if (state.cbg.n_active) {
-            compact_density_kernel<<<(state.cbg.n_active + 255) / 256, 256, 0,
-                                     state.stream>>>(state.cbg, state.nb, P,
-                                                     state.rho);
-            force_check(cudaGetLastError(),
-                        "resident compact density contraction");
-        }
+        compact_density(state.cbg, state.nb, P, state.rho, state.stream);
         accumulate_local_pp_hf_forces_device(state.grid, state.atoms, state.na,
                                              state.rho, state.grid.periodic,
                                              state.force, state.stream);

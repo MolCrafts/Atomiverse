@@ -254,7 +254,11 @@ Use a periodic orthorhombic cell. The restricted calculation supports
 one grid or multiple grids. Collinear unrestricted calculations use one
 grid and take `n_alpha` and `n_beta`. At Γ the two spin channels share
 one Pulay solve. With multiple k-points each channel has its own mixing
-history. For retained ranks up to 256, setup requires a batched
+history. A multi-k Pulay pivot below 1e-14 causes that spin channel to
+use its latest Hamiltonian. Single-grid Γ calculations use the same
+screened basis values for the density and potential integrals. Multigrid
+calculations use the grid spacing to round product windows outwards.
+For retained ranks up to 256, setup requires a batched
 FP64 eigensolver with zero host workspace. Larger ranks require CUDA
 cooperative launch for the device Jacobi solver.
 

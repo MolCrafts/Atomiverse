@@ -43,10 +43,11 @@ struct DeviceProductGeom {
     double rb[3] = {0, 0, 0};
     int la[3] = {0, 0, 0};
     int lb[3] = {0, 0, 0};
-    int ua = 0;   ///< bra prim index.
-    int ub = 0;   ///< ket prim index.
-    int cell = 0; ///< Translation index in the density/potential stack.
-    double k = 0; ///< Gaussian product prefactor (geometry-fixed).
+    int ua = 0;           ///< bra prim index.
+    int ub = 0;           ///< ket prim index.
+    int cell = 0;         ///< Translation index in the density/potential stack.
+    double geom_mag = -1; ///< Shared collint task prefactor.
+    double k = 0;         ///< Gaussian product prefactor (geometry-fixed).
 };
 
 /// @brief Device P→weight pack + acc→V scatter workspace.

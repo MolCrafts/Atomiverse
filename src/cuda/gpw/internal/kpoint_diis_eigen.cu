@@ -476,7 +476,8 @@ void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control) {
                    static_cast<double*>(d_err_[k]), eh + k * pad,
                    2 * m_k_[k] * m_k_[k], nk_ * pad, std::abs(weights_[k]),
                    k != 0);
-    mixer.solve();
+    // KDiis::step rejects near-dependent histories before extrapolation.
+    mixer.solve(1e-14);
     for (int k = 0; k < nk_; ++k)
         mixer.mix(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn);
 }
