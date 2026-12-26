@@ -65,6 +65,11 @@ active space see CASCI below.
 `ConvergenceMetrics::residual`. `OrbitalGradientConverged` decides. The method
 does not assign convergence. `ncas`, `nelecas`, `orb_tol`, and `max_macro` are
 constructor arguments and are const after construction.
+For active spaces with multiple electrons of the same spin, the orbital
+gradient includes both orderings of each electron pair in the two-electron
+density matrix. This affects CASSCF orbital optimization and the NEVPT2
+reference energy.
+
 `CASSCF{mf, ncas, nelecas}` sets `orb_tol` to `max(mf.tol, 1e-8)` [Hartree]
 and `max_macro` to 50. The explicit overload is
 `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned

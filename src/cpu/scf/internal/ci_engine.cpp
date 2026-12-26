@@ -364,6 +364,15 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
         }
     }
 
+    // Same-spin pairs are antisymmetric in both creation and annihilation
+    // indices. For a single excitation the spectator has s == r.
+    const auto add_same_spin = [&](int q, int p, int s, int r, double w) {
+        rdm2(q, p, s, r) += w;
+        rdm2(q, r, s, p) -= w;
+        rdm2(s, p, q, r) -= w;
+        rdm2(s, r, q, p) += w;
+    };
+
     // Off-diagonal 2-RDM: for each I, apply two-electron operators to reach J.
     // Compact route: for every pair of dets differing by 0–2 spin-orbitals per
     // channel, add the corresponding Γ contributions. Already handled I=I above
@@ -414,10 +423,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 // a†_q a†_s a_r a_p |I⟩ ~ |J⟩  (order: annihilate
                                 // p,r create q,s). Operator a†_qα a†_sα a_rα a_pα
                                 // contributes to Γ_q p s r.
-                                rdm2(q, p, s, r) += w;
-                                rdm2(q, r, s, p) -= w;
-                                rdm2(s, p, q, r) -= w;
-                                rdm2(s, r, q, p) += w;
+                                add_same_spin(q, p, s, r, w);
                             }
                         }
                     }
@@ -455,10 +461,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 const double cj = sol.c(
                                     ia * n_b + static_cast<std::size_t>(jb));
                                 const double w = double(s1 * s2) * ci * cj;
-                                rdm2(q, p, s, r) += w;
-                                rdm2(q, r, s, p) -= w;
-                                rdm2(s, p, q, r) -= w;
-                                rdm2(s, r, q, p) += w;
+                                add_same_spin(q, p, s, r, w);
                             }
                         }
                     }
@@ -526,10 +529,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                     while (rem) {
                         const int r = __builtin_ctzll(rem);
                         rem &= rem - 1;
-                        rdm2(q, p, r, r) += w;
-                        rdm2(q, r, r, p) -= w;
-                        rdm2(r, p, q, r) -= w; // careful — may overcount; use
-                        // only the two standard spin-summed slots:
+                        add_same_spin(q, p, r, r, w);
                     }
                     // Opposite spin occupied in β.
                     for (int r : occ_list(Bb)) {
@@ -555,8 +555,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                     while (rem) {
                         const int r = __builtin_ctzll(rem);
                         rem &= rem - 1;
-                        rdm2(q, p, r, r) += w;
-                        rdm2(q, r, r, p) -= w;
+                        add_same_spin(q, p, r, r, w);
                     }
                     for (int r : occ_list(Aa)) {
                         rdm2(q, p, r, r) += w;
