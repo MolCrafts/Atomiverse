@@ -35,3 +35,14 @@ stretched oblique dimers, axial equilibrium, a periodic crossing, a
 two-type chain and overlap. Each energy, force and virial component
 must be finite and within 1e-8 relative error, with exact zeros.
 Doubling only the second depth must fail the mixed-chain energy check.
+
+For the chain melt in `benchmarks/compare/bond-morse/compare.py`,
+`MD.run` includes Frame topology setup. For each root atom, the special
+list contains the atoms at shortest bond distances 1, 2 and 3. A
+breadth-first traversal marks each discovered row with the current
+root index, so cycles cannot add duplicates. Sorting each new shell by
+row before converting rows to tags preserves the order of a full row
+scan. For a root with shell sizes s₁, s₂ and s₃, the work is proportional
+to the adjacency entries examined through depth two plus the cost of
+sorting each shell, O(Σ sᵢ log(1 + sᵢ)). With bounded bond degree,
+setup is linear in the number of atoms.

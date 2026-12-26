@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -1005,37 +1004,35 @@ void Frame::build_special_list() {
         int n14 = 0;
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
+    // Stamp visits with the root row so clearing the search state never
+    // requires a scan of the whole system for each atom.
+    std::vector<int> seen(static_cast<std::size_t>(n), -1);
+    std::vector<int> pending;
     int widest = 0;
     for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
+        auto& out = rows[root];
+        pending.clear();
+        pending.push_back(root);
+        seen[root] = root;
+        std::size_t begin = 0;
+        for (int* count : {&out.n12, &out.n13, &out.n14}) {
+            const auto end = pending.size();
+            for (; begin < end; ++begin) {
+                for (int next : adjacency[pending[begin]]) {
+                    if (seen[next] == root)
+                        continue;
+                    seen[next] = root;
+                    pending.push_back(next);
+                }
             }
+            // Preserve ascending Frame row order within each shell, even
+            // for unsorted bonds and tags that differ from row indices.
+            std::sort(pending.begin() + end, pending.end());
+            *count = static_cast<int>(pending.size() - 1);
         }
-        auto& out = rows[static_cast<std::size_t>(root)];
-        for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
-            if (depth == 1)
-                out.n12 = static_cast<int>(out.values.size());
-            else if (depth == 2)
-                out.n13 = static_cast<int>(out.values.size());
-            else
-                out.n14 = static_cast<int>(out.values.size());
-        }
+        out.values.reserve(out.n14);
+        for (std::size_t i = 1; i < pending.size(); ++i)
+            out.values.push_back(tags[pending[i]]);
         widest = std::max(widest, static_cast<int>(out.values.size()));
     }
 
