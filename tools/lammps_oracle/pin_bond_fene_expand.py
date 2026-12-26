@@ -26,10 +26,17 @@ assert sim.version() == 20250722 and sim.has_style("bond", "fene/expand")
 for name, origin, end, delta in cases:
     style = "fene" if name == "ordinary" else "fene/expand"
     for epsilon in (0, 1):
-        record = dict(lammps=sim.version(), case=name, origin=origin, end=end,
-                      delta=delta, epsilon=epsilon)
-        deck = interaction.format(style=style, epsilon=epsilon,
-                                  offset="" if style == "fene" else delta)
+        record = dict(
+            lammps=sim.version(),
+            case=name,
+            origin=origin,
+            end=end,
+            delta=delta,
+            epsilon=epsilon,
+        )
+        deck = interaction.format(
+            style=style, epsilon=epsilon, offset="" if style == "fene" else delta
+        )
         try:
             record["values"] = run(sim, deck, " ".join(map(str, end)), origin=origin)
         except Exception as exc:
