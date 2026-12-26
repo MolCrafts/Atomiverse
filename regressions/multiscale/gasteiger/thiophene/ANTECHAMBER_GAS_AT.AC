@@ -1,0 +1,20 @@
+CHARGE      0.00 ( 0 )
+Formula: H4 C4 S1
+ATOM      1  C1  MOL     1       0.676   0.671  -0.000  0.000000        c2
+ATOM      2  C2  MOL     1      -0.668   0.679   0.004  0.000000        c2
+ATOM      3  C3  MOL     1      -1.196  -0.554   0.002  0.000000        c2
+ATOM      4  S4  MOL     1      -0.010  -1.822  -0.006  0.000000        s3
+ATOM      5  C5  MOL     1       1.190  -0.567  -0.005  0.000000        c2
+ATOM      6  H6  MOL     1       1.281   1.569   0.001  0.000000         h
+ATOM      7  H7  MOL     1      -1.263   1.583   0.009  0.000000         h
+ATOM      8  H8  MOL     1      -2.257  -0.767   0.005  0.000000         h
+ATOM      9  H9  MOL     1       2.248  -0.792  -0.010  0.000000         h
+BOND    1    1    2    7     C1   C2
+BOND    2    2    3    8     C2   C3
+BOND    3    3    4    7     C3   S4
+BOND    4    4    5    7     S4   C5
+BOND    5    1    5    8     C1   C5
+BOND    6    1    6    1     C1   H6
+BOND    7    2    7    1     C2   H7
+BOND    8    3    8    1     C3   H8
+BOND    9    5    9    1     C5   H9

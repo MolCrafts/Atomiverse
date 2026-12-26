@@ -1,11 +1,10 @@
 /// @file cpu/path/dimer.h
-/// @brief Henkelman–Jónsson dimer method skeleton (CPU).
+/// @brief Henkelman–Jónsson dimer method (CPU).
 #pragma once
 
 #include <cstdint>
 #include <functional>
-#include <string>
-#include <vector>
+#include <span>
 
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -14,7 +13,7 @@ namespace cpu {
 namespace path {
 
 /// @brief Dimer saddle search over one Frame (midpoint = saddle estimate).
-/// No `DimerConfig` bag — parameters are constructor args / public members.
+/// Requires negative curvature and both force tolerances at the midpoint.
 class Dimer {
   public:
     /// @brief Half-separation δ [Å] (dimer length = 2δ).
@@ -26,11 +25,12 @@ class Dimer {
     /// @brief Stop rotating when the rotational force |(F1 − F2)_⊥| <
     ///        rot_tol [eV/Å].
     double rot_tol = 1e-3;
-    /// @brief Converge when |F_mod| < f_tol [eV/Å].
+    /// @brief Require |F_mod| < f_tol [eV/Å].
     double f_tol = 0.05;
     /// @brief RNG seed for initial mode N.
     std::uint64_t seed = 1;
 
+    /// @brief Configure rotation and translation limits.
     /// @param delta Half-separation δ [Å] (> 0).
     /// @param dR Translation step [Å] (> 0).
     /// @param max_rotations Rotation iterations per translation (≥ 1).
@@ -41,26 +41,33 @@ class Dimer {
                    double rot_tol = 1e-3, double f_tol = 0.05,
                    std::uint64_t seed = 1);
 
+    /// @brief Evaluate physical forces and energy at the supplied positions.
     using ForceFn = std::function<void(cpu::Frame&)>;
+    /// @brief Select a midpoint and endpoint evaluator.
+    /// @param fn Writes forces [eV/Å] and energy [eV] without moving atoms.
     void set_force_fn(ForceFn fn);
+    /// @brief Use the analytic planar saddle with initial mode along y.
+    /// @param kx Stable spring constant [eV/Å²].
+    /// @param ky Magnitude of unstable spring constant [eV/Å²].
     void use_inverted_harmonic(double kx = 1.0, double ky = 1.0);
+    /// @brief Search for a saddle, retaining the mode between translations.
+    /// @param frame Midpoint with physical forces and energy on return.
+    /// @param max_iter Maximum number of translations.
+    /// @return Number of search iterations performed.
     int run(cpu::Frame& frame, int max_iter);
+    /// @return Whether the search met all three saddle conditions.
     bool converged() const { return converged_; }
+    /// @return Norm of the reflected midpoint force [eV/Å].
     double max_force() const { return f_mod_; }
 
   private:
-    void eval_force_(cpu::Frame& f);
-    void normalize3_(double& x, double& y, double& z) const;
-    void random_mode_(std::uint64_t seed);
-    /// @brief F(mid + δN) − F(mid − δN) on atom 0 [eV/Å].
-    void end_force_difference_(const cpu::Frame& mid, cpu::Frame& f1,
-                               cpu::Frame& f2, double nx, double ny, double nz,
-                               double& dfx, double& dfy, double& dfz);
+    void eval_force_(cpu::Frame& f, std::span<const TagInt> tags);
+    void end_force_difference_(const cpu::Frame& mid, cpu::Frame& end,
+                               std::span<const double> mode,
+                               std::span<double> difference);
 
     ForceFn force_fn_;
-    bool use_test_pot_ = false;
-    double kx_ = 1.0, ky_ = 1.0;
-    double nx_ = 1, ny_ = 0, nz_ = 0;
+    double kx_ = 0, ky_ = 0;
     double f_mod_ = 0;
     bool converged_ = false;
 };

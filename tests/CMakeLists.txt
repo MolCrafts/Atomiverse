@@ -540,6 +540,7 @@ atv_unit_test(cpu/observe/test_voronoi_volume.cpp)
 atv_unit_test(cpu/observe/test_widom.cpp)
 
 # ── cpu/path ──────────────────────────────────────────────────────────
+atv_unit_test(cpu/path/test_dimer.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_path_driver.cpp REQUIRES PATH)
@@ -744,6 +745,8 @@ atv_unit_test(cpu/scf/stages/test_scf_converged.cpp REQUIRES HF)
 # ── cpu/semiempirical ─────────────────────────────────────────────────
 atv_unit_test(cpu/semiempirical/test_am1_bcc_charges.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_am1_solver.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(core/semiempirical/internal/test_gasteiger.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_gasteiger.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb0.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb2.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_dftb3.cpp REQUIRES SEMIEMPIRICAL)
@@ -907,6 +910,9 @@ atv_unit_test(cuda/minimize/test_internal_coordinates.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
+if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/path/test_dimer.cu REQUIRES PATH EVALUATE)
+endif()
 atv_unit_test(cuda/minimize/test_cell_relax.cu REQUIRES MINIMIZER)
 
 # ── cuda/neighbor ─────────────────────────────────────────────────────
@@ -1038,6 +1044,8 @@ atv_unit_test(cuda/scf/internal/test_uhf_scf_cycle.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
 if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/semiempirical/test_gasteiger.cu REQUIRES SEMIEMPIRICAL)
+    atv_unit_test(cuda/semiempirical/internal/test_gasteiger.cu REQUIRES SEMIEMPIRICAL)
     atv_unit_test(cuda/semiempirical/test_dftb0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
     atv_unit_test(cuda/semiempirical/test_gfn0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
 endif()
