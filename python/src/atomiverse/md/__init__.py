@@ -757,6 +757,7 @@ ZeroMomentum = _cpp.ZeroMomentum
 #: 23.06055 kcal/mol/Å per e·V/Å, metal: 1 eV/Å); the energy is
 #: −Σ q E·r^u on unwrapped coordinates and no virial is added.
 FixEfield = _cpp.FixEfield
+QEq = _cpp.QEq
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -777,6 +778,7 @@ __all__ = [
     "MD",
     "InitVelocity",
     "FixEfield",
+    "QEq",
     "ConfigurationalTemperature",
     "PhaseBuilder",
     "FixShake",

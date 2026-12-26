@@ -12,6 +12,7 @@
 
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -59,8 +60,22 @@ class QEq : public cpu::Component {
             GhostField::read_each_step(kAtom_z, "QEq")};
         return fields;
     }
+    /// @brief Construct a neutral model.
     /// @param cutoff Coulomb coupling cutoff \(r_c\) [length] (> 0).
     explicit QEq(double cutoff);
+
+    /// @brief Constrain the sum of all atom charges.
+    /// @param cutoff Inclusive Coulomb cutoff [length].
+    /// @param qtot Target charge [charge].
+    QEq(double cutoff, double qtot);
+
+    /// @brief Solve at fixed geometry by dense Cholesky. The hardness
+    /// matrix must be positive definite. Only the charge column changes.
+    /// @param frame Complete geometry with force-field types. Annotated
+    /// frames receive charges in their original units.
+    /// @param style LAMMPS units of the parameters and result accessors.
+    /// @return Nothing. Read charges() and qeq_energy() after the solve.
+    void run(cpu::Frame& frame, std::string_view style);
 
     /// @brief Register electronegativity / hardness for one atom type.
     ///        Every type present in the frame must be registered (no
@@ -68,6 +83,7 @@ class QEq : public cpu::Component {
     /// @param type Atom type id (matches `kAtom_type`).
     /// @param chi Electronegativity \(\chi\) [energy/charge] (LAMMPS qeq param file col 2).
     /// @param eta Hardness \(\eta\) [energy/charge²] (> 0; param file col 3).
+    /// @return This model for chaining.
     QEq& set_type(int type, double chi, double eta) &;
     QEq set_type(int type, double chi, double eta) &&;
 
@@ -88,7 +104,7 @@ class QEq : public cpu::Component {
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief Equilibrated charges [charge] in frame-row order (last launch).
+    /// @brief Equilibrated charges [charge] in frame-row order (last solve).
     const std::vector<double>& charges() const { return q_; }
 
     /// @brief QEq objective \(\sum\chi q + \tfrac12 q^{\mathsf T}Hq\) at the
@@ -124,7 +140,8 @@ class QEq : public cpu::Component {
     double coulomb_ = 1.0;
 
     void collect_params_(const cpu::Frame& frame);
-    void build_matrix_(const cpu::Frame& frame);
+    void prepare_(const cpu::Frame& frame);
+    void dense_solve_(const cpu::Frame& frame, std::vector<double>& factor);
     using Pair = std::array<double, 2>;
     struct Edge {
         int i, j;

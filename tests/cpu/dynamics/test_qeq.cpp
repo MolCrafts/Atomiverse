@@ -258,3 +258,30 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs) {
         }
     }
 }
+
+TEST(QEq, RunRecomputesChargedObjectiveAcrossCutoff) {
+    auto frame = diatomic(2.);
+    cpu::md::QEq model(2., 0.25);
+    model.set_type(1, 4., 12.).set_type(2, 7., 14.);
+    model.run(frame, "lj");
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], 0.255, 1.e-12);
+    EXPECT_NEAR(model.charges()[1], -0.005, 1.e-12);
+    EXPECT_NEAR(model.qeq_energy(), 4399. / 3200., 1.e-12);
+    frame.span(kAtom_z)[1] += 1.;
+    model.run(frame, "lj");
+    EXPECT_NEAR(model.net_charge(), 0.25, 1.e-12);
+    EXPECT_NEAR(model.charges()[1], 0., 1.e-12);
+    EXPECT_NEAR(model.qeq_energy(), 11. / 8., 1.e-12);
+}
+
+TEST(QEq, RunRejectsInvalidInputs) {
+    auto frame = diatomic(2.);
+    cpu::md::QEq model(2., 0.25);
+    model.set_type(1, 4., 12.);
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+    model.set_type(2, 7., 14.);
+    frame.span(kAtom_z)[1] = frame.span(kAtom_z)[0];
+    EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
+    cpu::Frame empty(0);
+    EXPECT_THROW(model.run(empty, "lj"), std::invalid_argument);
+}

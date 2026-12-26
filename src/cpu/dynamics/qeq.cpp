@@ -12,6 +12,7 @@
 
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
+#include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -72,7 +73,11 @@ void cholesky_substitute(int n, const std::vector<double>& L,
 
 } // namespace
 
-QEq::QEq(double cutoff_in) : cutoff(cutoff_in) {
+QEq::QEq(double cutoff_in) : QEq(cutoff_in, 0.) {}
+
+QEq::QEq(double cutoff_in, double target) : cutoff(cutoff_in), qtot(target) {
+    if (!std::isfinite(qtot))
+        throw std::invalid_argument("QEq: total charge must be finite");
     if (!(cutoff > 0.0) || !std::isfinite(cutoff))
         throw std::invalid_argument("QEq: cutoff must be > 0 [length]");
 }
@@ -98,21 +103,52 @@ QEq QEq::set_type(int type, double chi, double eta) && {
     return std::move(*this);
 }
 
-void QEq::build(const BuildContext& ctx) {
-    coulomb_ = ctx.runtime.units.coulomb_constant();
-    if (params_.empty())
+void QEq::prepare_(const cpu::Frame& frame) {
+    const std::size_t n = frame.nlocal();
+    if (!n && qtot != 0.)
+        throw std::invalid_argument("QEq: nonzero target on an empty frame");
+    if (n && params_.empty())
         throw std::runtime_error(
             "QEq: register per-type parameters via set_type(type, chi, eta)");
     if (!(cutoff > 0.0) || !std::isfinite(cutoff))
         throw std::invalid_argument("QEq: cutoff must be > 0 [length]");
     if (!std::isfinite(qtot))
         throw std::invalid_argument("QEq: total charge must be finite");
-    const std::size_t n = ctx.frame.nlocal();
     chi_i_.resize(n);
     eta_i_.resize(n);
     s_.resize(n);
     t_.resize(n);
     q_.reserve(n);
+    if (n)
+        collect_params_(frame);
+}
+
+void QEq::run(cpu::Frame& frame, std::string_view style) {
+    const auto run_units = units::from_style(style);
+    if (units::needs_conversion(frame, style)) {
+        auto work = units::convert(frame, style);
+        run(work, style);
+        const auto source = units::PhysicalUnits::from_style(
+            units::frame_profile(frame), units::reduced_reference(frame));
+        const units::Conversion restore(
+            units::PhysicalUnits::from_style(style).charge(), source.charge());
+        auto charge = frame.span(kAtom_charge);
+        for (std::size_t i = 0; i < q_.size(); ++i)
+            charge[i] = restore(q_[i]);
+        return;
+    }
+    coulomb_ = units::for_frame(run_units, frame).coulomb_constant();
+    prepare_(frame);
+    const std::size_t n = frame.nlocal();
+    std::vector<double> factor(n * n);
+    dense_solve_(frame, factor);
+    write_(frame);
+}
+
+void QEq::build(const BuildContext& ctx) {
+    coulomb_ = ctx.runtime.units.coulomb_constant();
+    prepare_(ctx.frame);
+    const std::size_t n = ctx.frame.nlocal();
     const auto* list = ctx.runtime.md.pair_list;
     bool sparse = ctx.runtime.mpi_size == 1 && list && list->cutoff >= cutoff;
     for (int d = 0; d < 3; ++d) {
@@ -127,7 +163,6 @@ void QEq::build(const BuildContext& ctx) {
     // A bounded cache, never a limit on coordination. Stream larger lists.
     if (sparse)
         edges_.reserve(64 * n);
-    collect_params_(ctx.frame);
 }
 
 void QEq::launch(const LaunchContext& ctx) {
@@ -135,14 +170,7 @@ void QEq::launch(const LaunchContext& ctx) {
     if (!residual_.empty()) {
         sparse_solve_(ctx);
     } else {
-        build_matrix_(ctx.frame);
-        const int n = ctx.frame.nlocal();
-        cholesky_factor(n, factor_);
-        for (int i = 0; i < n; ++i)
-            s_[i] = -chi_i_[i];
-        std::fill(t_.begin(), t_.end(), -1.);
-        cholesky_substitute(n, factor_, s_);
-        cholesky_substitute(n, factor_, t_);
+        dense_solve_(ctx.frame, factor_);
     }
     write_(ctx.frame);
     ChargePacker::forward(ctx);
@@ -184,7 +212,7 @@ void QEq::collect_params_(const cpu::Frame& frame) {
     }
 }
 
-void QEq::build_matrix_(const cpu::Frame& frame) {
+void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor) {
     const int n = frame.nlocal();
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -197,7 +225,7 @@ void QEq::build_matrix_(const cpu::Frame& frame) {
             || !std::isfinite(z[i]))
             throw std::runtime_error("QEq: nonfinite position");
         const auto row = static_cast<std::size_t>(i) * n;
-        factor_[row + i] = eta_i_[i];
+        factor[row + i] = eta_i_[i];
         for (int j = 0; j < i; ++j) {
             double dx = static_cast<double>(x[j]) - static_cast<double>(x[i]);
             double dy = static_cast<double>(y[j]) - static_cast<double>(y[i]);
@@ -207,9 +235,15 @@ void QEq::build_matrix_(const cpu::Frame& frame) {
             if (!(r_sq > 0) || !std::isfinite(r_sq))
                 throw std::runtime_error(
                     "QEq: coincident atoms or invalid distance");
-            factor_[row + j] = r_sq > rc_sq ? 0.0 : coulomb_ / std::sqrt(r_sq);
+            factor[row + j] = r_sq > rc_sq ? 0.0 : coulomb_ / std::sqrt(r_sq);
         }
     }
+    cholesky_factor(n, factor);
+    for (int i = 0; i < n; ++i)
+        s_[i] = -chi_i_[i];
+    std::fill(t_.begin(), t_.end(), -1.);
+    cholesky_substitute(n, factor, s_);
+    cholesky_substitute(n, factor, t_);
 }
 
 void QEq::sparse_solve_(const LaunchContext& ctx) {
