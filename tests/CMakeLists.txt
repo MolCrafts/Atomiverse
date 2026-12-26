@@ -901,6 +901,7 @@ atv_unit_test(cuda/minimize/test_internal_coordinates.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_lbfgs.cu REQUIRES MINIMIZER)
 atv_unit_test(cuda/minimize/test_minimize.cu REQUIRES IO MINIMIZER NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/minimize/test_sd.cu REQUIRES MINIMIZER)
+atv_unit_test(cuda/minimize/test_cell_relax.cu REQUIRES MINIMIZER)
 
 # ── cuda/neighbor ─────────────────────────────────────────────────────
 atv_unit_test(cuda/neighbor/test_atom_cell_sort.cu
