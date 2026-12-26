@@ -44,9 +44,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_four_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 6, "rohf": 4, "ghf": 3}
-    assert len({r.id for r in ROWS}) == 24
+def test_hf_matrix_has_four_methods_and_twenty_six_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 8, "rohf": 4, "ghf": 3}
+    assert len({r.id for r in ROWS}) == 26
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
@@ -76,8 +76,21 @@ def test_cpu_hf_has_one_automatic_exact_strategy():
     assert not any(r.task == "forces" for r in GHF.rows)
 
 
+def test_spin_square_checks_broken_branch_and_absolute_error():
+    rows = [r for r in UHF.rows if r.task == "spin_square"]
+    assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken"}
+    for row in rows:
+        assert row.capability == "hf.spin_square"
+        assert {p.backend for p in row.participants} == {"cpu"}
+        gate = checks(row)["spin_square"]
+        assert gate.atol == 1e-9 and gate.rtol == 0
+    broken = next(s for r in rows for s in r.systems if s.id == "h2_broken")
+    with pytest.raises(hf.ScientificFailure, match="broken-symmetry"):
+        hf._checked_spin_square(broken, -0.9108735546, 0.0)
+
+
 def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
-    branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G"]
+    branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G" and r.task != "spin_square"]
     assert {(r.task, r.model["init_guess"]) for r in branches} == {
         ("energy", "minao"), ("forces", "minao"), ("energy", "hcore"), ("forces", "hcore")}
     for row in branches:

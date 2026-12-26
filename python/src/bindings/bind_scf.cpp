@@ -94,6 +94,9 @@ class MethodHandle : public ATV::cpu::DriverNode {
   public:
     Method method; ///< Concrete C++ method; parameters are members.
 
+    // Invalidate before borrowing the next Frame, which can itself fail.
+    bool completed = false;
+
     bool provides_energy() const override { return method.provides_energy(); }
     bool provides_force() const override { return method.provides_force(); }
     int default_budget() const override { return method.default_budget(); }
@@ -102,11 +105,15 @@ class MethodHandle : public ATV::cpu::DriverNode {
     }
     ATV::cpu::TimestepConsumer* timestep_consumer() override { return &method; }
     void build_on(ATV::cpu::Runtime& runtime) override {
+        completed = false;
         method.build_on(runtime);
     }
     int run_nested_erased(ATV::cpu::Context& context, ATV::cpu::Frame& frame,
                           int budget) override {
-        return method.run_nested_erased(context, frame, budget);
+        completed = false;
+        const int steps = method.run_nested_erased(context, frame, budget);
+        completed = true;
+        return steps;
     }
     void destroy_on(ATV::cpu::Runtime& runtime) override {
         method.destroy_on(runtime);
@@ -128,6 +135,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
     /// @throws std::invalid_argument (Python `ValueError`) when the α / β
     ///         occupation does not sum to the electron count ΣZ − charge.
     void run(nb::object frame_obj) {
+        completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
         ATV::cpu::Frame work = ATV::cpu::from_molpy(*fref);
         {
@@ -135,6 +143,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
             method.run(work);
         }
         ATV::cpu::to_molpy(work, *fref);
+        completed = true;
     }
 
     /// @brief Run one SCF and return the analytic nuclear forces
@@ -146,6 +155,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
     ///                  on it.
     /// @return Forces [eV/Å], shape (n_atoms, 3).
     ForceArray forces(nb::object frame_obj) {
+        completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
         ATV::cpu::Frame work = ATV::cpu::from_molpy(*fref);
         ATV::cpu::scf::GradientResult result;
@@ -158,8 +168,10 @@ class MethodHandle : public ATV::cpu::DriverNode {
         // `result.forces` is a row-major [n_atoms, 3] container, so its flat
         // storage is already the (fx0, fy0, fz0, …) layout to_force_array
         // copies from.
-        return to_force_array(std::span<const double>(result.forces.data(),
-                                                      result.forces.size()));
+        auto forces = to_force_array(std::span<const double>(
+            result.forces.data(), result.forces.size()));
+        completed = true;
+        return forces;
     }
 };
 
@@ -288,6 +300,42 @@ void bind_single_point(
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
             });
+    if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
+                  || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
+        const auto spin_square = [](const Handle& self) {
+            const auto& method = self.method;
+            if (!self.completed || !method.converged()
+                || !std::isfinite(method.energy()))
+                throw std::runtime_error(
+                    "spin diagnostic requires a converged solve");
+            // The cached term is N_beta - ||C_alpha^T S C_beta||^2,
+            // so m must stay signed unless the empty-channel shortcut ran.
+            const double m = 0.5 * (method.n_alpha - method.n_beta);
+            if (method.n_alpha == 0 || method.n_beta == 0)
+                return std::abs(m) * (std::abs(m) + 1);
+            const double s2 =
+                m * (m + 1) + method.determinant().spin_contamination();
+            if (!std::isfinite(s2))
+                throw std::runtime_error("spin_square is not finite");
+            return s2;
+        };
+        cls.def("spin_square", spin_square,
+                "Return the dimensionless determinant expectation <S^2> as a "
+                "float. "
+                "Raises RuntimeError unless the latest solve completed and "
+                "converged.");
+        cls.def(
+            "spin_contamination",
+            [spin_square](const Handle& self) {
+                const double s2 = spin_square(self);
+                const double spin =
+                    0.5 * std::abs(self.method.n_alpha - self.method.n_beta);
+                return s2 - spin * (spin + 1);
+            },
+            "Return <S^2> - S(S+1) for S = abs(n_alpha - n_beta)/2. "
+            "Raises RuntimeError unless the latest solve completed and "
+            "converged.");
+    }
 }
 
 /// Named quadrature policy shared by the two Python Kohn–Sham methods.

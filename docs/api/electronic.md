@@ -61,6 +61,13 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::UKS
 
+Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
+determinant after `run(frame)` or `forces(frame)`. The return value is a
+single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
+⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
+when the result is unavailable.
+See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
+
 ::: ATV::cpu::scf::SlaterDeterminant
 
 ::: ATV::cpu::scf::SpinType

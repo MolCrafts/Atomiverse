@@ -58,22 +58,25 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     from benchmarks.framework.specification import Participant
 
     common = dict(entrypoint="benchmarks.scf.hf:atv_adapter", engine="atomiverse", role="atv")
-    result = [Participant(id="atv.cpu", backend="cpu", required=True,
-                          options={"max_memory_mb": 4000.0}, **common)]
+    cpu = Participant(id="atv.cpu", backend="cpu", required=True,
+                      options={"max_memory_mb": 4000.0}, **common)
+    reference = Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
+                            entrypoint="benchmarks.scf.hf:pyscf_adapter")
+    if task == "spin_square":
+        return [cpu, reference]
     cuda_reason = None
     if method not in {"RHF", "UHF"}:
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"
-    result.append(Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
-                              unavailable_reason=cuda_reason, **common))
-    result.extend([
-        Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
-                    entrypoint="benchmarks.scf.hf:pyscf_adapter"),
+    return [
+        cpu,
+        Participant(id="atv.cuda", backend="cuda", available=cuda_reason is None,
+                    unavailable_reason=cuda_reason, **common),
+        reference,
         Participant(id="gpu4pyscf.cuda", engine="gpu4pyscf", backend="cuda", role="oracle",
                     entrypoint="benchmarks.scf.hf:pyscf_adapter"),
-    ])
-    return result
+    ]
 
 
 def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
@@ -97,11 +100,17 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     if neel:
         checks.append(Check(observable="spin_mixing_norm", unit="dimensionless", atol=1e-4,
                             justification="Converged alpha/beta AO density block; both engines must also exceed 0.1."))
+    if task == "spin_square":
+        capability = "hf.spin_square"
+        model["conv_tol_grad"] = 1e-10
+        checks.append(Check(observable="spin_square", unit="dimensionless", atol=1e-9,
+                            justification="Occupied spin overlap against PySCF UHF.spin_square()[0]."))
+    else:
+        capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
     selected_systems = systems(*names)
     if basis != "STO-3G":
         for selected in selected_systems:
             selected.tiers = [tier for tier in selected.tiers if tier != "smoke"]
-    capability = f"hf.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}"
     return Row(id=f"{method.lower()}.{suffix}", label=f"{method} {basis} {task} ({guess})",
                capability=capability, task=task, model=model, systems=selected_systems,
                participants=participants(method, basis, task, guess), reference="pyscf.cpu",
@@ -170,6 +179,16 @@ def _cis_observables(channel, count, energy, strength, moments):
     return {f"{channel}_energy_ev": energy.tolist(),
             f"{channel}_strength": np.add.reduceat(strength, starts).tolist(),
             f"{channel}_gram": np.add.reduceat(products, starts).tolist()}
+
+
+def _checked_spin_square(system: System, energy: float, s2: float) -> float:
+    if not math.isfinite(s2):
+        raise ScientificFailure("Nonfinite spin squared")
+    if system.id == "h2_broken" and (s2 <= 0.0 or abs(energy + 0.9577067934055414) > 1e-8):
+        raise ScientificFailure("H2 did not reach the pinned broken-symmetry solution")
+    if system.id == "o2_triplet" and abs(energy + 147.6339467854502) > 1e-8:
+        raise ScientificFailure("O2 did not reach the pinned MINAO triplet")
+    return s2
 
 
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -262,6 +281,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
             if correlation_method == "FCI":
                 observables = _correlation_observables(hf_energy, result.e_fci, result.e_corr)
             if row.task == "cis":
@@ -399,6 +420,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.diis_start_cycle = row.model["diis_start_cycle"]
         mf.damp = row.model["damping"]
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
+        if system.id == "h2_broken":
+            mf.init_guess_breaksym = "mix"
         correlation = None
         if correlation_method is not None or tdscf is not None or row.task == "stability":
             mf.chkfile = None
@@ -422,6 +445,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "spin_square":
+                observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
             if fci is not None:
                 # Without molecular symmetry, singlet=False selects direct_spin1.
                 correlation = fci.FCI(mf, singlet=False)
@@ -491,12 +516,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)
-            if row.task == "stability":
+            elif row.task == "stability":
                 from benchmarks.scf.bench_rhf_stability import pyscf_stability
                 roots, diagnostics = pyscf_stability(mf, row.model, participant)
                 observables.update(roots)
                 settings.update(davidson=diagnostics, **participant.options)
-            if correlation is not None:
+            elif correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
                                 frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
             elif mp3 is not None:

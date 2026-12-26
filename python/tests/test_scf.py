@@ -250,6 +250,62 @@ class TestRHF:
         assert "stress" not in frame.keys()
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestSpinSquare:
+    @staticmethod
+    def _assert_spin_unavailable(solver):
+        for diagnostic in (solver.spin_square, solver.spin_contamination):
+            with pytest.raises(RuntimeError, match="converged"):
+                diagnostic()
+
+    @pytest.mark.parametrize("method", [UHF, UKS])
+    @pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
+    def test_empty_channel_and_result_lifetime(self, method, counts):
+        frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+        solver = method("STO-3G", *counts, charge=1)
+        self._assert_spin_unavailable(solver)
+        solver.run(frame)
+        assert solver.spin_square() == solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
+        with pytest.raises(RuntimeError):
+            solver.forces(molpy.Frame())
+        self._assert_spin_unavailable(solver)
+        solver.forces(frame)
+        assert solver.spin_square() == 0.75
+        assert solver.spin_contamination() == 0.0
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            solver.run(object())
+        self._assert_spin_unavailable(solver)
+
+    @pytest.mark.parametrize("method", [UHF, UKS])
+    def test_nonconvergence(self, method):
+        solver = method("STO-3G", 9, 7, max_iter=1)
+        solver.run(_o2_frame())
+        assert not solver.converged()
+        self._assert_spin_unavailable(solver)
+
+    def test_spin_exchange_preserves_contaminated_doublet(self):
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+        values = []
+        for counts in [(5, 4), (4, 5)]:
+            solver = UHF("STO-3G", *counts, tol=1e-12)
+            solver.init_guess = "minao"
+            solver.run(frame)
+            values.append(solver.spin_square())
+            assert solver.spin_contamination() == pytest.approx(
+                0.7532550319517499 - 0.75, rel=0, abs=1e-9
+            )
+        assert values[0] > 0.75
+        assert values[1] == pytest.approx(values[0], rel=0, abs=1e-9)
+
+    def test_only_unrestricted(self):
+        from atomiverse.scf import GHF, ROHF
+
+        for cls in (RHF, ROHF, RKS, GHF):
+            assert not hasattr(cls, "spin_square")
+            assert not hasattr(cls, "spin_contamination")
+
+
 # ── UHF: open-shell doublet cation ──────────────────────────────────
 
 
