@@ -229,10 +229,10 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// a closed-form six-component orbital-functional virial and one unstrained
     /// final-band sweep, shared with forces in a combined request. MP1 retains
     /// signed occupations without adding a separate entropy pressure.
-    /// Fixed LSDA UKS at actual Gamma also supports canonical empty beta
-    /// (Na>0, Nb=0); other nominally empty fixed/Gaussian/MP channels retain
-    /// the numerical path. Reference SCF
-    /// metadata is preserved. The same tensor supports general k meshes with one
+    /// A nominally empty minority is admitted for fixed, FD, Gaussian and
+    /// LSDA MP1. Smeared spins share one chemical potential. Only exactly
+    /// zero minority occupations suppress the minority orbital density.
+    /// Reference SCF metadata is preserved. General k meshes use one
     /// distributed sweep. Fixed band-index filling imposes explicit occupations
     /// per k point; it does not assert a global insulating gap.
     /// Other domains use the numerical path below.

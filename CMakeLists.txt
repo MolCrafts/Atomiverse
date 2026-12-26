@@ -714,6 +714,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
@@ -906,6 +907,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/device_integrals.cu
             src/cuda/scf/hermite_integrals.cu
             src/cuda/scf/uhf.cu
+            src/cuda/scf/tdhf.cu
             src/cuda/scf/delta_scf.cu
             src/cuda/scf/uhf_minao.cpp
             src/cuda/scf/uhf_guess.cu
