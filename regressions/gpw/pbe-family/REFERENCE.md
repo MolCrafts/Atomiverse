@@ -60,11 +60,107 @@ density payload: Tr(PαS) = 2 and Tr(PβS) = 1.
 The fixture does not qualify negative raw spin densities or the empty-β
 endpoint; those derivative domains are separate open questions.
 
+### Signed Γ UKS orbital energies
+
+`cp2k_uks_levels.json` records CP2K 2026.2 output for each of the four
+H₃ cases. In order, `levels_hartree` contains α 2 (occupied), β 1 (occupied)
+and β 2 (empty). All three energies retain their sign and absolute reference.
+The indexed `mo_lines` include the additional virtual orbital in each spin.
+CP2K prints the final rows in `qs_mo_io.F:write_mo_set_to_output_unit`.
+A PBE run with the timings threshold set to zero reported 48 calls to
+`cp_fm_syevd_base` for the 24 two-spin SCF steps. The six basis functions
+fall below the printed ELPA threshold of 64.
+
+The companion decks use the original input with local data filenames,
+numerical stress disabled, `ADDED_MOS 1` and the DFT MO print section.
+Only the final tables after convergence enter the pin. The pin generator
+requires the same 2/1 occupations and agreement with the original deck
+within 1e−10 Ha for energy and 1e−8 Ha/Bohr per force component. Energy,
+forces and diagonal stress in the JSON come from the original deck.
+
+Run from the repository root with CP2K data in `CP2K_DATA_DIR` and
+`ATV_BENCH_PERIODIC` pointing to the built `atv_periodic_dft` executable.
+
+```bash
+export OMP_NUM_THREADS=8
+python tools/cp2k_oracle/pin_gpw_uks_levels.py --cp2k cp2k.psmp \
+  --inputs tools/cp2k_oracle/inputs/gpw-uks-screening \
+  --output regressions/gpw/pbe-family/cp2k_uks_levels.json
+python -m benchmarks.periodic.gpw_uks_levels
+```
+
+The participant uses separate methods for `run(frame)` and `forces(frame)`.
+It retains the single-grid local potential, 2/1 fixed occupations,
+`eps_default = tol = 1e−10`, DIIS depth six and 100 iterations. The
+absolute orbital gate is 1e−5 Ha per level, chosen at the scale of
+`residual_tol` before comparison. This is an empirical tolerance.
+The fixed-density diagnostic rebuilds each spin Hamiltonian at the
+published density and checks each element of HC − SCε within 1e−5 Ha and
+CᵀSC − I within 1e−8. Rebuilding H measures finite-SCF consistency because
+the accepted raw Hamiltonian precedes the final density update.
+
+The comparison also applies the original energy, full force, diagonal
+stress and trace limits. With `--cuda` and `ATV_BENCH_PERIODIC_CUDA`
+set, it additionally requires 1e−9 relative FP64 agreement with the CPU
+for every signed component and each selected orbital.
+
+### Empty β at default screening
+
+Use the first two H sites of `h3_fixture.h`, set the local count to two,
+and call `configure(method, 0)` for occupations (2, 0). Keep the 80 Ry
+grid, 1e−10 Gaussian screening and 1e−5 Ha residual threshold. Compare
+the energy and all four levels of each spin from `run(frame)` between
+backends at 1e−9 relative. The external check is the energy within
+5e−6 Ha. With the same data directory as above, run
+
+```bash
+cp2k.psmp -i tools/cp2k_oracle/inputs/gpw-uks-screening/gpw-h2-uks-pbe.inp
+```
+
+CP2K 2026.2 printed
+
+```
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]             -0.857086624153416
+```
+
+### Compact Γ spin integration
+
+The reference contraction is `collocate_density_spin` and
+`integrate_potential_spin` in `src/cpu/gpw/internal/collocate.cpp`.
+For each active point the device evaluates both
+ρσ = Σᵤ χᵤ² Pσᵤᵤ + 2 Σᵤ χᵤ Σᵥ Pσᵤᵥ χᵥ, with the inner sum over v > u.
+Using the same coalesced basis values in
+Vσᵤᵥ = Σg w Vσ(g) χᵤ(g) χᵥ(g) preserves the energy derivative even when
+several periodic images contribute to one orbital. No product weight
+threshold depends on the trial density.
+
+One warp contracts each active point for density, using CUB reductions
+for both spins. Integration partitions the active list into chunks of
+512 points. Setup marks the support of each group of four AOs with a
+512-bit mask. Intersecting masks identify occupied upper 4×4 tiles.
+Two CUB scans assign storage to occupied groups and tiles. The group
+values are transposed for contiguous reads and missing entries are zero.
+A tile records which 32-point slices contain a common point.
+
+Each warp sums one pair over those slices for both spins. Two FP64
+atomic adds combine its contributions with other chunks. A parallel
+pass mirrors the upper triangles. The reduction order may vary.
+For k nonzeros per point, n basis functions, C chunks, G occupied groups
+and T occupied tiles, setup takes O(Σg k(g) + C n²) work and
+O(C n + 512 G + T) extra storage. Each iteration takes
+O(Σg k(g)² + 512 T + n²) work beyond the grid field calculation.
+The setup uses 32-bit indices for the chunk groups and tile counts.
+
 ## Status
 
 Last checked 2026-11-05 on CPU (Apple M4): all seven pins pass, energy within
 1.1e−9 Ha, forces within 8.3e−8 Ha/Bohr, diagonal stress within 4.1e−9 Ha/Bohr³.
-The CUDA backend has not been rechecked against this archive.
+For the four single-grid Γ UKS H₃ cases, both public calls passed the
+signed-level check against CP2K 2026.2 within 6.4e−8 Ha. Maximum CPU–CUDA
+FP64 relative differences were below 1.1e−14 for energies, 9.6e−15 for
+force components, 4.7e−12 for diagonal stress and 2.9e−14 for levels.
+The H₂ empty-β spectrum at default screening agreed within 2.8e−13
+relative. These checks do not cover the other archived cases on CUDA.
 
 ## References
 
