@@ -324,11 +324,13 @@ reason = "Response rows not migrated."
 id = "hf.stability"
 chapter = "hartree-fock.md"
 label = "HF stability analysis"
-scope = "Noncollinear H3 does not substitute for general stability-analysis rows."
-rows = []
-cpu = "pending_migration"
+scope = "Real closed-shell RHF internal and external A+B roots and stability flags on converged Cartesian STO-3G references."
+rows = ["rhf.sto3g.stability"]
+cpu_rows = ["rhf.sto3g.stability"]
+cuda_rows = []
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "Noncollinear H3 does not substitute for general stability-analysis rows."
+reason = "The two real channels use PySCF Hessian operators. The rotated alpha seed is checked separately in regressions/scf/rhf."
 
 [[capabilities]]
 id = "hf.periodic.gamma"

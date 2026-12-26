@@ -1,14 +1,18 @@
 """Real RHF stability on converged references, one lowest root per channel."""
 
-from unittest.mock import patch
-
 from benchmarks.framework.specification import Check, Method
 from benchmarks.scf import hf
 
 _row = hf.row("RHF", "sto3g.stability", "stability", "STO-3G", ["h2", "water_chain16"])
 _row.capability = "hf.stability"
 _row.cuda_only = False
-_row.model.update(conv_tol=1e-10, davidson_tol=1e-12)
+_row.model.update(
+    conv_tol=1e-10,
+    davidson_tol=1e-13,
+    residual_tol=1e-7,
+    max_space=80,
+    max_davidson=500,
+)
 _row.participants = [p for p in _row.participants if p.backend == "cpu"]
 for _participant in _row.participants:
     _participant.entrypoint = (
@@ -121,43 +125,62 @@ def pyscf_adapter(row, system, participant, threads):
 
     def run():
         _ = limits
-        # PySCF scf/stability.py rhf_internal returns only orbitals and a flag.
-        # Observe its actual Davidson root, including both factors of two.
-        davidson = lib.davidson
-        roots = []
+        # PySCF scf/stability.py rhf_internal and rhf_external. Use the
+        # native operators with davidson1 to set a common normalized residual
+        # tolerance and count products. The default 50 cycles can return
+        # unconverged roots for a cluster of nearly degenerate excitations.
+        diagnostics = {}
 
-        def record(*args, **kwargs):
-            root, mode = davidson(*args, **kwargs)
-            roots.append(root)
-            return root, mode
+        def solve(name, action, diag, initial, scale):
+            products = 0
 
-        tol = model["davidson_tol"]
-        with patch.object(lib, "davidson", record):
-            _, stable = stability.rhf_internal(
-                mf, nroots=1, tol=tol, return_status=True
+            def apply(vectors):
+                nonlocal products
+                products += len(vectors)
+                return [action(x) for x in vectors]
+
+            def precond(dx, e, x0):
+                gap = diag - e
+                gap[abs(gap) < 1e-8] = 1e-8
+                return dx / gap
+
+            _, roots, modes = lib.davidson1(
+                apply,
+                initial,
+                precond,
+                nroots=1,
+                tol=model["davidson_tol"] * scale,
+                tol_residual=model["residual_tol"] * scale,
+                max_cycle=model["max_davidson"],
+                max_space=model["max_space"],
+                verbose=0,
             )
-        # rhf_external also solves real -> complex. Select only its RHF -> UHF
-        # operator, preserving PySCF's initial vector, preconditioner and rotation.
-        _, _, hop, diag = stability._gen_hop_rhf_external(mf)
+            raw, mode = roots[0], modes[0]
+            residual = np.linalg.norm(action(mode) - raw * mode) / scale
+            if not residual <= model["residual_tol"]:
+                raise hf.NotConverged(f"{name} residual {residual} Ha")
+            diagnostics[name] = dict(products=products, residual=residual)
+            if raw < -1e-5:
+                stability._rotate_mo(mf.mo_coeff, mf.mo_occ, mode)
+            return raw
+
+        g, hop, diag = stability.newton_ah.gen_g_hop_rhf(mf, mf.mo_coeff, mf.mo_occ)
+        diag *= 2
+        initial = np.zeros_like(g)
+        initial[g != 0] = 1 / diag[g != 0]
+        internal = solve("singlet", lambda x: hop(x).real * 2, diag, initial, 4)
+        _, _, triplet, diag = stability._gen_hop_rhf_external(mf)
         initial = np.zeros_like(diag)
         initial[diag > 1e-5] = 1 / diag[diag > 1e-5]
-
-        def precond(dx, e, x0):
-            gap = diag - e
-            gap[abs(gap) < 1e-8] = 1e-8
-            return dx / gap
-
-        external, mode = davidson(hop, initial, precond, tol=tol, nroots=1)
-        if external < -1e-5:
-            stability._rotate_mo(mf.mo_coeff, mf.mo_occ, mode)
+        external = solve("triplet", triplet, diag, initial, 1)
         return dict(
             observables=dict(
-                internal_hartree=roots[0] / 4,
+                internal_hartree=internal / 4,
                 external_hartree=external,
-                internal_stable=int(stable),
+                internal_stable=int(internal >= -1e-5),
                 external_stable=int(external >= -1e-5),
             ),
-            metadata=meta,
+            metadata=dict(meta, davidson=diagnostics),
         )
 
     return run
