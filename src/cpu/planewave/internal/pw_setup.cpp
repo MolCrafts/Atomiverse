@@ -601,6 +601,25 @@ std::array<int, 3> compact_band_grid(const GVectorList& density,
     return grid;
 }
 
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact,
+                                    std::span<const GVectorList> spheres) {
+    const std::array<int, 3> original{full.fft_nx, full.fft_ny, full.fft_nz};
+    const auto grid = compact_band_grid(*full.gvec, spheres, original);
+    if (grid == original)
+        return full;
+    compact.fft_nx = grid[0];
+    compact.fft_ny = grid[1];
+    compact.fft_nz = grid[2];
+    compact.fft = std::make_unique<FFTPlan3D>(grid[0], grid[1], grid[2]);
+    compact.nr = compact.fft->nr();
+    compact.nc = compact.fft->nc();
+    compact.omega = full.omega;
+    compact.nspin = full.nspin;
+    compact.atom_pos_bohr = full.atom_pos_bohr;
+    compact.bind(full.point());
+    return compact;
+}
+
 bool is_gamma_only(const PWKMesh& mesh) {
     return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
 }
