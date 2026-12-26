@@ -143,8 +143,12 @@ __global__ void position_integrals(double* out, SCFWorkspace ws,
     const double* A = ws.d_shell_center + 3 * a;
     const double* B = ws.d_shell_center + 3 * b;
     double sum[3] = {};
-    for (int p = offsets[a]; p < offsets[a + 1]; ++p) {
-        for (int q = offsets[b]; q < offsets[b + 1]; ++q) {
+    const int p_begin = offsets ? offsets[a] : a * ws.n_prim;
+    const int p_end = offsets ? offsets[a + 1] : p_begin + ws.n_prim;
+    const int q_begin = offsets ? offsets[b] : b * ws.n_prim;
+    const int q_end = offsets ? offsets[b + 1] : q_begin + ws.n_prim;
+    for (int p = p_begin; p < p_end; ++p) {
+        for (int q = q_begin; q < q_end; ++q) {
             const double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q];
             const double g = x + y;
             double s[3], moment[3];
