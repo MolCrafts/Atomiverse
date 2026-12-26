@@ -216,6 +216,13 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
+    template <typename Wall>
+    void set_wall(Wall& wall) {
+        require_configurable_("set_evaluator");
+        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        unmirrored_.push_back(wall.name());
+    }
+
     /// @brief Borrow an integrator that has no MPI task representation.
     template <typename Integrator>
     void set_local_integrator_(Integrator& integrator) {
@@ -1384,9 +1391,13 @@ void bind_md(nb::module_& m) {
                  nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
             wall.def_prop_ro("last_energy", &Wall::last_energy);
-        else
+        else {
             wall.def_prop_ro("last_reaction", &Wall::last_reaction,
                              "Signed force on the wall along its axis.");
+            wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
+            md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"),
+                   nb::keep_alive<1, 2>());
+        }
         md.def(
             "set_observer",
             [](MdHandle& self, Wall& face) { self.set_local_observer_(face); },
