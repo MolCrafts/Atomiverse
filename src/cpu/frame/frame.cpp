@@ -7,7 +7,6 @@
 #include <atomic>
 #include <cstring>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -1005,30 +1004,29 @@ void Frame::build_special_list() {
         int n14 = 0;
     };
     std::vector<SpecialRow> rows(static_cast<std::size_t>(n));
+    // Mark visits by root so each search touches only its three bond shells.
+    std::vector<int> seen(static_cast<std::size_t>(n), -1);
+    std::vector<int> frontier, shell;
     int widest = 0;
     for (int root = 0; root < n; ++root) {
-        std::vector<int> distance(static_cast<std::size_t>(n), -1);
-        std::queue<int> pending;
-        distance[static_cast<std::size_t>(root)] = 0;
-        pending.push(root);
-        while (!pending.empty()) {
-            const int current = pending.front();
-            pending.pop();
-            if (distance[static_cast<std::size_t>(current)] == 3)
-                continue;
-            for (int next : adjacency[static_cast<std::size_t>(current)]) {
-                if (distance[static_cast<std::size_t>(next)] >= 0)
-                    continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(current)] + 1;
-                pending.push(next);
-            }
-        }
         auto& out = rows[static_cast<std::size_t>(root)];
+        seen[root] = root;
+        frontier.assign(1, root);
         for (int depth = 1; depth <= 3; ++depth) {
-            for (int row = 0; row < n; ++row)
-                if (distance[static_cast<std::size_t>(row)] == depth)
-                    out.values.push_back(tags[row]);
+            shell.clear();
+            for (int current : frontier) {
+                for (int next : adjacency[current]) {
+                    if (seen[next] == root)
+                        continue;
+                    seen[next] = root;
+                    shell.push_back(next);
+                }
+            }
+            // Keep row order within each shell independent of bond input order.
+            std::sort(shell.begin(), shell.end());
+            for (int row : shell)
+                out.values.push_back(tags[row]);
+            frontier.swap(shell);
             if (depth == 1)
                 out.n12 = static_cast<int>(out.values.size());
             else if (depth == 2)
