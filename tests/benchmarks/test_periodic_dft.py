@@ -409,6 +409,58 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
             assert row.model["fft_grid"] == [0, 0, 0]
 
 
+def test_cp2k_uks_levels_selects_signed_final_hartree_rows():
+    output = """MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS AFTER SCF STEP 1
+MO| 2 1 27 1
+SCF run converged
+MO| ALPHA EIGENVALUES AND OCCUPATION NUMBERS
+MO| Index Eigenvalue [a.u.] Eigenvalue [eV] Occupation
+MO| 1 -0.5 -13.6 1
+MO| 2 -0.2 -5.4 1
+MO| 3 0.1 2.7 0
+MO| Sum: 2
+MO| BETA EIGENVALUES AND OCCUPATION NUMBERS
+MO| Index Eigenvalue [a.u.] Eigenvalue [eV] Occupation
+MO| 1 -0.4 -10.9 1
+MO| 2 -0.1 -2.7 0
+MO| Sum: 1
+"""
+    data = adapters.cp2k_uks_levels(output)
+    assert data["levels_hartree"] == [-0.2, -0.4, -0.1]
+    assert data["mo_lines"][-1] == "MO| 2 -0.1 -2.7 0"
+    for invalid in (
+        output.replace("SCF run converged", "SCF run NOT converged"),
+        output.replace("BETA", "ALPHA"),
+        output + output[output.index("MO| BETA"):],
+        output.replace("2 -0.1", "3 -0.1"),
+        output.replace("-2.7 0", "-2.7 1"),
+        output.replace("-0.4", "-1e999"),
+        output.replace("MO| 2 -0.1 -2.7 0", ""),
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters.cp2k_uks_levels(invalid)
+
+
+def test_atv_observables_reads_both_uks_spectra_before_stress():
+    row = next(r for r in SPEC.rows if r.id == "gpw.h3-uks.pbe").model_copy(deep=True)
+    row.model["uks_levels"] = True
+    output = """ATV_UKS_RUN -1 -0.5 -0.2 0.1 -0.4 -0.1 0.2
+ATV_UKS_FORCES -1 -0.5 -0.21 0.1 -0.41 -0.11 0.2
+ATV_PERIODIC_RESULT -1 0 0 0 0 0 0 0 0 0 0 0 0
+"""
+    data = atv_observables(output, row, row.systems[0])
+    assert data["run_levels_hartree"] == [-0.2, -0.4, -0.1]
+    assert data["levels_hartree"] == [-0.21, -0.41, -0.11]
+    for invalid in (
+        output.replace("ATV_UKS_RUN", "ATV_UKS_FORCES"),
+        output.replace("0.1 -0.4 ", "0.1 "),
+        output.replace("-0.21", "nan"),
+        output.replace("FORCES -1", "FORCES -2"),
+    ):
+        with pytest.raises(ScientificFailure):
+            atv_observables(invalid, row, row.systems[0])
+
+
 def test_cp2k_h3_plus_u_requires_complete_restored_spin_tables():
     output = """ DFT+U| Method MULLIKEN
  Angular quantum momentum number L: 0
