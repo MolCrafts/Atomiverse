@@ -31,9 +31,11 @@ During setup the uniform s/p path groups unordered AO pairs by Cartesian
 component and an estimate of Gaussian attenuation from the first primitives.
 Sorting O(n²) pairs groups similar recurrences within warps. Each pair of
 pairs still uses the original symmetry representative and fills all eight
-images, with no change to the O(n⁴) integral or its screening. Each McMurchie–Davidson raise reads only the
-preceding coefficient row. Updating from high order to low order and
-saving the previous higher coefficient keeps that row in local scalars.
+images, with no change to the O(n⁴) integral or its screening.
+For each axis the s/p Hermite coefficients start at (1, 0) for s or
+(P−A, h) for p with h = 1/(2γ), Gaussian product center P and exponent
+sum γ. A p function at B maps (u, v) to ((P−B)u + v, hu + (P−B)v, hv).
+This evaluates the same recurrence without storing intermediate tables.
 Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
 orthonormal basis squares small normalization errors in O(n³) work. This
