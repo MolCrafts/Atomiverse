@@ -15,6 +15,8 @@
 
 #include <array>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/hf.h"
@@ -40,13 +42,15 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @brief Monkhorst–Pack divisions along a, b, c. Each entry ≥ 1.
     ///        `{1,1,1}` is the Γ point alone.
     const std::array<int, 3> k_mesh;
-    /// @brief Cell charge [e]. Electrons per cell = ΣZ − charge;
+    /// @brief Mesh charge [e]. Total electrons = nk ΣZ − charge;
     ///        the k-mesh total follows PySCF `tot_electrons(nk)`.
     const int charge;
-    /// @brief |ΔE| convergence threshold [Hartree].
+    /// @brief |ΔA| convergence threshold [Hartree].
     const double tol;
     /// @brief Maximum SCF iterations.
     const int max_iter;
+    /// @brief Fermi width kBT [Hartree]. Zero selects integer filling.
+    const double sigma_ha;
 
     /// @brief Construct k-point RHF.
     /// @param basis_in Gaussian basis (s functions only on this path).
@@ -54,8 +58,9 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
+    /// @param sigma_ha_in Nonnegative Fermi width [Hartree].
     KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in = 0,
-         double tol_in = 1e-9, int max_iter_in = 40);
+         double tol_in = 1e-9, int max_iter_in = 40, double sigma_ha_in = 0);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -108,6 +113,26 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @brief Last converged total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
+
+    /// @brief Spin-summed occupations of the evaluated density.
+    /// @return Unweighted electrons by k point and retained band.
+    const std::vector<std::vector<double>>& occupations() const;
+
+    /// @brief Chemical potential of the evaluated density.
+    /// @return Hartree, absent for integer filling or a full spectrum.
+    std::optional<double> chemical_potential() const;
+
+    /// @brief Mean electron count.
+    /// @return Electrons per cell.
+    double electron_count() const;
+
+    /// @brief Electronic entropy.
+    /// @return Entropy per cell in units of kB.
+    double entropy() const;
+
+    /// @brief Helmholtz free energy E − kBT S.
+    /// @return Hartree per cell, nuclear repulsion included.
+    double free_energy() const { return energy_ha_ - sigma_ha * entropy(); }
 
     /// @brief SCF iterations of the last converged `run`.
     /// @return Iteration count [dimensionless].
