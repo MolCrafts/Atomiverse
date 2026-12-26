@@ -105,6 +105,8 @@ atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
                REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES minimize/cell_cuda.cu
+               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 # vibration
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
