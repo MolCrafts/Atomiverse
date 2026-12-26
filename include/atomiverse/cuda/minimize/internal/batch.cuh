@@ -5,7 +5,9 @@
 #include "atomiverse/core/optimization_record.h"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include <condition_variable>
 #include <exception>
+#include <mutex>
 #include <vector>
 
 namespace ATV::cuda::minimizer {
@@ -36,13 +38,22 @@ struct Batch {
     TraceBlock* block = nullptr;
     TraceBlock* pinned = nullptr;
     std::exception_ptr delivery_error;
-    void prepare_trace(cudaStream_t stream);
-    void submit_trace(BigInt submitted, BigInt budget, cudaStream_t stream);
+    void prepare(bool retain_trace, cudaStream_t stream);
+    BigInt next_chunk(BigInt remaining);
+    void publish(cudaStream_t stream);
     Verdict* votes = nullptr;
     bool* requirements = nullptr;
     ConvCheck* check = nullptr;
     std::vector<ATV::minimizer::OptRecord>* trace = nullptr;
     ~Batch();
+
+  private:
+    static constexpr int window = 2;
+    int* enabled = nullptr; // pinned completion word, reused in stream order
+    std::mutex mutex;
+    std::condition_variable space;
+    int outstanding = 0;
+    bool terminal = false;
 };
 } // namespace internal
 } // namespace ATV::cuda::minimizer

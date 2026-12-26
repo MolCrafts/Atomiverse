@@ -1,5 +1,6 @@
 // Standalone public Minimize replay. Offsets come from pin.py (REFERENCE.md).
 #ifdef FIRE_CUDA
+#include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -7,6 +8,7 @@ namespace backend = ATV::cuda;
 #else
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/fire.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -59,9 +61,9 @@ double energy(const Offsets& q) {
     return 4 * q[0] * q[0] + (q.size() == 2 ? 16 * q[1] * q[1] : 0);
 }
 
-void replay(double cap, const std::vector<Offsets>& path, int budget,
-            bool early = false, bool host_only = false) {
-    const int steps = early ? 2 : budget;
+void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
+            bool early = false, bool host_only = false, int cg_stop = 0) {
+    const int steps = cg_stop ? cg_stop : early ? 2 : static_cast<int>(budget);
     const auto& final = path.at(steps);
     const int n = 2 * final.size();
     cpu::Frame frame(n);
@@ -147,75 +149,101 @@ void replay(double cap, const std::vector<Offsets>& path, int budget,
     backend::minimizer::Minimize opt;
     opt.add_criterion_ref(sample);
     opt.set_units("metal");
-    opt.set_optimizer_ref(fire);
+    backend::minimizer::CG cg{1. / 128};
+#ifndef FIRE_CUDA
+    cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+#endif
+    if (cg_stop)
+        opt.set_optimizer_ref(cg);
+    else
+        opt.set_optimizer_ref(fire);
     opt.set_evaluator(backend::BondHarmonic{{1, 4}, {4, 4}});
-    opt.add_criterion(early ? backend::ForceConverged{2, 1, 1, 1, 2}
-                            : backend::ForceConverged{});
+    if (cg_stop) {
+        const double threshold = 2 * (path[steps - 1][0] + final[0]);
+        opt.add_criterion(backend::ForceConverged{threshold, 10, 10, 10, 10});
+    } else
+        opt.add_criterion(early ? backend::ForceConverged{2, 1, 1, 1, 2}
+                                : backend::ForceConverged{});
     opt.build();
-    const auto done = opt.run(frame, budget);
-    std::cout << std::setprecision(17) << "cap=" << cap << " budget=" << budget
-              << " moves=" << done << " E=" << frame.meta.get(kEnergy)
-              << " reason=" << opt.stop_reason() << std::endl;
-    if (sample.polls != steps)
-        throw std::runtime_error("unexpected criterion poll count");
-    if (done != steps || opt.converged() != early
-        || opt.stop_reason() != (early ? "force_converged" : ""))
-        throw std::runtime_error("unexpected termination or trace length");
-    check("energy", frame.meta.get(kEnergy), energy(final));
-    for (int i = 0; i < n; ++i) {
-        int j = i / 2, sign = i % 2 ? 1 : -1;
-        std::cout << "tag=" << i << " x=" << frame.span(kAtom_x)[i]
-                  << " fx=" << frame.span(kAtom_fx)[i] << '\n';
-        check("x", frame.span(kAtom_x)[i], 16 + sign * (2 + final[j]));
-        check("y", frame.span(kAtom_y)[i], 16 + 16 * j);
-        check("z", frame.span(kAtom_z)[i], 16);
-        check("fx", frame.span(kAtom_fx)[i], sign * right_force(final, j));
-        check("fy", frame.span(kAtom_fy)[i], 0);
-        check("fz", frame.span(kAtom_fz)[i], 0);
-        if (frame.span(kAtom_vx)[i] != 0.125 || frame.span(kAtom_vy)[i] != -0.25
-            || frame.span(kAtom_vz)[i] != 0.5)
-            throw std::runtime_error("physical velocity changed");
-    }
-    double xx = 0;
-    for (int j = 0; j < n / 2; ++j)
-        xx += (4 + 2 * final[j]) * right_force(final, j);
-    for (int c = 0; c < 6; ++c)
-        check("virial", frame.meta.get(kStress)[c], c == 0 ? xx : 0);
-#ifndef FIRE_CUDA
-    if (fire.trace().size() != static_cast<size_t>(steps))
-        throw std::runtime_error("unexpected trace length");
-#endif
-    auto check_metrics = [&](int t, const auto& rec) {
-        double f2 = 0, d2 = 0, fmax = 0, dmax = 0;
-        for (int j = 0; j < n / 2; ++j) {
-            double f = std::abs(right_force(path[t], j));
-            double d = std::abs(path[t][j] - path[t - 1][j]);
-            f2 += 2 * f * f;
-            d2 += 2 * d * d;
-            fmax = std::max(fmax, f);
-            dmax = std::max(dmax, d);
+    const auto initial = frame;
+    for (int repeat = 0; repeat < (cg_stop ? 2 : 1); ++repeat) {
+        frame = initial;
+        sample.polls = 0;
+        const auto done = opt.run(frame, budget);
+        std::cout << std::setprecision(17) << "cap=" << cap
+                  << " budget=" << budget << " moves=" << done
+                  << " E=" << frame.meta.get(kEnergy)
+                  << " reason=" << opt.stop_reason() << std::endl;
+        if (sample.polls != steps)
+            throw std::runtime_error("unexpected criterion poll count");
+        if (done != steps || opt.converged() != early
+            || opt.stop_reason() != (early ? "force_converged" : ""))
+            throw std::runtime_error("unexpected termination or trace length");
+        check("energy", frame.meta.get(kEnergy), energy(final));
+        for (int i = 0; i < n; ++i) {
+            int j = i / 2, sign = i % 2 ? 1 : -1;
+            std::cout << "tag=" << i << " x=" << frame.span(kAtom_x)[i]
+                      << " fx=" << frame.span(kAtom_fx)[i] << '\n';
+            for (int d = 0; d < 3; ++d)
+                check("image", frame.span(kAtom_image)(i, d),
+                      initial.span(kAtom_image)(i, d));
+            check("x", frame.span(kAtom_x)[i], 16 + sign * (2 + final[j]));
+            check("y", frame.span(kAtom_y)[i], 16 + 16 * j);
+            check("z", frame.span(kAtom_z)[i], 16);
+            check("fx", frame.span(kAtom_fx)[i], sign * right_force(final, j));
+            check("fy", frame.span(kAtom_fy)[i], 0);
+            check("fz", frame.span(kAtom_fz)[i], 0);
+            if (frame.span(kAtom_vx)[i] != 0.125
+                || frame.span(kAtom_vy)[i] != -0.25
+                || frame.span(kAtom_vz)[i] != 0.5)
+                throw std::runtime_error("physical velocity changed");
         }
-        check("trace energy", rec.energy, energy(path[t]));
-        check("max force", rec.max_force, fmax);
-        check("rms force", rec.rms_force, std::sqrt(f2 / (3 * n)));
-        check("max displacement", rec.max_displacement, dmax);
-        check("rms displacement", rec.rms_displacement,
-              std::sqrt(d2 / (3 * n)));
-        check("energy change", rec.energy_change,
-              t == 1 ? 1e30 : std::abs(energy(path[t]) - energy(path[t - 1])));
-    };
-    if (steps) {
-        if (!sample.latest.has_displacement)
-            throw std::runtime_error("missing displacement");
-        check_metrics(steps, sample.latest);
-    }
+        double xx = 0;
+        for (int j = 0; j < n / 2; ++j)
+            xx += (4 + 2 * final[j]) * right_force(final, j);
+        for (int c = 0; c < 6; ++c)
+            check("virial", frame.meta.get(kStress)[c], c == 0 ? xx : 0);
+        auto check_metrics = [&](int t, const auto& rec) {
+            double f2 = 0, d2 = 0, fmax = 0, dmax = 0;
+            for (int j = 0; j < n / 2; ++j) {
+                double f = std::abs(right_force(path[t], j));
+                double d = std::abs(path[t][j] - path[t - 1][j]);
+                f2 += 2 * f * f;
+                d2 += 2 * d * d;
+                fmax = std::max(fmax, f);
+                dmax = std::max(dmax, d);
+            }
+            check("trace energy", rec.energy, energy(path[t]));
+            check("max force", rec.max_force, fmax);
+            check("rms force", rec.rms_force, std::sqrt(f2 / (3 * n)));
+            check("max displacement", rec.max_displacement, dmax);
+            check("rms displacement", rec.rms_displacement,
+                  std::sqrt(d2 / (3 * n)));
+            check("energy change", rec.energy_change,
+                  t == 1 ? 1e30
+                         : std::abs(energy(path[t]) - energy(path[t - 1])));
+        };
+        if (steps) {
+            if (!sample.latest.has_displacement)
+                throw std::runtime_error("missing displacement");
+            check_metrics(steps, sample.latest);
+        }
+        const auto* trace = &cg.trace();
 #ifndef FIRE_CUDA
-    for (int t = 1; t <= steps; ++t) {
-        const auto& rec = fire.trace()[t - 1];
-        check("step", rec.step, t);
-        check_metrics(t, rec);
-    }
+        if (!cg_stop)
+            trace = &fire.trace();
+#else
+        if (!cg_stop)
+            continue;
 #endif
+        if (trace->size() != static_cast<size_t>(steps))
+            throw std::runtime_error("unexpected trace length");
+        for (int t = 1; t <= steps; ++t) {
+            const auto& rec = trace->at(t - 1);
+            check("step", rec.step, t);
+            check_metrics(t, rec);
+        }
+    }
 }
 } // namespace
 
@@ -231,6 +259,15 @@ int main() {
     for (int t = 0; t <= 2; ++t)
         replay(0.9375, mixed, t);
     replay(0, free_path, 4, true);
+    constexpr BigInt wide = BigInt{1} << 40;
+    replay(0, free_path, wide, true);
+    for (int stop : {31, 32, 33, 35, 63, 64, 65}) {
+        std::vector<Offsets> path;
+        for (int t = 0; t <= stop; ++t)
+            path.push_back({std::pow(31. / 32, t)});
+        for (BigInt budget : {BigInt(stop), BigInt{100}, wide})
+            replay(0, path, budget, true, false, stop);
+    }
 #ifdef FIRE_CUDA
     replay(0, free_path, 4, true, true);
 #endif
