@@ -1480,7 +1480,9 @@ Zero `k_external` gives a free particle. A positive value K adds
 `K * |r|² / 2` about the origin **per bead**. To average a physical oscillator
 over P beads use `k_external=k_physical/P`. Both `spring_constant()` and K use
 energy per squared length. `mean_bead_spread()` and `radius_of_gyration_sq()`
-give the same squared distance averaged over beads and atoms in run units.
+give the same squared distance from the centroid averaged over beads and atoms
+in run units. Both use the internal normal modes, so translating a free polymer
+leaves its measured spread unchanged even at large unwrapped coordinates.
 After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
 expectation at that mass, even if a trap was used. The propagation assumes
 unwrapped positions and includes no thermostat or interactions between atoms.

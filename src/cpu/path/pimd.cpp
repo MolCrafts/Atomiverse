@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -244,7 +245,18 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
         oz[i] *= invP;
     }
 
-    // Diagnostic: mean squared bead–centroid displacement.
+    if (modes_) {
+        // The orthonormal transform preserves the squared norm. Skip the
+        // centroid row before small displacements round away in bead space.
+        const auto& q = modes_->q;
+        const auto first = q.begin() + q.size() / P;
+        mean_spread_ = std::inner_product(first, q.end(), first, 0.0)
+                       / (static_cast<double>(P) * n);
+        rg2_ = mean_spread_;
+        return;
+    }
+
+    // Custom Verlet programs evolve the beads directly.
     double acc = 0;
     long long count = 0;
     for (int s = 0; s < P; ++s) {

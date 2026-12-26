@@ -24,6 +24,21 @@ def test_run_centroid_and_continuation(argon_frame):
         assert polymer.free_particle_rg2_analytic() > 0
 
 
+def test_run_free_gyration_is_translation_invariant(argon_frame):
+    atoms = argon_frame["atoms"]
+    positions = {axis: np.array(atoms[axis], copy=True) for axis in "xyz"}
+    radii = []
+    for shift in (0.0, 1e12, 1e15):
+        for axis, values in positions.items():
+            atoms.insert(axis, values + shift)
+        argon_frame["atoms"] = atoms
+        polymer = Pimd(units="lj")
+        polymer.run(argon_frame, 1)
+        radii.append(polymer.radius_of_gyration_sq())
+        assert radii[-1] == polymer.mean_bead_spread() > 0
+    np.testing.assert_allclose(radii, radii[0], rtol=1e-14, atol=0)
+
+
 def test_run_rejects_replaced_frame(argon_frame, bonded_frame):
     polymer = Pimd(units="lj")
     polymer.run(argon_frame, 1)
