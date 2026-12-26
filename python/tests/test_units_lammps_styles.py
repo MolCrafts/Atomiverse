@@ -519,6 +519,46 @@ def test_respa_rejects_an_unknown_term() -> None:
         MD(units="real").set_respa([4], {"coul": 2})
 
 
+@pytest.mark.parametrize("device", DEVICES)
+def test_respa_rejects_standalone_nose_hoover(device: str) -> None:
+    frame = _atoms_frame(
+        [[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real"
+    )
+    sim = MD(device=device, units="real")
+    sim.set_respa([4])
+    sim.set_integrator(VelocityVerlet(0.5))
+    sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))
+    sim.set_thermostat(NoseHoover(300.0, 20.0, 0.5))
+    with pytest.raises(ValueError, match="nose_hoover.*run_style respa"):
+        sim.run(frame, 1)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
+    def run(chunks, count, constructor_dt):
+        frame = _atoms_frame(
+            [[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real"
+        )
+        sim = MD(device=device, units="real")
+        sim.set_respa([count])
+        sim.set_integrator(VelocityVerlet(0.5))
+        sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))
+        sim.set_thermostat(Langevin(100, 300, 20, constructor_dt, 42))
+        sim.set_run_span(0, 8)
+        for steps in chunks:
+            sim.run(frame, steps)
+        return _cols(frame, ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"))
+
+    np.testing.assert_allclose(
+        run([0, 1, 3, 4], 4, 2.0), run([8], 4, 0.5), rtol=1e-12, atol=1e-14
+    )
+
+
+def test_respa_rejects_inverted_force_levels() -> None:
+    with pytest.raises(ValueError, match="respa"):
+        MD(units="real").set_respa([4], {"bond": 2, "pair": 1})
+
+
 def _pressure(frame, style: str) -> float:
     """LAMMPS compute pressure from the frame's virial sums [style]."""
     w = np.asarray(frame.meta["stress"], dtype=np.float64) + np.asarray(
