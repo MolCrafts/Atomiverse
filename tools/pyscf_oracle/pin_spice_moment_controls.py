@@ -127,7 +127,6 @@ def moment_values(mol, dm):
     from pyscf.scf import hf
     total = dm.sum(axis=0) if dm.ndim == 3 else dm
     with mol.with_common_orig((0.,0.,0.)):
-        r = mol.intor_symmetric('int1e_r', comp=3)
         rr = mol.intor_symmetric('int1e_rr', comp=9)
     mu = hf.dip_moment(mol, total, unit='AU', origin=(0,0,0), verbose=0)
     raw = raw_quadrupole(mol.atom_charges(), mol.atom_coords(), rr, total)
