@@ -656,6 +656,16 @@ cuda = "implemented"
 reason = "CPU and CUDA public-method acceptance use the same inputs and original periodic tolerances."
 
 [[capabilities]]
+id = "dft.pw.dfpt-gamma"
+chapter = "dft.md"
+label = "PW Gamma phonons"
+scope = "Public Python fixed-occupation Si2 LSDA Cartesian matrix and optical triplet against QE 7.6."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived pw.x and ph.x comparison in regressions/response/dfpt. No live accuracy row."
+
+[[capabilities]]
 id = "dft.gpw.periodic"
 chapter = "dft.md"
 label = "GPW periodic energy, full forces and diagonal stress"

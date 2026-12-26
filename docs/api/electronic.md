@@ -69,6 +69,10 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::pw::PW
 
+::: ATV::cpu::pw::DfptPhonon
+
+::: ATV::cpu::pw::DfptPhononResult
+
 ::: ATV::pw::Dispersion
 
 ::: ATV::pw::D3

@@ -26,6 +26,55 @@ Case: `ctest -R '^response/dfpt$'` — sources and oracle record in [`regression
 Every section requires the PW module (`ATV_BUILD_PW=ON`, `ATV_BUILD_REGRESSIONS=ON`;
 standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
 
+## Python at Γ
+
+Run this example from the repository root with the PW extension installed.
+The phonon wavevector is Γ even though the electronic mesh has eight points.
+One call solves the ground state and all six displacement responses.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, DfptPhonon, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 5.43 / 4]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[0., 2.715, 2.715], [2.715, 0., 2.715], [2.715, 2.715, 0.]]
+))
+
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = PW(potentials=[si], ecut_ry=10., k_mesh=2, xc="LSDA")
+pw.fft_grid = [20, 20, 20]
+pw.tol = 1e-10
+pw.max_iter = 200
+phonon = DfptPhonon()
+phonon.mix_beta = 0.7
+result = phonon.compute(pw, frame)
+if not (result.scf_converged and result.response_converged):
+    raise RuntimeError("Unconverged phonons")
+print(result.frequencies)
+print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
+```
+
+Use fixed occupations (`smearing="none"` on the method), pure LDA or GGA,
+and norm-conserving potentials without a nonlinear core correction. Python
+keeps the wavevector at Γ. Set `response_tol` and `response_max_iter` for
+density convergence, and `cg_tol` and `cg_max_iter` for the inner linear solves.
+The input Frame stays unchanged.
+
+Each result array is an independent NumPy copy. The sorted frequencies
+(cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
+No acoustic sum rule is imposed. Both axes of the unweighted force constants
+(eV/Å²) use `3 * atom + axis` with zero-based x, y, z order.
+`force_constants_imag` is zero at Γ. Inspect `max_asymmetry` for the largest
+half-difference between transposed entries before symmetrization.
+
 ## Common setup
 
 ### Theory
