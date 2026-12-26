@@ -194,7 +194,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 8: 15.999, 9: 18.998, 10: 20.180, 11: 22.990,
+                  12: 24.305, 13: 26.982, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.45, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -235,7 +236,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 if row.task == "forces" and not solver.last_force_on_device():
                     raise ScientificFailure("CUDA force workload reported a CPU force fallback")
             hf_energy = float(solver.energy())
-            if not solver.converged() or not np.isfinite(hf_energy):
+            if row.task == "initial_energy":
+                if solver.iterations() != 1 or not np.isfinite(hf_energy):
+                    raise ScientificFailure("Expected one finite UHF input-density energy")
+            elif not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
             energy = hf_energy if correlation is None else float(result.e_tot)
             frame_energy = float(frame.meta["energy"])
@@ -264,7 +268,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 if not np.isfinite(norm) or norm <= 0.1:
                     raise ScientificFailure("H3 GHF remained in the collinear saddle")
                 observables["spin_mixing_norm"] = norm
-            observed = dict(iterations=int(solver.iterations()), converged=True,
+            observed = dict(iterations=int(solver.iterations()), converged=bool(solver.converged()),
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
                             solver_type=type(solver).__name__, energy_only=row.task != "forces",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
@@ -366,6 +370,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             mf.chkfile = None
         try:
             dm0 = None
+            if row.task == "initial_energy":
+                mf.max_cycle = 0
+                mf.chkfile = None
+                dm0 = mf.init_guess_by_minao(breaksym=0)
             if row.model["neel"]:
                 # Canonical localized Neel input, not an alternative GHF solver:
                 # one up moment per H AO, rotated by theta_mu=2*pi*mu/3.
@@ -381,7 +389,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
             energy = float(mf.kernel(dm0=dm0))
-            if not mf.converged or not np.isfinite(energy):
+            if row.task == "initial_energy":
+                if not np.isfinite(energy):
+                    raise ScientificFailure("Nonfinite PySCF input-density energy")
+            elif not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
             if mp2 is not None:
@@ -421,7 +432,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             settings = dict(initial_guess=mf.init_guess, damping=float(mf.damp), diis_space=int(mf.diis_space),
                             diis_start_cycle=int(mf.diis_start_cycle), conv_tol=float(mf.conv_tol),
                             conv_tol_grad=float(mf.conv_tol_grad), cartesian=bool(mol.cart), nao=int(mol.nao_nr()),
-                            converged=True, iterations=getattr(mf, "cycles", None),
+                            converged=bool(mf.converged), max_cycle=mf.max_cycle, iterations=getattr(mf, "cycles", None),
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)

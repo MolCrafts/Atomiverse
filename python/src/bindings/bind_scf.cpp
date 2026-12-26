@@ -261,7 +261,9 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial density policy; no converged state is reused.")
+            "Initial density policy ('hcore' or 'minao'). MINAO projects "
+            "neutral atomic occupations without rescaling the trace. "
+            "Unsupported target packs use Hcore. No converged state is reused.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },

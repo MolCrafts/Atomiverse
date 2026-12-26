@@ -255,6 +255,22 @@ class TestRHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    @pytest.mark.parametrize(
+        "z, mass, energy",
+        [(11, 22.990, -161.78346344062143), (17, 35.45, -459.22724404625984)],
+    )
+    def test_run_minao_initial_energy(self, z, mass, energy, capfd):
+        """PySCF 2.15.1 minao-second-row pins, first UHF input density."""
+        frame = _make_frame([z], [mass], [(0.0, 0.0, 0.0)])
+        method = UHF("6-31G", (z + 1) // 2, z // 2, max_iter=1)
+        assert method.init_guess == "hcore"
+        method.init_guess = "minao"
+        method.damping = 0.0
+        method.run(frame)
+        assert "MINAO unavailable" not in capfd.readouterr().out
+        assert method.iterations() == 1
+        assert method.energy() == pytest.approx(energy, abs=1e-9, rel=0)
+
     @pytest.fixture(scope="class")
     @staticmethod
     def uhf_n2_cation() -> "UHF":
