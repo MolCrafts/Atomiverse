@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
+#include "gasteiger_helpers.h"
 #include <gtest/gtest.h>
 
 using namespace ATV;
@@ -27,4 +28,9 @@ TEST(GasteigerCharges, LaunchWritesChargesByBondTag) {
     EXPECT_LT(q[2], 0);
     for (int i : {0, 1, 3, 4})
         EXPECT_NEAR(q[i], -q[2] / 4, 1e-14);
+}
+
+TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange) {
+    atv_test::check_gasteiger_reorder<
+        ATV::cpu::Evaluate, ATV::cpu::semiempirical::GasteigerCharges>();
 }

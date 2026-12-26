@@ -1,5 +1,6 @@
 #include <atomiverse/cuda/device/error.cuh>
 #include <atomiverse/cuda/semiempirical/internal/gasteiger.cuh>
+#include <cooperative_groups.h>
 #include <cub/block/block_reduce.cuh>
 #include <stdexcept>
 
@@ -10,7 +11,7 @@
 namespace ATV::cuda::semiempirical {
 using ATV::semiempirical::internal::GasGraph;
 namespace {
-constexpr std::size_t local_limit = 2048;
+
 __constant__ ATV::semiempirical::internal::GasTable parameters =
     ATV::semiempirical::internal::gas;
 constexpr int threads = 128;
@@ -21,16 +22,18 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
                      double* workspace, Output* output, double charge_scale) {
     using Reduction = cub::BlockReduce<double, threads>;
     __shared__ Reduction::TempStorage reduction;
-    __shared__ bool done;
-    extern __shared__ double scratch[];
-    double* q = n <= local_limit ? scratch : workspace;
+    const auto grid = cooperative_groups::this_grid();
+    const auto rank = grid.thread_rank();
+    const auto stride = grid.size();
+    double* q = workspace;
     double* chi = q + n;
-    for (std::size_t i = threadIdx.x; i < n; i += threads)
+    double* sums = chi + n;
+    for (auto i = rank; i < n; i += stride)
         q[i] = parameters.rows[types[i]].seed;
 
     double damping = 0.5;
     for (int sweep = 0; sweep < 500; ++sweep, damping *= 0.5) {
-        for (std::size_t i = threadIdx.x; i < n; i += threads) {
+        for (auto i = rank; i < n; i += stride) {
             const auto& row = parameters.rows[types[i]];
             // Keep the CPU polynomial's rounding, including its exact-zero guard.
             const double value =
@@ -38,10 +41,14 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
                           __dmul_rn(__dmul_rn(row.c, q[i]), q[i]));
             chi[i] = value == 0.0 ? 1e-10 : value;
         }
-        __syncthreads();
+        // Alternate slots so reset cannot race the previous convergence read.
+        auto* sum = sums + (sweep & 1);
+        if (rank == 0)
+            *sum = 0;
+        grid.sync();
 
         double squared = 0;
-        for (std::size_t i = threadIdx.x; i < n; i += threads) {
+        for (auto i = rank; i < n; i += stride) {
             const double previous = q[i];
             double next = previous;
             for (auto k = offsets[i]; k < offsets[i + 1]; ++k) {
@@ -55,19 +62,41 @@ __global__ void peoe(std::size_t n, const unsigned char* types,
             q[i] = next;
             squared += (next - previous) * (next - previous);
         }
-        const double sum = Reduction(reduction).Sum(squared);
+        const double partial = Reduction(reduction).Sum(squared);
         if (threadIdx.x == 0)
-            done = sqrt(sum / n) <= 1e-5;
-        __syncthreads();
-        if (done)
+            atomicAdd(sum, partial);
+        grid.sync();
+        if (sqrt(*sum / n) <= 1e-5)
             break;
     }
-    for (std::size_t i = threadIdx.x; i < n; i += threads) {
+    for (auto i = rank; i < n; i += stride) {
         const double charge = q[i] * charge_scale;
         output[i] = charge;
         if constexpr (std::is_same_v<Output, float>)
             workspace[i] = charge;
     }
+}
+
+// All blocks must be resident together for the two grid barriers per sweep.
+template <class Output>
+int resident_blocks(std::size_t n) {
+    int device, sms, per_sm;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        &per_sm, peoe<Output>, threads, 0));
+    return std::min<std::size_t>((n + threads - 1) / threads, sms * per_sm);
+}
+
+template <class Output>
+void equalize_rows(int blocks, cudaStream_t stream, std::size_t n,
+                   const unsigned char* types, const std::size_t* offsets,
+                   const std::size_t* neighbors, double* work, Output* output,
+                   double scale) {
+    void* args[] = {&n, &types, &offsets, &neighbors, &work, &output, &scale};
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(peoe<Output>, blocks, threads,
+                                               args, 0, stream));
 }
 } // namespace
 
@@ -93,19 +122,19 @@ void GasteigerCharges::build(const BuildContext& ctx) {
     // The force column rounds to FP32 in mixed and single modes. Retain
     // unrounded charges for retrieval, reusing q after the final sweep.
     constexpr bool narrow = std::is_same_v<force_t, float>;
-    scratch_.resize(n > local_limit ? 2 * n : (narrow ? n : 0));
+    blocks_ = resident_blocks<force_t>(n);
+    scratch_.resize(2 * n + 2);
     if constexpr (narrow)
         ctx.frame.atoms.charge_result = scratch_.data().get();
 }
 
 void GasteigerCharges::launch(const LaunchContext& ctx) {
     const auto n = types_.size();
-    peoe<<<1, threads, n <= local_limit ? 2 * n * sizeof(double) : 0,
-           static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-        n, types_.data().get(), offsets_.data().get(), neighbors_.data().get(),
-        scratch_.data().get(), ctx.frame.atoms.charge,
-        ctx.runtime.units.charge_from_electron.scale());
-    ATV_CUDA_CHECK(cudaGetLastError());
+    equalize_rows(blocks_, static_cast<cudaStream_t>(ctx.runtime.stream), n,
+                  types_.data().get(), offsets_.data().get(),
+                  neighbors_.data().get(), scratch_.data().get(),
+                  ctx.frame.atoms.charge,
+                  ctx.runtime.units.charge_from_electron.scale());
 }
 
 void GasteigerCharges::destroy(const DestroyContext& ctx) {
@@ -126,15 +155,13 @@ std::vector<double> equalize(const std::vector<std::string>& labels,
     for (const auto& label : labels)
         ids.push_back(ATV::semiempirical::internal::gas_type(label));
     const GasGraph graph(ids, first, second);
-    const bool local = n <= local_limit;
     thrust::device_vector<unsigned char> types(graph.types);
     thrust::device_vector<std::size_t> starts(graph.offsets),
         edges(graph.neighbors);
-    thrust::device_vector<double> work(local ? n : 2 * n);
-    peoe<<<1, threads, local ? 2 * n * sizeof(double) : 0>>>(
-        n, types.data().get(), starts.data().get(), edges.data().get(),
-        work.data().get(), work.data().get(), 1.0);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    thrust::device_vector<double> work(2 * n + 2);
+    equalize_rows(resident_blocks<double>(n), nullptr, n, types.data().get(),
+                  starts.data().get(), edges.data().get(), work.data().get(),
+                  work.data().get(), 1.0);
     std::vector<double> result(n);
     ATV_CUDA_CHECK(cudaMemcpy(result.data(), work.data().get(),
                               n * sizeof(double), cudaMemcpyDeviceToHost));

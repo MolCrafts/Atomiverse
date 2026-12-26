@@ -19,6 +19,7 @@ class GasteigerCharges final : public Component {
     void destroy(const DestroyContext&) override;
 
   private:
+    int blocks_ = 0;
     thrust::device_vector<unsigned char> types_;
     thrust::device_vector<std::size_t> offsets_, neighbors_;
     thrust::device_vector<double> scratch_;

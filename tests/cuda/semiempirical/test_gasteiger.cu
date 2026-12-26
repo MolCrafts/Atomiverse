@@ -1,3 +1,4 @@
+#include "../../cpu/semiempirical/gasteiger_helpers.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
@@ -12,6 +13,8 @@ TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
     auto types = frame.span(kAtom_type);
     types[0] = cpu::semiempirical::GasteigerCharges::type_id("h");
     types[1] = cpu::semiempirical::GasteigerCharges::type_id("f");
+    frame.span(kAtom_tag)[0] = 37;
+    frame.span(kAtom_tag)[1] = 11;
     frame.rebuild_tag_index(0, 2);
     const auto tags = frame.span(kAtom_tag);
     frame.add_bond(tags[1], tags[0], 0);
@@ -25,10 +28,9 @@ TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
     EXPECT_EQ(q[0], -q[1]);
 }
 
-TEST(GasteigerCharges, LaunchMatchesCpuAcrossSharedMemoryLimit) {
+TEST(GasteigerCharges, LaunchMatchesCpuOnFullAndPartialBlocks) {
     using cpu::semiempirical::GasteigerCharges;
-    // A terminal fluorine breaks the chain symmetry. C682H1365F fits
-    // exactly in shared scratch, one more CH2 requires global scratch.
+    // A terminal fluorine breaks symmetry on 2048 and 2051 atom chains.
     for (int carbons : {682, 683}) {
         const int n = 3 * carbons + 2;
         SCOPED_TRACE(n);
@@ -68,4 +70,9 @@ TEST(GasteigerCharges, LaunchMatchesCpuAcrossSharedMemoryLimit) {
             EXPECT_NEAR(actual[i], expected[i], 1e-9 * std::abs(expected[i]))
                 << i;
     }
+}
+
+TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange) {
+    atv_test::check_gasteiger_reorder<
+        ATV::cuda::Evaluate, ATV::cuda::semiempirical::GasteigerCharges>();
 }
