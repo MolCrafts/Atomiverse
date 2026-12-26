@@ -5,6 +5,7 @@
 #include <array>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
+#include <cmath>
 #include <cstddef>
 #include <vector>
 
@@ -23,6 +24,20 @@ struct NddoMetrics {
     int iterations = 0;
     Verdict verdict = Verdict::Continue;
     bool valid = false;
+
+    __host__ __device__ void decide(int cap, double dtol, double etol) {
+        ++iterations;
+        valid = !pair_error && !eigen_info && std::isfinite(energy)
+                && std::isfinite(density_delta)
+                && (iterations == 1 ? energy_delta == HUGE_VAL
+                                    : std::isfinite(energy_delta));
+        if (!valid)
+            verdict = Verdict::Stop;
+        else if (density_delta <= dtol && energy_delta <= etol)
+            verdict = Verdict::Converged;
+        else
+            verdict = iterations < cap ? Verdict::Continue : Verdict::Stop;
+    }
 
     void publish(ConvergenceMetrics& values) const {
         values.energy = energy;

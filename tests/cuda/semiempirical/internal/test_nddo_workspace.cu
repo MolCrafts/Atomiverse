@@ -100,6 +100,62 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
 }
 
 #ifndef ATV_GPU_HIP
+TEST(NddoMetrics, DecideAcceptsBothThresholdsAtTheBudget) {
+    sei::NddoMetrics m;
+    m.energy_delta = HUGE_VAL;
+    m.decide(2, 1e-10, 1e-12);
+    ASSERT_TRUE(m.valid);
+    EXPECT_EQ(m.verdict, ATV::Verdict::Continue);
+    m.energy_delta = 1e-12;
+    m.density_delta = 1e-10;
+    m.decide(2, 1e-10, 1e-12);
+    EXPECT_EQ(m.verdict, ATV::Verdict::Converged);
+    EXPECT_EQ(m.iterations, 2);
+}
+
+TEST(NddoMetrics, DecideRejectsInvalidIteratesBeforeConvergence) {
+    sei::NddoMetrics good;
+    good.iterations = 1;
+    for (int fault = 0; fault < 6; ++fault) {
+        auto m = good;
+        switch (fault) {
+        case 0:
+            m.pair_error = 1;
+            break;
+        case 1:
+            m.eigen_info = -1;
+            break;
+        case 2:
+            m.energy = NAN;
+            break;
+        case 3:
+            m.density_delta = HUGE_VAL;
+            break;
+        case 4:
+            m.energy_delta = HUGE_VAL;
+            break;
+        case 5:
+            m.iterations = 0;
+            m.energy_delta = NAN;
+            break;
+        }
+        m.decide(3, 1e-10, 1e-12);
+        EXPECT_FALSE(m.valid);
+        EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
+    }
+}
+
+TEST(NddoMetrics, DecideExhaustsWithEitherResidualAboveTolerance) {
+    for (bool density : {false, true}) {
+        sei::NddoMetrics m;
+        m.iterations = 1;
+        (density ? m.density_delta : m.energy_delta) = 1;
+        m.decide(2, 1e-10, 1e-12);
+        EXPECT_TRUE(m.valid);
+        EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
+    }
+}
+
 TEST(NddoStep, LaunchPublishesOnlyTheRequestedCheckFromTheGraph) {
     sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
     ATV::Plan<ATV::cuda::Component> plan;

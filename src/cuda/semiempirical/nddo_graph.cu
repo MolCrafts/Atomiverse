@@ -12,17 +12,7 @@ namespace {
 __global__ void decide(NddoMetrics* m, NddoMetrics* checks, int cap,
                        double dtol, double etol,
                        cudaGraphConditionalHandle loop) {
-    ++m->iterations;
-    m->valid = !m->pair_error && !m->eigen_info && isfinite(m->energy)
-               && isfinite(m->density_delta)
-               && (m->iterations == 1 || isfinite(m->energy_delta));
-    const bool converged = m->density_delta <= dtol && m->energy_delta <= etol;
-    if (!m->valid)
-        m->verdict = Verdict::Stop;
-    else if (converged)
-        m->verdict = Verdict::Converged;
-    else
-        m->verdict = m->iterations < cap ? Verdict::Continue : Verdict::Stop;
+    m->decide(cap, dtol, etol);
     if (checks)
         checks[m->iterations - 1] = *m;
     cudaGraphSetConditional(loop, m->verdict == Verdict::Continue);
