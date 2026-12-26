@@ -1153,23 +1153,23 @@ void PW::electronic_derivatives_(const Frame& frame,
                                  std::vector<std::array<double, 3>>* forces_out,
                                  std::array<double, 6>* stress_out,
                                  internal::FinalBandState* analytic_state) {
-    // Fixed/FD/Gaussian semilocal ensembles share all-k tensor assembly, for
+    // Qualified semilocal ensembles share all-k tensor assembly, for
     // populated and empty spin channels alike: an exactly empty channel has
     // zero orbital density and a constant zero-density XC tangent.
     // MP1 keeps its signed occupations; qualifies_mp_tensor names the
-    // functionals with QE evidence (regressions/pw/mp1-stress), and MP still
-    // needs a populated minority channel.
+    // functionals with QE evidence. Multiplicity seeds the common-mu solve
+    // and cannot predict whether all minority weights vanish.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
+    const bool empty_seed =
+        spin_polarized && setup_ && setup_->ions.n_elec <= multiplicity - 1;
     const bool qualified_filling =
         smearing == electronic::Smearing::none
         || smearing == electronic::Smearing::fermi_dirac
         || smearing == electronic::Smearing::gaussian
         || (smearing == electronic::Smearing::methfessel_paxton
-            && internal::qualifies_mp_tensor(xc, mp_order)
-            && (!spin_polarized
-                || (setup_ && setup_->ions.n_elec > multiplicity - 1)));
+            && internal::qualifies_mp_tensor(xc, mp_order, empty_seed));
     const bool closed_form =
         stress_out && qualified_model && qualified_filling && setup_;
     const auto& setup = *setup_;
