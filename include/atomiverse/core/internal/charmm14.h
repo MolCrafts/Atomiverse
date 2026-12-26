@@ -92,12 +92,24 @@ struct Charmm14 {
     }
 };
 
+/// Sum of split weights (e.g. nine ninths) without rounding, so that comparing
+/// it with one needs no tolerance. `long double` would do on x86 only: it is no
+/// wider than `double` on Apple Silicon and under MSVC.
+struct WeightTotal {
+    double high = 0, low = 0;
+    void add(double w) {
+        const double sum = high + w, part = sum - high;
+        low += (high - (sum - part)) + (w - part);
+        high = sum;
+    }
+    bool exceeds_one() const { return (high - 1) + low > 0; }
+};
+
 // Setup only. The ordered dihedral proves a length-three path. A direct
 // edge or a common neighbor rules out a shortest distance of three.
 struct CharmmGraph {
     std::vector<std::vector<int>> edges;
-    // Keep guard bits for split weights (e.g. nine ninths) without a tolerance.
-    std::map<std::pair<int, int>, long double> totals;
+    std::map<std::pair<int, int>, WeightTotal> totals;
     explicit CharmmGraph(int n) : edges(n) {}
     void bond(int i, int j) {
         edges.at(i).push_back(j);
@@ -137,7 +149,9 @@ struct CharmmGraph {
         if (!shell(i, l) || !shell(l, i))
             throw std::invalid_argument("DihedralCharmm: rebuild both endpoint "
                                         "shells with build_special_list()");
-        if ((totals[std::minmax(i, l)] += w) > 1)
+        auto& total = totals[std::minmax(i, l)];
+        total.add(w);
+        if (total.exceeds_one())
             throw std::invalid_argument(
                 "DihedralCharmm: total endpoint weight exceeds one");
     }
