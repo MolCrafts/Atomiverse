@@ -9,6 +9,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::md::VelocityVerlet
 
+::: ATV::cpu::md::NVELimit
+
 ::: ATV::cpu::md::FixLincs
 
 ::: ATV::cuda::md::FixLincs
@@ -276,6 +278,16 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 ::: ATV::cuda::bias::HarmonicBias
 
 ## Multiple timesteps
+
+Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's
+published timestep sets the random force amplitude. Langevin uses the full
+`VelocityVerlet` step or the outer rRESPA step. The constructor's `dt` applies
+only if no component publishes a timestep.
+
+With rRESPA, Langevin requires `post_force` on the outermost level.
+Use `set_run_span` to continue a temperature ramp across runs on the same
+Frame. The first run rejects standalone `NoseHoover`.
+See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-rrespa).
 
 ::: ATV::md::Respa
 
