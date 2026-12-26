@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -29,19 +31,131 @@ int encode_sc(int ia, int ib, int ic, int iu, int n_unit, int nb, int nc) {
     return ((ia * nb + ib) * nc + ic) * n_unit + iu;
 }
 
+using Translation = std::array<int, 3>;
+using QPoint = std::array<double, 3>;
+using Matrix = xt::xtensor<std::complex<double>, 2>;
+
+// For a shortest separation of length r, every tied image lies within
+// r / face_height of the origin along each fractional coordinate. This
+// bound also covers skew cells where rounding each coordinate fails.
+void shortest_translations(const cpu::Box& super, const Vec3& delta,
+                           Translation cell, Translation repeats,
+                           std::vector<Translation>& images) {
+    Vec3 nearest = delta;
+    super.min_image(nearest[0], nearest[1], nearest[2]);
+    const double r = nearest.norm();
+    const double tol =
+        64 * std::numeric_limits<double>::epsilon() * std::max(r, delta.norm());
+    const auto frac = super.to_fractional(delta);
+    Translation lo, hi;
+    for (int d = 0; d < 3; ++d) {
+        const double bound = (r + tol) / super.face_height(d);
+        lo[d] = static_cast<int>(std::ceil(-frac[d] - bound));
+        hi[d] = static_cast<int>(std::floor(-frac[d] + bound));
+    }
+    images.clear();
+    for (int a = lo[0]; a <= hi[0]; ++a)
+        for (int b = lo[1]; b <= hi[1]; ++b)
+            for (int c = lo[2]; c <= hi[2]; ++c) {
+                const auto shift =
+                    super.to_cartesian({double(a), double(b), double(c)});
+                if ((delta + shift).norm() <= r + tol)
+                    images.push_back({cell[0] + a * repeats[0],
+                                      cell[1] + b * repeats[1],
+                                      cell[2] + c * repeats[2]});
+            }
+    if (images.empty())
+        throw std::runtime_error(
+            "PhononDispersion: no shortest lattice image found");
+}
+
+struct FourierSum {
+    const xt::xtensor<double, 2>& hessian;
+    const cpu::Frame& unit;
+    int na, nb, nc;
+
+    struct Block {
+        int i, j, partner;
+        double weight;
+    };
+    std::map<Translation, std::vector<Block>> groups;
+
+    void interpolate_images() {
+        const Translation repeats{na, nb, nc};
+        auto lattice = unit.box.cell();
+        for (int d = 0; d < 3; ++d)
+            for (int k = 0; k < 3; ++k)
+                lattice(k, d) *= repeats[d];
+        cpu::Box super;
+        super.set_cell(lattice);
+        if (!(super.volume() > 0))
+            throw std::invalid_argument("PhononDispersion: interpolation "
+                                        "requires a periodic unit cell");
+        const int n = unit.nlocal();
+        const auto x = unit.span(kAtom_x), y = unit.span(kAtom_y),
+                   z = unit.span(kAtom_z);
+        std::vector<Translation> images;
+        for (int a = 0; a < na; ++a)
+            for (int b = 0; b < nb; ++b)
+                for (int c = 0; c < nc; ++c) {
+                    const auto offset = unit.box.to_cartesian(
+                        {double(a), double(b), double(c)});
+                    for (int i = 0; i < n; ++i)
+                        for (int j = 0; j < n; ++j) {
+                            const Vec3 delta{x[j] - x[i], y[j] - y[i],
+                                             z[j] - z[i]};
+                            shortest_translations(super, offset + delta,
+                                                  {a, b, c}, repeats, images);
+                            const int partner =
+                                encode_sc(a, b, c, j, n, nb, nc);
+                            for (const auto& t : images)
+                                groups[t].push_back(
+                                    {i, j, partner, 1.0 / images.size()});
+                        }
+                }
+    }
+
+    Matrix at(const QPoint& q) {
+        const int n = unit.nlocal();
+        Matrix C = xt::zeros<std::complex<double>>({3 * n, 3 * n});
+        auto phase = [&](int a, int b, int c) {
+            return std::polar(1.0, kTwoPi * (q[0] * a + q[1] * b + q[2] * c));
+        };
+        auto add = [&](int i, int j, int partner, std::complex<double> w) {
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b)
+                    C(3 * i + a, 3 * j + b) +=
+                        hessian(3 * i + a, 3 * partner + b) * w;
+        };
+        // All periodic images have identical phases on the supercell grid.
+        // Preserve the raw sum and accumulation order for DFPT callers.
+        if (q[0] * na == std::round(q[0] * na)
+            && q[1] * nb == std::round(q[1] * nb)
+            && q[2] * nc == std::round(q[2] * nc)) {
+            for (int a = 0; a < na; ++a)
+                for (int b = 0; b < nb; ++b)
+                    for (int c = 0; c < nc; ++c) {
+                        const auto w = phase(a, b, c);
+                        for (int i = 0; i < n; ++i)
+                            for (int j = 0; j < n; ++j)
+                                add(i, j, encode_sc(a, b, c, j, n, nb, nc), w);
+                    }
+        } else {
+            if (groups.empty())
+                interpolate_images();
+            for (const auto& [t, blocks] : groups) {
+                const auto w = phase(t[0], t[1], t[2]);
+                for (const auto& block : blocks)
+                    add(block.i, block.j, block.partner, w * block.weight);
+            }
+        }
+        return C;
+    }
+};
+
 /// @brief Mass-weighted Hermitian dynamical matrix at one q [Hartree/Bohr²/amu].
-///
-/// Builds \(D(\mathbf{q})\) from the supercell Cartesian Hessian (eV/Å²) using
-/// only home-cell rows and every supercell image of the partner atom
-/// (phonopy-style Fourier sum).
-xt::xtensor<std::complex<double>, 2>
-dynamical_matrix_q(const xt::xtensor<double, 2>& hessian_sc,
-                   const cpu::Frame& unit, const std::vector<double>& mass,
-                   int na, int nb, int nc,
-                   const std::array<double, 3>& q_frac) {
-    const int dim = 3 * unit.nlocal();
-    auto D = PhononDispersion{}.force_constants_at_q(hessian_sc, unit, na, nb,
-                                                     nc, q_frac);
+Matrix dynamical_matrix_q(Matrix D, const std::vector<double>& mass) {
+    const int dim = static_cast<int>(D.shape(0));
     for (int i = 0; i < dim; ++i)
         for (int j = 0; j < dim; ++j)
             D(i, j) *=
@@ -114,11 +228,8 @@ std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas) {
     return w;
 }
 
-std::vector<double> omega_at_q(const xt::xtensor<double, 2>& hessian_sc,
-                               const std::vector<double>& mass,
-                               const cpu::Frame& unit, int na, int nb, int nc,
-                               const std::array<double, 3>& q_frac) {
-    auto D = dynamical_matrix_q(hessian_sc, unit, mass, na, nb, nc, q_frac);
+std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass) {
+    auto D = dynamical_matrix_q(std::move(C), mass);
     auto lam = hermitian_eigenvalues(D);
     return lambdas_to_cm(lam);
 }
@@ -177,38 +288,8 @@ xt::xtensor<std::complex<double>, 2> PhononDispersion::force_constants_at_q(
     int nb, int nc, const std::array<double, 3>& q_frac,
     double* max_asymmetry) const {
     validate_inputs(hessian_sc, unit, na, nb, nc);
-    const int n_unit = unit.nlocal();
-    const int dim = 3 * n_unit;
-    auto C = xt::xtensor<std::complex<double>, 2>(
-        xt::zeros<std::complex<double>>({dim, dim}));
-    for (int i = 0; i < n_unit; ++i) {
-        const int I = encode_sc(0, 0, 0, i, n_unit, nb, nc);
-        for (int ja = 0; ja < na; ++ja) {
-            for (int jb = 0; jb < nb; ++jb) {
-                for (int jc = 0; jc < nc; ++jc) {
-                    // phase = q · R, R in fractional cell indices of the
-                    // unit lattice → 2π (q_a ja + q_b jb + q_c jc).
-                    const double phase =
-                        kTwoPi
-                        * (q_frac[0] * static_cast<double>(ja)
-                           + q_frac[1] * static_cast<double>(jb)
-                           + q_frac[2] * static_cast<double>(jc));
-                    const std::complex<double> w(std::cos(phase),
-                                                 std::sin(phase));
-                    for (int j = 0; j < n_unit; ++j) {
-                        const int J = encode_sc(ja, jb, jc, j, n_unit, nb, nc);
-                        for (int a = 0; a < 3; ++a) {
-                            for (int b = 0; b < 3; ++b) {
-                                const double phi =
-                                    hessian_sc(3 * I + a, 3 * J + b);
-                                C(3 * i + a, 3 * j + b) += phi * w;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    const int dim = 3 * unit.nlocal();
+    auto C = FourierSum{hessian_sc, unit, na, nb, nc, {}}.at(q_frac);
 
     if (max_asymmetry) {
         double asymmetry = 0;
@@ -266,9 +347,9 @@ PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc,
     out.nc = nc;
     out.frequencies_cm.resize(qs.size());
 
+    FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
     for (std::size_t iq = 0; iq < qs.size(); ++iq) {
-        out.frequencies_cm[iq] =
-            omega_at_q(hessian_sc, mass, unit, na, nb, nc, qs[iq]);
+        out.frequencies_cm[iq] = omega_at_q(sum.at(qs[iq]), mass);
     }
     return out;
 }
@@ -278,7 +359,8 @@ std::vector<double> PhononDispersion::frequencies_at_q(
     int nb, int nc, const std::array<double, 3>& q_frac) const {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const auto mass = masses_from_frame(unit);
-    return omega_at_q(hessian_sc, mass, unit, na, nb, nc, q_frac);
+    return omega_at_q(
+        force_constants_at_q(hessian_sc, unit, na, nb, nc, q_frac), mass);
 }
 
 } // namespace vib

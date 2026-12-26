@@ -136,7 +136,7 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain) {
             H(b, a) -= spring;
         }
     PhononDispersion path;
-    for (double q : {0.0, 0.25, 0.5}) {
+    for (double q : {0.0, 0.125, 0.25, 0.5}) {
         double asym = 0;
         const auto C =
             path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
@@ -159,6 +159,7 @@ TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
     unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 14;
     unit.box = cpu::Box::cubic(4.0);
     constexpr int cells = 4;
+    unit.span(kAtom_x)[1] = 2;
     constexpr double spring = 3.25;
     xt::xtensor<double, 2> H = xt::zeros<double>({24, 24});
     auto bond = [&](int a, int b) {
@@ -181,10 +182,38 @@ TEST(PhononDispersion, ForceConstantsAtQRetainsComplexPhaseAndRawAsymmetry) {
     EXPECT_NEAR(std::abs(C(3, 0) - std::conj(C(0, 3))), 0.0, 2e-13);
     // A deliberately nonsymmetric IFC proves publication is raw, with the
     // asymmetry diagnostic retaining the discarded-information magnitude.
+    const auto pos =
+        path.force_constants_at_q(H, unit, cells, 1, 1, {0.125, 0, 0});
+    const auto neg =
+        path.force_constants_at_q(H, unit, cells, 1, 1, {-0.125, 0, 0});
+    const auto expected =
+        -spring * (1.0 + std::polar(1.0, -std::numbers::pi / 4));
+    EXPECT_NEAR(std::abs(pos(0, 3) - expected), 0, 2e-13);
+    EXPECT_NEAR(std::abs(neg(0, 3) - std::conj(pos(0, 3))), 0, 2e-13);
     H(0, 3) += 0.02;
     double asym = 0;
     const auto raw =
         path.force_constants_at_q(H, unit, cells, 1, 1, {0.25, 0, 0}, &asym);
     EXPECT_NEAR((raw(0, 3) - C(0, 3)).real(), 0.02, 2e-13);
     EXPECT_NEAR(asym, 0.01, 2e-13);
+}
+
+TEST(PhononDispersion, ForceConstantsAtQAveragesEquidistantImagesInSkewCell) {
+    auto unit = mono_cubic(4);
+    auto cell = unit.box.cell();
+    cell(0, 1) = 3;
+    unit.box.set_cell(cell);
+    // b-a and b+a are inequivalent in length. Of the images of b
+    // modulo (2a,2b), the shortest are b and -b.
+    xt::xtensor<double, 2> H = xt::zeros<double>({12, 12});
+    H(0, 3) = 2;
+    PhononDispersion path;
+    auto C = path.force_constants_at_q(H, unit, 2, 2, 1, {0.125, 0.125, 0});
+    EXPECT_NEAR(C(0, 0).real(), std::sqrt(2.0), 2e-13);
+    EXPECT_NEAR(C(0, 0).imag(), 0, 2e-13);
+    // a+b maps to ±(a-b), so phases at equal q components are unity.
+    H(0, 3) = 0;
+    H(0, 9) = 2;
+    C = path.force_constants_at_q(H, unit, 2, 2, 1, {0.125, 0.125, 0});
+    EXPECT_NEAR(std::abs(C(0, 0) - 2.0), 0, 2e-13);
 }

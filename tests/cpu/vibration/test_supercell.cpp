@@ -51,3 +51,40 @@ TEST(Supercell, ExpandSupercellReplicatesColumnsOfNonSymmetricCell) {
     EXPECT_DOUBLE_EQ(sc.span(kAtom_y)[3], 0.0);
     EXPECT_DOUBLE_EQ(sc.span(kAtom_z)[3], 0.8);
 }
+
+TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder) {
+    cpu::Frame unit(2);
+    auto h = Mat3::diagonal(4, 5, 6);
+    h(0, 1) = 1.5;
+    h(1, 2) = -0.5;
+    unit.box.set_cell(h);
+    for (int i = 0; i < 2; ++i) {
+        unit.span(kAtom_tag)[i] = 37 - 30 * i;
+        unit.span(kAtom_type)[i] = i + 1;
+        unit.span(kAtom_atomic_number)[i] = 6 + 8 * i;
+        unit.span(kAtom_mass)[i] = 12 + 16 * i;
+        unit.span(kAtom_x)[i] = 0.5 * i;
+        unit.span(kAtom_y)[i] = i;
+        unit.span(kAtom_z)[i] = 2 * i;
+    }
+    const auto sc = expand_supercell(unit, 2, 3, 4);
+    ASSERT_EQ(sc.nlocal(), 48);
+    for (int d = 0; d < 3; ++d)
+        for (int k = 0; k < 3; ++k)
+            EXPECT_DOUBLE_EQ(sc.box.cell(k, d), h(k, d) * (d + 2));
+    for (int a = 0; a < 2; ++a)
+        for (int b = 0; b < 3; ++b)
+            for (int c = 0; c < 4; ++c)
+                for (int i = 0; i < 2; ++i) {
+                    const int row = ((a * 3 + b) * 4 + c) * 2 + i;
+                    EXPECT_EQ(sc.span(kAtom_tag)[row], row + 1);
+                    EXPECT_EQ(sc.span(kAtom_type)[row], i + 1);
+                    EXPECT_EQ(sc.span(kAtom_atomic_number)[row], 6 + 8 * i);
+                    EXPECT_EQ(sc.span(kAtom_mass)[row], 12 + 16 * i);
+                    EXPECT_EQ(sc.span(kAtom_x)[row], 4 * a + 1.5 * b + 0.5 * i);
+                    EXPECT_EQ(sc.span(kAtom_y)[row], 5 * b - 0.5 * c + i);
+                    EXPECT_EQ(sc.span(kAtom_z)[row], 6 * c + 2 * i);
+                }
+    EXPECT_EQ(unit.span(kAtom_tag)[0], 37);
+    EXPECT_EQ(unit.span(kAtom_tag)[1], 7);
+}
