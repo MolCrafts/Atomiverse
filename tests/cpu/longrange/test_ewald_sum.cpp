@@ -274,6 +274,15 @@ TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors) {
     // (kz>0 ∨ (kz=0∧ky>0) ∨ (kz=ky=0∧kx>0)). For L=10, α=0.3, acc=1e-5 → 73
     // retained k-vectors (was 146 full-sphere before half-sphere optimize).
     EXPECT_EQ(sum.size(), 73u);
+
+    // Integer lattice points in the guarded cubic spheres used by the
+    // single-point clients. Each nonzero conjugate pair contributes once.
+    for (int k : {19, 22}) {
+        const double radius = ATV::units::pi * k / (12 * 0.68);
+        EwaldSum guarded(0.68, std::exp(-1.00001 * radius * radius));
+        guarded.rebuild(inv_cubic(12));
+        EXPECT_EQ(guarded.size(), k == 19 ? 14335u : 22236u);
+    }
 }
 
 TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy) {
