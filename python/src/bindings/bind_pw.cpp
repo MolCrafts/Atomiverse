@@ -487,6 +487,7 @@ void bind_pw(nb::module_& m) {
                 return to_vector_array(
                     {r.frequencies.data(), r.frequencies.size()});
             },
+            nb::rv_policy::move,
             "Ascending 3N frequencies [cm⁻¹]. Negative values denote imaginary "
             "modes.")
         .def_prop_ro(
@@ -496,6 +497,7 @@ void bind_pw(nb::module_& m) {
                 return to_matrix_array({c.data(), c.size()}, c.shape()[0],
                                        c.shape()[1]);
             },
+            nb::rv_policy::move,
             "Cartesian Hessian [eV/Å²], both axes indexed by 3*atom + axis.")
         .def_prop_ro(
             "force_constants_imag",
@@ -504,6 +506,7 @@ void bind_pw(nb::module_& m) {
                 return to_matrix_array({c.data(), c.size()}, c.shape()[0],
                                        c.shape()[1]);
             },
+            nb::rv_policy::move,
             "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
     nb::class_<DfptPhonon>(
