@@ -9,6 +9,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 
 namespace ATV {
@@ -42,52 +44,93 @@ std::array<double, 3> vec_to_arr(const Vec3& v) {
 }
 
 /// Diagonalize `n_bands` states at every k on the requested mesh (NSCF).
-std::vector<std::vector<double>> nscf_evals_ry(const internal::PWKMesh& mesh,
-                                               internal::PWWorkspace& ws,
-                                               int n_bands, double dav_tol) {
+std::vector<std::vector<double>>
+nscf_evals_ry(const internal::PWKMesh& mesh,
+              const internal::PWWorkspace& frozen, int n_bands,
+              double dav_tol) {
     using namespace internal;
     const int n_kpts = static_cast<int>(mesh.kg.kpoints.size());
-    // Empty states of a split spin manifold can require more expansions
-    // than occupied SCF bands. Converged pairs still exit immediately.
-    DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol), 100);
-    FFTWBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
-    std::vector<std::complex<AccReal>> hpsi;
-    davidson.prepare(ws);
+    std::vector<std::vector<double>> evals(n_kpts);
+    // Limit replicated scratch to about 1 GiB, always allowing one solve.
+    // Two 8-band-block Davidson bases, Ritz and residual vectors, projected
+    // matrices and FFT grids dominate the worker's peak storage.
+    std::size_t ng = 0;
+    for (const auto& modes : mesh.gv_k)
+        ng = std::max(ng, static_cast<std::size_t>(modes.count()));
+    const std::size_t nb = n_bands;
+    const auto bytes =
+        sizeof(std::complex<AccReal>)
+        * (20 * ng * nb + 4 * 64 * nb * nb + 8 * std::size_t(frozen.nr));
+    const int affordable = static_cast<int>((1ULL << 30) / bytes);
+    const int workers =
+        std::max(1, std::min({n_kpts, device::max_team(), affordable}));
+    std::vector<std::exception_ptr> failures(workers);
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(workers) if (workers > 1)
+#endif
+    for (int worker = 0; worker < workers; ++worker) {
+        try {
+            PWWorkspace ws;
+            ws.fft_nx = frozen.fft_nx;
+            ws.fft_ny = frozen.fft_ny;
+            ws.fft_nz = frozen.fft_nz;
+            ws.nr = frozen.nr;
+            ws.omega = frozen.omega;
+            ws.atom_pos_bohr = frozen.atom_pos_bohr;
+            ws.V_eff_r = frozen.V_eff_r;
+            ws.fft =
+                std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
+            // Empty states of a split spin manifold can require more expansions
+            // than occupied SCF bands. Converged pairs still exit immediately.
+            DavidsonSolver davidson(n_bands, final_band_solve_target(dav_tol),
+                                    100);
+            FFTWBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+            std::vector<std::complex<AccReal>> hpsi;
+            davidson.prepare(ws);
 
-    std::vector<std::vector<double>> evals(static_cast<std::size_t>(n_kpts));
-    const auto saved_point = ws.point();
+            for (int ik = worker; ik < n_kpts; ik += workers) {
+                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
 
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        ws.bind(mesh.point(static_cast<std::size_t>(ik)));
+                // Equal sphere sizes do not imply equal bases at different k.
+                ws.wfc.resize({std::size_t(0)});
+                davidson.step(ws);
+                hpsi.resize(ws.n_g);
 
-        davidson.step(ws);
-        hpsi.resize(ws.n_g);
-
-        evals[static_cast<std::size_t>(ik)].resize(
-            static_cast<std::size_t>(n_bands));
-        for (int b = 0; b < n_bands; ++b) {
-            // A stalled Davidson expansion can return before reaching its
-            // target. Certify each Ritz pair before discarding the orbitals.
-            const auto* c =
-                ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
-            pw_apply_h(ws, c, hpsi.data(), work.data());
-            AccReal residual2 = 0, norm2 = 0;
-            for (int g = 0; g < ws.n_g; ++g) {
-                residual2 += std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
-                norm2 += std::norm(c[g]);
+                evals[static_cast<std::size_t>(ik)].resize(
+                    static_cast<std::size_t>(n_bands));
+                for (int b = 0; b < n_bands; ++b) {
+                    // A stalled Davidson expansion can return before reaching its
+                    // target. Certify each Ritz pair before discarding the orbitals.
+                    const auto* c =
+                        ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
+                    pw_apply_h(ws, c, hpsi.data(), work.data());
+                    AccReal residual2 = 0, norm2 = 0;
+                    for (int g = 0; g < ws.n_g; ++g) {
+                        residual2 +=
+                            std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
+                        norm2 += std::norm(c[g]);
+                    }
+                    if (!(std::abs(norm2 - 1) <= 1e-8))
+                        throw std::runtime_error(
+                            "PW NSCF: unnormalized orbital");
+                    if (!(residual2 <= dav_tol * dav_tol))
+                        throw std::runtime_error(
+                            "PW NSCF: unconverged band residual");
+                    // Davidson eigenvalues are Hartree; report Ry.
+                    const double e_ha = static_cast<double>(ws.eigenvalues[b]);
+                    evals[static_cast<std::size_t>(ik)]
+                         [static_cast<std::size_t>(b)] =
+                             e_ha / qe_units::rydberg_to_hartree;
+                }
             }
-            if (!(std::abs(norm2 - 1) <= 1e-8))
-                throw std::runtime_error("PW NSCF: unnormalized orbital");
-            if (!(residual2 <= dav_tol * dav_tol))
-                throw std::runtime_error("PW NSCF: unconverged band residual");
-            // Davidson eigenvalues are Hartree; report Ry.
-            const double e_ha = static_cast<double>(ws.eigenvalues[b]);
-            evals[static_cast<std::size_t>(ik)][static_cast<std::size_t>(b)] =
-                e_ha / qe_units::rydberg_to_hartree;
+
+        } catch (...) {
+            failures[worker] = std::current_exception();
         }
     }
-
-    ws.bind(saved_point);
+    for (const auto& failure : failures)
+        if (failure)
+            std::rethrow_exception(failure);
     return evals;
 }
 
@@ -239,18 +282,18 @@ void gaussian_dos(const std::vector<double>& evals,
         spin_degeneracy / (std::sqrt(2.0 * 3.14159265358979323846) * sigma);
     const double inv_2s2 = 1.0 / (2.0 * sigma * sigma);
 
-    for (int i = 0; i < n_bins; ++i)
-        energy[static_cast<std::size_t>(i)] =
-            e_min + de * static_cast<double>(i);
-
-    for (std::size_t n = 0; n < evals.size(); ++n) {
-        const double e = evals[n];
-        const double w = weights[n];
-        for (int i = 0; i < n_bins; ++i) {
-            const double x = energy[static_cast<std::size_t>(i)] - e;
-            dos[static_cast<std::size_t>(i)] +=
-                w * pref * std::exp(-x * x * inv_2s2);
+    // Each bin sums all states in input order, including Gaussian tails.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (evals.size() * n_bins >= 32768)
+#endif
+    for (int i = 0; i < n_bins; ++i) {
+        energy[i] = e_min + de * static_cast<double>(i);
+        double sum = 0;
+        for (std::size_t n = 0; n < evals.size(); ++n) {
+            const double x = energy[i] - evals[n];
+            sum += weights[n] * pref * std::exp(-x * x * inv_2s2);
         }
+        dos[i] = sum;
     }
 }
 
