@@ -10,6 +10,7 @@ namespace internal {
 class TsGrid {
   public:
     TsGrid(const cpu::Frame& frame, double sr, double damping);
+    ~TsGrid();
     void prepare(const SCFWorkspace&, cudaStream_t);
     void evaluate(const SCFWorkspace&);
     void retrieve(TkatchenkoScheffler&) const;
@@ -18,6 +19,10 @@ class TsGrid {
     using Neutral = cpu::scf::internal::NeutralAtom;
     using Atom = dispersion::internal::TsAtom;
     cudaStream_t stream{};
+    cudaEvent_t ready{};
+    double* output{};
+    Atom* params{};
+    TsContribution* contributions{};
     double sr_, damping_;
     TsResponse response;
     thrust::device_vector<Neutral::View> neutral;
@@ -30,7 +35,7 @@ class TsGrid {
     thrust::device_vector<TsContribution> terms;
     thrust::device_vector<int> invalid;
     thrust::device_vector<double> volumes, gradient, phi, product, potential,
-        sites;
+        adjustments;
 };
 } // namespace internal
 } // namespace ATV::cuda::scf

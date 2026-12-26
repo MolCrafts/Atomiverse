@@ -2,7 +2,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/ts_grid.cuh"
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
-#include <thrust/host_vector.h>
+#include <cub/block/block_reduce.cuh>
 namespace ATV::cuda::scf::internal {
 namespace {
 using cpu::scf::GridPoint;
@@ -64,38 +64,64 @@ __device__ double switch_value(double mu, double adjust, double& slope) {
     }
     return .5 * (1 - x);
 }
+
+__global__ void pair_geometry(int na, const double* pos, const int* z,
+                              const double* adjust, BeckeGrid::Pair* pairs) {
+    int a = blockIdx.y, b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= a)
+        return;
+    double rr = 0;
+    for (int d = 0; d < 3; d++) {
+        double t = pos[3 * a + d] - pos[3 * b + d];
+        rr += t * t;
+    }
+    double r = sqrt(rr), inv = r >= 1e-14 ? 1 / r : 0;
+    pairs[a * (a - 1) / 2 + b] = {
+        a, b, r, inv, inv * inv * inv, adjust[9 * z[a] + z[b]], {}};
+}
+constexpr int lanes = 128;
+__device__ double block_sum(double x) {
+    using Reduce = cub::BlockReduce<double, lanes>;
+    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ double sum;
+    double result = Reduce(scratch).Sum(x);
+    if (threadIdx.x == 0)
+        sum = result;
+    __syncthreads();
+    result = sum;
+    __syncthreads();
+    return result;
+}
 // Differentiate the normalized Becke product in reverse. Accumulate one
 // gradient per centre, then give its opposite to the moving grid parent.
 template <bool reverse>
-__global__ void integrate(SCFWorkspace w, const GridPoint* points, int count,
-                          const NeutralAtom::View* neutral,
-                          const BeckeGrid::Pair* pairs, int np, double* scratch,
-                          const double* phi, double* product, double* volumes,
-                          const TsContribution* terms, double* grad,
-                          int* invalid) {
-    int g = blockIdx.x * blockDim.x + threadIdx.x;
-    if (g >= count)
-        return;
-    const int na = w.natm, n = w.n, stride = count * na;
+__global__ void
+integrate(SCFWorkspace w, const GridPoint* points, int count,
+          const NeutralAtom::View* neutral, const BeckeGrid::Pair* pairs,
+          int np, const double* phi, double* product, double* volumes,
+          const TsContribution* terms, double* grad, int* invalid) {
+    extern __shared__ double scratch[];
+    const int g = blockIdx.x, lane = threadIdx.x;
+    const int na = w.natm, n = w.n, stride = na;
     auto point = points[g];
     const int parent = point.parent_atom;
     const double x[] = {point.x, point.y, point.z};
     const auto* pos = w.d_atom_pos;
-    auto* dist = scratch + g;
+    auto* dist = scratch;
     auto* raw = dist + stride;
     auto* pop = raw + stride;
     auto* slope = pop + stride;
     auto* local = slope + stride;
     double rho = 0, sum = 0;
-    for (int j = 0; j < n; j++)
+    for (int j = lane; j < n; j += lanes)
         rho += phi[g + j * count] * product[g + j * count];
-    for (int a = 0; a < na; a++) {
+    for (int a = lane; a < na; a += lanes) {
         double rr = 0;
         for (int d = 0; d < 3; d++) {
             double t = x[d] - pos[3 * a + d];
             rr += t * t;
         }
-        int i = a * count;
+        int i = a;
         double r = sqrt(rr);
         dist[i] = r;
         raw[i] = 1;
@@ -104,26 +130,45 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count,
         slope[i] = sample.slope;
         sum += pop[i];
     }
-    for (int k = 0; k < np; k++) {
-        const auto& pair = pairs[k];
-        int i = pair.a * count, j = pair.b * count;
-        double ds;
-        double sa = switch_value((dist[i] - dist[j]) * pair.inverse,
-                                 pair.adjustment, ds);
-        raw[i] *= sa;
-        raw[j] *= 1 - sa;
+
+    rho = block_sum(rho);
+    sum = block_sum(sum);
+    // Eight lanes per site reduce the product of its pair switches.
+    // The lower triangle keeps the CPU orientation even at rounded zeros.
+    constexpr int group = 8;
+    for (int a = lane / group; a < na; a += lanes / group) {
+        double value = 1;
+        for (int b = lane % group; b < na; b += group) {
+            if (a == b)
+                continue;
+            int hi = max(a, b), lo = min(a, b);
+            const auto& pair = pairs[hi * (hi - 1) / 2 + lo];
+            if (!pair.inverse)
+                continue;
+            double ds;
+            double sa = switch_value((dist[hi] - dist[lo]) * pair.inverse,
+                                     pair.adjustment, ds);
+            value *= a == hi ? sa : 1 - sa;
+        }
+        unsigned mask = 0xffu << ((lane % 32) / group * group);
+        for (int step = group / 2; step; step /= 2)
+            value *= __shfl_down_sync(mask, value, step, group);
+        if (lane % group == 0)
+            raw[a] = value;
     }
+    __syncthreads();
     double norm = 0;
-    for (int a = 0; a < na; a++)
-        norm += raw[a * count];
+    for (int a = lane; a < na; a += lanes)
+        norm += raw[a];
+    norm = block_sum(norm);
     if (!isfinite(sum) || sum == 0 || !(norm > 0)) {
         atomicExch(invalid, 1);
         return;
     }
-    double weight = point.volume * raw[parent * count] / norm;
+    double weight = point.volume * raw[parent] / norm;
     double L = 0, mean = 0;
-    for (int a = 0; a < na; a++) {
-        int i = a * count;
+    for (int a = lane; a < na; a += lanes) {
+        int i = a;
         double r = dist[i], q = r * r * r / neutral[a].moment;
         double h = fmin(1., fmax(0., pop[i] / sum));
         if constexpr (reverse) {
@@ -135,8 +180,10 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count,
             atomicAdd(volumes + a, weight * rho * h * q);
     }
     if constexpr (reverse) {
-        for (int a = 0; a < na; a++) {
-            int i = a * count;
+        L = block_sum(L);
+        mean = block_sum(mean);
+        for (int a = lane; a < na; a += lanes) {
+            int i = a;
             double r = dist[i], h = fmin(1., fmax(0., pop[i] / sum));
             double c = terms[a].adjoint * r * r / neutral[a].moment;
             double radial =
@@ -147,9 +194,12 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count,
                     r > 0 ? weight * rho * radial * (pos[3 * a + d] - x[d]) / r
                           : 0.;
         }
-        for (int k = 0; k < np; k++) {
+        __syncthreads();
+        for (int k = lane; k < np; k += lanes) {
             const auto& pair = pairs[k];
-            int a = pair.a, b = pair.b, i = a * count, j = b * count;
+            int a = pair.a, b = pair.b, i = a, j = b;
+            if (!pair.inverse)
+                continue;
             double dr = dist[i] - dist[j], ds;
             double sa = switch_value(dr * pair.inverse, pair.adjustment, ds);
             double scale =
@@ -159,32 +209,38 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count,
             for (int d = 0; d < 3; d++) {
                 double delta =
                     (pos[3 * a + d] - pos[3 * b + d]) * pair.inverse3 * dr;
-                local[i + d * stride] +=
-                    scale
-                    * ((pos[3 * a + d] - x[d]) * inverse(dist[i]) * pair.inverse
-                       - delta);
-                local[j + d * stride] -=
-                    scale
-                    * ((pos[3 * b + d] - x[d]) * inverse(dist[j]) * pair.inverse
-                       - delta);
+                atomicAdd(local + i + d * stride,
+                          scale
+                              * ((pos[3 * a + d] - x[d]) * inverse(dist[i])
+                                     * pair.inverse
+                                 - delta));
+                atomicAdd(local + j + d * stride,
+                          -scale
+                              * ((pos[3 * b + d] - x[d]) * inverse(dist[j])
+                                     * pair.inverse
+                                 - delta));
             }
         }
-        for (int j = 0; j < n; j++) {
+        for (int j = lane; j < n; j += lanes) {
             int p = g + j * count, a = w.d_shell_atom[w.d_ao_shell[j]];
             for (int d = 0; d < 3; d++)
-                local[a * count + d * stride] -=
-                    2 * weight * L * product[p] * phi[p + (1 + d) * count * n];
+                atomicAdd(local + a + d * stride,
+                          -2 * weight * L * product[p]
+                              * phi[p + (1 + d) * count * n]);
             product[p] = weight * L * phi[p];
         }
+        __syncthreads();
         for (int d = 0; d < 3; d++) {
             double total = 0;
-            for (int a = 0; a < na; a++)
+            for (int a = lane; a < na; a += lanes)
                 if (a != parent) {
-                    double value = local[a * count + d * stride];
+                    double value = local[a + d * stride];
                     atomicAdd(grad + d * na + a, value);
                     total += value;
                 }
-            atomicAdd(grad + d * na + parent, -total);
+            total = block_sum(total);
+            if (!lane)
+                atomicAdd(grad + d * na + parent, -total);
         }
     }
 }
@@ -195,7 +251,7 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
     if (!n)
         throw std::invalid_argument("TS requires atoms");
     auto z = frame.span(kAtom_atomic_number);
-    std::vector<cpu::scf::native::Atom> atoms(n);
+    std::vector<cpu::scf::native::Atom> atoms;
     std::vector<Atom> free(n);
     std::vector<Neutral::View> views;
     std::vector<Neutral::Sample> data;
@@ -208,12 +264,14 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
         slopes.insert(slopes.end(), ref.tangents.begin(), ref.tangents.end());
         auto& row = cpu::gpw::kTsFreeAtom[z[i] - 1];
         free[i] = {row[0], row[1], row[2]};
-        atoms[i].Z = z[i];
-        int d = 0;
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            atoms[i].pos[d++] =
-                units::convert(frame.span(key)[i], units::Length::Angstrom,
-                               units::Length::Bohr);
+        if (std::none_of(atoms.begin(), atoms.end(),
+                         [&](auto& a) { return a.Z == z[i]; })) {
+            auto& atom = atoms.emplace_back();
+            atom.Z = z[i];
+            int d = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                atom.pos[d++] = frame.span(key)[i];
+        }
     }
     samples = data;
     tangent = slopes;
@@ -225,8 +283,16 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
     }
     neutral = views;
     free_atoms = free;
-    BeckeGrid grid(atoms.data(), n, cpu::scf::GridLevel::MatchPySCF);
-    pairs = grid.pairs();
+    BeckeGrid grid(atoms.data(), atoms.size(), cpu::scf::GridLevel::MatchPySCF);
+    // Only H, C and O have neutral tables. Cache the species adjustments.
+    std::vector<double> adjust(9 * 9);
+    for (auto& pair : grid.pairs()) {
+        int a = atoms[pair.a].Z, b = atoms[pair.b].Z;
+        adjust[9 * a + b] = pair.adjustment;
+        adjust[9 * b + a] = -pair.adjustment;
+    }
+    adjustments = adjust;
+    pairs.resize(n * (n - 1) / 2);
     auto atomic = grid.atomic_templates();
     std::array<int, atomic.size()> base{};
     std::vector<GridPoint> flat;
@@ -244,21 +310,37 @@ TsGrid::TsGrid(const cpu::Frame& frame, double sr, double damping)
     offsets = offsets_by_atom;
     points.resize(start.back());
 }
+TsGrid::~TsGrid() {
+    if (ready)
+        cudaEventDestroy(ready);
+    if (output)
+        cudaFreeHost(output);
+    if (params)
+        cudaFreeHost(params);
+    if (contributions)
+        cudaFreeHost(contributions);
+}
 void TsGrid::prepare(const SCFWorkspace& w, cudaStream_t s) {
     stream = s;
     if (!w.device_sp_shells)
         throw std::invalid_argument("TS requires STO-3G s/p shells");
     response.prepare(w, s);
     int na = w.natm, n = w.n;
+    ATV_CUDA_CHECK(cudaEventCreateWithFlags(&ready, cudaEventDisableTiming));
+    ATV_CUDA_CHECK(cudaMallocHost(&output, 4 * na * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMallocHost(&params, na * sizeof(Atom)));
+    ATV_CUDA_CHECK(cudaMallocHost(&contributions, na * sizeof(TsContribution)));
     volumes.resize(na);
     gradient.resize(3 * na);
     invalid.resize(1);
     scaled.resize(na);
     terms.resize(na);
-    sites.resize(7 * na * batch);
+
     phi.resize(4 * n * batch);
     product.resize(n * batch);
     potential.resize(n * n);
+    pair_geometry<<<dim3((na + 127) / 128, na), 128, 0, s>>>(
+        na, w.d_atom_pos, w.d_atom_Z, ptr(adjustments), ptr(pairs));
     translate<<<dim3((templates.size() + 255) / 256, na), 256, 0, s>>>(
         ptr(templates), ptr(starts), ptr(offsets), w.d_atom_pos, ptr(points));
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -277,10 +359,11 @@ void TsGrid::evaluate(const SCFWorkspace& w) {
                             n, &one, ptr(phi), count, w.P, n, &zero,
                             ptr(product), count))
                 throw std::runtime_error("TS density GEMM failed");
-            integrate<reverse><<<(count + 127) / 128, 128, 0, stream>>>(
-                w, p, count, ptr(neutral), ptr(pairs), pairs.size(), ptr(sites),
-                ptr(phi), ptr(product), ptr(volumes), ptr(terms), ptr(gradient),
-                ptr(invalid));
+            integrate<reverse>
+                <<<count, lanes, 7 * w.natm * sizeof(double), stream>>>(
+                    w, p, count, ptr(neutral), ptr(pairs), pairs.size(),
+                    ptr(phi), ptr(product), ptr(volumes), ptr(terms),
+                    ptr(gradient), ptr(invalid));
             if constexpr (reverse)
                 if (cublasDgemm(response.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n,
                                 count, &one, ptr(phi), count, ptr(product),
@@ -296,15 +379,25 @@ void TsGrid::evaluate(const SCFWorkspace& w) {
     response.solve(w, ptr(potential));
     ts_skeleton(w, ptr(response.density), ptr(response.overlap), ptr(gradient),
                 stream);
+    auto download = [&](auto* destination, auto& source) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(destination, ptr(source),
+                                       source.size() * sizeof(*destination),
+                                       cudaMemcpyDeviceToHost, stream));
+    };
+    download(output, volumes);
+    download(output + w.natm, gradient);
+    download(params, scaled);
+    download(contributions, terms);
+    ATV_CUDA_CHECK(cudaEventRecord(ready, stream));
 }
 void TsGrid::retrieve(TkatchenkoScheffler& ts) const {
+    ATV_CUDA_CHECK(cudaEventSynchronize(ready));
     response.check();
     if (invalid[0])
         throw std::runtime_error("Invalid TS volume or density");
-    thrust::host_vector<double> v = volumes, g = gradient;
-    thrust::host_vector<Atom> params = scaled;
-    thrust::host_vector<TsContribution> t = terms;
-    int n = v.size();
+    int n = volumes.size();
+    const auto *v = output, *g = output + n;
+    const auto* t = contributions;
     ts.grid_points = points.size();
     ts.atoms.resize(n);
     ts.fixed_forces.resize({size_t(n), size_t(3)});

@@ -119,15 +119,23 @@ dW = W Σa (δa,parent − Pa/ΣP) d log Pa, where Pa is the product of
 pair switches. Use the same 1e-14 reciprocal cutoff as the CPU grid.
 A signed GEMM forms V without taking square roots of weights.
 
-For Kμν,κλ = 4(μν|κλ) − (μκ|νλ) − (μλ|νκ), four successive GEMMs
-rotate one AO index at a time into virtual, occupied, virtual and
-occupied orbitals. Adding εa − εi to the diagonal gives the singlet
-Hessian A. Solve Az = 4 Cvᵀ V Co with pivoted LU. Set
+For Kμν,κλ = 4(μν|κλ) − (μκ|νλ) − (μλ|νκ), apply the
+singlet orbital Hessian to each trial X as
+AX = (εa − εi)X + Cvᵀ [K:(Cv X Coᵀ)] Co. Both exchange permutations
+are present, so contracting the unsymmetrized trial gives exactly
+G(2(Cv X Coᵀ + Co Xᵀ Cvᵀ)). Solve Az = 4 Cvᵀ V Co by conjugate gradients
+with positive orbital gaps as the diagonal preconditioner (unit scaling
+otherwise). The device checks the relative residual at 1e-12 and rejects
+nonpositive curvature or exhaustion after 400 iterations. A zero right
+hand side gives z = 0 while retaining the occupied metric term. At most
+two groups of four iterations are in flight. Set
 D = −sym(Cv z Coᵀ), where sym averages a matrix with its transpose,
 and W = −sym(Cv z εo Coᵀ) + 2 Co Coᵀ (V + K D/4) Co Coᵀ.
 The orbital gradient is D:Fˣ − W:Sˣ. Since K D/4 = J(D) − Kexchange(D)/2
 for symmetric D, self-adjointness moves the occupied overlap contribution
 onto W. The same s/p derivative kernels as RHF contract the skeleton
-directly. No coordinate-indexed response tensor is needed. For n AOs and
-m occupied-virtual pairs the transform costs O(n⁵), LU costs O(m³) and
-storage is O(n⁴). The grid keeps two sweeps with bounded AO scratch.
+directly. No coordinate-indexed response tensor is needed. For n AOs the stored AO kernel costs
+O(n⁴) memory and each iteration costs O(n⁴) work with O(n²) scratch.
+Each grid point uses a block reduction for normalization and groups of
+eight lanes per atom for Becke products. Pair derivatives accumulate in
+shared memory before the equal and opposite parent update.

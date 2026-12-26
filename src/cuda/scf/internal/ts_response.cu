@@ -11,17 +11,83 @@ void require_success(int code) {
 }
 // The singlet kernel acting on a symmetric AO matrix is four times G.
 __global__ void singlet(int n, const double* eri, double* k) {
-    int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p >= n * n * n * n)
+    size_t p = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (p >= size_t(n) * n * n * n)
         return;
-    int i = p % n, j = p / n % n, a = p / n / n % n, b = p / n / n / n;
+    size_t i = p % n, j = p / n % n, a = p / n / n % n, b = p / n / n / n;
     k[p] = 4 * eri[p] - eri[i + n * (a + n * (j + n * b))]
            - eri[i + n * (b + n * (j + n * a))];
 }
-__global__ void gaps(int o, int v, const double* e, double* h) {
-    int p = blockIdx.x * blockDim.x + threadIdx.x;
-    if (p < o * v)
-        h[p * (o * v + 1)] += e[o + p % v] - e[p / v];
+
+// PCG scalars stay on device. A positive verdict records the first
+// converged residual, -1 denotes breakdown, zero means still active.
+enum Scalar {
+    zero,
+    one,
+    two,
+    four,
+    minus,
+    quarter,
+    limit,
+    rr,
+    rz,
+    previous,
+    curvature,
+    alpha,
+    beta,
+    count
+};
+__global__ void direction_step(double* s, int* verdict, int iteration) {
+    if (*verdict)
+        return;
+    if (!iteration)
+        s[limit] = 1e-24 * s[rr];
+    if (!isfinite(s[rr]) || !isfinite(s[rz]))
+        *verdict = -1;
+    else if (s[rr] <= s[limit])
+        *verdict = iteration + 1;
+    else if (s[rz] <= 0)
+        *verdict = -1;
+    else {
+        s[beta] = iteration ? s[rz] / s[previous] : 0.;
+        s[previous] = s[rz];
+    }
+}
+__global__ void step_length(double* s, int* verdict) {
+    if (*verdict)
+        return;
+    if (!(s[curvature] > 0) || !isfinite(s[curvature]))
+        *verdict = -1;
+    else
+        s[alpha] = s[rz] / s[curvature];
+}
+__global__ void precondition(int m, int v, const double* e, const double* r,
+                             double* y, const int* verdict) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < m && !*verdict) {
+        double gap = e[m / v + j % v] - e[j / v];
+        y[j] = gap > 0 ? r[j] / gap : r[j];
+    }
+}
+__global__ void direction(int m, double* p, const double* y, const double* s,
+                          const int* verdict) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < m && !*verdict)
+        p[j] = y[j] + s[beta] * p[j];
+}
+__global__ void add_gap(int m, int v, const double* e, const double* p,
+                        double* ap, const int* verdict) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < m && !*verdict)
+        ap[j] += (e[m / v + j % v] - e[j / v]) * p[j];
+}
+__global__ void advance(int m, double* z, double* r, const double* p,
+                        const double* ap, const double* s, const int* verdict) {
+    int j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j < m && !*verdict) {
+        z[j] += s[alpha] * p[j];
+        r[j] -= s[alpha] * ap[j];
+    }
 }
 __global__ void symmetrize(int n, double* a) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
@@ -37,8 +103,9 @@ __global__ void weight(int v, int o, const double* e, double* z) {
 }
 } // namespace
 TsResponse::~TsResponse() {
-    if (solver)
-        cusolverDnDestroy(solver);
+    if (published) {
+        cudaFreeHost(published);
+    }
     if (blas)
         cublasDestroy(blas);
 }
@@ -50,73 +117,113 @@ void TsResponse::prepare(const SCFWorkspace& w, cudaStream_t s) {
             "TS requires occupied and virtual orbitals");
     require_success(cublasCreate(&blas));
     require_success(cublasSetStream(blas, s));
-    require_success(cusolverDnCreate(&solver));
-    require_success(cusolverDnSetStream(solver, s));
+
+    ATV_CUDA_CHECK(cudaMallocHost(&published, sizeof(int)));
     kernel.resize(size_t(n) * n * n * n);
-    first.resize(size_t(v) * n * n * n);
-    second.resize(size_t(m) * n * n);
-    hessian.resize(size_t(m) * m);
     rhs.resize(m);
+    work.resize(4 * m);
+    temp.resize(3 * n * n);
     density.resize(n * n);
     overlap.resize(n * n);
-    temp.resize(3 * n * n);
-    pivots.resize(m);
-    info.resize(2);
-    int count;
-    require_success(cusolverDnDgetrf_bufferSize(
-        solver, m, m, hessian.data().get(), m, &count));
-    work.resize(count);
+    info.resize(1);
+    scalars.resize(count);
+    scalars[one] = 1.;
+    scalars[two] = 2.;
+    scalars[four] = 4.;
+    scalars[minus] = -1.;
+    scalars[quarter] = .25;
 }
 void TsResponse::solve(const SCFWorkspace& w, const double* potential) {
     const int n = w.n, o = w.n_occ, v = n - o, m = o * v, nn = n * n;
-    auto *K = kernel.data().get(), *H = hessian.data().get(),
-         *z = rhs.data().get(), *D = density.data().get(),
-         *W = overlap.data().get();
-    auto *a = first.data().get(), *b = second.data().get(),
-         *t = temp.data().get(), *u = t + nn, *r = u + nn;
+    auto *K = kernel.data().get(), *z = rhs.data().get(),
+         *D = density.data().get(), *W = overlap.data().get();
+    auto *t = temp.data().get(), *u = t + nn, *r = u + nn;
     const auto *co = w.C, *cv = co + o * n;
     constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
-    auto gemm = [&](auto left, auto right, int rows, int cols, int k,
-                    const double* x, const double* y, double* out,
-                    double scale = 1., double beta = 0.) {
-        require_success(cublasDgemm(blas, left, right, rows, cols, k, &scale, x,
-                                    left == N ? rows : k, y,
-                                    right == N ? k : cols, &beta, out, rows));
-    };
-    singlet<<<(nn * nn + 255) / 256, 256, 0, stream>>>(n, w.ERI, K);
-    // Contract the fastest index, rotating the transformed index to the end.
-    gemm(T, N, n * nn, v, n, K, cv, a);
-    gemm(T, N, nn * v, o, n, a, co, b);
-    gemm(T, N, n * m, v, n, b, cv, a);
-    gemm(T, N, v * m, o, n, a, co, H);
-    gaps<<<(m + 255) / 256, 256, 0, stream>>>(o, v, w.eig, H);
-    gemm(N, N, n, o, n, potential, co, t);
-    gemm(T, N, v, o, n, cv, t, z, 4.);
+
+    auto* s = scalars.data().get();
     auto* status = info.data().get();
-    require_success(cusolverDnDgetrf(solver, m, m, H, m, work.data().get(),
-                                     pivots.data().get(), status));
-    require_success(cusolverDnDgetrs(solver, N, m, 1, H, m, pivots.data().get(),
-                                     z, m, status + 1));
+    auto *res = work.data().get(), *y = res + m, *p = y + m, *ap = p + m;
+    require_success(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_DEVICE));
+    auto gemm = [&](auto left, auto right, int rows, int cols, int k,
+                    const double* x, const double* b, double* out,
+                    Scalar scale = one, Scalar accumulate = zero) {
+        require_success(cublasDgemm(blas, left, right, rows, cols, k, s + scale,
+                                    x, left == N ? rows : k, b,
+                                    right == N ? k : cols, s + accumulate, out,
+                                    rows));
+    };
+    singlet<<<(size_t(nn) * nn + 255) / 256, 256, 0, stream>>>(n, w.ERI, K);
+    gemm(N, N, n, o, n, potential, co, t);
+    gemm(T, N, v, o, n, cv, t, res, four);
+    const int blocks = (m + 255) / 256;
+    auto residual = [&](int i) {
+        precondition<<<blocks, 256, 0, stream>>>(m, v, w.eig, res, y, status);
+        require_success(cublasDdot(blas, m, res, 1, res, 1, s + rr));
+        require_success(cublasDdot(blas, m, res, 1, y, 1, s + rz));
+        direction_step<<<1, 1, 0, stream>>>(s, status, i);
+    };
+    residual(0);
+    constexpr int chunk = 4;
+    for (int start = 0; start < 400; start += chunk) {
+        {
+            std::unique_lock lock(mutex);
+            space.wait(lock, [this] { return terminal || outstanding < 2; });
+            if (terminal)
+                break;
+        }
+        for (int i = start; i < start + chunk; ++i) {
+            direction<<<blocks, 256, 0, stream>>>(m, p, y, s, status);
+            // K is symmetric within each AO pair. K:(Cv p Co^T)
+            // therefore equals G(2(Cv p Co^T + Co p^T Cv^T)).
+            gemm(N, N, n, o, v, cv, p, t);
+            gemm(N, T, n, n, o, t, co, u);
+            gemm(N, N, nn, 1, nn, K, u, r);
+            gemm(N, N, n, o, n, r, co, t);
+            gemm(T, N, v, o, n, cv, t, ap);
+            add_gap<<<blocks, 256, 0, stream>>>(m, v, w.eig, p, ap, status);
+            require_success(cublasDdot(blas, m, p, 1, ap, 1, s + curvature));
+            step_length<<<1, 1, 0, stream>>>(s, status);
+            advance<<<blocks, 256, 0, stream>>>(m, z, res, p, ap, s, status);
+            residual(i + 1);
+        }
+        ATV_CUDA_CHECK(cudaMemcpyAsync(published, status, sizeof(int),
+                                       cudaMemcpyDeviceToHost, stream));
+        {
+            std::lock_guard lock(mutex);
+            ++outstanding;
+        }
+        ATV_CUDA_CHECK(cudaLaunchHostFunc(
+            stream,
+            [](void* data) {
+                auto& self = *static_cast<TsResponse*>(data);
+                std::lock_guard lock(self.mutex);
+                self.terminal = *self.published != 0;
+                --self.outstanding;
+                self.space.notify_one();
+            },
+            this));
+    }
     // D = -sym(Cv z Co^T). W starts with the occupied energy weighted D.
     gemm(N, N, n, o, v, cv, z, t);
-    gemm(N, T, n, n, o, t, co, D, -1.);
+    gemm(N, T, n, n, o, t, co, D, minus);
     symmetrize<<<(nn + 255) / 256, 256, 0, stream>>>(n, D);
     weight<<<(m + 255) / 256, 256, 0, stream>>>(v, o, w.eig, z);
     gemm(N, N, n, o, v, cv, z, t);
-    gemm(N, T, n, n, o, t, co, W, -1.);
+    gemm(N, T, n, n, o, t, co, W, minus);
     // Move the induced Fock of -2 Co S_oo^x Co^T onto D by self-adjointness.
     ATV_CUDA_CHECK(cudaMemcpyAsync(r, potential, nn * sizeof(double),
                                    cudaMemcpyDeviceToDevice, stream));
-    gemm(N, N, nn, 1, nn, K, D, r, .25, 1.);
+    gemm(N, N, nn, 1, nn, K, D, r, quarter, one);
     gemm(N, N, n, o, n, r, co, t);
     gemm(T, N, o, o, n, co, t, u);
     gemm(N, N, n, o, o, co, u, t);
-    gemm(N, T, n, n, o, t, co, W, 2., 1.);
+    gemm(N, T, n, n, o, t, co, W, two, one);
     symmetrize<<<(nn + 255) / 256, 256, 0, stream>>>(n, W);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 void TsResponse::check() const {
-    if (info[0] || info[1])
+    if (info[0] <= 0)
         throw std::runtime_error("TS orbital response solve failed");
 }
 } // namespace ATV::cuda::scf::internal

@@ -2,8 +2,9 @@
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #ifndef ATV_GPU_HIP
+#include <condition_variable>
 #include <cublas_v2.h>
-#include <cusolverDn.h>
+#include <mutex>
 #include <thrust/device_vector.h>
 #endif
 namespace ATV::cuda::scf::internal {
@@ -24,10 +25,13 @@ class TsResponse {
 
   private:
     cudaStream_t stream{};
-    cusolverDnHandle_t solver{};
-    thrust::device_vector<int> info, pivots;
-    thrust::device_vector<double> kernel, first, second, hessian, rhs, work,
-        temp;
+    thrust::device_vector<int> info;
+    thrust::device_vector<double> kernel, rhs, work, temp, scalars;
+    int* published{};
+    std::mutex mutex;
+    std::condition_variable space;
+    int outstanding{};
+    bool terminal{};
 };
 #endif
 } // namespace ATV::cuda::scf::internal

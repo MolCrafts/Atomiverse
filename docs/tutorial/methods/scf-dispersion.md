@@ -220,5 +220,5 @@ The returned total and `correction` use eV and eV/Å. The Frame receives
 the total in run units. The relaxed force includes changes in the moving
 quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled
 atomic parameters and `fixed_forces` for the pair forces at frozen volumes
-(Ha/Bohr). The dense device response needs storage proportional to the
+(Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
 fourth power of the AO count. Point charges and periodic boxes are unsupported.
