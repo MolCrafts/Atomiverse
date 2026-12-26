@@ -23,14 +23,14 @@ not a claim to cover arbitrary organic chemistry, radicals or metal complexes.
 Each native invocation reconstructs a fresh `molpy.Atomistic` and computes
 charges with `atomiverse.AM1BCCCharges(method=atomiverse.AM1(...),
 correction=...).assign(molecule)`. It stores the returned charges on its local
-molecule. Typing then runs in two steps, both with the row's `parameter_set`
-(`gaff` or `gaff2`):
+molecule. Typing then runs in two steps, both for the row's atom-type set (`gaff` or
+`gaff2`):
 
 1. `molpy.ff.typifier.AtdTypifier(parameter_set=...).typify(molecule)` applies
    antechamber's `ATOMTYPE_*.DEF` rules and returns a clone with GAFF atom types.
-2. `molpy.ff.typifier.GaffTypifier(parameter_set=...).typify(labelled)` matches
-   the bonded terms against the compiled `gaff.dat`/`gaff2.dat` table (with
-   parmchk2-style estimates), and `.forcefield()` returns the parameters.
+2. `GaffTypifier` or `Gaff2Typifier` of `molpy.ff.typifier`, with
+   `missing=Parmchk()`, matches the bonded terms against the compiled
+   `gaff.dat`/`gaff2.dat` table (with parmchk2-style estimates), and `.forcefield()` returns the parameters.
 
 From the typed frame and force field, it materializes atom-ordered
 charges/types and explicit parameter records.
