@@ -569,11 +569,12 @@ const SCFWorkspace& RHF::reference_() const {
 
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*, internal::EspFit*);
+                                   internal::IpRequest*, internal::EspFit*,
+                                   RHF::Populations*);
 #ifndef ATV_GPU_HIP
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
-    SelectedCI*, internal::IpRequest*, internal::EspFit*);
+    SelectedCI*, internal::IpRequest*, internal::EspFit*, RHF::Populations*);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -625,10 +626,10 @@ void RHF::run_(cpu::Frame& frame, Populations* populations) {
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
-        drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force && !populations,
-                    /*host_current=*/true, nullptr, false, nullptr, nullptr,
-                    nullptr, populations);
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
+                         max_iter, compute_force && !populations,
+                         /*host_current=*/true, nullptr, false, nullptr,
+                         nullptr, nullptr, populations);
         this->teardown_pass(frame, !populations && compute_force);
     } catch (...) {
         energy_available_ = false;
