@@ -108,8 +108,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.MP3Result``                     ``MP3Result``               ``cpu::scf::MP3Result``
 ``scf.ADC``                           ``ADC``                     ``cpu::scf::ADC<RHF>``
 ``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
-``scf.CCSD``                           ``CCSD``                     ``cpu::scf::CCSD<RHF>``
-``scf.CCSDResult``                     ``CCSDResult``               ``cpu::scf::CCSDResult``
+``scf.CCSD``                          ``CCSD``                    ``cpu::scf::CCSD<RHF>``
+``scf.CCSDResult``                    ``CCSDResult``              ``cpu::scf::CCSDResult``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
 ``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``

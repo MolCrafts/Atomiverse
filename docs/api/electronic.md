@@ -15,6 +15,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::DirectRPAResult
 
+::: ATV::cpu::scf::CCSD
+
+::: ATV::cpu::scf::CCSDResult
+
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult

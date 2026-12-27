@@ -97,6 +97,13 @@ STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+`--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
+STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
+DIIS each check reference, correlation and total energies to 1e-6 Ha.
+The empty virtual space gives zero correlation analytically. Both solvers
+use an amplitude tolerance of 1e-10. Atomiverse checks the largest unmixed
+change, while PySCF checks the packed norm and a 1e-10 Ha energy change.
+
 `--method fci` compares fresh closed-shell RHF and full CI for He, H₂,
 water and the water dication in Cartesian STO-3G. Each RHF, total and
 correlation energy must agree with PySCF within 1e-8 Ha. The largest
