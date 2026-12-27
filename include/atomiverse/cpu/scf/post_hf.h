@@ -138,11 +138,14 @@ class FCI {
 template <typename Method>
 class CASCI {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
-    /// @param frame Geometry [Å].
+    /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI total and correlation energy [Hartree].
+    /// @return CASCI active, total and correlation energies [Hartree].
     CASCIResult run(Frame& frame, int ncas, int nelecas);
 
   private:

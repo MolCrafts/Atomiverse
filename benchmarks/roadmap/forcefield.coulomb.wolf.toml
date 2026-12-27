@@ -1,6 +1,6 @@
 chapter = "force-fields.md"
 label = "Wolf Coulomb"
-scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+scope = "C++ Evaluate and local Python Evaluate and MD on CPU and CUDA, plus CPU Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
