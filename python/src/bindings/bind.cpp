@@ -34,6 +34,9 @@
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
+#ifdef ATV_HAS_KSPACE
+#include "lj_pme_params.h"
+#endif
 #endif
 #include "atv_source_stamp.h"
 #include "molpy_frame_bridge.h"
@@ -58,6 +61,7 @@ void bind_potentials(nb::module_& m);
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
+void bind_hremd(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
 #endif
@@ -77,6 +81,12 @@ void bind_vib(nb::module_& m);
 #ifdef ATV_HAS_FEM
 void bind_fem(nb::module_& m);
 #endif
+#ifdef ATV_HAS_GPW
+void bind_gpw(nb::module_& m);
+#endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+void bind_continuum(nb::module_& m);
+#endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
 #endif
@@ -85,11 +95,13 @@ void bind_semiempirical(nb::module_& m);
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
 void bind_cuda(nb::module_& m);
 #endif
 #ifdef ATV_HAS_HF
 void bind_scf(nb::module_& m);
+void mount_rhf_multipoles(ATV::cpu::Evaluate&, ATV::cpu::DriverNode&);
 #ifdef ATV_HAS_CUDA
 void bind_cuda_scf(nb::module_& m);
 #endif
@@ -264,6 +276,19 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::StillingerWeber& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
@@ -278,6 +303,14 @@ NB_MODULE(_atomiverse, m) {
                 self.requires_charge = true;
             },
             nb::arg("method"))
+#endif
+#ifdef ATV_HAS_HF
+        .def(
+            "set_rhf_multipoles",
+            [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
+                mount_rhf_multipoles(self.driver, method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
         .def(
             "set_evaluator",
@@ -456,6 +489,12 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_KSPACE
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, const ATV::python::LJPMEParams& p) {
+            self.driver.set_evaluator(p.component());
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpacePmeParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
@@ -491,6 +530,7 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
 #ifdef ATV_HAS_PATH
+    bind_hremd(m);
     bind_remd(m);
     bind_pimd(m);
 #endif
@@ -525,6 +565,12 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_FEM
     bind_fem(m);
 #endif
+#ifdef ATV_HAS_GPW
+    bind_gpw(m);
+#endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+    bind_continuum(m);
+#endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
 #endif
@@ -533,7 +579,8 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
     bind_cuda(m);
 #endif
 #ifdef ATV_HAS_HF

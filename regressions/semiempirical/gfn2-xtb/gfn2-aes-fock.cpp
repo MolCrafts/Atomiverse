@@ -56,6 +56,7 @@ static double energy_only(cpu::Frame g) {
     for (int i = 0; i < 3; ++i)
         g.span(kAtom_fx)[i] = g.span(kAtom_fy)[i] = g.span(kAtom_fz)[i] = 0;
     cpu::Evaluate ev;
+    ev.set_units("metal");
     cpu::semiempirical::GFN2 m;
     m.with_forces = false;
     ev.on(evaluate::Phase::evaluate).add(std::move(m));
@@ -81,6 +82,7 @@ int run() {
     cpu::semiempirical::GFN2 gfn2;
     gfn2.with_forces = true;
     cpu::Evaluate eval;
+    eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
     eval.build();
     const auto t0 = std::chrono::steady_clock::now();

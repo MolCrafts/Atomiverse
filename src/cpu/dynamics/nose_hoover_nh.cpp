@@ -285,8 +285,7 @@ void NoseHooverNH::nhc_baro_half(double half_dt) {
     kinetic *= 0.5;
     const double scale = ATV::md::nhc_half_step(
         eta_b_.data(), eta_b_dot_.data(), Q_b_.data(), mpchain_, kinetic,
-        (pdim_ == 3 && !couple_xy_ ? 1 : pdim_) * kT_, kT_, half_dt,
-        pdrag_factor_, eta_b_dotdot_.data());
+        strain_dof() * kT_, kT_, half_dt, pdrag_factor_, eta_b_dotdot_.data());
     for (int axis = 0; axis < 3; ++axis)
         if (couple_axis_[axis])
             eps_dot_[axis] *= scale;
@@ -621,9 +620,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
 /// @brief MTK extended (conserved) Hamiltonian — the quantity an exact
 ///        symplectic NPT integrator holds constant. Atom KE + PE +
 ///        barostat KE + both NHC chains' KE/PE + p·V.
-/// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`) — the same
-///      thermostat+barostat energy LAMMPS adds to PE+KE for its
-///      `econserve` thermo keyword.
+/// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`), which LAMMPS adds
+///      to PE+KE for its `econserve` thermo keyword; equal except for the
+///      barostat chain under `iso`.
 double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     const auto& f = ctx.frame;
     // Atom kinetic + potential energy.
@@ -649,9 +648,11 @@ double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
         for (int k = 1; k < mtchain_; ++k)
             H += kT_ * eta_t_[static_cast<std::size_t>(k)];
     }
-    // FixNH::compute_scalar counts each active pressure axis in lkt_press.
+    // The target of nhc_baro_half. FixNH::compute_scalar counts 3 kT for
+    // `iso` although FixNH::nhc_press_integrate drives the chain with 1 kT, so
+    // its `econserve` drifts by 2 kT eta_b[0] and differs from this value.
     if (mpchain_ > 0)
-        H += pdim_ * kT_ * eta_b_[0];
+        H += strain_dof() * kT_ * eta_b_[0];
     for (int k = 1; k < mpchain_; ++k)
         H += kT_ * eta_b_[static_cast<std::size_t>(k)];
     if (pdim_ > 0)

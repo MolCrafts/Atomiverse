@@ -718,8 +718,7 @@ inline constexpr int kDerivL = kMaxLOrbital + 1;
 /// for an f shell. The second-derivative path raises at most +2 in total
 /// and stays inside the same dim.
 inline constexpr int kMDEDim = 2 * kMaxLOrbital + 4; // 10; t = 0..9
-/// i-index dim in the E_buf[i][t] intermediate. Sized for one center at
-/// kMaxLOrbital+2 (pVp identity +1 and nuclear derivative +1).
+/// Per-center angular limit includes two raises in the pVp gradient.
 inline constexpr int kMDEIDim = kMaxLOrbital + 3; // 6 for f-shells
 
 /// @brief McMurchie-Davidson E coefficients E^{ai,bj}_t.
@@ -737,44 +736,19 @@ static void md_e_coeffs(int ai, int bj, double PA, double PB, double inv2g,
     for (int t = 0; t < kMDEDim; ++t)
         E[t] = 0.0;
 
-    // Step 1: build E^{i,0}_t for i = 0..ai via the upward recurrence
-    //   E^{i+1,0}_t = inv2g * E^{i,0}_{t-1} + PA * E^{i,0}_t + (t+1)*E^{i,0}_{t+1}
-    double E_buf[kMDEIDim][kMDEDim] = {};
-    E_buf[0][0] = 1.0;
-
-    for (int i = 0; i < ai; ++i) {
-        const int tmax = i + 1; // max t reachable at level i+1
-        for (int t = 0; t <= tmax; ++t) {
-            const double etm1 = (t > 0) ? E_buf[i][t - 1] : 0.0;
-            const double et = E_buf[i][t];
-            const double etp1 = (t + 1 < kMDEDim) ? E_buf[i][t + 1] : 0.0;
-            E_buf[i + 1][t] = inv2g * etm1 + PA * et + (t + 1) * etp1;
+    // Raise A first, then B. Ascending t leaves the upper neighbour
+    // untouched and only the preceding coefficient needs to be saved.
+    E[0] = 1.0;
+    for (int level = 1; level <= ai + bj; ++level) {
+        const double shift = level <= ai ? PA : PB;
+        double previous = 0.0;
+        for (int t = 0; t <= level; ++t) {
+            const double current = E[t];
+            const double next = t + 1 < level ? E[t + 1] : 0.0;
+            E[t] = inv2g * previous + shift * current + (t + 1) * next;
+            previous = current;
         }
     }
-
-    // Step 2: increment j from 0 to bj via
-    //   E^{i,j+1}_t = inv2g * E^{i,j}_{t-1} + PB * E^{i,j}_t + (t+1)*E^{i,j}_{t+1}
-    double W[2][kMDEDim] = {};
-    int cur = 0;
-    for (int t = 0; t < kMDEDim; ++t)
-        W[cur][t] = E_buf[ai][t];
-
-    for (int jj = 0; jj < bj; ++jj) {
-        const int nxt = 1 - cur;
-        for (int t = 0; t < kMDEDim; ++t)
-            W[nxt][t] = 0.0;
-        const int tmax = ai + jj + 1;
-        for (int t = 0; t <= tmax && t < kMDEDim; ++t) {
-            const double etm1 = (t > 0) ? W[cur][t - 1] : 0.0;
-            const double et = W[cur][t];
-            const double etp1 = (t + 1 < kMDEDim) ? W[cur][t + 1] : 0.0;
-            W[nxt][t] = inv2g * etm1 + PB * et + (t + 1) * etp1;
-        }
-        cur = nxt;
-    }
-
-    for (int t = 0; t <= ai + bj && t < kMDEDim; ++t)
-        E[t] = W[cur][t];
 }
 
 double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
@@ -804,6 +778,9 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
             + " exceeds the Hermite buffer (kRDim=" + std::to_string(kRDim)
             + ")");
 
+    if (K_AB == 0.0)
+        return 0.0;
+
     // Boys functions F_m for m = 0..Ltot
     double Fm[kRDim];
     for (int m = 0; m <= Ltot; ++m) {
@@ -827,32 +804,30 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Build R^0_{t,u,v} by recurrence. Table up to (Lx, Ly, Lz).
     //   R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
-    // Each pass writes its entries with t+u+v <= Ltot-m before use.
-    // Its inputs at m+1 have degree at least one lower, so the seeded
-    // origins suffice. Avoid clearing the full buffer for every primitive.
-    double R_tab[kRDim][kRDim][kRDim][kRDim];
-
-    // Initialize: R^m_{0,0,0}
-    for (int m = 0; m <= Ltot; ++m)
-        R_tab[m][0][0][0] = R000[m];
-
-    // Build R^m for m = Ltot-1 down to 0.
+    // Each order reads only the next order. The three passes assign every
+    // entry with t+u+v <= Ltot-m inside the axis bounds before it is read,
+    // so the two alternating layers need no clearing between primitives.
+    double R_tab[2][kRDim][kRDim][kRDim];
+    R_tab[Ltot % 2][0][0][0] = R000[Ltot];
     for (int m = Ltot - 1; m >= 0; --m) {
+        auto& current = R_tab[m % 2];
+        const auto& next = R_tab[(m + 1) % 2];
+        current[0][0][0] = R000[m];
         const int max_tuv = Ltot - m;
 
         // x-pass
         for (int t = 1; t <= Lx && t <= max_tuv; ++t) {
-            R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
+            current[t][0][0] = PC[0] * next[t - 1][0][0];
             if (t >= 2)
-                R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
+                current[t][0][0] += (t - 1) * next[t - 2][0][0];
         }
 
         // y-pass
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 1; u <= Ly && t + u <= max_tuv; ++u) {
-                R_tab[m][t][u][0] = PC[1] * R_tab[m + 1][t][u - 1][0];
+                current[t][u][0] = PC[1] * next[t][u - 1][0];
                 if (u >= 2)
-                    R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
+                    current[t][u][0] += (u - 1) * next[t][u - 2][0];
             }
         }
 
@@ -860,10 +835,9 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 0; u <= Ly && t + u <= max_tuv; ++u) {
                 for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v) {
-                    R_tab[m][t][u][v] = PC[2] * R_tab[m + 1][t][u][v - 1];
+                    current[t][u][v] = PC[2] * next[t][u][v - 1];
                     if (v >= 2)
-                        R_tab[m][t][u][v] +=
-                            (v - 1) * R_tab[m + 1][t][u][v - 2];
+                        current[t][u][v] += (v - 1) * next[t][u][v - 2];
                 }
             }
         }

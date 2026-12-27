@@ -159,6 +159,17 @@ class MetaMap {
         ref<T>(key).get() = std::move(value);
     }
 
+    /// @brief Transfer prepared entries for absent keys without allocating.
+    /// @param source Metadata retaining any keys already present here.
+    void merge_missing(MetaMap& source) {
+        const auto before = entries_.size();
+        entries_.merge(source.entries_);
+        if (entries_.size() != before) {
+            ++generation_;
+            ++source.generation_;
+        }
+    }
+
     bool contains(std::string_view key) const noexcept {
         return entries_.find(key) != entries_.end();
     }

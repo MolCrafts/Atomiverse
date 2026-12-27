@@ -57,6 +57,7 @@ int run() {
     auto frame = make_water();
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     cpu::semiempirical::GFN2 gfn2;
     gfn2.with_forces = false;
     gfn2.scc_tol = 1e-8;

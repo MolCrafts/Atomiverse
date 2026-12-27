@@ -71,7 +71,7 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t one = prec_t(1);
     prec_t zero = prec_t(0);
-    if (scf.hermite) {
+    if (scf.orthonormal_diis()) {
         // A few ulps of lost orthogonality in a deep core orbital can move
         // the energy by more than the SCF tolerance. One Newton polar step
         // squares the orthogonality defect without changing the eigenspace.
@@ -100,9 +100,9 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ctx.frame.scalars) {
         if (scf.d_scalar_scratch) {
             cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-            // Hermite CDIIS keeps F(P_old) intact. Evaluate the physical
+            // Orthonormal CDIIS keeps F(P_old) intact. Evaluate the physical
             // trace at that same density, before the extrapolated update.
-            const auto* density = scf.hermite ? scf.P_old : scf.P;
+            const auto* density = scf.orthonormal_diis() ? scf.P_old : scf.P;
             detail::dot(handle, nn, d_HplusF_, 1, density, 1,
                         scf.d_scalar_scratch);
             write_rhf_energy_ev_kernel<<<1, 1, 0, stream>>>(
