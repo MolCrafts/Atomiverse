@@ -378,8 +378,9 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ## Nudged elastic bands
 
 `atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
-climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
+climb_after=5, ftol=0.05, max_step=0.05, memory=8, device="cpu")` snapshots the final
+Frame. An unavailable device raises `ValueError` at construction.
+Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
 `run(initial_frame, max_iter)`. Both Frames need the same declared units,
 box, unique atom tags, atom types and species where supplied, and matching
 bonds. Supply bond topology only. Interpolation follows Cartesian positions

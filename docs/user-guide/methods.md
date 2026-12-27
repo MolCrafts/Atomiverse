@@ -571,7 +571,7 @@ def endpoint(r):
     return frame
 
 
-band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8, device="cpu")
 band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
 band.run(endpoint(1), max_iter=250)
 if not band.converged:

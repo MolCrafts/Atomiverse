@@ -40,12 +40,12 @@ for style in ("harmonic", "class2"):
         )
         print(
             json.dumps(
-                dict(
-                    openmm=mm.version.full_version,
-                    style=style,
-                    xyz_A=xyz.tolist(),
-                    energy_eV=energy / KJ_MOL_PER_EV,
-                    force_eV_A=(forces / KJ_MOL_PER_EV).tolist(),
-                )
+                {
+                    "openmm": mm.version.full_version,
+                    "style": style,
+                    "xyz_A": xyz.tolist(),
+                    "energy_eV": energy / KJ_MOL_PER_EV,
+                    "force_eV_A": (forces / KJ_MOL_PER_EV).tolist(),
+                }
             )
         )

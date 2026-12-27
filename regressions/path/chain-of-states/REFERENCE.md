@@ -157,3 +157,35 @@ and caps the largest displacement by scaling the entire direction. The
 coupled force need not be conservative, so there is no energy line search.
 For M images, N atoms and history length m, projection costs O(MN) and
 the two-loop update costs O(mMN) time and storage.
+
+For the six-image deck the first converged evaluation on CPU is 23,
+with climbing image 2 (zero-based). The replay checks budgets 22, 23 and
+24 to distinguish budget exhaustion from convergence on the last allowed
+evaluation. This count checks controller behavior. The quartic supplies
+the independent barrier and force values.
+
+## Tagged two-bond band
+
+Run in this directory with OpenMM and NumPy for the pin, then use the
+same Atomiverse build as for the quartic.
+
+```sh
+python3 -B pin_openmm.py openmm_bonds.json > openmm_bonds.jsonl
+OMP_NUM_THREADS=1 python3 -B replay_openmm.py --device cpu
+```
+
+OpenMM Reference 8.6.1.dev-b399af4 supplies the physical energies and
+forces. Its ReferenceKernels.cpp harmonic and custom bond kernels call
+`ReferenceHarmonicBondIxn::calculateBondIxn` and
+`ReferenceCustomBondIxn::calculateBondIxn`. The harmonic coefficient is
+twice the Atomiverse coefficient before conversion because OpenMM includes
+a factor of one half. The custom polynomial uses displacements in Å.
+One eV per particle corresponds to 96.48533212331002 kJ/mol.
+
+The final Frame reverses atom rows and remaps bond indices. Only tag 23
+moves, along x in equal steps, so its projected x force vanishes for
+ordinary NEB and changes sign for climbing NEB. The endpoints have zero
+projected force. The physical virial is the sum of position outer products
+with the **unprojected** OpenMM forces in this unwrapped cell. Compare
+energies, virials and nonzero force components to 1e−9 relative and
+projected zeros to 16 double epsilons. Frozen endpoint forces are exact.

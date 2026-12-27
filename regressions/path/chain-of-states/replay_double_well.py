@@ -74,18 +74,18 @@ def replay(case, climb, budget):
     ci = band.climbing_image
     print(
         json.dumps(
-            dict(
-                case=case,
-                climbing=climb,
-                iterations=steps,
-                converged=band.converged,
-                ci=ci,
-                energy=energy.tolist(),
-                max_force=peak,
-                t_s=elapsed,
-                xyz=xyz.tolist(),
-                force=force.tolist(),
-            )
+            {
+                "case": case,
+                "climbing": climb,
+                "iterations": steps,
+                "converged": band.converged,
+                "ci": ci,
+                "energy": energy.tolist(),
+                "max_force": peak,
+                "t_s": elapsed,
+                "xyz": xyz.tolist(),
+                "force": force.tolist(),
+            }
         ),
         flush=True,
     )

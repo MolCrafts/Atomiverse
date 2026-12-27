@@ -43,7 +43,6 @@ def endpoint(final):
 
 
 def check(actual, expected):
-    expected = np.asarray(expected)
     np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=0)
 
 
@@ -82,4 +81,6 @@ for style, evaluator in evaluators.items():
             nz = physical != 0
             check(force[nz], physical[nz])
             np.testing.assert_allclose(force[~nz], 0, atol=16 * np.finfo(float).eps)
-        print(json.dumps(dict(style=style, climb=climb, openmm=records[0]["openmm"])))
+        print(
+            json.dumps({"style": style, "climb": climb, "openmm": records[0]["openmm"]})
+        )

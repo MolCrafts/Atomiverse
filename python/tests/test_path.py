@@ -75,6 +75,8 @@ def test_constructor_rejects_unavailable_device(device):
 
 
 def test_run_rejects_invalid_inputs():
+    with pytest.raises(ValueError, match="finite coordinates"):
+        NEB(endpoint(float("nan")), 3, 1.0)
     band = NEB(endpoint(), 3, 1.0)
     with pytest.raises(TypeError):
         band.set_evaluator(object())
