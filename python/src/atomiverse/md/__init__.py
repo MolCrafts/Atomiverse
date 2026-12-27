@@ -866,6 +866,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.PairLJPME,)

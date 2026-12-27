@@ -173,6 +173,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "PairLJCut": ("atomiverse.potentials.pair", "LJCut", "cpu::PairLJCut"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong", "cpu::PairLJCutCoulLong"),
     "PairLJCutTip4pCut": ("atomiverse.potentials.pair", "LJCutTip4pCut", "cpu::PairLJCutTip4pCut"),
+    "PairMieCut": ("atomiverse.potentials.pair", "MieCut", "cpu::PairMieCut"),
     "PairLJExpand": ("atomiverse.potentials.pair", "LJExpand", "cpu::PairLJExpand"),
     "PairLJPME": ("atomiverse.longrange", "PairLJPME", "cpu::PairLJPME", "kspace"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse", "cpu::PairMorse"),

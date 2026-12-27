@@ -10,7 +10,9 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -71,6 +73,26 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Mie = cpu::PairMieCut;
+    using Weights = std::array<double, 3>;
+    nb::class_<Mie>(
+        m, "PairMieCut",
+        "Normalized Mie well with n > m > 0. Epsilon in run energy units, "
+        "sigma and cutoff in run length units. Supply scalar parameters or "
+        "{(i,j): [epsilon, sigma, n, m, optional cutoff]} with diagonals "
+        "from type_id 0. Mix geometric, arithmetic or sixthpower. Shift "
+        "changes energy only. Special weights apply to 1-2, 1-3 and 1-4.")
+        .def(nb::init<double, double, double, double, double, bool, Weights>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("n"), nb::arg("m"),
+             nb::arg("cutoff"), nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&,
+                      double, const std::string&, bool, Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("mix") = "geometric",
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Mie& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(
         m, "StillingerWeber",
