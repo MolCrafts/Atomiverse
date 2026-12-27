@@ -35,6 +35,7 @@ def replay(chunks, dt=0.005, device="cpu"):
     sim.set_integrator(av.VelocityVerlet(dt))
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=True))
+    endpoints = {}
     step = 0
     for count in chunks:
         sim.run(frame, count)
@@ -68,18 +69,26 @@ def replay(chunks, dt=0.005, device="cpu"):
                 rtol=0 if trajectory else 1e-8,
                 err_msg=f"step {step} {key}",
             )
+        endpoints[step] = (x, v, force, [pe, ke, pe + ke])
         if step == 1:
             assert x[0, 0] > LENGTH and x[3, 0] < 0
         if step == 20:
             assert image[0, 0] == 1 and image[3, 0] == -1
+    return endpoints
 
 
 if __name__ == "__main__":
     assert [p["step"] for p in PINS] == list(range(21))
     assert all(p["version"] == 20250722 and p["ids"] == [1, 2, 3, 4] for p in PINS)
     assert PINS[1]["nbuild"] == 0 and PINS[-1]["nbuild"] > 0
-    for schedule in ([0] + [1] * 20, [1], [7, 13], [20]):
-        replay(schedule)
+    uninterrupted = {n: replay([n])[n] for n in (1, 7, 20)}
+    for schedule in ([0] + [1] * 20, [7, 13]):
+        states = replay(schedule)
+        for step in states.keys() & uninterrupted.keys():
+            for actual, expected in zip(states[step], uninterrupted[step]):
+                np.testing.assert_array_equal(
+                    actual, expected, err_msg=f"split step {step}"
+                )
         print("Matched LAMMPS 20250722", schedule)
     try:
         replay([1], dt=0.006)

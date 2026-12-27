@@ -246,6 +246,49 @@ ke = frame.meta["kinetic"]                  # float [eV]
 print(f"PE = {pe:.4f} eV,  KE = {ke:.4f} eV,  x[0] = {x[0]:.3f} Å")
 ```
 
+### Continue a velocity Verlet trajectory
+
+Keep the same driver and Frame for successive calls. A fresh `run(frame, 0)`
+evaluates the initial force and potential energy without advancing time.
+You can also start with a positive step count. The first kick then uses the
+initial force automatically.
+
+This periodic pair uses reduced Lennard-Jones units. The first atom crosses
+the positive x face. Wrapping can wait for the neighbor list to rebuild,
+so use the image counter to read its continuous position.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.array([1.0, 2.0]))
+for axis, pos, vel in zip("xyz", [(9.995, 1.21), (2., 2.23), (3., 3.17)],
+                          [(1.85, 0.67), (-0.18, 0.22), (0.11, -0.12)]):
+    atoms.insert(axis, np.array(pos))
+    atoms.insert("v" + axis, np.array(vel))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.VelocityVerlet(0.005))
+sim.set_neighbor(av.NeighborList(2.5, 0.3))
+sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=True))
+sim.run(frame, 0)
+print(frame.meta["energy"])
+sim.run(frame, 7)
+sim.run(frame, 13)
+atoms = frame["atoms"]
+print(atoms["x"] + 10.0 * atoms["ix"])
+print(frame.meta["energy"] + frame.meta["kinetic"])
+```
+
 ## Namespaces: canonical deep paths + top-level convenience
 
 The deep paths are canonical and mirror the C++ backend directory layout;
