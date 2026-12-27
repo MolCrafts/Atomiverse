@@ -7,21 +7,15 @@
 
 namespace ATV::cuda::internal {
 namespace {
-struct Bond {
-    int i, j, type;
-};
-struct Spring {
-    double k, rest;
-};
-
-__global__ void endpoint_energies(const Bond* bonds, int count,
-                                  const Spring* springs, int na, int terms,
-                                  const StorageReal* xyz, int n, Box box,
-                                  double* result) {
+__global__ void endpoint_energies(const int* bonds, int count,
+                                  const double* coefficients, int ntypes,
+                                  int na, int terms, const StorageReal* xyz,
+                                  int n, Box box, double* result) {
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     ::cuda::std::array<double, 2> energy{};
     if (idx < count) {
-        const auto [i, j, type] = bonds[idx];
+        const int i = bonds[idx], j = bonds[count + idx];
+        const int type = bonds[2 * count + idx];
         double dx = xyz[i] - xyz[j];
         double dy = xyz[n + i] - xyz[n + j];
         double dz = xyz[2 * n + i] - xyz[2 * n + j];
@@ -29,7 +23,8 @@ __global__ void endpoint_energies(const Bond* bonds, int count,
         const double rr = dx * dx + dy * dy + dz * dz;
         double r = -1;
         for (int s = 0; s < terms; ++s) {
-            const auto [k, rest] = springs[type * terms + s];
+            const auto* table = coefficients + 2 * s * ntypes;
+            const double k = table[type], rest = table[ntypes + type];
             if (rest == 0)
                 energy[s >= na] += k * rr;
             else {
@@ -51,8 +46,15 @@ __global__ void endpoint_energies(const Bond* bonds, int count,
 } // namespace
 
 struct HarmonicEndpointWork::State {
-    thrust::device_vector<Bond> bonds;
-    thrust::device_vector<Spring> springs;
+    thrust::device_vector<int> bonds;
+    thrust::device_vector<double> coefficients;
+    int count, ntypes;
+    double* host = nullptr;
+
+    ~State() {
+        if (host)
+            cudaFreeHost(host);
+    }
     thrust::device_vector<StorageReal> xyz;
     thrust::device_vector<double> energy;
 };
@@ -72,7 +74,13 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
         const auto counts = frame.span(kAtom_num_bond);
         const auto partners = frame.span(kAtom_bond_atom);
         const auto types = frame.span(kAtom_bond_type);
-        std::vector<Bond> bonds;
+        int count = 0;
+        for (int i = 0; i < n; ++i)
+            count += counts[i];
+        if (!count)
+            return {};
+        std::vector<int> bonds(3 * count);
+        int idx = 0;
         int highest = -1;
         for (int i = 0; i < n; ++i)
             for (int m = 0; m < counts[i]; ++m) {
@@ -80,23 +88,29 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
                 if (t < 0)
                     throw std::invalid_argument("negative bond type");
                 highest = std::max(highest, t);
-                bonds.push_back({i, rows.at(partners(i, m)), t});
+                bonds[idx] = i;
+                bonds[count + idx] = rows.at(partners(i, m));
+                bonds[2 * count + idx] = t;
+                ++idx;
             }
-        if (bonds.empty())
-            return {};
-        std::vector<Spring> springs;
+        // Each term has two contiguous type-indexed columns, K then r0.
+        const int ntypes = highest + 1;
+        std::vector<double> coefficients;
         for (auto endpoint : {&a, &b})
-            for (const auto& p : *endpoint)
+            for (const auto& p : *endpoint) {
                 if (p.K.size() <= size_t(highest) || p.K.size() != p.r0.size())
                     throw std::invalid_argument(
                         "BondHarmonic needs K and r0 for every raw bond type");
-        for (int t = 0; t <= highest; ++t)
-            for (auto endpoint : {&a, &b})
-                for (const auto& p : *endpoint)
-                    springs.push_back({p.K[t], p.r0[t]});
+                for (auto column : {&p.K, &p.r0})
+                    coefficients.insert(coefficients.end(), column->begin(),
+                                        column->begin() + ntypes);
+            }
         auto state = std::make_unique<State>();
+        state->count = count;
+        state->ntypes = ntypes;
         state->bonds = bonds;
-        state->springs = springs;
+        state->coefficients = coefficients;
+        ATV_CUDA_CHECK(cudaMallocHost(&state->host, 2 * sizeof(double)));
         state->xyz.resize(3 * n);
         state->energy.resize(2);
         state_ = std::move(state);
@@ -116,16 +130,16 @@ HarmonicEndpointWork::run(const cpu::Frame& frame,
         xyz += n;
     }
     ATV_CUDA_CHECK(cudaMemsetAsync(energy, 0, 2 * sizeof(double)));
-    endpoint_energies<<<grid_size(d.bonds.size()), kDefaultBlock>>>(
-        thrust::raw_pointer_cast(d.bonds.data()), d.bonds.size(),
-        thrust::raw_pointer_cast(d.springs.data()), a.size(),
+    endpoint_energies<<<grid_size(d.count), kDefaultBlock>>>(
+        thrust::raw_pointer_cast(d.bonds.data()), d.count,
+        thrust::raw_pointer_cast(d.coefficients.data()), d.ntypes, a.size(),
         a.size() + b.size(), thrust::raw_pointer_cast(d.xyz.data()), n, box,
         energy);
     ATV_CUDA_CHECK(cudaGetLastError());
     // A public snapshot is one complete run. Retrieve only its two scalars.
-    std::array<double, 2> result;
-    ATV_CUDA_CHECK(cudaMemcpy(result.data(), energy, sizeof(result),
-                              cudaMemcpyDeviceToHost));
-    return result;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(d.host, energy, 2 * sizeof(double),
+                                   cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+    return {d.host[0], d.host[1]};
 }
 } // namespace ATV::cuda::internal

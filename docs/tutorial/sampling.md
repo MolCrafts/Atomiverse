@@ -147,7 +147,9 @@ For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
 support the selected device. The CUDA Python build requires MD, minimization
 or semiempirical support to expose Evaluate. When both endpoints contain only
 `BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
-the bond tables for the iterator and computes both energies together. Each
+the bond tables for the iterator and computes both energies together.
+Keep atom order, bond types and connectivity fixed across both sample sets.
+Coordinates and the periodic cell may change between snapshots. Each
 term needs matching K and rest-length tables covering every raw bond type.
 At zero distance the energy is K times the squared rest length and the
 force is zero. Other evaluators run on separate copies of the snapshot. Each endpoint must
