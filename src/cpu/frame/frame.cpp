@@ -601,8 +601,7 @@ Frame::Frame(int n_atoms) {
         std::array<Column*, kAtomFieldCount> columns;
         int count = 0;
         for (auto& [key, column] : atoms.columns_)
-            if (column.cols())
-                columns[count++] = &column;
+            columns[count++] = &column;
         std::array<std::exception_ptr, kAtomFieldCount> errors;
 #pragma omp parallel for schedule(static, 1) num_threads(team)
         for (int i = 0; i < count; ++i) {
