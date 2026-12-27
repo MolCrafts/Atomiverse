@@ -69,8 +69,11 @@ after strain. This case tests a specified mesh, not convergence with mesh size.
 
 For restricted fixed occupations, the first and accepted Davidson solves
 include an independent seed pool. Intermediate CPU sweeps may start with
-the previous orbitals at the same k point, with the same residual target.
-The independent pool returns near convergence to catch band crossings.
+the previous orbitals at the same k point. On trial sweeps the CPU uses
+the smeared solver’s residual schedule before applying the guard below.
+The independent pool and final band threshold return within one decade
+of the working density target or on the last allowed sweep. Only such
+a full check can accept convergence, guarding against band crossings.
 Both backends reduce the working band threshold
 from 0.1·tol to max(1e-13, 1e-4·tol) Ha when this tightens the solve.
 This limits the orbital error that Pulay extrapolation carries into small
