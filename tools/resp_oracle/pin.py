@@ -4,11 +4,11 @@ import argparse
 import gzip
 import json
 import math
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 
 
 def main():
@@ -59,11 +59,13 @@ def main():
                 r"\b(nmol|iqopt|irstrnt|ihfree|qwt)\s*=\s*([\d.]+)", report
             )
         }
-        if settings != {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", text)}:
+        if settings != {
+            k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", text)
+        }:
             raise ValueError(f"{deck}: inconsistent control parameters")
         converged = re.search(r"Convergence in\s+(\d+) iterations", report)
         if (settings["qwt"] and not converged) or re.search(
-            r"singular|failed|not converged", report, re.IGNORECASE
+            r"singular|failed|not converged", report, re.I
         ):
             raise ValueError(f"{deck}: solve failed")
         charges = [

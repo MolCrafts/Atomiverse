@@ -194,7 +194,8 @@ RESPCharges::fit_potential(const std::vector<double>& values,
     thrust::device_vector<State> status(1);
     State* s = status.data().get();
     Resources r;
-    library(cublasCreate(&r.blas));
+    if (h < n)
+        library(cublasCreate(&r.blas));
     const double one = 1.;
     for (size_t start = 0; start < grid.size(); start += block) {
         int count = std::min<size_t>(block, grid.size() - start);
@@ -209,12 +210,15 @@ RESPCharges::fit_potential(const std::vector<double>& values,
                                 gram.data().get(), dim));
     }
     State result{};
-    if (h == n) {
+    if (h == n || (h > 1 && grid.size() < size_t(h - 1))) {
         ATV_CUDA_CHECK(
             cudaMemcpy(&result, s, sizeof(result), cudaMemcpyDeviceToHost));
         if (result.invalid)
             throw std::invalid_argument(
                 "RESP requires finite, positive probe-site distances");
+        // The h exempt sites need at least h rows including total charge.
+        if (h != n)
+            throw std::runtime_error("Singular RESP system");
         q = MKCharges{}.fit_potential(values, grid, frame, q_tot,
                                       potential_unit, grid_unit);
         double sum = 0.;

@@ -3,5 +3,5 @@ label = "Single-stage RESP from supplied potentials"
 scope = "Independent sites, one molecular charge constraint, optional hydrogen exemption."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public Python replay against AmberTools 26.0 in regressions/scf/properties/resp."
