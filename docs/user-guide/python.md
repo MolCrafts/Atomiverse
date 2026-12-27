@@ -1969,10 +1969,12 @@ mismatch shifts every wavenumber, ν ~ m^−1/2). The table covers **Z = 1..18**
 atomic number.
 
 If you already have a Cartesian Hessian, pass it directly to
-`av.Hessian().run_from_cartesian(frame, hessian_ev_ang2)`. Supply a finite,
+`av.Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)`
+or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
-plan configurable. It skips thermochemistry, so all thermochemistry fields
+plan unchanged. You can configure forces until the first `run(frame)`.
+It skips thermochemistry, so all thermochemistry fields
 are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
 For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
