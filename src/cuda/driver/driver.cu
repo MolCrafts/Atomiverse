@@ -81,7 +81,7 @@ Criterion::DevicePolicy StopOnNaN::device_policy() const {
 
 // ── Backend ────────────────────────────────────────────────────────
 
-void Backend::init() {
+void Backend::init_pass_() {
     cuda::register_log_callback();
     cudaStream_t main, defer;
     ATV_CUDA_CHECK(cudaStreamCreate(&main));
@@ -100,12 +100,16 @@ void Backend::init() {
     context_.capture = &capture_;
     capture_.reset_stats();
     release_fault_ring_();
-    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     if (!device_step_)
         ATV_CUDA_CHECK(
             ATV::cuda::device_malloc(&device_step_, sizeof(long long)));
     context_.device_step = device_step_;
     device_step_next_ = -1;
+}
+
+void Backend::init() {
+    init_pass_();
+    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     for (int i = 0; i < kFaultRing; ++i)
         ATV_CUDA_CHECK(
             cudaEventCreateWithFlags(&fault_ready_[i], cudaEventDisableTiming));
