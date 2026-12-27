@@ -1,4 +1,5 @@
 #include "../potentials/internal/topology_types.cuh"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -415,6 +416,7 @@ void EvaluatedBand::run(cpu::Frame& initial,
                                              w.peak, m - 2));
     step.scratch.resize(step.bytes);
     PathDriver driver;
+    driver.set_units(units::frame_profile(initial));
     driver.on(ATV::path::Phase::force).add_ref(bonds);
     driver.on(ATV::path::Phase::search_direction).add_ref(step);
     driver.build();
