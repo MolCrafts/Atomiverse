@@ -26,10 +26,24 @@ def evaluate(case, driver):
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
 
+    if "bonds" in case:
+        bonds = molpy.Block()
+        indices = np.asarray(case["bonds"], dtype=np.uint64)
+        bonds.insert("atomi", indices[:, 0].copy())
+        bonds.insert("atomj", indices[:, 1].copy())
+        bonds.insert("type_id", np.zeros(len(indices), dtype=np.uint64))
+        frame["bonds"] = bonds
+
     rows = case["coeffs"]
     if isinstance(rows[0], list):
         params = {(i, j): values for i, j, *values in rows}
-        pair = MieCut(params, case["cutoff"], case["mix"], case["shift"])
+        pair = MieCut(
+            params,
+            case["cutoff"],
+            case["mix"],
+            case["shift"],
+            special=case.get("special", (1, 1, 1)),
+        )
     else:
         pair = MieCut(*rows, case["cutoff"], shift=case["shift"])
     sim = driver(device="cpu", units="lj")
@@ -59,7 +73,13 @@ if __name__ == "__main__":
         case = json.loads(line)
         ref = np.asarray(case["values"])
         bounds = np.where(ref == 0, 1e-12, 1e-8 * abs(ref))
-        if case["case"] in ("cut", "outside", "cross-cut"):
+        if case["case"] in (
+            "cut",
+            "outside",
+            "cross-cut",
+            "chain-excluded",
+            "chain-excluded-shift",
+        ):
             np.testing.assert_array_equal(ref, 0)
             bounds.fill(0)
         for driver in (MD, Evaluate):
