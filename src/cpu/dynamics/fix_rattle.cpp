@@ -624,16 +624,42 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
     const double virial_factor =
         drift ? 2.0 / ctx.runtime.units.velocity_impulse(dt_ * dt_) : 0.0;
     const int n_owned = f.nlocal();
+    // CUDA Verlet wraps the drift before projection. Leaving an endpoint
+    // beyond the face loses low bits in the corrections, amplified by
+    // 2/dt² in the reaction. Preserve the image and invalidate shifted ghosts
+    // when a serial periodic list changes images. MPI wraps at exchange.
+    const bool periodic =
+        drift && algorithm_ == Algorithm::Rattle
+        && !cpu::multi_rank_dd(ctx.runtime)
+        && (ctx.runtime.md.pair_list || ctx.runtime.md.full_pair_list);
+    auto image = f.span(kAtom_image);
+    bool crossed = false;
     double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
     int most_iters = 0;
     double failed_residual = 0.0;
 
 #pragma omp parallel for schedule(static)                                      \
     reduction(max : most_iters, failed_residual)                               \
-    reduction(+ : w0, w1, w2, w3, w4, w5)
+    reduction(+ : w0, w1, w2, w3, w4, w5) reduction(|| : crossed)
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
+        if (periodic) {
+            for (int k = k0; k < k1; ++k) {
+                for (int i : {local_i_[k], local_j_[k]}) {
+                    double a = x[i], b = y[i], d = z[i];
+                    if (box.is_orthorhombic() && a >= 0 && a < box.length(0)
+                        && b >= 0 && b < box.length(1) && d >= 0
+                        && d < box.length(2))
+                        continue;
+                    box.wrap_into(a, b, d, image.data() + 3 * i);
+                    crossed |= a != x[i] || b != y[i] || d != z[i];
+                    x[i] = a;
+                    y[i] = b;
+                    z[i] = d;
+                }
+            }
+        }
         // In a branched star a center displacement changes every arm.
         // Preserve the sequential drift impulses used by the device:
         // even sub-tolerance differences in x feed forces and NPT virials.
@@ -707,6 +733,8 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
             + "). An unconverged constraint is a corrupted molecule, not an "
               "approximation.");
     constraint_virial_ = {w0, w1, w2, w3, w4, w5};
+    if (crossed)
+        ctx.runtime.md.reneighbor_requested = true;
     last_pos_iters_ = most_iters;
 }
 
