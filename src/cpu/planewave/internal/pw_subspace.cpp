@@ -2,6 +2,7 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
@@ -197,30 +198,54 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
-                   int kept, int n_sub) {
-    for (int j = kept; j < n_sub; ++j) {
-        auto* vj = &sub_vectors[static_cast<size_t>(j) * ng];
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int k = 0; k < kept; ++k) {
-                const auto* vk = &sub_vectors[static_cast<size_t>(k) * ng];
-                std::complex<AccReal> ov(0, 0);
-                for (int ig = 0; ig < ng; ++ig)
-                    ov += std::conj(vk[ig]) * vj[ig];
-                for (int ig = 0; ig < ng; ++ig)
-                    vj[ig] -= ov * vk[ig];
+                   int kept, int n_sub, bool real_bloch, AccReal min_norm2,
+                   std::vector<int>* dropped) {
+    // Split each panel in two. Once the left half is orthonormal, project
+    // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
+    // columns the imaginary part of Q† X cancels pairwise.
+    const int rows = real_bloch ? 2 * ng : ng;
+    const auto gemm = real_bloch ? dgemm_ : zgemm_;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0}, minus_one[] = {-1, 0};
+    std::vector<double> overlaps;
+    auto column = [&](int i) {
+        return sub_vectors.data() + static_cast<std::size_t>(i) * ng;
+    };
+    auto append = [&](auto&& self, int prefix, int first, int count) -> void {
+        const int rank = kept - prefix;
+        if (rank > 0) {
+            const auto* q = reinterpret_cast<const double*>(column(prefix));
+            auto* x = reinterpret_cast<double*>(column(first));
+            overlaps.resize(static_cast<std::size_t>(rank) * count
+                            * (real_bloch ? 1 : 2));
+            for (int pass = 0; pass < 2; ++pass) {
+                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q,
+                     &rows, x, &rows, zero, overlaps.data(), &rank);
+                gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows,
+                     overlaps.data(), &rank, one, x, &rows);
             }
         }
-        AccReal nrm2 = 0;
-        for (int ig = 0; ig < ng; ++ig)
-            nrm2 += std::norm(vj[ig]);
-        if (nrm2 < AccReal(1e-12))
-            continue; // linearly dependent — drop
-        AccReal inv = AccReal(1) / std::sqrt(nrm2);
-        auto* vk = &sub_vectors[static_cast<size_t>(kept) * ng];
-        for (int ig = 0; ig < ng; ++ig)
-            vk[ig] = vj[ig] * inv;
-        ++kept;
-    }
+        if (count > 1) {
+            const int start = kept;
+            self(self, start, first, count / 2);
+            self(self, start, first + count / 2, count - count / 2);
+            return;
+        }
+        const auto* v = column(first);
+        AccReal norm2 = 0;
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::norm(v[i]);
+        if (norm2 < min_norm2) {
+            if (dropped)
+                dropped->push_back(first);
+            return;
+        }
+        auto* out = column(kept++);
+        const AccReal scale = 1 / std::sqrt(norm2);
+        for (int i = 0; i < ng; ++i)
+            out[i] = v[i] * scale;
+    };
+    if (n_sub > kept)
+        append(append, 0, kept, n_sub - kept);
     return kept;
 }
 

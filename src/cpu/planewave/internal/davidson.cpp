@@ -343,7 +343,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
     linalg::CplxMatrix projected;
     linalg::RealMatrix real_projected;
     std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
-    std::vector<Complex> delta(ng);
 
     ProjectorPanel panel(ws, std::max(n_sub, nb));
     // ── Davidson iteration ──
@@ -478,95 +477,65 @@ void DavidsonSolver::step(PWWorkspace& ws,
 
         // Add preconditioned residuals for unconverged bands
         if (idavid < max_david - 1 && n_sub < capacity) {
-            int n_added = 0;
-            constexpr int stride = 1;
-            constexpr double minus_one[] = {-1, 0};
-            std::vector<double> overlaps(2 * (size + nb));
-            for (int b = 0; b < nb && n_sub < capacity; ++b) {
-                // Converged band: appending its residual would only
-                // inject rounding noise into the subspace.
-                if (residual_norm2[b] <= tolerance2)
-                    continue;
+            std::vector<int> bands;
+            for (int b = 0;
+                 b < nb && n_sub + static_cast<int>(bands.size()) < capacity;
+                 ++b)
+                if (residual_norm2[b] > tolerance2)
+                    bands.push_back(b);
+            const int start = n_sub;
+            std::vector<int> dropped;
+            // A diagonal H can send the correction back into the Ritz
+            // space. Retry just the rejected columns with raw residuals.
+            for (bool precondition : {true, false}) {
+                const int end = n_sub + static_cast<int>(bands.size());
+                sub_vectors.resize(static_cast<std::size_t>(end) * ng);
+                for (int j = n_sub; j < end; ++j) {
+                    const int b = bands[j - n_sub];
+                    auto* delta =
+                        sub_vectors.data() + static_cast<std::size_t>(j) * ng;
+                    if (precondition) {
+                        // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
+                        // the T(G) ≈ ε crossing from amplifying residual noise by
+                        // orders of magnitude (the preconditioner only needs to be
+                        // roughly right for Davidson to converge).
+                        AccReal eps = sub_eig[b];
+                        for (int ig = 0; ig < ng; ++ig) {
+                            AccReal denom = ws.gvec->ekin[ig] - eps;
+                            // Damp near-degenerate contributions
+                            AccReal damp = std::abs(denom);
+                            if (damp < AccReal(1e-2))
+                                denom = (denom >= 0 ? AccReal(1e-2)
+                                                    : AccReal(-1e-2));
+                            delta[ig] = -residuals[b * ng + ig] / denom;
+                        }
 
-                // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
-                // the T(G) ≈ ε crossing from amplifying residual noise by
-                // orders of magnitude (the preconditioner only needs to be
-                // roughly right for Davidson to converge).
-                AccReal eps = sub_eig[b];
-                for (int ig = 0; ig < ng; ++ig) {
-                    AccReal denom = ws.gvec->ekin[ig] - eps;
-                    // Damp near-degenerate contributions
-                    AccReal damp = std::abs(denom);
-                    if (damp < AccReal(1e-2))
-                        denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
-                    delta[ig] = -residuals[b * ng + ig] / denom;
-                }
-
-                // Normalize first so the drop threshold below is
-                // scale-free, then orthogonalize with TWO Gram-Schmidt
-                // passes ("twice is enough"): a single pass loses
-                // orthogonality once the subspace is large, and the
-                // standard Rayleigh-Ritz then drifts unboundedly below
-                // the true eigenvalues.
-                const auto project = [&]() {
-                    AccReal pre_norm = 0;
-                    for (int ig = 0; ig < ng; ++ig)
-                        pre_norm += std::norm(delta[ig]);
-                    if (pre_norm == AccReal(0))
-                        return AccReal(0);
-                    AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
-                    for (int ig = 0; ig < ng; ++ig)
-                        delta[ig] *= inv_pre;
-                    const auto* columns =
-                        reinterpret_cast<const double*>(sub_vectors.data());
-                    auto* correction = reinterpret_cast<double*>(delta.data());
-                    const int rows = partner.empty() ? ng : 2 * ng;
-                    const auto gemv = partner.empty() ? zgemv_ : dgemv_;
-                    const char* adjoint = partner.empty() ? "C" : "T";
-                    for (int pass = 0; pass < 2; ++pass) {
-                        gemv(adjoint, &rows, &n_sub, one, columns, &rows,
-                             correction, &stride, zero, overlaps.data(),
-                             &stride);
-                        gemv("N", &rows, &n_sub, minus_one, columns, &rows,
-                             overlaps.data(), &stride, one, correction,
-                             &stride);
+                    } else {
+                        std::copy_n(residuals.data() + b * ng, ng, delta);
                     }
-
-                    // Remove antisymmetric roundoff before normalizing tiny
-                    // corrections. This commutes with the two projections off
-                    // the J-invariant basis above.
-                    project_real(delta.data(), partner);
-                    AccReal delta_norm = 0;
-                    for (int ig = 0; ig < ng; ++ig)
-                        delta_norm += std::norm(delta[ig]);
-                    return delta_norm;
-                };
-                AccReal delta_norm = project();
-                if (delta_norm < kNullCorrection2) {
-                    // For H=T the inverse diagonal sends R straight back to
-                    // the Ritz vector. Recover the missing direction from R.
-                    std::copy_n(residuals.data() + b * ng, ng, delta.data());
-                    delta_norm = project();
+                    project_real(delta, partner);
+                    AccReal norm2 = 0;
+                    for (int i = 0; i < ng; ++i)
+                        norm2 += std::norm(delta[i]);
+                    if (norm2 > 0) {
+                        const AccReal scale = 1 / std::sqrt(norm2);
+                        for (int i = 0; i < ng; ++i)
+                            delta[i] *= scale;
+                    }
                 }
-                if (delta_norm < kNullCorrection2)
-                    continue;
-                AccReal inv_norm = AccReal(1) / std::sqrt(delta_norm);
-                for (int ig = 0; ig < ng; ++ig)
-                    delta[ig] *= inv_norm;
-
-                // Add to subspace — grow the storage BEFORE writing the
-                // new column. (The historical PW_Davidson wrote slot
-                // n_sub first and resized afterwards: a heap-buffer
-                // overflow of one full column per expansion, latent
-                // until the allocator layout exposed it.)
-                int j = n_sub++;
-                sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-                H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
-                for (int ig = 0; ig < ng; ++ig)
-                    sub_vectors[j * ng + ig] = delta[ig];
-                ++n_added;
+                const int first = n_sub;
+                n_sub = orthonormalize(sub_vectors, ng, first, end,
+                                       !partner.empty(), kNullCorrection2,
+                                       precondition ? &dropped : nullptr);
+                if (!precondition || dropped.empty())
+                    break;
+                for (int& j : dropped)
+                    j = bands[j - first];
+                bands.swap(dropped);
             }
-            if (n_added == 0)
+            sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
+            H_sub_vectors.resize(sub_vectors.size());
+            if (n_sub == start)
                 break; // all bands converged / spanned — done
         }
     }
