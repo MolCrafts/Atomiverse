@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/fci.cuh"
+#include "atomiverse/cuda/scf/g0w0.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/rks.cuh"
@@ -171,6 +172,24 @@ void bind_cuda_scf(nb::module_& m) {
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    using GW = ATV::cuda::scf::G0W0<RHF>;
+    nb::class_<GW>(m, "CudaG0W0", "Spectral G0W0 on a retained CudaRHF.")
+        .def(
+            "__init__",
+            [](GW* self, CudaHfHandle<RHF>& reference) {
+                new (self) GW(reference.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const GW& method) {
+                CudaHfHandle<RHF>::require_local();
+                nb::gil_scoped_release release;
+                return method.run();
+            },
+            "Return the full G0W0Result after RHF. Check converged before "
+            "using the MO energies (Ha) or frontier energies (eV).");
 
     using FullCI = ATV::cuda::scf::FCI<RHF>;
     nb::class_<FullCI>(m, "CudaFCI",

@@ -25,6 +25,7 @@
 ::: ATV::cuda::scf::D4
 ::: ATV::cuda::scf::DirectRPA
 ::: ATV::cuda::scf::FCI
+::: ATV::cuda::scf::G0W0
 ::: ATV::cuda::scf::KRHF
 ::: ATV::cuda::scf::KUHF
 ::: ATV::cuda::scf::MP2

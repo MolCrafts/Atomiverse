@@ -74,6 +74,8 @@ class TDA;
 template <class Method>
 class DirectRPA;
 template <class Method>
+class G0W0;
+template <class Method>
 class TDHF;
 template <class Method>
 class FCI;
@@ -254,6 +256,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                        internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
     friend class DirectRPA<RHF>;
+    friend class G0W0<RHF>;
     friend class TDHF<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;

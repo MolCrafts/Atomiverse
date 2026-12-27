@@ -57,6 +57,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CPCM": ("atomiverse.scf", "CPCM", "cpu::scf::WithSolvent<RHF>"),
     "CSVR": ("atomiverse.md.thermostat", "CSVR", "cpu::md::FixCSVR"),
     "CudaFCI": ("atomiverse.scf", "CudaFCI", "cuda::scf::FCI<RHF>"),
+    "CudaG0W0": ("atomiverse.scf", "CudaG0W0", "cuda::scf::G0W0<RHF>"),
     "ContinuumTie": ("atomiverse.multiscale", "ContinuumTie", "cpu::ContinuumTie"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2", "cuda::scf::MP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF", "cuda::scf::RHF"),

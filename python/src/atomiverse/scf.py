@@ -229,7 +229,8 @@ Constructors
     ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
     A failed solve invalidates the reference until the next successful run.
 
-``G0W0(rhf)``
+``G0W0(rhf)`` / ``CudaG0W0(rhf)``
+    The first accepts RHF or CudaRHF. The explicit CUDA name requires CudaRHF.
     After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
     direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
@@ -381,7 +382,16 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaFCI(rhf)
             return super().__new__(cls)
 
+    class G0W0(_cpp.G0W0):
+        """Spectral G0W0 on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaG0W0(rhf)
+            return super().__new__(cls)
+
     CudaFCI = _cpp.CudaFCI
+    CudaG0W0 = _cpp.CudaG0W0
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
@@ -392,6 +402,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
         "CudaFCI",
+        "CudaG0W0",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",

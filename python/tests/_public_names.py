@@ -59,6 +59,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CPCM": ("atomiverse.scf", "CPCM"),
     "CSVR": ("atomiverse.md.thermostat", "CSVR"),
     "CudaFCI": ("atomiverse.scf", "CudaFCI"),
+    "CudaG0W0": ("atomiverse.scf", "CudaG0W0"),
     "ContinuumTie": ("atomiverse.multiscale", "ContinuumTie"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
