@@ -425,10 +425,24 @@ results in electronic units (rounded to 12 decimal places).
 
 For the s/p RHF density, index each AO pair by \(j(j+1)/2+i\) with
 \(i \le j\). Each block fixes one ket pair and sorts a tile of bra pairs
-by their two Cartesian components to reduce divergence in the Hermite
-recurrence. Only bra indices at most the ket index contribute. Each
+by their two Cartesian components to reduce divergence in the Boys
+order. Only bra indices at most the ket index contribute. Each
 quartet writes all eight symmetry equivalents, so the dense tensor and
 its quartic cost are unchanged. The sort uses only block-local scratch.
+
+For a primitive quartet let \(p,q\) be the two exponent sums,
+\(P,Q\) the product centers, \(D=P-Q\), \(f=q/(p+q)\) and \(g=1-f\).
+Completing the square in the Coulomb integral at Boys variable \(u=t^2\)
+gives Gaussian means \(P-fuD,Q+guD\), variances
+\((1-fu)/(2p),(1-gu)/(2q)\) and cross covariance \(u/[2(p+q)]\)
+on matching axes. Each p factor subtracts its orbital center from the
+corresponding coordinate. Each s factor is one. Multiply the two
+within-pair moments and add all single and double cross pairings
+(Wick's theorem). Replacing each power \(u^k\) by
+\(F_k(pf|D|^2)\) integrates the resulting polynomial exactly with the
+usual Gaussian prefactor. Its degree is at most four, so each primitive
+quartet needs constant work and no Hermite table for values. Raised
+derivatives retain the recurrence.
 
 A stable flagged selection retains the Cartesian lattice order or the
 atom, shell and spiral order of the MK surface. Sites and radii are in Å.
