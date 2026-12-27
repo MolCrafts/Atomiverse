@@ -98,7 +98,7 @@ TEST(MultipoleObserver, LaunchPublishesZeroMultipolesForSymmetricAtom) {
 
 /// Global translation: the origin co-moves with the center of nuclear
 /// charge, so the reported dipole is unchanged — even for a net-charged
-/// system (He⁺-like: Z=2, one electron). This is the convention the origin
+/// system (H⁻: Z=1, two electrons). This is the convention the origin
 /// report exists for.
 TEST(MultipoleObserver,
      LaunchReportsTranslationInvariantDipoleWithCoMovingOrigin) {
@@ -109,8 +109,8 @@ TEST(MultipoleObserver,
     OneAtomSystem s0{c0}, s1{c1};
     MultipoleObserver o0{s0.handle()}, o1{s1.handle()};
 
-    auto f0 = one_atom_frame(0.0, 0.0, 0.0, 2);
-    auto f1 = one_atom_frame(shift_ang, 0.0, 0.0, 2);
+    auto f0 = one_atom_frame(0.0, 0.0, 0.0, 1);
+    auto f1 = one_atom_frame(shift_ang, 0.0, 0.0, 1);
     cpu::Context ctx;
     cpu::LaunchContext l0{ctx, f0, 0, 0};
     cpu::LaunchContext l1{ctx, f1, 0, 0};
@@ -134,4 +134,29 @@ TEST(MultipoleObserver, LaunchIsNoOpWhenOutputsNotReady) {
     cpu::LaunchContext lc{ctx, frame, 0, 0};
     EXPECT_NO_THROW(obs.launch(lc));
     EXPECT_FALSE(frame.meta.contains(kDipole.key));
+}
+
+TEST(MultipoleObserver, LaunchContractsDisplacedDensityInRunUnits) {
+    // Two electrons at d=(1,-2,3) Bohr relative to the nucleus.
+    // The isotropic width cancels, leaving Θ = |d|² I - 3 d dᵀ.
+    const double center[3] = {2., -2., 3.};
+    OneAtomSystem sys{center};
+    MultipoleObserver obs{sys.handle()};
+    constexpr double b = units::kBohrInAngstrom;
+    auto frame = one_atom_frame(b, 0., 0., 2);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, frame, 0, 0};
+    obs.launch(lc);
+
+    const double mu[] = {-2., 4., -6.};
+    const double theta[] = {11., 6., -9., 2., 18., -13.};
+    const auto origin = frame.meta.get(kMultipoleOrigin);
+    const auto dipole = frame.meta.get(kDipole);
+    const auto quad = frame.meta.get(kQuadrupole);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(origin[i], i == 0 ? b : 0., 1e-12);
+        EXPECT_NEAR(dipole[i], mu[i] * b, 1e-12);
+    }
+    for (int i = 0; i < 6; ++i)
+        EXPECT_NEAR(quad[i], theta[i] * b * b, 1e-12);
 }

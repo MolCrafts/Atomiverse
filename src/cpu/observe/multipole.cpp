@@ -3,7 +3,7 @@
 
 #include "atomiverse/cpu/observe/multipole.h"
 
-#include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -60,26 +60,30 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     for (int c = 0; c < 3; ++c)
         origin_ang_[c] = origin[c] * units::kBohrInAngstrom;
 
-    // Multipole integrals (Cartesian engine convention), sandwiched to the
-    // determinant's AO dimension for spherical-convention bases.
+    // Tr(P Cᵀ M C) = Tr((C P Cᵀ) M). Transform the density once
+    // for all nine Cartesian moment matrices.
     const scf::MultipoleIntegrals ints{shells.data(),
                                        static_cast<int>(shells.size()), origin};
-    const bool sph = handle_.c2s && handle_.c2s->size() > 0;
-    const auto to_ao = [&](const xt::xtensor<double, 2>& M) {
-        if (!sph)
-            return M;
+    auto density = det.density_total();
+    if (handle_.c2s && handle_.c2s->size()) {
         const auto& C = *handle_.c2s;
-        return xt::xtensor<double, 2>(xt::linalg::dot(
-            xt::transpose(C), xt::xtensor<double, 2>(xt::linalg::dot(M, C))));
-    };
+        const linalg::RealMatrix cp = xt::linalg::dot(C, density);
+        density = xt::linalg::dot(cp, xt::transpose(C));
+    }
+    if (density.shape() != ints.dipole(0).shape())
+        throw std::invalid_argument(
+            "MultipoleObserver: density and Cartesian AO dimensions differ");
 
-    // Electronic expectation values via the determinant (single-electron
-    // operators only — the expect() contract).
+    // Symmetric operators permit a contiguous dot in either storage order.
+    const auto contract = [&](const auto& op) {
+        return std::inner_product(
+            density.data(), density.data() + density.size(), op.data(), 0.0);
+    };
     double m1[3], m2[6];
     for (int a = 0; a < 3; ++a)
-        m1[a] = det.expect(to_ao(ints.dipole(a)));
+        m1[a] = contract(ints.dipole(a));
     for (int k = 0; k < 6; ++k)
-        m2[k] = det.expect(to_ao(ints.second(k)));
+        m2[k] = contract(ints.second(k));
 
     // Nuclear moments about the same origin.
     double n1[3] = {}, n2[6] = {};

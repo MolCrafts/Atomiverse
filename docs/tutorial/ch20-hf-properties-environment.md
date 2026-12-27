@@ -82,17 +82,23 @@ and traceless quadrupole (Buckingham):
 \]
 
 Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-Neutral systems are origin-independent; charged systems must report the origin.
+A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.run(frame);
-
 cpu::MultipoleObserver obs{rhf.result_handle()};
-// meta: kDipole, kQuadrupole, kMultipoleOrigin
+cpu::Evaluate eval;
+eval.set_units("metal");
+eval.on(evaluate::Phase::evaluate).add_ref(rhf);
+eval.on(evaluate::Phase::finalize).add_ref(obs);
+eval.build();
+eval.run(frame);
+const auto mu = frame.meta.get(kDipole);             // e Å
+const auto theta = frame.meta.get(kQuadrupole);      // e Å², xx xy xz yy yz zz
+const auto origin = frame.meta.get(kMultipoleOrigin); // Å
 ```
 
 ### Results

@@ -378,3 +378,28 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+## RHF dipole and quadrupole reference protocol
+
+Generate the reference from the repository root with PySCF 2.15.1.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_multipoles.py > regressions/scf/properties/rhf_multipoles.jsonl
+```
+
+The input deck in the script uses the water geometry above, its rigid rotation
+and translation, asymmetric H₃O⁺ and its translation. Each JSON line includes
+the geometry, Cartesian basis, convergence settings and PySCF version.
+The ion also uses a fixed origin of (0.4, −0.3, 0.2) Bohr as a control.
+
+PySCF's `scf/hf.py` functions `make_rdm1`, `dip_moment` and `quad_moment`
+use the spin-summed density. Relative to the nuclear charge centre, subtract
+the electronic first and second moments from the nuclear moments to obtain
+the dipole and second moment matrix M. Compare (3M − I tr M)/2 in the order
+xx, xy, xz, yy, yz, zz. The absolute tolerance for every dipole and quadrupole
+component, including zeros, is 1e-6 in atomic units.
+
+The observer contracts all nine symmetric operators with one density.
+For a spherical basis, cyclic invariance of the trace gives
+Tr(P Cᵀ A C) = Tr((C P Cᵀ) A). Transforming P once costs two matrix products.
+Each remaining contraction costs O(n²) for n Cartesian basis functions.
