@@ -213,8 +213,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
-    if args.mode in ("cuda", "check-cuda") and args.style != "harmonic":
-        parser.error("CUDA modes require --style harmonic")
+    if args.mode in ("cuda", "check-cuda") and args.style == "fourier":
+        parser.error("CUDA modes do not support --style fourier")
     N = args.atoms
     SIDE = (N / 0.8) ** (1 / 3) if N == 50001 else 36 / 0.8 ** (1 / 3)
     TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)

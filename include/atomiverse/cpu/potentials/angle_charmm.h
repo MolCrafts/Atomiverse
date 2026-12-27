@@ -26,6 +26,18 @@ class AngleCharmm : public Potential {
     /// @throws std::invalid_argument for invalid or empty tables.
     AngleCharmm(std::vector<double> K, std::vector<double> theta0,
                 std::vector<double> Kub, std::vector<double> r0);
+    /// @brief Read the per-type bend stiffnesses.
+    /// @return Coefficients in energy/rad².
+    const std::vector<double>& K() const { return K_; }
+    /// @brief Read the per-type equilibrium angles.
+    /// @return Coefficients in radians.
+    const std::vector<double>& theta0() const { return theta0_; }
+    /// @brief Read the per-type endpoint stiffnesses.
+    /// @return Coefficients in energy/length².
+    const std::vector<double>& Kub() const { return Kub_; }
+    /// @brief Read the per-type endpoint distances.
+    /// @return Coefficients in length units.
+    const std::vector<double>& r0() const { return r0_; }
     /// @brief Identify the component.
     /// @return Style name.
     std::string name() const override { return "charmm_angle"; }
