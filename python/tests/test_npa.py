@@ -40,6 +40,10 @@ def test_npa_replaces_scalar_outputs_and_preserves_forces(oh, prefix):
         (getattr(scf, prefix + "UHF")("STO-3G", 5, 4, tol=1e-12), (9, 0, 1)),
         (getattr(scf, prefix + "RHF")("STO-3G", charge=-1, tol=1e-12), (10, -1, 0)),
     ):
+        if not prefix and totals[2] == 0:
+            assert method.conv_tol_dm == 0
+            method.conv_tol_dm = 1e-12
+            assert method.conv_tol_dm == 1e-12
         assert method.npa(oh) is None
         for name, total in zip(("population", "charge", "spin"), totals):
             values = oh["atoms"]["npa_" + name]

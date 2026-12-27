@@ -12,8 +12,9 @@ Compare every alpha, beta, total, charge and spin component within 1e-6 e
 as in the parent population case. Require electron, charge and spin sums
 and permutation invariance within 1e-10 e. FP64 CUDA comparisons
 require 1e-9 relative to CPU (1e-12 e absolute for analytic zeros).
-CUDA SCF also checks density change and uses sqrt(energy tolerance) for
-its orbital threshold.
+CUDA SCF also requires the density change below the energy tolerance
+and the commutator norm below its square root. Restricted CUDA NPA
+additionally caps the orbital gradient at 1e-8.
 
 ## Public calculation
 
@@ -137,7 +138,10 @@ sums the entire matrix using the radial solver workspace. The square
 root of this sum must be below 1e-9. Each block sums squared projections
 for one atom, one spin and up to 32 occupied columns. When several
 tiles contribute, FP64 atomic additions combine their partial sums.
-Only the spin traces and a status word return to the host. The extra radial work is O(Σ r³) for group sizes r. Matrix products
+RHF has identical occupied orbitals for both spins. Reducing one trace
+per atom and using it for both channels gives exactly zero spin even
+when the tiles finish in different orders. UHF reduces both channels.
+Only the independent traces and a status word return to the host. The extra radial work is O(Σ r³) for group sizes r. Matrix products
 and storage retain the dense costs above.
 
 ## External output

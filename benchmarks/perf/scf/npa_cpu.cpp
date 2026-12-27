@@ -17,6 +17,7 @@ ATV_PERF_CASE(
     npa::measure(s, [](ATV::cpu::Frame& frame, bool baseline) {
         RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
         hf.conv_tol_grad = 1e-8;
+        hf.conv_tol_dm = hf.tol;
         if (baseline)
             hf.run(frame);
         else

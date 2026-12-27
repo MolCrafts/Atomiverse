@@ -56,7 +56,15 @@ containing g or higher shells is excluded even when HF supports it.
 CUDA UHF further requires STO-3G with only s and p shells on every atom.
 CUDA restricted NPA starts from a projected MINAO density for uniform
 s/p shells with tabulated elements. Other restricted cases start from
-the core Hamiltonian.
+the core Hamiltonian. Restricted CUDA NPA caps the orbital gradient
+at 1e-8 and uses one shared population per spin, giving exactly zero spin.
+
+For a matched restricted calculation, use `hf = scf.RHF("STO-3G", tol=1e-12)`
+with `hf.conv_tol_grad = 1e-8` and `hf.conv_tol_dm = 1e-12` before
+`hf.npa(frame)`. The latter requires the Frobenius norm of the change in
+total AO density below the specified limit in electrons. Zero disables
+this extra check by default. CUDA RHF already checks density against
+`tol`.
 
 CUDA NPA skips force assembly even when the reference has `compute_force`
 enabled. Existing force columns on the host Frame keep their previous

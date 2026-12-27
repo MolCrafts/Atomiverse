@@ -526,7 +526,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
+    const double gradient_limit = esp ? 1e-11 : (npa ? 1e-8 : 0.);
+    loop_->slot.cycle->begin(ctx.stream, gradient_limit);
 
     // The device MINAO overlap projector supports the uniform s/p route.
     // Seed the total density before the first Fock build, after begin clears P.

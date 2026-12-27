@@ -28,7 +28,7 @@ class NpaDevice {
         int first, count, order;
     };
     SolverContext ctx_;
-    int n_ = 0, atoms_ = 0, work_size_ = 0;
+    int n_ = 0, atoms_ = 0, spins_ = 0, work_size_ = 0;
     std::vector<Batch> batches_;
     struct NpaBlock* blocks_ = nullptr;
     int* indices_ = nullptr;

@@ -1297,7 +1297,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     } // end !generalized guess flow
 
     mix_stage_->reset();
-    converged_stage_->reset();
+    if constexpr (std::is_same_v<D, RHF>)
+        converged_stage_->reset(&P_alpha_,
+                                static_cast<const D*>(this)->conv_tol_dm);
+    else
+        converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)
         soscf_stepper_->reset();

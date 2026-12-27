@@ -482,6 +482,14 @@ void bind_scf(nb::module_& m) {
     bind_single_point(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
     rhf.def_prop_rw(
+        "conv_tol_dm",
+        [](const MethodHandle<RHF>& self) { return self.method.conv_tol_dm; },
+        [](MethodHandle<RHF>& self, double value) {
+            self.method.conv_tol_dm = value;
+        },
+        "Maximum Frobenius norm of the total AO density change in electrons. "
+        "Zero (default) disables the additional convergence check.");
+    rhf.def_prop_rw(
         "ri",
         [](const MethodHandle<RHF>& self) {
             const auto mode = self.method.ri;

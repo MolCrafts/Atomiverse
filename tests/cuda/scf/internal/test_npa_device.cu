@@ -87,8 +87,10 @@ TEST(NpaDevice, EvaluateRejectsNonorthogonalityBeyondFirstTile) {
     // is the squared row norm of sqrt(S), hence S_ii = 1.
     data[n - 1] = data[n * (n - 1)] = 0.4;
     evaluate();
-    for (const auto& atom : property.result())
+    for (const auto& atom : property.result()) {
         EXPECT_NEAR(atom[0], 1., 1e-12);
+        EXPECT_EQ(atom[0], atom[1]);
+    }
     data[n - 1] = data[n * (n - 1)] = 0.;
     // An asymmetric final pair cannot be whitened by a symmetric solve.
     data[n * n - 2] = 1e-5;

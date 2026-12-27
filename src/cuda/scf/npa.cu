@@ -120,12 +120,13 @@ __global__ void populations(const int* offsets, const int* columns,
     const double total = Sum(storage).Sum(value);
     if (threadIdx.x == 0) {
         if (gridDim.z == 1)
-            out[atom * 2 + spin] = total;
+            out[atom * gridDim.y + spin] = total;
         else if (width > 0)
-            atomicAdd(out + atom * 2 + spin, total);
+            atomicAdd(out + atom * gridDim.y + spin, total);
         if (!atom && !spin && !blockIdx.z) {
             constexpr double tol = Basis::orthogonality_tolerance;
-            out[2 * gridDim.x] = *error | (*norm_squared < tol * tol ? 0 : 8);
+            out[gridDim.y * gridDim.x] =
+                *error | (*norm_squared < tol * tol ? 0 : 8);
         }
     }
 }
@@ -379,20 +380,24 @@ void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta) {
                           n));
     const int tiles =
         (std::max({na, nb, 1}) + occupied_tile - 1) / occupied_tile;
+    // RHF shares one occupied subspace. Reducing it twice can turn
+    // differences in atomic addition order into a spurious spin.
+    spins_ = beta ? 2 : 1;
+    const int traces = spins_ * atoms_;
     if (tiles > 1)
         ATV_CUDA_CHECK(
-            cudaMemsetAsync(output_, 0, 2 * atoms_ * sizeof(double), stream));
-    populations<<<dim3(atoms_, 2, tiles), threads, 0, stream>>>(
-        indices_ + 3 * n, indices_ + 2 * n, s, beta ? p : s, n, na, nb, output_,
-        error, eig);
+            cudaMemsetAsync(output_, 0, traces * sizeof(double), stream));
+    populations<<<dim3(atoms_, spins_, tiles), threads, 0, stream>>>(
+        indices_ + 3 * n, indices_ + 2 * n, s, p, n, na, nb, output_, error,
+        eig);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, output_,
-                                   (2 * atoms_ + 1) * sizeof(double),
+                                   (traces + 1) * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream));
 }
 
 std::vector<std::array<double, 2>> NpaDevice::result() const {
-    const int flags = host_[2 * atoms_];
+    const int flags = host_[spins_ * atoms_];
     if (flags & 1)
         throw std::runtime_error("NPA: eigensolve failed");
     if (flags & 2)
@@ -403,7 +408,7 @@ std::vector<std::array<double, 2>> NpaDevice::result() const {
         throw std::runtime_error("NPA: nonorthogonal natural orbitals");
     std::vector<std::array<double, 2>> values(atoms_);
     for (int i = 0; i < atoms_; ++i)
-        values[i] = {host_[2 * i], host_[2 * i + 1]};
+        values[i] = {host_[spins_ * i], host_[spins_ * (i + 1) - 1]};
     return values;
 }
 } // namespace internal
