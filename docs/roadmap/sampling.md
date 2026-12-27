@@ -15,7 +15,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
-| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
+| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
 | CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |

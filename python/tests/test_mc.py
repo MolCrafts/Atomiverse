@@ -276,6 +276,42 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert full_frame.meta["kmc_time_ps"] == final_time
 
 
+def test_kmc_continues_competing_clocks_across_run_boundaries():
+    edges = [(x, (x + i) % 4, k) for x in range(4) for i, k in enumerate((1, 0, 3), 1)]
+    keys = ("kmc_state", "kmc_event_id", "kmc_waiting_time_ps", "kmc_time_ps")
+
+    def history(budgets):
+        frame = _cubic_lattice_frame(1, 20.0)
+        frame.meta["kmc_state"] = 0
+        driver = KMC(seed=17011)
+        driver.set_event(StateTransitions(edges))
+        driver.set_solver(LinearKineticSolver())
+        assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
+        last = tuple(frame.meta[key] for key in keys)
+        assert driver.run(frame, n_events=1) == 1
+        return last, tuple(frame.meta[key] for key in keys)
+
+    whole = history([257])
+    assert history([13, 71, 173]) == whole
+    assert history([1] * 257) == whole
+
+
+@pytest.mark.parametrize("initial", [0, 1])
+def test_kmc_stops_at_explicit_zero_rates(initial):
+    frame = _cubic_lattice_frame(1, 20.0)
+    frame.meta["kmc_state"] = initial
+    driver = KMC(seed=17)
+    driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
+    driver.set_solver(LinearKineticSolver())
+    assert driver.run(frame, n_events=10) == 1 - initial
+    assert frame.meta["kmc_state"] == 1
+    clock = frame.meta["kmc_time_ps"]
+    assert clock == 0.0 if initial == 1 else clock > 0.0
+    assert driver.run(frame, n_events=10) == 0
+    assert frame.meta["kmc_state"] == 1
+    assert frame.meta["kmc_time_ps"] == clock
+
+
 def test_kmc_distinguishes_unknown_labels_from_isolated_states():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 99

@@ -1269,6 +1269,16 @@ cuda = "not_implemented"
 reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
 
 [[capabilities]]
+id = "sampling.kmc.clock"
+chapter = "sampling.md"
+label = "Continuous-time kMC"
+scope = "Public Python KMC with competing constant rates, discrete transitions and a physical clock in ps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic channel probabilities and exponential waiting times in regressions/mc/kmc-clock-proof. No live benchmark row."
+
+[[capabilities]]
 id = "electrodes.response"
 chapter = "electrodes.md"
 label = "Electrode charge covariance and elastance"
