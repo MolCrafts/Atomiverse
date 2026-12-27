@@ -8,7 +8,7 @@
 using namespace ATV;
 
 TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair) {
-    cuda::scf::SCFWorkspace ws;
+    ATV::cuda::scf::SCFWorkspace ws;
     ws.n_shells = ws.n_prim = 1;
     ws.n_cart = 15;
     ws.max_l = 4;
@@ -27,7 +27,7 @@ TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair) {
     ws.d_ao_cart = cart.data().get();
 
     cpu::Frame frame(1);
-    cuda::scf::internal::EspFit fit(frame, {{0, 0, 0}}, std::nullopt);
+    ATV::cuda::scf::internal::EspFit fit(frame, {{0, 0, 0}}, std::nullopt);
     fit.prepare(nullptr, &ws);
     const auto* out = fit.electronic_potential(ws, density.data().get());
     double value;
