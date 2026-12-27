@@ -16,17 +16,17 @@
 namespace ATV::cuda::scf::internal {
 struct FciPacket {
     double one, energy, minus_energy, reference, residual, norm2, alpha, beta;
-    int changed, converged, failed;
-};
-
-struct Rotation {
-    int p, q;
-    double c, s;
+    int info[2];
 };
 
 namespace {
 constexpr int threads = 256;
-constexpr int small_limit = 215;
+
+void check_solver(cusolverStatus_t status) {
+    if (status != CUSOLVER_STATUS_SUCCESS)
+        throw std::runtime_error("CUDA FCI: cuSOLVER failed: "
+                                 + std::to_string(status));
+}
 
 void check_blas(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
@@ -104,99 +104,6 @@ __global__ void assemble(Integrals ints, const std::uint64_t* masks, int count,
         H[j + d * i] = v;
 }
 
-__global__ void initialize(double* vectors, int d, FciPacket* packet) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < d * d)
-        vectors[i] = (i % (d + 1) == 0);
-    if (!i)
-        packet->one = 1;
-}
-
-// Circle schedule: fix the last index, rotate all others modulo the odd
-// ring size. An odd order has a dummy fixed index.
-__global__ void pivots(const double* A, Rotation* pairs, int d, int round,
-                       FciPacket* status) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    int ring = d + (d & 1) - 1;
-    if (status->converged || i > ring / 2)
-        return;
-    int p = (round + i) % ring, q = i ? (round + ring - i) % ring : ring;
-    double b = q < d ? A[p + d * q] : 0;
-    Rotation rot{p, q, 1, 0};
-    if (!isfinite(b))
-        atomicExch(&status->failed, 1);
-    if (fabs(b) > 1e-14) {
-        double delta = 0.5 * (A[q + d * q] - A[p + d * p]);
-        double t = b / (delta + copysign(hypot(delta, b), delta));
-        rot.c = rsqrt(1 + t * t);
-        rot.s = t * rot.c;
-        atomicExch(&status->changed, 1);
-    }
-    pairs[i] = rot;
-}
-
-template <bool right>
-__global__ void rotate(double* A, double* V, const Rotation* pairs, int d,
-                       const FciPacket* status) {
-    if (status->converged)
-        return;
-    Rotation r = pairs[blockIdx.y];
-    int i = blockDim.x * blockIdx.x + threadIdx.x;
-    if (r.s == 0 || i >= d)
-        return;
-    int x = right ? i + d * r.p : r.p + d * i;
-    int y = right ? i + d * r.q : r.q + d * i;
-    double a = A[x], b = A[y];
-    A[x] = r.c * a - r.s * b;
-    A[y] = r.s * a + r.c * b;
-    if constexpr (right) {
-        a = V[x];
-        b = V[y];
-        V[x] = r.c * a - r.s * b;
-        V[y] = r.s * a + r.c * b;
-    }
-}
-
-__global__ void finish_sweep(FciPacket* status) {
-    if (!status->changed)
-        status->converged = 1;
-    status->changed = 0;
-}
-
-struct Root {
-    double value;
-    int column;
-    __device__ Root operator()(Root a, Root b) const {
-        return a.value <= b.value ? a : b;
-    }
-};
-
-__global__ void ground_state(const double* values, int stride, const double* V,
-                             int d, const int* info, double* vector,
-                             FciPacket* packet) {
-    using Reduce = cub::BlockReduce<Root, threads>;
-    __shared__ typename Reduce::TempStorage scratch;
-    __shared__ int column;
-    Root best{INFINITY, 0};
-    for (int i = threadIdx.x; i < d; i += threads) {
-        double e = values[i * stride];
-        if (!isfinite(e))
-            atomicExch(&packet->failed, 1);
-        if (e < best.value)
-            best = {e, i};
-    }
-    Root root = Reduce(scratch).Reduce(best, Root{});
-    if (!threadIdx.x) {
-        if (info)
-            packet->converged = info[0] == 0 && info[1] == 0;
-        column = root.column;
-        packet->energy = root.value;
-    }
-    __syncthreads();
-    for (int i = threadIdx.x; i < d; i += threads)
-        vector[i] = V[i + d * column];
-}
-
 struct Population {
     double norm2, alpha, beta;
     __device__ Population operator+(Population b) const {
@@ -204,26 +111,32 @@ struct Population {
     }
 };
 
-__global__ void diagnostics(const double* vector, const std::uint64_t* masks,
-                            int count, const SystemScalars* scalars,
-                            double* residual, FciPacket* packet) {
+// Both solvers return ascending eigenpairs. Check the first column against
+// the untouched Hamiltonian, including the spin populations of its strings.
+__global__ void diagnostics(const double* vector, const double* values,
+                            const std::uint64_t* masks, int count,
+                            const SystemScalars* scalars, double* residual,
+                            FciPacket* packet) {
     using Reduce = cub::BlockReduce<Population, threads>;
     __shared__ typename Reduce::TempStorage scratch;
     Population local{};
-    for (int i = threadIdx.x; i < count * count; i += threads) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count * count) {
         double c = vector[i], w = c * c;
         residual[i] = c;
-        local = local
-                + Population{w, w * __popcll(masks[i / count]),
-                             w * __popcll(masks[i % count])};
+        local = {w, w * __popcll(masks[i / count]),
+                 w * __popcll(masks[i % count])};
     }
     auto sum = Reduce(scratch).Sum(local);
     if (!threadIdx.x) {
-        packet->norm2 = sum.norm2;
-        packet->alpha = sum.alpha / sum.norm2;
-        packet->beta = sum.beta / sum.norm2;
+        atomicAdd(&packet->norm2, sum.norm2);
+        atomicAdd(&packet->alpha, sum.alpha);
+        atomicAdd(&packet->beta, sum.beta);
+    }
+    if (!i) {
+        packet->one = 1;
+        packet->energy = values[0];
         packet->reference = scalars->energy / units::kHartreeInEv;
-        // beta for symv: Hc - Ec.
         packet->minus_energy = -packet->energy;
     }
 }
@@ -241,9 +154,9 @@ FCIDevice::~FCIDevice() {
     cudaFree(h_);
     cudaFree(masks_);
     cudaFree(work_);
-    cudaFree(vector_);
+    if (dense_)
+        cusolverDnDestroy(dense_);
     cudaFree(residual_);
-    cudaFree(rotations_);
     cudaFree(packet_);
     if (host_)
         cudaFreeHost(host_);
@@ -271,19 +184,23 @@ void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context&,
     ATV_CUDA_CHECK(device_malloc(&h_, n2 * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&ci_.H, d * d * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&ci_.C, d * d * sizeof(double)));
-    ATV_CUDA_CHECK(device_malloc(&vector_, d * sizeof(double)));
+    ATV_CUDA_CHECK(device_malloc(&ci_.eig, d * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&residual_, d * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&packet_, sizeof(FciPacket)));
     ATV_CUDA_CHECK(cudaMallocHost(&host_, sizeof(FciPacket)));
     check_blas(cublasCreate(&blas_));
     check_blas(cublasSetStream(blas_, stream));
-    if (d <= small_limit) {
-        ATV_CUDA_CHECK(device_malloc(&ci_.eig, d * sizeof(double)));
+    if (d <= EigenSolver::jacobi_limit) {
         solver_.build(ctx_, ci_);
     } else {
-        ATV_CUDA_CHECK(device_malloc(&work_, d * d * sizeof(double)));
-        ATV_CUDA_CHECK(
-            device_malloc(&rotations_, ((d + 1) / 2) * sizeof(Rotation)));
+        check_solver(cusolverDnCreate(&dense_));
+        check_solver(cusolverDnSetStream(dense_, stream));
+        int found = 0;
+        check_solver(cusolverDnDsyevdx_bufferSize(
+            dense_, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+            CUBLAS_FILL_MODE_LOWER, d, ci_.C, d, 0., 0., 1, 1, &found, ci_.eig,
+            &work_size_));
+        ATV_CUDA_CHECK(device_malloc(&work_, work_size_ * sizeof(double)));
     }
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
@@ -293,8 +210,6 @@ void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context&,
     auto stream = static_cast<cudaStream_t>(ctx_.stream);
     int m = orbitals_, m3 = m * m * m, d = ci_.n;
     ATV_CUDA_CHECK(cudaMemsetAsync(packet_, 0, sizeof(FciPacket), stream));
-    initialize<<<(d * d + threads - 1) / threads, threads, 0, stream>>>(
-        ci_.C, d, packet_);
     double one = 1, zero = 0;
     check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, m, m, m, &one,
                            ws.Hcore, m, ws.C, m, &zero, first_, m));
@@ -310,52 +225,47 @@ void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context&,
     int blocks = (d + threads - 1) / threads;
     assemble<<<dim3(blocks, d), threads, 0, stream>>>(
         {m, h_, input, ws.d_V_nuc}, masks_, strings_, ci_.H);
-    const int* info = nullptr;
-    if (d <= small_limit) {
-        info = solver_.enqueue(ctx_, ci_);
-    } else {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(work_, ci_.H, d * d * sizeof(double),
-                                       cudaMemcpyDeviceToDevice, stream));
-        int pairs = (d + 1) / 2;
-        dim3 grid(blocks, pairs);
-        for (int sweep = 0; sweep < 32; ++sweep) {
-            for (int round = 0; round < 2 * pairs - 1; ++round) {
-                pivots<<<(pairs + threads - 1) / threads, threads, 0, stream>>>(
-                    work_, rotations_, d, round, packet_);
-                rotate<true><<<grid, threads, 0, stream>>>(
-                    work_, ci_.C, rotations_, d, packet_);
-                rotate<false><<<grid, threads, 0, stream>>>(
-                    work_, ci_.C, rotations_, d, packet_);
-            }
-            finish_sweep<<<1, 1, 0, stream>>>(packet_);
-        }
-    }
-    ground_state<<<1, threads, 0, stream>>>(info ? ci_.eig : work_,
-                                            info ? 1 : d + 1, ci_.C, d, info,
-                                            vector_, packet_);
-    diagnostics<<<1, threads, 0, stream>>>(vector_, masks_, strings_,
-                                           frame.scalars, residual_, packet_);
     ATV_CUDA_CHECK(cudaGetLastError());
-    check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE));
-    check_blas(cublasDsymv(blas_, CUBLAS_FILL_MODE_LOWER, d, &packet_->one,
-                           ci_.H, d, vector_, 1, &packet_->minus_energy,
-                           residual_, 1));
-    check_blas(cublasDnrm2(blas_, d, residual_, 1, &packet_->residual));
 }
 
 double FCIDevice::retrieve_result_(cuda::Context&) {
     auto stream = static_cast<cudaStream_t>(ctx_.stream);
+    const int d = ci_.n;
+    // syevdx returns a host eigenpair count. Keep it strictly in the final
+    // retrieval after RHF, never in the iteration or device evaluation.
+    if (dense_) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ci_.C, ci_.H, d * d * sizeof(double),
+                                       cudaMemcpyDeviceToDevice, stream));
+        int found = 0;
+        check_solver(cusolverDnDsyevdx(
+            dense_, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I,
+            CUBLAS_FILL_MODE_LOWER, d, ci_.C, d, 0., 0., 1, 1, &found, ci_.eig,
+            work_, work_size_, packet_->info));
+        if (found != 1)
+            throw std::runtime_error("CUDA FCI: missing ground state");
+    } else {
+        solver_.launch(ctx_, ci_, packet_->info);
+    }
+    diagnostics<<<(d + threads - 1) / threads, threads, 0, stream>>>(
+        ci_.C, ci_.eig, masks_, strings_, ctx_.frame.scalars, residual_,
+        packet_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    check_blas(cublasSetPointerMode(blas_, CUBLAS_POINTER_MODE_DEVICE));
+    check_blas(cublasDsymv(blas_, CUBLAS_FILL_MODE_LOWER, d, &packet_->one,
+                           ci_.H, d, ci_.C, 1, &packet_->minus_energy,
+                           residual_, 1));
+    check_blas(cublasDnrm2(blas_, d, residual_, 1, &packet_->residual));
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_, packet_, sizeof(FciPacket),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& p = *host_;
-    if (!p.converged || p.failed)
+    if (p.info[0] || p.info[1] || !std::isfinite(p.energy))
         throw std::runtime_error(
             "CUDA FCI: eigensolver failed or exhausted sweeps");
     if (!(std::abs(p.norm2 - 1) <= 1e-10))
         throw std::runtime_error("CUDA FCI: ground state is not normalized");
     const cpu::scf::CiDiagnostics state{p.residual / std::sqrt(p.norm2),
-                                        p.alpha, p.beta};
+                                        p.alpha / p.norm2, p.beta / p.norm2};
     result = state.checked_fci_result("CUDA FCI", orbitals_, ci_.n, occupied_,
                                       p.energy, p.reference);
     return p.reference;

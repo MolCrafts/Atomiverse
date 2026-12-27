@@ -8,6 +8,10 @@ differential overlap* — and AM1, *Austin Model 1*, is one parameterization of
 it. The result costs far less than a Gaussian-basis Hartree-Fock solve and far
 more than a classical force field, and it is only as good as its fit.
 
+For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
+``Hessian.set_evaluator``. The driver enables analytic forces internally
+and returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
+
 ``AM1`` publishes energy [eV], Mulliken charges [e] and nuclear forces
 [eV/Å], so it serves both single points and dynamics: hand it to
 ``atomiverse.driver.single_point`` for one solve, call ``forces(frame)`` for
@@ -54,8 +58,23 @@ require_domain(__name__, "am1")
 #: Concrete AM1 method — parameters assigned in the constructor
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
-    """Construct native AM1; CUDA currently accepts neutral closed-shell CHNO."""
+        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu",
+        sqm: bool = False):
+    """Construct AM1 with spin multiplicity 2S+1.
+
+    Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
+    and forces solve separate spin densities above multiplicity 1, with
+    density_tol capped at 1e-13. CUDA requires neutral, isolated CHNO in
+    FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
+    electronic units. Reusing the method retains converged densities.
+
+    Set sqm=True for SQM STO-6G overlaps and legacy constants in local
+    CPU calculations on H, C, N and O.
+    """
+    if sqm:
+        if device != "cpu":
+            raise ValueError("AM1 SQM requires a local CPU calculation")
+        return _cpp.AM1(charge, multiplicity, max_iter, density_tol, energy_tol, sqm)
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
 
@@ -107,6 +126,8 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
         method = AM1()
     if device is None:
         device = getattr(method, "device", "cpu")
+    if device != "cpu" and getattr(method, "sqm", False):
+        raise ValueError("AM1 SQM requires a local CPU calculation")
     if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
         method = AM1(method.charge, method.multiplicity, method.max_iter,
                      method.density_tol, method.energy_tol)
@@ -116,6 +137,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
+GFN0 = _cpp.GFN0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
 #:
@@ -139,6 +161,18 @@ DFTB0 = _cpp.DFTB0
 #:     d.boundary = atv.DftbBoundary.cluster
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
+TdDftbChannel = _cpp.TdDftbChannel
+TdDftbResult = _cpp.TdDftbResult
+
+#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+DFTB3 = _cpp.DFTB3
+#: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
+k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
+
+#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: ``method.with_forces = True`` before ``single_point(frame, method)``
+#: to publish analytic forces alongside energy and Mulliken charges.
+GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
@@ -174,10 +208,20 @@ __all__ = [
     "PM3Result",
     "IPEA",
     "DFTB0",
+    "GFN0",
     "DFTB2",
+    "TdDftbChannel",
+    "TdDftbResult",
+    "DFTB3",
+    "k3obHubbardDerivsHa",
+    "GFN2",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",
     "kDftbSpinConstantsPbeHa",
     "kDftbSpinConstantsLdaHa",
 ]
+
+if hasattr(_cpp, "QmmmOniom"):
+    QmmmOniom = _cpp.QmmmOniom
+    __all__.append("QmmmOniom")

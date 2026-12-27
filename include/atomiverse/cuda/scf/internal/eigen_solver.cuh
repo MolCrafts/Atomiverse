@@ -55,7 +55,7 @@ class EigenSolver {
     /// @brief Size a resident cooperative grid at setup for an order above 32.
     static int jacobi_blocks(int n);
     /// @brief Enqueue Jacobi eigenpairs (sorted for SCF, unordered for Gram)
-    /// with n*n + 3 + 4*ceil(n/2)
+    /// with n*n + blocks
     /// doubles of scratch and two device status words.
     static void launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,
                               int blocks, double* work, int* status,
@@ -82,7 +82,7 @@ class EigenSolver {
     void* jacobi_params_ = nullptr; ///< Parameters for the small cuSOLVER path.
     void* d_work_ = nullptr; ///< Library scratch or custom Jacobi matrix.
     std::size_t device_work_bytes_ = 0; ///< Reserved device workspace [bytes].
-    int blocks_ = 0;                    ///< Resident Jacobi grid size.
+    int jacobi_blocks_ = 0;             ///< Resident Jacobi grid size.
     int library_work_elements_ = 0; ///< Small-matrix library scratch length.
     int n_ = 0;                     ///< Matrix order reserved in build.
     int* d_info_ = nullptr; ///< Device alias of the mapped control status.

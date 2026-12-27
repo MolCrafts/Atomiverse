@@ -20,10 +20,9 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
+#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
@@ -68,13 +67,9 @@ Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
 
 // Restore the calling test process's width even on an assertion failure.
 struct OmpWidth {
-#ifdef _OPENMP
     int saved = omp_get_max_threads();
     ~OmpWidth() { omp_set_num_threads(saved); }
     void set(int width) { omp_set_num_threads(width); }
-#else
-    void set(int) {}
-#endif
 };
 
 /// @brief A sparse complex Bloch grid (most rows exactly zero), a Hermitian
@@ -153,6 +148,34 @@ KpointBasisGrid tiny_support_grid() {
 }
 
 } // namespace
+
+TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
+    namespace gpw = ATV::cpu::gpw::internal;
+    // Unit coupling between normalized s Gaussians of exponent 1 gives
+    // E = |<s_A|s_B>|² = exp(-R²), hence F_B = 2R exp(-R²).
+    gpw::GpwAtom a, b;
+    a.nonlocal.push_back({0, 1 / std::sqrt(2.0), 1, {1.0}});
+    b.pos[0] = 1;
+    GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
+    b.basis = {{s}};
+    const gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true,
+                                    gpw::GpwGridTables::none);
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
+    for (int axis = 0; axis < 3; ++axis) {
+        auto d = s;
+        d.l[axis] = 1;
+        d.coeff *= 2;
+        derivatives[0][axis].push_back(d);
+    }
+    const ATV::cpu::linalg::RealMatrix density = xt::ones<double>({1, 1});
+    std::vector<std::array<double, 3>> force(2);
+    gpw::add_nonlocal_kb_k_forces(geometry, derivatives, std::array{1},
+                                  std::span(&density, 1), 1e-12, force);
+    EXPECT_NEAR(force[1][0], 2 * std::exp(-1.0), 1e-13);
+    EXPECT_DOUBLE_EQ(force[1][1], 0);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
+    EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+}
 
 // ── sample_kpoints ────────────────────────────────────────────────────────
 
@@ -499,6 +522,31 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent) {
                     << "thread count " << w << " at (" << u << "," << t << ")";
     }
     thr::set_width(1);
+}
+
+TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace) {
+    const CplxMatrix overlap = xt::zeros<Cplx>({2, 2});
+    EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
+}
+
+TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation) {
+    CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    overlap(2, 2) = 1e-12;
+    CplxMatrix h = xt::zeros<Cplx>({3, 3});
+    h(0, 1) = Cplx(0, 2);
+    h(1, 0) = std::conj(h(0, 1));
+    h(2, 2) = -10;
+    const auto [eps, c] =
+        ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    ASSERT_EQ(eps.size(), 2u);
+    EXPECT_NEAR(eps[0], -1, 1e-12);
+    EXPECT_NEAR(eps[1], 1, 1e-12);
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
+        EXPECT_NEAR(std::abs(h(0, 1) * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
+    }
 }
 
 // ── natural_orbitals_k ────────────────────────────────────────────────────

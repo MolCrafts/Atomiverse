@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -23,7 +21,8 @@ namespace scf {
 xt::xtensor<double, 4>
 internal::IntegralWorkspace::eri_dense(const ShellList& shells) {
     const int n = shells.n_basis;
-    xt::xtensor<double, 4> ERI = xt::zeros<double>({n, n, n, n});
+    // The unscreened eightfold scatter assigns every entry, including zeros.
+    auto ERI = xt::xtensor<double, 4>::from_shape({n, n, n, n});
 
     // Group the per-AO shell list into libcint-style l-blocks (s → n_cart=1,
     // p → 3, d → 6, …) so the amortized Rys/xsimd native::eri_block kernel
@@ -55,9 +54,7 @@ internal::IntegralWorkspace::eri_dense(const ShellList& shells) {
     // reduction (unlike a J/K build, which ACCUMULATES and so needs one). Within
     // a single diagonal (left == right) quartet the 8-fold scatter may re-write
     // a cell, but with the identical value on the same thread — benign.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bp; ++left) {
         const native::ShellBlock& A = blocks[block_pairs[left][0]];
         const native::ShellBlock& B = blocks[block_pairs[left][1]];

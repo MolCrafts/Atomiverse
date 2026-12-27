@@ -62,6 +62,7 @@
 #include "atomiverse/cpu/gpw/internal/xdm_dispersion.h"
 #include "atomiverse/cpu/linalg/density.h"    // build_density_matrix
 #include "atomiverse/cpu/linalg/eigensolve.h" // diagonalize_fock_generalized
+#include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/linalg/matrix.h" // RealMatrix
 #include "atomiverse/cpu/scf/dftd4.h"
@@ -892,6 +893,8 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
     if (tables == GpwGridTables::compact
         || tables == GpwGridTables::compact_and_products)
         cbg = build_compact_basis_grid(grid, ao.basis, periodic, eps);
+    else if (tables == GpwGridTables::panels)
+        cbg = periodic_basis_panels(grid, ao.basis, eps);
 }
 
 void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled,
@@ -5390,15 +5393,10 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             // build_H_and_energy writes them via the shared lambdas.
             res.e_total = eout;
         };
-        auto diag_fn = [&](const RealMatrix& Hext, const RealMatrix& Cprev)
-            -> std::pair<linalg::RealVector, RealMatrix> {
-            return diagonalize_fock_shifted(Hext, orth().X, S, Cprev, cfg.n_occ,
-                                            cfg.level_shift);
-        };
         const bool conv = drive_gamma_rks_diis_(
             std::move(P), S, orth().X, std::move(C_prev), cfg.n_occ, nb,
             use_diis, cfg.mix, cfg.level_shift, cfg.max_iter, cfg.tol,
-            kDiisErrTol, cfg.diis_depth, build_H, diag_fn, res);
+            kDiisErrTol, cfg.diis_depth, build_H, res);
         P = loop_P_;
         C_prev = loop_C_;
         if (conv) {
@@ -5615,6 +5613,25 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     built_ = true;
 }
 
+std::vector<std::size_t> GpwResult::fixed_rks_columns() const {
+    if (!eps_k_beta.empty() || !f_k.empty())
+        return {};
+    if (C_occ_k.size() != eps_k.size() || C_k.size() != eps_k.size())
+        throw std::logic_error("GPW: inconsistent fixed RKS mesh sizes");
+    std::vector<std::size_t> counts;
+    counts.reserve(eps_k.size());
+    for (std::size_t i = 0; i < eps_k.size(); ++i) {
+        const auto rows = C_k[i].shape(0);
+        const auto size = C_occ_k[i].size();
+        if (!rows || size % rows || size / rows > eps_k[i].size()
+            || C_k[i].shape(1) != eps_k[i].size())
+            throw std::logic_error(
+                "GPW: inconsistent fixed RKS orbital dimensions");
+        counts.push_back(size / rows);
+    }
+    return counts;
+}
+
 GpwDft::GpwDft(std::vector<Kind> kinds, double cutoff_ry, xc::XCType xc,
                std::vector<double> subgrid_cutoffs)
     : kinds(std::move(kinds)), subgrid_cutoffs_ry(std::move(subgrid_cutoffs)),
@@ -5689,7 +5706,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     if (multigrid || nonperiodic)
         tables = GpwGridTables::products;
     else if (!kpath)
-        tables = GpwGridTables::compact;
+        tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
@@ -6442,14 +6459,11 @@ bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, int max_iter,
 bool GpwDft::drive_gamma_rks_diis_(
     linalg::RealMatrix P, const linalg::RealMatrix& S,
     const linalg::RealMatrix& X, linalg::RealMatrix C_prev, int n_occ, int nb,
-    bool use_diis, double mix, double /*level_shift*/, int max_iter, double tol,
+    bool use_diis, double mix, double level_shift, int max_iter, double tol,
     double diis_err_tol, int diis_depth,
     std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H,
                        double& e_total)>
         build_H,
-    std::function<std::pair<linalg::RealVector, linalg::RealMatrix>(
-        const linalg::RealMatrix& H_ext, const linalg::RealMatrix& C_prev)>
-        diag_fn,
     GpwResult& res) {
     loop_P_ = std::move(P);
     loop_S_ = S;
@@ -6464,14 +6478,15 @@ bool GpwDft::drive_gamma_rks_diis_(
         use_diis ? diis_depth : 1);
 
     const bool conv = drive_path_diis_(
-        [&, build_H = std::move(build_H), diag_fn = std::move(diag_fn), diis,
-         use_diis, mix, n_occ, nb, tol,
-         diis_err_tol](bool& skip, double& e_total, double& err_norm,
-                       double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_H]() {
+        [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix,
+         n_occ, nb, tol, diis_err_tol](bool& skip, double& e_total,
+                                       double& err_norm, double& prev_energy) {
+            KsBuildStage::Op ks = [&, build_H, diis]() {
                 build_H(loop_P_, loop_H_, e_total);
-                loop_err_ =
-                    linalg::diis_error(loop_H_, loop_P_, loop_S_, loop_X_);
+                // Symmetric F, P and S give Xᵀ(FPS − SPF)X = Aᵀ − A
+                // for A = XᵀSPFX. Reuse the mixer's BLAS workspace.
+                diis->error_into(loop_H_, loop_P_, loop_S_, &loop_X_,
+                                 loop_err_);
                 err_norm = 0.0;
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
@@ -6490,10 +6505,23 @@ bool GpwDft::drive_gamma_rks_diis_(
                 else
                     loop_H_ext_ = loop_H_;
             };
-            DiagonalizeStage::Op diag_op = [&, diag_fn]() {
-                auto [eig, C] = diag_fn(loop_H_ext_, loop_C_);
-                (void)eig;
-                loop_C_ = std::move(C);
+            DiagonalizeStage::Op diag_op = [this, diis, level_shift, n_occ,
+                                            nb]() {
+                if (level_shift > 0.0) {
+                    loop_C_ =
+                        diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_,
+                                                 loop_C_, n_occ, level_shift)
+                            .second;
+                    return;
+                }
+                // X may be rectangular after canonical orthogonalization.
+                const int rank = static_cast<int>(loop_X_.shape(1));
+                auto [eig, coeff] =
+                    xt::linalg::eigh(diis->working_fock(loop_H_ext_, loop_X_));
+                loop_C_.resize(loop_X_.shape());
+                linalg::internal::cdiis_product(
+                    'N', 'N', nb, rank, rank, loop_X_.data(), nb, coeff.data(),
+                    rank, loop_C_.data(), nb);
             };
             DensityStage::Op dens_op = [&, use_diis, mix, n_occ, nb]() {
                 linalg::RealMatrix P_new =

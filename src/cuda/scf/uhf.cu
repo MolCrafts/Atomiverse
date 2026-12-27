@@ -8,6 +8,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/internal/npa_device.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
@@ -174,6 +175,7 @@ class UhfConverged : public cuda::Criterion {
 
 struct UhfLoopState {
     UhfEngineSlot slot;
+    CCSD<UHF>* correlation = nullptr;
     cpu::scf::MomStyle promotion = cpu::scf::MomStyle::Off;
     int from = 0, to = 0;
     cpu::scf::DeltaScfResult result;
@@ -479,15 +481,22 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
-    if (loop_->promotion != cpu::scf::MomStyle::Off) {
+    if (loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off) {
         auto& cycle = *loop_->slot.cycle;
         const auto& ws = cycle.workspace();
-        if (loop_->to >= ws.n)
+        if (!loop_->correlation && loop_->to >= ws.n)
             throw std::invalid_argument(
                 "CUDA delta-SCF: virtual index outside basis");
         internal::DeltaScf delta(ws.n, n_alpha, n_beta, loop_->promotion,
                                  static_cast<cudaStream_t>(ctx.stream));
         cycle.delta = &delta;
+        if (loop_->correlation) {
+            loop_->correlation->solve(ctx, frame, ws, delta);
+            cycle.delta = nullptr;
+            this->status_.converged = energy_available_ = last_device_sp_ =
+                guard.complete = true;
+            return iterations_;
+        }
         for (int i = 0; i < cap; ++i)
             step_stages_(ctx, frame, i);
         cycle.promote(ctx.stream, loop_->from, loop_->to);
@@ -587,6 +596,18 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to,
     return loop_->result;
 }
 
+void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation) {
+    struct Reset {
+        UhfLoopState& state;
+        ~Reset() {
+            state.correlation = nullptr;
+            state.positions_bohr.clear();
+        }
+    } reset{*loop_};
+    loop_->correlation = &correlation;
+    run(frame);
+}
+
 void UHF::run(cpu::Frame& frame) { run_(frame, nullptr); }
 void UHF::run_(cpu::Frame& frame, Populations* populations) {
     energy_available_ = false;
@@ -608,7 +629,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
     if constexpr (kPrecisionMode == PrecisionMode::Single) {
         // Single-mode classical coordinates have no correction column.
         // Pack the electronic geometry before that lossy upload.
-        if (loop_->promotion != cpu::scf::MomStyle::Off) {
+        if (loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off) {
             auto& positions = loop_->positions_bohr;
             positions.resize(3 * frame.nlocal());
             auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
@@ -626,6 +647,14 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
             this->backend_->context().exec.forces_requested = false;
         drive_loop_(this->backend_->context(), this->backend_->frame(),
                     max_iter, /*host_current=*/true, mp2, guess, populations);
+        if (loop_->correlation) {
+            // CC retrieved its pinned scalar packet. No Frame columns or live
+            // SCF scalars belong to the accepted result.
+            this->backend_->destroy_components();
+            this->backend_->shutdown();
+            this->built_plugins_.clear();
+            return;
+        }
         const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
         if (promoted || mp2 || populations) {
             release_engine_();

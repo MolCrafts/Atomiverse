@@ -29,6 +29,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::DensityGrid
 
+::: ATV::cpu::PotentialProfile
+
+::: ATV::cpu::SpeciesDensityProfile
+
 ::: ATV::cpu::WidomPotential
 
 ::: ATV::cpu::Widom

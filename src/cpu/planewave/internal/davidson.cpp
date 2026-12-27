@@ -187,6 +187,22 @@ void apply_hamiltonian(const PWWorkspace& ws,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
+            // A single Hψ (e.g. Sternheimer CG) needs only rank-one
+            // updates D β_m <β_m|ψ>. Keep the overlap local to the caller
+            // so parallel solves never contend for GEMM packing buffers.
+            if (columns == 1 && partner.empty()) {
+                for (int m = 0; m < nm; ++m) {
+                    const auto* component = projector.beta_G.data()
+                                            + static_cast<std::size_t>(m) * ng;
+                    Complex overlap{};
+                    for (int i = 0; i < ng; ++i)
+                        overlap += std::conj(component[i]) * psi_g[i];
+                    overlap *= D;
+                    for (int i = 0; i < ng; ++i)
+                        Hpsi_g[i] += component[i] * overlap;
+                }
+                continue;
+            }
             const auto* beta =
                 reinterpret_cast<const double*>(projector.beta_G.data());
             const double scale[] = {D, 0};
@@ -234,6 +250,11 @@ void DavidsonSolver::step(PWWorkspace& ws,
     int nb = n_bands_;
     int nr = ws.nr;
 
+    if (ng < nb)
+        throw std::invalid_argument(
+            "PW: too few plane waves at a k-point for the requested bands, "
+            "increase ecut_ry.");
+
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 
     // FFT work buffer for H·ψ (one grid per worker) — pre-allocated in
@@ -279,11 +300,12 @@ void DavidsonSolver::step(PWWorkspace& ws,
     linalg::CplxMatrix projected;
     linalg::RealMatrix real_projected;
     std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
-    std::vector<Complex> delta(ng);
+    std::vector<Complex> corrections;
 
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
+    AccReal initial_worst = 0;
 
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
@@ -384,6 +406,15 @@ void DavidsonSolver::step(PWWorkspace& ws,
         if (warm && idavid == 0 && worst > kPoorWarmStart2)
             break;
 
+        // A trial density will change H again. Carry the improved Ritz
+        // block forward after two corrections instead of converging empty
+        // states of this temporary H. Stagnation and accepting sweeps still
+        // use the full solver with independent seeds.
+        if (warm && idavid == 0)
+            initial_worst = worst;
+        if (warm && idavid == 2 && worst < initial_worst)
+            return;
+
         // Capacity restart: replace the basis by the Ritz block. Its images
         // H(Vc) = R + εψ and its projection diag(ε) need no new H·ψ.
         const int unconverged = static_cast<int>(
@@ -416,13 +447,20 @@ void DavidsonSolver::step(PWWorkspace& ws,
             int n_added = 0;
             constexpr int stride = 1;
             constexpr double minus_one[] = {-1, 0};
-            std::vector<double> overlaps(2 * (size + nb));
-            for (int b = 0; b < nb && n_sub < capacity; ++b) {
-                // Converged band: appending its residual would only
-                // inject rounding noise into the subspace.
+            const int fixed = n_sub;
+            const int rows = partner.empty() ? ng : 2 * ng;
+            const auto gemm = partner.empty() ? zgemm_ : dgemm_;
+            const auto gemv = partner.empty() ? zgemv_ : dgemv_;
+            const char* adjoint = partner.empty() ? "C" : "T";
+            const auto* columns =
+                reinterpret_cast<const double*>(sub_vectors.data());
+            corrections.resize(static_cast<std::size_t>(unconverged) * ng);
+            int col = 0;
+            for (int b = 0; b < nb; ++b) {
                 if (residual_norm2[b] <= tolerance2)
                     continue;
-
+                auto* delta =
+                    corrections.data() + static_cast<std::size_t>(col++) * ng;
                 // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
                 // the T(G) ≈ ε crossing from amplifying residual noise by
                 // orders of magnitude (the preconditioner only needs to be
@@ -437,32 +475,46 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     delta[ig] = -residuals[b * ng + ig] / denom;
                 }
 
-                // Normalize first so the drop threshold below is
-                // scale-free, then orthogonalize with TWO Gram-Schmidt
-                // passes ("twice is enough"): a single pass loses
-                // orthogonality once the subspace is large, and the
-                // standard Rayleigh-Ritz then drifts unboundedly below
-                // the true eigenvalues.
-                const auto project = [&]() {
-                    AccReal pre_norm = 0;
+                AccReal norm2 = 0;
+                for (int ig = 0; ig < ng; ++ig)
+                    norm2 += std::norm(delta[ig]);
+                if (norm2 > 0) {
+                    const AccReal inv = 1 / std::sqrt(norm2);
                     for (int ig = 0; ig < ng; ++ig)
-                        pre_norm += std::norm(delta[ig]);
-                    if (pre_norm == AccReal(0))
-                        return AccReal(0);
-                    AccReal inv_pre = AccReal(1) / std::sqrt(pre_norm);
-                    for (int ig = 0; ig < ng; ++ig)
-                        delta[ig] *= inv_pre;
-                    const auto* columns =
-                        reinterpret_cast<const double*>(sub_vectors.data());
-                    auto* correction = reinterpret_cast<double*>(delta.data());
-                    const int rows = partner.empty() ? ng : 2 * ng;
-                    const auto gemv = partner.empty() ? zgemv_ : dgemv_;
-                    const char* adjoint = partner.empty() ? "C" : "T";
-                    for (int pass = 0; pass < 2; ++pass) {
-                        gemv(adjoint, &rows, &n_sub, one, columns, &rows,
+                        delta[ig] *= inv;
+                }
+            }
+
+            // All corrections share the same old basis. Apply (I - VV†)
+            // twice to the block with BLAS-3, then orthogonalize each
+            // column against only the newly accepted directions.
+            std::vector<double> overlaps(
+                2
+                * std::max(size + nb,
+                           static_cast<std::size_t>(fixed) * unconverged));
+            auto* block = reinterpret_cast<double*>(corrections.data());
+            for (int pass = 0; pass < 2; ++pass) {
+                gemm(adjoint, "N", &fixed, &unconverged, &rows, one, columns,
+                     &rows, block, &rows, zero, overlaps.data(), &fixed);
+                gemm("N", "N", &rows, &unconverged, &fixed, minus_one, columns,
+                     &rows, overlaps.data(), &fixed, one, block, &rows);
+            }
+            col = 0;
+            for (int b = 0; b < nb && n_sub < capacity; ++b) {
+                if (residual_norm2[b] <= tolerance2)
+                    continue;
+                auto* delta =
+                    corrections.data() + static_cast<std::size_t>(col++) * ng;
+                const auto project = [&](int first) {
+                    const int count = n_sub - first;
+                    auto* correction = reinterpret_cast<double*>(delta);
+                    const auto* start =
+                        columns + 2 * static_cast<std::size_t>(first) * ng;
+                    for (int pass = 0; count && pass < 2; ++pass) {
+                        gemv(adjoint, &rows, &count, one, start, &rows,
                              correction, &stride, zero, overlaps.data(),
                              &stride);
-                        gemv("N", &rows, &n_sub, minus_one, columns, &rows,
+                        gemv("N", &rows, &count, minus_one, start, &rows,
                              overlaps.data(), &stride, one, correction,
                              &stride);
                     }
@@ -470,18 +522,21 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     // Remove antisymmetric roundoff before normalizing tiny
                     // corrections. This commutes with the two projections off
                     // the J-invariant basis above.
-                    project_real(delta.data(), partner);
+                    project_real(delta, partner);
                     AccReal delta_norm = 0;
                     for (int ig = 0; ig < ng; ++ig)
                         delta_norm += std::norm(delta[ig]);
                     return delta_norm;
                 };
-                AccReal delta_norm = project();
+                AccReal delta_norm = project(fixed);
                 if (delta_norm < kNullCorrection2) {
                     // For H=T the inverse diagonal sends R straight back to
                     // the Ritz vector. Recover the missing direction from R.
-                    std::copy_n(residuals.data() + b * ng, ng, delta.data());
-                    delta_norm = project();
+                    std::copy_n(residuals.data() + b * ng, ng, delta);
+                    const AccReal inv = 1 / std::sqrt(residual_norm2[b]);
+                    for (int ig = 0; ig < ng; ++ig)
+                        delta[ig] *= inv;
+                    delta_norm = project(0);
                 }
                 if (delta_norm < kNullCorrection2)
                     continue;

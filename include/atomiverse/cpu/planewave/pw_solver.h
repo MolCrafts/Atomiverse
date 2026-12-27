@@ -82,6 +82,12 @@ struct PWResult {
     /// @brief k-points owned by THIS rank under the round-robin MPI
     ///        distribution. Serial (or MPI inactive): equals `n_kpts`.
     int n_kpts_local = 0;
+    /// @brief TS energy [Ha] included in the total, zero without TS.
+    double ts_energy_ha = 0;
+    /// @brief Effective Hirshfeld volumes [Bohr³] in Frame order, empty without TS.
+    std::vector<double> ts_volumes;
+    /// @brief Effective/free volume ratios in Frame order, empty without TS.
+    std::vector<double> ts_ratios;
 };
 
 /// @brief Concrete plane-wave DFT method — `cpu::Driver<pw::Phase>` loop node.
@@ -110,12 +116,10 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     const int k_mesh;
     /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
     ///        density gradients (true GGA) for restricted and collinear spin
-    ///        paths; pure LDA is `XCType::LSDA`.
+    ///        paths; local choices include `XCType::LSDA` (VWN5) and `XCType::PZ81`.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only dispersion correction (`std::monostate`: none).
-    ///        It adds to the energy, forces and stress of every SCF, never to
-    ///        the density; `pw::D3` requires `XCType::PBE`, `pw::D2` takes
-    ///        any functional (its scale s6 is the functional's).
+    /// @brief Optional dispersion. D2 and D3 depend on geometry alone.
+    /// TS contributes to the SCF potential. D3 and TS require PBE.
     const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────

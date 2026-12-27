@@ -2,6 +2,7 @@
 /// @brief Shared restricted fixed-occupation PW SCF loop (bands/DOS/Berry).
 
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
+#include "atomiverse/cpu/planewave/internal/scf_loop.h"
 
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
@@ -26,10 +27,12 @@ namespace internal {
 
 PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
                             PWSetup& prob, PWWorkspace& ws) {
+    require_secondary_scf(method);
     PWResult result{};
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
                      prob, ws, method.fft_grid);
+    require_closed_shell(prob.ions.n_elec, "run_restricted_scf");
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int n_bands_occ = prob.n_bands;
@@ -96,6 +99,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
 PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
                            PWSetup& prob, PWWorkspace& ws, int& n_alpha,
                            int& n_beta) {
+    require_secondary_scf(method);
     if (!method.spin_polarized)
         throw std::invalid_argument(
             "run_collinear_scf: requires method.spin_polarized");
@@ -223,6 +227,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
 PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
                                  PWSetup& prob, PWWorkspace& ws,
                                  int n_bands_min) {
+    require_secondary_scf(method);
     if (!method.spin_polarized)
         throw std::invalid_argument(
             "run_collinear_smear_scf: requires method.spin_polarized");

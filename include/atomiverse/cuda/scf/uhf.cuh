@@ -62,6 +62,8 @@ namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+template <class Method>
+class CCSD;
 namespace internal {
 class UhfScfCycle;
 }
@@ -192,6 +194,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     friend class NPA;
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
+    friend class CCSD<UHF>;
+    void ground_state_(cpu::Frame&, CCSD<UHF>&);
     friend class TDA<UHF>;
     const internal::UhfScfCycle& reference_(void*& stream) const;
     friend class MP2;

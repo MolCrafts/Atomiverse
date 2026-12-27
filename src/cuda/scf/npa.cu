@@ -418,7 +418,10 @@ void NPA<Method>::run(cpu::Frame& frame) {
     using Basis = cpu::scf::internal::NpaBasis;
     Basis::validate_columns(frame);
     std::vector<std::array<double, 2>> values;
-    method_.run_(frame, &values);
+    if constexpr (std::is_same_v<Method, RHF>)
+        method_.run_(frame, {}, &values);
+    else
+        method_.run_(frame, &values);
     const auto& z = method_.host_Z_;
     const int electrons =
         std::accumulate(z.begin(), z.end(), 0) - method_.charge;

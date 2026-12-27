@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "FIRE harmonic trajectory in Python"
+scope = "Local Minimize with FIRE, drift clipping, global mixing and ForceConverged."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Closed-form harmonic checkpoints and OpenMM energy and force pins in regressions/minimizer/fire-quadratic/replay.py."

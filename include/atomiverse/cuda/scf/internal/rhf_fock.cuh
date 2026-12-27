@@ -17,6 +17,7 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 namespace internal {
+class PolarResponse;
 
 #ifdef ATV_HAS_HF
 
@@ -113,7 +114,8 @@ class RHFFockDevice {
                   double level_shift = 0.0);
 
     void build(const SolverContext& ctx, SCFWorkspace& ws, EriPairOrder& order,
-               const double* positions_bohr = nullptr);
+               const double* positions_bohr = nullptr,
+               PolarResponse* response = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 

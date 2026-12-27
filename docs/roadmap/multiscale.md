@@ -11,8 +11,8 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mulliken | ✓ | ✓ | |
-| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) |
-| Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) |
+| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) CPU Python RHF and UHF match PySCF 2.15.1 for water, OH and AuH with def2-ECP. [evidence](../../regressions/scf/properties) |
+| Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) Python CPU grids and retained RHF fits (`h2o_esp.py`). |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
 | NPA | ✓ | ✓ | Molecular RHF water (STO-3G, Cartesian 6-31G*, spherical def2-SVP) and UHF OH and water cation doublets (STO-3G) against PySCF 2.15.1 via [`npa(frame)`](../tutorial/ch20-hf-properties-environment.md#natural-populations-from-python). [evidence](../../regressions/scf/properties/npa) |
 | Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
@@ -24,9 +24,10 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build |
+| C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build and Python `scf.CPCM` for molecular RHF energies. [evidence](../../regressions/scf/solvation/cpcm.py) |
 | C-PCM free-energy forces | ✓ | ○ | |
-| OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [evidence](../../regressions/multiscale/gb_obc2) |
+| OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [evidence](../../regressions/multiscale/gb_obc2) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
+| OBC-I generalized Born with ACE | ✓ | ✓ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [evidence](../../regressions/multiscale/gb_obc1) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM
@@ -38,10 +39,10 @@ link cuts derived from mask × bonds.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Mechanical embedding | ◐ | ○ | `QmmmMechanical`; no external pin, self-pinned case removed |
-| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` |
+| Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
+| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [evidence](../../regressions/multiscale/qmmm_electrostatic) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
-| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` |
+| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
 | QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |
@@ -65,3 +66,15 @@ link cuts derived from mask × bonds.
 | ---------- | :-: | :--: | ----- |
 | Counterpoise correction | ✓ | ○ | |
 | SAPT / EDA families | ○ | ○ | |
+
+## 6. Atoms and continuum
+
+Guide: [atoms on a solid](../user-guide/finite-elements.md#tie-atoms-to-a-moving-solid).
+`ContinuumTie` joins atoms to a solid that `ElasticSolid` or another program
+moves; the elements and materials are listed under [Finite elements](finite-elements.md).
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
+| Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
+| Static coupling, heat exchange, moving contact | ○ | ○ | |

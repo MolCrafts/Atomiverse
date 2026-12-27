@@ -1,0 +1,6 @@
+{
+  "ace_coefficient": 28.3919551,
+  "cases": [
+    {"name":"boundary","cutoff":0.5,"atoms":[[0,1,1,1,1],[2,-1,1.5,1,1]]}
+  ]
+}

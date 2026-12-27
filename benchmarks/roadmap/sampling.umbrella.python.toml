@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Python harmonic windows (distance, angle and signed torsion)"
+scope = "Tag-selected Python HarmonicBias in single-rank Evaluate and MD."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM Reference replay in regressions/sampling/umbrella/umbrella_python.py covers both row orders. No live benchmark row."

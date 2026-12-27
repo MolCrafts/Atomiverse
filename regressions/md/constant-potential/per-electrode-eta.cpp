@@ -52,6 +52,7 @@ cpu::Frame two_walls() {
 
 void solve_bo(cpu::md::ConstPotBO& conp, cpu::Frame& f) {
     cpu::md::MD sim;
+    sim.set_units("metal");
     sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
     sim.set_evaluator(cpu::PairCoulCut{12.0});
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
@@ -88,8 +89,8 @@ int run() {
     int nfail = 0;
 
     // ── Case 1: two-site vacuum capacitor, dissimilar η — literature pin ──
-    // Q = ΔΨ/(A11+A22−2A12) = 0.037722100829787 e (REFERENCE.md).
-    constexpr double kQPin = 0.037722100829787; // [e], oracle literature
+    // Q = ΔΨ/(A11+A22−2A12) = 0.037722099576314 e (REFERENCE.md).
+    constexpr double kQPin = 0.037722099576314; // [e], oracle literature
     {
         cpu::Frame f(2);
         const double z[2] = {18.0, 22.0};

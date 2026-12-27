@@ -78,6 +78,12 @@ void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc) {
         throw std::invalid_argument(
             "PW D3 carries the PBE parameters only: construct the PW with "
             "XCType::PBE or without a dispersion term");
+    if (const auto* ts = std::get_if<ATV::pw::TS>(&dispersion);
+        ts
+        && (xc != xc::XCType::PBE || !(ts->shell_tolerance_ha > 0)
+            || !std::isfinite(ts->shell_tolerance_ha)))
+        throw std::invalid_argument(
+            "PW TS requires PBE and a positive finite shell threshold");
     const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion);
     if (!d2)
         return;

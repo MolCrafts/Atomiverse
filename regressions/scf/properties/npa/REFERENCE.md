@@ -50,10 +50,10 @@ component and the pattern of primitive pairs with Gaussian decay exponent
 d = αβ|A − B|²/(α + β) ≤ 180. The sum of 1 − d/180 for those pairs
 breaks ties to group similar combined decay within warps. Forming these
 sort keys costs O(n² p²) for p primitives per shell. Key rounding affects
-the schedule and hence the order of floating-point summation. By
-(ab|cd) = (cd|ab), the kernel can keep the row pair in the outer primitive
-loops so adjacent lanes share its screening decisions. Each quartet still
-fills all eight images with the same O(n⁴) work.
+the schedule and hence the order of floating-point summation. The sorted triangular indices
+select the unique owner of each symmetry orbit. Adjacent lanes share
+ket products within a row and reuse bra products across rows in a tile.
+Each quartet still fills all eight images with the same O(n⁴) work.
 
 For exponents in [10⁻⁴, 10⁴], absolute coordinates ≤ 10⁴ bohr and
 absolute contraction coefficients ≤ 10⁴, skip primitive quartets with
@@ -80,7 +80,9 @@ by 8π^(5/2)/(gh)^(5/4). Thus the per-pair maximum M over 1 and all
 16|c_A c_B|(R + g^(−1/2))^L / g^(5/4) gives a separable upper bound
 because 16² > 8π^(5/2). Within the same bounded domain, decay above
 75 + log M_AB + log M_CD implies magnitude below exp(−75) < 10⁻³² Ha.
-The kernel uses the smaller of the two cutoffs.
+The kernel takes the minimum of these cutoffs and the independent
+shell bound derived in `regressions/scf/mp2/REFERENCE.md`. Each bound
+applies only within its own finite domain.
 
 Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the

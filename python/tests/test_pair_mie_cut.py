@@ -1,0 +1,18 @@
+"""Public construction and borrowed evaluator registration."""
+
+import atomiverse as av
+import pytest
+from atomiverse.potentials.pair import MieCut
+
+
+def test_mie_cut_registration():
+    assert av.PairMieCut is MieCut
+    pair = MieCut({(0, 0): [1, 1, 12, 6], (1, 1): [2, 1, 11, 5, 4]}, 3)
+    assert pair.cutoff == 4
+    av.MD(device="cpu", units="lj").set_evaluator(pair)
+    av.Evaluate(device="cpu", units="lj").set_evaluator(MieCut(1, 1, 12, 6, 3))
+
+
+def test_mie_cut_rejects_unknown_mixing():
+    with pytest.raises(ValueError, match="mix"):
+        MieCut({(0, 0): [1, 1, 12, 6]}, 3, mix="other")
