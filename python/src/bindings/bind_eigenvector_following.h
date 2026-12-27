@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/path/eigenvector_following.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include <limits>
 #include <nanobind/stl/vector.h>
