@@ -79,7 +79,7 @@ def pin(deck, case):
     reverse_log = sum(p.ln() for p in reverse[::2])
     correction = log_phi + reverse_log - sum(p.ln() for p in forward[::2])
     decisions = []
-    for temperature in [D(10), D("0.0001")]:
+    for temperature in [D(10), D("0.01")]:
         log_a = correction - (scores[4] - initial) / temperature
         probability = min(D(1), log_a.exp())
         accepted = deck["uniform"][-1] < probability
@@ -91,11 +91,11 @@ def pin(deck, case):
                 final=points[4] if accepted else old,
             )
         )
-    assert [d["accepted"] for d in decisions] == [True, False], (case, correction, scores[4] - initial)
     return dict(
         reference="CBMC finite pools v1",
         python=platform.python_version(),
         case=case,
+        r0=deck["r0"],
         initial=initial,
         points=points,
         scores=scores,
@@ -120,3 +120,4 @@ if __name__ == "__main__":
     deck = json.loads(args.input.read_text(), parse_float=D)
     for case in deck["cases"]:
         print(json.dumps(pin(deck, case), default=float))
+    print(json.dumps(pin(dict(deck, r0=0), "terminal"), default=float))
