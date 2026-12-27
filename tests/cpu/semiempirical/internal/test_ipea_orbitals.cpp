@@ -70,3 +70,26 @@ TEST(IpeaOrbitals, BacktransformSolvesBandedFactorAcrossPartialPanels) {
         EXPECT_EQ(c(0, 7), u(0, 7));
     }
 }
+
+TEST(IpeaOrbitals, DiagonalizeRecoversSpectrumAcrossBandedPanels) {
+    constexpr int n = 397, stride = 19;
+    RealMatrix s = xt::zeros<double>({n, n});
+    RealMatrix h = xt::zeros<double>({n, n});
+    // S = L L^T and H = L diag(1,...,n) L^T, L = I + 1/4 on subdiagonal 19.
+    for (int i = 0; i < n; ++i) {
+        s(i, i) = 1.;
+        h(i, i) = i + 1;
+        if (i >= stride) {
+            const int j = i - stride;
+            s(i, i) += .0625;
+            h(i, i) += .0625 * (j + 1);
+            s(i, j) = s(j, i) = .25;
+            h(i, j) = h(j, i) = .25 * (j + 1);
+        }
+    }
+    IpeaOrbitals solver(n);
+    solver.factor(s);
+    solver.diagonalize(h);
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(solver.eigenvalues()(i), i + 1, 1e-12);
+}

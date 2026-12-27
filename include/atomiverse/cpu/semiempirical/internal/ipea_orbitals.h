@@ -72,10 +72,44 @@ class IpeaOrbitals {
                   liw = static_cast<int>(iwork_.size());
         int info = 0;
         // S = L L^T. Solve (L^-1 H L^-T) U = U eps.
-        dsygst_(&type, "L", &n_, vectors_.data(), &n_, lower_.data(), &n_,
-                &info);
-        if (info)
-            throw std::runtime_error("IPEA: overlap transformation failed");
+        // For narrow L, two forward solves touch only the preceding
+        // bandwidth_ rows or columns of each panel. Keep LAPACK's symmetric
+        // reduction when two full solves would do more work.
+        if (bandwidth_ + block >= n_ / 4) {
+            dsygst_(&type, "L", &n_, vectors_.data(), &n_, lower_.data(), &n_,
+                    &info);
+            if (info)
+                throw std::runtime_error("IPEA: overlap transformation failed");
+        } else {
+            constexpr double one = 1.;
+            // Only the lower triangle of H is authoritative.
+            for (int j = 0; j < n_; ++j)
+                for (int i = 0; i < j; ++i)
+                    vectors_(i, j) = vectors_(j, i);
+            for (int first = 0; first < n_; first += block) {
+                const int rows = std::min(block, n_ - first);
+                const int prev = std::min(first, bandwidth_);
+                double* rhs = &vectors_(first, 0);
+                if (prev)
+                    linalg::internal::gemm('N', 'N', rows, n_, prev, -one,
+                                           &lower_(first, first - prev), n_,
+                                           rhs - prev, n_, one, rhs, n_);
+                dtrsm_("L", "L", "N", "N", &rows, &n_, &one,
+                       &lower_(first, first), &n_, rhs, &n_);
+            }
+            for (int first = 0; first < n_; first += block) {
+                const int cols = std::min(block, n_ - first);
+                const int prev = std::min(first, bandwidth_);
+                double* rhs = &vectors_(0, first);
+                if (prev)
+                    linalg::internal::gemm('N', 'T', n_, cols, prev, -one,
+                                           &vectors_(0, first - prev), n_,
+                                           &lower_(first, first - prev), n_,
+                                           one, rhs, n_);
+                dtrsm_("R", "L", "T", "N", &n_, &cols, &one,
+                       &lower_(first, first), &n_, rhs, &n_);
+            }
+        }
         dsyevd_("V", "L", &n_, vectors_.data(), &n_, energies_.data(),
                 work_.data(), &lw, iwork_.data(), &liw, &info);
         if (info)
@@ -92,7 +126,6 @@ class IpeaOrbitals {
         constexpr double one = 1.;
         // L^T C = U. Each panel depends only on the next bandwidth_
         // solved rows. Keep a single BLAS solve for dense factors.
-        constexpr int block = 64;
         const int panel = bandwidth_ >= n_ / 2 ? n_ : block;
         for (int end = n_; end > 0; end -= panel) {
             const int first = std::max(0, end - panel);
@@ -112,6 +145,7 @@ class IpeaOrbitals {
     const linalg::RealVector& eigenvalues() const { return energies_; }
 
   private:
+    static constexpr int block = 64;
     int n_, bandwidth_ = 0;
     linalg::RealMatrix lower_, vectors_;
     linalg::RealVector energies_;
