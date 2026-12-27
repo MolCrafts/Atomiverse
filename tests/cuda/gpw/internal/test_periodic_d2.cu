@@ -47,15 +47,9 @@ TEST(PeriodicD2, RetrieveOmitsSelfForceAtInclusiveBoundary) {
 }
 
 TEST(PeriodicD2, RetrieveRejectsNonfinitePairAmongFiniteTiles) {
-    cpu::Frame frame(2);
-    frame.box = cpu::Box::orthorhombic(5, 6, 7);
-    frame.span(kAtom_atomic_number)[0] = 1;
-    frame.span(kAtom_atomic_number)[1] = 8;
-    frame.span(kAtom_x)[1] = 1;
-    // Finite inputs overflow the O-O coefficient on a self image.
-    const pw::D2 model{1, 14, {{1, {5, 1.9}}, {8, {1e200, 2.5}}}};
-    PeriodicD2 term(frame, model, nullptr);
-    EXPECT_THROW(term.retrieve(), std::runtime_error);
+    atv_test::check_d2_overflow([](const auto& frame, const auto& model) {
+        return PeriodicD2(frame, model, nullptr).retrieve();
+    });
 }
 
 TEST(PeriodicD2, RetrieveIncludesTranslatedCutoffPairsOnlyThroughBoundary) {

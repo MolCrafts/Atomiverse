@@ -27,6 +27,9 @@ struct D2Images {
     md::PairList list;
 };
 
+/// @brief Reject nonfinite GPW corrections before either backend publishes them.
+void validate_d2(const pw::internal::DispersionTerm& term);
+
 /// @brief Sum explicit periodic images, ignoring r <= 0.001 Bohr as in CP2K.
 /// @param frame Orthorhombic periodic geometry [Å].
 /// @param model D2 with effective pair cutoff [Bohr], twice CP2K R_CUTOFF.

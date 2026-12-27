@@ -285,16 +285,14 @@ cpu::pw::internal::DispersionTerm PeriodicD2::retrieve() const {
                                    cudaMemcpyDeviceToHost, s.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(s.stream));
     const auto& out = *s.result.host;
-    const auto finite = [](double x) { return std::isfinite(x); };
-    if (out.invalid || !finite(out.energy)
-        || !std::all_of(out.virial, out.virial + 6, finite)
-        || !std::all_of(s.forces.host, s.forces.host + count, finite))
-        throw std::runtime_error("GPW D2: nonfinite energy, force or virial");
+    if (out.invalid)
+        throw std::runtime_error("GPW D2: nonfinite pair");
     term.energy_ha = out.energy;
     std::copy_n(out.virial, 6, term.virial_ha.begin());
     for (int i = 0; i < s.n; ++i)
         std::copy_n(s.forces.host + 3ULL * i, 3,
                     term.forces_ha_bohr[i].begin());
+    cpu::gpw::internal::validate_d2(term);
     return term;
 }
 } // namespace ATV::cuda::gpw::internal

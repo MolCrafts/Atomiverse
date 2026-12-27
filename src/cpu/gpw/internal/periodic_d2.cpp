@@ -84,6 +84,17 @@ D2Images::D2Images(const Frame& frame, double cutoff)
     list = cells.build_full(images);
 }
 
+void validate_d2(const pw::internal::DispersionTerm& term) {
+    const auto finite = [](double x) { return std::isfinite(x); };
+    const auto all_finite = [&](const auto& row) {
+        return std::all_of(row.begin(), row.end(), finite);
+    };
+    if (!finite(term.energy_ha) || !all_finite(term.virial_ha)
+        || !std::all_of(term.forces_ha_bohr.begin(), term.forces_ha_bohr.end(),
+                        all_finite))
+        throw std::runtime_error("GPW D2: nonfinite energy, force or virial");
+}
+
 pw::internal::DispersionTerm periodic_d2(const Frame& frame,
                                          const ATV::pw::D2& model) {
     const int n = frame.nlocal();
@@ -139,6 +150,7 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame,
         for (int a = 0; a < 3; ++a)
             term.forces_ha_bohr[i][a] += force[a];
     }
+    validate_d2(term);
     return term;
 }
 } // namespace ATV::cpu::gpw::internal

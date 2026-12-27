@@ -2808,6 +2808,8 @@ For a neutral closed-shell Γ calculation, pass a `pw.D2` to
 `gpw.GpwDft` or use `gpw.CudaGpwDft` in a CUDA build. Omitting
 `dispersion` leaves the electronic calculation uncorrected. This standalone
 method requires an orthorhombic cell. Rebuild when the species change.
+The scaled pair coefficient and radius sum must fit in double precision.
+A nonfinite D2 energy, force or virial raises an error.
 
 ```python
 import molpy

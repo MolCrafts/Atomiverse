@@ -56,3 +56,7 @@ TEST(PeriodicD2, PeriodicD2IncludesTranslatedCutoffPairsOnlyThroughBoundary) {
         return periodic_d2(frame, model).energy_ha;
     });
 }
+
+TEST(PeriodicD2, PeriodicD2GpwRejectsNonfinitePair) {
+    atv_test::check_d2_overflow(periodic_d2);
+}

@@ -59,6 +59,12 @@ TEST(D2Species, ConstructorMixesScaledParametersInHartree) {
     EXPECT_DOUBLE_EQ(oh.radius, ho.radius);
 }
 
+TEST(D2Species, ConstructorRejectsUnrepresentableScaledCoefficient) {
+    for (double value : {1e200, 1e-200})
+        EXPECT_THROW(D2Species(skew_water(), {value, 20, {{1, {value, 2}}}}),
+                     std::invalid_argument);
+}
+
 TEST(D2Species, ConstructorRejectsElementWithoutParameters) {
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(5);

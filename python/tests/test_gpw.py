@@ -177,14 +177,17 @@ def test_concurrent_run_and_forces_match_serial(h):
 @pytest.mark.parametrize(
     "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
 )
-def test_run_d2_includes_translated_cutoff_pair(h, method_type):
+@pytest.mark.parametrize(
+    "scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)]
+)
+def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
     from atomiverse.pw import D2
 
     frame = hydrogen()
     frame.box = molpy.Box.cube(5.0)
     for axis in "yz":
         frame["atoms"][axis][:] = 2.0
-    model = D2(scale=0.75, cutoff_bohr=1.8897261245650618, elements={1: (5, 1.9)})
+    model = D2(scale=scale, cutoff_bohr=1.8897261245650618, elements={1: (c6, 1.9)})
     method = method_type([h], 80, "PBEsol", dispersion=model)
     method.build(frame)
     for origin in (1.0625, 1.3125):
