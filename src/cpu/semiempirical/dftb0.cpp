@@ -76,7 +76,10 @@ struct DFTB0::Workspace {
     std::vector<int> species, ao0;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
-    linalg::RealMatrix dH0[3], dS[3];
+    struct Derivatives {
+        linalg::RealMatrix dH0[3], dS[3];
+    };
+    std::vector<Derivatives> derivatives;
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
     std::vector<double> scratch, charges, fx, fy, fz;
     double energy = 0;
@@ -107,10 +110,16 @@ DFTB0::Workspace::Workspace(const Frame& f) {
     S.resize({n, n});
     P.resize({n, n});
     W.resize({n, n});
-    for (int k = 0; k < 3; ++k) {
-        dH0[k].resize({4, 4});
-        dS[k].resize({4, 4});
-    }
+#ifdef _OPENMP
+    derivatives.resize(std::clamp(n_at / 4, 1, omp_get_max_threads()));
+#else
+    derivatives.resize(1);
+#endif
+    for (auto& block : derivatives)
+        for (int k = 0; k < 3; ++k) {
+            block.dH0[k].resize({4, 4});
+            block.dS[k].resize({4, 4});
+        }
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
     charges.resize(n_at);
     fx.resize(n_at);
@@ -299,8 +308,22 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
 void DFTB0::Workspace::analytic_forces(const Frame& f) {
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     const auto type = f.span(kAtom_atomic_number);
-    // At most 4 x 4; set_block_derivative assigns every contracted entry.
+    // The density scratch is free. Its n_ao * n_occ triples cover the
+    // strict triangle since each atom supplies at least one AO and electron.
+#ifdef _OPENMP
+    const int workers =
+        std::min(static_cast<int>(derivatives.size()), omp_get_max_threads());
+#pragma omp parallel for schedule(static, 1)                                   \
+    num_threads(workers) if (workers > 1)
+#endif
     for (int a = 0; a < n_at; ++a) {
+#ifdef _OPENMP
+        auto& [dH0, dS] = derivatives[omp_get_thread_num()];
+#else
+        auto& [dH0, dS] = derivatives.front();
+#endif
+        auto* pair = scratch.data()
+                     + 3 * static_cast<std::size_t>(a) * (2 * n_at - a - 1) / 2;
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         const int na = ea.n_ao;
@@ -314,8 +337,10 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
             f.box.min_image(dx, dy, dz);
             const double r =
                 std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
-            if (r < 1e-12)
+            if (r < 1e-12) {
+                pair = std::fill_n(pair, 3, 0.0);
                 continue;
+            }
             const double dir[3] = {dx / r, dy / r, dz / r};
             // ∂E/∂R_a for this pair (F_b = −F_a). No γ, no SCC shift.
             std::array<double, 3> Fa = {0, 0, 0};
@@ -343,6 +368,14 @@ void DFTB0::Workspace::analytic_forces(const Frame& f) {
             for (int k = 0; k < 3; ++k)
                 Fa[static_cast<std::size_t>(k)] += dErep_dr * dir[k];
 
+            pair = std::copy(Fa.begin(), Fa.end(), pair);
+        }
+    }
+
+    // Scatter in the original pair order without concurrent atom updates.
+    const auto* Fa = scratch.data();
+    for (int a = 0; a < n_at; ++a) {
+        for (int b = a + 1; b < n_at; ++b, Fa += 3) {
             fx[a] += static_cast<AccReal>(Fa[0]);
             fy[a] += static_cast<AccReal>(Fa[1]);
             fz[a] += static_cast<AccReal>(Fa[2]);
