@@ -70,7 +70,8 @@ def compare(pin, device="cpu"):
         # Normal forces isolate the long-range interaction between planar waters.
         np.testing.assert_allclose(
             forces[:, 2], np.array(pin["forces_eV_A"])[:, 2], atol=1e-7, rtol=0
-        )    return energy, forces, charges
+        )
+    return energy, forces, charges
 
 
 if __name__ == "__main__":
