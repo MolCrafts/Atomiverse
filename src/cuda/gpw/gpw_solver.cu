@@ -1651,7 +1651,8 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
 // These geometry-dependent inputs need no CUDA context. Keep them in the
 // same setup task as the compact grid so module loading can overlap both.
 GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method,
-                                 std::vector<GpwAtom> atoms)
+                                 std::vector<GpwAtom> atoms,
+                                 const RealMatrix* guess_C)
     : geometry(method.assemble_geometry_(std::move(atoms))) {
     if (method.uses_kpath())
         return;
@@ -1660,6 +1661,28 @@ GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method,
         throw std::invalid_argument("cuda::gpw::GpwDft::run: empty AO basis");
     build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_, true,
                 method.local_pp_on_grid, ao.mimg, S, T, Vpp);
+    // Orthogonalization and the initial projector need no device state.
+    CanonicalOrth orth(S, method.lindep_threshold);
+    if (orth.s_min < -1e-8)
+        throw std::runtime_error(
+            "cuda::gpw::GpwDft: overlap not positive definite (s_min="
+            + std::to_string(orth.s_min) + ")");
+    const int n_need = method.is_uks() ? std::max(method.n_alpha, method.n_beta)
+                                       : method.n_occ;
+    if (n_need > static_cast<int>(orth.X.shape(1)))
+        throw std::runtime_error(
+            "cuda::gpw::GpwDft: occupied count exceeds linearly independent "
+            "directions");
+
+    const int nb = ao.nb();
+    if (guess_C != nullptr && static_cast<int>(guess_C->shape(0)) == nb
+        && static_cast<int>(guess_C->shape(1)) == nb) {
+        C0 = *guess_C;
+    } else {
+        const RealMatrix H0 = T + Vpp;
+        C0 = std::get<1>(diagonalize_fock(H0, orth.X));
+    }
+    X = std::move(orth.X);
     n_ion = cpu::gpw::internal::ionic_density(
         geometry.grid, geometry.atoms, true,
         method.local_pp_on_grid ? &v_locsr : nullptr);
@@ -1698,10 +1721,11 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
             "cuda::gpw::GpwDft: standalone entry while mounted on a parent");
     // CPU basis assembly is independent of CUDA context and module loading.
     // Keep driver setup on the caller's thread (and its selected device).
-    auto assembling = std::async(
-        std::launch::async, [this, atoms = prepare_(geometry)]() mutable {
-            return ScfAssembly(*this, std::move(atoms));
-        });
+    auto assembling =
+        std::async(std::launch::async,
+                   [this, guess_C, atoms = prepare_(geometry)]() mutable {
+                       return ScfAssembly(*this, std::move(atoms), guess_C);
+                   });
     GpwWorkspace workspace;
     cuda::Driver<ATV::gpw::Phase>::build();
     cpu::Frame scratch(geometry);
@@ -1897,7 +1921,6 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     const auto& S = assembly.S;
     const auto& T = assembly.T;
     const auto& Vpp = assembly.Vpp;
-    const RealMatrix H0 = T + Vpp;
 
     const bool use_mg = ngrids > 1;
     const auto& mg = geometry.product_grid;
@@ -1927,24 +1950,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     }
 
     const auto& pset = geometry.products;
-    CanonicalOrth orth(S, lindep_threshold);
-    if (orth.s_min < -1e-8)
-        throw std::runtime_error(
-            "cuda::gpw::GpwDft: overlap not positive definite (s_min="
-            + std::to_string(orth.s_min) + ")");
-    const int n_need = uks ? std::max(n_alpha, n_beta) : n_occ;
-    if (n_need > static_cast<int>(orth.X.shape(1)))
-        throw std::runtime_error(
-            "cuda::gpw::GpwDft: occupied count exceeds linearly independent "
-            "directions");
-
-    RealMatrix C0;
-    if (guess_C != nullptr && static_cast<int>(guess_C->shape(0)) == nb
-        && static_cast<int>(guess_C->shape(1)) == nb) {
-        C0 = *guess_C;
-    } else {
-        C0 = std::get<1>(diagonalize_fock(H0, orth.X));
-    }
+    const auto& C0 = assembly.C0;
 
     // Non-default stream for product SCF: grid upload + mid-SCF H2D/D2H + KS.
 
@@ -2066,7 +2072,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
 
         // Dual-spin device Pulay DIIS + cuSOLVER eigen
         // (cuda-gpw-uks-device-diis). S/X shared; one channel per spin.
-        const int n_mo_uks = static_cast<int>(orth.X.shape(1));
+        const int n_mo_uks = static_cast<int>(assembly.X.shape(1));
         AoDiisEigenDevice ao_a;
         AoDiisEigenDevice ao_b;
         ao_a.build(stream, nb, n_mo_uks, use_diis ? diis_depth : 0, n_alpha,
@@ -2075,8 +2081,8 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                    /*occ_factor=*/1.0, level_shift);
         ao_a.reset();
         ao_b.reset();
-        ao_a.upload_SX(S.data(), orth.X.data());
-        ao_b.upload_SX(S.data(), orth.X.data());
+        ao_a.upload_SX(S.data(), assembly.X.data());
+        ao_b.upload_SX(S.data(), assembly.X.data());
         ao_a.upload_P(Pa.data());
         ao_b.upload_P(Pb.data());
         // Seed C for level-shift projector (CPU starts C_prev from C0).
@@ -2191,14 +2197,14 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
 
     // Device Pulay DIIS + cuSOLVER eigen for RKS mid-SCF
     // (cuda-gpw-device-diis-eigen). S/X fixed for the geometry; P refreshed.
-    const int n_mo = static_cast<int>(orth.X.shape(1));
+    const int n_mo = static_cast<int>(assembly.X.shape(1));
     AoDiisEigenDevice ao_scf;
     ao_scf.build(stream, nb, n_mo, use_diis ? diis_depth : 0, n_occ,
                  /*occ_factor=*/2.0, level_shift);
     if (want_resident_force)
         ao_scf.reserve_force_state();
     ao_scf.reset(); // clear DIIS history; does not touch S/X/P
-    ao_scf.upload_SX(S.data(), orth.X.data());
+    ao_scf.upload_SX(S.data(), assembly.X.data());
     ao_scf.upload_P(P.data());
     // Seed C for level-shift projector (CPU starts C_prev from C0).
     if (static_cast<int>(C0.shape(0)) == nb

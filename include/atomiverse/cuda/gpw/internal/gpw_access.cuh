@@ -7,10 +7,11 @@
 namespace ATV::cuda::gpw {
 struct GpwDft::ScfAssembly {
     GpwGeometry geometry;
-    cpu::linalg::RealMatrix S, T, Vpp;
+    cpu::linalg::RealMatrix S, T, Vpp, X, C0;
     std::vector<double> n_ion, v_locsr;
 
-    ScfAssembly(const GpwDft& method, std::vector<GpwAtom> atoms);
+    ScfAssembly(const GpwDft& method, std::vector<GpwAtom> atoms,
+                const cpu::linalg::RealMatrix* guess_C = nullptr);
 };
 } // namespace ATV::cuda::gpw
 
