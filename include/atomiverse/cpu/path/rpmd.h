@@ -5,7 +5,7 @@
 #include <memory>
 
 namespace ATV::cpu::path {
-/// @brief Microcanonical physical-mass ring polymer on nonperiodic Frames.
+/// @brief Microcanonical physical-mass ring polymer with unwrapped bead coordinates.
 class Rpmd {
   public:
     /// @brief Initialize a deterministic ring.
@@ -20,8 +20,15 @@ class Rpmd {
     /// @param K Energy per squared length by raw type.
     /// @param r0 Equilibrium length by raw type.
     void set_evaluator(std::vector<double> K, std::vector<double> r0);
+    /// @brief Select single-species periodic Lennard-Jones interactions.
+    /// @param epsilon Well depth in energy units.
+    /// @param sigma Zero crossing in length units.
+    /// @param cutoff Truncation distance in length units.
+    /// @param shift Subtract the potential at cutoff from each included pair.
+    void set_evaluator(double epsilon, double sigma, double cutoff,
+                       bool shift = true);
     /// @brief Supply independent initial coordinates and velocities in bead order.
-    /// @param frames Matching nonperiodic Frames in run units.
+    /// @param frames Matching Frames in run units.
     void initialize(std::vector<Frame> frames);
     /// @brief Advance or initialize at zero steps.
     /// @param frame Same centroid Frame throughout, receiving mean positions, velocities and physical forces.
@@ -52,6 +59,8 @@ class Rpmd {
     double temperature_, dt_, trap_;
     units::UnitSystem units_;
     std::vector<double> K_, r0_;
+    double epsilon_ = 0, sigma_ = 0, cutoff_ = 0;
+    bool shift_ = true;
     std::vector<Frame> initial_;
     std::unique_ptr<ReplicaSet> band_;
     const Frame* owner_ = nullptr;

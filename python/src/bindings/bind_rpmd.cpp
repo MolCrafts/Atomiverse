@@ -53,7 +53,7 @@ struct RpmdHandle {
 void bind_rpmd(nb::module_& m) {
     using H = RpmdHandle;
     nb::class_<H>(m, "Rpmd",
-                  "Physical-mass microcanonical dynamics of a nonperiodic "
+                  "Physical-mass microcanonical dynamics of a "
                   "ring. Temperature sets spring frequencies. k_external "
                   "selects an exact isotropic trap.")
         .def(nb::init<int, double, double, double,
@@ -68,6 +68,19 @@ void bind_rpmd(nb::module_& m) {
                 h.driver.set_evaluator(p.K, p.r0);
             },
             nb::arg("evaluator"), "Select BondHarmonic instead of a free ring.")
+        .def(
+            "set_evaluator",
+            [](H& h, const cpu::task::PairLJCutParams& p) {
+                if (p.typed() || !p.r4.empty() || p.tail || p.s12 != 1
+                    || p.s13 != 1 || p.s14 != 1)
+                    throw std::invalid_argument(
+                        "Rpmd: use single-type PairLJCut without tails or "
+                        "special bonds");
+                h.driver.set_evaluator(p.epsilon, p.sigma, p.cutoff,
+                                       p.energy_shift);
+            },
+            nb::arg("evaluator"),
+            "Select single-type PairLJCut in a periodic orthorhombic cell.")
         .def("run", &H::run, nb::arg("frame"), nb::arg("steps"),
              "Write centroid positions, velocities and mean forces. Continue "
              "on the same unchanged Frame.")

@@ -1,41 +1,50 @@
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/core/path/internal/pimd.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <numeric>
 
 namespace ATV::cpu::path {
 namespace {
-class BondPass final : public Driver<ATV::evaluate::Phase> {
-    void validate_components() const override {
-        ATV::evaluate::internal::require_output(scan_pending_infra_(),
-                                                throw_missing);
-    }
+constexpr std::array position{kAtom_x, kAtom_y, kAtom_z};
+constexpr std::array velocity{kAtom_vx, kAtom_vy, kAtom_vz};
+constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
+class BeadPass final : public Evaluate {
+    // Runtime can wrap positions at a neighbor rebuild. Keep the cyclic
+    // springs on continuous coordinates even when just one bead crosses.
+    std::optional<Frame> cell_;
+    Frame& bead_;
 
   public:
-    BondPass(const std::vector<double>& K, const std::vector<double>& r0,
-             const units::UnitSystem& system) {
-        set_units(system.name());
-        on(ATV::evaluate::Phase::prepare).add(ZeroForces{}, -1000);
-        on(ATV::evaluate::Phase::prepare).add(ZeroEnergy{}, -999);
-        on(ATV::evaluate::Phase::prepare).add(ZeroStress{}, -998);
-        set_evaluator(BondHarmonic{K, r0});
+    explicit BeadPass(Frame& bead) : bead_(bead) {}
+    void start(bool periodic_pair) {
         build();
+        if (periodic_pair)
+            cell_.emplace(bead_);
+        setup_pass(cell_ ? *cell_ : bead_);
     }
-    using Driver::setup_pass;
-    using Driver::teardown_pass;
+    using Evaluate::teardown_pass;
     void evaluate(BigInt step) {
+        if (cell_)
+            for (auto key : position)
+                std::copy_n(bead_.span(key).data(), bead_.nlocal(),
+                            cell_->span(key).data());
         EvaluationTransaction::Scope history(
             backend_->evaluation_transaction());
         step_once(step);
         history.accept();
+        if (cell_) {
+            for (auto key : force)
+                std::copy_n(cell_->span(key).data(), bead_.nlocal(),
+                            bead_.span(key).data());
+            bead_.meta.get(kEnergy) = cell_->meta.get(kEnergy);
+        }
     }
 };
-constexpr std::array position{kAtom_x, kAtom_y, kAtom_z};
-constexpr std::array velocity{kAtom_vx, kAtom_vy, kAtom_vz};
-constexpr std::array force{kAtom_fx, kAtom_fy, kAtom_fz};
 bool fixed_input(std::string_view block, const ColumnRef& col) {
     return FrameInputSnapshot::state_input(block, col)
            && !(block == "atoms"
@@ -52,7 +61,7 @@ Rpmd::Rpmd(int beads, double temperature, double dt, double trap,
         throw std::invalid_argument("Rpmd: too many beads");
 }
 void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
-    if (owner_ || trap_ || K.empty() || K.size() != r0.size())
+    if (owner_ || trap_ || cutoff_ || K.empty() || K.size() != r0.size())
         throw std::invalid_argument(
             "Rpmd: supply matching bond tables before run without a trap");
     for (const auto* table : {&K, &r0})
@@ -61,6 +70,18 @@ void Rpmd::set_evaluator(std::vector<double> K, std::vector<double> r0) {
                 throw std::invalid_argument("Rpmd: invalid bond parameter");
     K_ = std::move(K);
     r0_ = std::move(r0);
+}
+void Rpmd::set_evaluator(double epsilon, double sigma, double cutoff,
+                         bool shift) {
+    if (owner_ || trap_ || !K_.empty()
+        || !(epsilon >= 0 && sigma > 0 && cutoff > 0) || !std::isfinite(epsilon)
+        || !std::isfinite(sigma) || !std::isfinite(cutoff))
+        throw std::invalid_argument("Rpmd: supply valid LJ parameters before "
+                                    "run without bonds or a trap");
+    epsilon_ = epsilon;
+    sigma_ = sigma;
+    cutoff_ = cutoff;
+    shift_ = shift;
 }
 void Rpmd::initialize(std::vector<Frame> frames) {
     if (owner_ || frames.size() != size_t(p_))
@@ -92,9 +113,17 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     auto validate = [&](const Frame& f) {
         if (units::has_frame_units(f))
             units::require_frame_units(f, units_.style);
-        for (bool periodic : f.box.periodic())
-            if (periodic)
-                throw std::invalid_argument("Rpmd: use a nonperiodic Frame");
+        for (int d = 0; d < 3; ++d) {
+            if (cutoff_
+                && (!f.box.is_orthorhombic() || !f.box.periodic()[d]
+                    || f.box.length(d) <= 2 * cutoff_))
+                throw std::invalid_argument(
+                    "Rpmd: supply a periodic orthorhombic box wider than twice "
+                    "the cutoff");
+            if (f.box.periodic()[d] && (trap_ || !K_.empty()))
+                throw std::invalid_argument(
+                    "Rpmd: use a nonperiodic Frame for traps or bonds");
+        }
         const auto masses = f.span(kAtom_mass);
         for (int i = 0; i < n; ++i) {
             double m = masses[i];
@@ -137,12 +166,22 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     const double omega2 =
         p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system)
         / scale;
-    std::vector<std::unique_ptr<BondPass>> passes;
-    if (!K_.empty()) {
+    std::vector<std::unique_ptr<BeadPass>> passes;
+    if (!K_.empty() || cutoff_) {
         for (int b = 0; b < p_; ++b) {
             auto& pass = passes.emplace_back(
-                std::make_unique<BondPass>(K_, r0_, system));
-            pass->setup_pass(band_->frame(b));
+                std::make_unique<BeadPass>(band_->frame(b)));
+            pass->set_units(system.name());
+            if (cutoff_) {
+                pass->set_neighbor(
+                    md::NeighborList<>{cutoff_, .3 * sigma_}.set_atom_sort(
+                        0, 0, false));
+                pass->set_evaluator(
+                    PairLJCut{epsilon_, sigma_, cutoff_}.set_energy_shift(
+                        shift_));
+            } else
+                pass->set_evaluator(BondHarmonic{K_, r0_});
+            pass->start(cutoff_ > 0);
             if (!owner_)
                 pass->evaluate(0);
         }
