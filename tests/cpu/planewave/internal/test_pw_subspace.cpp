@@ -31,3 +31,22 @@ TEST(PwSubspace, ComputeYlmGivesNormalizedCubicHarmonicsThroughF) {
         EXPECT_NEAR(got[m], want[m], 1e-15) << "m=" << m;
     EXPECT_THROW(compute_ylm(x, y, z, r, 4, got.data()), std::invalid_argument);
 }
+
+TEST(PwSubspace, InitSubspaceCompletesKineticPairsAcrossSeedCutoff) {
+    GVectorList modes{};
+    modes.g.resize(5);
+    modes.ekin = {0, 1, 1, 2, 2};
+    constexpr std::array partner{0, 2, 1, 4, 3};
+    std::vector<std::complex<ATV::AccReal>> seeds;
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 1, seeds, nullptr, partner), 5);
+    for (int j = 0; j < 5; ++j) {
+        for (int i = 0; i < 5; ++i)
+            EXPECT_EQ(seeds[5 * j + i], std::conj(seeds[5 * j + partner[i]]));
+        for (int k = 0; k <= j; ++k) {
+            std::complex<ATV::AccReal> dot{};
+            for (int i = 0; i < 5; ++i)
+                dot += std::conj(seeds[5 * j + i]) * seeds[5 * k + i];
+            EXPECT_NEAR(std::abs(dot - double(j == k)), 0, 1e-14);
+        }
+    }
+}

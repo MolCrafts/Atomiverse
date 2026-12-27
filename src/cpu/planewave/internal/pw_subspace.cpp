@@ -331,17 +331,41 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
         }
         n_sub = j; // actual count
     } else {
-        // Fallback: lowest T(G) plane waves
+        // Complete any reflection pairs split by the kinetic cutoff. The
+        // cosine and sine columns span both plane waves and let Davidson
+        // keep its real projection and paired FFTs from the first sweep.
+        std::vector<bool> selected(ng);
         for (int j = 0; j < n_sub; ++j) {
-            int g_idx = diag[j].idx;
-            for (int ig = 0; ig < ng; ++ig)
-                sub_vectors[j * ng + ig] = (ig == g_idx)
-                                               ? std::complex<AccReal>(1, 0)
-                                               : std::complex<AccReal>(0, 0);
+            const int i = diag[j].idx;
+            selected[i] = true;
+            if (!partner.empty())
+                selected[partner[i]] = true;
+        }
+        n_sub = static_cast<int>(
+            std::count(selected.begin(), selected.end(), true));
+        sub_vectors.resize(static_cast<std::size_t>(n_sub + warm_states) * ng);
+        int j = 0;
+        for (const auto& mode : diag) {
+            const int i = mode.idx;
+            if (!selected[i])
+                continue;
+            const int k = partner.empty() ? i : partner[i];
+            auto* column =
+                sub_vectors.data() + static_cast<std::size_t>(j++) * ng;
+            if (i == k) {
+                column[i] = 1;
+            } else {
+                const AccReal scale = std::sqrt(AccReal(.5));
+                column[i] = i < k ? std::complex<AccReal>(scale, 0)
+                                  : std::complex<AccReal>(0, scale);
+                column[k] = std::conj(column[i]);
+            }
         }
     }
 
-    const int kept = orthonormalize(sub_vectors, ng, 0, n_sub);
+    // Kinetic columns are orthonormal by construction.
+    const int kept =
+        n_atom_states >= nb ? orthonormalize(sub_vectors, ng, 0, n_sub) : n_sub;
     // Rank-deficient pools still need the joint top-up below. Never cache
     // those extra directions, which depend on the incoming trial orbitals.
     if (seeds && kept >= nb)
