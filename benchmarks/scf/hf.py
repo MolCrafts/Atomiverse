@@ -347,6 +347,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
                 if frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
+            elif row.task == "hessian":
+                solver.set_threads(threads)
+                h = scf.RHFHessian(solver).run(frame)
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 from_frame = np.column_stack([np.asarray(frame["atoms"][k]) for k in ["fx", "fy", "fz"]])
@@ -410,6 +413,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     second_order_energy_hartree=result.e_corr_mp2, third_order_energy_hartree=result.e_corr_mp3)
+            if row.task == "hessian":
+                from benchmarks.scf.bench_rhf_hessian import checked_matrix
+                observables["hessian"] = checked_matrix(h * BOHR_IN_ANGSTROM**2 / HARTREE_IN_EV, len(xyz))
             if row.task == "forces":
                 forces = force_ev_a * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
                 observables["forces_hartree_per_bohr"] = _checked_forces(row, system, forces, oracle=False)
@@ -576,7 +582,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None or tdscf is not None or row.task == "stability" or row.capability == "hf.damping":
+        if correlation_method is not None or tdscf is not None or row.task in {"stability", "hessian"} or row.capability == "hf.damping":
             mf.chkfile = None
         try:
             dm0 = None
@@ -598,6 +604,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "hessian":
+                from pyscf import hessian
+                from benchmarks.scf.bench_rhf_hessian import checked_matrix
+                mf.conv_tol_cpscf = row.model["conv_tol_cpscf"]
+                raw = hessian.RHF(mf).kernel()
+                h = raw.transpose(0, 2, 1, 3).reshape(3 * mol.natm, -1)
+                observables["hessian"] = checked_matrix(h, mol.natm)
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
             if mrpt is not None:
