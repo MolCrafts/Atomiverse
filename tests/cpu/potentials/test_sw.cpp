@@ -104,6 +104,7 @@ TEST(SWPotential, Dphi2AndDgMatchFiniteDifference) {
 TEST(SWPotential, CosTheta0IsTetrahedral) {
     const cpu::SWPotential p(molrs::Element::Si, "stillinger-weber");
     const double cos0 = p.cos_theta0();
+    EXPECT_EQ(cos0, -0.333333333333); // LAMMPS 22 Jul 2025 Si.sw
     EXPECT_NEAR(cos0, -1.0 / 3.0, 1e-12);
     const double theta0 = std::acos(cos0) * 180.0 / M_PI;
     EXPECT_NEAR(theta0, 109.47, 0.01); // the tetrahedral angle

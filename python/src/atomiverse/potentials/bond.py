@@ -17,7 +17,10 @@ Fene = _cpp.BondFene
 #: Expanded FENE with a built-in repulsive LJ core at signed r - delta.
 FeneExpand = _cpp.BondFeneExpand
 
-__all__ = ["Harmonic", "Fene", "FeneExpand"]
+#: Unshifted Morse bonds, one (D0, alpha, r0) row per bond type.
+Morse = _cpp.BondMorse
+
+__all__ = ["Harmonic", "Fene", "FeneExpand", "Morse"]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2

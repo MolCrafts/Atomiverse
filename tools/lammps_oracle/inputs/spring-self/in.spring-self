@@ -1,0 +1,28 @@
+clear
+units metal
+atom_style atomic
+atom_modify map array sort 1 2.0
+boundary p p p
+region cell {shape}
+create_box 2 cell
+create_atoms 1 single 12 10 5 units box
+create_atoms 2 single 13.25 10.5 5.25 units box
+create_atoms 1 single 4 4 8 units box
+mass * 40
+set atom 1 image 2 -2 1
+set atom 3 image -1 1 -2
+group right id 1
+group left id 3
+group other id 2
+group selected type 1
+velocity right set 20 10 -5 units box
+velocity left set -20 -10 5 units box
+{interaction}
+neigh_modify every 1 delay 0 check no
+fix integrate all nve
+fix tether {group} spring/self 2.5 {direction}
+fix_modify tether energy yes
+thermo_style custom step pe f_tether
+thermo_modify norm no
+timestep 0.001
+run 0 post no
