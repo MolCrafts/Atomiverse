@@ -37,18 +37,23 @@ thermo_modify norm no
 """
 
 
-def timed_run(x, v, steps, device, stop):
+def timed_run(x, v, steps, device, stop, *, profile_cuda=False):
     md, frame = system(
         x, v, np.ones(N), SIDE, 1, pair=True, device=device, temperature_stop=stop
     )
     md.set_run_span(0, steps or 100)
+    if profile_cuda:
+        md.enable_profiling()
     start = perf_counter()
     md.run(frame, steps)
     elapsed = perf_counter() - start
     pe = frame.meta["energy"]
     if not np.isfinite(pe):
         raise ValueError("nonfinite liquid energy")
-    return elapsed, pe, md.profile()
+    profile = md.profile()
+    if (device == "cpu" or profile_cuda) and profile["steps"] != steps:
+        raise ValueError((device, profile["steps"], steps))
+    return elapsed, pe, profile
 
 
 def benchmark(sim, save, stop):
@@ -101,8 +106,8 @@ def benchmark(sim, save, stop):
         sim.command(f"run {steps} start 0 stop {steps or 100} post no")
         oracle = perf_counter() - start
         completed = int(sim.get_thermo("step"))
-        if profile["steps"] != steps or completed != steps:
-            raise ValueError((profile["steps"], completed, steps))
+        if completed != steps:
+            raise ValueError((completed, steps))
         ref = sim.get_thermo("pe")
         if not np.isfinite(ref):
             raise ValueError("nonfinite liquid energy")
@@ -163,11 +168,13 @@ if __name__ == "__main__":
             ),
             flush=True,
         )
+        # CUDA records step counts only with profiling, which disables graphs.
+        # Check each length separately so the timed calls use normal execution.
+        for steps in dict.fromkeys(RUNS):
+            timed_run(x, v, steps, "cuda", args.stop, profile_cuda=True)
         for steps in RUNS:
             for device in ("cpu", "cuda"):
-                elapsed, pe, profile = timed_run(x, v, steps, device, args.stop)
-                if profile["steps"] != steps:
-                    raise ValueError((device, profile["steps"], steps))
+                elapsed, pe, _ = timed_run(x, v, steps, device, args.stop)
                 if not steps:
                     if device == "cpu":
                         setup_pe = pe
