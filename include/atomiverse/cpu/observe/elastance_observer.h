@@ -42,7 +42,7 @@ class ElastanceObserver : public cpu::Observer {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Spectral condition of the full SPD elastance.
+    /// @brief Spectral condition of elastance, restricted to neutral modes for slabs.
     /// @return Largest over smallest eigenvalue, dimensionless.
     double last_condition() const { return last_cond_; }
     /// @brief Last integral capacitance.

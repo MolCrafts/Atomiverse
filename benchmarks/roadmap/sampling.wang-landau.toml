@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Wang–Landau density of states"
+scope = "MC displacement trials at fixed volume and population with uniform energy bins and flat histogram refinement."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Exact three-site enumeration and public exchange replay in regressions/mc/wang-landau. No live benchmark row."

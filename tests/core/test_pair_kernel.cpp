@@ -61,6 +61,13 @@ TEST(LJKernel, CallMatchesClosedFormShiftedLJ) {
     EXPECT_NEAR(c.fpair, f_ref, 1e-12);
 }
 
+TEST(LJKernel, RawKeepsResidualAgainstOpposingBond) {
+    // Rounded sigma^2 from the stationary dimer. At unit separation
+    // x = 0x1.e666666666668p-2. Round 2x^2 - x once, then multiply by 24.
+    const LJKernel lj{1, 0x1.8f7c526400380p-1, 2.25, 0};
+    EXPECT_EQ(lj.raw(1., 0., 0.).fpair, -0x1.23d70a3d70a2cp-1);
+}
+
 TEST(LJKernel, CallIsZeroBeyondOwnCutoff) {
     auto lj = make_lj(0.0104, 3.4, 5.0); // LJ cutoff 5
     CoulKernel coul{units::UnitSystem::lj().coulomb_constant(), 0.30,

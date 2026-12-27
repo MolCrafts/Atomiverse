@@ -76,11 +76,12 @@ void validate(const PWIons& ions, const GVectorList& density_modes,
               const FinalBandState& bands, cpu::xc::XCType functional,
               const EwaldSummation& ionic, const Layout& mpi) {
     const auto ng = density_modes.g.size();
-    require(
-        cpu::xc::internal::is_slater_lsda(functional)
-            || cpu::xc::has_pbe_correlation(functional),
-        "PW frozen functional: only qualified LSDA/PZ81/PBE-family semilocal "
-        "models");
+    require(cpu::xc::internal::is_slater_lsda(functional)
+                || cpu::xc::has_pbe_correlation(functional)
+                || functional == cpu::xc::XCType::BLYP,
+            "PW frozen functional: only qualified LSDA/PZ81/BLYP/PBE-family "
+            "semilocal "
+            "models");
     require(
         !ions.species.empty() && !modes.empty()
             && ions.atom_species.size() == ions.positions.size()

@@ -53,9 +53,11 @@ rejected.
 
 Register all rules that share an atom on one `FixRattle` so they are solved
 together. Separate RATTLE observers must constrain disjoint sets of atoms.
+A nonfinite position or velocity residual fails the projection, even if
+every other constraint is within tolerance.
 
 This example starts an unequal-mass dimer with a slightly stretched bond
-and a radial velocity. With a complete frame on one CPU rank, the first
+and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical
 forces are computed. It removes relative radial velocity while preserving
 linear momentum. There is no drift impulse for this initial repair.

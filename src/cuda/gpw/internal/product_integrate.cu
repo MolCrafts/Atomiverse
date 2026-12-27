@@ -81,8 +81,23 @@ __global__ void integrate_products_sphere_kernel(
     const DeviceProduct product = products[blockIdx.x];
     __shared__ ProductWindow window;
     __shared__ ProductAxisPoint cache[kProductAxisCacheSize];
-    if (threadIdx.x == 0)
-        window = product_window(grid, product, /*magnitude=*/1.0);
+    if (threadIdx.x == 0) {
+        double magnitude = 1.0;
+        if (product.geom_mag >= 0) {
+            // cpu::gpw::integrate_window_mag samples the wrapped center.
+            long center = 0;
+            for (int d = 0; d < 3; ++d) {
+                const int n = grid.n[d];
+                const long i =
+                    static_cast<long>(floor(product.pc[d] / (grid.L[d] / n)));
+                center = center * n + (i % n + n) % n;
+            }
+            magnitude = product.geom_mag * fmax(fabs(potential[center]), 0.02);
+            if (magnitude < product.eps_drop)
+                magnitude = 0;
+        }
+        window = product_window(grid, product, magnitude, true);
+    }
     __syncthreads();
     PotentialContraction contraction{potential};
     if (window.radius2 > 0.0)
@@ -97,7 +112,9 @@ __global__ void integrate_products_sphere_kernel(
         __syncthreads();
     }
     if (threadIdx.x == 0)
-        acc[blockIdx.x] = sums[0];
+        acc[blockIdx.x] =
+            product.geom_mag >= 0 && fabs(sums[0]) < product.eps_drop ? 0.0
+                                                                      : sums[0];
 }
 
 } // namespace

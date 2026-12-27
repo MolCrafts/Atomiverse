@@ -71,10 +71,12 @@
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
+#include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
@@ -107,6 +109,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "charging_work.h"
 #include "dfield.h"
+#include "qeq.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
@@ -248,10 +251,11 @@ struct MdHandle {
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
-        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>
+                      || std::is_same_v<Wall, cpu::md::FixSmdCvel>) {
             if (!attached_springs_.insert(&wall).second)
-                throw std::invalid_argument(
-                    "FixSpringSelf already attached to MD");
+                throw std::invalid_argument(wall.name()
+                                            + " already attached to MD");
             springs_.push_back(&wall);
         }
         driver.on(ATV::md::Phase::post_force)
@@ -289,8 +293,8 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
-    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
-    std::vector<const cpu::md::FixSpringSelf*> springs_;
+    inline static std::set<const cpu::Bias*> attached_springs_;
+    std::vector<const cpu::Bias*> springs_;
 
     ~MdHandle() {
         for (auto* spring : springs_)
@@ -734,49 +738,7 @@ struct MdPhaseBuilder {
 void bind_md(nb::module_& m) {
     ATV::python::bind_virtual_sites<cpu::md::VirtualSites>(m, "VirtualSites");
 
-    using cpu::md::QEq;
-    nb::class_<QEq>(m, "QEq",
-                    "Fixed-geometry point charges with an inclusive cutoff "
-                    "[length] and constrained qtot [charge].")
-        .def(nb::init<double, double>(), nb::arg("cutoff"),
-             nb::arg("qtot") = 0.)
-        .def(
-            "set_type",
-            [](QEq& self, int type, double chi, double eta) -> QEq& {
-                return self.set_type(type, chi, eta);
-            },
-            nb::arg("type"), nb::arg("chi"), nb::arg("eta"),
-            nb::rv_policy::reference_internal,
-            "Register type_id, electronegativity [energy/charge] and positive "
-            "hardness [energy/charge²]. Return self.")
-        .def(
-            "run",
-            [](QEq& self, nb::object frame,
-               const std::optional<std::string>& style) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = cpu::from_molpy(*ref);
-                const auto name = python::resolve_units(style);
-                {
-                    nb::gil_scoped_release release;
-                    self.run(work, name);
-                }
-                // Full MD write-back would also add velocities, forces and images.
-                const auto* charge = work.span(kAtom_charge).data();
-                const std::vector<double> values(charge,
-                                                 charge + work.nlocal());
-                molrs::frame_set_column_f64(
-                    *ref, "atoms", "charge",
-                    ::rust::Slice<const double>(values.data(), values.size()));
-            },
-            nb::arg("frame"), nb::arg("units") = nb::none(),
-            "Solve a positive-definite hardness matrix in run units (default "
-            "units_style()). Write only atoms.charge in Frame units.")
-        .def_prop_ro("charges", &QEq::charges,
-                     "Charges in row order [run charge].")
-        .def_prop_ro("net_charge", &QEq::net_charge,
-                     "Sum of charges [run charge].")
-        .def_prop_ro("qeq_energy", &QEq::qeq_energy,
-                     "Minimized full QEq objective [run energy].");
+    ATV::python::bind_qeq<cpu::md::QEq>(m, "QEq");
 
     double constraint_tolerance = cpu::md::FixRattle::default_tolerance();
 #ifdef ATV_CUDA_PRECISION_SINGLE
@@ -798,7 +760,8 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::FixRattleParams>(
         m, "FixRattle",
         "RATTLE distance constraints: positions, tangent velocities and "
-        "constraint virial. On one CPU rank, start with run(frame, 0) to "
+        "constraint virial. On one CPU rank or one GPU, start with run(frame, "
+        "0) to "
         "project positions and velocities before the first force evaluation.")
         .def(nb::init<double, double, int>(), nb::arg("dt"),
              nb::arg("tolerance") = constraint_tolerance,
@@ -1160,7 +1123,7 @@ void bind_md(nb::module_& m) {
     nb::class_<ClassicalPolarization, cpu::Component>(
         m, "ClassicalPolarization",
         "Sample the unwrapped charge moment after each MD step. Requires "
-        "atoms.charge and an orthorhombic box. Results use the run units.")
+        "atoms.charge and a positive cell volume. Results use the run units.")
         .def(nb::init<>())
         .def_prop_ro("dipole", &ClassicalPolarization::dipole,
                      "Last dipole (x, y, z) [charge times length].")
@@ -1205,6 +1168,21 @@ void bind_md(nb::module_& m) {
         "occur among owned atoms in the Frame. "
         "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
+        .def(nb::init<double, double, double, double>(), nb::arg("eta"),
+             nb::arg("alpha"), nb::arg("cutoff"), nb::arg("accuracy"),
+             "Neutral xy-periodic slab with open z. Width and split in inverse "
+             "Å, minimum real radius in Å, dimensionless Gaussian tail. "
+             "Includes all electrostatics.")
+        .def_prop_ro("last_matrix", &BO::last_matrix,
+                     "Row-major slab elastance in ascending tag order, run "
+                     "energy/charge².")
+        .def_prop_ro("ion_potentials", &BO::ion_potentials,
+                     "Ionic site potentials in tag order, run energy/charge.")
+        .def_prop_ro("potential_offset", &BO::potential_offset,
+                     "Common slab potential shift in run energy/charge.")
+        .def_prop_ro(
+            "constrained_residual", &BO::constrained_residual,
+            "Maximum slab error after removing the shift, run energy/charge.")
         .def(
             "add_electrode",
             [](BO& bo, int type, double psi) -> BO& {
@@ -1244,8 +1222,9 @@ void bind_md(nb::module_& m) {
                 "Include the electrolyte in the neutrality target.")
         .def("total_charge", &BO::total_charge, nb::arg("group"),
              "Charge [e] by zero-based registration order.")
-        .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
-                     "Absolute net electrode charge [e].")
+        .def_prop_ro(
+            "neutrality_residual", &BO::neutrality_residual,
+            "Absolute electrode charge sum (including ions for slabs) [e].")
         .def_prop_ro("matrix_condition", &BO::matrix_condition,
                      "Diagonal ratio, ignoring mutual coupling.")
         .def_prop_ro("capacitance", &BO::capacitance,
@@ -1338,7 +1317,8 @@ void bind_md(nb::module_& m) {
         "End-of-step diagnostics of the registered constant-potential solver.")
         .def(nb::init<BO*>(), nb::arg("solver"), nb::keep_alive<1, 2>())
         .def_prop_ro("last_condition", &Elastance::last_condition,
-                     "Spectral condition of the SPD elastance matrix.")
+                     "Spectral condition of elastance, restricted to neutral "
+                     "modes for slabs.")
         .def_prop_ro("last_capacitance", &Elastance::last_capacitance,
                      "Last integral capacitance [e/V].");
 
@@ -1797,6 +1777,41 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("device", [](const Viscous&) { return "cpu"; });
     md.def("set_evaluator", &MdHandle::set_wall<Viscous>, nb::arg("viscous"),
            nb::keep_alive<1, 2>());
+    using Pull = cpu::md::FixSmdCvel;
+    nb::class_<Pull>(
+        m, "FixSMD",
+        "Steer the unwrapped center of mass in Verlet with mode='cvel'. "
+        "Use group_mask to match any shared bit in atoms.group_mask, "
+        "type_id for one type, or neither for all atoms. K is "
+        "energy/length², velocity is signed length/time and anchor "
+        "and r0 are lengths. None excludes an axis. Setup advances "
+        "the target once. Continued runs preserve accumulated work.")
+        .def(nb::init<double, double, std::array<std::optional<double>, 3>,
+                      double, std::optional<int>, std::optional<int>,
+                      const std::string&>(),
+             nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"),
+             nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
+             nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
+        .def_prop_ro("device", [](const Pull&) { return "cpu"; })
+        .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
+        .def_prop_ro("force", &Pull::force,
+                     "Total applied force [energy/length].")
+        .def_prop_ro(
+            "projected_force", &Pull::projected_force,
+            "Applied force along the initial direction [energy/length].")
+        .def_prop_ro("current_target", &Pull::current_target,
+                     "Target R used for this force [length].")
+        .def_prop_ro("next_target", &Pull::next_target,
+                     "Advanced target R [length].")
+        .def_prop_ro(
+            "distance", &Pull::distance,
+            "Full anchor distance with omitted coordinates zero [length].")
+        .def_prop_ro("last_energy", &Pull::last_energy,
+                     "Spring energy [energy].")
+        .def_prop_ro("accumulated_work", &Pull::accumulated_work,
+                     "Signed pulling work since setup [energy].");
+    md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"),
+           nb::keep_alive<1, 2>());
     using Spring = cpu::md::FixSpringSelf;
     nb::class_<Spring>(
         m, "FixSpringSelf",
@@ -1812,11 +1827,20 @@ void bind_md(nb::module_& m) {
            nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
-                              "Fixed planar LJ wall in run units. Axis 0/1/2, "
+                              "Fixed planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
-        wall.def(nb::init<int, int, double, double, double, double>(),
-                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
-                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
+        if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
+            wall.def(
+                nb::init<int, int, double, double, double, double, double>(),
+                nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                nb::arg("epsilon"), nb::arg("alpha"), nb::arg("r0"),
+                nb::arg("cutoff"),
+                "Shifted Morse energy with well depth epsilon, inverse length "
+                "alpha and equilibrium distance r0.");
+        else
+            wall.def(nb::init<int, int, double, double, double, double>(),
+                     nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                     nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
             wall.def_prop_ro("last_energy", &Wall::last_energy);
         else {
@@ -1833,6 +1857,7 @@ void bind_md(nb::module_& m) {
     };
     bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
+    bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
     md.def(
         "set_observer", &MdHandle::set_sites, nb::arg("comp"),
@@ -2061,6 +2086,12 @@ void bind_md(nb::module_& m) {
     // eighteen force sources, because `Minimize` exposes the very same names.
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::Tersoff& term) {
+            self.set_local_evaluator(term, "tersoff");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::PairMieCut& pair) {
             self.set_local_evaluator(pair, "mie/cut");
         },
@@ -2069,6 +2100,12 @@ void bind_md(nb::module_& m) {
         "set_evaluator",
         [](MdHandle& self, cpu::PairZBL& pair) {
             self.set_local_evaluator(pair, "zbl");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairSDK& pair) {
+            self.set_local_evaluator(pair, "lj/spica");
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

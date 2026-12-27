@@ -2,7 +2,7 @@
 /// @brief LAMMPS fix_spring_self.cpp (22 Jul 2025), constant stiffness.
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 
-#include <cmath>
+#include "atomiverse/core/internal/spring_self.h"
 #include <stdexcept>
 
 #include "atomiverse/cpu/component/owned_range.h"
@@ -14,18 +14,8 @@ namespace ATV::cpu::md {
 
 FixSpringSelf::FixSpringSelf(double K, std::string direction,
                              std::optional<int> type_id)
-    : k_(K), type_(type_id), axes_{direction.find('x') != std::string::npos,
-                                   direction.find('y') != std::string::npos,
-                                   direction.find('z') != std::string::npos} {
-    if (!std::isfinite(K) || K <= 0)
-        throw std::invalid_argument(
-            "FixSpringSelf: K must be finite and positive");
-    if (direction != "xyz" && direction != "xy" && direction != "xz"
-        && direction != "yz" && direction != "x" && direction != "y"
-        && direction != "z")
-        throw std::invalid_argument(
-            "FixSpringSelf: use xyz, xy, xz, yz, x, y or z");
-}
+    : k_(K), type_(type_id),
+      axes_(ATV::md::internal::spring_axes(K, direction)) {}
 
 void FixSpringSelf::build(const BuildContext& ctx) {
     if (owner_)
