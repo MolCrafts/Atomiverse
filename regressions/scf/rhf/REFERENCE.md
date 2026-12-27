@@ -1152,11 +1152,11 @@ The back-transform and physical convergence checks are unchanged.
 
 The CPU gradient assigns both symmetric entries of each one-electron AO
 pair to one worker. For attraction to nucleus C, translation gives
-∂C V = −(∂A V + ∂B V). Each basis derivative therefore contributes to
-its own atom and with opposite sign to C. If that atom is C the two
-terms cancel before evaluation. This takes at most two center derivatives
-per primitive pair and nucleus. Overlap and kinetic terms on one atom
-likewise vanish.
+∂C V = −(∂A V + ∂B V). At each quadrature root,
+`CoreDerivatives::cartesian_pair` computes both basis derivatives and
+accumulates their negative sum for C. The gradient adds contributions
+that belong to the same atom. Overlap and kinetic derivatives vanish
+when both basis centers move together.
 
 For a quartet on one atom the total derivative is zero. With three
 shells on one atom and one on another, evaluate only the lone shell
