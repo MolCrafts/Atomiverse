@@ -38,6 +38,7 @@
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::VoronoiVolume
 ::: ATV::cuda::Ewald2D
 ::: ATV::cuda::GbObc2
 ::: ATV::cuda::md::FixAddForce

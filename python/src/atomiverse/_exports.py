@@ -185,6 +185,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential", "cpu::pw::UpfPseudopotential"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet", "cpu::md::VelocityVerlet"),
     "VolumeMove": ("atomiverse.montecarlo", "VolumeMove", "cpu::mc::VolumeMove"),
+    "VoronoiVolume": ("atomiverse.md", "VoronoiVolume", "cpu::VoronoiVolume"),
     "Widom": ("atomiverse.montecarlo", "Widom", "cpu::Widom"),
     "WidomPotential": ("atomiverse.montecarlo", "WidomPotential", "cpu::WidomPotential"),
     "XYZ": ("atomiverse.recorder", "XYZ", "cpu::XyzRecorder"),

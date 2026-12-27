@@ -179,6 +179,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "units_style": ("atomiverse.md", "units_style"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
     "VolumeMove": ("atomiverse.montecarlo", "VolumeMove"),
+    "VoronoiVolume": ("atomiverse.md", "VoronoiVolume"),
     "Widom": ("atomiverse.montecarlo", "Widom"),
     "WidomPotential": ("atomiverse.montecarlo", "WidomPotential"),
     "XYZ": ("atomiverse.recorder", "XYZ"),

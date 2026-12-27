@@ -20,4 +20,5 @@ InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 QEq = _cpp.QEq
 VirtualSites = _cpp.VirtualSites
+VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum
