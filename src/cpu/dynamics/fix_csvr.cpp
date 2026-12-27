@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/device/team.h"
 
 #include <algorithm>
 #include <array>
@@ -130,10 +131,12 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx) {
 
     // Group mass, momentum and Σ m v², plus Σ m v² of every atom (the
     // conserved quantity), over owned atoms, then MPI-summed.
-    double gm = 0.0, gpx = 0.0, gpy = 0.0, gpz = 0.0, gmvv = 0.0, amvv = 0.0;
-#pragma omp parallel for schedule(static)                                      \
-    reduction(+ : gm, gpx, gpy, gpz, gmvv, amvv)
-    for (int i = 0; i < n; ++i) {
+    // As in VelocityVerlet, avoid even an inactive OpenMP region when
+    // the work fits on the calling thread.
+    constexpr int kRowsPerThread = 4096;
+    const int team = device::team_for(n, kRowsPerThread);
+    const auto accumulate = [&](int i, double& gm, double& gpx, double& gpy,
+                                double& gpz, double& gmvv, double& amvv) {
         const double m = sp_mass[i];
         const double vx = sp_vx[i], vy = sp_vy[i], vz = sp_vz[i];
         const double mvv = m * (vx * vx + vy * vy + vz * vz);
@@ -145,6 +148,16 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx) {
             gpz += m * vz;
             gmvv += mvv;
         }
+    };
+    double gm = 0.0, gpx = 0.0, gpy = 0.0, gpz = 0.0, gmvv = 0.0, amvv = 0.0;
+    if (team == 1) {
+        for (int i = 0; i < n; ++i)
+            accumulate(i, gm, gpx, gpy, gpz, gmvv, amvv);
+    } else {
+#pragma omp parallel for schedule(static) num_threads(team)                    \
+    reduction(+ : gm, gpx, gpy, gpz, gmvv, amvv)
+        for (int i = 0; i < n; ++i)
+            accumulate(i, gm, gpx, gpy, gpz, gmvv, amvv);
     }
     std::array<double, 6> sums{gm, gpx, gpy, gpz, gmvv, amvv};
 #ifdef ATV_HAS_MPI
@@ -176,28 +189,36 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx) {
         ke, ke_bar, static_cast<double>(n_dof_), dt_, tau_, noise);
     const double alpha = std::sqrt(alpha2);
 
+    const auto rescale = [&](auto update) {
+        if (team == 1) {
+            for (int i = 0; i < n; ++i)
+                update(i);
+        } else {
+#pragma omp parallel for schedule(static) num_threads(team)
+            for (int i = 0; i < n; ++i)
+                update(i);
+        }
+    };
     if (bias_ == ATV::md::TemperatureBias::Com) {
         // v ← v_cm + α (v − v_cm): remove_bias, scale, restore_bias.
         const double vcx = s.p[0] / s.mass, vcy = s.p[1] / s.mass,
                      vcz = s.p[2] / s.mass;
         const double shift = 1.0 - alpha;
-#pragma omp parallel for schedule(static)
-        for (int i = 0; i < n; ++i) {
+        rescale([&](int i) {
             if (sp_type != nullptr && !in_group_(sp_type[i]))
-                continue;
+                return;
             sp_vx[i] = alpha * sp_vx[i] + shift * vcx;
             sp_vy[i] = alpha * sp_vy[i] + shift * vcy;
             sp_vz[i] = alpha * sp_vz[i] + shift * vcz;
-        }
+        });
     } else {
-#pragma omp parallel for schedule(static)
-        for (int i = 0; i < n; ++i) {
+        rescale([&](int i) {
             if (sp_type != nullptr && !in_group_(sp_type[i]))
-                continue;
+                return;
             sp_vx[i] *= alpha;
             sp_vy[i] *= alpha;
             sp_vz[i] *= alpha;
-        }
+        });
     }
 
     // Bussi Eq. 15 / LAMMPS `energy += ekin_old (1 − λ²)`.
