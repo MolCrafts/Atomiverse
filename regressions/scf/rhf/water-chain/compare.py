@@ -20,6 +20,31 @@ def compare(reference, other):
     return result
 
 
+def check_fixed_density(pin, case):
+    """Compare the same determinant with one and eight derivative J/K threads."""
+    mode, threads = case["mode"], case["threads"]
+    if (
+        case["cached"] != (mode == "cached")
+        or case["group"] != ("C1" if "width" in case else "C2v")
+        or case["physical_commutator"] >= pin["commutator_tol"]
+        or case["alternate_jk_threads"] != (8 if threads == 1 else 1)
+        or not 2 <= len(case["history"]) <= pin["max_cycle"]
+        or not case["history"][-1].get("canonical_check")
+        or any(
+            step["delta"] >= pin["tol"]
+            or step["density"] >= pin["density_tol"]
+            or step["commutator"] >= pin["commutator_tol"]
+            for step in case["history"][-2:]
+        )
+    ):
+        raise ValueError(f"Inconsistent diagnostics for {mode}, {threads} threads")
+    result = dict(mode=mode, threads=threads)
+    result["passed"] = bool(
+        check_forces(case, np.asarray(case["alternate_jk_au"]), result)
+    )
+    return result
+
+
 if __name__ == "__main__":
     directory = Path(__file__).parent
     archive = observations(directory / "pyscf.jsonl")
@@ -43,29 +68,8 @@ if __name__ == "__main__":
         summary["failures"] = failures
         valid = {k: v for k, v in runs.items() if "error" not in v}
         fixed_density = []
-        for (mode, threads), case in valid.items():
-            if (
-                case["cached"] != (mode == "cached")
-                or case["group"] != ("C1" if "width" in case else "C2v")
-                or case["physical_commutator"] >= pin["commutator_tol"]
-                or case["alternate_jk_threads"] != (8 if threads == 1 else 1)
-                or len(case["history"]) > pin["max_cycle"]
-                or not case["history"][-1].get("canonical_check")
-                or any(
-                    step["delta"] >= pin["tol"]
-                    or step["density"] >= pin["density_tol"]
-                    or step["commutator"] >= pin["commutator_tol"]
-                    for step in case["history"][-2:]
-                )
-            ):
-                raise ValueError(
-                    f"Inconsistent diagnostics for {key}, {mode}, {threads}"
-                )
-            result = dict(mode=mode, threads=threads)
-            result["passed"] = bool(
-                check_forces(case, np.asarray(case["alternate_jk_au"]), result)
-            )
-            fixed_density.append(result)
+        for case in valid.values():
+            fixed_density.append(check_fixed_density(pin, case))
         summary["fixed_density"] = fixed_density
         pairs = [
             dict(left=a, right=b, **compare(valid[a], valid[b]))

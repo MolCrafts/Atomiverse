@@ -236,3 +236,35 @@ The compact eight-thread cached run passed its canonical check after
 41 cycles. The one-thread cached run needed a check beyond the budget
 of 200 and was rejected. The other three compact observations disagreed
 by up to 5.31056e-9 relative. These runs do not certify replacement pins.
+
+### Incremental cached J/K and fixed-density derivative check
+
+The precision command above now uses a second PySCF RHF object to
+own the packed integrals for the cached path. Its bound `get_jk` supplies
+the original solver. This keeps the solver's own `_eri` empty so that
+`scf.hf.SCF.get_veff` uses the same incremental update on both paths.
+Linearity gives V[D] = V[D₀] + V[D − D₀] for V = J − K/2. The
+physical commutator still uses a fresh full-density contraction.
+
+For each converged determinant the driver calls PySCF `grad_elec` twice.
+Only the second `Gradients.get_jk` call changes OpenMP thread count
+(one to eight or eight to one). The same nuclear gradient and projection
+apply to both. The study saves the second force as `alternate_jk_au`.
+The comparator checks it against the first with the same component
+limits, separately from comparisons between independently solved cases.
+Regenerate the study file before using this check.
+
+All 44 PySCF 2.15.1 solves passed both convergence checks. The compact
+cached solves took 48 and 28 ordinary cycles at one and eight threads.
+Only the dimer passed certification. For 30 waters the one-thread cached
+and direct x forces on atom 43 were 1.2638497968370858e-9 and
+1.2638504802320953e-9 Ha/Bohr, differing by 5.40725e-7 relative.
+Holding the eight-thread direct orbitals fixed gave 1.2638501836184816e-9
+and 1.2638501076185034e-9 Ha/Bohr with eight and one derivative threads.
+The relative difference of 6.01337e-8 alone exceeds the limit.
+The compact case also failed this fixed-density check at 1.18620e-9.
+
+PySCF's `scf/_vhf.py` converts the real density to double for the
+contraction and `gto/moleintor.py` supplies double Cartesian integrals.
+Extended final reductions cannot establish the missing precision in
+those inputs or contractions. No replacement record is certified.
