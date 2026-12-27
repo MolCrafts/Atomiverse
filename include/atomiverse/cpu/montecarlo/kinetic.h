@@ -93,7 +93,9 @@ class StateTransitions final : public Event {
                       Transaction& transaction) override;
 
   private:
+    /// @cond
     friend class ATV::cuda::mc::KMC;
+    /// @endcond
     struct Channel {
         std::int64_t id;
         std::int64_t destination;
