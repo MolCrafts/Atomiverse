@@ -170,7 +170,7 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges) {
             // MD setup refreshes the force, virial, energy components and
             // post-CSVR kinetic tensor without advancing either bath.
             [&](int slot, Frame& f) { programs_[slot]->run(f, 0); }, attempts_,
-            accepts_);
+            accepts_, r + 1 == n_exchanges);
     }
     auto ordered = internal::ordered_output(*band_, frame);
     if (ordered.empty())
