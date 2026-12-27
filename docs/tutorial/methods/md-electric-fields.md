@@ -357,7 +357,7 @@ The vectors are snapshots of the last completed step in the run units.
 Keep the same frame for continuation so the signed int32 columns `ix`, `iy`
 and `iz` follow periodic crossings. Each missing image column starts at zero.
 For a wrapped initial configuration supply the image counts needed to
-recover the original positions. See the [two-charge crossing example](../../../regressions/md/classical-polarization/REFERENCE.md).
+recover the original positions. See the [two-charge crossing example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/classical-polarization/REFERENCE.md).
 
 ## finite-field-single-electrode — Finite field with a single electrode (Dufils) {#finite-field-single-electrode}
 
