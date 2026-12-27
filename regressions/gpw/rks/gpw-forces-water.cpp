@@ -74,6 +74,7 @@ int run() {
     cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
     cpu::Evaluate driver;
+    driver.set_units("electronic");
     driver.on(evaluate::Phase::evaluate).add_ref(eval);
     driver.enable_profiling(ATV::ProfileLevel::off);
     driver.build();

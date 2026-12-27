@@ -375,3 +375,8 @@ def test_occupied_only_spectral_edges(h, spin):
 def test_build_isolated_multigrid(h):
     method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=2, rel_cutoff=60)
     method.build(hydrogen())
+
+
+def test_build_mt_wrap_requires_isolation(h):
+    with pytest.raises(ValueError, match="mt_wrap_products"):
+        GpwDft([h], 80, "PBE", mt_wrap_products=True).build(hydrogen())

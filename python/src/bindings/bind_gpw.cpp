@@ -55,7 +55,7 @@ struct PeriodicGpw {
                 std::vector<double> weights, int alpha, int beta, double width,
                 int extra, double mix, double residual, bool grid_local,
                 bool gamma_centered, bool time_reversal, bool nonperiodic,
-                int ngrids, double rel_cutoff)
+                int ngrids, double rel_cutoff, bool mt_wrap_products)
         : solver(std::move(kinds), cutoff, xc_from_name(xc)) {
         require_gpw_xc(solver.xc);
         if (solver.kinds.empty())
@@ -103,6 +103,7 @@ struct PeriodicGpw {
             throw std::invalid_argument(
                 "Require ngrids >= 1 and positive finite rel_cutoff");
         solver.nonperiodic = nonperiodic;
+        solver.mt_wrap_products = mt_wrap_products;
         solver.ngrids = ngrids;
         solver.rel_cutoff = rel_cutoff;
     }
@@ -172,6 +173,7 @@ void bind_gpw(nb::module_& m) {
     nb::class_<PeriodicGpw>(
         m, "GpwDft",
         "GPW with ngrids density grids and rel_cutoff in Ry. For isolated "
+        "MT, mt_wrap_products=True reproduces CP2K tail wrapping. For "
         "Gamma-only MT set nonperiodic=True and pad every face by at least 15% "
         "of the cell edge. cutoff_ry is in Ry, tol in Ha and eps_default is "
         "the "
@@ -188,7 +190,7 @@ void bind_gpw(nb::module_& m) {
                       int, int, double, std::array<int, 3>,
                       std::vector<std::array<double, 3>>, std::vector<double>,
                       int, int, double, int, double, double, bool, bool, bool,
-                      bool, int, double>(),
+                      bool, int, double, bool>(),
              nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
              nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
              nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
@@ -201,7 +203,8 @@ void bind_gpw(nb::module_& m) {
              nb::arg("local_pp_on_grid") = true,
              nb::arg("k_gamma_centered") = false,
              nb::arg("k_time_reversal") = true, nb::arg("nonperiodic") = false,
-             nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.)
+             nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.,
+             nb::arg("mt_wrap_products") = false)
         .def_prop_ro(
             "xc",
             [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })

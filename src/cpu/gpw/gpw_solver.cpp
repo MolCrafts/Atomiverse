@@ -872,7 +872,7 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
                                    GpwGridTables tables, int product_levels,
                                    double rel_cutoff, double progression_factor,
                                    std::span<const double> subgrid_cutoffs_ry,
-                                   bool commensurate)
+                                   bool commensurate, bool mt_wrap_products)
     : atoms(std::move(geometry_atoms)), cell(edges),
       ao(atoms, cell.data(), periodic, eps) {
     if (!subgrid_cutoffs_ry.empty() && product_levels == 1)
@@ -887,7 +887,8 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
                                   product_rel_cutoff, eps, periodic,
-                                  tables == GpwGridTables::screened_products);
+                                  tables == GpwGridTables::screened_products,
+                                  mt_wrap_products);
         grid = product_grid.levels.front();
     } else {
         grid = make_uniform_grid(cell.data(), cutoff_ry);
@@ -5453,6 +5454,9 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
+    if (mt_wrap_products && !nonperiodic)
+        throw std::invalid_argument(
+            "GpwDft::build: mt_wrap_products requires nonperiodic=true");
     if (ngrids < 1)
         throw std::invalid_argument("GpwDft::build: ngrids must be >= 1");
     if (ngrids > 1 && !std::isfinite(rel_cutoff))
@@ -5726,7 +5730,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,
-        progression_factor, subgrid_cutoffs_ry, commensurate);
+        progression_factor, subgrid_cutoffs_ry, commensurate, mt_wrap_products);
     if (kpath)
         geometry->assemble_bloch_grid(
             internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
@@ -6151,6 +6155,7 @@ GpwDft GpwDftAccess::clone(const GpwDft& m) {
     p.lindep_threshold = m.lindep_threshold;
     p.level_shift = m.level_shift;
     p.nonperiodic = m.nonperiodic;
+    p.mt_wrap_products = m.mt_wrap_products;
     p.local_pp_on_grid = m.local_pp_on_grid;
     p.d3 = m.d3;
     p.d3bj = m.d3bj;

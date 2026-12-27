@@ -432,7 +432,8 @@ double product_radius(double gw, double p, int Ltot, double eps) {
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,
-                          bool periodic, bool screen_orbitals) {
+                          bool periodic, bool screen_orbitals,
+                          bool mt_wrap_products) {
     const double orbital_eps = std::sqrt(eps);
     const double density_eps = eps;
     eps *= kProductMassMargin; // whole-product drops discard integrated mass
@@ -781,7 +782,7 @@ ProductSet build_products(const MultiGrid& mg,
                 const PrimRef& A = ps.prims[static_cast<std::size_t>(ua)];
                 const PrimRef& B = ps.prims[static_cast<std::size_t>(ub)];
                 GridProduct& prod = dst[w++];
-                prod.periodic = periodic;
+                prod.periodic = periodic || mt_wrap_products;
                 prod.p = b.p;
                 prod.k = b.k;
                 prod.ua = ua;

@@ -349,6 +349,8 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree].
     bool nonperiodic = false;       ///< isolated (MT) Poisson solver.
+    /// @brief Wrap home-pair tails like CP2K with MT electrostatics. No image pairs are added.
+    bool mt_wrap_products = false;
     /// @brief Collocate the local short-range GTH term on the density grid.
     /// Set false to integrate it analytically. With k-points this also
     /// screens primitive pairs at sqrt(eps_default) and uses shared Gaussian
