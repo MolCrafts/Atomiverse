@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 
-from atomiverse import BondHarmonic
+from atomiverse import BondHarmonic, units
 from atomiverse.path import Rpmd
 
 
@@ -70,3 +70,42 @@ def test_run_rejects_mismatched_beads():
     d.initialize([f, other])
     with pytest.raises(ValueError, match="masses"):
         d.run(f, 0)
+
+
+def test_bead_keeps_original_inputs_after_centroid_edits():
+    f = pair(0.0)
+    ring = Rpmd(2, 1.0, 0.01, units="lj")
+    ring.run(f, 0)
+    f["atoms"]["mass"][0] = 99.0
+    f["atoms"]["tag"][0] = 42
+    snapshot = ring.bead(0)
+    assert snapshot["atoms"]["mass"][0] == 1.0
+    assert snapshot["atoms"]["tag"][0] == 11
+    snapshot["atoms"]["mass"][0] = 5.0
+    assert ring.bead(0)["atoms"]["mass"][0] == 1.0
+
+
+def test_run_uses_common_lj_reference():
+    refs = [
+        units.ReducedReference("Ar", 6.6335209e-26, 3.4e-10, energy)
+        for energy in (1.654017e-21, 6.616068e-21)
+    ]
+    frames = [pair(x) for x in (0.0, -0.2, 0.2)]
+    springs = []
+    for ref in refs:
+        for f in frames:
+            units.annotate(f, "lj", reference=ref)
+        ring = Rpmd(2, 0.7, 0.001, units="lj")
+        ring.initialize(frames[1:])
+        ring.run(frames[0], 0)
+        springs.append(ring.spring)
+    assert springs[0] > 0
+    assert springs[1] == pytest.approx(4 * springs[0], rel=1e-12)
+
+    units.annotate(frames[0], "lj", reference=refs[0])
+    with pytest.raises(ValueError, match="unchanged"):
+        ring.run(frames[0], 0)
+    other = Rpmd(2, 0.7, 0.001, units="lj")
+    other.initialize(frames[1:])
+    with pytest.raises(ValueError, match="reference"):
+        other.run(frames[0], 0)

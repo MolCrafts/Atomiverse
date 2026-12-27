@@ -8,15 +8,15 @@
 using namespace ATV;
 namespace {
 struct RpmdHandle {
-    units::UnitSystem system;
+    units::Style style;
     cpu::path::Rpmd driver;
     cpu::Frame work;
     cpu::FrameInputSnapshot written;
-    nb::object owner;
+    nb::object owner, bead_template;
     RpmdHandle(int p, double temperature, double dt, double trap,
-               const std::optional<std::string>& style)
-        : system(units::from_style(python::resolve_units(style))),
-          driver(p, temperature, dt, trap, system) {}
+               const std::optional<std::string>& name)
+        : style(python::resolve_units(name)),
+          driver(p, temperature, dt, trap, units::from_style(style)) {}
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
         for (auto bead : beads)
@@ -27,16 +27,21 @@ struct RpmdHandle {
     void run(nb::object frame, BigInt steps) {
         auto ref = borrow_molpy_frame(frame);
         auto incoming = cpu::from_molpy(*ref);
-        units::require_frame_units(incoming, system.style);
+        units::require_frame_units(incoming, style);
         if (owner.is_valid()) {
             if (!owner.is(frame)
+                || units::reduced_reference(work)
+                       != units::reduced_reference(incoming)
                 || written.changes(incoming,
                                    cpu::FrameInputSnapshot::state_input)
                        != InputChange::None)
                 throw std::invalid_argument(
                     "Rpmd: continue on the same unchanged Frame");
-        } else
+        } else {
+            // to_molpy writes results onto existing input columns.
+            bead_template = frame.attr("copy")();
             work = std::move(incoming);
+        }
         driver.run(work, steps);
         cpu::to_molpy(work, *ref);
         owner = frame;
@@ -70,7 +75,7 @@ void bind_rpmd(nb::module_& m) {
             "bead",
             [](H& h, int index) {
                 auto& f = h.driver.bead(index);
-                auto copy = h.owner.attr("copy")();
+                auto copy = h.bead_template.attr("copy")();
                 cpu::to_molpy(f, *borrow_molpy_frame(copy));
                 return copy;
             },

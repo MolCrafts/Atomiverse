@@ -3326,11 +3326,15 @@ print(ring.steps, ring.total_energy, ring.bead(0)["atoms"]["x"])
 
 Omit `initialize` to copy the input positions and velocities to every bead.
 Provide positive masses and matching atom order, tags, topology, units and
-nonperiodic boxes. Masses can differ between atoms. Continue on the same
+nonperiodic boxes. Masses can differ between atoms. If you annotate the
+centroid with an LJ reference, use the same reference on every bead and
+throughout the run. Its mass, length and energy scales set the reduced
+Planck constant used for the springs. Continue on the same
 unchanged Frame. A zero-step call publishes the initial observables.
 The centroid receives mean positions, velocities, physical forces and potential
 energy. `bead(i)` returns a detached Frame with the physical force and potential
-at that copy. `kinetic`, `spring`, `potential` and `total_energy` are sums
+at that copy. Later centroid edits leave bead inputs unchanged.
+`kinetic`, `spring`, `potential` and `total_energy` are sums
 over the ring in run energy units.
 
 The default is free motion. A positive `k_external` adds an isotropic

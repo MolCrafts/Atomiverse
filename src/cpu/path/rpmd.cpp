@@ -82,6 +82,10 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                    != InputChange::None))
         throw std::invalid_argument(
             "Rpmd: continue on the same unchanged Frame");
+    const auto reference = units::reduced_reference(frame);
+    if (owner_ && units::reduced_reference(band_->frame(0)) != reference)
+        throw std::invalid_argument(
+            "Rpmd: continue with unchanged LJ reference");
     int n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("Rpmd: supply atoms");
@@ -116,6 +120,9 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                 throw std::invalid_argument(
                     "Rpmd: match bead tags, masses, topology and box");
             validate(f);
+            if (units::reduced_reference(f) != reference)
+                throw std::invalid_argument(
+                    "Rpmd: match the centroid LJ reference on every bead");
         }
         std::vector<double> ids(p_);
         std::iota(ids.begin(), ids.end(), 0.);
@@ -125,15 +132,16 @@ void Rpmd::run(Frame& frame, BigInt steps) {
             for (int b = 0; b < p_; ++b)
                 band_->frame(b) = initial_[b];
     }
-    const double scale = units_.kinetic_energy.scale();
+    const auto system = units::for_frame(units_, frame);
+    const double scale = system.kinetic_energy.scale();
     const double omega2 =
-        p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., units_)
+        p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system)
         / scale;
     std::vector<std::unique_ptr<BondPass>> passes;
     if (!K_.empty()) {
         for (int b = 0; b < p_; ++b) {
             auto& pass = passes.emplace_back(
-                std::make_unique<BondPass>(K_, r0_, units_));
+                std::make_unique<BondPass>(K_, r0_, system));
             pass->setup_pass(band_->frame(b));
             if (!owner_)
                 pass->evaluate(0);
