@@ -57,7 +57,19 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
-    f.meta.get(kEnergy) += last_u_;
+    // Share output handles across windows on this thread. Resolve optional
+    // fields only on demand, including when the request changes mid-run.
+    struct Outputs {
+        std::uint64_t revision;
+        MetaRef<double> energy;
+        MetaRef<MetaF64x6> stress;
+        const Block* owner;
+        Span<double> fx, fy, fz;
+    };
+    static thread_local Outputs out{};
+    if (out.revision != f.row_revision() || out.energy.stale())
+        out = {f.row_revision(), f.meta.ref(kEnergy), {}, nullptr, {}, {}, {}};
+    out.energy.get() += last_u_;
     const double scale = -k_ * d;
     if (stress) {
         md::Voigt6 virial;
@@ -76,13 +88,23 @@ void HarmonicBias::launch(const LaunchContext& ctx) {
         } else {
             tuple.geometry.virial(tuple.count, scale, virial.v);
         }
-        virial.flush_to(f.meta.get(kStress));
+        if (!out.stress.data())
+            out.stress = f.meta.ref(kStress);
+        virial.flush_to(out.stress.get());
     }
     if (!force)
         return;
-    auto* fx = f.span(kAtom_fx).data();
-    auto* fy = f.span(kAtom_fy).data();
-    auto* fz = f.span(kAtom_fz).data();
+    auto& atoms = f.block(kAtom_fx.block);
+    if (out.owner != &atoms || out.fx.stale()) {
+        out.owner = nullptr;
+        out.fx = atoms.span(kAtom_fx);
+        out.fy = atoms.span(kAtom_fy);
+        out.fz = atoms.span(kAtom_fz);
+        out.owner = &atoms;
+    }
+    auto* fx = out.fx.data();
+    auto* fy = out.fy.data();
+    auto* fz = out.fz.data();
     const int n = compact_ ? tuple.count : f.nlocal();
     for (int i = 0; i < n; ++i) {
         const auto* g =

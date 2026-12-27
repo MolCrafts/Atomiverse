@@ -182,6 +182,18 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
     revision = frame.row_revision();
 }
 
+// All tuple sizes read the same three columns. The process-unique row
+// revision guards Frame lifetime, while the Block generation also catches
+// column replacements that leave the tags and row numbering intact.
+struct TuplePositions {
+    std::uint64_t revision;
+    const Block* owner;
+    std::uint64_t generation;
+    Span<const double> x, y, z;
+};
+
+inline thread_local TuplePositions tuple_positions{};
+
 template <int N>
 Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
               std::uint64_t& revision, bool derivatives) {
@@ -189,8 +201,19 @@ Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         throw std::runtime_error("CV: build() not called");
     if (revision != frame.row_revision())
         resolve(frame, tags, rows, revision);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
-               z = frame.span(kAtom_z);
+    const auto& atoms = frame.block(kAtom_x.block);
+    auto& columns = tuple_positions;
+    if (columns.revision != revision || columns.owner != &atoms
+        || columns.generation != atoms.generation())
+        columns = {revision,
+                   &atoms,
+                   atoms.generation(),
+                   atoms.span(kAtom_x),
+                   atoms.span(kAtom_y),
+                   atoms.span(kAtom_z)};
+    const auto* x = columns.x.data();
+    const auto* y = columns.y.data();
+    const auto* z = columns.z.data();
     Tuple result{};
     result.count = N;
     double r[N][3];
