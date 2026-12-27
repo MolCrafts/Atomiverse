@@ -6,8 +6,9 @@ require_domain(__name__, "path")
 
 EigenvectorFollowing = require_cpp().EigenvectorFollowing
 NEB = require_cpp().NEB
+SaddleConverged = require_cpp().SaddleConverged
 StringMethod = require_cpp().StringMethod
-__all__ = ["EigenvectorFollowing", "NEB", "StringMethod"]
+__all__ = ["EigenvectorFollowing", "NEB", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

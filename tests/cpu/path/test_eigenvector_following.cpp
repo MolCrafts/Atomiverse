@@ -83,4 +83,29 @@ TEST(EigenvectorFollowing, RunRejectsInconsistentTrialsWithoutPublishingThem) {
     EXPECT_EQ(f.meta.get(kStress)[0], 3);
     EXPECT_NEAR(search.curvature(), -2, 1e-12);
 }
+
+TEST(EigenvectorFollowing, RunPublishesAcceptedFieldsInPlace) {
+    cpu::Frame f(1);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_x)[0] = .05;
+    f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 0;
+    EigenvectorFollowing search(.125);
+    const auto* x = f.span(kAtom_x).data();
+    const auto* fx = f.span(kAtom_fx).data();
+    search.set_force_fn([](cpu::Frame& image) {
+        const double q = image.span(kAtom_x)[0];
+        image.meta.get(kEnergy) = 1 - q * q;
+        image.meta.get(kStress)[0] = 3 + q;
+        image.span(kAtom_fx)[0] = 2 * q;
+        image.span(kAtom_fy)[0] = -2 * image.span(kAtom_y)[0];
+        image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
+    });
+    ASSERT_EQ(search.run(f, 1), 1);
+    EXPECT_EQ(f.span(kAtom_x).data(), x);
+    EXPECT_EQ(f.span(kAtom_fx).data(), fx);
+    EXPECT_NEAR(f.span(kAtom_x)[0], 0, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+    EXPECT_NEAR(f.meta.get(kEnergy), 1, 1e-12);
+    EXPECT_NEAR(f.meta.get(kStress)[0], 3, 1e-12);
+}
 } // namespace

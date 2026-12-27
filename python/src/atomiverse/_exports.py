@@ -225,6 +225,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "RTSample": ("atomiverse.scf", "RTSample", "scf::RTSample"),
     "RTTDHF": ("atomiverse.scf", "RTTDHF", "cpu::scf::RTTDHF"),
     "RTTrajectory": ("atomiverse.scf", "RTTrajectory", "scf::RTTrajectory"),
+    "SaddleConverged": ("atomiverse.path", "SaddleConverged", "cpu::path::SaddleConverged"),
     "SelectedCI": ("atomiverse.scf", "SelectedCI", "cpu::scf::SelectedCI"),
     "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult", "cpu::scf::SelectedCIResult"),
     "set_units": ("atomiverse.md", "set_units", "Driver::set_units default"),

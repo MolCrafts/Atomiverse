@@ -6,13 +6,16 @@
 #include "molpy_frame_bridge.h"
 #include <limits>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
-namespace {
+namespace ATV::python {
 struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
     using EigenvectorFollowing::EigenvectorFollowing;
     bool running = false;
-    ATV::BigInt search(nb::object input, ATV::BigInt budget, nb::callable fn) {
+    ATV::BigInt search(nb::object input, ATV::BigInt budget, nb::callable fn,
+                       cpu::path::SaddleConverged* criterion = nullptr,
+                       std::string_view units = {}) {
         using namespace ATV;
         if (running)
             throw std::runtime_error("EigenvectorFollowing already running");
@@ -36,6 +39,13 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                 std::ranges::copy(values, frame.span(key).data());
             }
         }
+        if (!units.empty()
+            && nb::cast<bool>(
+                input.attr("meta").attr("__contains__")("units_style"))
+            && nb::cast<std::string>(input.attr("meta")["units_style"])
+                   != units)
+            throw std::invalid_argument(
+                "Match Minimize units to the Frame for EigenvectorFollowing");
         auto prototype = input.attr("copy")();
         auto base = borrow_molpy_frame(prototype);
         const auto n = static_cast<size_t>(frame.nlocal());
@@ -101,12 +111,13 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                 self.running = false;
             }
         } guard{*this};
-        auto result = run(frame, budget);
+        auto result =
+            criterion ? run(frame, budget, *criterion) : run(frame, budget);
         cpu::to_molpy(frame, *src);
         return result;
     }
 };
-void bind_eigenvector_following(nb::module_& m) {
+inline void bind_eigenvector_following(nb::module_& m) {
     using E = PythonFollowing;
     // A Python callback can capture its search. Store it in the instance
     // dictionary so Python can see and collect that reference cycle.
@@ -148,5 +159,10 @@ void bind_eigenvector_following(nb::module_& m) {
                      [](const E& self) { return self.gradient_norm(); })
         .def_prop_ro("curvature",
                      [](const E& self) { return self.curvature(); });
+    nb::class_<cpu::path::SaddleConverged>(
+        m, "SaddleConverged",
+        "Require stationarity and a single negative curvature on the followed "
+        "mode.")
+        .def(nb::init<const E&>(), nb::arg("search"), nb::keep_alive<1, 2>());
 }
-} // namespace
+} // namespace ATV::python

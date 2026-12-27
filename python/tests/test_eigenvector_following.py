@@ -4,7 +4,7 @@ import molpy
 import numpy as np
 import pytest
 
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
@@ -126,3 +126,29 @@ def test_curvature_uses_stored_probe_distances():
     method.set_force_fn(force)
     method.run(frame, 0)
     assert method.curvature == pytest.approx(-2, abs=1e-12)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_certifies_only_the_followed_saddle():
+    from atomiverse import Minimize, MinimizeResult, SaddleConverged
+
+    frame = geometry()
+    search = EigenvectorFollowing()
+    driver = Minimize(units="metal").set_optimizer(search)
+    with pytest.raises(ValueError, match="SaddleConverged"):
+        driver.run(frame, 0)
+    driver.add_criterion(SaddleConverged(search))
+
+    def quadratic(image):
+        atoms = image["atoms"]
+        image.meta["energy"] = 0.0
+        for key in "xyz":
+            atoms["f" + key] = (sign if key == "x" else -2) * atoms[key]
+
+    search.set_force_fn(quadratic)
+    for sign in (-2, 2):
+        result = driver.run(frame, 0)
+        assert isinstance(result, MinimizeResult)
+        assert result.iterations == 0
+        assert result.converged == search.converged == (sign == 2)
+        assert result.stop_reason == ("index_one_saddle" if sign == 2 else "")

@@ -128,6 +128,24 @@ assert search.converged
 print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
 ```
 
+To use the same search through `Minimize`, replace the standalone
+`steps = search.run(...)` and the lines after it with the following.
+
+```python
+from atomiverse import Minimize, SaddleConverged
+
+opt = Minimize(units="metal").set_optimizer(search)
+opt.add_criterion(SaddleConverged(search))
+result = opt.run(frame, 80)
+assert result.converged and result.stop_reason == "index_one_saddle"
+print(result.iterations, frame.meta["energy"], search.spectrum)
+```
+
+Use the same search instance for both registrations. The criterion checks
+its gradient and curvature tolerances even at zero moves. Match the Frame
+units and run locally with the search's force callback alone. Additional
+Minimize evaluators, phase registrations and criteria are unsupported.
+
 Each call receives an isolated Frame. Write fresh energy and all three
 physical force columns in its units, preserving positions and atom order.
 The last accepted point retains the physical forces, including reactions.

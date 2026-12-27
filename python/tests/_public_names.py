@@ -220,6 +220,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "RTSample": ("atomiverse.scf", "RTSample"),
     "RTTDHF": ("atomiverse.scf", "RTTDHF"),
     "RTTrajectory": ("atomiverse.scf", "RTTrajectory"),
+    "SaddleConverged": ("atomiverse.path", "SaddleConverged"),
     "SelectedCI": ("atomiverse.scf", "SelectedCI"),
     "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult"),
     "set_units": ("atomiverse.md", "set_units"),

@@ -208,6 +208,14 @@ class EigenvectorFollowing::Step final : public Optimizer {
         for (size_t j = 0; j < n; ++j)
             gradient[j] = -cols[axes[j] % 3][axes[j] / 3];
     }
+    void publish() {
+        for (auto columns : {positions, forces})
+            for (auto key : columns)
+                std::copy_n(trial.span(key).data(), tags.size(),
+                            frame.span(key).data());
+        frame.meta.get(kEnergy) = trial.meta.get(kEnergy);
+        frame.meta.get(kStress) = trial.meta.get(kStress);
+    }
     bool advance() {
         cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n, g.data(),
                     1, 0, b.data(), 1);
@@ -247,8 +255,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
             }
             if (error < .1 && checked_norm(p) >= .95 * radius)
                 radius = std::min(search.max_radius_, 2 * radius);
-            frame = trial;
-            g = work;
+            publish();
+            g.swap(work);
 
             return true;
         }
@@ -281,7 +289,7 @@ class EigenvectorFollowing::Step final : public Optimizer {
         }
 
         evaluate(trial, g);
-        frame = trial;
+        publish();
     }
     void launch(const LaunchContext& ctx) override {
         if (ctx.step && !advance()) {
@@ -357,25 +365,15 @@ class EigenvectorFollowing::Step final : public Optimizer {
         search.gradient_norm_ = checked_norm(g);
     }
 };
+Verdict SaddleConverged::verdict(const LoopState&) {
+    if (internal::saddle(search.gradient_norm(), search.gradient_tol_,
+                         search.curvature(), search.curvature_tol_,
+                         search.spectrum()))
+        return Verdict::Converged;
+    return search.gradient_norm() == 0 ? Verdict::Stop : Verdict::Continue;
+}
+
 namespace {
-class Saddle final : public Criterion {
-    const EigenvectorFollowing& search;
-    double tolerance, threshold;
-
-  public:
-    Saddle(const EigenvectorFollowing& s, double tol, double limit)
-        : search(s), tolerance(tol), threshold(limit) {}
-    std::string name() const override { return "index_one_saddle"; }
-    bool contributes_to_convergence() const override { return true; }
-    void launch(const LaunchContext&) override {}
-    Verdict verdict(const LoopState&) override {
-        if (internal::saddle(search.gradient_norm(), tolerance,
-                             search.curvature(), threshold, search.spectrum()))
-            return Verdict::Converged;
-        return search.gradient_norm() == 0 ? Verdict::Stop : Verdict::Continue;
-    }
-};
-
 class SearchLoop final : public Driver<ATV::minimizer::Phase> {
     void validate_components() const override {}
 
@@ -407,6 +405,15 @@ class SearchLoop final : public Driver<ATV::minimizer::Phase> {
 };
 } // namespace
 BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
+    SaddleConverged criterion(*this);
+    return run(frame, max_iter, criterion);
+}
+
+BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter,
+                                 SaddleConverged& criterion) {
+    if (&criterion.search != this)
+        throw std::invalid_argument(
+            "SaddleConverged must observe this optimizer");
     auto axes = free_axes(frame);
     const size_t n = axes.size();
     if (n > std::numeric_limits<int>::max() / 34)
@@ -420,7 +427,7 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
     Step step(*this, frame, std::move(axes));
     SearchLoop loop;
     loop.on(ATV::minimizer::Phase::search_direction).add_ref(step);
-    loop.add_criterion(Saddle(*this, gradient_tol_, curvature_tol_));
+    loop.add_criterion_ref(criterion);
     iterations_ = loop.run(frame, max_iter);
     converged_ = loop.converged();
     return iterations_;

@@ -17,6 +17,9 @@
 /// method NAME. A force source is a force source: whatever drives MD drives a
 /// geometry optimization.
 
+#ifdef ATV_HAS_PATH
+#include "bind_eigenvector_following.h"
+#endif
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -100,6 +103,31 @@ struct MinimizeHandle {
     std::vector<MinimizeComponentEntry> mirror;
     MinimizeCriterionParams convergence{};
     bool user_criterion = false;
+#ifdef ATV_HAS_PATH
+    ATV::python::PythonFollowing* following = nullptr;
+    cpu::path::SaddleConverged* saddle = nullptr;
+    TaskResult saddle_result;
+
+    void require_saddle_slot() const {
+        require_configurable_("saddle");
+        if (!mirror.empty() || !unmirrored_.empty() || user_criterion)
+            throw std::invalid_argument(
+                "EigenvectorFollowing uses set_force_fn and SaddleConverged "
+                "only");
+    }
+#endif
+
+    void build() {
+#ifdef ATV_HAS_PATH
+        if (following || saddle) {
+            if (!following || !saddle)
+                throw std::invalid_argument(
+                    "Pair EigenvectorFollowing with SaddleConverged");
+            return;
+        }
+#endif
+        driver.build();
+    }
 
     /// @brief Refuse a configuration change once the driver has run.
     ///
@@ -122,6 +150,13 @@ struct MinimizeHandle {
                 std::string(setter)
                 + ": Minimize has already run; construct a new Minimize to "
                   "change the configuration.");
+#ifdef ATV_HAS_PATH
+        if ((following || saddle) && std::string_view(setter) != "saddle"
+            && std::string_view(setter) != "set_units")
+            throw std::invalid_argument(
+                "EigenvectorFollowing uses set_force_fn and SaddleConverged "
+                "only");
+#endif
     }
 
     // Borrow a live component/node; nanobind keeps its Python owner alive.
@@ -332,6 +367,25 @@ struct MinimizeHandle {
 
     TaskResult run(nb::object frame_obj, std::int64_t max_iter) {
         const cpu::task::LauncherGate gate;
+#ifdef ATV_HAS_PATH
+        if (following || saddle) {
+            build();
+            if (gate.active())
+                throw std::runtime_error(
+                    "EigenvectorFollowing requires a single rank");
+            auto owner = nb::cast(following, nb::rv_policy::reference);
+            if (!nb::hasattr(owner, "_force_fn"))
+                throw std::invalid_argument("Call set_force_fn before run");
+            auto moves = following->search(
+                frame_obj, max_iter,
+                nb::cast<nb::callable>(owner.attr("_force_fn")), saddle,
+                driver.units().name());
+            saddle_result = {moves, following->converged(),
+                             following->converged() ? saddle->name() : ""};
+            ran_ = true;
+            return saddle_result;
+        }
+#endif
         if (!gate.active()) {
             auto frame = borrow_molpy_frame(frame_obj);
             require_charge_column(*frame);
@@ -398,6 +452,11 @@ struct BasinHandle {
           search(local.driver, temperature, displacement, seed, max_iter) {}
 
     BigInt run(nb::object frame_obj, BigInt hops) {
+#ifdef ATV_HAS_PATH
+        if (local.following || local.saddle)
+            throw std::invalid_argument(
+                "BasinHopping requires a minimum search");
+#endif
         if (cpu::task::LauncherGate{}.active())
             throw std::runtime_error("BasinHopping requires a single rank");
         auto frame = borrow_molpy_frame(frame_obj);
@@ -796,6 +855,24 @@ void bind_minimizer(nb::module_& m) {
         .def(nb::init<>(),
              "Default construct; ForceConverged is auto-installed at build "
              "unless add_criterion is called.")
+#ifdef ATV_HAS_PATH
+        .def(
+            "set_optimizer",
+            [](MinimizeHandle& self, ATV::python::PythonFollowing& search) {
+                self.require_saddle_slot();
+                self.following = &search;
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def(
+            "add_criterion",
+            [](MinimizeHandle& self, cpu::path::SaddleConverged& criterion) {
+                self.require_saddle_slot();
+                if (self.saddle)
+                    throw std::invalid_argument("SaddleConverged already set");
+                self.saddle = &criterion;
+            },
+            nb::arg("criterion"), nb::keep_alive<1, 2>())
+#endif
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
@@ -933,11 +1010,10 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("phase"),
             "Escape hatch: explicit phase binding (prefer categorical "
             "setters).")
-        .def(
-            "build", [](MinimizeHandle& self) { self.driver.build(); },
-            "Compile the execution plan from the registrations made so far. "
-            "The `atomiverse.minimizer.Minimize` facade calls this for you "
-            "before the first run(); at this level it is explicit.")
+        .def("build", &MinimizeHandle::build,
+             "Compile the execution plan from the registrations made so far. "
+             "The `atomiverse.minimizer.Minimize` facade calls this for you "
+             "before the first run(); at this level it is explicit.")
         .def("run", &MinimizeHandle::run, nb::arg("frame"), nb::arg("max_iter"),
              "Optimize a molpy.Frame for at most max_iter iterations. GIL "
              "released during compute.\n\n"
@@ -959,12 +1035,22 @@ void bind_minimizer(nb::module_& m) {
              "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
-            [](const MinimizeHandle& self) { return self.driver.converged(); },
+            [](const MinimizeHandle& self) {
+#ifdef ATV_HAS_PATH
+                if (self.following)
+                    return self.saddle_result.converged;
+#endif
+                return self.driver.converged();
+            },
             "True when a criterion ended the last run, False when the "
             "iteration budget did.")
         .def(
             "stop_reason",
             [](const MinimizeHandle& self) {
+#ifdef ATV_HAS_PATH
+                if (self.following)
+                    return self.saddle_result.stop_reason;
+#endif
                 return self.driver.stop_reason();
             },
             "Name of the criterion that ended the last run (e.g. "

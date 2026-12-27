@@ -146,6 +146,9 @@ _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp.JointIsotropicRelax,
 )
 
+if hasattr(_cpp, "EigenvectorFollowing"):
+    _OPTIMIZER_TYPES += (_cpp.EigenvectorFollowing,)
+
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
@@ -153,6 +156,9 @@ _CRITERION_TYPES: tuple[type, ...] = (
     _cpp.PressureConverged,
     _cpp.StressConverged,
 )
+
+if hasattr(_cpp, "SaddleConverged"):
+    _CRITERION_TYPES += (_cpp.SaddleConverged,)
 
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -224,6 +230,10 @@ class Minimize:
 
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
+
+        For a saddle, install an EigenvectorFollowing search with its
+        set_force_fn callback and add SaddleConverged(search). Match the
+        Frame units and use no additional components.
 
         The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers are alternatives. Pair a cell relaxer with
