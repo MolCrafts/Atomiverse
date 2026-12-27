@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -15,7 +16,18 @@ enum class EmptyHost { reject, allow };
 
 // Read-only contiguous views held by the binding during materialization.
 // A missing entry uses the owned molcxx reader.
-using AtomViews = std::unordered_map<std::string_view, std::span<const double>>;
+struct AtomViews {
+    // Local direct bonded passes only read positions and topology. Existing
+    // spectator columns can stay on the caller's Frame in the same units.
+    bool direct_bonded = false;
+    std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
+    std::unordered_map<std::string_view, std::span<const double>> real;
+    std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
+};
+
+/// Export to the same Frame from which the validated input views came.
+void write_back(const Frame& src, molrs::FrameRef& dst,
+                bool restore_original_units, const AtomViews& views);
 
 /// Only a minimization run can consume a Cartesian fixed mask.
 enum class FixedAtoms { reject, import_mask };
@@ -25,7 +37,8 @@ enum class SpecialList { build, omit };
 
 /// Import through the same schema checks even for a zero-row snapshot.
 /// A previous run may donate its index. Check every tag against this input
-/// before using it. A run profile requests conversion after validation.
+/// before using it. When supplied, indexed_tags is the exact row order
+/// used to build the donated index. A run profile requests conversion after validation.
 /// `elsewhere` names the blocks another importer reads from the same frame.
 Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
@@ -34,6 +47,7 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   FixedAtoms fixed = FixedAtoms::reject,
                   SpecialList special = SpecialList::build,
                   bool qm_mask = false, const AtomViews& views = {},
+                  std::span<const TagInt> indexed_tags = {},
                   std::array<bool, 3> reflecting = {});
 
 /// Refresh geometry after the caller has verified identical atom identities
