@@ -21,9 +21,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cusolverDn.h>
-#include <limits>
 #include <numeric>
 #include <typeinfo>
 
@@ -93,7 +93,7 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
                                int m, Curvature* parts) {
     int mode = blockIdx.y;
     double scale = fmax(fabs(values[0]), fabs(values[m - 1]));
-    double soft = n * sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    double soft = n * sqrt(DBL_EPSILON) * scale;
     auto& out = parts[mode * gridDim.x + blockIdx.x];
     if (fabs(values[mode]) >= soft) {
         if (!threadIdx.x)
