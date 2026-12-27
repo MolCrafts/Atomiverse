@@ -142,8 +142,11 @@ survives the accumulator reset. A zero charge removes the Coulomb term.
 
 For bulk timings use `PYTHONPATH=. python benchmarks/compare/fep-openmm/compare.py cpu openmm`
 with both packages installed and equal `OMP_NUM_THREADS` and
-`OPENMM_CPU_THREADS`. Use `cuda cpu` for device calibration. Each style
-uses 46,656 jittered sites at reduced density 0.8, an 8 Å cutoff, a 1 Å
+`OPENMM_CPU_THREADS`. Use `cuda cpu` for device calibration. The default
+`--lattice sc` uses 36³ simple cubic cells (46,656 sites). Append
+`--lattice fcc` to either command for 16³ face-centered cubic cells
+(16,384 sites). Both use jitter seeded with 42, reduced density 0.8,
+an 8 Å cutoff, a 1 Å
 Atomiverse skin and couplings 0.2 and 0.7. Discard repeat zero and compare
 the best of five alternating complete window calls. No integration or
 iterative solve is involved.

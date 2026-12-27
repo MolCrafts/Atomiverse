@@ -1,4 +1,4 @@
-"""Time complete paired windows at reduced density 0.8, with 46,656 sites.
+"""Time complete paired windows at reduced density 0.8, with seeded jitter.
 
 From the repository root use PYTHONPATH=. and run this file with cpu openmm
 or cuda cpu. Set OMP_NUM_THREADS and OPENMM_CPU_THREADS to the same count.
@@ -15,12 +15,17 @@ from atomiverse import NeighborList, SoftCorePerturbation
 from atomiverse.potentials.pair import CoulSoft, LJSoft
 
 
-def compare(backends, charged):
-    n = 36
+def compare(backends, charged, lattice):
+    n = 16 if lattice == "fcc" else 36
     sigma, cutoff = 3.0, 8.0
-    spacing = sigma / 0.8 ** (1 / 3)
-    box = n * spacing
+    sites_per_cell = 1
     sites = np.indices((n, n, n)).reshape(3, -1).T
+    if lattice == "fcc":
+        basis = [(0, 0, 0), (0, 0.5, 0.5), (0.5, 0, 0.5), (0.5, 0.5, 0)]
+        sites = (sites[:, None, :] + basis).reshape(-1, 3)
+        sites_per_cell = len(basis)
+    spacing = sites_per_cell ** (1 / 3) * sigma / 0.8 ** (1 / 3)
+    box = n * spacing
     positions = (
         sites + np.random.default_rng(42).uniform(0.4, 0.6, sites.shape)
     ) * spacing
@@ -86,6 +91,12 @@ def compare(backends, charged):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backends", nargs="+", choices=("cpu", "cuda", "openmm"))
+    parser.add_argument(
+        "--lattice",
+        choices=("sc", "fcc"),
+        default="sc",
+        help="simple cubic (46,656 sites, default) or face-centered cubic (16,384 sites)",
+    )
     args = parser.parse_args()
     for charged in (False, True):
-        compare(args.backends, charged)
+        compare(args.backends, charged, args.lattice)
