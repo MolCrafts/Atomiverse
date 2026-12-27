@@ -2969,6 +2969,10 @@ driver.run(frame)
 print(frame.meta["energy_bond"], frame["atoms"]["fx"])
 ```
 
+For a zero-step MD evaluation, call
+`driver.set_thermo(1, keywords=["pe", "press"])` before `driver.run(frame, 0)`
+to request the virial in `frame.meta["stress"]`.
+
 The bond uses the nearest periodic image. Its energy is zero at `r0` and
 approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance

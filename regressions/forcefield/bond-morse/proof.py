@@ -36,6 +36,7 @@ def evaluate(case, driver_type, device, cpu=None):
     driver.set_evaluator(Morse(*np.asarray(case["params"]).T.tolist()))
     if driver_type is MD:
         driver.set_integrator(VelocityVerlet(0.0001))
+        driver.set_thermo(1, keywords=["pe", "press"])
         driver.run(frame, 0)
     else:
         driver.run(frame)

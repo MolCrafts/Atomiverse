@@ -36,6 +36,9 @@ retain tuple order so shared atoms receive every contribution. The energy
 sums reduce across lanes before adding the scalar remainder and use the
 same 1e-8 relative tolerance as the scalar calculation.
 
+MD requests pressure with `set_thermo(1, keywords=["pe", "press"])` so
+the step-zero calculation includes the virial.
+
 The replay converts one-based types and endpoints to zero-based Frame
 types and rows. Both Evaluate and zero-step MD check compressed and
 stretched oblique dimers, axial equilibrium, a periodic crossing, a
