@@ -23,29 +23,11 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
+#include "polymer_helpers.h"
+
 using namespace ATV;
 
 namespace {
-Vec3 polymer_point(cpu::Frame& frame, int i) {
-    return {frame.span(kAtom_x)[i], frame.span(kAtom_y)[i],
-            frame.span(kAtom_z)[i]};
-}
-
-void initialize_polymer(cpu::Frame& frame, const std::vector<Vec3>& points) {
-    frame.box = cpu::Box::cubic(30);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        frame.span(kAtom_tag)[i] = i + 11;
-        frame.span(kAtom_x)[i] = points[i].x();
-        frame.span(kAtom_y)[i] = points[i].y();
-        frame.span(kAtom_z)[i] = points[i].z();
-    }
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, frame.nlocal());
-    for (int i = 1; i < frame.nlocal(); ++i)
-        frame.add_bond(i + 10, i + 11, 0);
-    frame.build_special_list();
-}
-
 struct CandidateEnergy : cpu::Potential {
     std::string name() const override { return "cbmc_candidate_energy"; }
     int calls = 0;
@@ -283,4 +265,17 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     move.launch(launch);
     EXPECT_EQ(frame.span(kAtom_x)[0], 3);
     EXPECT_EQ(frame.span(kAtom_image)(0, 0), 1);
+}
+
+TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
+    check_local_closure<cpu::mc::ConRotMove, 8>(false);
+}
+TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
+    check_local_closure<cpu::mc::ParallelRotationMove, 6>(false);
+}
+TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
+    check_local_closure<cpu::mc::ConRotMove, 8>(true);
+}
+TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
+    check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
