@@ -968,6 +968,13 @@ BO matrix \(A\). `PairGaussianCoul` takes a hard cutoff, a per-`kAtom_type`
 \(\eta\) table (\(\eta\le 0\) ⇒ point ion) and a self-energy flag (default
 **on**); it is a `NeighborConsumer`, so the driver requires a neighbor list.
 
+The [Python example](../../user-guide/python.md#fixed-gaussian-charges)
+uses `av.PairGaussianCoul(3.0, [0.0, 0.8])` for a point ion and a Gaussian
+site. Supply fixed charges on the frame. To isolate the interaction term,
+pass `include_self=False` and rerun with the same neighbor list settings.
+The difference in energy is the diagonal below. Forces and virials stay
+unchanged. Use the BO solve above when charges must respond to potential.
+
 ### Method
 
 \[

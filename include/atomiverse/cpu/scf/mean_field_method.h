@@ -756,6 +756,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void materialize_eri_();
     /// Borrow the current molecular RHF Coulomb cache after convergence.
     [[nodiscard]] const internal::ExactJK* post_hf_coulomb_cache_() const;
+    [[nodiscard]] const RealMatrix& post_hf_fitted_pairs_() const;
 
     /// @brief Non-owning view of this method's private integral **members**
     ///        (shells, S, c2s, dense ERI when materialized) for derived
