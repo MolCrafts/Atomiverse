@@ -192,8 +192,9 @@ the evaluator reports their zero-based frame rows and rejects the pair
 when its LJ well depth is positive or both charges are nonzero. Sites
 with neither interaction may coincide only if they are unbonded. A bond
 crossing the QM/MM boundary must have nonzero length after minimum imaging.
-Otherwise the evaluator reports both rows before preparing RHF, since the
-hydrogen cap would coincide with its QM host.
+The evaluator checks the displacement between the original frame rows,
+even when the QM host moves to another periodic image. A zero-length bond
+raises `ValueError` with both row numbers before RHF prepares the capped molecule.
 
 For a periodic frame, choose a compact QM region. Each real QM atom must
 lie in its unique nearest image relative to the first QM row when the

@@ -93,10 +93,13 @@ def capped_frame(host, partner, charge):
     return frame
 
 
-@pytest.mark.parametrize("partner", [1.5, 21.5])
+# Reconstructing 0.1 relative to the 0.5 anchor changes its last bits.
+@pytest.mark.parametrize(
+    "host,partner", [(1.5, 1.5), (1.5, 21.5), (0.1, 0.1), (0.1, 20.1)]
+)
 @pytest.mark.parametrize("lj", [False, True])
-def test_evaluate_rejects_zero_length_link_before_rhf(partner, lj):
-    frame = capped_frame(1.5, partner, 0.0)
+def test_evaluate_rejects_zero_length_link_before_rhf(host, partner, lj):
+    frame = capped_frame(host, partner, 0.0)
     coeffs = [av.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
     coupling = av.QmmmMechanical(coeffs, 5.0)
     coupling.set_engine(av.RHF("STO-3G"))

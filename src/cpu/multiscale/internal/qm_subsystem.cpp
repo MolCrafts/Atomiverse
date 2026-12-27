@@ -268,12 +268,21 @@ void QmSubsystem::refresh_(Frame& frame) {
         const int h = rl.fqm_h_row;
         double hx, hy, hz;
         const auto q = image(rl.qm_row, anchor);
-        const auto m = image(rl.mm_row, q);
-        if (q == m)
+        // Reconstructing the host around the anchor can round its coordinates.
+        // Measure the bond between the original rows before translating it.
+        double dx = x[rl.mm_row] - x[rl.qm_row];
+        double dy = y[rl.mm_row] - y[rl.qm_row];
+        double dz = z[rl.mm_row] - z[rl.qm_row];
+        if (periodic)
+            frame.box.min_image(dx, dy, dz);
+        if (dx == 0. && dy == 0. && dz == 0.)
             throw std::invalid_argument(
                 "QmSubsystem: zero-length link bond at QM row "
                 + std::to_string(rl.qm_row) + " and MM row "
                 + std::to_string(rl.mm_row));
+        const Position m =
+            periodic ? Position{q[0] + dx, q[1] + dy, q[2] + dz}
+                     : Position{x[rl.mm_row], y[rl.mm_row], z[rl.mm_row]};
         place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx,
                             hy, hz);
         qx[h] = hx;
