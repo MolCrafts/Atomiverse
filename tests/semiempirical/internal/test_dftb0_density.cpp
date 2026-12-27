@@ -49,11 +49,17 @@ TEST(Dftb0Density, ContractKeepsSignedWeightedCorrection) {
     EXPECT_DOUBLE_EQ(w[1], -4e-18);
 }
 
-TEST(Dftb0Density, CorrectionTileStraddlesOccupationBoundary) {
+TEST(Dftb0Density, MetricTileStopsAtDiagonalBeforeVirtualRows) {
     const double c[]{1, 2, 3, 4}, ct[]{1, 3, 2, 4}, eps[]{-2, 3};
     const double sc[]{1, 0}, low[]{2e-17, 0}, r[]{1, 3};
     double x[2], y[2];
-    Dftb0Density{2, 1, c, eps}.correction<2>(0, sc, low, r, x, y, ct);
+    Dftb0Density density{2, 1, c, eps};
+    double metric[]{0, 42};
+    density.metric_tile<2>(0, sc, low, ct, metric);
+    EXPECT_DOUBLE_EQ(metric[0], 2e-17);
+    EXPECT_DOUBLE_EQ(metric[1], 42);
+    for (int i = 0; i < 2; ++i)
+        density.apply(i, ct[i] * r[0] + ct[i + 2] * r[1], metric[i], x, y);
     EXPECT_DOUBLE_EQ(x[0], -1e-17);
     EXPECT_DOUBLE_EQ(y[0], 7);
     EXPECT_DOUBLE_EQ(x[1], -3);
