@@ -168,7 +168,15 @@ class TestMDRunOnMolpyFrame:
         full_lj_md.run(argon_frame, 1)
 
     def test_run_zero_steps(self, argon_frame, full_lj_md):
+        atoms = argon_frame["atoms"]
+        x = atoms["x"].copy()
+        atoms.insert("fx", np.full(len(x), 1e6))
+        argon_frame["atoms"] = atoms
+        argon_frame.meta["energy"] = 1e6
         full_lj_md.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], x)
+        assert np.all(np.abs(argon_frame["atoms"]["fx"]) < 1e6)
+        assert argon_frame.meta["energy"] < 0
 
     def test_missing_required_field_raises(self):
         """A molpy.Frame without atom positions fails loud."""

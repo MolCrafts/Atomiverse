@@ -832,6 +832,16 @@ cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
 
 [[capabilities]]
+id = "md.velocity-verlet"
+chapter = "molecular-dynamics.md"
+label = "Velocity Verlet"
+scope = "Public Python MD with shifted LJ, 48,668 atoms at reduced density 0.8442, single rank and one CPU thread."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Standalone timing in benchmarks/compare/lj-lammps/verlet.py and LAMMPS 20250722 trajectory evidence in regressions/md/nve. CUDA comparison pending."
+
+[[capabilities]]
 id = "md.pimd"
 chapter = "molecular-dynamics.md"
 label = "Free and harmonically trapped ring polymers"
