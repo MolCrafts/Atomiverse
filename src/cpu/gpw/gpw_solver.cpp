@@ -892,6 +892,8 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
     if (tables == GpwGridTables::compact
         || tables == GpwGridTables::compact_and_products)
         cbg = build_compact_basis_grid(grid, ao.basis, periodic, eps);
+    else if (tables == GpwGridTables::panels)
+        cbg = periodic_basis_panels(grid, ao.basis, eps);
 }
 
 void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled,
@@ -5689,7 +5691,7 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     if (multigrid || nonperiodic)
         tables = GpwGridTables::products;
     else if (!kpath)
-        tables = GpwGridTables::compact;
+        tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;
     auto geometry = std::make_unique<internal::GpwGeometry>(
         std::move(atoms), cell_, cutoff_ry, eps_default, !nonperiodic, tables,
         multigrid ? ngrids : 1, multigrid ? rel_cutoff : cutoff_ry,

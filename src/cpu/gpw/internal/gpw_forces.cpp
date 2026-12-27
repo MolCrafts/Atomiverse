@@ -578,6 +578,12 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int axis = 0; axis < 3; ++axis)
                 forces[atom][axis] -=
                     ga[atom][axis] + (uks ? gb[atom][axis] : 0);
+    } else if (!cbg.tiles.empty()) {
+        const auto ao_forces =
+            panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
+        for (int u = 0; u < nb; ++u)
+            for (int d = 0; d < 3; ++d)
+                forces[owner[u]][d] += ao_forces[u][d];
     } else {
         // g -> active index into cbg (for the grid term's Pχ lookup).
         std::vector<long> g2a(static_cast<std::size_t>(ng), -1);

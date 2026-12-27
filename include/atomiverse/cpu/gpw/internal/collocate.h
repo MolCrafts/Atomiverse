@@ -15,6 +15,7 @@
 /// of the early milestones.
 #pragma once
 
+#include <array>
 #include <vector>
 
 namespace ATV {
@@ -58,6 +59,15 @@ struct UniformGrid {
 UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
                               int commensurate_levels = 1);
 
+namespace internal {
+// Periodic AO panels, one column per active function in each spatial tile.
+struct BasisTile {
+    std::vector<long> points;
+    std::vector<int> functions;
+    std::vector<double> values;
+};
+} // namespace internal
+
 /// @brief Compact (per-grid-point) basis representation for collocation.
 ///
 /// Each Gaussian basis function is non-negligible only within a finite radius of
@@ -70,6 +80,8 @@ UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
 /// Built once per geometry; the min-image periodic wrap (and the non-periodic
 /// raw-displacement path) match `eval_basis_on_grid`.
 struct CompactBasisGrid {
+    // Restricted periodic solves store panels instead of the pointwise CSR.
+    std::vector<internal::BasisTile> tiles;
     std::vector<long> gidx; ///< active grid-point linear indices (length na).
     std::vector<std::size_t> off; ///< CSR offsets into fu/fv (length na+1).
     std::vector<int> fu;          ///< function index per nonzero (length nnz).
@@ -77,6 +89,18 @@ struct CompactBasisGrid {
     long npts = 0;                ///< total grid points (for output sizing).
     double weight = 0.0;          ///< grid integration weight per point.
 };
+
+namespace internal {
+CompactBasisGrid
+periodic_basis_panels(const UniformGrid& grid,
+                      const std::vector<GridBasisFunction>& basis, double eps);
+
+std::vector<std::array<double, 3>>
+panel_forces(const UniformGrid& grid, const CompactBasisGrid& cbg,
+             const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+             const std::vector<double>& density,
+             const std::vector<double>& potential, double eps);
+} // namespace internal
 
 /// @brief Radius [Bohr] beyond which a contracted Gaussian basis function is
 ///        below `eps` in magnitude. Solves |coeff| r^l exp(-alpha r^2) = eps per
