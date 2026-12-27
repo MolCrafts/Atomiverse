@@ -215,3 +215,28 @@ TEST(Lowdin, LowdinSpinFollowsPromotedOccupation) {
     EXPECT_NEAR(spin[0], -1., 1e-12);
     EXPECT_NEAR(spin[1], 1., 1e-12);
 }
+
+TEST(Lowdin, LowdinSpinPreservesTinySignedPopulationOnScaledOverlappingAos) {
+    // The third AO carries the common occupation. On the first two AOs
+    // the normalized density difference is diag(t, -t). Sandwiching it
+    // with sqrt([[1,s],[s,1]]) multiplies both entries by sqrt(1-s²).
+    constexpr double r = 1.4, t = 1e-18;
+    SyntheticSystem sys{{{0, 0, 0}, {0, 0, r}, {0, 0, 20}}};
+    const double scaled = 3 * sys.storage[1];
+    sys.shells->at(1).coeff = &scaled;
+    cpu::linalg::RealMatrix a = {{1., 0.}, {0., 0.}, {0., 1.}};
+    cpu::linalg::RealMatrix b = {{0., 0.}, {1. / 3., 0.}, {0., 1.}};
+    cpu::linalg::RealVector eps = {0., -1.}, occ = {t, 1. - t};
+    sys.det =
+        std::make_shared<SlaterDeterminant>(a, eps, occ, 1, b, eps, occ, 1);
+    const auto frame = frame_at({{0, 0, 0},
+                                 {0, 0, r * units::kBohrInAngstrom},
+                                 {0, 0, 20 * units::kBohrInAngstrom}},
+                                {1, 1, 1});
+    const auto m = cpu::lowdin_spin(sys.handle(), frame);
+    ASSERT_EQ(m.size(), 3u);
+    const double expected = t * std::sqrt(1. - std::exp(-r * r));
+    EXPECT_NEAR(m[0], expected, 1e-12 * expected);
+    EXPECT_NEAR(m[1], -expected, 1e-12 * expected);
+    EXPECT_NEAR(m[0] + m[1] + m[2], 0., 1e-12 * expected);
+}
