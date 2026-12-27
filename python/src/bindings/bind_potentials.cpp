@@ -122,7 +122,9 @@ void bind_potentials(nb::module_& m) {
         "Cover every type or pass [] for all points. Gaussian self energy "
         "is included by default. Charges come from the frame. Choose "
         "device='cpu' or 'cuda' on Evaluate. Registration copies the "
-        "parameters.")
+        "parameters. On CUDA, set_evaluator raises ValueError if a positive "
+        "inverse width becomes zero or nonfinite when converted to the force "
+        "precision (float in mixed and single builds).")
         .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
              nb::arg("eta_by_type"), nb::arg("include_self") = true)
         .def_prop_ro("cutoff",

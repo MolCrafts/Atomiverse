@@ -670,6 +670,10 @@ leaves charges fixed and performs no reciprocal sum. Each driver copies
 the parameters at registration, so you can reuse the same
 `PairGaussianCoul` object across drivers.
 
+On CUDA, each positive inverse width in `eta_by_type` must remain finite
+and nonzero when converted to the force precision (`float` in mixed and
+single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
+
 ### Implicit TIP4P water with cutoff electrostatics
 
 Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put
