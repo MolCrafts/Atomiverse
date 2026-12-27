@@ -5,6 +5,7 @@
 #include <omp.h>
 #include <vector>
 #include <xc.h>
+#include <xc_funcs.h>
 
 int main(int argc, char** argv) {
     using clock = std::chrono::steady_clock;
