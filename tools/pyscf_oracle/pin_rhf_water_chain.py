@@ -67,7 +67,12 @@ def solve(settings, waters, width=None):
         if mode == "direct":
             mf.max_memory = 0
         else:
+            # RHF.get_veff switches to full-density contractions when
+            # self._eri is set. Keep the cache on a separate J/K provider
+            # so both paths use PySCF's incremental density updates.
             mol.incore_anyway = True
+            provider = scf.RHF(mol)
+            mf.get_jk = provider.get_jk
     mf.chkfile = None
     mf.init_guess = settings.guess
     mf.conv_tol = settings.tol
@@ -149,6 +154,17 @@ def solve(settings, waters, width=None):
         extended.einsum = partial(np.einsum, dtype=np.longdouble)
         with lib.temporary_env(rhf, numpy=extended):
             electronic = gradient.grad_elec()
+            # Change only the derivative J/K contraction, holding the
+            # orbitals and all other gradient operations fixed.
+            alternate_threads = 8 if record["threads"] == 1 else 1
+            get_jk = gradient.get_jk
+
+            def alternate_jk(*args, **kwargs):
+                with lib.with_omp_threads(alternate_threads):
+                    return get_jk(*args, **kwargs)
+
+            with lib.temporary_env(gradient, get_jk=alternate_jk):
+                alternate = gradient.grad_elec()
         coords = mol.atom_coords().astype(np.longdouble)
         with lib.temporary_env(mol, atom_coords=lambda: coords):
             nuclear = gradient.grad_nuc()
@@ -156,15 +172,20 @@ def solve(settings, waters, width=None):
             raise RuntimeError("PySCF gradient lost extended precision")
         raw = np.asarray(-(electronic + nuclear), dtype=float)
         forces = gradient.symmetrize(raw) if symmetry else raw
+        alternate_raw = np.asarray(-(alternate + nuclear), dtype=float)
         dm = mf.make_rdm1()
         fock = mf.get_hcore() + mf.get_veff(mol, dm)
         fds = fock @ dm @ mf.get_ovlp()
         diagnostics = dict(
             group=mol.groupname,
-            cached=mf._eri is not None,
+            cached=mf.get_jk.__self__._eri is not None,
             reduction_bits=np.finfo(np.longdouble).nmant + 1,
             screening=mf.direct_scf_tol,
             raw_au=raw.tolist(),
+            alternate_jk_threads=alternate_threads,
+            alternate_jk_au=(
+                gradient.symmetrize(alternate_raw) if symmetry else alternate_raw
+            ).tolist(),
             correction_au=(forces - raw).tolist(),
             net_au=forces.sum(axis=0).tolist(),
             torque_au=np.cross(mol.atom_coords(), forces).sum(axis=0).tolist(),
