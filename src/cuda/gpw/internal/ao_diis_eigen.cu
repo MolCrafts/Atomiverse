@@ -350,7 +350,7 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
         return;
     Pulay mixer(stream_, max_vectors_, control, d_c_);
     const int nn = n_ * n_, mm = m_ * m_;
-    auto push = [&](AoDiisEigenDevice& channel, bool add) {
+    auto push = [&](AoDiisEigenDevice& channel) {
         // Explicit single-step callers can pair channels after independent
         // steps. Check their cursor compatibility before any device mutation.
         if (!control) {
@@ -364,11 +364,11 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
         // pivoting. Paired UKS already adds each spin separately.
         const double weight = !beta && channel.occ_factor_ == 2.0 ? 2.0 : 1.0;
         mixer.push(channel.d_H_, channel.d_H_hist_, nn, nn, channel.d_err_,
-                   channel.d_e_hist_, mm, mm, weight, add);
+                   channel.d_e_hist_, mm, mm, weight);
     };
-    push(*this, false);
+    push(*this);
     if (beta)
-        push(*beta, true);
+        push(*beta);
     mixer.solve(pivot_floor);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
     if (beta) {
@@ -483,30 +483,6 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
     check_cuda(cudaGetLastError(), "commit eigenspace");
 }
 
-namespace {
-
-/// @brief Grid-stride max |x_i| into *out (single block; m*m small for GPW).
-__global__ void max_abs_kernel(const double* __restrict__ x, int n,
-                               double* __restrict__ out) {
-    __shared__ double s[256];
-    double local = 0.0;
-    for (int i = static_cast<int>(threadIdx.x); i < n;
-         i += static_cast<int>(blockDim.x))
-        local = fmax(local, fabs(x[i]));
-    s[threadIdx.x] = local;
-    __syncthreads();
-    for (int stride = static_cast<int>(blockDim.x) / 2; stride > 0;
-         stride >>= 1) {
-        if (static_cast<int>(threadIdx.x) < stride)
-            s[threadIdx.x] = fmax(s[threadIdx.x], s[threadIdx.x + stride]);
-        __syncthreads();
-    }
-    if (threadIdx.x == 0)
-        *out = s[0];
-}
-
-} // namespace
-
 double AoDiisEigenDevice::residual(const double* H_host) {
     ensure_built_();
     check_cuda(cudaMemcpyAsync(d_H_, H_host,
@@ -535,8 +511,10 @@ const double* AoDiisEigenDevice::residual_device(const double* d_H) {
                    "D2D H");
     }
     form_error_();
-    max_abs_kernel<<<1, 256, 0, stream_>>>(d_err_, m_ * m_, d_t1_);
-    check_cuda(cudaGetLastError(), "max_abs_kernel");
+    ATV_CUDA_CHECK(cudaMemsetAsync(d_t1_, 0, sizeof(double), stream_));
+    residual_max<<<grid_size(m_ * m_), kDefaultBlock, 0, stream_>>>(
+        d_err_, m_ * m_, d_t1_);
+    check_cuda(cudaGetLastError(), "max real residual");
     return d_t1_;
 }
 

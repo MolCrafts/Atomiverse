@@ -400,7 +400,11 @@ The device stores Hamiltonians with stride n² per k-point and residuals
 with stride max(mₖ)², where mₖ is the retained overlap rank. Only the
 first mₖ² residual entries participate. An interleaved real dot product
 computes the real part of the complex inner product. The newest row of
-the circular Gram matrix costs O(d Σₖ mₖ²) for history depth d. Partial
+the circular Gram matrix costs O(d Σₖ mₖ²) for history depth d.
+Blocks reduce tiles of each dot product and atomically accumulate the
+weighted results into that row. The solve mirrors the row once all
+contributions are in. The residual norm is the maximum of the block
+maxima over the same unpadded entries. Partial
 pivoting solves the unscaled bordered equations Bc − λ1 = 0, 1ᵀc = 1
 in O(d³). At Γ the restricted Gram matrix counts both identical spin
 residuals, as in CPU `DIISMixer`. The unrestricted solve sums the two
@@ -479,8 +483,8 @@ Energy and residual stopping tolerances are unchanged.
 
 The Hartree, local and XC terms integrate ρV/2, ρV_loc and ρ ε_xc
 respectively, using the same charge and spin densities as the corresponding
-potentials. Each grid block writes one partial sum. A final block reads
-those sums in fixed strides and applies the quadrature weight after a
-fixed tree reduction. This removes block arrival order from the energy
-difference used for stopping. Work is linear in the grid size and scratch
+potentials. Each grid block writes one partial sum. Each subsequent pass
+reduces disjoint groups of partial sums in parallel and stores each
+result in its group's first slot. The last pass applies the quadrature
+weight once. Work is linear in the grid size and scratch
 holds one double per contributing block per term, allocated at setup.

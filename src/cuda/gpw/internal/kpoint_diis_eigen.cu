@@ -403,20 +403,6 @@ void KpointDiisEigenDevice::form_error_k_(int ik) {
                  "zgemm X†CX");
 }
 
-namespace {
-__global__ void max_complex(const cuDoubleComplex* err, int n, double* out,
-                            bool first) {
-    double v = 0;
-    for (int i = threadIdx.x; i < n; i += blockDim.x)
-        v = fmax(v, hypot(err[i].x, err[i].y));
-    using Max = cub::BlockReduce<double, 256>;
-    __shared__ typename Max::TempStorage tmp;
-    v = Max(tmp).Reduce(v, [](double a, double b) { return fmax(a, b); });
-    if (!threadIdx.x)
-        *out = first ? v : fmax(*out, v);
-}
-} // namespace
-
 double
 KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
     ensure_built_();
@@ -457,9 +443,12 @@ const double* KpointDiisEigenDevice::residual_from_device() {
     for (int ik = 0; ik < nk_; ++ik)
         form_error_k_(ik);
     auto* result = static_cast<double*>(d_t1_);
-    for (int k = 0; k < nk_; ++k)
-        max_complex<<<1, 256, 0, stream_>>>(as_z(d_err_[k]), m_k_[k] * m_k_[k],
-                                            result, k == 0);
+    ATV_CUDA_CHECK(cudaMemsetAsync(result, 0, sizeof(double), stream_));
+    for (int k = 0; k < nk_; ++k) {
+        const int length = m_k_[k] * m_k_[k];
+        residual_max<<<grid_size(length), kDefaultBlock, 0, stream_>>>(
+            as_z(d_err_[k]), length, result);
+    }
     check_cuda(cudaGetLastError(), "max complex residual");
     return result;
 }
@@ -474,8 +463,7 @@ void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control) {
     for (int k = 0; k < nk_; ++k)
         mixer.push(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn,
                    static_cast<double*>(d_err_[k]), eh + k * pad,
-                   2 * m_k_[k] * m_k_[k], nk_ * pad, std::abs(weights_[k]),
-                   k != 0);
+                   2 * m_k_[k] * m_k_[k], nk_ * pad, std::abs(weights_[k]));
     // KDiis::step rejects near-dependent histories before extrapolation.
     mixer.solve(1e-14);
     for (int k = 0; k < nk_; ++k)

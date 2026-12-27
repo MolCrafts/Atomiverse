@@ -554,23 +554,38 @@ TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
     int occupied = 0;
     make_toy(S, H, P, occupied);
     H(0, 0) += 0.1; // P commutes with the unperturbed generalized problem.
-    CanonicalOrth orth(S, 1e-10);
-    const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
-    double expected = 0.;
-    for (double value : residual)
-        expected += 2. * value * value;
-    ASSERT_GT(expected, 0.);
-    AoDiisEigenDevice device;
-    device.build(nullptr, S.shape(0), orth.X.shape(1), 4, occupied, 2., 0.);
-    device.upload_SX(S.data(), orth.X.data());
-    device.upload_P(P.data());
-    device.reset();
-    device.step(H.data());
-    double gram = 0.;
-    ASSERT_EQ(cudaMemcpy(&gram, Probe::gram(device), sizeof(double),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
-    EXPECT_NEAR(gram, expected, 1e-12 * expected);
+    auto check = [&] {
+        CanonicalOrth orth(S, 1e-10);
+        const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
+        double expected = 0., peak = 0.;
+        for (double value : residual) {
+            expected += 2. * value * value;
+            peak = std::max(peak, std::abs(value));
+        }
+        ASSERT_GT(expected, 0.);
+        AoDiisEigenDevice device;
+        device.build(nullptr, S.shape(0), orth.X.shape(1), 4, occupied, 2., 0.);
+        device.upload_SX(S.data(), orth.X.data());
+        device.upload_P(P.data());
+        device.reset();
+        EXPECT_NEAR(device.step(H.data()), peak, 1e-12 * peak);
+        double gram = 0.;
+        ASSERT_EQ(cudaMemcpy(&gram, Probe::gram(device), sizeof(double),
+                             cudaMemcpyDeviceToHost),
+                  cudaSuccess);
+        EXPECT_NEAR(gram, expected, 1e-12 * expected);
+    };
+    check();
+    // Put the largest commutator entry in the final partial block, with
+    // nonzero contributions to the Gram diagonal in earlier blocks too.
+    constexpr int n = 33;
+    S = xt::eye<double>(n);
+    H = xt::zeros<double>({n, n});
+    P = xt::zeros<double>({n, n});
+    P(n - 1, n - 1) = 2.;
+    for (int j = 0; j < n - 1; ++j)
+        H(j, n - 1) = H(n - 1, j) = j + 1.;
+    check();
 }
 
 namespace {

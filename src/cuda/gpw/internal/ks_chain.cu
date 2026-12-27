@@ -581,16 +581,14 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
 
     xc_partials<<<grid_dim, kBlock, 0, stream_>>>(pbe ? d_veff_ : d_rho_,
                                                   nullptr, d_exc_, nr, d_e_xc_);
-    finish_grid_energy<kBlock>
-        <<<1, kBlock, 0, stream_>>>(d_e_xc_, grid_dim, weight_);
+    finish_grid_energy<kBlock>(d_e_xc_, grid_dim, weight_, stream_);
 
     // 5. Assemble V_eff; optional ∫ρ V_loc
     assemble_veff_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_v_loc, d_rho_, d_veff_,
         (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        finish_grid_energy<kBlock>
-            <<<1, kBlock, 0, stream_>>>(d_e_loc_, grid_dim, weight_);
+        finish_grid_energy<kBlock>(d_e_loc_, grid_dim, weight_, stream_);
 
     // 6. Optional integrate on this grid
     if (d_acc != nullptr) {
@@ -736,16 +734,14 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
 
     xc_partials<<<grid_dim, kBlock, 0, stream_>>>(xc_a, xc_b, d_exc_, nr,
                                                   d_e_xc_);
-    finish_grid_energy<kBlock>
-        <<<1, kBlock, 0, stream_>>>(d_e_xc_, grid_dim, weight_);
+    finish_grid_energy<kBlock>(d_e_xc_, grid_dim, weight_, stream_);
 
     // 5. Dual V_eff; optional ∫ρ V_loc on total ρ
     assemble_veff_uks_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_vxc_b_, d_v_loc, d_rho_a_, d_rho_b_, d_veff_,
         d_veff_b_, (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        finish_grid_energy<kBlock>
-            <<<1, kBlock, 0, stream_>>>(d_e_loc_, grid_dim, weight_);
+        finish_grid_energy<kBlock>(d_e_loc_, grid_dim, weight_, stream_);
     check_cuda(cudaGetLastError(), "assemble_veff_uks");
 }
 

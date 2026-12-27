@@ -208,8 +208,7 @@ void PoissonFftDevice::solve(const double* d_rho, double* d_v,
         d_rho, d_v, ntot_, inv_n_, d_e_scratch_);
     check_cuda(cudaGetLastError(), "normalize_and_energy_kernel launch");
 
-    finish_grid_energy<kBlock>
-        <<<1, kBlock, 0, stream_>>>(d_e_scratch_, rblocks, half_w);
+    finish_grid_energy<kBlock>(d_e_scratch_, rblocks, half_w, stream_);
     check_cuda(cudaGetLastError(), "Hartree energy reduction");
 
     if (d_e_hartree && d_e_hartree != d_e_scratch_) {

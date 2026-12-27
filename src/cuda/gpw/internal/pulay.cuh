@@ -1,7 +1,8 @@
 #pragma once
-#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "scf_control.cuh"
+#include <type_traits>
 
 namespace ATV::cuda::gpw::internal {
 namespace {
@@ -13,12 +14,34 @@ size_t pulay_bytes(size_t depth) {
            + sizeof(History);
 }
 
-__global__ void next_slot(History* ring, int depth, const ScfControl* control) {
+// Real AO and complex k-point residuals share the same maximum norm.
+// The caller clears out once before accumulating all active channels.
+template <class T>
+__global__ void residual_max(const T* err, int n, double* out) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    double v = 0.;
+    if (i < n) {
+        if constexpr (std::is_same_v<T, double>)
+            v = fabs(err[i]);
+        else
+            v = hypot(err[i].x, err[i].y);
+    }
+    using Max = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ typename Max::TempStorage tmp;
+    v = Max(tmp).Reduce(v, [](double a, double b) { return fmax(a, b); });
+    if (!threadIdx.x)
+        atomic_max_nonneg(out, fmax(0., v));
+}
+
+__global__ void next_slot(History* ring, int depth, const ScfControl* control,
+                          double* gram) {
     if (control && !control->updating())
         return;
     if (control && control->reset)
         *ring = {};
     ring->latest = (ring->start + ring->count) % depth;
+    for (int j = 0; j < depth; ++j)
+        gram[ring->latest * depth + j] = 0.;
     if (ring->count < depth)
         ++ring->count;
     else
@@ -35,26 +58,23 @@ __global__ void push_column(const History* ring, const ScfControl* control,
         history[ring->latest * stride + i] = input[i];
 }
 
-// Only the newest row/column changes. Each block reduces one active
+// Only the newest row/column changes. Blocks tile each active
 // dot product. For complex input the interleaved dot equals Re(e_i† e_j).
 __global__ void gram_row(const History* ring, const ScfControl* control,
                          const double* history, int length, size_t stride,
-                         double* gram, int depth, double weight, bool add) {
-    if ((control && !control->updating()) || blockIdx.x >= ring->count)
+                         double* gram, int depth, double weight) {
+    if ((control && !control->updating()) || blockIdx.y >= ring->count)
         return;
-    const int i = ring->latest, j = (ring->start + blockIdx.x) % depth;
+    const int i = ring->latest, j = (ring->start + blockIdx.y) % depth;
     double sum = 0;
-    for (int k = threadIdx.x; k < length; k += blockDim.x)
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k < length)
         sum += history[i * stride + k] * history[j * stride + k];
-    using Reduction = cub::BlockReduce<double, 256>;
+    using Reduction = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ typename Reduction::TempStorage temp;
     sum = Reduction(temp).Sum(sum);
-    if (!threadIdx.x) {
-        double value = weight * sum;
-        if (add)
-            value += gram[i * depth + j];
-        gram[i * depth + j] = gram[j * depth + i] = value;
-    }
+    if (!threadIdx.x)
+        atomicAdd(gram + i * depth + j, weight * sum);
 }
 
 // Match cpu/linalg/pulay.h: unscaled bordered solve with partial pivoting.
@@ -67,6 +87,11 @@ __global__ void solve_border(History* ring, const ScfControl* control,
         return;
     ring->valid = false;
     const int m = ring->count, n = m + 1;
+    // Mirror once after all spin/k contributions to keep B symmetric.
+    for (int j = 0; j < m; ++j) {
+        const int slot = (ring->start + j) % depth;
+        gram[slot * depth + ring->latest] = gram[ring->latest * depth + slot];
+    }
     if (m < 2)
         return;
     double* a = gram + depth * depth;
@@ -140,17 +165,17 @@ struct Pulay {
         : stream(s), depth(d), control(c), gram(work),
           rhs(work + d * d + (d + 1) * (d + 1)),
           ring(reinterpret_cast<History*>(rhs + d + 1)) {
-        next_slot<<<1, 1, 0, stream>>>(ring, depth, control);
+        next_slot<<<1, 1, 0, stream>>>(ring, depth, control, gram);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     void push(const double* h, double* hh, int nh, size_t sh, const double* e,
-              double* eh, int ne, size_t se, double weight, bool add) const {
+              double* eh, int ne, size_t se, double weight) const {
         push_column<<<(nh + 255) / 256, 256, 0, stream>>>(ring, control, h, hh,
                                                           nh, sh);
         push_column<<<(ne + 255) / 256, 256, 0, stream>>>(ring, control, e, eh,
                                                           ne, se);
-        gram_row<<<depth, 256, 0, stream>>>(ring, control, eh, ne, se, gram,
-                                            depth, weight, add);
+        gram_row<<<dim3(grid_size(ne), depth), kDefaultBlock, 0, stream>>>(
+            ring, control, eh, ne, se, gram, depth, weight);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     void solve(double pivot_floor) const {
