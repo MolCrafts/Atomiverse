@@ -112,6 +112,8 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
         method = AM1()
     if device is None:
         device = getattr(method, "device", "cpu")
+    if device != "cpu" and getattr(method, "sqm", False):
+        raise ValueError("AM1 SQM requires a local CPU calculation")
     if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
         method = AM1(method.charge, method.multiplicity, method.max_iter,
                      method.density_tol, method.energy_tol)

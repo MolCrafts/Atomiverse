@@ -646,7 +646,12 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
         return out;
     }
 
+    if (pi.sqm != pj.sqm)
+        throw std::invalid_argument("Mixed NDDO overlap conventions");
     if (pi.sqm) {
+        if (pi.principal_s < 1 || pi.principal_s > 2 || pj.principal_s < 1
+            || pj.principal_s > 2)
+            throw std::invalid_argument("SQM overlap requires 1s or 2s/2p");
         // Stewart, JCP 52, 431 (1970), separate STO-6G fits for 1s, 2s, 2p
         // as used by SQM 19 qm2_h1elec. Contract normalized Cartesian
         // primitives once per shell pair, including all p components.

@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>

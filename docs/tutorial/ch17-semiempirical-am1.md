@@ -257,7 +257,12 @@ potential changes and forces at each sample with OpenMOPAC 23.2.5 single
 points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/am1/REFERENCE.md)
 uses this convention because native AM1 evaluates analytic Slater overlaps.
 AmberTools SQM uses an STO-6G expansion and gives different water forces
-even at the starting geometry.
+even at the starting geometry. To propagate with the SQM Hamiltonian,
+replace the method line above with
+`method = av.AM1(device="cpu", sqm=True, max_iter=400, density_tol=1e-10, energy_tol=1e-12)`.
+This local option accepts closed-shell molecules containing H, C, N and O.
+It changes both overlaps and electrostatic constants. Compare single points
+at identical coordinates because the two trajectories will separate.
 
 ## Geometry optimization
 

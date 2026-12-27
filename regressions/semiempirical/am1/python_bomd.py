@@ -118,8 +118,14 @@ def compare(rows, path, pin, device):
             md.run(frame, 0)
             if not method.last_result().converged:
                 raise ValueError("SQM convention did not converge")
-            matched.append(dict(sample, energy=float(frame.meta["energy"]),
-                                forces=columns(frame, ("fx", "fy", "fz")).copy()))
+            near(columns(frame, ("x", "y", "z")), sample["xyz"], 1e-10)
+            matched.append(
+                dict(
+                    sample,
+                    energy=float(frame.meta["energy"]),
+                    forces=columns(frame, ("fx", "fy", "fz")),
+                )
+            )
         rows = matched
     du, df = [], []
     for row, ref in zip(rows, refs, strict=True):

@@ -49,6 +49,7 @@ struct NDDOSystem {
     /// @param charge        Molecular charge.
     /// @param multiplicity  Spin multiplicity M = 2S + 1 (>= 1).
     /// @param method        NDDO parameter table.
+    /// @param sqm Use SQM conventions for AM1 on H, C, N and O.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
                ATV::semiempirical::SemiEmpiricalMethod method =
                    ATV::semiempirical::SemiEmpiricalMethod::AM1,

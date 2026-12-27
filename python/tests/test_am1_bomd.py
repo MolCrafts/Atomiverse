@@ -11,8 +11,8 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL")
 import atomiverse as av
 
 
-@pytest.fixture
-def translating_h2():
+@pytest.fixture(params=[False, True], ids=["native", "sqm"])
+def translating_h2(request):
     frame = molpy.Frame(
         {
             "atoms": {
@@ -28,7 +28,8 @@ def translating_h2():
         }
     )
     frame.meta["units_style"] = "metal"
-    method = av.AM1(device="cpu")
+    method = av.AM1(device="cpu", sqm=request.param)
+    assert method.sqm is request.param
     md = av.MD(device="cpu", units="metal")
     md.set_evaluator(method)
     md.set_integrator(av.VelocityVerlet(0.1 / 1000))

@@ -520,7 +520,8 @@ python -B regressions/semiempirical/am1/python_bomd.py \
 ```
 
 The first command checks the two fixed-duration trajectories above. The last
-command **fails the SQM comparison**. It checks the same 42 sample times
+command uses `AM1(sqm=True)` and `MD.run(frame, 0)` to recompute energies
+and forces at the native trajectory coordinates. It checks the same 42 sample times
 and positions (1e-10 Å coordinate tolerance), all nine force components
 (1e-5 eV/Å each) and the potential changes from the common origin (1e-6 eV).
 The pin generator reads only coordinates and times. It runs the original
@@ -549,7 +550,7 @@ QMMM: Atm      1:     3.97153242963652   -1.90982990151728   -0.20535805392657
 
 As in `tools/sqm_oracle/README.md`, multiply the printed gradient by
 −1/23.061. Oxygen Fx is −0.1722185694 eV/Å versus −0.1703189427 for
-OpenMOPAC. Over the two trajectories the maximum force error was
+OpenMOPAC. Comparing native Slater overlaps directly against SQM over the two trajectories the maximum force error was
 0.0025677221 eV/Å and the maximum error in U(t)−U(0) was 6.5307353e-5 eV.
 Subtracting the initial energy cannot reconcile these geometry-dependent
 differences. The native analytic Slater overlap and SQM STO-6G expansion
@@ -558,3 +559,20 @@ see AmberClassic 76b00b2e9d7dc41ab1ce7c7aa2fe52b3608ec002,
 `src/sqm/qm2_h1elec.F90`, `qm2_scf.F90` and
 `qm2_get_qm_forces.F90` (functions named after the files). This reference
 revision is independent of the installed binary.
+
+The SQM option uses 0.529177249 Å/Bohr and 27.21 eV/Hartree, including
+the monopole, dipole and quadrupole screening parameters. For each 1s,
+2s or 2p shell pair it contracts the 36 normalized Gaussian primitive
+pairs of Stewart's STO-6G expansion (JCP 52, 431, 1970). For exponents
+$a,b$ scaled by the respective squared Slater exponents, let
+$t=1/(a+b)$, $n=2t\sqrt{ab}$ and $R=B-A$ in Bohr. The s overlap is
+$n^{3/2}\exp(-abt|R|^2)$. The Gaussian product center gives factors
+$2\sqrt a\,btR_i$ for p on A and $-2\sqrt b\,atR_j$ for p on B.
+For two p functions the factor is $n(\delta_{ij}-2abtR_iR_j)$.
+The existing NDDO derivative type differentiates these same expressions.
+The shell work per atom pair is bounded, so the overlap stage is quadratic
+in atom count before distance screening.
+
+With matched conventions the maximum errors against the archived SQM 19
+samples are 8.68e-9 eV in potential changes and 4.72e-11 eV/Å in forces.
+The native replay continues to use the OpenMOPAC pins.

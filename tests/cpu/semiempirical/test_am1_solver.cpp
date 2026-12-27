@@ -39,6 +39,13 @@ TEST(AM1, BuildAcceptsNonElectronicUnits) {
     }
 }
 
+TEST(AM1, BuildRejectsElementsWithoutSqmOverlap) {
+    auto frame = make_native_h2();
+    frame.span(kAtom_atomic_number)[0] = 9;
+    cpu::semiempirical::AM1 method(0, 1, 200, 1e-8, 1e-10, true);
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
 TEST(AM1, ForcesMatchAcrossUnitStyles) {
     cpu::Frame native = make_native_h2();
     cpu::semiempirical::AM1 reference;
