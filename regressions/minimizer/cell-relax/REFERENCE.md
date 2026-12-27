@@ -6,12 +6,66 @@ FP64 acceptance for the public replay is 1e-9 relative per nonzero box, coordina
 
 Compile `replay.cpp` as a standalone C++20 executable linked to
 `atomiverse` with MINIMIZER, POTENTIALS and NEIGHBOR enabled. From this
-directory run `ATV_LOG_LEVEL=off OMP_NUM_THREADS=1 ./cell_replay | python check.py`
+directory run `OMP_NUM_THREADS=1 ./cell_replay | python check.py`
 with shell pipefail enabled. Each line contains the case, completed count,
 convergence flag, energy, mean pressure, residual, three box lengths,
 position and force triples in tag order, then xx, yy, zz, xy, xz, yz.
 At budget zero the initial force evaluation populates the Frame. The
 optimizer's two pressure accessors remain at their reset values until a step.
+
+### Python anisotropic replay
+
+From the repository root with the matching Atomiverse and molpy packages,
+run the following in Bash. The filter removes bracketed runtime diagnostics.
+
+```bash
+set -o pipefail
+case_dir=regressions/minimizer/cell-relax
+OMP_NUM_THREADS=1 timeout 30 python "$case_dir/replay_python.py" |
+  grep -v '^\[' | python "$case_dir/check.py" --python
+```
+
+Each call starts with a fresh Frame. The Python rows add the stop reason
+(`-` for none) after the convergence flag and six intensive stresses at
+the end. Read the extensive virial W from `frame.meta["stress"]` and use
+the returned box volume V to compute σ = cW/V, mean tr(σ)/3 and the largest
+absolute diagonal error on the checked axes. Use c = 1602176.634 for
+`metal` (bar), or c = 1 for `lj` (reduced pressure). Leave the bulk modulus
+at its style default. Both dimers use the same numerical geometry and
+spring parameters. After one step both have energy 1.9313582128068807
+in run units and remain unconverged.
+
+At budget zero the three bonds give 0.75 eV and diagonal W = (2, −2, 4) eV.
+The Frame already gives a residual, but no verdict. At every positive
+budget listed below, the first step leaves only the z reaction, with
+forces −2 and +2 eV/Å on the last pair. The x and y residual is exactly
+zero and passes the strict test residual < 1e−12 bar. Expect
+`stress_converged` at iteration 1. The control keeps `relax_z=False`
+and changes only `check_z=True`. It must exhaust one iteration without
+convergence at the same geometry. For a checker control insert
+`awk '$1=="aniso" {$5=2} {print}' |`
+before the checker. The altered energy must fail at component 0.
+
+### Matched OpenMM CPU comparison
+
+With OpenMM installed, run from the repository root.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/cell-aniso-openmm/compare.py
+```
+
+The periodic 256 Å cube contains 24,576 disjoint dimers with the three
+rest lengths below. Both paths use the dimer target, gain and cap and
+hold z fixed. OpenMM supplies energy and forces together via
+`Context.getState`. The comparison computes W over minimum-image bonds
+once per evaluation and applies the diagonal strain below in linear time.
+It excludes setup and initial resets, warms both paths, then alternates
+five runs each including final readout. Eight updates imply nine force
+evaluations for this optimizer, including the initial one, with no line
+search. The CPU count follows from the completed iterations. The OpenMM
+loop makes one state request per evaluation. Each pair must agree on the
+box, coordinates, forces, energy, virial and termination before recording
+its times.
 
 ### CUDA replay
 

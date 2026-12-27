@@ -145,16 +145,18 @@ for run in range(6):  # warm both paths before measuring
         or result.stop_reason
     ):
         raise ValueError("unexpected termination")
+    residual = np.max(np.abs(virial[:2] * pressure_scale / edges.prod() - target))
     for actual, reference in (
+        (residual, np.max(np.abs(excess))),
         (energy, potential),
         (edges, box),
         (coords, positions),
         (forces, force),
         (virial, expected),
     ):
-        np.testing.assert_allclose(
-            actual, reference, rtol=1e-9, atol=0, equal_nan=False
-        )
+        if not np.isfinite(actual).all() or not np.isfinite(reference).all():
+            raise ValueError("nonfinite endpoint")
+        np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
     np.testing.assert_array_equal(coords[:, 2], xyz[:, 2])
     if edges[2] != length or virial[2] == 0:
         raise ValueError("lost masked reaction")
@@ -169,13 +171,13 @@ for run in range(6):  # warm both paths before measuring
                     t_oracle_s=oracle,
                     cpu_updates=result.iterations,
                     oracle_updates=update,
-                    cpu_force_evaluations=result.iterations + 1,
+                    inferred_cpu_force_evaluations=result.iterations + 1,
                     oracle_force_evaluations=update + 1,
                     energy_eV=energy,
                     oracle_energy_eV=potential,
                     box_A=edges.tolist(),
                     virial_eV=virial.tolist(),
-                    residual_bar=float(max(abs(excess))),
+                    residual_bar=float(residual),
                 )
             ),
             flush=True,
