@@ -19,5 +19,15 @@ from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
+StillingerWeber = _cpp.StillingerWeber
 
-__all__ = ["GbObc1", "GbObc2", "angle", "bond", "dihedral", "improper", "pair"]
+__all__ = [
+    "GbObc1",
+    "GbObc2",
+    "StillingerWeber",
+    "angle",
+    "bond",
+    "dihedral",
+    "improper",
+    "pair",
+]
