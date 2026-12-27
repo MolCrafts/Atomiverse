@@ -60,7 +60,7 @@ TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
     auto fr = tagged_chain();
     auto read = [&] {
         return internal::materialize(*fr, internal::EmptyHost::reject, {},
-                                     "metal",
+                                     "metal", {},
                                      internal::FixedAtoms::import_mask);
     };
     EXPECT_FALSE(read().has("atoms", "fixed"));
@@ -76,7 +76,7 @@ TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
     auto malformed = tagged_chain();
     column(*malformed, "atoms", "fixed", {1, 0, 0, 1});
     EXPECT_THROW(internal::materialize(*malformed, internal::EmptyHost::reject,
-                                       {}, "real",
+                                       {}, "real", {},
                                        internal::FixedAtoms::import_mask),
                  std::runtime_error);
 }

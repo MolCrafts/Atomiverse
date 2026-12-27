@@ -5,9 +5,11 @@ separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-everywhere except :data:`WCA`, which derives it from σ.
+except for :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+which adds delta to the nominal cutoff.
 
-**"Shifted at the cutoff" means this and only this:** the style subtracts the
+Except for :data:`LJExpand`, whose LAMMPS shift can leave a jump,
+a style shifted at the cutoff subtracts the
 constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
@@ -83,6 +85,8 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+#: LJ at r − delta, with physical cutoff cutoff + delta.
+LJExpand = _cpp.PairLJExpand
 
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
@@ -167,6 +171,7 @@ __all__ = [
     "LJCut",
     "LJCutCoulLong",
     "LJCutTip4pCut",
+    "LJExpand",
     "CoulDSF",
     "CoulWolf",
     "CoulCut",

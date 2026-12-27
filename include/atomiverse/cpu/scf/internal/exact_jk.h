@@ -30,6 +30,13 @@ struct JKRequest {
 /// erf(omega r)/r for omega > 0 (range-separated exchange).
 class ExactJK {
   public:
+    ExactJK() = default;
+    /// @brief Refine a screened molecular Coulomb cache for post-HF use.
+    /// @param ints Same geometry and basis as the source cache.
+    /// @param source Converged mean-field engine, left unchanged.
+    /// @param threshold Tighter Schwarz cutoff in atomic units.
+    ExactJK(const IntegralView& ints, const ExactJK& source, double threshold);
+
     /// Rebuild for a geometry. Budget is process memory in MB (95% admission);
     /// zero selects the automatic engine's bounded-memory execution.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
@@ -83,6 +90,7 @@ class ExactJK {
     void unpack_coulomb_cache_row(std::size_t pair, double* ao) const;
 
   private:
+    void fill_cache(const IntegralView& ints, double previous_threshold);
     struct History {
         RealMatrix P, J, K;
         double k_scale = 1.0;

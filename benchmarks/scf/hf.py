@@ -539,7 +539,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None or tdscf is not None or row.task == "stability":
+        if correlation_method is not None or tdscf is not None or row.task == "stability" or row.capability == "hf.damping":
             mf.chkfile = None
         try:
             dm0 = None

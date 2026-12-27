@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -343,6 +344,10 @@ void bind_semiempirical(nb::module_& m) {
     nb::class_<IPEA, cpu::Component>(
         m, "IPEA",
         "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
         "for vertical ionization energy or electron affinity (eV).")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
@@ -374,6 +379,29 @@ void bind_semiempirical(nb::module_& m) {
             const auto q = self.last_charges();
             return std::vector<double>(q.begin(), q.end());
         });
+
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component>(
+        m, "GFN2",
+        "Closed-shell molecular GFN2-xTB for H/C/N/O. Use single_point(frame, "
+        "method).")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def_rw("scc_tol", &GFN2::scc_tol,
+                "Maximum population and multipole change in atomic units.")
+        .def_rw("max_scc", &GFN2::max_scc,
+                "SCC iteration limit. Exhaustion raises RuntimeError.")
+        .def_rw("mix_beta", &GFN2::mix_beta,
+                "Anderson mixing factor in (0, 1].")
+        .def_rw("with_forces", &GFN2::with_forces,
+                "Request analytic forces in Frame units (default False).")
+        .def_prop_ro("last_energy", &GFN2::last_energy, "Total energy [eV].")
+        .def_prop_ro("last_scc_residual", &GFN2::last_scc_residual,
+                     "Final maximum SCC change in atomic units.")
+        .def_prop_ro("last_scc_iterations", &GFN2::last_scc_iterations,
+                     "SCC iterations in the last solve.")
+        .def_prop_ro("last_mulliken_dq", &GFN2::last_mulliken_dq,
+                     "Mulliken charges [e] in Frame order.");
 
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(
