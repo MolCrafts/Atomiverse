@@ -28,6 +28,8 @@
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::md::FixSpringSelf
+::: ATV::cpu::md::FixLineForce
+::: ATV::cpu::md::FixPlaneForce
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043

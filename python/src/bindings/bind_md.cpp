@@ -63,6 +63,7 @@
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_force_projection.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -1774,6 +1775,26 @@ void bind_md(nb::module_& m) {
              nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
            nb::arg("comp"), nb::keep_alive<1, 2>());
+    auto bind_projection = [&]<typename Fix>(const char* name,
+                                             const char* doc) {
+        nb::class_<Fix>(m, name, doc)
+            .def(nb::init<double, double, double, std::optional<int>>(),
+                 nb::arg("dx"), nb::arg("dy"), nb::arg("dz"),
+                 nb::arg("type_id") = nb::none())
+            .def_prop_ro("device", [](const Fix&) { return "cpu"; });
+        md.def("set_evaluator", &MdHandle::set_wall<Fix>, nb::arg("projection"),
+               nb::keep_alive<1, 2>());
+    };
+    bind_projection.operator()<cpu::md::FixLineForce>(
+        "FixLineForce",
+        "Keep force parallel to finite nonzero (dx, dy, dz) from the first "
+        "kick. Optional positive type_id selects current rows. Dimensionless "
+        "direction. Velocities are never projected.");
+    bind_projection.operator()<cpu::md::FixPlaneForce>(
+        "FixPlaneForce",
+        "Remove force parallel to finite nonzero (dx, dy, dz) from the first "
+        "kick. Optional positive type_id selects current rows. Dimensionless "
+        "normal. Velocities are never projected.");
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",
