@@ -143,6 +143,13 @@ void DFTB0::Workspace::assemble(const Frame& f) {
         return std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
     };
 
+    // One owner per diagonal and unordered pair writes both directed
+    // blocks. Cycle through the triangular rows to distribute long rows.
+#ifdef _OPENMP
+    const int workers = std::clamp(n_at / 4, 1, omp_get_max_threads());
+#pragma omp parallel for schedule(static, 1)                                   \
+    num_threads(workers) if (workers > 1)
+#endif
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
@@ -220,8 +227,6 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         constexpr std::ptrdiff_t products_per_worker = 32768;
         const int workers = static_cast<int>(std::clamp<std::ptrdiff_t>(
             size * density.n / products_per_worker, 1, omp_get_max_threads()));
-#endif
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
 #endif
         for (std::ptrdiff_t i = 0; i < size; ++i)

@@ -393,6 +393,50 @@ need the signed weights in \(W\). With a bounded orbital count per atom,
 pair assembly and force contraction cost \(O(N^2)\). The dense solve and
 occupied products cost \(O(N^3)\) time with \(O(N^2)\) storage.
 
+### Public Python replay
+
+The `dftb0` method in `benchmarks/semiempirical/bench_dftb0.py` covers
+`h2_074`, `h2_090`, `h2o`, `co` and `chno128`. Use the DFTB+ 26.1 Python
+package with `DFTBPLUS_LIBRARY` pointing to its shared library and
+`ATV_DFTBPLUS_SK_MIO` to the mio-1-1 directory. The three rows select
+different outputs from the same workload. For a combined comparison run
+this from the repository root with both packages importable.
+
+```python
+from benchmarks.framework.comparison import compare_values
+from benchmarks.semiempirical.bench_dftb0 import SPEC, atv_adapter, oracle_adapter
+
+row = SPEC.rows[0]
+for system in row.systems:
+    actual = atv_adapter(row, system, row.participants[0], 1)()["observables"]
+    reference = oracle_adapter(row, system, row.participants[1], 1)()["observables"]
+    for target in SPEC.rows:
+        check = target.checks[0]
+        key = check.observable
+        result = compare_values(actual[key], reference[key], check.atol, check.rtol)
+        print(system.id, key, result)
+        assert result["pass"]
+```
+
+The library receives GEN coordinates in Bohr. Its energy must match the
+archived Hartree column within the rounding of the last printed digit.
+Negating the gradients gives forces. The executable and library follow
+DFTB+ 26.1 `dftbplus/main.F90` (`processGeometry`, `getDensity`,
+`processOutputCharges`, `getEnergyWeightedDensity`, `getGradients`) and
+`math/eigensolver.F90` (`hegvr_dreal`). To check a fresh executable pin,
+pass the complete stdout of the pin command above and the GEN atom count
+to `tools.tb_oracle.dftb0.transcript`. Compare all three arrays in atomic
+units with `archived(case_name, count)` from the same module.
+
+The standalone Atomiverse call publishes all three outputs with one
+`forces(frame)`. OpenMP assigns both directed blocks of each pair to one
+worker and contiguous output ranges of each compensated density pass to
+independent workers. Each inner sum retains its order. The two matrix
+products run outside these parallel regions. For timing, warm both
+adapters and alternate calls on the 320-orbital cluster, counting the
+combined call once. Both methods diagonalize the complete spectrum once
+and have no SCC iterations or convergence thresholds.
+
 ### CUDA replay of the non-SCC pins
 
 Compile `dftb0-analytic-forces.cpp` as CUDA C++20 against a CUDA-enabled
