@@ -363,7 +363,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold,
             },
             missing, omega_, transforms.empty() ? nullptr : &transforms,
             transforms.empty() ? nullptr : &starts,
-            stationary.empty() ? nullptr : ref->eri_.data(), stationary);
+            stationary.empty() ? nullptr : ref->eri_.get(), stationary);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
