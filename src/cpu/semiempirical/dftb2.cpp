@@ -3875,20 +3875,17 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
     const linalg::RealMatrix SC =
         xt::linalg::dot(reference.workspace_->S, *gs.C);
-    std::vector<int> ao_atom(static_cast<std::size_t>(n_ao), 0);
-    for (int a = 0; a < n_at; ++a)
-        for (int m = ao0[static_cast<std::size_t>(a)];
-             m < ao0[static_cast<std::size_t>(a) + 1]; ++m)
-            ao_atom[static_cast<std::size_t>(m)] = a;
     out.transition_charge.assign(static_cast<std::size_t>(n_pair) * n_at, 0.0);
     for (int p = 0; p < n_pair; ++p) {
         const int i = out.pair_occ[static_cast<std::size_t>(p)];
         const int a = out.pair_virt[static_cast<std::size_t>(p)];
         double* qp =
             out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int mu = 0; mu < n_ao; ++mu)
-            qp[ao_atom[static_cast<std::size_t>(mu)]] +=
-                0.5 * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
+        for (int atom = 0; atom < n_at; ++atom)
+            for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
+                qp[atom] +=
+                    0.5
+                    * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
     }
 
     // Pair-major buffers are column-major X^T, Y^T to BLAS.
@@ -3902,7 +3899,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     }
     std::vector<double> coupled(weighted.size());
     constexpr double one = 1.0, zero = 0.0;
-    if (channel == TdDftbChannel::singlet) {
+    const bool singlet = channel == TdDftbChannel::singlet;
+    if (singlet) {
         std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at);
         for (int a = 0; a < n_at; ++a)
             for (int b = 0; b < n_at; ++b)
@@ -3925,7 +3923,6 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     // its row-major lower triangle as column-major upper. Only singlet
     // dipoles need eigenvectors, and only for the requested lowest roots.
     auto omega = out.casida_ev2;
-    const bool singlet = channel == TdDftbChannel::singlet;
     const char job = singlet ? 'V' : 'N';
     constexpr int first = 1, query = -1;
     std::vector<double> lambda(n_pair);
@@ -3950,17 +3947,16 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
             "DFTB2::td_casida: DSYEVR failed to return requested roots");
 
     // Pair transition dipoles μ_ia = Σ_A q^{ia}_A R_A [e·Å].
-    std::vector<double> mu_pair(static_cast<std::size_t>(n_pair) * 3, 0.0);
-    for (int p = 0; p < n_pair; ++p) {
-        const double* qp =
-            out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int a = 0; a < n_at; ++a) {
-            mu_pair[static_cast<std::size_t>(p) * 3 + 0] +=
-                qp[a] * static_cast<double>(x[a]);
-            mu_pair[static_cast<std::size_t>(p) * 3 + 1] +=
-                qp[a] * static_cast<double>(y[a]);
-            mu_pair[static_cast<std::size_t>(p) * 3 + 2] +=
-                qp[a] * static_cast<double>(z[a]);
+    std::vector<double> mu_pair;
+    if (singlet) {
+        mu_pair.resize(3 * n_pair);
+        for (int p = 0; p < n_pair; ++p) {
+            for (int a = 0; a < n_at; ++a) {
+                const double q = out.transition_charge[p * n_at + a];
+                mu_pair[3 * p] += q * x[a];
+                mu_pair[3 * p + 1] += q * y[a];
+                mu_pair[3 * p + 2] += q * z[a];
+            }
         }
     }
 
@@ -3987,9 +3983,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         for (int p = 0; p < n_pair; ++p) {
             const double amp = std::sqrt(2.0) * F[s * n_pair + p]
                                * std::sqrt(de[static_cast<std::size_t>(p)]);
-            t[0] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 0];
-            t[1] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 1];
-            t[2] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 2];
+            for (int axis = 0; axis < 3; ++axis)
+                t[axis] += amp * mu_pair[3 * p + axis];
         }
         const double inv_sqrt_w = 1.0 / std::sqrt(w);
         for (int axis = 0; axis < 3; ++axis)
@@ -4002,9 +3997,9 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
             * units::kAngstromInBohr;
     }
 
-    std::vector<double> de_sorted = de;
-    std::sort(de_sorted.begin(), de_sorted.end());
-    out.ks_gap_ev.assign(de_sorted.begin(), de_sorted.begin() + n_states);
+    std::sort(de.begin(), de.end());
+    de.resize(n_states);
+    out.ks_gap_ev = std::move(de);
     return out;
 }
 
