@@ -1,6 +1,7 @@
 """Cartesian elimination over QQ. No closure angles or engine dependencies."""
 
 import json
+import math
 import platform
 
 import sympy as sp
@@ -62,7 +63,7 @@ def roots(p, flip, parallel):
     lift = [sp.Poly(f, t) for f in lift]
     out = []
     for (a, b), m in sp.intervals(poly, eps=Q(1, 10**90)):
-        assert m == 1
+        assert m in (1, 2)
         vals = []
         for f in lift:
             # Interval Horner bounds enclose each exact Cartesian lift.
@@ -81,7 +82,7 @@ def roots(p, flip, parallel):
             else [u.col_join(x.cross(u)) for x, u in zip(r[1:], axes)]
         )
         d = abs(float(Matrix.hstack(*cols).det()))
-        out.append(dict(points=[list(map(float, v)) for v in r], det=d))
+        out.append(dict(points=[list(map(float, v)) for v in r], det=d, multiplicity=m))
     return out
 
 
@@ -90,6 +91,47 @@ def case(name, bonds, parallel=False):
     for b in [X, Y + h * Z, *bonds]:
         p.append(p[-1] + b)
     sides = [roots(p, s, parallel) for s in (False, True)]
+    for side in sides:
+        side.sort(
+            key=lambda r: [round(x * 1e8) for point in r["points"][3:6] for x in point]
+        )
+    if name == "images":
+        for side in sides:
+            side[:] = [
+                r
+                for r in side
+                if all(
+                    abs(x - y) < 1.003
+                    for a, b in zip(r["points"], r["points"][1:])
+                    for x, y in zip(a, b)
+                )
+            ]
+    counts = list(map(len, sides))
+    if min(counts) and all(r["det"] > 0 for side in sides for r in side):
+        for side in sides:
+            for r in side:
+                p0, p1, _, p3 = r["points"][:4]
+                if name == "asymmetric":
+                    r["energy"] = 1 + (p1[0] - p3[0]) / math.dist(p1, p3)
+                else:
+                    r["energy"] = 0.75 * sum(
+                        (math.dist(a, b) - 1) ** 2
+                        for a, b in zip(r["points"], r["points"][1:])
+                    )
+                r["weight"] = math.exp(-r["energy"]) / r["det"]
+        total = sum(r["weight"] for side in sides for r in side)
+        for side, other in (sides, sides[::-1]):
+            for r in side:
+                r["pi"] = r["weight"] / total
+                r["selection"] = 1 / len(other)
+                r["ratios"] = [
+                    r["det"] / v["det"] * len(other) / len(side) for v in other
+                ]
+                r["flux"] = [
+                    min(r["weight"] / len(other), v["weight"] / len(side)) / total
+                    for v in other
+                ]
+                r["self_flux"] = r["pi"] - sum(r["flux"])
     print(
         json.dumps(
             dict(
@@ -98,6 +140,7 @@ def case(name, bonds, parallel=False):
                 name=name,
                 parallel=parallel,
                 input=[list(map(str, v)) for v in p],
+                counts=counts,
                 sides=sides,
             )
         )
@@ -109,3 +152,7 @@ if __name__ == "__main__":
     case("local", [X - h * Z, Y, Z, X, Y])
     case("near", [Z + X / 10000, Y, Z], True)
     case("asymmetric", [X + Z, Y - X, Z + X, X + Y, Y + Z])
+
+    case("images", [X - h * Z, Y, Z, X, Y])
+    case("empty", [X / 4 + Y + Z, Z, X], True)
+    case("tangent", [Z, Y, Z], True)
