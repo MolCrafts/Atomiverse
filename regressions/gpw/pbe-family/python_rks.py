@@ -151,10 +151,6 @@ if __name__ == "__main__":
     for xc in PBE_VARIANTS:
         row = rows["gpw.h2-rks." + xc.lower()]
         if args.pin:
-                        forces=obs["forces_hartree_per_bohr"],
-    if include_stress:
-        pin["stress"] = obs["stress"]
-    return pin
             pin = cp2k_pin(row, include_stress=True)
             print(json.dumps(pin, separators=(",", ":"), allow_nan=False))
         else:
