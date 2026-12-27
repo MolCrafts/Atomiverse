@@ -44,9 +44,9 @@ for molecule, roots in ((_oxygen, 5), (_cluster, 366)):
 if __name__ == "__main__":
     import argparse
     import tempfile
-    import tomllib
     from pathlib import Path
 
+    from benchmarks.__main__ import capabilities
     from benchmarks.framework.execution import run_campaign
     from benchmarks.framework.reporting import report
 
@@ -56,8 +56,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     out = args.out or Path(tempfile.mkdtemp(prefix="uks-tddft-"))
     root = Path(__file__).resolve().parents[2]
-    catalog = tomllib.loads((root / "benchmarks/roadmap.toml").read_text())
-    capability, = (c for c in catalog["capabilities"] if c["id"] == SPEC.rows[0].capability)
+    capability, = (c for c in capabilities() if c["id"] == SPEC.rows[0].capability)
     bundle = run_campaign(
         [SPEC],
         tier=args.tier,
@@ -67,7 +66,7 @@ if __name__ == "__main__":
         timeout=300,
         out=out,
         root=root,
-        catalog={**catalog, "capabilities": [capability]},
+        catalog={"schema": "atomiverse.benchmark-catalog/1", "capabilities": [capability]},
     )
     report(bundle, out, snapshot=False)
     print(bundle.summary)

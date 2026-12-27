@@ -79,7 +79,7 @@ PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefor
 does not invent a GHF force oracle from archived values or a custom derivative.
 That force capability remains an explicit catalog migration gap. Other HF
 capabilities, including periodic/spinor methods, response and integral/solver
-infrastructure, also remain explicit gaps in [`../roadmap.toml`](../roadmap.toml).
+infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 
 The O2/def2-SVP CPU rows are deliberately retained. Their open-shell
@@ -263,7 +263,7 @@ checks the individual aligned vectors.
 Run `python -m benchmarks.scf.bench_uks_tddft` to compare five triplet
 oxygen roots with PySCF. The command prints the temporary report path.
 The report takes backend availability, chapter and scope from the
-`excited-states.uks-tddft` entry in `benchmarks/roadmap.toml`.
+[UKS TDDFT catalog entry](../roadmap/excited-states.uks-tddft.toml).
 For the 11-atom system with three waters, run
 `python -m benchmarks.scf.bench_uks_tddft --tier performance --out build/uks-tddft`.
 Both participants start with a fresh LSDA/STO-3G solve and compute all

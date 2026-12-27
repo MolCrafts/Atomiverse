@@ -1,0 +1,17 @@
+chapter = "hartree-fock.md"
+label = "GHF molecular energy"
+scope = "Native stored-ERI GHF: STO-3G H2 collapse/noncollinear H3 and def2-SVP H2 collapse; direct spinor strategy is unavailable."
+rows = [
+    "ghf.sto3g.collapse.energy",
+    "ghf.sto3g.noncollinear.energy",
+    "ghf.def2svp.collapse.energy",
+]
+cpu_rows = [
+    "ghf.sto3g.collapse.energy",
+    "ghf.sto3g.noncollinear.energy",
+    "ghf.def2svp.collapse.energy",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."

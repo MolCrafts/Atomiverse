@@ -1124,7 +1124,10 @@ void PW::electronic_derivatives_(const Frame& frame,
     // and cannot predict whether all minority weights vanish.
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
-        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc);
+        xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::PZ81
+            && (smearing == electronic::Smearing::none
+                || smearing == electronic::Smearing::fermi_dirac));
     const bool empty_seed =
         spin_polarized && setup_ && setup_->ions.n_elec <= multiplicity - 1;
     const bool qualified_filling =
