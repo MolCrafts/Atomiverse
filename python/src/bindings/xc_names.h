@@ -45,7 +45,8 @@ struct XCName {
                    && type == ATV::cpu::xc::XCType::PW92)
                || (scope == XCScope::CpuMolecularAndPw
                    && (requested == XCScope::CpuPw
-                       || requested == XCScope::CpuMolecular));
+                       || requested == XCScope::CpuMolecular
+                       || requested == XCScope::CpuPoint));
     }
 };
 

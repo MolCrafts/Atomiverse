@@ -76,8 +76,26 @@ TEST(ClassicalPolarization, LaunchRejectsInvalidCell) {
     cpu::md::ClassicalPolarization pol;
     cpu::Context ctx;
     EXPECT_THROW(pol.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(ClassicalPolarization, LaunchUsesFullCellForSignedImages) {
+    cpu::Frame f(1);
     auto cell = Mat3::diagonal(8, 10, 12);
-    cell(0, 1) = 1;
+    cell(0, 1) = 2;
+    cell(0, 2) = -1;
+    cell(1, 2) = 2;
     f.box.set_cell(cell);
-    EXPECT_THROW(pol.launch({ctx, f, 0, 0}), std::runtime_error);
+    f.span(kAtom_charge)[0] = -1;
+    f.span(kAtom_x)[0] = 4.5;
+    f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 6;
+    f.span(kAtom_image)(0, 0) = f.span(kAtom_image)(0, 2) = -1;
+    f.span(kAtom_image)(0, 1) = 1;
+    cpu::md::ClassicalPolarization pol;
+    cpu::Context ctx;
+    pol.launch({ctx, f, 0, 0});
+    constexpr double moment[] = {0.5, -14, 6};
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_EQ(pol.dipole()[d], moment[d]);
+        EXPECT_DOUBLE_EQ(pol.P()[d], moment[d] / 960);
+    }
 }

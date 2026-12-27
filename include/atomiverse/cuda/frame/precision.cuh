@@ -64,7 +64,7 @@ store_position(pos_t* primary, pos_t* correction, int i, mixed_t value) {
 
 /// @brief Record a fault; the first recorded row wins.
 /// @param fault Frame fault record (null: no record available).
-/// @param kind `ForceFault::kConversion` or `kAccumulation`.
+/// @param kind Fault kind from `ForceFault`.
 /// @param row Local row of the offending force.
 __device__ __forceinline__ void raise_force_fault(ForceFault* fault,
                                                   unsigned kind, int row) {

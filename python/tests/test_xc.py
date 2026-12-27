@@ -42,6 +42,28 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
             (energy, va, vb, 0, 0, 0), abs=1e-12
         )
 
+    # LibXC 7.2.2 GGA_C_PBE, regressions/scf/pw86pbe/dilute.jsonl
+    @pytest.mark.parametrize(
+        "point, mixed",
+        [
+            ((5e-11, 5e-11, 2e-20, 2e-20, 2e-20), 2.4657830099155542e-05),
+            ((2e-10, 2e-10, 5e-21, 5e-21, 5e-21), 15.254559202138108),
+            ((5e-11, 8e-11, 2e-20, 1e-20, 4e-20), 0.0001358259174144533),
+            ((2e-10, 3e-10, 5e-21, 2e-21, 3e-21), 301.0503565848576),
+        ],
+    )
+    def test_evaluate_xc_dilute_mixed_derivative(point, mixed):
+        expected = pytest.approx(mixed, abs=1e-12, rel=0)
+        assert xc.evaluate_xc("PBE", *point)[4] == expected
+        assert xc.evaluate_xc("PBE", *point, endpoint=xc.PbeEndpoint.Native)[4] == expected
+        assert xc.evaluate_xc("PW86PBE", *point)[4] == expected
+
+    def test_evaluate_xc_pw86pbe_exchange():
+        # PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw86pbe/REFERENCE.md
+        point = (0.2, 0.3, 0.0625, 0.03125, 0.015625)
+        energy = xc.evaluate_xc("PW86PBE", *point)[0]
+        assert energy == pytest.approx(-0.327927993160438, abs=1e-12, rel=0)
+
     def test_evaluate_xc_endpoint():
         point = ("PBE", 0.2, 0.0)
         assert xc.evaluate_xc(*point) == xc.evaluate_xc(

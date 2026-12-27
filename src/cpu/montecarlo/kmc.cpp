@@ -60,16 +60,8 @@ void KMC::validate_components() const {
 void KMC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame) {
     if (runtime.context().mpi_size != 1)
         throw std::runtime_error("KMC requires a single MPI rank");
-    constexpr MetaKey<double> previous_clock{"kmc_time", true};
-    const bool has_clock = frame.meta.contains(kKineticTime.key);
-    double time = 0.0;
-    if (has_clock)
-        time = frame.meta.get(kKineticTime);
-    else if (frame.meta.contains(previous_clock.key))
-        time = frame.meta.get(previous_clock);
-    if (!std::isfinite(time) || time < 0.0)
-        throw std::invalid_argument("KMC time must be finite and nonnegative");
-    if (!has_clock)
+    const double time = internal::initial_clock(frame);
+    if (!frame.meta.contains(kKineticTime.key))
         frame.meta.insert(kKineticTime, time);
 }
 

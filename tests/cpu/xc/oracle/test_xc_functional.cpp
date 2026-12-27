@@ -133,6 +133,9 @@ TEST(BuiltinXc, EvaluateBatchPw86PbePreservesSharedCorrelationInDiluteTails) {
         const auto pbe =
             evaluate_xc(XCType::PBE, a[i], b[i], aa[i], ab[i], bb[i]);
         const auto pbe_ref = evaluate_pbe(a[i], b[i], aa[i], ab[i], bb[i]);
+        parity::compare_gga(pbe, pbe_ref, "PBE tail", a[i] + b[i]);
+        EXPECT_NEAR(pbe.vsigma_ab, pbe_ref.vsigma_ab, parity::kAbsTol);
+        EXPECT_NEAR(sab[i], ref.vsigma_ab, parity::kAbsTol);
         EXPECT_DOUBLE_EQ(sab[i], pbe.vsigma_ab);
         EXPECT_DOUBLE_EQ(ref.vsigma_ab, pbe_ref.vsigma_ab);
         parity::compare_gga({e[i], va[i], vb[i], sa[i], sab[i], sb[i]}, ref,

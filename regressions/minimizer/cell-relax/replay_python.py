@@ -1,5 +1,6 @@
 """Emit anisotropic Minimize results in the cell replay's atom order."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -12,7 +13,7 @@ deck = Path(__file__).parents[3] / "tools/openmm_oracle/inputs/cell_relax.json"
 initial = next(row for row in json.loads(deck.read_text()) if row["case"] == "initial")
 
 
-def replay(name, budget, *, check_z=False):
+def replay(name, budget, *, device, check_z=False):
     masked = name.startswith("masked")
     style = "lj" if name == "reduced" else "metal"
     conversion = 1 if style == "lj" else 1602176.634
@@ -44,7 +45,7 @@ def replay(name, budget, *, check_z=False):
     bonds.insert("type_id", kinds)
     frame["bonds"] = bonds
 
-    opt = av.Minimize(device="cpu", units=style)
+    opt = av.Minimize(device=device, units=style)
     opt.set_optimizer(
         av.AnisotropicCellRelax(
             P_target=target, alpha0=gain, max_scale=cap, relax_z=False
@@ -61,7 +62,7 @@ def replay(name, budget, *, check_z=False):
     rows = np.column_stack(
         [frame["atoms"][key] for key in ("x", "y", "z", "fx", "fy", "fz")]
     )
-    print(
+    return (
         name,
         result.iterations,
         int(result.converged),
@@ -73,12 +74,21 @@ def replay(name, budget, *, check_z=False):
         *rows.ravel(),
         *virial,
         *stress,
-        flush=True,
     )
 
 
-for case in ("aniso", "reduced"):
-    replay(case, 1)
-for limit in (0, 1, 8, 31, 32, 33, 64, 65, 2**40):
-    replay(f"masked-{limit}", limit)
-replay("masked-control", 1, check_z=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+cases = [("aniso", 1), ("reduced", 1)]
+cases.extend((f"masked-{n}", n) for n in (0, 1, 8, 31, 32, 33, 64, 65, 2**40))
+cases.append(("masked-control", 1))
+for case, limit in cases:
+    check_z = case == "masked-control"
+    row = replay(case, limit, device=args.device, check_z=check_z)
+    print(*row, flush=True)
+    if args.device == "cuda":
+        cpu = replay(case, limit, device="cpu", check_z=check_z)
+        if row[:4] != cpu[:4]:
+            raise ValueError(f"{case}: CUDA and CPU termination differ")
+        np.testing.assert_allclose(row[4:], cpu[4:], rtol=1e-9, atol=0, err_msg=case)

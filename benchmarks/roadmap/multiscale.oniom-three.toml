@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "Three-layer mechanical ONIOM"
+scope = "Single-rank nonperiodic Evaluate with nested RHF regions, link hydrogens and shifted LJ with optional truncated Coulomb."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "PySCF and OpenMM observations with signed link-force projection in regressions/multiscale/oniom_three."

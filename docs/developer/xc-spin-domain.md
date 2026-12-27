@@ -45,6 +45,25 @@ after exchange and correlation nearly cancel. At $(2.4, 0)$ the raw beta
 potential is about -0.345873482951 Ha. `PositivePart` masks that potential
 because the beta density is zero.
 
+## Mixed gradient derivative in a dilute tail
+
+For PBE and PW86PBE, exchange treats the two spins separately. Only PBE
+correlation contributes to the derivative of energy per volume with
+respect to the gradient dot product. Read it at index 4 in atomic units.
+
+```python
+from atomiverse import xc
+
+point = (5e-11, 5e-11, 2e-20, 2e-20, 2e-20)
+for name in ("PBE", "PW86PBE"):
+    print(xc.evaluate_xc(name, *point)[4])  # about 2.46578301e-5
+```
+
+Use the default `Native` endpoint for PW86PBE. The point evaluator uses
+the Quantum ESPRESSO gradient mask for PW86 exchange. Molecular batches
+retain the analytic exchange derivative at zero gradient. This distinction
+affects the diagonal derivatives and leaves the mixed derivative unchanged.
+
 ## Why the raw-energy derivative proposal was not adopted
 
 A retained PBE probe at alpha density 0.2 and beta density -0.01 has analytic

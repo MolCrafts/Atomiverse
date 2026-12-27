@@ -743,6 +743,18 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
         .def(
+            "set_middle_engines",
+            [](QmmmOniom& self, MethodHandle<RHF>& intermediate,
+               MethodHandle<RHF>& model) -> QmmmOniom& {
+                return self.set_middle_engines_ref(intermediate.method,
+                                                   model.method);
+            },
+            nb::arg("intermediate"), nb::arg("model"),
+            nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
+            nb::keep_alive<1, 3>(),
+            "Borrow two distinct RHF engines for atoms.qm_intermediate and its "
+            "subset atoms.qm. Use the same basis. Charges may differ.")
+        .def(
             "set_engine",
             [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
                 return self.set_engine_ref(engine.method);
@@ -1321,6 +1333,16 @@ void bind_scf(nb::module_& m) {
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
                              "Hartree, active space and macroiteration count.")
+        .def_prop_ro(
+            "density",
+            [](const CASSCFResult& r) {
+                const auto& d = r.density;
+                return to_matrix_array({d.data(), d.size()}, d.shape(0),
+                                       d.shape(1));
+            },
+            nb::rv_policy::move,
+            "Spin-summed AO one-particle density (copy). Tr(P S) counts "
+            "electrons.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1556,6 +1578,7 @@ void bind_scf(nb::module_& m) {
         },
         nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
         "Return owned (alpha, beta) cold-start densities in native AO order. "
+        "MINAO also projects onto full-rank spherical all-electron targets. "
         "With with_overlap=True append the AO overlap S. No SCF iterations, "
         "history reuse or changes to the frame or last result.");
     uhf.def(

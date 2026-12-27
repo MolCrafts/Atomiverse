@@ -524,6 +524,15 @@ class TestUHF:
             np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0, distance])
         np.testing.assert_allclose(seeds[0], seeds[1], atol=1e-12, rtol=0)
 
+    def test_initial_density_spherical_minao(self):
+        """PySCF 2.15.1 neutral OH projection with init_guess_breaksym=0."""
+        frame = _make_frame([8, 1], [16, 1], [(0, 0, 0), (0, 0, 0.96966)])
+        method = UHF("def2-SVP", 5, 4)
+        method.init_guess = "minao"
+        a, b, overlap = method.initial_density(frame, with_overlap=True)
+        np.testing.assert_array_equal(a, b)
+        assert np.trace(a @ overlap) == pytest.approx(4.492092100354493, abs=1e-9, rel=0)
+
     def test_initial_density_owned_cold_start(self):
         frame = _make_frame([11], [22.99], [(0.0, 0.0, 0.0)])
         method = UHF("6-31G", 6, 5, max_iter=1)

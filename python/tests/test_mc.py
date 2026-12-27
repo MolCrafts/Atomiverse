@@ -70,6 +70,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
 
+from atomiverse._binding import _cpp
 from atomiverse.montecarlo import (
     GCMC,
     KMC,
@@ -236,6 +237,22 @@ def _lj(cutoff: float) -> "LJCut":
     return LJCut(_EPS_EV, _SIGMA_A, cutoff)
 
 
+def test_kmc_device_selection(monkeypatch):
+    assert issubclass(KMC, MC)
+    assert isinstance(KMC(17, "real", device="cpu"), KMC)
+    with pytest.raises(ValueError, match="Unknown device"):
+        KMC(device="invalid")
+    monkeypatch.delattr(_cpp, "_CudaKMC", raising=False)
+    with pytest.raises(ValueError, match="CUDA binding _CudaKMC is unavailable"):
+        KMC(device="cuda")
+
+
+@pytest.mark.parametrize("rate", [-1.0, math.inf, math.nan])
+def test_kmc_rejects_invalid_rates(rate):
+    with pytest.raises(ValueError, match="finite, nonnegative rates"):
+        StateTransitions([(0, 1, rate)])
+
+
 def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 0
@@ -268,7 +285,7 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     full_frame = _cubic_lattice_frame(1, 20.0)
     full_frame.meta["kmc_state"] = 0
     full_frame.meta["units_style"] = "real"
-    full = KMC(seed=17)
+    full = KMC(seed=17, device="cpu")
     full.set_units("real")
     full.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
     full.set_solver(LinearKineticSolver())
@@ -276,14 +293,19 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert full_frame.meta["kmc_time_ps"] == final_time
 
 
-def test_kmc_continues_competing_clocks_across_run_boundaries():
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaKMC") else ["cpu"])
+def kmc_device(request):
+    return request.param
+
+
+def test_kmc_continues_competing_clocks_across_run_boundaries(kmc_device):
     edges = [(x, (x + i) % 4, k) for x in range(4) for i, k in enumerate((1, 0, 3), 1)]
     keys = ("kmc_state", "kmc_event_id", "kmc_waiting_time_ps", "kmc_time_ps")
 
     def history(budgets):
         frame = _cubic_lattice_frame(1, 20.0)
         frame.meta["kmc_state"] = 0
-        driver = KMC(seed=17011)
+        driver = KMC(seed=17011, device=kmc_device)
         driver.set_event(StateTransitions(edges))
         driver.set_solver(LinearKineticSolver())
         assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
@@ -297,10 +319,10 @@ def test_kmc_continues_competing_clocks_across_run_boundaries():
 
 
 @pytest.mark.parametrize("initial", [0, 1])
-def test_kmc_stops_at_explicit_zero_rates(initial):
+def test_kmc_stops_at_explicit_zero_rates(initial, kmc_device):
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = initial
-    driver = KMC(seed=17)
+    driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
     driver.set_solver(LinearKineticSolver())
     assert driver.run(frame, n_events=10) == 1 - initial
@@ -312,10 +334,10 @@ def test_kmc_stops_at_explicit_zero_rates(initial):
     assert frame.meta["kmc_time_ps"] == clock
 
 
-def test_kmc_distinguishes_unknown_labels_from_isolated_states():
+def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 99
-    driver = KMC(seed=17)
+    driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0)], states=[2]))
     driver.set_solver(LinearKineticSolver())
     with pytest.raises(ValueError, match="unknown kmc_state"):
@@ -323,7 +345,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states():
 
     frame.meta["kmc_state"] = 2
     frame.meta["kmc_time"] = 1.5
-    isolated = KMC(seed=17)
+    isolated = KMC(seed=17, device=kmc_device)
     isolated.set_event(StateTransitions([], states=[2]))
     isolated.set_solver(LinearKineticSolver())
     assert isolated.run(frame, n_events=1) == 0
