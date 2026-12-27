@@ -1,5 +1,6 @@
 // Compile the fixed-lane cache worker separately to preserve inlining in
 // the general cached and streamed contractions.
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "exact_jk_contraction.h"
 
 #include <algorithm>
@@ -34,50 +35,25 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri,
     }
 }
 
-bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
-                                 int rank, int ranks,
-                                 std::span<const double> eri, int mj, int mk,
-                                 const double* pj, const double* pk,
-                                 const double* sk,
-                                 std::vector<std::vector<double>>& js,
-                                 std::vector<std::vector<double>>& ks) {
-    const auto blocks = pairs.blocks.size();
-    if (mj != 1 || (mk != 1 && mk != 2 && mk != 4)
-        || pairs.pairs.size() == blocks * (blocks + 1) / 2)
-        return false;
-    // A shell pair excluded during cache construction leaves its AO-pair
-    // rows zero. Mark the rows that can contribute, retaining contiguous
-    // traversal within each row. Dense-input caches have no shell pairs.
+} // namespace
+} // namespace ATV::cpu::scf::internal::exact_jk_detail
 
-    const bool spherical = n != pairs.n_basis;
-    std::vector<int> offsets(blocks + 1);
-    for (std::size_t s = 0; s < blocks; ++s) {
-        const auto& block = pairs.blocks[s];
-        offsets[s + 1] =
-            offsets[s] + (spherical ? 2 * block.l + 1 : block.n_cart);
-    }
-    const auto nao = static_cast<std::size_t>(n);
-    std::vector<double> bounds(nao * (nao + 1) / 2);
-    for (const auto& pair : pairs.pairs) {
-        const int first = offsets[pair.sj];
-        for (int a = offsets[pair.si]; a < offsets[pair.si + 1]; ++a) {
-            const int end = pair.si == pair.sj ? a + 1 : offsets[pair.sj + 1];
-            std::fill_n(bounds.data() + pair_index(a, first), end - first,
-                        pair.schwarz);
-        }
-    }
+namespace ATV::cpu::scf::internal {
+bool ExactJK::ScreenedCache::contract(int n, int rank, int ranks,
+                                      std::span<const double> eri, int mj,
+                                      int mk, const double* pj,
+                                      const double* pk, const double* sk,
+                                      std::vector<std::vector<double>>& js,
+                                      std::vector<std::vector<double>>& ks) {
+    using exact_jk_detail::contract_screened_rows;
+    if (bounds.empty() || mj != 1 || (mk != 1 && mk != 2 && mk != 4))
+        return false;
     // The SIMD worker skips inactive rows and also whole ket runs
     // rejected by the product bound. Row counts alone miss those savings.
-    if (mk == 1
-        && try_contract_screened_symmetric_cache(
-            n, rank, ranks, eri, pj, pk, sk, js, ks, bounds, pairs.threshold))
+    if (mk == 1 && contract_symmetric(n, rank, ranks, eri, pj, pk, sk, js, ks))
         return true;
 
     // Other workers skip only whole rows.
-    std::size_t skipped = 0;
-    for (std::size_t ab = 0; ab < bounds.size(); ++ab)
-        if (!bounds[ab])
-            skipped += ab + 1;
     if (skipped < eri.size() - skipped)
         return false;
 
@@ -97,17 +73,5 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
     }
     return true;
 }
-} // namespace
 
-bool try_contract_cached(const ShellBlockPairList& pairs, int n, int rank,
-                         int ranks, std::span<const double> eri, int mj, int mk,
-                         const double* pj, const double* pk, const double* sk,
-                         std::vector<std::vector<double>>& js,
-                         std::vector<std::vector<double>>& ks) {
-    return try_contract_screened_cache(pairs, n, rank, ranks, eri, mj, mk, pj,
-                                       pk, sk, js, ks)
-           || try_contract_dense_cache(n, rank, ranks, eri, mj, mk, pj, pk, sk,
-                                       js, ks);
-}
-
-} // namespace ATV::cpu::scf::internal::exact_jk_detail
+} // namespace ATV::cpu::scf::internal

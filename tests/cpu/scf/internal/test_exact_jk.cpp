@@ -307,6 +307,11 @@ TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly) {
         const int previous = omp_get_max_threads();
         omp_set_num_threads(4);
         engine.compute(p, j, k);
+        // Reusing a traversal must still refresh both density buffers.
+        RealMatrix zero = xt::zeros<double>({n, n});
+        engine.compute(zero, repeated_j, repeated_k);
+        expect_close(repeated_j, zero, 0.);
+        expect_close(repeated_k, zero, 0.);
         engine.compute(p, repeated_j, repeated_k);
         omp_set_num_threads(previous);
         EXPECT_TRUE(std::equal(j.begin(), j.end(), repeated_j.begin()));

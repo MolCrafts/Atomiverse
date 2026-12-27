@@ -13,6 +13,8 @@
 
 namespace ATV::cpu::scf::internal {
 
+struct RysProducts;
+
 /// One density of a multi-density J/K build. A null J or K is not built, so
 /// a request can be Coulomb-only, exchange-only or both; `k_scale`
 /// multiplies the exchange during contraction (it is not applied to J).
@@ -103,6 +105,32 @@ class ExactJK {
   private:
     void fill_cache(const IntegralView& ints, double previous_threshold,
                     double* values);
+    struct ScreenedCache {
+        struct ActivePair {
+            int a, b;
+            std::size_t row, group;
+        };
+        struct Run {
+            int c, first, last;
+            std::size_t base;
+        };
+        std::vector<double> bounds, p, exchange;
+        std::vector<ActivePair> active_pairs;
+        std::vector<std::vector<Run>> groups;
+        std::size_t skipped = 0;
+
+        void prepare(const ShellBlockPairList& pairs, int n);
+        bool contract(int n, int rank, int ranks, std::span<const double> eri,
+                      int mj, int mk, const double* pj, const double* pk,
+                      const double* sk, std::vector<std::vector<double>>& js,
+                      std::vector<std::vector<double>>& ks);
+        bool contract_symmetric(int n, int rank, int ranks,
+                                std::span<const double> eri, const double* pj,
+                                const double* pk, const double* sk,
+                                std::vector<std::vector<double>>& js,
+                                std::vector<std::vector<double>>& ks);
+    };
+    mutable ScreenedCache screened_;
     struct History {
         RealMatrix P, J, K;
         double k_scale = 1.0;
@@ -156,6 +184,7 @@ class ExactJK {
     int n_ = 0;
     double omega_ = 0.0;
     ShellBlockPairList pairs_;
+    std::shared_ptr<const RysProducts> direct_products_;
     RealMatrix c2s_;
     std::shared_ptr<const double[]> eri_;
     std::size_t eri_count_ = 0;

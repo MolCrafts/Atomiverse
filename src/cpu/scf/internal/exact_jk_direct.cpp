@@ -344,6 +344,8 @@ void ExactJK::prepare_direct(double available_bytes) {
         bucket.pairs.push_back(i);
         bucket.schwarz = std::max(bucket.schwarz, p.schwarz);
     }
+    // Products refer to the final shell order, including the cached prefix.
+    direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
 void ExactJK::compute_direct(std::span<const JKRequest> requests,
@@ -464,10 +466,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     }
     direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
     direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
-    // Each shell pair participates in many quartets. Form the Gaussian
-    // products once per contraction, shared read-only across workers.
-    const RysProducts workspace(pairs_, omega_);
-    const auto& products = workspace.pairs;
+    const auto& products = direct_products_->pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;

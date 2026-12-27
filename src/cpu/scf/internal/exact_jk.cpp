@@ -231,6 +231,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     // Release the previous geometry before deciding/allocating the next cache.
     eri_.reset();
     eri_count_ = 0;
+    direct_products_.reset();
+    screened_ = {};
     pairs_ = {};
     c2s_ = {};
     // Explicit dense inputs are used by periodic/post-HF callers and synthetic
@@ -381,6 +383,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold,
             transforms.empty() ? nullptr : &starts,
             stationary.empty() ? nullptr : ref->eri_.get(), stationary,
             workspace.pairs);
+    screened_.prepare(pairs_, n_);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
@@ -562,9 +565,11 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         scale[t] = requests[kr[t]].k_scale;
     }
     std::vector<std::vector<double>> js(nt), ks(nt);
-    if (!exact_jk_detail::try_contract_cached(
-            pairs_, n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk,
-            dj_in.data(), dk_in.data(), scale.data(), js, ks)) {
+    if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk,
+                            dj_in.data(), dk_in.data(), scale.data(), js, ks)
+        && !exact_jk_detail::try_contract_dense_cache(
+            n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
+            dk_in.data(), scale.data(), js, ks)) {
 #pragma omp parallel
         {
             int tid = 0;
