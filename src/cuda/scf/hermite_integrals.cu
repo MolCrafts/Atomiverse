@@ -126,14 +126,10 @@ __global__ void descriptors(Basis b, int np, int nq, const SortKey* keys,
 // E excludes the common Gaussian product exponential. The two extra
 // ket powers serve the kinetic operator, the bra raise its derivative.
 using Axis = double[6][7][12];
-template <bool small = false, bool derivative = true>
+template <bool small = false>
 struct Recurrence {
-    // The warp path has total shell degree <= 3. Only derivatives raise
-    // the bra powers, so ordinary ERIs need indices 0..3 on all axes.
-    using WarpRow =
-        std::conditional_t<derivative, double[5][5][6], double[4][4][4]>;
-    using Row = std::conditional_t<small, WarpRow, Axis>;
-    static constexpr int degree = small ? 3 + derivative : order;
+    using Row = std::conditional_t<small, double[5][5][6], Axis>;
+    static constexpr int degree = small ? 4 : order;
     Row e[2][3];
     double layer[2][size_through(degree)], boys[degree + 1];
 };
@@ -176,10 +172,10 @@ struct Product {
 
 // Roll the Boys order down. Within one layer all Cartesian triples
 // depend exclusively on the preceding layer.
-template <bool small, bool derivative>
-__device__ const double* coulomb(Recurrence<small, derivative>& r,
-                                 const Power* triples, int l, double rho,
-                                 const double* p, const double* q) {
+template <bool small>
+__device__ const double* coulomb(Recurrence<small>& r, const Power* triples,
+                                 int l, double rho, const double* p,
+                                 const double* q) {
     double delta[3], rr = 0;
     for (int d = 0; d < 3; d++) {
         delta[d] = p[d] - q[d];
@@ -244,7 +240,7 @@ struct HermitePair {
 };
 
 template <bool small>
-__device__ double eri(const Recurrence<small, false>& rec, const Power* a) {
+__device__ double eri(const Recurrence<small>& rec, const Power* a) {
     HermitePair ab(rec.e[0], a[0], a[1]), cd(rec.e[1], a[2], a[3]);
     double value = 0;
     for (int x = 0; x <= cd.end[0]; x++)
@@ -515,7 +511,7 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
                          const SortKey* ends, const SortKey* packed,
                          const int* split, double* partial, int stride) {
     constexpr int width = small ? 32 : threads;
-    __shared__ Recurrence<small, derivative> rec;
+    __shared__ Recurrence<small> rec;
     __shared__ typename cub::BlockReduce<double, width>::TempStorage tmp;
     int begin = small ? 0 : *split;
     int limit_task = small ? *split : count;
