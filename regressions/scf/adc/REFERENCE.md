@@ -91,6 +91,51 @@ correction directions between restarts. Storage for vectors and images
 remains O(D k). Once every requested residual meets the threshold, stop
 without requiring convergence of the two unrequested neighbours.
 
+### ADC(2)-x doubles contractions
+
+For each trial vector, reshape its doubles part as `Y[IJ,CD]`. Occupied
+indices are I, J, i, j and virtual indices are C, D, a, b. The ladder
+terms of PySCF's `radc_ee.matvec` give `O Y + Y V` with
+`O[IJ,ij]=(Ii|Jj)` and `V[ab,CD]=(aC|bD)`. Pack both once per solve.
+
+For the mixed terms, let `P[IC,ia]=Y[Ii,Ca]`, `Q[IC,ia]=Y[Ii,aC]`,
+`A[JD,ia]=(JD|ai)` and `B[JD,ia]=(iJ|Da)`. Compute
+`T=(2P-Q) Aᵀ - P Bᵀ` and `Z=Q Bᵀ`. The contribution to IJCD is
+`T[IC,JD] + T[JD,IC] - Z[ID,JC] - Z[JC,ID]`. Expanding the products
+recovers the eight mixed terms without imposing pair symmetry on Y.
+With o occupied and v virtual orbitals, the five products cost
+O(o⁴v² + o²v⁴ + o³v³) per vector. The two packed mixed blocks and
+four work arrays add six o²v² arrays of doubles.
+
+Check three ordered roots using the same tolerances as above. Run this
+PySCF input with one thread and the extended-search configuration above
+(`lib_linalg_helper_davidson_lindep = 1e-28`).
+
+```python
+import pyscf
+from pyscf import adc, gto, scf
+
+chain = [("H", (0, 0, 2.54 * (i // 2) + 0.74 * (i % 2))) for i in range(40)]
+h2co = "C 0 0 0; O 0 0 1.21; H 0 .943 -.587; H 0 -.943 -.587"
+for atom, basis in [(h2co, "6-31g"), (chain, "sto-3g")]:
+    mf = scf.RHF(gto.M(atom=atom, cart=True, basis=basis, verbose=0))
+    mf.conv_tol, mf.conv_tol_grad, mf.max_cycle = 1e-12, 1e-8, 200
+    mf.chkfile = None
+    mf.kernel()
+    assert mf.converged
+    solver = adc.ADC(mf)
+    solver.method_type, solver.method = "ee", "adc(2)-x"
+    solver.compute_properties = False
+    solver.conv_tol, solver.tol_residual, solver.max_cycle = 1e-12, 1e-8, 80
+    w = solver.kernel(nroots=3)[0]
+    print(pyscf.__version__, basis, mf.e_tot, solver.e_corr, (w * 27.211386245988).tolist())
+```
+
+| PySCF 2.15.1 | RHF (Ha) | MP2 correlation (Ha) | Ordered roots (eV) |
+| --- | ---: | ---: | --- |
+| H2CO/6-31G | −113.807282799576 | −0.220645608437 | 3.238939372, 8.221740696, 8.650556645 |
+| H40/STO-3G | −22.266622069121 | −0.268698993894 | 21.133160086, 21.294408990, 21.518851571 |
+
 ## H2CO ADC(2)/STO-3G — S1 excitation energy pin
 
 Closed-shell **strict ADC(2)** electronic excitation (singlet EE manifold) for
