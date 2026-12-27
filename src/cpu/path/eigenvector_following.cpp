@@ -1,13 +1,17 @@
 #include "atomiverse/cpu/path/eigenvector_following.h"
+#include "atomiverse/cpu/component/optimizer.h"
+#include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include <algorithm>
+#include <cblas.h>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_set>
-#include <xtensor-blas/xlinalg.hpp>
+extern "C" void dsyev_(const char*, const char*, const int*, double*,
+                       const int*, double*, double*, const int*, int*);
 
 namespace ATV::cpu::path {
 namespace {
@@ -58,7 +62,7 @@ std::vector<size_t> free_axes(const Frame& f) {
 }
 
 double checked_norm(const Vector& v) {
-    double result = xt::linalg::norm(v);
+    double result = cblas_dnrm2(v.size(), v.data(), 1);
     if (!std::isfinite(result))
         throw std::domain_error("Nonfinite search vector");
     return result;
@@ -76,7 +80,7 @@ bool saddle(double gradient, double tolerance, double curvature,
 
 // Project the old direction onto the best matching eigenspace. Its signed
 // coefficients preserve orientation even when LAPACK rotates a repeated root.
-Vector track_mode(const Vector& values, Vector overlap) {
+void track_mode(const Vector& values, Vector& overlap) {
     size_t first = 0, last = 0;
     double best = 0;
     for (size_t i = 0; i < values.size();) {
@@ -99,16 +103,17 @@ Vector track_mode(const Vector& values, Vector overlap) {
         throw std::domain_error("Lost followed mode");
     for (size_t i = 0; i < values.size(); ++i)
         overlap[i] = i >= first && i < last ? overlap[i] / std::sqrt(best) : 0.;
-    return overlap;
 }
 
-Vector modal_step(const Vector& values, const Vector& gradient,
-                  const Vector& mode, double floor, double radius) {
-    const double climb = 2 * xt::linalg::dot(gradient, mode)();
-    Vector numerator = gradient;
+void modal_step(const Vector& values, const Vector& gradient,
+                const Vector& mode, double floor, double radius,
+                Vector& numerator, Vector& p) {
+    const double climb =
+        2 * cblas_ddot(mode.size(), gradient.data(), 1, mode.data(), 1);
+
     for (size_t i = 0; i < gradient.size(); ++i)
         numerator[i] = climb * mode[i] - gradient[i];
-    Vector p = gradient;
+
     auto solve = [&](double shift) {
         for (size_t i = 0; i < p.size(); ++i)
             p[i] =
@@ -126,7 +131,6 @@ Vector modal_step(const Vector& values, const Vector& gradient,
         }
         solve(hi);
     }
-    return p;
 }
 } // namespace internal
 
@@ -150,27 +154,27 @@ void EigenvectorFollowing::set_force_fn(std::function<void(Frame&)> fn) {
     evaluate_ = std::move(fn);
 }
 
-BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
-    const auto axes = free_axes(frame);
-    const size_t n = axes.size();
-    if (!evaluate_ || max_iter < 0 || static_cast<size_t>(initial_mode_) >= n)
-        throw std::invalid_argument("Set a force function, nonnegative budget "
-                                    "and a mode within the free axes");
-    iterations_ = rejections_ = 0;
-    converged_ = false;
-    const auto ids = frame.span(kAtom_tag);
-    const std::vector<TagInt> tags(ids.data(), ids.data() + frame.nlocal());
-    Frame trial = frame;
-    const double missing = std::numeric_limits<double>::quiet_NaN();
-    std::vector<StorageReal> coordinates(3 * tags.size());
-    auto evaluate = [&](Frame& f, Vector& gradient) {
+class EigenvectorFollowing::Step final : public Optimizer {
+    EigenvectorFollowing& search;
+    Frame& frame;
+    Frame trial;
+    std::vector<size_t> axes;
+    size_t n;
+    std::vector<TagInt> tags;
+    std::vector<StorageReal> coordinates;
+    Vector g, work, previous, scratch, mode, values;
+    Vector H, lapack, b, p, delta;
+    double radius;
+
+    void evaluate(Frame& f, Vector& gradient) {
+        constexpr double missing = std::numeric_limits<double>::quiet_NaN();
         for (auto key : forces)
             std::fill_n(f.span(key).data(), f.nlocal(), missing);
         f.meta.get(kEnergy) = missing;
         for (size_t d = 0; d < 3; ++d)
             std::copy_n(f.span(positions[d]).data(), tags.size(),
                         coordinates.data() + d * tags.size());
-        evaluate_(f);
+        search.evaluate_(f);
         if (f.nlocal() != static_cast<int>(tags.size())
             || (!std::equal(tags.begin(), tags.end(), f.span(kAtom_tag).data())
                 && !f.restore_import_order(tags.data(), f.nlocal())))
@@ -200,80 +204,22 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
                         "Supply finite forces on every axis");
         for (size_t j = 0; j < n; ++j)
             gradient[j] = -cols[axes[j] % 3][axes[j] / 3];
-    };
-    for (auto key : positions)
-        for (int i = 0; i < frame.nlocal(); ++i)
-            if (!std::isfinite(frame.span(key)[i]))
-                throw std::domain_error("Nonfinite position");
-    Vector g = xt::zeros<double>({n}), work = g, previous = g, scratch = g;
-    evaluate(trial, g);
-    frame = trial;
-    double radius = radius_;
-    xt::xtensor<double, 2, xt::layout_type::column_major> H =
-        xt::zeros<double>({n, n});
-    while (true) {
-        // Richardson central differences of the physical gradient.
-        for (size_t j = 0; j < n; ++j) {
-            auto key = positions[axes[j] % 3];
-            auto row = axes[j] / 3;
-            double x = frame.span(key)[row];
-            for (double scale : {1., .5}) {
-                double h = h_ * scale;
-                for (int sign : {1, -1}) {
-                    StorageReal probe = x + sign * h;
-                    if (!std::isfinite(probe) || probe == x)
-                        throw std::domain_error(
-                            "Unrepresentable Hessian displacement");
-                    trial.span(key)[row] = probe;
-                    evaluate(trial, work);
-                    if (sign == 1)
-                        scratch = work;
-                }
-                for (size_t i = 0; i < n; ++i) {
-                    const double derivative = (scratch[i] - work[i]) / (2 * h);
-                    H(i, j) = scale == 1 ? derivative
-                                         : (4 * derivative - H(i, j)) / 3;
-                }
-            }
-            trial.span(key)[row] = x;
-        }
-        for (size_t j = 0; j < n; ++j)
-            for (size_t i = 0; i <= j; ++i) {
-                double v = std::midpoint(H(i, j), H(j, i));
-                if (!std::isfinite(v))
-                    throw std::domain_error("Nonfinite Hessian");
-                H(i, j) = H(j, i) = v;
-            }
-        auto [values, U] = xt::linalg::eigh(H);
-        if (!xt::all(xt::isfinite(values)) || !xt::all(xt::isfinite(U)))
-            throw std::domain_error("Nonfinite Hessian eigensystem");
-        Vector mode = xt::zeros<double>({n});
-        if (iterations_ == 0)
-            mode[initial_mode_] = 1;
-        else
-            mode = internal::track_mode(
-                values, xt::linalg::dot(xt::transpose(U), previous));
-        previous = xt::linalg::dot(U, mode);
-        mode_.assign(previous.begin(), previous.end());
-        spectrum_.assign(values.begin(), values.end());
-        curvature_ = xt::sum(values * mode * mode)();
-        gradient_norm_ = checked_norm(g);
-        converged_ = internal::saddle(gradient_norm_, gradient_tol_, curvature_,
-                                      curvature_tol_, spectrum_);
-        if (converged_ || iterations_ == max_iter || gradient_norm_ == 0)
-            break;
-        Vector b = xt::linalg::dot(xt::transpose(U), g);
-        bool accepted = false;
+    }
+    bool advance() {
+        cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n, g.data(),
+                    1, 0, b.data(), 1);
+
         for (int retry = 0; retry < 24; ++retry) {
-            auto p =
-                internal::modal_step(values, b, mode, curvature_tol_, radius);
-            Vector step = xt::linalg::dot(U, p);
+            internal::modal_step(values, b, mode, search.curvature_tol_, radius,
+                                 scratch, p);
+            cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
+                        p.data(), 1, 0, delta.data(), 1);
             bool moved = false;
             for (size_t j = 0; j < n; ++j) {
                 auto key = positions[axes[j] % 3];
                 auto row = axes[j] / 3;
                 double x = frame.span(key)[row];
-                StorageReal y = x + step[j];
+                StorageReal y = x + delta[j];
                 if (!std::isfinite(y))
                     throw std::domain_error("Nonfinite trial coordinate");
                 moved |= y != x;
@@ -284,27 +230,191 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
             evaluate(trial, work);
             for (size_t i = 0; i < n; ++i)
                 scratch[i] = values[i] * p[i];
-            Vector change = xt::linalg::dot(U, scratch);
+            cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
+                        scratch.data(), 1, 0, delta.data(), 1);
             for (size_t i = 0; i < n; ++i)
-                scratch[i] = work[i] - g[i] - change[i];
-            double error = checked_norm(scratch)
-                           / std::max(gradient_norm_, checked_norm(change));
+                scratch[i] = work[i] - g[i] - delta[i];
+            double error =
+                checked_norm(scratch)
+                / std::max(search.gradient_norm_, checked_norm(delta));
             if (error > .5) {
-                ++rejections_;
+                ++search.rejections_;
                 radius *= .5;
                 continue;
             }
             if (error < .1 && checked_norm(p) >= .95 * radius)
-                radius = std::min(max_radius_, 2 * radius);
+                radius = std::min(search.max_radius_, 2 * radius);
             frame = trial;
             g = work;
-            ++iterations_;
-            accepted = true;
-            break;
+
+            return true;
         }
-        if (!accepted)
-            break;
+        return false;
     }
+
+  public:
+    Step(EigenvectorFollowing& owner, Frame& input, std::vector<size_t> free)
+        : search(owner), frame(input), trial(input), axes(std::move(free)),
+          n(axes.size()), coordinates(3 * frame.nlocal()), g(n), work(n),
+          previous(n), scratch(n), mode(n), values(n), H(n * n), lapack(34 * n),
+          b(n), p(n), delta(n), radius(search.radius_) {}
+    std::string name() const override { return "eigenvector_following"; }
+    void build(const BuildContext&) override {
+        auto ids = frame.span(kAtom_tag);
+        tags.assign(ids.data(), ids.data() + frame.nlocal());
+        search.mode_.reserve(n);
+        search.spectrum_.reserve(n);
+        for (auto key : positions)
+            for (int i = 0; i < frame.nlocal(); ++i)
+                if (!std::isfinite(frame.span(key)[i]))
+                    throw std::domain_error("Nonfinite position");
+
+        evaluate(trial, g);
+        frame = trial;
+    }
+    void launch(const LaunchContext& ctx) override {
+        if (ctx.step && !advance()) {
+            ctx.runtime.loop.status->stop_requested = true;
+            return;
+        }
+        // Richardson central differences of the physical gradient.
+        for (size_t j = 0; j < n; ++j) {
+            auto key = positions[axes[j] % 3];
+            auto row = axes[j] / 3;
+            double x = frame.span(key)[row];
+            double coarse = 0;
+            for (double scale : {1., .5}) {
+                double h = search.h_ * scale;
+                const StorageReal plus = x + h, minus = x - h;
+                const double right = plus - x, left = x - minus;
+                const double product = left * right;
+                if (!(left > 0 && right > 0 && product > 0
+                      && std::isfinite(product))
+                    || (scale != 1 && product >= coarse))
+                    throw std::domain_error(
+                        "Unrepresentable Hessian displacement");
+                trial.span(key)[row] = plus;
+                evaluate(trial, scratch);
+                trial.span(key)[row] = minus;
+                evaluate(trial, work);
+                // The unequal three-point stencil has leading error proportional to left*right.
+                for (size_t i = 0; i < n; ++i) {
+                    const double derivative =
+                        (left * (scratch[i] - g[i]) / right
+                         + right * (g[i] - work[i]) / left)
+                        / (left + right);
+                    H[j * n + i] =
+                        scale == 1 ? derivative
+                                   : derivative
+                                         + (derivative - H[j * n + i]) * product
+                                               / (coarse - product);
+                }
+                coarse = product;
+            }
+            trial.span(key)[row] = x;
+        }
+        for (size_t j = 0; j < n; ++j)
+            for (size_t i = 0; i <= j; ++i) {
+                double v = std::midpoint(H[j * n + i], H[i * n + j]);
+                if (!std::isfinite(v))
+                    throw std::domain_error("Nonfinite Hessian");
+                H[j * n + i] = H[i * n + j] = v;
+            }
+        // LAPACK replaces the symmetric Hessian by its column eigenvectors.
+        const int dim = n, lwork = lapack.size();
+        int info;
+        dsyev_("V", "U", &dim, H.data(), &dim, values.data(), lapack.data(),
+               &lwork, &info);
+        auto finite = [](double x) { return std::isfinite(x); };
+        if (info || !std::ranges::all_of(values, finite)
+            || !std::ranges::all_of(H, finite))
+            throw std::domain_error("Invalid Hessian eigensystem");
+        if (ctx.step == 0)
+            mode[search.initial_mode_] = 1;
+        else {
+            cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n,
+                        previous.data(), 1, 0, mode.data(), 1);
+            internal::track_mode(values, mode);
+        }
+        cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
+                    mode.data(), 1, 0, previous.data(), 1);
+        search.mode_.assign(previous.begin(), previous.end());
+        search.spectrum_.assign(values.begin(), values.end());
+        search.curvature_ = 0;
+        for (size_t i = 0; i < n; ++i)
+            search.curvature_ += values[i] * mode[i] * mode[i];
+        search.gradient_norm_ = checked_norm(g);
+    }
+};
+namespace {
+class Saddle final : public Criterion {
+    const EigenvectorFollowing& search;
+    double tolerance, threshold;
+
+  public:
+    Saddle(const EigenvectorFollowing& s, double tol, double limit)
+        : search(s), tolerance(tol), threshold(limit) {}
+    std::string name() const override { return "index_one_saddle"; }
+    bool contributes_to_convergence() const override { return true; }
+    void launch(const LaunchContext&) override {}
+    Verdict verdict(const LoopState&) override {
+        if (internal::saddle(search.gradient_norm(), tolerance,
+                             search.curvature(), threshold, search.spectrum()))
+            return Verdict::Converged;
+        return search.gradient_norm() == 0 ? Verdict::Stop : Verdict::Continue;
+    }
+};
+
+class SearchLoop final : public Driver<ATV::minimizer::Phase> {
+    void validate_components() const override {}
+
+  public:
+    BigInt run(Frame& frame, BigInt budget) {
+        if (units::has_frame_units(frame))
+            set_units(units::frame_profile(frame));
+        compile();
+        setup_pass(frame);
+        BigInt moves = 0;
+        try {
+            backend_->prepare_run();
+            for (;;) {
+                step_once(moves);
+                if (mutable_outer_status().stop_requested) {
+                    --moves;
+                    break;
+                }
+                if (poll_criteria_(moves, frame, backend_->context())
+                        != Verdict::Continue
+                    || moves == budget)
+                    break;
+                ++moves;
+            }
+        } catch (...) {
+            teardown_pass();
+            throw;
+        }
+        teardown_pass();
+        return moves;
+    }
+};
+} // namespace
+BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter) {
+    auto axes = free_axes(frame);
+    const size_t n = axes.size();
+    if (n > std::numeric_limits<int>::max() / 34)
+        throw std::length_error("Too many free axes for LAPACK");
+    if (!evaluate_ || max_iter < 0 || static_cast<size_t>(initial_mode_) >= n)
+        throw std::invalid_argument("Set a force function, nonnegative budget "
+                                    "and a mode within the free axes");
+    iterations_ = rejections_ = 0;
+    converged_ = false;
+
+    Step step(*this, frame, std::move(axes));
+    SearchLoop loop;
+    loop.on(ATV::minimizer::Phase::search_direction).add_ref(step);
+    loop.add_criterion(Saddle(*this, gradient_tol_, curvature_tol_));
+    iterations_ = loop.run(frame, max_iter);
+    converged_ = loop.converged();
     return iterations_;
 }
 } // namespace ATV::cpu::path

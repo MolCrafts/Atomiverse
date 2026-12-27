@@ -40,7 +40,10 @@ There is no reference search runtime.
 
 The search needs the full free Cartesian Hessian to count unstable directions.
 With g = −F, difference g centrally along each free axis and combine
-(4D(h/2) − D(h))/3 before symmetrization. This cancels the quadratic error
+each pair of estimates before symmetrization. For stored distances a to the left
+and b to the right, weight the forward and backward slopes by a and b respectively
+and divide by a+b. Extrapolate linearly to ab = 0 using the two distinct
+positive products. This reduces to (4D(h/2) − D(h))/3 for exact probes and cancels the quadratic error
 exactly for cubic forces. For d free coordinates each accepted point costs
 4d force probes, O(d²) storage and an O(d³) symmetric eigensolve H = UΛUᵀ.
 The last point is always evaluated, even on budget exit.

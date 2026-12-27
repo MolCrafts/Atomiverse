@@ -139,6 +139,8 @@ The mode lists only free axes in atom order, then x, y, z.
 Use a smooth potential, a fixed cell and one rank. With d free axes, the
 dense Hessian requires 4d probe calls per geometry, quadratic storage and
 cubic diagonalization time. Choose `displacement` above evaluator noise.
+The search uses the stored probe distances. Increase the displacement if
+rounding collapses a probe onto the center or makes the two scales coincide.
 The default initial mode is the lowest. The free gradient norm must be at
 most `gradient_tol` (default 1e−8 in force units). Exactly one curvature
 must fall below `-curvature_tol` (default threshold magnitude 1e−8 in

@@ -13,13 +13,15 @@ TEST(EigenvectorFollowing, ConstructorRejectsInvalidBounds) {
                  std::invalid_argument);
 }
 TEST(EigenvectorFollowing, TrackModePreservesSignedProjectionAcrossCrossing) {
-    auto result = track_mode({-1., 2., 2.}, {.01, -.3, .4});
+    Vector result{.01, -.3, .4};
+    track_mode({-1., 2., 2.}, result);
     EXPECT_DOUBLE_EQ(result[0], 0);
     EXPECT_NEAR(result[1], -.6, 1e-14);
     EXPECT_NEAR(result[2], .8, 1e-14);
 }
 TEST(EigenvectorFollowing, ModalStepClimbsWithinEuclideanRadius) {
-    auto p = modal_step({-2., 2.}, {3., 4.}, {1., 0.}, 1e-8, .1);
+    Vector p(2), numerator(2);
+    modal_step({-2., 2.}, {3., 4.}, {1., 0.}, 1e-8, .1, numerator, p);
     EXPECT_NEAR(p[0], .06, 1e-14);
     EXPECT_NEAR(p[1], -.08, 1e-14);
 }
@@ -38,9 +40,12 @@ TEST(EigenvectorFollowing, RunSymmetrizesRichardsonHessianAtInitialPoint) {
     f.span(kAtom_tag)[0] = 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         f.span(key)[0] = 0;
-    EigenvectorFollowing search(.125);
+    // At this offset the stored half and whole probes differ from h/2 and h.
+    constexpr double origin = sizeof(StorageReal) == 8 ? 1099511627776. : 2048.;
+    f.span(kAtom_x)[0] = origin;
+    EigenvectorFollowing search(.0011);
     search.set_force_fn([](cpu::Frame& image) {
-        double x = image.span(kAtom_x)[0], y = image.span(kAtom_y)[0];
+        double x = image.span(kAtom_x)[0] - origin, y = image.span(kAtom_y)[0];
         image.meta.get(kEnergy) = 1;
         // Asymmetric cross derivatives average to 3. The xy block
         // [-4,3;3,4] then has eigenvalues +/-5.

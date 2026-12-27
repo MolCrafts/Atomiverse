@@ -45,6 +45,7 @@ class EigenvectorFollowing {
     const std::vector<double>& mode() const { return mode_; }
 
   private:
+    class Step;
     double h_, radius_, max_radius_, gradient_tol_, curvature_tol_;
     int initial_mode_;
     std::function<void(Frame&)> evaluate_;
