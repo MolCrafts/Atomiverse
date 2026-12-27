@@ -98,5 +98,8 @@ for _ in range(args.runs):
         flush=True,
     )
     assert abs(total - energy) <= limit
-    assert np.all(abs(force - target) <= bound)
+    failed = np.argwhere(abs(force-target)>bound)
+    for i,j in failed[:5]:
+        print(i,j,xyz[i],force[i,j],target[i,j],bound[i,j])
+    assert not len(failed)
     assert np.all(abs(stress - moment[voigt]) <= (abs(dr).T @ bound)[voigt])
