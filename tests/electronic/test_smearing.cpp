@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/electronic/internal/smearing_derivative.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include "smearing_qe_pins.h"
@@ -215,4 +216,14 @@ TEST(Smearing, FillOccupationsRejectsWeightCountMismatch) {
     EXPECT_THROW(fill_occupations({0, 1}, {1}, 0, .1,
                                   ATV::electronic::Smearing::gaussian),
                  std::invalid_argument);
+}
+
+TEST(Smearing, GaussianBandDerivativeIncludesSpinAndSignedMpTail) {
+    using ATV::electronic::internal::gaussian_band_derivative;
+    const double factor = 2 / (.25 * std::sqrt(std::acos(-1.)));
+    EXPECT_NEAR(gaussian_band_derivative(0, .25, 0), factor, 1e-14);
+    EXPECT_NEAR(gaussian_band_derivative(0, .25, 1), 1.5 * factor, 1e-14);
+    EXPECT_NEAR(gaussian_band_derivative(-2, .25, 1),
+                -2.5 * factor * std::exp(-4.), 1e-15);
+    EXPECT_EQ(gaussian_band_derivative(1e200, .25, 1), 0);
 }

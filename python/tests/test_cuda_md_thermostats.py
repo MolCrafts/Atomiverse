@@ -542,6 +542,48 @@ def _group_momentum(frame: "molpy.Frame", t: int) -> np.ndarray:
 
 @needs_cuda
 class TestCudaCsvr:
+    @pytest.mark.parametrize("group", [False, True])
+    def test_split_run_preserves_noise_clock_and_bath(self, group):
+        reference = None
+        for device in ("cpu", "cuda"):
+            for chunks in ((17,), (5, 1, 11)):
+                frame = _two_species(_ar_frame(3.8, 120.0))
+                frame["atoms"].insert("tag", np.arange(1, _SIDE**3 + 1, dtype=np.int32))
+                initial = _velocities(frame).copy()
+                momentum = _group_momentum(frame, 2)
+                sim = MD(device=device, units="metal")
+                sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
+                sim.set_evaluator(LJCut(0.0, _SIG, _CUTOFF))
+                sim.set_integrator(VelocityVerlet(0.002))
+                options = {"types": [2], "bias": "com"} if group else {}
+                sim.set_thermostat(CSVR(40.0, 0.01, 0.002, 11, **options))
+                sim.enable_profiling()
+                for steps in chunks:
+                    sim.run(frame, steps)
+                assert sim.profile()["steps"] == 17
+                velocity = _velocities(frame)
+                if group:
+                    np.testing.assert_array_equal(velocity[::2], initial[::2])
+                    np.testing.assert_allclose(
+                        _group_momentum(frame, 2), momentum, rtol=1e-9, atol=0
+                    )
+                for key in ("fx", "fy", "fz"):
+                    np.testing.assert_array_equal(_columns(frame, key), 0)
+                np.testing.assert_array_equal(frame.meta["stress"], 0)
+                assert frame.meta["energy"] == 0
+                kinetic = 0.5 * _MASS * _MVV2E * np.sum(velocity**2)
+                state = (
+                    _unwrapped(frame),
+                    velocity,
+                    kinetic,
+                    frame.meta["thermostat_energy"],
+                    frame.meta["conserved"],
+                )
+                if reference is None:
+                    reference = state
+                for value, expected in zip(state, reference):
+                    np.testing.assert_allclose(value, expected, rtol=1e-9, atol=0)
+
     @pytest.mark.parametrize("steps", [1, 5])
     def test_global_parity(self, steps: int) -> None:
         """Same seed, same state: the CPU and CUDA thermostats draw the same

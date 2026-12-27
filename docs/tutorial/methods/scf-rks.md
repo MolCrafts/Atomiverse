@@ -489,3 +489,38 @@ print(forces)             # eV/Å
 For an open shell, pass the same functional name to `UKS` and specify
 the two spin populations. The [DFT roadmap](../../roadmap/dft.md)
 links the water, triplet oxygen and one-electron hydrogen ion references.
+
+## PW92 correlation alone
+
+Use `xc="PW92"` in molecular `RKS` or `UKS` to isolate the original
+Perdew–Wang local correlation (LibXC `LDA_C_PW`, 12). This choice omits
+exchange and gradient corrections. It is useful for checking a correlation
+contribution. The reported total still includes kinetic, nuclear and
+Coulomb terms. PBE uses modified PW92 coefficients.
+
+With the water Frame from the preceding example, run
+
+```python
+ks = RKS("STO-3G", xc="PW92", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.conv_tol_grad = 1e-8
+ks.run(frame)
+print(ks.energy())       # Hartree
+print(ks.forces(frame))  # eV/Å
+```
+
+Below a total density of 1e-15 electrons/Bohr³ the contribution vanishes.
+At and above that threshold RKS uses the total density directly. UKS
+floors each spin density at 1e-15 for evaluating the correlation per electron
+and potentials. See the [functional roadmap](../../roadmap/dft.md) for coverage.
+
+To evaluate the same correlation at one point, pass the two spin densities
+in electrons/Bohr³. The point evaluator uses the UKS spin floors and returns
+energy per volume (Hartree/Bohr³), two spin potentials (Hartree) and three
+zero gradient derivatives.
+
+```python
+from atomiverse.xc import evaluate_xc
+
+energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
+```

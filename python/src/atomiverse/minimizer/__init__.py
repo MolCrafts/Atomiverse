@@ -27,7 +27,8 @@ Choose one optimizer. For a fixed cell use one of the following.
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
-    direction. The usual first choice; fastest near a minimum.
+    direction. CPU uses strong Wolfe with a steepest-descent retry on failure.
+    CUDA uses Armijo backtracking and raises RuntimeError on exhaustion.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
     Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
     CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
@@ -191,10 +192,13 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
-        Combining them with CUDA CG or FIRE raises ValueError in either order. CPU optimizers
-        are never silently converted to a different CUDA line-search policy.
+        For orthorhombic harmonic bonds, use AnisotropicCellRelax with
+        StressConverged. The relax and check masks are independent. Combining
+        electronic evaluators with CUDA LBFGS, CG, FIRE or AnisotropicCellRelax
+        raises ValueError in either registration order. For PairLJCut use
+        LBFGS and install a NeighborList with set_neighbor.
     """
 
     def __init__(
@@ -233,9 +237,18 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            if not isinstance(component, (_cpp.CG, _cpp.FIRE, _cpp._CudaSteepestDescent)):
+            if not isinstance(
+                component,
+                (
+                    _cpp.LBFGS,
+                    _cpp.CG,
+                    _cpp.FIRE,
+                    _cpp._CudaSteepestDescent,
+                    _cpp.AnisotropicCellRelax,
+                ),
+            ):
                 raise TypeError(
-                    "CUDA Minimize accepts FIRE, SteepestDescent or fixed-step CG"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -269,7 +282,7 @@ class Minimize:
           frame.
         """
         if (
-            type(component) is not _cpp.BondHarmonic
+            type(component) not in (_cpp.BondHarmonic, _cpp.PairLJCut)
             and getattr(component, "device", "cpu") != self.device
         ):
             raise ValueError("Evaluator and driver must use the same device")
@@ -282,8 +295,6 @@ class Minimize:
 
     def set_neighbor(self, component: object) -> Minimize:
         """Install the neighbor list (``Driver::set_neighbor``)."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python set_neighbor is not implemented for this molecular slice")
         if type(component) is not _cpp.NeighborList:
             raise TypeError(
                 f"set_neighbor expects NeighborList, got {type(component).__name__}"
@@ -298,8 +309,11 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) is not _cpp.ForceConverged:
-            raise TypeError("CUDA molecular Minimize supports ForceConverged only")
+        if self.device == "cuda" and type(criterion) not in (
+            _cpp.ForceConverged,
+            _cpp.StressConverged,
+        ):
+            raise TypeError("CUDA Minimize supports ForceConverged or StressConverged")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(

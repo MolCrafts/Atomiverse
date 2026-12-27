@@ -13,7 +13,7 @@
 ///     coefficients once per geometry; UKS/MG/multi-k forces and fixed-P stress
 ///   * device mid-SCF — Γ RKS single grid: compact collocation→KS→projection;
 ///     MG: monom multi-level pack→`KsMultiGridChainDevice`→scatter (host collint
-///     only for Γ with `ATV_GPW_CUDA_HOST_MG=1`);
+///     only for final Γ retrieval with `ATV_GPW_CUDA_HOST_MG=1`);
 ///     single-grid Γ UKS: both spins share compact basis support, with
 ///     separate density and potential contractions for each spin;
 ///     multi-k: device STVnl S/T, Bloch AO contractions on a single grid or
@@ -22,9 +22,16 @@
 ///     `AoDiisEigenDevice` DIIS/eigen/density, final `eigen_from_device`
 ///     payload (no host re-diag). The method owns typed GPW stages; standalone
 /// execution owns a Backend, nested execution borrows the parent stream.
-/// Gamma RKS single-grid force contractions consume canonical device P and W
-/// and resident KS grids; scientific payload retrieval
+/// Gamma RKS single-grid force contractions consume the physical projector,
+/// physical final-H W and resident KS grids; scientific payload retrieval
 /// follows the force body. Other force paths retain their host assembly.
+///
+/// With device criteria a conditional graph gates KS builds. Device
+/// predicates guard orbital commits and history updates. The driver
+/// keeps at most two four-iteration chunks in flight. The first terminal
+/// iteration fixes the result and the reported iteration count.
+/// SCF setup rejects additional phase components and criteria without a
+/// device_policy(). Energy and residual tolerances are in Ha.
 ///
 /// Unsupported members throw with a how-to (no silent CPU-SCF fallback).
 ///
@@ -84,11 +91,6 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     const double cutoff_ry; ///< density grid cutoff [Ry].
     /// @brief RKS/UKS: PADE or PBE/PBEsol/RevPBE/RPBE.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only periodic D2 for standalone solves.
-    /// Use a periodic orthorhombic cell. Each solve evaluates the image sum
-    /// once on the solver stream. Stress includes diagonal entries only.
-    /// Bin and image tile counts must each fit a signed 32-bit index.
-    std::optional<ATV::pw::D2> d2;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     int ngrids = 1; ///< multigrid levels (≥1).
@@ -141,10 +143,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc PADE or PBE/PBEsol/RevPBE/RPBE for either spin mode.
     /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
-    /// @param dispersion Optional D2 with effective cutoff in Bohr.
     GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry,
-           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
-           std::optional<ATV::pw::D2> dispersion = std::nullopt);
+           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {});
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
@@ -242,10 +242,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     void validate_slice_() const;
     std::vector<GpwAtom> prepare_(const cpu::Frame& frame);
     GpwGeometry assemble_geometry_(std::vector<GpwAtom> atoms) const;
+    struct ScfAssembly;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
     GpwResult&
-    solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
+    solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
            const cpu::linalg::RealMatrix* guess_C,
            const cpu::linalg::RealMatrix* guess_P,
            const cpu::linalg::RealMatrix* guess_P_beta, cuda::Context& ctx,

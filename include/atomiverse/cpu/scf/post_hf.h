@@ -43,6 +43,7 @@
 namespace ATV {
 namespace cpu {
 namespace scf {
+class RHF;
 class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
@@ -164,8 +165,8 @@ class CASCI {
 ///
 /// PySCF 2.14.0: `pyscf/mcscf/__init__.py` `CASSCF` and
 /// `pyscf/mcscf/mc1step.py` `kernel` / `casci` / `gen_g_hop` / `rotate_mo`.
-/// The rotation generator is the existing diagonal Newton step, not
-/// `rotate_orb_cc`.
+/// Orbital rotations use inverse BFGS with a local symmetric rank-one
+/// update for resolved negative curvature.
 ///
 /// Parameters are constructor arguments, fixed after construction.
 /// `run(Frame&)` drives the reference SCF, then overwrites `kEnergy`
@@ -291,7 +292,6 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;
-    CASSCFResult last_{};
     int executed_ = 0;
 };
 
@@ -435,6 +435,14 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @throws std::invalid_argument on a non-restricted reference, a
     ///         non-converged SCF or CCSD, or n_states out of range.
     EOMIPCCSDResult eom_ip_ccsd(Frame& frame, int n_states = 1);
+
+    /// @brief All-electron restricted CVS-IP with spatial multiplicities.
+    /// @param frame Geometry in run units, receives the CCSD total.
+    /// @param n_core Number of lowest occupied MOs defining core holes.
+    /// @param n_states Number of lowest real roots.
+    /// @return Ionization energies [eV] and right residuals [Ha].
+    EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
+        requires std::is_same_v<Method, RHF>;
 
     /// @brief EOM-EA-CCSD electron-attachment energies. Mirrors
     ///        `pyscf.cc.ccsd.CCSD.eaccsd` (`eom_gccsd.EOMEA`). Not a member

@@ -757,8 +757,6 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                      ms(force_prepared, force_ao), ms(force_ao, force_grid),
                      ms(force_grid, end));
     }
-    if (scf_potentials)
-        scf_potentials->add_d2_forces(forces);
     return forces;
 }
 
@@ -1488,7 +1486,6 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
-    workspace.add_d2_forces(forces);
     return forces;
 }
 
