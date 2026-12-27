@@ -2049,8 +2049,11 @@ The `NoseHooverNH` integrator has its own level hooks.
 
 Pass equally long lists of force constants `K` and rest lengths `r0` to
 `bond.Harmonic`. The default CPU `Evaluate` raises `ValueError` at
-`set_evaluator` if the lengths differ. At `run`, each unsigned bond
-`type_id` must be less than `len(K)` or evaluation raises `ValueError`.
+`set_evaluator` if the lengths differ. During `run`, Frame conversion raises
+`RuntimeError` if an unsigned bond `type_id` exceeds the maximum value of
+a C++ `int`. For types that fit in an `int`, evaluation raises `ValueError`
+if `type_id >= len(K)`.
+
 Type 0 uses the first entries. For one-based types, pad both lists at
 index 0. Empty lists can only describe a frame without bonds. Zero force
 constants and zero rest lengths are valid.
