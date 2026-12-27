@@ -239,6 +239,11 @@ the energy by −0.5625 eV within 1e-12 eV. Forces by tag and all six virial
 entries must be unchanged. Compare FP64 results across devices within 1e-9
 relative, requiring exact zero for zero forces and virials.
 
+For a partial final block, repeat the quartet 256 times and append one
+type 7 atom with charge +0.25 e. The 1025-atom work is exactly
+256 × (−0.5625) − 0.1875 = −144.1875 eV. All terms and partial sums are
+exact binary fractions, so check all three energy outputs for equality.
+
 Reproduce the grouped rational pins with
 `python tools/metalwalls_oracle/pin_charging_work.py`.
 

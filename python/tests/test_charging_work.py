@@ -129,6 +129,23 @@ def test_run_reads_edited_charges(local_run, device):
     assert work.last_work == frame.meta["energy"] == frame.meta["energy_charging_work"] == 0.25
 
 
+def test_run_reduces_partial_block_across_devices():
+    # 256 neutral quartets plus one extra atom on the positive plate.
+    types = [7, 2, 11, 99] * 256 + [7]
+    charges = [0.25, -0.5, 0.125, 0.125] * 256 + [0.25]
+    results = []
+    for backend in DEVICES:
+        frame = _frame(types, charges)
+        frame.box = molpy.Box.cube(2600.0)
+        work = ChargingWork([7, 2, 11], [0.75, -0.25, 2.0], device=backend)
+        evaluation = Evaluate(device=backend, units="metal")
+        evaluation.set_evaluator(work)
+        evaluation.run(frame)
+        results.append([work.last_work, frame.meta["energy"], frame.meta["energy_charging_work"]])
+    np.testing.assert_array_equal(results[0], -0.5625 * 256 - 0.1875)
+    np.testing.assert_array_equal(results[-1], results[0])
+
+
 def test_run_permuted_groups_preserve_field_by_tag():
     baseline = None
     for backend in DEVICES:
