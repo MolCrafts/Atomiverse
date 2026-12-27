@@ -29,7 +29,10 @@ struct Power {
 struct Tile {
     int shell[4], slot[4], multiplicity;
 };
+struct Product;
 struct Basis {
+    Product* products;
+    size_t primitives;
     Shell* shells;
     Power *powers, *simplex;
     const double *alpha, *coeff, *pos;
@@ -137,9 +140,7 @@ struct Recurrence {
 struct Product {
     double p, center[3], factor;
     __device__ Product() = default;
-    template <class Row>
-    __device__ Product(const Basis& b, Shell a, Shell c, int i, int j, Row* e,
-                       int raise_a, int raise_c) {
+    __device__ Product(const Basis& b, Shell a, Shell c, int i, int j) {
         double x = b.alpha[i], y = b.alpha[j];
         p = x + y;
         double r2 = 0;
@@ -149,6 +150,11 @@ struct Product {
             r2 += (A - B) * (A - B);
         }
         factor = b.coeff[i] * b.coeff[j] * exp(-x * y * r2 / p);
+    }
+
+    template <class Row>
+    __device__ void expand(const Basis& b, Shell a, Shell c, Row* e,
+                           int raise_a, int raise_c) const {
         int ni = a.l + 1 + raise_a, nj = c.l + 1 + raise_c;
         for (int t = threadIdx.x; t < 3 * ni * nj; t += blockDim.x) {
             int d = t / (ni * nj), u = t / nj % ni, v = t % nj;
@@ -169,6 +175,18 @@ struct Product {
         }
     }
 };
+
+// Every quartet uses two ordered lower-triangle shell pairs. Cache only
+// their primitive geometry, since the requested Hermite raises vary by use.
+__global__ void primitive_products(Basis b) {
+    int left, right;
+    triangular(blockIdx.x, left, right);
+    Shell a = b.shells[left], c = b.shells[right];
+    for (int k = threadIdx.x; k < a.count * c.count; k += blockDim.x) {
+        int i = a.offset + k / c.count, j = c.offset + k % c.count;
+        b.products[i * b.primitives + j] = Product(b, a, c, i, j);
+    }
+}
 
 // Roll the Boys order down. Within one layer all Cartesian triples
 // depend exclusively on the preceding layer.
@@ -383,7 +401,8 @@ __global__ void pairs(Basis b, const Tile* tiles, double* s, double* t,
     double g[2][3] = {};
     for (int i = a.offset; i < a.offset + a.count; i++)
         for (int j = c.offset; j < c.offset + c.count; j++) {
-            Product ab(b, a, c, i, j, rec.e[0], derivative, 2);
+            Product ab = b.products[i * b.primitives + j];
+            ab.expand(b, a, c, rec.e[0], derivative, 2);
             double pref = ab.factor * pow(M_PI / ab.p, 1.5);
             for (int atom = first; atom < (derivative ? first + 1 : b.atoms);
                  atom++) {
@@ -579,10 +598,12 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
                     }
                 }
             }
-            if (p == first || (m == sh[2].offset && n == sh[3].offset))
-                ab = Product(b, sh[0], sh[1], i, j, rec.e[0], derivative,
-                             derivative);
-            Product cd(b, sh[2], sh[3], m, n, rec.e[1], derivative, 0);
+            if (p == first || (m == sh[2].offset && n == sh[3].offset)) {
+                ab = b.products[i * b.primitives + j];
+                ab.expand(b, sh[0], sh[1], rec.e[0], derivative, derivative);
+            }
+            Product cd = b.products[m * b.primitives + n];
+            cd.expand(b, sh[2], sh[3], rec.e[1], derivative, 0);
             double pq = ab.p * cd.p, sum = ab.p + cd.p;
             double pref =
                 2 * M_PI * M_PI * sqrt(M_PI / sum) * ab.factor * cd.factor / pq;
@@ -792,6 +813,9 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     if (slots > std::numeric_limits<int>::max())
         throw std::overflow_error(
             "RHF derivative offsets for one axis exceed signed int");
+    b.primitives = size_t(offset.back()) + count.back();
+    s.allocate(b.products, b.primitives * b.primitives);
+    primitive_products<<<pairs_count, 32, 0, stream>>>(b);
     s.stride = slots;
     s.np = pairs_count * b.atoms;
     s.nq = total;
@@ -975,7 +999,8 @@ __global__ void contract_esp(Basis basis, const EspPrimitive* pairs,
     __shared__ Axis axes[3];
     auto pair = pairs[blockIdx.x];
     Shell a = pair.a, b = pair.b;
-    Product product(basis, a, b, pair.i, pair.j, axes, 0, 0);
+    Product product(basis, a, b, pair.i, pair.j);
+    product.expand(basis, a, b, axes, 0, 0);
     double* row = data + size_t(blockIdx.x) * width;
     if (threadIdx.x == 0) {
         row[0] = product.p;
