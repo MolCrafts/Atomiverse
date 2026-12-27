@@ -47,13 +47,25 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     const auto type = frame.span(kAtom_atomic_number);
+    // MeanFieldMethod::PositionGuard restores the input positions before
+    // finalize. Use the same images as the retained electronic basis.
+    const bool unwrap = frame.box.length(0) > 0 && frame.box.length(1) > 0
+                        && frame.box.length(2) > 0;
+    const auto nucleus = [&](int i) {
+        double dx = x[i] - x[0], dy = y[i] - y[0], dz = z[i] - z[0];
+        if (unwrap)
+            frame.box.min_image(dx, dy, dz);
+        return std::array<double, 3>{position_to_bohr_(x[0] + dx),
+                                     position_to_bohr_(y[0] + dy),
+                                     position_to_bohr_(z[0] + dz)};
+    };
     double zsum = 0.0, origin[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < natm; ++i) {
         const double zi = static_cast<double>(type[i]);
         zsum += zi;
-        origin[0] += zi * position_to_bohr_(x[i]);
-        origin[1] += zi * position_to_bohr_(y[i]);
-        origin[2] += zi * position_to_bohr_(z[i]);
+        const auto r = nucleus(i);
+        for (int a = 0; a < 3; ++a)
+            origin[a] += zi * r[a];
     }
     for (double& c : origin)
         c /= zsum;
@@ -89,9 +101,9 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
     double n1[3] = {}, n2[6] = {};
     for (int i = 0; i < natm; ++i) {
         const double zi = static_cast<double>(type[i]);
-        const double r[3] = {position_to_bohr_(x[i]) - origin[0],
-                             position_to_bohr_(y[i]) - origin[1],
-                             position_to_bohr_(z[i]) - origin[2]};
+        auto r = nucleus(i);
+        for (int a = 0; a < 3; ++a)
+            r[a] -= origin[a];
         for (int a = 0; a < 3; ++a)
             n1[a] += zi * r[a];
         const int pk[6][2] = {{0, 0}, {0, 1}, {0, 2}, {1, 1}, {1, 2}, {2, 2}};

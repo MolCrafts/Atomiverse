@@ -40,6 +40,12 @@ def test_run_refreshes_opt_in_metadata_and_clears_it_on_nonconvergence():
         xx, xy, xz, yy, yz, zz = frame.meta["quadrupole"]
         np.testing.assert_allclose([xy, xz, yz, xx - yy, xx + yy + zz], 0, atol=1e-12)
         assert zz > 0
+    # Move the second nucleus by one cell. RHF still sees the same molecule.
+    np.asarray(frame["atoms"]["z"])[1] += 20.0
+    previous = {key: frame.meta[key] for key in KEYS}
+    driver.run(frame)
+    for key in KEYS:
+        np.testing.assert_allclose(frame.meta[key], previous[key], rtol=0, atol=1e-12)
     method = av.RHF("STO-3G", max_iter=1)
     av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
     assert not method.converged()
