@@ -37,6 +37,7 @@ RHF = _cpp.RHF
 RKS = _cpp.RKS
 RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF
+ROKS = _cpp.ROKS
 RTSample = _cpp.RTSample
 RTTDHF = _cpp.RTTDHF
 RTTrajectory = _cpp.RTTrajectory

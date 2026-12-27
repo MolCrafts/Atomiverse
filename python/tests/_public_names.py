@@ -192,6 +192,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "RM1": ("atomiverse.semiempirical", "RM1"),
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
     "ROHF": ("atomiverse.scf", "ROHF"),
+    "ROKS": ("atomiverse.scf", "ROKS"),
     "RTSample": ("atomiverse.scf", "RTSample"),
     "RTTDHF": ("atomiverse.scf", "RTTDHF"),
     "RTTrajectory": ("atomiverse.scf", "RTTrajectory"),

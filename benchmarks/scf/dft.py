@@ -67,7 +67,7 @@ def row(
 ) -> Row:
     double_hybrid = (method, xc, task) == ("RKS", "B2PLYP", "double_hybrid")
     if not double_hybrid and (
-        method not in {"RKS", "UKS"}
+        method not in {"RKS", "UKS", "ROKS"}
         or xc not in PYSCF_XC
         or task not in {"energy", "forces"}
     ):
@@ -238,7 +238,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             "tol": row.model["conv_tol"],
             "max_iter": row.model["max_cycle"],
         }
-        if row.model["method"] == "UKS":
+        if row.model["method"] in {"UKS", "ROKS"}:
             electrons = sum(system.atomic_numbers) - system.charge
             kwargs.update(
                 n_alpha=(electrons + system.spin) // 2,
@@ -352,6 +352,16 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "diis_start_cycle",
                 ]
             }
+            if row.model["method"] == "ROKS":
+                spin_error = float(solver.spin_contamination())
+                if not abs(spin_error) <= 1e-10:
+                    raise ScientificFailure("ROKS determinant is not spin pure")
+                resolved["spin_contamination"] = spin_error
+                if forces is not None:
+                    net = forces.sum(axis=0)
+                    if np.abs(net).max() >= 1e-8:
+                        raise ScientificFailure("ROKS net force exceeds 1e-8 Ha/Bohr")
+                    resolved["net_force_hartree_per_bohr"] = net.tolist()
             resolved.update(
                 converged=True,
                 iterations=int(solver.iterations()),

@@ -6,13 +6,14 @@ import pytest
 
 from benchmarks.__main__ import capabilities
 from benchmarks.scf.bench_rks import SPEC as RKS
+from benchmarks.scf.bench_roks import SPEC as ROKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 from benchmarks.scf.dft import PYSCF_XC, atv_adapter, row, systems
 from benchmarks.scf.hf import CapabilityUnavailable
 
 
 def test_dft_declarations_require_live_oracle_and_full_force_vectors():
-    rows = RKS.rows + UKS.rows
+    rows = RKS.rows + UKS.rows + ROKS.rows
     assert PYSCF_XC["OptB88VdW"] == "GGA_X_OPTB88_VDW,LDA_C_PW"
     assert len({item.id for item in rows}) == len(rows)
     assert {item.model["xc"] for item in rows} == {
