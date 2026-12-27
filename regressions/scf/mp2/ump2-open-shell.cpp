@@ -67,6 +67,13 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
             return false;
     }
     const auto* initial = guess.has_alpha ? &guess : nullptr;
+    const auto original = guess;
+    const auto unchanged = [&] {
+        return guess.has_alpha == original.has_alpha
+               && guess.has_beta == original.has_beta
+               && guess.P_alpha == original.P_alpha
+               && guess.P_beta == original.P_beta;
+    };
     const auto consistent = [](cpu::Frame& output, double reference,
                                const MP2Result& r) {
         return !r.ri && r.frozen == 0
@@ -82,6 +89,8 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
     UHF uhf(BasisSet::STO3G, alpha, beta, charge, 1e-12, 200);
     uhf.conv_tol_grad = 1e-11;
     const auto result = MP2<UHF>{uhf}.run(frame, initial);
+    if (!unchanged())
+        return false;
 #ifdef ATV_HAS_CUDA
     ATV::cuda::scf::UHF device(BasisSet::STO3G, alpha, beta, charge, 1e-12,
                                200);
@@ -99,6 +108,8 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
         }
     }
     const auto gpu = ATV::cuda::scf::MP2{device}.run(device_input, initial);
+    if (!unchanged())
+        return false;
     const double cuda_values[] = {device.energy(), gpu.e_corr_ss, gpu.e_corr_os,
                                   gpu.e_corr, gpu.e_tot};
 #endif
@@ -110,7 +121,9 @@ bool check(const char* name, std::initializer_list<Atom> atoms, int alpha,
                 uhf.iterations());
     bool ok = uhf.converged() && consistent(frame, uhf.energy(), result);
 #ifdef ATV_HAS_CUDA
-    ok &= device.last_scf_on_device()
+    std::printf("%s CUDA converged=%d iterations=%d\n", name,
+                device.converged(), device.iterations());
+    ok &= device.converged() && device.last_scf_on_device()
           && consistent(device_input, device.energy(), gpu);
 #endif
     for (int i = 0; i < 5; ++i) {

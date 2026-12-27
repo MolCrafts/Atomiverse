@@ -125,6 +125,32 @@ void expect_close(const RealMatrix& a, const RealMatrix& b, double tol) {
 // A positive budget caches the packed pair-of-pairs triangle, a zero budget
 // streams; re-preparing switches back. Compact and screened (separated)
 // water, Cartesian and spherical.
+TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource) {
+    auto f = water();
+    f.span(kAtom_x)[1] = 4;
+    f.span(kAtom_x)[2] = -4;
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    internal::ExactJK original;
+    original.prepare(ints.view());
+    ASSERT_TRUE(original.cached());
+    const internal::ExactJK refined(ints.view(), original, 1e-24);
+    const auto dense = ints.view().eri_working();
+    const int n = ints.n_basis;
+    // The two outer H functions have a nonzero self interaction below
+    // the SCF Schwarz cutoff. Refinement must recover it.
+    const int a = n - 1, b = n - 2;
+    const auto pair = a * (a + 1) / 2 + b;
+    std::vector<double> row(n * n);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    ASSERT_EQ(row[a * n + b], 0.);
+    ASSERT_GT(dense(a, b, a, b), 1e-24);
+    refined.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}),
+                 std::invalid_argument);
+}
+
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
     for (BasisSet basis : {BasisSet::STO3G, BasisSet::Def2SVP})
         for (bool separated : {false, true}) {
