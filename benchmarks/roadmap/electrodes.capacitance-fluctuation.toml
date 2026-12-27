@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Capacitance from ⟨δQ²⟩"
+scope = "Local Python MD, running primary electrode charge moments and signed integral capacitance."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Limmer closed form on a synthetic parallel plate in regressions/md/electrode-observables. No live benchmark row."

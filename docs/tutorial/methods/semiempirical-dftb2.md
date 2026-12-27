@@ -559,10 +559,55 @@ Evaluate+DFTB2 is ~0.02 s. Not a fair kernel-vs-kernel wall.
 - **MioSketch only for spin.** ThreeOb open shell throws.
 - **`spin_w_ha` is required.** There is no silent \(W\) default, and \(W\)
   does not live in the SK tables.
-- **HOAO collapse only.** `shell_resolved_spin = true` throws.
+- Periodic spin calculations and triplet TD require the default HOAO collapse.
 - **No noncollinear / SOC.**
 - Multiplet reference: Herzberg, *Molecular Spectra and Molecular Structure*
   I (O₂ \(^3\Sigma_g^-\) ground multiplet).
+
+When a driver reorders atoms, DFTB2 follows the current Frame order for
+both spin models. Match entries of `last_mulliken_spin()` to atom tags in
+that order when tracking an atom across steps.
+
+### Resolve s and p spin separately
+
+For an isolated open-shell mio molecule, set `shell_resolved_spin = True`
+to use the full symmetric spin matrix of each element. This example uses
+neutral doublet NO with six alpha and five beta electrons.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([7, 8], dtype=np.uint32),
+    "x": np.array([0.0, 1.20]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}})
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+
+d = av.DFTB2(av.DftbSkSet.mio, charge=0, multiplicity=2)
+d.boundary = av.DftbBoundary.cluster
+d.spin_w_ha = av.kDftbSpinConstantsPbeHa
+d.shell_resolved_spin = True
+d.scc_tol = 1e-10
+print(d.forces(frame))
+print(d.last_energy(), d.last_mulliken_spin(), d.last_scc_residual())
+```
+
+The coordinates are in Å. The first call returns forces in eV/Å. The next
+line prints energy in eV, one spin per atom in electrons (about 0.68118 on
+N and 0.31882 on O), and the maximum SCC residual in electrons.
+
+Supply `spin_w_ha` in Hartree. Hydrogen needs one s shell. C, N and O
+need an s shell and one p shell shared by all three p orbitals. For shell
+spin \(m_{Al}=\sum_{\mu\in Al}[(P^\alpha-P^\beta)S]_{\mu\mu}\),
+the spin shift is \(u_A=W_A m_A\) and the energy contribution is
+\(\tfrac12\sum_A m_A^T u_A\) after conversion to eV. SCC checks every
+shell spin and every atomic charge against `scc_tol`. The reported atomic
+spin sums the shell spins. Closed shells ignore the flag.
 
 ## dftb2-spin-analytic-forces — Collinear spin-DFTB2 analytic forces — O₂ {#dftb2-spin-analytic-forces}
 

@@ -14,8 +14,10 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/plan.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -123,14 +125,27 @@ TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants) {
         {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
 }
 
-TEST(DFTB2, RunRejectsShellResolvedSpinForOpenShell) {
+// O2 has equal atomic spins already at the first iteration. Its opposite
+// s and p residuals must still prevent convergence.
+TEST(DFTB2, RunRejectsUnconvergedShellRedistribution) {
     auto f = make_o2();
-    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
+    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
     d.boundary = DftbBoundary::cluster;
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     d.shell_resolved_spin = true;
+    d.max_scc = 1;
     qm::expect_throw_has<std::runtime_error>([&] { d.run(f); },
-                                             {"dftb-shell-resolved-spin"});
+                                             {"SCC did not converge"});
+}
+
+TEST(DFTB2, RunRejectsPeriodicShellSpin) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
+    d.boundary = DftbBoundary::lattice;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    qm::expect_throw_has<std::runtime_error>([&] { d.run(f); },
+                                             {"mio cluster"});
 }
 
 TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
@@ -140,6 +155,25 @@ TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     EXPECT_FALSE(d.shell_resolved_spin);
     EXPECT_NO_THROW(d.run(f));
+}
+
+TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells) {
+    auto frame = qm::make_water();
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    DFTB2 d{DftbSkSet::MioSketch, 1, 2};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    d.build_on(runtime);
+    EXPECT_GE(d.last_mulliken_spin().capacity(), 3u);
+    EXPECT_TRUE(d.last_mulliken_spin().empty());
+    d.destroy_on(runtime);
+    runtime.destroy_components();
 }
 
 // ── forces() ───────────────────────────────────────────────────────────

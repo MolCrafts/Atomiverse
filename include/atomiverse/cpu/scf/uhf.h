@@ -39,6 +39,14 @@ class UHF : public MeanFieldMethod<UHF> {
 
     std::string name() const { return "uhf"; }
 
+    /// @brief Inspect the cold-start density before the first Fock build.
+    /// Ignores history and leaves the last SCF result unchanged.
+    /// @param frame Molecular geometry in the run's length units.
+    /// @param overlap Optional output for the dimensionless native AO metric.
+    /// @return Owned alpha and beta densities in native AO coordinates.
+    SCFInitialGuess initial_density(const Frame& frame,
+                                    RealMatrix* overlap = nullptr) const;
+
     /// @brief ΔSCF vertical excitation with MOM/IMOM occupation locking.
     ///
     /// Runs a ground-state UHF on `frame`, promotes one α electron from MO

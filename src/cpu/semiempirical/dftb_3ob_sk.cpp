@@ -33,10 +33,10 @@ void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ,
            &n_ao, &beta, P.data(), &n_ao);
 }
 
-static void weighted_density(const linalg::RealMatrix& C,
-                             const linalg::RealVector& eps_orb, int n_ao,
-                             int n_occ, double fill, linalg::RealMatrix& W,
-                             std::vector<double>& scaled) {
+void weighted_density(const linalg::RealMatrix& C,
+                      const linalg::RealVector& eps_orb, int n_ao, int n_occ,
+                      double fill, linalg::RealMatrix& W,
+                      std::vector<double>& scaled) {
     const double beta = 0;
     scaled.resize(static_cast<std::size_t>(n_ao)
                   * static_cast<std::size_t>(n_occ));
@@ -53,22 +53,6 @@ static void weighted_density(const linalg::RealMatrix& C,
     }
     dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, scaled.data(), &n_ao,
            C.data(), &n_ao, &beta, W.data(), &n_ao);
-}
-
-/// @brief Density \f$P=f\,C_{occ}C_{occ}^{\mathsf T}\f$ and its
-///        energy-weighted partner \f$W=f\,C_{occ}\,\mathrm{diag}(\varepsilon)
-///        \,C_{occ}^{\mathsf T}\f$ [e], [eV·e].
-///
-/// Two GEMMs sharing one scaled copy of the occupied block. As scalar triple
-/// loops the pair costs `2 * n_occ * n_ao^2` strided accesses per spin channel
-/// — 2.9e10 for a 1088-atom cell, which was 83% of a single-point run.
-void build_density_weighted(const linalg::RealMatrix& C,
-                            const linalg::RealVector& eps_orb, int n_ao,
-                            int n_occ, double fill, linalg::RealMatrix& P,
-                            linalg::RealMatrix& W,
-                            std::vector<double>& scaled) {
-    build_density(C, n_ao, n_occ, fill, P);
-    weighted_density(C, eps_orb, n_ao, n_occ, fill, W, scaled);
 }
 
 /// @brief Diagonal of \f$PS\f$ — the Mulliken AO populations.

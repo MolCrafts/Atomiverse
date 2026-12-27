@@ -82,6 +82,12 @@ struct PWResult {
     /// @brief k-points owned by THIS rank under the round-robin MPI
     ///        distribution. Serial (or MPI inactive): equals `n_kpts`.
     int n_kpts_local = 0;
+    /// @brief TS energy [Ha] included in the total, zero without TS.
+    double ts_energy_ha = 0;
+    /// @brief Effective Hirshfeld volumes [Bohr³] in Frame order, empty without TS.
+    std::vector<double> ts_volumes;
+    /// @brief Effective/free volume ratios in Frame order, empty without TS.
+    std::vector<double> ts_ratios;
 };
 
 /// @brief Concrete plane-wave DFT method — `cpu::Driver<pw::Phase>` loop node.
@@ -112,11 +118,11 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        density gradients (true GGA) for restricted and collinear spin
     ///        paths; local choices include `XCType::LSDA` (VWN5) and `XCType::PZ81`.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only dispersion correction (`std::monostate`: none).
-    ///        It adds to the energy, forces and stress of every SCF, never to
-    ///        the density; `pw::D3` requires `XCType::PBE`, `pw::D2` takes
-    ///        any functional (its scale s6 is the functional's).
+    /// @brief Optional dispersion. D2 and D3 depend on geometry alone.
+    /// TS contributes to the SCF potential. D3 and TS require PBE.
     const ATV::pw::Dispersion dispersion;
+    /// @brief Use Quantum ESPRESSO 7.6 PW92 coefficients in PBE correlation.
+    const bool qe_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
@@ -124,9 +130,9 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        sizing with additional XC padding.
     std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
-    ///        Davidson bands stop at the residual norm
+    ///        The Davidson residual target is bounded by
     ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
-    ///        restricted smeared SCF reaches it through `BandTolerance`.
+    ///        restricted fixed-occupation SCF uses up to three guard digits.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;
@@ -160,13 +166,14 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
-    /// @throws std::invalid_argument for a null potential, for D3 with a
+    /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
+    /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {});
+       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false);
 
     ~PW();
     PW(PW&&);

@@ -12,11 +12,11 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | ---------- | :-: | :--: | ----- |
 | Mulliken | ✓ | ✓ | |
 | Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) CPU Python RHF and UHF match PySCF 2.15.1 for water, OH and AuH with def2-ECP. [evidence](../../regressions/scf/properties) |
-| Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) |
+| Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) Python CPU grids and retained RHF fits (`h2o_esp.py`). |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
+| NPA | ✓ | ✓ | Molecular RHF water (STO-3G, Cartesian 6-31G*, spherical def2-SVP) and UHF OH and water cation doublets (STO-3G) against PySCF 2.15.1 via [`npa(frame)`](../tutorial/ch20-hf-properties-environment.md#natural-populations-from-python). [evidence](../../regressions/scf/properties/npa) |
 | Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
 | Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
-| NPA / RESP | ○ | ○ | |
 | Single-stage RESP from supplied potentials | ✓ | ○ | Independent charges with one molecular constraint, checked against AmberTools 26.0. [evidence](../../regressions/scf/properties/resp) |
 | QEq (population analysis) | ✓ | ○ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
 
@@ -40,9 +40,9 @@ link cuts derived from mask × bonds.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
-| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` |
+| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [evidence](../../regressions/multiscale/qmmm_electrostatic) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
-| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` |
+| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
 | QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |

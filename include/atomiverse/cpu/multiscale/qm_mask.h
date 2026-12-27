@@ -16,7 +16,7 @@
 /// membership only: a QM atom's species is its `kAtom_atomic_number` (Z,
 /// must be > 0), and the force-field `type` column keeps its ordinary
 /// meaning for the MM terms. The mask is runtime-only (`kDynamicFieldId`)
-/// and is imported from molpy for mechanical evaluation.
+/// and is imported from molpy for mechanical and electrostatic evaluation.
 ///
 /// **Covalent QM/MM links** are not a separate user list: at
 /// `Qmmm*::build`, cuts are derived from this mask × existing

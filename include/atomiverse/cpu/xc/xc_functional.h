@@ -193,11 +193,14 @@ struct XCOutput {
 /// @brief Evaluate XC functional at a single grid point.
 ///
 /// Returns f_xc per volume, E_xc = integral f_xc dr, and derivatives
-/// of that same energy density for V_xc construction.
+/// for V_xc construction. PBE expects nonnegative spin densities and a
+/// positive semidefinite gradient Gram matrix. At regularized points its
+/// analytic potentials omit the Jacobian of density floors and clipping.
+/// Signed inputs have no variational guarantee.
 ///
+/// Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
 /// PW86PBE uses the QE gradient mask here. Molecular BuiltinXc batches
 /// retain the analytic PW86 derivative even at zero gradient.
-/// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
 ///
 /// @param type  Functional type (LSDA, PZ81, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, B2PLYP or PADE).
@@ -206,10 +209,14 @@ struct XCOutput {
 /// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for local functionals).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
+/// @param qe_pw92 Use QE 7.6 PW92 coefficients for native PBE-family correlation.
+/// @param endpoint Analytic convention. Only PBE accepts Libxc722Analytic.
 /// @return XCOutput with energy density and potential derivatives.
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
                      double sigma_aa = 0, double sigma_ab = 0,
-                     double sigma_bb = 0);
+                     double sigma_bb = 0, bool qe_pw92 = false,
+                     ATV::electronic::PbeEndpoint endpoint =
+                         ATV::electronic::PbeEndpoint::Native);
 
 /// @brief Built-in semi-local XC provider, using the existing native math kernels.
 class BuiltinXc final : public ATV::electronic::XcFunctional {

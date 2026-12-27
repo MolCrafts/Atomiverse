@@ -32,10 +32,12 @@ namespace md {
 struct FixSettle::State {
     int n_waters = 0;
     int3* rows = nullptr;   ///< (O, H1, H2) rows per water [device].
-    mixed_t* ref = nullptr; ///< 9 per water: O, H1, H2 reference [Å].
+    mixed_t* ref = nullptr; ///< 6 per water: reference O–H vectors [Å].
 };
 
 namespace {
+
+constexpr mixed_t kVelocityEpsilon = std::numeric_limits<mixed_t>::epsilon();
 
 /// FP32 bound on the projected relative velocity after the SETTLE velocity
 /// solve, in units of epsilon times the lab-velocity scale (see the residual
@@ -44,8 +46,7 @@ namespace {
 /// 8 for the Cramer solve (cofactor, determinant, numerator and inv_det
 /// products) plus the dv accumulation over the two adjacent constraints on a
 /// well-conditioned rigid water. That is 13 roundings, rounded up to 16.
-constexpr mixed_t kVelocityRoundoff =
-    16 * std::numeric_limits<mixed_t>::epsilon();
+constexpr mixed_t kVelocityRoundoff = 16 * kVelocityEpsilon;
 
 struct V3 {
     mixed_t x, y, z;
@@ -99,16 +100,13 @@ __global__ void settle_snapshot(Positions pos, const int3* __restrict__ rows,
     mixed_t h2x = b.x - o.x, h2y = b.y - o.y, h2z = b.z - o.z;
     box.min_image(h1x, h1y, h1z);
     box.min_image(h2x, h2y, h2z);
-    mixed_t* r = ref + 9 * k;
-    r[0] = o.x;
-    r[1] = o.y;
-    r[2] = o.z;
-    r[3] = r[0] + h1x;
-    r[4] = r[1] + h1y;
-    r[5] = r[2] + h1z;
-    r[6] = r[0] + h2x;
-    r[7] = r[1] + h2y;
-    r[8] = r[2] + h2z;
+    mixed_t* r = ref + 6 * k;
+    r[0] = h1x;
+    r[1] = h1y;
+    r[2] = h1z;
+    r[3] = h2x;
+    r[4] = h2y;
+    r[5] = h2z;
 }
 
 __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx,
@@ -139,16 +137,15 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx,
     box.min_image(b1x, b1y, b1z);
     box.min_image(c1x, c1y, c1z);
 
-    const V3 com{o1.x + m_h * (b1x + c1x) / m_total,
-                 o1.y + m_h * (b1y + c1y) / m_total,
-                 o1.z + m_h * (b1z + c1z) / m_total};
-    const V3 a1{o1.x - com.x, o1.y - com.y, o1.z - com.z};
-    const V3 b1{o1.x + b1x - com.x, o1.y + b1y - com.y, o1.z + b1z - com.z};
-    const V3 c1{o1.x + c1x - com.x, o1.y + c1y - com.y, o1.z + c1z - com.z};
+    // Centre relative to oxygen so the impulse never subtracts lab coordinates.
+    const mixed_t scale = -m_h / m_total;
+    const V3 a1{scale * (b1x + c1x), scale * (b1y + c1y), scale * (b1z + c1z)};
+    const V3 b1{a1.x + b1x, a1.y + b1y, a1.z + b1z};
+    const V3 c1{a1.x + c1x, a1.y + c1y, a1.z + c1z};
 
-    const mixed_t* r = ref + 9 * k;
-    const V3 b0{r[3] - r[0], r[4] - r[1], r[5] - r[2]};
-    const V3 c0{r[6] - r[0], r[7] - r[1], r[8] - r[2]};
+    const mixed_t* r = ref + 6 * k;
+    const V3 b0{r[0], r[1], r[2]};
+    const V3 c0{r[3], r[4], r[5]};
 
     V3 ez, ex;
     if (!normalized(cross(b0, c0), ez) || !normalized(cross(a1, ez), ex)) {
@@ -225,7 +222,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                                   mixed_t* __restrict__ vz,
                                   const mixed_t* __restrict__ mass,
                                   const int3* __restrict__ rows, int n_waters,
-                                  cuda::Box box, ForceFault* fault) {
+                                  mixed_t resolution, cuda::Box box,
+                                  ForceFault* fault) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n_waters || state_frozen(fault))
         return;
@@ -294,12 +292,84 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
     mixed_t vnew[3][3];
     for (int a = 0; a < 3; ++a) {
         const int r = atom[a];
-        vx[r] += dv[a][0];
-        vy[r] += dv[a][1];
-        vz[r] += dv[a][2];
-        vnew[a][0] = vx[r];
-        vnew[a][1] = vy[r];
-        vnew[a][2] = vz[r];
+        vnew[a][0] = vx[r] + dv[a][0];
+        vnew[a][1] = vy[r] + dv[a][1];
+        vnew[a][2] = vz[r] + dv[a][2];
+    }
+    // A vanishing pair difference has no reliable direction. Reconstruct
+    // coincident sites together even when the third site is still rotating.
+    bool coincident[3];
+    for (int c = 0; c < 3; ++c) {
+        mixed_t speed2 = 0;
+        for (int d = 0; d < 3; ++d) {
+            const mixed_t delta = vnew[pc[c]][d] - vnew[qc[c]][d];
+            speed2 += delta * delta;
+        }
+        coincident[c] = speed2 <= resolution * resolution;
+    }
+    if (coincident[0] || coincident[1] || coincident[2]) {
+        // When two sites move together, the third site's relative velocity
+        // must be normal to both incident bonds. The impulses are in-plane,
+        // so take the normal component before the solve.
+        mixed_t n[3] = {}, speed = 0;
+        if (!(coincident[0] && coincident[1])) {
+            V3 normal;
+            if (!normalized(cross({e[0][0], e[0][1], e[0][2]},
+                                  {e[1][0], e[1][1], e[1][2]}),
+                            normal)) {
+                raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
+                return;
+            }
+            n[0] = normal.x;
+            n[1] = normal.y;
+            n[2] = normal.z;
+            auto relative = [&](int h) {
+                return V3{vx[w.x] - vx[h], vy[w.x] - vy[h], vz[w.x] - vz[h]};
+            };
+            if (coincident[2])
+                speed =
+                    mixed_t(0.5)
+                    * (dot(normal, relative(w.y)) + dot(normal, relative(w.z)));
+            else
+                speed = dot(normal, relative(coincident[0] ? w.z : w.y));
+            // As on CPU, round the speed once along the component most
+            // exposed to rounding when the drift is added back.
+            const mixed_t drift[3] = {vx[w.x], vy[w.x], vz[w.x]};
+            int axis = 0;
+            for (int d = 1; d < 3; ++d)
+                if (fabs(drift[d] * n[d]) > fabs(drift[axis] * n[axis]))
+                    axis = d;
+            if (n[axis] != 0) {
+                const mixed_t h = drift[axis] - speed * n[axis];
+                const mixed_t rounded = (drift[axis] - h) / n[axis];
+                if (fabs(rounded - speed)
+                    <= kVelocityEpsilon * fabs(drift[axis]))
+                    speed = rounded;
+            }
+        }
+        // Recover the shared translation from the original momentum.
+        const mixed_t ma = mass[w.y], mb = mass[w.z];
+        const mixed_t total = mass[w.x] + ma + mb;
+        auto store = [&](const mixed_t* column, int d) {
+            const mixed_t va = column[w.x] - column[w.y];
+            const mixed_t vb = column[w.x] - column[w.z];
+            const mixed_t delta = speed * n[d];
+            const mixed_t ta = coincident[0] && !coincident[2] ? 0 : delta;
+            const mixed_t tb = coincident[1] && !coincident[2] ? 0 : delta;
+            const mixed_t oxygen =
+                column[w.x] + (ma * (ta - va) + mb * (tb - vb)) / total;
+            vnew[0][d] = oxygen;
+            vnew[1][d] = oxygen - ta;
+            vnew[2][d] = oxygen - tb;
+        };
+        store(vx, 0);
+        store(vy, 1);
+        store(vz, 2);
+    }
+    for (int a = 0; a < 3; ++a) {
+        vx[atom[a]] = vnew[a][0];
+        vy[atom[a]] = vnew[a][1];
+        vz[atom[a]] = vnew[a][2];
     }
     // The solve is exact up to round-off; a residual above it is a
     // corrupted (NaN / degenerate) molecule, never an approximation.
@@ -441,9 +511,9 @@ void FixSettle::build(const BuildContext& ctx) {
                               rows.size() * sizeof(int3),
                               cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->ref,
-                                            9 * rows.size() * sizeof(mixed_t)));
+                                            6 * rows.size() * sizeof(mixed_t)));
     ATV_CUDA_CHECK(
-        cudaMemset(state_->ref, 0, 9 * rows.size() * sizeof(mixed_t)));
+        cudaMemset(state_->ref, 0, 6 * rows.size() * sizeof(mixed_t)));
 }
 
 void FixSettle::launch(const LaunchContext& ctx) {
@@ -468,7 +538,8 @@ void FixSettle::launch(const LaunchContext& ctx) {
     else if (ctx.at(ATV::md::Phase::final_integrate))
         settle_velocities<<<grid, block, 0, stream>>>(
             pos, a.vx, a.vy, a.vz, a.mass, state_->rows, nw,
-            ctx.runtime.host_box, f.force_fault);
+            kVelocityRoundoff * mixed_t(d_oh_ / dt_), ctx.runtime.host_box,
+            f.force_fault);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -480,7 +551,7 @@ void FixSettle::destroy(const DestroyContext&) {
 
 std::size_t FixSettle::memory_bytes() const {
     return static_cast<std::size_t>(state_->n_waters)
-           * (sizeof(int3) + 9 * sizeof(mixed_t));
+           * (sizeof(int3) + 6 * sizeof(mixed_t));
 }
 
 } // namespace md

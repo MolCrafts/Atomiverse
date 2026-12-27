@@ -3,7 +3,11 @@
 ///        `.gitattributes` merges this file line by line (merge=union).
 #pragma once
 // clang-format off
+#include "atomiverse/cpu/multiscale/nuclear_site_engine.h"
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/internal/lowdin.h"
+#include "atomiverse/cpu/observe/internal/mulliken.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/dftd4.h"
@@ -14,6 +18,7 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
+#include "atomiverse/cpu/scf/npa.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"

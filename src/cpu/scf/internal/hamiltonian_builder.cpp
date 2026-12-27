@@ -5,6 +5,7 @@
 
 #include "ao_transform.h"
 
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 
@@ -22,7 +23,9 @@ namespace scf {
 namespace internal {
 
 void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
-                                 bool is_hf, GridLevel grid_level, int n_radial,
+                                 bool is_hf, xc::XCType xc_type,
+                                 double hybrid_alpha_override,
+                                 GridLevel grid_level, int n_radial,
                                  int n_angular, const MolecularGrid* fixed_grid,
                                  RI ri, AuxBasis aux_basis, Coulomb coulomb,
                                  int cfmm_order, double cfmm_threshold,
@@ -30,7 +33,12 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     // New geometry: invalidate the AO-on-grid cache so the first KS step()
     // rebuilds Phi/dPhi against the grid built below.
     xc_basis_.built = false;
-    memory_mb_ = max_memory_mb;
+    is_hf_ = is_hf;
+    xc_type_ = xc_type;
+    exchange_ =
+        is_hf ? xc::RshExchangeParams{1.0} : xc::rsh_exchange_params(xc_type);
+    if (!is_hf && hybrid_alpha_override >= 0.0)
+        exchange_.alpha = hybrid_alpha_override;
     mpi_ = mpi;
     exact_ = ExactJK{};
     exact_lr_ = ExactJK{};
@@ -45,17 +53,16 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
             "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
 
     ri_ = ri;
-    // Every exact Coulomb build (Direct and the CFMM near field) uses the one
-    // exact engine. Exchange-only use under RI::J is prepared on first need.
-    if (ri_ == RI::None) {
-        // Direct J accumulates screened density differences. In KS the
-        // dropped contributions enter Tr(P J)/2 even at a stationary
-        // density. Keep the per-quartet cutoff below the energy resolution.
-        if (is_hf)
-            exact_.prepare(integrals, memory_mb_, mpi_);
-        else
-            exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-16);
+    // RI-J fits only Coulomb. RI-JK also fits bare exchange, but neither
+    // replaces the attenuated exchange of a range-separated functional.
+    if (ri_ == RI::None && !is_hf) {
+        // Keep screened KS Coulomb increments below the energy resolution.
+        exact_.prepare(integrals, max_memory_mb, mpi, 0.0, 1e-16);
+    } else if (ri_ == RI::None || (ri_ == RI::J && exchange_.alpha > 0.0)) {
+        exact_.prepare(integrals, max_memory_mb, mpi);
     }
+    if (exchange_.beta != 0.0)
+        exact_lr_.prepare(integrals, max_memory_mb, mpi, exchange_.mu);
     if (ri_ != RI::None) {
         if (integrals.shells.empty())
             throw std::runtime_error(
@@ -112,19 +119,9 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     }
 }
 
-const ExactJK&
-HamiltonianBuilder::exact_engine_(const internal::IntegralView& integrals,
-                                  double omega) const {
-    ExactJK& engine = omega > 0 ? exact_lr_ : exact_;
-    if (!engine.prepared())
-        engine.prepare(integrals, memory_mb_, mpi_, omega);
-    return engine;
-}
-
 FockResult HamiltonianBuilder::step(
-    const internal::IntegralView& integrals, bool restricted, bool is_hf,
-    xc::XCType xc_type, double hybrid_alpha_override, const RealMatrix& P_alpha,
-    const RealMatrix& P_beta,
+    const internal::IntegralView& integrals, bool restricted,
+    const RealMatrix& P_alpha, const RealMatrix& P_beta,
     const ATV::electronic::XcFunctional* functional) const {
     FockResult out;
     const RealMatrix& Hcore = integrals.Hcore;
@@ -149,16 +146,7 @@ FockResult HamiltonianBuilder::step(
     const RealMatrix P_total =
         restricted ? P_alpha : RealMatrix(P_alpha + P_beta);
 
-    // Exact-exchange weights. HF: unit exchange. KS: alpha_hf from the
-    // functional unless the regression override is set (>= 0), plus the
-    // erf-attenuated beta*K[erf(mu r)/r] of a range-separated hybrid.
-    double alpha_hf = 1.0;
-    xc::RshExchangeParams rsh;
-    if (!is_hf) {
-        rsh = xc::rsh_exchange_params(xc_type);
-        alpha_hf = (hybrid_alpha_override >= double(0)) ? hybrid_alpha_override
-                                                        : rsh.alpha;
-    }
+    const double alpha_hf = exchange_.alpha;
     const bool want_k = alpha_hf > double(0);
     const bool exact_j = ri_ == RI::None;
     const bool exact_k = want_k && ri_ != RI::JK;
@@ -168,6 +156,11 @@ FockResult HamiltonianBuilder::step(
     // E_K = -1/2 Tr[P_total K_s]. Unrestricted: K_s = alpha K[P_sigma].
     RealMatrix J, K_alpha, K_beta;
     std::vector<JKRequest> requests;
+    // Equal spin densities have identical exchange. Keep the original
+    // alpha channel so its incremental history remains usable after a split.
+    const bool shared_exchange =
+        !mpi_ && !restricted && exact_k && P_alpha.shape() == P_beta.shape()
+        && std::equal(P_alpha.begin(), P_alpha.end(), P_beta.begin());
     if (restricted) {
         if (exact_j || exact_k)
             requests.push_back({&P_total, exact_j ? &J : nullptr,
@@ -178,11 +171,15 @@ FockResult HamiltonianBuilder::step(
             requests.push_back({&P_total, &J, nullptr, 1.0, 0});
         if (exact_k) {
             requests.push_back({&P_alpha, nullptr, &K_alpha, alpha_hf, 1});
-            requests.push_back({&P_beta, nullptr, &K_beta, alpha_hf, 2});
+            if (!shared_exchange)
+                requests.push_back({&P_beta, nullptr, &K_beta, alpha_hf, 2});
         }
     }
     if (!requests.empty())
-        exact_engine_(integrals, 0.0).step(requests);
+        exact_.step(requests);
+
+    if (shared_exchange)
+        K_beta = K_alpha;
 
     // ── Fitted / multipole replacements (engine space, bridged back).
     if (ri_ != RI::None || coulomb_ == Coulomb::CFMM || (want_k && !exact_k)) {
@@ -211,16 +208,16 @@ FockResult HamiltonianBuilder::step(
 
     // ── Range-separated exchange: beta*K[erf(mu r)/r], same conventions.
     RealMatrix Klr_alpha, Klr_beta;
-    if (rsh.beta != double(0)) {
+    if (exchange_.beta != double(0)) {
         std::vector<JKRequest> lr;
         if (restricted) {
-            lr.push_back(
-                {&P_total, nullptr, &Klr_alpha, double(0.5) * rsh.beta, 0});
+            lr.push_back({&P_total, nullptr, &Klr_alpha,
+                          double(0.5) * exchange_.beta, 0});
         } else {
-            lr.push_back({&P_alpha, nullptr, &Klr_alpha, rsh.beta, 0});
-            lr.push_back({&P_beta, nullptr, &Klr_beta, rsh.beta, 1});
+            lr.push_back({&P_alpha, nullptr, &Klr_alpha, exchange_.beta, 0});
+            lr.push_back({&P_beta, nullptr, &Klr_beta, exchange_.beta, 1});
         }
-        exact_engine_(integrals, rsh.mu).step(lr);
+        exact_lr_.step(lr);
     }
 
     out.J = J;
@@ -239,7 +236,7 @@ FockResult HamiltonianBuilder::step(
     } else if (!restricted) {
         out.F_beta = out.F_alpha;
     }
-    if (rsh.beta != double(0)) {
+    if (exchange_.beta != double(0)) {
         if (restricted) {
             out.F_alpha -= Klr_alpha;
             out.E_exact_exchange -=
@@ -252,7 +249,7 @@ FockResult HamiltonianBuilder::step(
                                        + xt::sum(P_beta * Klr_beta)());
         }
     }
-    if (is_hf) {
+    if (is_hf_) {
         // HF carries its exchange inside F; the energy reads it from F.
         out.E_exact_exchange = 0;
         if (restricted)
@@ -266,7 +263,7 @@ FockResult HamiltonianBuilder::step(
     // across all SCF iterations.
     std::optional<xc::BuiltinXc> builtin;
     if (!functional) {
-        builtin.emplace(xc_type);
+        builtin.emplace(xc_type_);
         functional = &*builtin;
     }
     const bool needs_gradients =

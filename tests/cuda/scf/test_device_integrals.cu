@@ -14,7 +14,6 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -25,6 +24,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/dense_eri.h"
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 using namespace ATV;
@@ -416,32 +416,6 @@ TEST(DeviceIntegrals, LaunchResponseEriSpScreensOnlySmallPairProducts) {
     EXPECT_NEAR(got[15 * 16], expected, 2e-12);
 }
 
-TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
-    PrimitiveQuartet q(0);
-    cuda::scf::SCFWorkspace ws;
-    ws.n_cart = ws.n_prim = 1;
-    ws.max_l = 4;
-    const std::array<double, 1> alpha{0.5}, unit{1};
-    const std::array<double, 3> origin{};
-    const std::array<int, 1> zero{0}, angular{4};
-    ws.d_shell_alpha = q.copy(alpha);
-    ws.d_shell_coeff = q.copy(unit);
-    ws.d_shell_center = q.copy(origin);
-    ws.d_ao_shell = q.copy(zero);
-    ws.d_shell_L = q.copy(angular);
-    ws.d_ao_cart = q.copy(zero);
-    double* out;
-    q.allocate(out, 1);
-    cuda::scf::internal::electronic_potential(
-        ws, q.copy(unit), ws.d_shell_center, 1, out, q.stream);
-    double value;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
-                                   cudaMemcpyDeviceToHost, q.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
-    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
-    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
-}
-
 TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
     PrimitiveQuartet q(0);
     cuda::scf::SCFWorkspace ws;
@@ -472,16 +446,39 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     for (int mask = 0; mask < 16; ++mask) {
         PrimitiveQuartet input(mask);
+        cuda::scf::internal::EriPairOrder order;
+        order.reserve(input.stream);
+        // A missing symmetry image must not inherit another quartet's value.
+        ATV_CUDA_CHECK(cudaMemsetAsync(input.d_eri, 0xff,
+                                       input.n * input.n * input.n * input.n
+                                           * sizeof(double),
+                                       input.stream));
+#ifndef ATV_GPU_HIP
+        // The pair reorder and quartet launch must use only reserved storage.
+        cudaGraph_t graph;
+        cudaGraphExec_t exec;
+        ATV_CUDA_CHECK(cudaStreamBeginCapture(
+            input.stream, cudaStreamCaptureModeThreadLocal));
+#endif
         cuda::scf::launch_eri_sp(
-            input.d_eri, input.d_alpha, input.d_coefficient, input.d_center,
-            input.d_angular, input.d_start, input.d_ao_shell, input.d_ao_cart,
-            4, input.n, 1, input.stream);
+            order, input.d_eri, input.d_alpha, input.d_coefficient,
+            input.d_center, input.d_angular, input.d_start, input.d_ao_shell,
+            input.d_ao_cart, 4, input.n, 1, input.stream);
         ATV_CUDA_CHECK(cudaGetLastError());
+#ifndef ATV_GPU_HIP
+        ATV_CUDA_CHECK(cudaStreamEndCapture(input.stream, &graph));
+        ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+        ATV_CUDA_CHECK(cudaGraphLaunch(exec, input.stream));
+        ATV_CUDA_CHECK(cudaGraphExecDestroy(exec));
+        ATV_CUDA_CHECK(cudaGraphDestroy(graph));
+#endif
         std::vector<double> got(input.n * input.n * input.n * input.n);
         ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), input.d_eri,
                                        got.size() * sizeof(double),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+        for (double value : got)
+            ASSERT_TRUE(std::isfinite(value)) << "s/p mask=" << mask;
         for (const auto& shells : {std::array<int, 4>{0, 1, 2, 3},
                                    {0, 0, 0, 0},
                                    {3, 3, 3, 3},
@@ -512,11 +509,115 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
+TEST(DeviceIntegrals, LaunchEriSpScreensByWeightedPairMagnitude) {
+    PrimitiveQuartet q(0);
+    cuda::scf::internal::EriPairOrder order;
+    order.reserve(q.stream);
+    q.alpha.fill(1);
+    q.center.fill(0);
+    q.center[3] = std::sqrt(90.0);
+    q.d_alpha = q.copy(q.alpha);
+    q.d_center = q.copy(q.center);
+    // (01|01) has total decay 90. Large coefficients lift it above
+    // the omission bound even though the unweighted integral is tiny.
+    for (double weight : {1.0, 1e4}) {
+        q.coefficient.fill(weight);
+        q.d_coefficient = q.copy(q.coefficient);
+        cuda::scf::launch_eri_sp(
+            order, q.d_eri, q.d_alpha, q.d_coefficient, q.d_center, q.d_angular,
+            q.d_start, q.d_ao_shell, q.d_ao_cart, 4, q.n, 1, q.stream);
+        double value;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&value, q.d_eri + q.n + q.n * q.n * q.n,
+                                       sizeof(value), cudaMemcpyDeviceToHost,
+                                       q.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+        if (weight == 1) {
+            EXPECT_EQ(value, 0);
+        } else {
+            const double exact =
+                std::pow(ATV::units::pi, 2.5) / 4 * std::exp(-90.0) * 1e16;
+            EXPECT_NEAR(value, exact, exact * 1e-12);
+        }
+    }
+}
+
+TEST(DeviceIntegrals, LaunchEriSpSharesProductsAcrossPartialPairTiles) {
+    PrimitiveQuartet storage(0);
+    constexpr int shells = 9, n = 25, primitives = 3;
+    std::array<double, shells * primitives> alpha{}, coeff{};
+    std::array<double, shells * 3> center{};
+    std::array<int, shells> angular{};
+    std::array<int, shells + 1> start{};
+    std::vector<int> owner, cart;
+    for (int s = 0; s < shells; ++s) {
+        angular[s] = s == 0 ? 0 : 1;
+        start[s] = static_cast<int>(owner.size());
+        for (int c = 0; c < (angular[s] ? 3 : 1); ++c) {
+            owner.push_back(s);
+            cart.push_back(c);
+        }
+        center[3 * s] = 0.13 * s;
+        center[3 * s + 1] = 0.31 * (s % 3);
+        center[3 * s + 2] = -0.24 * (s % 4);
+        alpha[primitives * s] = 0.41 + 0.02 * s;
+        alpha[primitives * s + 1] = 1.15 + 0.03 * s;
+        coeff[primitives * s] = 0.78;
+        coeff[primitives * s + 1] = -0.23;
+        alpha[primitives * s + 2] = 0.7;
+        coeff[primitives * s + 2] = 0.15;
+    }
+    start[shells] = n;
+    // Screen the tight-tight product of shells 7 and 8.
+    alpha[primitives * 7 + 1] = alpha[primitives * 8 + 1] = 500.0;
+    double* eri = nullptr;
+    std::vector<double> got(n * n * n * n);
+    storage.allocate(eri, got.size());
+    cuda::scf::internal::EriPairOrder order;
+    order.reserve(storage.stream);
+    cuda::scf::launch_eri_sp(order, eri, storage.copy(alpha),
+                             storage.copy(coeff), storage.copy(center),
+                             storage.copy(angular), storage.copy(start),
+                             storage.copy(owner), storage.copy(cart), shells, n,
+                             primitives, storage.stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), eri, got.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, storage.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(storage.stream));
+    const auto block = [&](int s) -> cpu::scf::native::ShellBlock {
+        return {primitives,
+                &alpha[primitives * s],
+                &coeff[primitives * s],
+                {center[3 * s], center[3 * s + 1], center[3 * s + 2]},
+                angular[s],
+                angular[s] ? 3 : 1,
+                start[s]};
+    };
+    // 325 AO pairs leave the last ket alone. Include s/s and s/p pairs
+    // in the first tile and check the reflected stores in each case.
+    for (auto [a, b] :
+         {std::pair{0, 0}, std::pair{0, 8}, std::pair{7, 8}, std::pair{8, 8}}) {
+        std::array<double, 81> ref{};
+        cpu::scf::native::eri_block(block(a), block(b), block(8), block(8),
+                                    ref.data());
+        int index = 0;
+        for (int i = start[a]; i < start[a + 1]; ++i)
+            for (int j = start[b]; j < start[b + 1]; ++j)
+                for (int k = start[8]; k < n; ++k)
+                    for (int l = start[8]; l < n; ++l) {
+                        const double value = got[i + n * (j + n * (k + n * l))];
+                        EXPECT_NEAR(value, ref[index++], 2e-12);
+                        EXPECT_EQ(value, got[l + n * (k + n * (j + n * i))]);
+                    }
+    }
+}
+
 TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
     for (double separation : {5.0, 1e3, 1e200}) {
         SCOPED_TRACE(separation);
         const bool scaled = separation == 5.0;
         PrimitiveQuartet input(scaled ? 0 : 15);
+        cuda::scf::internal::EriPairOrder order;
+        order.reserve(input.stream);
         input.alpha.fill(1.0);
         input.coefficient.fill(scaled ? 1e12
                                       : cpu::scf::native::phys_norm_p(1.0));
@@ -533,9 +634,9 @@ TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
                                        sizeof(input.center),
                                        cudaMemcpyHostToDevice, input.stream));
         cuda::scf::launch_eri_sp(
-            input.d_eri, input.d_alpha, input.d_coefficient, input.d_center,
-            input.d_angular, input.d_start, input.d_ao_shell, input.d_ao_cart,
-            4, input.n, 1, input.stream);
+            order, input.d_eri, input.d_alpha, input.d_coefficient,
+            input.d_center, input.d_angular, input.d_start, input.d_ao_shell,
+            input.d_ao_cart, 4, input.n, 1, input.stream);
         ATV_CUDA_CHECK(cudaGetLastError());
         // px_A px_B | px_C px_D, with A=C and B=D. Both Gaussian pair
         // factors underflow exactly to zero. At +/-1e3 all E/R values stay

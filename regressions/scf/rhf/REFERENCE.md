@@ -1115,6 +1115,71 @@ The two spaces give different variational energies.
 PySCF scf/hf.py kernel used energy and orbital-gradient tolerances of
 1e-12 and 1e-10 with up to 200 cycles. grad/rhf.py grad_elec and grad_nuc supply the gradient.
 
+For matched through-g energy and force benchmarks, use 1e-12 Ha and
+1e-11 for the orbital residual with at most 200 cycles. The historical
+pin command above retains its original thresholds. Compare the full
+orthonormal commutator norm with √2 times PySCF’s occupied–virtual
+gradient norm. CUDA additionally requires the AO density change below
+1e-12 and rechecks convergence with an unextrapolated Fock matrix.
+
+For orders 33 through 215, the CUDA Jacobi solver requires cooperative
+launch. A resident grid divides the O(n²) matrix and eigenvector updates
+in each round, using one n² FP64 work matrix in global memory.
+Blocks compute the same pivot angles from the old diagonal, then apply
+A′ = Jᵀ A J and C′ = C J to disjoint tiles between grid barriers.
+Scratch immediately after the work matrix holds one norm partial per block.
+The sweep criterion and rotation order are unchanged.
+
+For symmetric exchange densities the dense CPU cache contracts each
+eightfold-packed ERI once. For each distinct orientation within pairs
+(ab) and (cd), accumulate T(ac) += (ab|cd) P(bd), with half weight
+when the packed pairs coincide. Pair interchange then gives K = T + Tᵀ,
+including both diagonal contributions. Contiguous d batches share the
+ERI load with the Coulomb contraction. Work remains O(n⁴) with O(n²)
+scratch per worker. The SIMD sums change rounding order and use the
+same energy and gradient bounds as the scalar replay.
+
+The CPU accumulates the RHF half-trace in extended precision before
+rounding the electronic energy. For ragged shells the device uses
+X = U diag(s⁻¹ᐟ²) for S = U diag(s) Uᵀ, omitting the final orthogonal
+rotation of the symmetric orthogonalizer. This keeps the most diffuse
+direction in its own column. The tiled J/K contraction carries product
+and sum roundoff into XᵀFX. After diagonalization a first-order rotation
+δCᵢ = Σₐ Cₐ (Cₐᵀ H Cᵢ)/(εᵢ − εₐ) removes small residuals between
+occupied i and virtual a in the orthonormal eigensystem of H. Terms
+with a zero gap or a rotation of magnitude at least 1e-7 are omitted.
+The correction costs O(n² nocc) and reuses density-stage buffers.
+The back-transform and physical convergence checks are unchanged.
+
+The CPU gradient assigns both symmetric entries of each one-electron AO
+pair to one worker. For attraction to nucleus C, translation gives
+∂C V = −(∂A V + ∂B V). At each quadrature root,
+`CoreDerivatives::cartesian_pair` computes both basis derivatives and
+accumulates their negative sum for C. The gradient adds contributions
+that belong to the same atom. Overlap and kinetic derivatives vanish
+when both basis centers move together.
+
+For a quartet on one atom the total derivative is zero. With three
+shells on one atom and one on another, evaluate only the lone shell
+derivative and subtract it from the other atom. Other quartets share
+one Rys grid for three derivatives. For B Cartesian tuples the bare
+derivative workspace per worker holds at most 9B doubles, reused across
+quartets, or 3B for the lone shell. The density and exchange weights
+are unchanged.
+
+For native CPU two-electron gradients, the Schwarz cutoff for shell
+pairs dropped from 1e-10 to 1e-15 and the quartet cutoff dropped from
+1e-13 to 1e-15. The Schwarz bound on an integral does not bound its
+nuclear derivative.
+
+For H₂ at 16 Bohr in STO-3G, the old pair cutoff rejected AB because
+its Schwarz factor is about 5.52706e-11. With a maximum absolute density
+matrix element of 1, the quartet `(AA|AB)` would have passed the old
+quartet cutoff because the product of the AA and AB factors is about
+4.86446e-11. Both screens now retain the contribution. PySCF 2.15.1
+gives a derivative of −2.804598407587943e-11 Ha/Bohr with respect to
+the z coordinate of B.
+
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
@@ -1126,7 +1191,7 @@ at most 1.01e-11 Ha and 1.57e-11 Ha/Bohr. The Cartesian ZnH₂ energy was
 −1778.9298186081824 Ha against the archived −1778.929818608181 Ha. The displaced geometry has a resolved x response
 on all three centers.
 
-The `rhf.def2tzvppd.cartesian.forces` benchmark requests a CPU orbital
+The original `rhf.def2tzvppd.cartesian.forces` benchmark requested a CPU orbital
 tolerance of 1e-10. At that residual the Zn z force was
 0.000144658663569608 Ha/Bohr versus 0.000144658662800001 on CUDA.
 The energy is stationary in the orbitals, but its nuclear derivative can
@@ -1161,6 +1226,17 @@ uses offsets within one axis. Addressing slot i on axis d uses dS + i
 in pointer-sized arithmetic. For 215 one-function shells on distinct atoms,
 S = 1,093,360,140 and the final index is 3,280,080,419. The indexing test
 checks this boundary without allocating the tensor.
+
+For the CUDA quartet gradient, each Cartesian axis first combines the
+bra and ket Hermite coefficients as C(t) = Σᵢ₊ⱼ₌ₜ E_ab(i) (−1)ʲ E_cd(j).
+For example, the x derivative contracts R(t,u,v) with C_y(u) C_z(v)
+once per t, including one extra x order. Each center then contracts this
+projection with its x coefficients, replacing the differentiated pair's
+E by 2α E(raised) − l E(lowered) at the original exponent and normalization.
+The ket sign always follows the ket index. The three projections take
+O((L+1)³) work and O(L+1) thread storage for total degree L. They reuse
+the same Coulomb recurrence and avoid repeating the six-index sum for
+each shifted power.
 
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
 libcint contraction coefficients, and the first, middle and last AO tuples of
@@ -1207,6 +1283,27 @@ integral because derivatives with respect to Q supply the ket parity
 (−1)^(τ+ν+φ). The simplex recurrence takes O(L⁴) work and two O(L³)
 layers per active block. With B Cartesian AO tuples and H₁ and H₂ Hermite
 terms per pair, the direct sum costs O(B H₁ H₂) per primitive quartet.
+
+CUDA decodes the lower triangle of shell pairs and the lower triangle
+of pair pairs. A radix sort groups equal contraction shapes. At total
+degree up to three, at most 27 Cartesian tuples share a warp. Larger
+products use blocks of 128 lanes. A prefix sum maps each block to a
+Cartesian slice and up to 16 primitive quartets. Each slice shares the
+Boys recurrence and pair expansions. With ket primitives varying fastest,
+a batch computes the bra expansion once per distinct bra pair, including
+the first partial ket range. Only differentiated centers need an extra
+angular row. Translation invariance supplies the fourth derivative.
+Primitive batches accumulate into
+the canonical Cartesian tile with FP64 atomics. For pair sizes pᵢ,
+the packed buffer takes ((Σpᵢ)² + Σpᵢ²)/2 doubles and shares storage
+with the derivative slots. When a differentiated center coincides with
+the fourth, its contribution and the translation correction cancel.
+
+The ragged Fock kernel partitions the density into two-column tiles.
+Each tile accumulates Pₖₗ [(ij|kl) − (ik|jl)/2] with compensation.
+A parallel TwoSum reduction carries the low part through core addition
+and the orthogonal basis change. The O(n⁴) contraction uses O(n³)
+partial storage shared with the basis transform.
 
 Each canonical quartet transforms one shell index at a time before
 scattering distinct shell permutations. Gradients use C P Cᵀ and C W Cᵀ
@@ -1376,3 +1473,40 @@ and each output is $C^T M C$ for $M$ equal to Cartesian J or K. Two
 column-major products skip exact zeros in the shell-local map, taking
 $O((n_{cart}+n_{sph})\,\mathrm{nnz}(C))$ work and quadratic scratch. Reusing integrals saves their evaluation cost on subsequent
 steps without changing the contraction or its worst-case quartic work.
+
+## RHF virtual level shift
+
+Reproduce the external records with PySCF 2.15.1 from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_level_shift.py > regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+python -m pytest python/tests/test_hf_bindings.py -k level_shift
+```
+
+Each JSON line gives source hashes, geometry in Å, charge, spin, Cartesian
+basis, controls, AO matrices, energy in Ha and cycle count. Lines 1–3 are
+HeH⁺/STO-3G, 4–6 water/STO-3G and 7–9 water/6-31G, each in order of
+0, 0.5 and 2 Ha shift. All start with a fresh one-electron density, zero
+damping, CDIIS space 8 starting at cycle 1, no SOSCF, 200 cycles maximum,
+energy threshold 1e-12 Ha and gradient setting 1e-8.
+
+PySCF `scf/hf.py` (`get_fock`, `level_shift`, `kernel`) supplies both the
+physical $F=H+J[P]-K[P]/2$ and the shifted operator. After mixing, RHF
+adds $\lambda(S-(S(P/2))S)$ for $|\lambda|>10^{-4}$ Ha. Two dense
+products cost $O(n^3)$ with $O(n^2)$ reusable storage. For an occupied
+projector the correction annihilates occupied vectors. Exact displacement
+of virtual eigenvalues requires an invariant occupied space. The HeH⁺
+core guess is nonstationary. `MixStage.LaunchMatchesRestrictedPyScfCoreGuessUpdate`
+checks every entry of both Fock channels and the physical AO error from
+`scf.diis.get_err_vec` to 1e-10 Ha. The independent spectral and threshold
+checks live in `tests/cpu/scf/internal/test_level_shift.cpp`.
+
+The PySCF cycle-zero callback records the updated density and its physical
+energy. Atomiverse evaluates the input density first, so the corresponding
+public result uses two iterations. On water/6-31G the printed first energies
+are −70.82779716915411, −73.53958112325125 and −74.98557329804144 Ha.
+All three converge to −75.983974472722 Ha. The Python checks require
+absolute agreement within 1e-8 Ha for both water bases at both stages,
+converged energy spread below 1e-9 Ha, and rejection of the zero-shift
+update against the 2 Ha pin. The live `rhf_level_shift` benchmark uses
+the same energy tolerance and includes chains of 16 and 32 waters.

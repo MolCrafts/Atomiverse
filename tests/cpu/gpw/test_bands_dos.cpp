@@ -7,7 +7,9 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -23,12 +25,13 @@ using namespace ATV::cpu::gpw;
 // ── Free functions ────────────────────────────────────────────────────────
 
 TEST(BandsDos, GapFromSpectrumLocatesIndirectGap) {
-    // 2 k-points, 3 bands; n_occ=2.
+    // 3 k-points, 3 bands; n_occ=2.
     // k0: -1, -0.1, 1.0  → VBM candidate -0.1
     // k1: -1, -0.5, 0.2  → CBM 0.2
     std::vector<std::vector<double>> evals = {
         {-1.0, -0.1, 1.0},
         {-1.0, -0.5, 0.2},
+        {-1.0, -0.1, 0.2}, // Tied extrema retain the first indices.
     };
     double e_vbm = 0, e_cbm = 0;
     int vk = -1, ck = -1, vb = -1, cb = -1;
@@ -55,6 +58,13 @@ TEST(BandsDos, GaussianDosSinglePeakIntegratesToTwiceItsWeight) {
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/1.0), 2.0, 1e-3);
 }
 
+TEST(BandsDos, GaussianDosResolvesUnequalWeights) {
+    std::vector<double> energy, dos;
+    gaussian_dos({-0.5, 0.5}, {0.25, 0.75}, -1, 1, 2001, 0.05, energy, dos);
+    EXPECT_NEAR(integrate_dos_to(energy, dos, 0), 0.5, 1e-12);
+    EXPECT_NEAR(integrate_dos_to(energy, dos, 1), 2, 1e-12);
+}
+
 TEST(BandsDos, GaussianDosScalesWithSpinDegeneracy) {
     std::vector<double> evals = {0.0};
     std::vector<double> weights = {1.0};
@@ -72,6 +82,7 @@ TEST(BandsDos, IntegrateDosToStopsAtCutoff) {
     const double sigma = 0.05;
     gaussian_dos(evals, weights, /*e_min=*/-1.0, /*e_max=*/1.0, /*n_bins=*/4001,
                  sigma, energy, dos);
+    EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 2}, {0, 2, 4}, 1.5), 2.25);
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/0.0), 1.0, 2e-2);
     EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/-1.0), 0.0, 1e-6);
 }
@@ -102,7 +113,8 @@ TEST(Bands, SetDiamondPathIncludesGammaAndX) {
     EXPECT_TRUE(has_X);
     // n_seg=4 → 4 samples per segment; 5 segments with shared joins:
     // start + 5*(4-1) = 1 + 15 = 16.
-    EXPECT_EQ(bands.kfrac.size(), 16u);
+    ASSERT_EQ(bands.kfrac.size(), 16u);
+    EXPECT_EQ(bands.kfrac[12], G);
 }
 
 TEST(Bands, ComputeRejectsDispersion) {
@@ -139,28 +151,96 @@ TEST(Bands, ComputeRejectsDispersion) {
     EXPECT_THROW(bands.compute(disp, h2), std::invalid_argument);
 }
 
+namespace {
+struct UnbuiltHydrogen {
+    GpwDft method{{Kind{molrs::Element::H,
+                        GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                        GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
+                  50.0,
+                  ATV::cpu::xc::XCType::PADE};
+    ATV::cpu::Frame frame{2};
+    UnbuiltHydrogen() {
+        method.n_occ = 1;
+        method.local_pp_on_grid = true;
+        frame.box = ATV::cpu::Box::cubic(8.0);
+        for (int i = 0; i < 2; ++i) {
+            frame.span(ATV::kAtom_atomic_number)[i] = 1;
+            frame.span(ATV::kAtom_x)[i] = i * 0.74;
+            frame.span(ATV::kAtom_y)[i] = frame.span(ATV::kAtom_z)[i] = 0;
+        }
+    }
+};
+} // namespace
+
+TEST(Bands, ComputeRejectsNonfinitePathBeforeScf) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    Bands bands;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+        bands.kfrac = {{0, 0, 0}, {0.25, 0, bad}};
+        try {
+            bands.compute(method, frame);
+            FAIL() << "expected invalid path";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find("kfrac[1]"),
+                      std::string::npos);
+        }
+    }
+}
+
+TEST(Bands, ComputeRestoresGammaAfterFailedRun) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    Bands bands;
+    bands.n_bands = 2;
+    // An unbuilt method fails inside run, after explicit Gamma selection.
+    try {
+        bands.compute(method, frame);
+        FAIL() << "expected unbuilt method";
+    } catch (const std::logic_error& error) {
+        EXPECT_NE(std::string(error.what()).find("before build"),
+                  std::string::npos);
+    }
+    EXPECT_TRUE(method.k_points.empty());
+    EXPECT_TRUE(method.k_point_weights.empty());
+}
+
 // ── Dos ───────────────────────────────────────────────────────────────────
 
 TEST(Dos, ComputeRejectsGammaOnlyMesh) {
-    GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/50.0,
-                  ATV::cpu::xc::XCType::PADE};
-    method.n_occ = 1;
-    // No atoms needed for the multi-k gate — compute throws before run when
-    // mesh is Γ-only. Still need a non-empty atom list for API contract if it
-    // got past the gate; the gate fires first.
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.k_points = {{0.25, 0.25, 0.25}};
+    method.k_point_weights = {3.0};
+    method.k_mesh[1] = 3;
+    const auto points = method.k_points;
     Dos dos;
-    dos.k_mesh = 1; // forces Γ after clear of explicit list
-    dos.sigma_ha = 0.025;
-    ATV::cpu::Frame atoms(0); // empty ok — gate is before run
-    EXPECT_THROW(dos.compute(method, atoms), std::invalid_argument);
+    dos.k_mesh = 1;
+    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
+    EXPECT_EQ(method.k_points, points);
+    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
+    EXPECT_EQ(method.k_mesh[1], 3);
+}
+
+TEST(Dos, ComputeUsesExplicitPointsInsteadOfGammaMesh) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    method.k_points = {{0.25, 0.25, 0.25}};
+    method.k_point_weights = {3.0};
+    Dos dos;
+    dos.k_mesh = 1;
+    dos.use_method_k_list = true;
+    try {
+        dos.compute(method, frame);
+        FAIL() << "expected unbuilt method";
+    } catch (const std::logic_error& error) {
+        EXPECT_NE(std::string(error.what()).find("before build"),
+                  std::string::npos);
+    }
+    EXPECT_EQ(method.k_point_weights, std::vector<double>{3.0});
 }
 
 TEST(Dos, ComputeRejectsNonPositiveSigma) {
     Dos dos;
     dos.k_mesh = 2;
     dos.sigma_ha = 0.0;
-    GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/300.0,
-                  ATV::cpu::xc::XCType::PADE};
-    ATV::cpu::Frame atoms(0);
-    EXPECT_THROW(dos.compute(method, atoms), std::invalid_argument);
+    auto [method, frame] = UnbuiltHydrogen{};
+    EXPECT_THROW(dos.compute(method, frame), std::invalid_argument);
 }

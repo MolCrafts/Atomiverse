@@ -18,8 +18,8 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
-#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include <xtensor/generators/xbuilder.hpp>
@@ -639,13 +639,14 @@ struct SccOut {
 
 struct IPEA::Workspace {
     IpeaSystem sys;
-    internal::IpeaOrbitals solver;
+    internal::FactoredOrbitals solver;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
     std::vector<double> q_at, q_out, occ;
     std::vector<double> equilibrium_q;
     internal::ChargeMixer mixer;
-    linalg::RealMatrix H;
+    linalg::RealMatrix H, C;
+    linalg::RealVector eps;
     SccOut out;
 
     Workspace(IpeaSystem basis, const int* type, double beta)
@@ -658,6 +659,8 @@ struct IPEA::Workspace {
         out.q.resize(sys.n_sh);
         out.V.resize(sys.n_sh);
         H.resize(sys.S.shape());
+        C.resize(sys.S.shape());
+        eps.resize({static_cast<std::size_t>(sys.n_ao)});
         out.P.resize(sys.S.shape());
         out.W.resize(sys.S.shape());
     }
@@ -700,8 +703,6 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
         return energy;
     };
     double previous = std::numeric_limits<double>::infinity();
-    const auto& C = solver.coefficients();
-    const auto& eps = solver.eigenvalues();
     int occupied = 0;
     SccDriver scc;
     scc.energy_tol_ = 1e-8; // Hartree, xtb --acc 0.01
@@ -709,7 +710,7 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
         host, max_scc, scc_tol,
         [&] {
             electrostatic(q);
-            std::copy_n(sys.H0.data(), sys.H0.size(), H.data());
+            std::copy_n(sys.H0.data(), sys.H0.size(), C.data());
             for (int i = 0; i < sys.n_sh; ++i) {
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                 for (int j = 0; j < sys.n_sh; ++j) {
@@ -719,19 +720,19 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
                                           + V[static_cast<std::size_t>(j)]);
                     for (int ia = 0; ia < si.nao; ++ia)
                         for (int ja = 0; ja < sj.nao; ++ja)
-                            H(si.ao0 + ia, sj.ao0 + ja) +=
+                            C(si.ao0 + ia, sj.ao0 + ja) +=
                                 vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
                 }
             }
         },
         [&] {
-            solver.diagonalize(H);
+            solver.diagonalize(C, eps);
             occupations(eps, n, electrons, kT_ha, occ);
-            // Column-major C. Reuse the spent Hamiltonian for C sqrt(occ).
+            // Column-major C. Use H for C sqrt(occ).
             occupied = 0;
             while (occupied < n && occ[occupied] > 0)
                 ++occupied;
-            solver.backtransform(occupied);
+            solver.backtransform(C, occupied);
             for (int j = 0; j < occupied; ++j) {
                 const double weight = std::sqrt(occ[j]);
                 for (int i = 0; i < n; ++i)

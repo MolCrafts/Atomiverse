@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -694,12 +692,7 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
         D_max = 1.0;
     const double schwarz_tol = 1e-14;
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 2>> hess_local(
         nT, xt::zeros<double>({3 * natm, 3 * natm}));
 
@@ -707,16 +700,9 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
               "block_pairs={}",
               bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Hl = hess_local[tid];
         std::vector<double> d2buf;
         std::vector<double> R_scratch;
@@ -831,12 +817,7 @@ void accumulate_two_electron_hessian_uhf(
         D_max = 1.0;
     const double schwarz_tol = 1e-14;
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 2>> hess_local(
         nT, xt::zeros<double>({3 * natm, 3 * natm}));
 
@@ -844,16 +825,9 @@ void accumulate_two_electron_hessian_uhf(
               "block_pairs={}",
               bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Hl = hess_local[tid];
         std::vector<double> d2buf;
         std::vector<double> R_scratch;

@@ -96,6 +96,11 @@ O  0.000000  0.000000  0.117300
 H  0.000000  0.757200 -0.469200
 H  0.000000 -0.757200 -0.469200
 """,
+        "h32": "\n".join(
+            f"H {3 * i} 0 {z}"
+            for i in range(16)
+            for z in (0, 1.10 if i == 0 else 0.74)
+        ),
         "he": "He 0 0 0",
         "h2": """
 H  0.000000  0.000000  0.000000
@@ -114,6 +119,18 @@ O  0.000000  0.000000  1.207500
         "oh": """
 O  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.969660
+""",
+        "h2co-stretched": """
+C  0.000000  0.000000  0.000000
+O  0.000000  0.000000  1.300000
+H  0.000000  0.943000 -0.587000
+H  0.000000 -0.943000 -0.587000
+""",
+        "h2co-short": """
+C  0.000000  0.000000  0.000000
+O  0.000000  0.000000  1.150000
+H  0.000000  0.943000 -0.587000
+H  0.000000 -0.943000 -0.587000
 """,
         "h2co": """
 C  0.000000  0.000000  0.000000
@@ -144,6 +161,12 @@ Cl  0.000000  0.000000  0.000000
 H   0.000000  0.000000  1.350000
 """,
     }
+    if geom == "h10-ring":
+        angles = np.arange(10) * 2 * np.pi / 10
+        radius = 1.4 / (2 * np.sin(np.pi / 10))
+        presets[geom] = [
+            ("H", (radius * np.cos(t), radius * np.sin(t), 0.0)) for t in angles
+        ]
     if geom not in presets:
         raise SystemExit(f"unknown geom preset {geom!r}; choose {sorted(presets)}")
 
@@ -261,6 +284,10 @@ def main() -> int:
     )
     p.add_argument("--nstates", type=int, default=3)
     p.add_argument(
+        "--amplitudes", action="store_true",
+        help="Include H32+ UHF-TDA X blocks (already included for smaller UHF-TDA cases)",
+    )
+    p.add_argument(
         "--ncas",
         type=int,
         default=2,
@@ -370,6 +397,14 @@ def main() -> int:
         args.spin or args.nstates < 1
     ):
         p.error("Restricted response requires spin zero and a positive root count")
+
+    h32 = args.geom == "h32" and args.method == "uhf-tda"
+    if args.amplitudes and args.method != "uhf-tda":
+        p.error("--amplitudes requires uhf-tda")
+    if h32 and (args.charge, args.spin, args.basis.lower(), args.cart, args.nstates) != (
+        1, 1, "sto-3g", True, 511
+    ):
+        p.error("H32+ UHF-TDA requires --charge 1 --spin 1 --basis sto-3g --cart --nstates 511")
 
     try:
         import pyscf
@@ -1039,6 +1074,10 @@ def main() -> int:
         mf.init_guess = "minao"
         mf.conv_tol_grad = 1e-10
         mf.max_cycle = 200
+        if h32:
+            # The orthonormal commutator contains both vo and ov blocks.
+            mf.conv_tol_grad = min(mf.conv_tol_grad, args.conv_tol) / 2**0.5
+            mf.conv_check = False
     if args.rks_grid_diagnostics:
         if dft.libxc.xc_type(mf.xc) != "LDA":
             p.error("--rks-grid-diagnostics requires an LDA functional")
@@ -1278,13 +1317,15 @@ def main() -> int:
             out["s2"] = float(ss)
             out["multiplicity"] = float(mult)
     elif m in ("uhf-tda", "tda", "tdhf", "rks-tda", "rks-tddft", "uks-tda", "uks-tddft"):
+        import numpy as np
+
         # rks-tda: hybrid/pure TDDFT-TDA on the KS reference (exact-exchange
         # kernel for hybrids via PySCF's Casida A matrix).
         # rks-tddft / uks-tddft: full RPA TDDFT (Casida A,B) — tdscf.TDDFT, not TDA.
         # uks-tda: open-shell spin-conserving TDA on a UKS reference
         # (PySCF tdscf.TDA on dft.UKS; no closed-shell singlet/triplet split).
         if m == "uhf-tda":
-            if not mf.converged:
+            if not mf.converged or not np.isfinite(e):
                 raise RuntimeError("UHF did not converge")
             td = tdscf.uhf.TDA(mf)
             td.conv_tol = 1e-10
@@ -1298,8 +1339,6 @@ def main() -> int:
             td = tdscf.TDA(mf)
         td.nstates = args.nstates
         if restricted_response:
-            import numpy as np
-
             if not mf.converged or not np.isfinite(e):
                 raise RuntimeError("Invalid restricted reference")
             td.singlet = args.channel != "triplet"
@@ -1329,12 +1368,25 @@ def main() -> int:
         if m == "uhf-tda":
             if not len(td.e) or not all(td.converged):
                 raise RuntimeError("UHF-TDA roots did not converge")
-            out.update(nstates=args.nstates, positive_roots=len(td.e),
-                       nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
-                       mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
-                       transition_dipole_au=td.transition_dipole().tolist(),
-                       amplitudes=[[spin.tolist() for spin in x] for x, _ in td.xy])
-        if restricted_response:
+            out.update(
+                nstates=args.nstates, positive_roots=len(td.e),
+                nelec=mol.nelec, mo_coeff=mf.mo_coeff.tolist(),
+                mo_occ=mf.mo_occ.tolist(), overlap=mf.get_ovlp().tolist(),
+            )
+            if h32:
+                if mol.nelec != (16, 15) or not np.array_equal(
+                    mf.mo_occ, np.arange(32) < np.array([[16], [15]])
+                ):
+                    raise RuntimeError("Invalid H32+ occupations")
+                out.update(
+                    scf_cycles=mf.cycles, conv_tol_grad=mf.conv_tol_grad,
+                    td_conv_tol=td.conv_tol, max_cycle=mf.max_cycle,
+                )
+            else:
+                out["transition_dipole_au"] = td.transition_dipole().tolist()
+            if not h32 or args.amplitudes:
+                out["amplitudes"] = [[spin.tolist() for spin in x] for x, _ in td.xy]
+        if restricted_response or h32:
             if (
                 len(td.e) != args.nstates
                 or len(td.converged) != args.nstates
@@ -1344,7 +1396,7 @@ def main() -> int:
                 or np.any(np.diff(td.e) < 0)
             ):
                 raise RuntimeError(
-                    f"Invalid restricted response roots: {td.e}, converged={td.converged}"
+                    f"Invalid response roots: {td.e}, converged={td.converged}"
                 )
             out["transition_dipole_au"] = td.transition_dipole().tolist()
         if m == "tdhf":
@@ -1369,13 +1421,13 @@ def main() -> int:
             out["td_converged"] = [bool(c) for c in td.converged]
         if hasattr(td, "oscillator_strength"):
             out["oscillator_strength"] = [float(x) for x in td.oscillator_strength()]
-        if restricted_response:
+        if restricted_response or h32:
             for key, shape in (
                 ("transition_dipole_au", (args.nstates, 3)),
                 ("oscillator_strength", (args.nstates,)),
             ):
                 if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
-                    raise RuntimeError(f"Invalid restricted response {key}")
+                    raise RuntimeError(f"Invalid response {key}")
         if m == "tda" and args.grad:
             grad = td.nuc_grad_method()
             if args.cphf_conv_tol is not None:
@@ -1610,16 +1662,40 @@ def main() -> int:
         out["excitation_cisd_ev"] = [r["cisd_ev"] for r in roots]
         if hasattr(td, "converged"):
             out["td_converged"] = [bool(c) for c in td.converged]
-    elif m == "adc2":
-        # Strict ADC(2) electronic excitation energies (singlet, EE).
-        # Schirmer PRA 26, 2395 (1982); Trofimov & Schirmer JPB 28, 2299 (1995).
+    elif m in ("adc2", "adc2x"):
+        # Singlet EE, with first-order doubles interactions for ADC(2)-x.
+        import io
+        import re
+
+        import numpy as np
         from pyscf import adc as pyscf_adc
 
+        if not mf.converged or not np.isfinite(e):
+            raise RuntimeError("Invalid RHF reference")
+        if args.nstates < 1:
+            p.error("--nstates must be positive")
         myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)"
+        myadc.method = "adc(2)" if m == "adc2" else "adc(2)-x"
         myadc.method_type = "ee"
         myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, _p, _x = myadc.kernel(nroots=args.nstates)
+        myadc.stdout = log = io.StringIO()
+        myadc.verbose = pyscf.lib.logger.INFO
+        e_adc, vectors, _, _ = myadc.kernel(nroots=args.nstates)
+        flags = re.findall(r"conv = (True|False)", log.getvalue())
+        if (
+            len(e_adc) != args.nstates
+            or flags != ["True"] * args.nstates
+            or not np.isfinite(e_adc).all()
+            or not np.isfinite(vectors).all()
+            or not np.isfinite(myadc.e_corr)
+        ):
+            raise RuntimeError(log.getvalue())
+        out.update(
+            nstates=args.nstates,
+            adc_converged=True,
+            adc_conv_tol=myadc.conv_tol,
+            tol_residual=myadc.tol_residual,
+        )
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
         out["excitation_ha"] = [float(x) for x in e_adc]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
@@ -1790,20 +1866,6 @@ def main() -> int:
         out["omega_ev"] = (e_uniq * _HA_TO_EV).tolist()
         out["omega0_ev"] = float(e_uniq[0] * _HA_TO_EV)
         out["nstates"] = int(args.nstates)
-    elif m == "adc2x":
-        # Extended ADC(2)-x EE (first-order doubles–doubles).
-        from pyscf import adc as pyscf_adc
-
-        myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)-x"
-        myadc.method_type = "ee"
-        myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, _p, _x = myadc.kernel(nroots=args.nstates)
-        out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["excitation_ha"] = [float(x) for x in e_adc]
-        out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["s1_ha"] = float(e_adc[0])
-        out["s1_ev"] = float(e_adc[0]) * _HA_TO_EV
     elif m in ("ip-adc2", "ea-adc2"):
         # Strict ADC(2) charged excitations. PySCF reports convergence only in the log.
         import io

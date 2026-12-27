@@ -20,10 +20,11 @@
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/ts_response.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
-#include "internal/esp_fit.cuh"
 #include <limits>
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <stdexcept>
@@ -323,14 +324,14 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
         E[t] = W[cur][t];
 }
 
-/// Thin l≤1 wrapper used by energy kernels (E[0..2] only).
+/// Unroll the two possible Hermite raises for an unraised s/p pair.
 __device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB,
                                         work_t inv2g, work_t E[3]) {
-    work_t full[kDeviceMDEDim];
-    md_e_coeffs_device(ai, bj, PA, PB, inv2g, full);
-    E[0] = full[0];
-    E[1] = full[1];
-    E[2] = full[2];
+    const work_t a0 = ai ? PA : 1;
+    const work_t a1 = ai ? inv2g : 0;
+    E[0] = bj ? PB * a0 + a1 : a0;
+    E[1] = bj ? inv2g * a0 + PB * a1 : a1;
+    E[2] = bj ? inv2g * a1 : 0;
 }
 
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
@@ -402,41 +403,44 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
     return prefactor * V;
 }
 
-/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+// A Gaussian product depends only on one side of the quartet.
+struct SpProduct {
+    work_t gamma, inv2g, decay, attenuation;
+    work_t center[3], left[3], right[3];
+};
+
+__device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3],
+                                                work_t b, const work_t B[3]) {
+    SpProduct pair;
+    pair.gamma = a + b;
+    pair.inv2g = work_t(0.5) / pair.gamma;
+    const work_t mu = a * b / pair.gamma;
+    const work_t r2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    pair.decay = mu * r2;
+    pair.attenuation = exp(-pair.decay);
+    for (int d = 0; d < 3; ++d) {
+        pair.center[d] = (a * A[d] + b * B[d]) / pair.gamma;
+        pair.left[d] = pair.center[d] - A[d];
+        pair.right[d] = pair.center[d] - B[d];
+    }
+    return pair;
+}
+
+template <bool raised>
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
-                                     work_t alpha_a, const work_t A[3],
-                                     work_t alpha_b, const work_t B[3],
-                                     work_t alpha_c, const work_t C[3],
-                                     work_t alpha_d, const work_t D[3]) {
-    const work_t gamma1 = alpha_a + alpha_b;
-    const work_t gamma2 = alpha_c + alpha_d;
+                                     const SpProduct& ab, const SpProduct& cd) {
+    const work_t gamma1 = ab.gamma, gamma2 = cd.gamma;
     const work_t delta = gamma1 + gamma2;
-    const work_t mu1 = alpha_a * alpha_b / gamma1;
-    const work_t mu2 = alpha_c * alpha_d / gamma2;
     const work_t rho = gamma1 * gamma2 / delta;
-    const work_t inv2g1 = work_t(0.5) / gamma1;
-    const work_t inv2g2 = work_t(0.5) / gamma2;
-
-    work_t P[3], Q[3], PA[3], PB[3], QC[3], QD[3], PQ[3];
-    work_t R2_AB = work_t(0), R2_CD = work_t(0), PQ2 = work_t(0);
+    const work_t inv2g1 = ab.inv2g, inv2g2 = cd.inv2g;
+    const work_t *PA = ab.left, *PB = ab.right, *QC = cd.left, *QD = cd.right;
+    const work_t K_AB = ab.attenuation, K_CD = cd.attenuation;
+    work_t PQ[3], PQ2 = 0;
     for (int d = 0; d < 3; ++d) {
-        P[d] = (alpha_a * A[d] + alpha_b * B[d]) / gamma1;
-        Q[d] = (alpha_c * C[d] + alpha_d * D[d]) / gamma2;
-        PA[d] = P[d] - A[d];
-        PB[d] = P[d] - B[d];
-        QC[d] = Q[d] - C[d];
-        QD[d] = Q[d] - D[d];
-        PQ[d] = P[d] - Q[d];
-        work_t dAB = A[d] - B[d];
-        work_t dCD = C[d] - D[d];
-        R2_AB += dAB * dAB;
-        R2_CD += dCD * dCD;
+        PQ[d] = ab.center[d] - cd.center[d];
         PQ2 += PQ[d] * PQ[d];
     }
-
-    const work_t K_AB = exp(-mu1 * R2_AB);
-    const work_t K_CD = exp(-mu2 * R2_CD);
     const work_t Tval = rho * PQ2;
     const work_t pi = work_t(ATV::units::pi);
     // 2 * pi^{5/2} / (g1 g2 sqrt(delta)) * K_AB * K_CD
@@ -474,10 +478,16 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     work_t Fm[kDeviceREri];
     ATV::boys_sequence(Ltot, Tval, Fm);
 
-    work_t E1[3][kDeviceMDEDim], E2[3][kDeviceMDEDim];
+    constexpr int terms = raised ? kDeviceMDEDim : 3;
+    work_t E1[3][terms], E2[3][terms];
     for (int d = 0; d < 3; ++d) {
-        md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
-        md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        if constexpr (raised) {
+            md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        } else {
+            md_e_l1(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_l1(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        }
     }
 
     const int Rx_max = Lx1 + Lx2;
@@ -559,6 +569,18 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
         }
     }
     return prefactor * eri_val;
+}
+
+/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+__device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
+                                     const int c_ang[3], const int d_ang[3],
+                                     work_t alpha_a, const work_t A[3],
+                                     work_t alpha_b, const work_t B[3],
+                                     work_t alpha_c, const work_t C[3],
+                                     work_t alpha_d, const work_t D[3]) {
+    return eri_prim_md_device<true>(a_ang, b_ang, c_ang, d_ang,
+                                    sp_product(alpha_a, A, alpha_b, B),
+                                    sp_product(alpha_c, C, alpha_d, D));
 }
 
 // ── Boys F0 test ──────────────────────────────────────────────────────
@@ -972,17 +994,299 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
-enum class EriPass { Full, Diagonal, OffDiagonal };
+constexpr work_t kEriUnderflow = 840;
+// For the bounded s/p domain below, the coefficient-weighted primitive
+// is below 1e-32 Ha past this decay (see the NPA reference derivation).
+constexpr work_t kSpDecay = 180;
 
-// Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
-// __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
-template <bool response>
+// Group pairs with the same Cartesian recurrence and similar Gaussian
+// attenuation. The key affects scheduling only, never integral screening.
+__global__ void eri_pair_keys(double* keys, int* pairs, double* bounds,
+                              const double* alpha, const double* coeff,
+                              const double* centers, const int* angular,
+                              const int* shell, const int* cart, int n,
+                              int np) {
+    const int pair = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pair >= n * n)
+        return;
+    const int i = pair % n, j = pair / n;
+    if (i > j)
+        return;
+    const int a = shell[i], b = shell[j];
+    const int kind = 4 * (angular[a] + cart[i]) + angular[b] + cart[j];
+    const double* A = centers + 3 * a;
+    const double* B = centers + 3 * b;
+    const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    // Bound the absolute Cartesian factors by widening each product
+    // Gaussian once. Store the largest log prefactor across primitives
+    // (derivation in the NPA reference). Negative values select the
+    // underflow-only or unrestricted arithmetic domains.
+    bool screen = true, bounded = true;
+    for (int d = 0; d < 3; ++d) {
+        screen = screen && fabs(A[d]) <= 1e4 && fabs(B[d]) <= 1e4;
+        bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10;
+    }
+    const int shells[] = {a, b};
+    for (int k = 0; k < np; ++k) {
+        for (int shell : shells) {
+            const int t = shell * np + k;
+            screen = screen && alpha[t] >= 1e-4 && alpha[t] <= 1e4
+                     && fabs(coeff[t]) <= 1e4;
+            bounded = bounded && alpha[t] >= 1e-10 && alpha[t] <= 1e10
+                      && fabs(coeff[t]) <= 1e10;
+        }
+    }
+    double scale = 1;
+    // Group lanes that enter the same primitive loops. Each fractional
+    // bit predicts whether one primitive pair can survive on its own.
+    // Rounding a long key only merges scheduling groups. Break ties by
+    // attenuation so that similar combined exponents stay together.
+    double key = kind;
+    double bit = 0.5;
+    double work = 0;
+    for (int p = 0; p < np; ++p) {
+        for (int q = 0; q < np; ++q) {
+            const double ap = alpha[a * np + p], aq = alpha[b * np + q];
+            const double decay = ap * aq / (ap + aq) * distance2;
+            if (screen) {
+                const double g = ap + aq;
+                const double radius = sqrt(distance2) + rsqrt(g);
+                double factor = 16 * fabs(coeff[a * np + p] * coeff[b * np + q])
+                                / (g * sqrt(sqrt(g)));
+                for (int l = 0; l < angular[a] + angular[b]; ++l)
+                    factor *= radius;
+                scale = fmax(scale, factor);
+            }
+            if (decay >= 0 && decay <= kSpDecay) {
+                key += bit;
+                work += 1 - decay / kSpDecay;
+            }
+            bit *= 0.5;
+        }
+    }
+    const int index = j * (j + 1) / 2 + i;
+    keys[index] = key + bit * work / (np * np);
+    pairs[index] = pair;
+    bounds[pair] = screen ? log(scale) : (bounded ? -1.0 : -2.0);
+}
+
+constexpr int ket_width = 2;
+constexpr int bra_width = cuda::kDefaultBlock / ket_width;
+
+// Component planes let adjacent lanes read adjacent bra products and
+// broadcast a single ket product to the whole warp.
+template <int size>
+struct SpProducts {
+    work_t gamma[size], inv2g[size], decay[size], attenuation[size];
+    work_t center[3][size], left[3][size], right[3][size];
+
+    __device__ void store(int i, const SpProduct& p) {
+        gamma[i] = p.gamma;
+        inv2g[i] = p.inv2g;
+        decay[i] = p.decay;
+        attenuation[i] = p.attenuation;
+        for (int d = 0; d < 3; ++d) {
+            center[d][i] = p.center[d];
+            left[d][i] = p.left[d];
+            right[d][i] = p.right[d];
+        }
+    }
+
+    __device__ SpProduct load(int i) const {
+        SpProduct p{gamma[i], inv2g[i], decay[i], attenuation[i]};
+        for (int d = 0; d < 3; ++d) {
+            p.center[d] = center[d][i];
+            p.left[d] = left[d][i];
+            p.right[d] = right[d][i];
+        }
+        return p;
+    }
+};
+
 __global__ void __launch_bounds__(256, 2)
     compute_eri_sp_kernel(prec_t* ERI, const prec_t* shell_alpha,
                           const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
-                          int n_prim, EriPass pass) {
+                          int n_prim, const int* sorted,
+                          const double* pair_bounds) {
+    const int first_bra = blockIdx.x * bra_width;
+    const int first_ket = blockIdx.y * ket_width;
+    if (first_bra >= first_ket + ket_width)
+        return;
+
+    const int pairs = n_ao * (n_ao + 1) / 2;
+    const int lane = threadIdx.x;
+    const int x = lane % bra_width, y = lane / bra_width;
+    // The setup sort groups Cartesian components across tile boundaries.
+    // Mask padded lanes only after all shared-product barriers.
+    const auto decode = [&](int pair) {
+        const int ao = sorted[pair];
+        return make_int2(ao % n_ao, ao / n_ao);
+    };
+    const int bra = first_bra + x, ket = first_ket + y;
+    const bool valid = bra <= ket && ket < pairs;
+    const int2 ab = decode(bra < pairs ? bra : 0);
+    const int2 cd = decode(ket < pairs ? ket : 0);
+    const int mu = ab.x, nu = ab.y, lam = cd.x, sig = cd.y;
+    const int sa = ao_shell[mu], sb = ao_shell[nu];
+    const int sc = ao_shell[lam], sd = ao_shell[sig];
+    int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
+    cart_ang_device(shell_L[sa], ao_cart[mu], a_ang);
+    cart_ang_device(shell_L[sb], ao_cart[nu], b_ang);
+    cart_ang_device(shell_L[sc], ao_cart[lam], c_ang);
+    cart_ang_device(shell_L[sd], ao_cart[sig], d_ang);
+
+    const auto product = [&](int i, int j, int k) {
+        return sp_product(
+            shell_alpha[i * n_prim + k / n_prim], shell_centers + 3 * i,
+            shell_alpha[j * n_prim + k % n_prim], shell_centers + 3 * j);
+    };
+    // Reserve 1/16 of each exponent to absorb a possible p factor.
+    // See regressions/scf/mp2/REFERENCE.md for the AM-GM bound.
+    const auto shell_bound = [&](int shell) {
+        for (int d = 0; d < 3; ++d)
+            if (!(fabs(shell_centers[3 * shell + d]) <= 1e10))
+                return work_t(INFINITY);
+        work_t sum = 0;
+        for (int i = 0; i < n_prim; ++i) {
+            const int k = shell * n_prim + i;
+            const work_t alpha = shell_alpha[k];
+            const work_t coeff = fabs(shell_coeff[k]);
+            if (!(alpha >= 1e-10 && alpha <= 1e10 && coeff <= 1e20))
+                return work_t(INFINITY);
+            const work_t angular = shell_L[shell] ? sqrt(8 / alpha) : 1;
+            sum += coeff * angular * pow(alpha, -0.625);
+        }
+        return sum;
+    };
+
+    constexpr int capacity = 16;
+    __shared__ SpProducts<ket_width * capacity> kets;
+    __shared__ work_t bounds[2][bra_width + ket_width];
+    const int count = n_prim * n_prim;
+    if (x < capacity && x < count && ket < pairs)
+        kets.store(y * capacity + x, product(sc, sd, x));
+    if (lane < bra_width + ket_width) {
+        const bool row = lane < bra_width;
+        const int2 pair = row ? ab : decode(min(first_ket + x, pairs - 1));
+        bounds[0][lane] = shell_bound(ao_shell[pair.x]);
+        bounds[1][lane] = shell_bound(ao_shell[pair.y]);
+    }
+    __syncthreads();
+    const work_t bound = 6 * bounds[0][x] * bounds[1][x]
+                         * bounds[0][bra_width + y] * bounds[1][bra_width + y];
+    work_t cutoff =
+        isfinite(bound) ? log(1e29 * bound) * (16.0 / 15.0) : INFINITY;
+
+    const double left = pair_bounds[mu + n_ao * nu];
+    const double right = pair_bounds[lam + n_ao * sig];
+    if (left >= -1 && right >= -1)
+        cutoff = fmin(cutoff, left >= 0 && right >= 0
+                                  ? fmin(kSpDecay, 75 + left + right)
+                                  : kEriUnderflow);
+
+    // Stream one bra product per lane. Each row supplies a different
+    // primitive to both rows, even when its own quartet is masked out.
+    __shared__ SpProducts<cuda::kDefaultBlock> bras;
+    work_t result = 0;
+    for (int base = 0; base < count; base += ket_width) {
+        if (bra < pairs && base + y < count)
+            bras.store(lane, product(sa, sb, base + y));
+        __syncthreads();
+        if (valid) {
+            for (int i = base; i < min(base + ket_width, count); ++i) {
+                const auto p = bras.load((i - base) * bra_width + x);
+                if (p.decay > cutoff)
+                    continue;
+                const work_t weight = shell_coeff[sa * n_prim + i / n_prim]
+                                      * shell_coeff[sb * n_prim + i % n_prim];
+                for (int j = 0; j < count; ++j) {
+                    const auto q = j < capacity ? kets.load(y * capacity + j)
+                                                : product(sc, sd, j);
+                    if (p.decay + q.decay > cutoff)
+                        continue;
+                    result += weight * shell_coeff[sc * n_prim + j / n_prim]
+                              * shell_coeff[sd * n_prim + j % n_prim]
+                              * eri_prim_md_device<false>(a_ang, b_ang, c_ang,
+                                                          d_ang, p, q);
+                }
+            }
+        }
+        __syncthreads();
+    }
+    if (!valid)
+        return;
+    const int n2 = n_ao * n_ao;
+    const int n3 = n2 * n_ao;
+    ERI[mu + nu * n_ao + lam * n2 + sig * n3] = result;
+    ERI[nu + mu * n_ao + lam * n2 + sig * n3] = result;
+    ERI[mu + nu * n_ao + sig * n2 + lam * n3] = result;
+    ERI[nu + mu * n_ao + sig * n2 + lam * n3] = result;
+    ERI[lam + sig * n_ao + mu * n2 + nu * n3] = result;
+    ERI[sig + lam * n_ao + mu * n2 + nu * n3] = result;
+    ERI[lam + sig * n_ao + nu * n2 + mu * n3] = result;
+    ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
+}
+
+void internal::EriPairOrder::reserve(void* stream) {
+    if (scratch)
+        return;
+    double* key;
+    int* pair;
+    void* temp;
+    ATV_CUDA_CHECK(
+        device_malloc(&key, (2 * capacity + max_ao * max_ao) * sizeof(double)));
+    keys.reset(key);
+    ATV_CUDA_CHECK(device_malloc(&pair, 2 * capacity * sizeof(int)));
+    indices.reset(pair);
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        nullptr, bytes, key, key + capacity, pair, pair + capacity, capacity, 0,
+        64, static_cast<cudaStream_t>(stream)));
+    ATV_CUDA_CHECK(device_malloc(&temp, bytes));
+    scratch.reset(temp);
+}
+
+void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
+                   const double* shell_alpha, const double* shell_coeff,
+                   const double* shell_centers, const int* shell_L,
+                   const int* /*shell_ao_start*/, const int* ao_shell,
+                   const int* ao_cart, int /*n_shells*/, int n_ao, int n_prim,
+                   void* stream) {
+    auto s = static_cast<cudaStream_t>(stream);
+    const int count = n_ao * (n_ao + 1) / 2;
+    constexpr int threads = cuda::kDefaultBlock;
+    if (!order.scratch || n_ao > order.max_ao)
+        throw std::logic_error("ERI pair storage missing or too small");
+    auto* keys = order.keys.get();
+    auto* pairs = order.indices.get();
+    auto* bounds = keys + 2 * count;
+    eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
+        keys, pairs, bounds, shell_alpha, shell_coeff, shell_centers, shell_L,
+        ao_shell, ao_cart, n_ao, n_prim);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    std::size_t bytes = order.bytes;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        order.scratch.get(), bytes, keys, keys + count, pairs, pairs + count,
+        count, 0, 64, s));
+    const dim3 blocks(cuda::grid_size(count, bra_width),
+                      cuda::grid_size(count, ket_width));
+    compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
+        ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
+        ao_cart, n_ao, n_prim, pairs + count, bounds);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+enum class EriPass { Diagonal, OffDiagonal };
+
+// Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
+// __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
+__global__ void __launch_bounds__(256, 2)
+    response_eri_sp_kernel(prec_t* ERI, const prec_t* shell_alpha,
+                           const prec_t* shell_coeff,
+                           const prec_t* shell_centers, const int* shell_L,
+                           const int* ao_shell, const int* ao_cart, int n_ao,
+                           int n_prim, EriPass pass) {
     const int pairs = n_ao * n_ao;
     const int count = pass == EriPass::Diagonal ? pairs : pairs * pairs;
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -1037,116 +1341,57 @@ __global__ void __launch_bounds__(256, 2)
                        static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
         work_t result = 0;
-        if constexpr (response) {
-            // Tiny self-integrals must survive to bound the second pass.
-            // A Gaussian pair factor exp(-ab R²/(a+b)) rounds to zero
-            // beyond 750 in FP64. The reduced exponent increases with either
-            // exponent, so the most diffuse pair bounds the whole contraction.
-            // Stay inside eri_prim_md_device's finite domain (centres and
-            // inverse widths below 1e16), including finite coefficient products.
-            bool bounded = true;
-            work_t diffuse[4];
-            const int shells[] = {sa, sb, sc, sd};
+        // Tiny self-integrals must survive to bound the second pass.
+        // A Gaussian pair factor exp(-ab R²/(a+b)) rounds to zero
+        // beyond 750 in FP64. The reduced exponent increases with either
+        // exponent, so the most diffuse pair bounds the whole contraction.
+        // Stay inside eri_prim_md_device's finite domain (centres and
+        // inverse widths below 1e16), including finite coefficient products.
+        bool bounded = true;
+        work_t diffuse[4];
+        const int shells[] = {sa, sb, sc, sd};
 #pragma unroll
-            for (int k = 0; k < 4; ++k) {
-                const int shell = shells[k];
-                for (int d = 0; d < 3; ++d)
-                    bounded =
-                        bounded && fabs(shell_centers[3 * shell + d]) <= 1e12;
-                diffuse[k] = 1e12;
-                for (int p = 0; p < n_prim; ++p) {
-                    const int i = shell * n_prim + p;
-                    const work_t a = shell_alpha[i];
-                    bounded = bounded && a >= 1e-12 && a <= 1e12
-                              && fabs(shell_coeff[i]) <= 1e12;
-                    diffuse[k] = fmin(diffuse[k], a);
-                }
+        for (int k = 0; k < 4; ++k) {
+            const int shell = shells[k];
+            for (int d = 0; d < 3; ++d)
+                bounded = bounded && fabs(shell_centers[3 * shell + d]) <= 1e12;
+            diffuse[k] = 1e12;
+            for (int p = 0; p < n_prim; ++p) {
+                const int i = shell * n_prim + p;
+                const work_t a = shell_alpha[i];
+                bounded = bounded && a >= 1e-12 && a <= 1e12
+                          && fabs(shell_coeff[i]) <= 1e12;
+                diffuse[k] = fmin(diffuse[k], a);
             }
-            const auto vanishes = [bounded](work_t a, work_t b, work_t r2) {
-                return bounded && a * b * r2 > 750 * (a + b);
-            };
-            const auto ab = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
-            const auto cd = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
-            if (!vanishes(diffuse[0], diffuse[1], ab)
-                && !vanishes(diffuse[2], diffuse[3], cd)) {
-                for (int p = 0; p < n_prim; ++p) {
-                    work_t ap =
-                        static_cast<work_t>(shell_alpha[sa * n_prim + p]);
-                    work_t cp =
-                        static_cast<work_t>(shell_coeff[sa * n_prim + p]);
-                    for (int qq = 0; qq < n_prim; ++qq) {
-                        work_t aq =
-                            static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
-                        work_t cq =
-                            static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
-                        if (vanishes(ap, aq, ab))
-                            continue;
-                        for (int r = 0; r < n_prim; ++r) {
-                            work_t ar = static_cast<work_t>(
-                                shell_alpha[sc * n_prim + r]);
-                            work_t cr = static_cast<work_t>(
-                                shell_coeff[sc * n_prim + r]);
-                            for (int s = 0; s < n_prim; ++s) {
-                                work_t as = static_cast<work_t>(
-                                    shell_alpha[sd * n_prim + s]);
-                                work_t cs = static_cast<work_t>(
-                                    shell_coeff[sd * n_prim + s]);
-                                if (vanishes(ar, as, cd))
-                                    continue;
-                                result += cp * cq * cr * cs
-                                          * eri_prim_md_device(
-                                              a_ang, b_ang, c_ang, d_ang, ap, A,
-                                              aq, B, ar, C, as, D);
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Reserve 1/16 of each exponent to absorb a possible p factor.
-            // AM-GM on the remaining ssss prefactor bounds it by
-            // 6 * product(alpha^(-5/8)). See regressions/scf/mp2/REFERENCE.md.
-            work_t bound = 6;
-            bool bounded = true;
-            for (int axis = 0; axis < 3; ++axis)
-                bounded = bounded && fabs(A[axis]) <= 1e10
-                          && fabs(B[axis]) <= 1e10 && fabs(C[axis]) <= 1e10
-                          && fabs(D[axis]) <= 1e10;
-            const int shells[] = {sa, sb, sc, sd};
-            for (int shell : shells) {
-                work_t sum = 0;
-                for (int i = 0; i < n_prim; ++i) {
-                    const int k = shell * n_prim + i;
-                    const work_t alpha = shell_alpha[k];
-                    const work_t coeff = fabs(shell_coeff[k]);
-                    bounded = bounded && alpha >= 1e-10 && alpha <= 1e10
-                              && coeff <= 1e20;
-                    const work_t angular = shell_L[shell] ? sqrt(8 / alpha) : 1;
-                    sum += coeff * angular * pow(alpha, -0.625);
-                }
-                bound *= sum;
-            }
-            const work_t cutoff =
-                bounded ? log(1e29 * bound) * (16.0 / 15.0) : INFINITY;
-            const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
-            const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
-            // The ket is common to adjacent lanes. Cull entire bra loops first.
-            for (int r = 0; r < n_prim; ++r) {
-                const work_t ar = shell_alpha[sc * n_prim + r];
-                const work_t cr = shell_coeff[sc * n_prim + r];
-                for (int s = 0; s < n_prim; ++s) {
-                    const work_t as = shell_alpha[sd * n_prim + s];
-                    const work_t cs = shell_coeff[sd * n_prim + s];
-                    const work_t cd = ar * as / (ar + as) * cd2;
-                    if (cd > cutoff)
+        }
+        const auto vanishes = [bounded](work_t a, work_t b, work_t r2) {
+            return bounded && a * b * r2 > 750 * (a + b);
+        };
+        const auto ab = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+        const auto cd = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
+        if (!vanishes(diffuse[0], diffuse[1], ab)
+            && !vanishes(diffuse[2], diffuse[3], cd)) {
+            for (int p = 0; p < n_prim; ++p) {
+                work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
+                work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
+                for (int qq = 0; qq < n_prim; ++qq) {
+                    work_t aq =
+                        static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
+                    work_t cq =
+                        static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
+                    if (vanishes(ap, aq, ab))
                         continue;
-                    for (int p = 0; p < n_prim; ++p) {
-                        const work_t ap = shell_alpha[sa * n_prim + p];
-                        const work_t cp = shell_coeff[sa * n_prim + p];
-                        for (int qq = 0; qq < n_prim; ++qq) {
-                            const work_t aq = shell_alpha[sb * n_prim + qq];
-                            const work_t cq = shell_coeff[sb * n_prim + qq];
-                            if (cd + ap * aq / (ap + aq) * ab2 > cutoff)
+                    for (int r = 0; r < n_prim; ++r) {
+                        work_t ar =
+                            static_cast<work_t>(shell_alpha[sc * n_prim + r]);
+                        work_t cr =
+                            static_cast<work_t>(shell_coeff[sc * n_prim + r]);
+                        for (int s = 0; s < n_prim; ++s) {
+                            work_t as = static_cast<work_t>(
+                                shell_alpha[sd * n_prim + s]);
+                            work_t cs = static_cast<work_t>(
+                                shell_coeff[sd * n_prim + s]);
+                            if (vanishes(ar, as, cd))
                                 continue;
                             result += cp * cq * cr * cs
                                       * eri_prim_md_device(a_ang, b_ang, c_ang,
@@ -1170,31 +1415,6 @@ __global__ void __launch_bounds__(256, 2)
     }
 }
 
-void launch_eri_sp(double* ERI, const double* shell_alpha,
-                   const double* shell_coeff, const double* shell_centers,
-                   const int* shell_L, const int* /*shell_ao_start*/,
-                   const int* ao_shell, const int* ao_cart, int /*n_shells*/,
-                   int n_ao, int n_prim, void* stream) {
-    auto s = static_cast<cudaStream_t>(stream);
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
-    constexpr int threads = cuda::kDefaultBlock;
-    // Occupancy-capped grid + grid-stride (skill: choose-launch-configuration).
-    int blocks_per_sm = 0;
-    cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-        &blocks_per_sm, compute_eri_sp_kernel<false>, threads, /*dynSmem=*/0);
-    int sm_count = 0;
-    cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, 0);
-    const int cover = cuda::grid_size(n4, threads);
-    const int occ_cap =
-        (blocks_per_sm > 0 && sm_count > 0) ? blocks_per_sm * sm_count : cover;
-    const int blocks = (cover <= occ_cap)
-                           ? cover
-                           : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
-    compute_eri_sp_kernel<false><<<blocks, threads, 0, s>>>(
-        ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim, EriPass::Full);
-}
-
 void internal::launch_response_eri_sp(const SCFWorkspace& ws, void* stream) {
     const auto s = static_cast<cudaStream_t>(stream);
     const int pairs = ws.n * ws.n;
@@ -1203,11 +1423,10 @@ void internal::launch_response_eri_sp(const SCFWorkspace& ws, void* stream) {
         cudaMemsetAsync(ws.ERI, 0, sizeof(double) * pairs * pairs, s));
     for (auto pass : {EriPass::Diagonal, EriPass::OffDiagonal}) {
         const int count = pass == EriPass::Diagonal ? pairs : pairs * pairs;
-        compute_eri_sp_kernel<true>
-            <<<cuda::grid_size(count, threads), threads, 0, s>>>(
-                ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
-                ws.d_shell_L, ws.d_ao_shell, ws.d_ao_cart, ws.n, ws.n_prim,
-                pass);
+        response_eri_sp_kernel<<<cuda::grid_size(count, threads), threads, 0,
+                                 s>>>(
+            ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
+            ws.d_shell_L, ws.d_ao_shell, ws.d_ao_cart, ws.n, ws.n_prim, pass);
     }
 }
 
@@ -3012,71 +3231,6 @@ void launch_eri_lgt1(double* ERI, const double* prim_alpha,
     }
 }
 
-namespace internal {
-namespace {
-// A block owns one probe. Each lane contracts a strided sequence of
-// triangular pairs, so even large grids need no point-by-AO tensor.
-template <bool FShell>
-__global__ void probe_kernel(SCFWorkspace w, const double* density,
-                             const double* grid, double* electronic) {
-    const int n = w.n_cart;
-    const double* probe = grid + 3ull * blockIdx.x;
-    double sum = 0;
-    for (int pair = threadIdx.x; pair < n * (n + 1) / 2; pair += blockDim.x) {
-        const int i = int((sqrt(1.0 + 8.0 * pair) - 1) * 0.5);
-        const int j = pair - i * (i + 1) / 2;
-        const int a = w.d_ao_shell[i], b = w.d_ao_shell[j];
-        const double* A = w.d_shell_center + 3 * a;
-        const double* B = w.d_shell_center + 3 * b;
-        const double r2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
-        int ai[3], bj[3];
-        cart_ang_device(w.d_shell_L[a], w.d_ao_cart[i], ai);
-        cart_ang_device(w.d_shell_L[b], w.d_ao_cart[j], bj);
-        const int first = w.d_prim_off ? w.d_prim_off[a] : a * w.n_prim;
-        const int second = w.d_prim_off ? w.d_prim_off[b] : b * w.n_prim;
-        const int na = w.d_nprim ? w.d_nprim[a] : w.n_prim;
-        const int nb = w.d_nprim ? w.d_nprim[b] : w.n_prim;
-        double integral = 0;
-        for (int p = first; p < first + na; ++p)
-            for (int q = second; q < second + nb; ++q) {
-                const double x = w.d_shell_alpha[p], y = w.d_shell_alpha[q];
-                const double gamma = x + y, K = exp(-x * y / gamma * r2);
-                double PA[3], PB[3], PC[3];
-                for (int d = 0; d < 3; ++d) {
-                    const double center = (x * A[d] + y * B[d]) / gamma;
-                    PA[d] = center - A[d];
-                    PB[d] = center - B[d];
-                    PC[d] = center - probe[d];
-                }
-                const double v =
-                    FShell
-                        ? nuclear_prim_l3_device(ai, bj, gamma, PA, PB, PC, K)
-                        : nuclear_prim_device(ai, bj, gamma, PA, PB, PC, K);
-                integral += w.d_shell_coeff[p] * w.d_shell_coeff[q] * v;
-            }
-        sum += (density[i + j * n] + (i == j ? 0.0 : density[j + i * n]))
-               * integral;
-    }
-    using Reduce = cub::BlockReduce<double, 128>;
-    __shared__ Reduce::TempStorage storage;
-    const double value = Reduce(storage).Sum(sum);
-    if (threadIdx.x == 0)
-        electronic[blockIdx.x] = value;
-}
-} // namespace
-
-void electronic_potential(const SCFWorkspace& ws, const double* density,
-                          const double* grid, int points, double* values,
-                          cudaStream_t stream) {
-    if (ws.max_l > 2)
-        probe_kernel<true>
-            <<<points, 128, 0, stream>>>(ws, density, grid, values);
-    else
-        probe_kernel<false>
-            <<<points, 128, 0, stream>>>(ws, density, grid, values);
-    ATV_CUDA_CHECK(cudaGetLastError());
-}
-} // namespace internal
 } // namespace scf
 } // namespace cuda
 } // namespace ATV

@@ -219,9 +219,15 @@ Waters can start at rest. If the force on each oxygen acts along its
 water's symmetry axis and the hydrogens feel no force, all three sites
 accelerate together without rotating. For rotation about the H–H axis,
 both hydrogens have the same velocity. Their velocity relative to oxygen
-is perpendicular to the water plane. This holds even for slow rotation
-(1e-11 rad/fs) with uniform translation. As with any stored velocity,
-motion below the floating-point resolution of the drift can be lost.
+is perpendicular to the water plane. In the H–H rotation test, the
+hydrogens retain equal velocities at 1e-11 rad/fs with uniform translation.
+Motion below the floating-point resolution of the drift can be lost.
+
+At the same angular speed, rotation about either O–H bond can cause
+`MD.run` to raise a velocity constraint error, even without translation.
+SETTLE checks the component of the stored relative velocity along each
+bond. When two sites move together, even a small rounding error can be
+large compared with their relative speed.
 
 Register every water before `set_observer`, which copies the current list.
 Use a local CPU run without the MPI launcher. SETTLE supplies the constraints

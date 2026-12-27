@@ -6,6 +6,9 @@
 
 namespace ATV {
 namespace cpu {
+namespace md {
+class MD;
+}
 
 /// @brief Collective-variable or external bias (energy + forces).
 class Bias : public Component {
@@ -17,6 +20,14 @@ class Bias : public Component {
     }
     bool provides_energy() const override { return true; }
     bool provides_force() const override { return true; }
+
+  private:
+    friend class Runtime;
+    friend class md::MD;
+    // Only MD budgets production launches before each run.
+    virtual bool requires_md_history() const { return false; }
+    // Reserve history before each chunk, including continued runs.
+    virtual void reserve_history(BigInt) {}
 };
 
 } // namespace cpu

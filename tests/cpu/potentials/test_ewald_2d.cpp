@@ -11,7 +11,7 @@ TEST(Ewald2D, ConstructorRejectsInvalidSplit) {
     EXPECT_THROW(cpu::Ewald2D(1, 4, NAN), std::invalid_argument);
 }
 
-TEST(Ewald2D, BuildRejectsNetChargeLargeCutoffAndMultipleRanks) {
+TEST(Ewald2D, BuildRejectsInvalidSlabAndMultipleRanks) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
     cpu::Context runtime;
@@ -20,6 +20,11 @@ TEST(Ewald2D, BuildRejectsNetChargeLargeCutoffAndMultipleRanks) {
     f.span(kAtom_charge)[1] = 0;
     EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
     f.span(kAtom_charge)[1] = -1;
+    const auto cell = f.box.cell();
+    f.box = cpu::Box(cell, {false, true, true});
+    EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
+    f.box = cpu::Box(cell, {true, false, true});
+    EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
     f.box = cpu::Box::cubic(9);
     EXPECT_THROW(solver.build({runtime, f}), std::invalid_argument);
     f.box = cpu::Box::cubic(10);

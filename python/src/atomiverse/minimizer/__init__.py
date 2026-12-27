@@ -35,7 +35,9 @@ Choose one optimizer. For a fixed cell use one of the following.
     or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
-    whose velocity is steered towards the force. Cheap per step and robust far
+    whose velocity is steered towards the force. Each run starts at rest.
+    The per-atom drift cap preserves inertia and the physical velocities
+    on the frame stay unchanged. Cheap per step and robust far
     from the minimum. Its defaults are ASE's and assume forces of order 1 in
     the run's force unit (they were tuned for eV/Å; in ``units real`` the
     same physical force is 23× larger in kcal/mol/Å, and ``max_step`` caps
@@ -189,9 +191,9 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
-        Combining them with CUDA CG raises ValueError in either order. CPU optimizers
+        Combining them with CUDA CG or FIRE raises ValueError in either order. CPU optimizers
         are never silently converted to a different CUDA line-search policy.
     """
 
@@ -231,9 +233,9 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            if not isinstance(component, (_cpp.CG, _cpp._CudaSteepestDescent)):
+            if not isinstance(component, (_cpp.CG, _cpp.FIRE, _cpp._CudaSteepestDescent)):
                 raise TypeError(
-                    "CUDA Minimize accepts SteepestDescent or fixed-step CG"
+                    "CUDA Minimize accepts FIRE, SteepestDescent or fixed-step CG"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)

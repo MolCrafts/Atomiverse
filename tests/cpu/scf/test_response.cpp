@@ -1,10 +1,11 @@
 /// @file tests/cpu/scf/test_response.cpp
-/// @brief Unit tests of cpu/scf/response.h: `Stability` refuses to analyse a
+/// @brief Unit tests of cpu/scf/response.h: response methods refuse to analyse a
 ///        reference method that has not run.
 
 #ifdef ATV_HAS_HF
 
 #include <stdexcept>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -15,10 +16,33 @@
 
 using namespace ATV;
 
+TEST(Polarizability, RunRejectsReferenceThatHasNotRun) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(),
+                 std::runtime_error);
+}
+
 TEST(Stability, RunRejectsReferenceThatHasNotRun) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
     EXPECT_THROW(Stab{rhf}.run(), std::runtime_error);
+}
+
+TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF) {
+    using namespace cpu::scf;
+    cpu::Frame frame(1);
+    RHF rhf{BasisSet::STO3G};
+    for (auto fit : {RI::J, RI::JK}) {
+        rhf.ri = fit;
+        try {
+            Hessian{rhf}.run(frame);
+            FAIL()
+                << "Expected RI rejection before reading the incomplete Frame";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string_view(error.what()).find("density fitting"),
+                      std::string_view::npos);
+        }
+    }
 }
 
 TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF) {
