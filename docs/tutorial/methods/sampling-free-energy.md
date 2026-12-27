@@ -191,7 +191,9 @@ Use `FixGravity` to give atoms of different positive masses the same
 acceleration. Supply a signed magnitude in the run's force per mass units and
 a finite, nonzero direction. The evaluator normalizes the direction and adds
 \(m_i g \hat d\) before the first kick and after each drift. Velocity Verlet
-converts force per mass into acceleration. A zero-mass site feels no gravity.
+converts force per mass into acceleration. Supply `atoms.mass` in the run's
+mass units on every call to `run`. A site with an explicit zero mass feels
+no gravity.
 
 ```python
 import molpy

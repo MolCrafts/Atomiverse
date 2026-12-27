@@ -25,6 +25,21 @@ def test_gravity_lifetime_and_continuation(argon_frame):
         np.testing.assert_allclose(argon_frame["atoms"]["vz"], -0.0025 * step)
 
 
+def test_gravity_requires_explicit_mass_on_each_run(argon_frame, n_atoms):
+    sim = MD(dt=0.01, units="lj")
+    sim.set_evaluator(FixGravity(0.25, 0, 0, -1))
+    del argon_frame["atoms"]["mass"]
+    with pytest.raises(RuntimeError, match=r"FixGravity requires atoms\.mass"):
+        sim.run(argon_frame, 0)
+
+    argon_frame["atoms"].insert("mass", np.zeros(n_atoms))
+    sim.run(argon_frame, 0)
+    np.testing.assert_array_equal(argon_frame["atoms"]["fz"], 0)
+    del argon_frame["atoms"]["mass"]
+    with pytest.raises(RuntimeError, match=r"FixGravity requires atoms\.mass"):
+        sim.run(argon_frame, 0)
+
+
 def test_gravity_rejects_zero_direction():
     with pytest.raises(ValueError, match="nonzero"):
         FixGravity(1, 0, 0, 0)
