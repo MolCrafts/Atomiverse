@@ -184,37 +184,25 @@ void FixSettle::build(const BuildContext& ctx) {
                 "— SETTLE's closed form assumes an isosceles triangle. Use "
                 "FixRattle for an asymmetric rigid triple.");
     }
-    ref_.assign(waters_.size() * 9, 0.0);
+    ref_.assign(waters_.size() * 6, 0.0);
 }
 
 void FixSettle::snapshot_(const Frame& f) {
-    // Only the registered waters, and only their own nine coordinates: the
-    // reference is a per-molecule quantity, so an N-sized shadow of the whole
-    // frame would be O(N) of pure waste every step.
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
     for (std::size_t k = 0; k < waters_.size(); ++k) {
         const Water& w = waters_[k];
-        double* r = ref_.data() + 9 * k;
-        // Unwrap about the oxygen: the integrator wraps coordinates into the
-        // box, so a molecule straddling a face has its hydrogens an image away.
-        double h1x = x[w.ih1] - x[w.io], h1y = y[w.ih1] - y[w.io],
-               h1z = z[w.ih1] - z[w.io];
-        double h2x = x[w.ih2] - x[w.io], h2y = y[w.ih2] - y[w.io],
-               h2z = z[w.ih2] - z[w.io];
-        f.box.min_image(h1x, h1y, h1z);
-        f.box.min_image(h2x, h2y, h2z);
-        r[0] = x[w.io];
-        r[1] = y[w.io];
-        r[2] = z[w.io];
-        r[3] = r[0] + h1x;
-        r[4] = r[1] + h1y;
-        r[5] = r[2] + h1z;
-        r[6] = r[0] + h2x;
-        r[7] = r[1] + h2y;
-        r[8] = r[2] + h2z;
+        double* r = ref_.data() + 6 * k;
+        // Keep the two minimum-image bonds in oxygen-relative coordinates.
+        for (int h : {w.ih1, w.ih2}) {
+            r[0] = x[h] - x[w.io];
+            r[1] = y[h] - y[w.io];
+            r[2] = z[h] - z[w.io];
+            f.box.min_image(r[0], r[1], r[2]);
+            r += 3;
+        }
     }
 }
 
@@ -248,29 +236,21 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double ra = 2.0 * m_h * height / m_total;
         const double rb = height - ra;
 
-        // Unconstrained triangle, unwrapped about the oxygen for the same
-        // reason the reference is.
-        const Vec3 o1{x[o], y[o], z[o]};
-        double b1x = x[a] - o1.x, b1y = y[a] - o1.y, b1z = z[a] - o1.z;
-        double c1x = x[b] - o1.x, c1y = y[b] - o1.y, c1z = z[b] - o1.z;
-        f.box.min_image(b1x, b1y, b1z);
-        f.box.min_image(c1x, c1y, c1z);
+        // Centre the prediction relative to oxygen. Forming a lab-frame
+        // centre first loses the small displacement used for the impulse.
+        Vec3 b1{x[a] - x[o], y[a] - y[o], z[a] - z[o]};
+        Vec3 c1{x[b] - x[o], y[b] - y[o], z[b] - z[o]};
+        f.box.min_image(b1.x, b1.y, b1.z);
+        f.box.min_image(c1.x, c1.y, c1.z);
+        const double scale = -m_h / m_total;
+        const Vec3 a1{scale * (b1.x + c1.x), scale * (b1.y + c1.y),
+                      scale * (b1.z + c1.z)};
+        b1 = {b1.x + a1.x, b1.y + a1.y, b1.z + a1.z};
+        c1 = {c1.x + a1.x, c1.y + a1.y, c1.z + a1.z};
 
-        // Centre of mass of the unconstrained configuration — SETTLE keeps it
-        // exactly where the unconstrained update put it.
-        const Vec3 com{o1.x + m_h * (b1x + c1x) / m_total,
-                       o1.y + m_h * (b1y + c1y) / m_total,
-                       o1.z + m_h * (b1z + c1z) / m_total};
-        const Vec3 a1{o1.x - com.x, o1.y - com.y, o1.z - com.z};
-        const Vec3 b1{o1.x + b1x - com.x, o1.y + b1y - com.y,
-                      o1.z + b1z - com.z};
-        const Vec3 c1{o1.x + c1x - com.x, o1.y + c1y - com.y,
-                      o1.z + c1z - com.z};
-
-        // Reference bond vectors (constraint-satisfying, pre-move).
-        const double* r = ref_.data() + 9 * k;
-        const Vec3 b0{r[3] - r[0], r[4] - r[1], r[5] - r[2]};
-        const Vec3 c0{r[6] - r[0], r[7] - r[1], r[8] - r[2]};
+        const double* r = ref_.data() + 6 * k;
+        const Vec3 b0{r[0], r[1], r[2]};
+        const Vec3 c0{r[3], r[4], r[5]};
 
         // Body frame: z′ normal to the REFERENCE triangle, x′ ⊥ (oxygen, z′).
         Vec3 ez = cross(b0, c0);

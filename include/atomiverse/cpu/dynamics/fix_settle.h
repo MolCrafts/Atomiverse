@@ -160,9 +160,7 @@ class FixSettle : public Constraint,
     double dt_;
     double d_oh_, d_hh_;
     std::vector<Water> waters_;
-    /// Reference (constraint-satisfying) triangle of every registered water,
-    /// snapshotted before the integrator moves anything: 9 doubles per water
-    /// (O, H1, H2 × x/y/z), minimum-image-unwrapped about the oxygen.
+    /// Two minimum-image O–H vectors per water before integration.
     std::vector<double> ref_;
     CommMode comm_mode_ = CommMode::XSHAKE;
     cpu::Frame* frame_ = nullptr;

@@ -420,6 +420,8 @@ $\omega n\times r_{ij} + n(n\cdot v_{ij})$. Conservation of linear momentum
 fixes the common translation. This costs constant work per water and avoids
 cancellation when a symmetric kick projects to pure translation.
 
+Both the reference bonds and the predicted centre of mass are formed
+relative to oxygen to avoid cancellation far from the box origin.
 The position correction divides differences of rotated coordinates by
 the timestep. At the roundoff scale of this operation (16 double epsilons
 times the O–H length divided by the timestep), reconstruct coincident
@@ -434,6 +436,9 @@ projections coincide. With no external torque, the relative oxygen speed
 remains the angular speed (0.003 rad/fs) times the triangle height. The
 ten-step replay checks this speed to 1e-8 relative and hydrogen velocity
 agreement to 1e-10 Å/fs alongside the distance and tangency checks.
+Repeat at offsets 5 and 70 Å in a 90 Å box with a uniform velocity
+(0.002, −0.001, 0.0015) Å/fs. Removing the translation must recover
+the same positions and velocities within 1e-10 Å and 1e-10 Å/fs.
 
 The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
 bisectors. The oxygen-only forces have zero torque about each centre of

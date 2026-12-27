@@ -92,14 +92,41 @@ def replay():
     bisector = np.array([2.0, 1.0, -2.0]) / 3
     half = HH / 2
     height = np.sqrt(OH**2 - half**2)
-    x = 5 + np.array([bisector * height, -axis * half, axis * half])
-    sim, frame = prepare(x, np.cross(0.003 * axis, x - 5))
-    sim.run(frame, 10)
-    v = columns(frame, "v")
-    error, residual = check_constraints(columns(frame, ""), v, HH)
-    np.testing.assert_allclose(v[1], v[2], rtol=0, atol=1e-10)
-    np.testing.assert_allclose(np.linalg.norm(v[0] - v[1]), 0.003 * height, rtol=1e-8)
-    print(json.dumps(dict(case="hh_axis", step=10, distance=error, residual=residual)))
+    triangle = np.array([bisector * height, -axis * half, axis * half])
+    boost = np.array([0.002, -0.001, 0.0015])
+    for origin, drift, length in (
+        (5, np.zeros(3), 24),
+        (5, boost, 90),
+        (70, boost, 90),
+    ):
+        x = origin + triangle
+        spin = np.cross(0.003 * axis, triangle if length == 90 else x - origin)
+        sim, frame = prepare(x, spin + drift, length=length)
+        sim.run(frame, 10)
+        v = columns(frame, "v")
+        error, residual = check_constraints(columns(frame, ""), v, HH)
+        np.testing.assert_allclose(v[1], v[2], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(
+            np.linalg.norm(v[0] - v[1]), 0.003 * height, rtol=1e-8
+        )
+        print(
+            json.dumps(
+                dict(
+                    case="hh_axis",
+                    origin=origin,
+                    drift=drift.tolist(),
+                    step=10,
+                    distance=error,
+                    residual=residual,
+                )
+            )
+        )
+        motion = columns(frame, "") - origin - 10 * drift
+        if not np.any(drift):
+            reference = motion, v
+        else:
+            np.testing.assert_allclose(motion, reference[0], rtol=0, atol=1e-10)
+            np.testing.assert_allclose(v - drift, reference[1], rtol=0, atol=1e-10)
 
     # The oxygen forces act along the symmetry axes, so neither water
     # should rotate even as they accelerate towards or away from each other.
