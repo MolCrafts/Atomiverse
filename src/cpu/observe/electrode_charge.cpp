@@ -3,6 +3,9 @@
 
 #include "atomiverse/cpu/observe/electrode_charge.h"
 
+#include <algorithm>
+#include <utility>
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
@@ -13,6 +16,48 @@
 
 namespace ATV {
 namespace cpu {
+
+ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types,
+                                                 BigInt capture_every)
+    : electrode_types_(std::move(types)), totals_(electrode_types_.size()),
+      every_(capture_every) {
+    if (electrode_types_.empty())
+        throw std::invalid_argument(
+            "ElectrodeChargeObserver: need at least one electrode type");
+    if (every_ < 0)
+        throw std::invalid_argument("capture_every must be nonnegative");
+    auto sorted = electrode_types_;
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+        throw std::invalid_argument(
+            "ElectrodeChargeObserver requires distinct types");
+}
+
+void ElectrodeChargeObserver::prepare(BigInt steps, bool continued) {
+    if (!every_)
+        return;
+    if (steps < 0)
+        throw std::invalid_argument("negative MD step budget");
+    const auto retained = continued ? steps_.size() : 0;
+    const auto limit =
+        std::min(steps_.max_size(), charges_.max_size() / totals_.size());
+    const auto extra = steps / every_ + (steps % every_ != 0);
+    if (std::cmp_greater(extra, limit - retained))
+        throw std::length_error("electrode history exceeds storage limit");
+    const auto rows = retained + extra;
+    if (rows > steps_.capacity()
+        || rows > charges_.capacity() / totals_.size()) {
+        const auto capacity =
+            std::max(rows, retained + std::min(retained, limit - retained));
+        steps_.reserve(capacity);
+        charges_.reserve(capacity * totals_.size());
+    }
+    if (!continued) {
+        steps_.clear();
+        charges_.clear();
+    }
+    row_limit_ = rows;
+}
 
 void ElectrodeChargeObserver::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
@@ -36,12 +81,18 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx) {
 #ifdef ATV_HAS_MPI
     if (ctx.runtime.md.dd && ctx.runtime.mpi_size > 1
         && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL) {
-        std::vector<double> global(ne, 0.0);
-        MPI_Allreduce(totals_.data(), global.data(), static_cast<int>(ne),
+        MPI_Allreduce(MPI_IN_PLACE, totals_.data(), static_cast<int>(ne),
                       MPI_DOUBLE, MPI_SUM, ctx.runtime.md.dd->cart_comm);
-        totals_.swap(global);
     }
 #endif
+
+    if (every_ && ctx.step % every_ == 0) {
+        if (steps_.size() >= row_limit_)
+            throw std::length_error(
+                "call ElectrodeChargeObserver::prepare before MD.run");
+        steps_.push_back(ctx.step);
+        charges_.insert(charges_.end(), totals_.begin(), totals_.end());
+    }
 
     // Frame meta: first ≤3 electrodes for thermo / write-back.
     MetaF64x3 pack{{0.0, 0.0, 0.0}};

@@ -287,6 +287,7 @@ struct MdHandle {
     // borrowed address valid until the owning handle is destroyed.
     inline static std::set<const cpu::md::ConstPotBO*> attached_solvers_;
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+    std::vector<cpu::ElectrodeChargeObserver*> charge_observers_;
     std::set<const cpu::Component*> electrode_observers_;
 
     inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
@@ -336,6 +337,8 @@ struct MdHandle {
                                             "registered with this MD driver");
         }
         unmirrored_.push_back(observer.name());
+        if constexpr (std::is_same_v<Observer, cpu::ElectrodeChargeObserver>)
+            charge_observers_.push_back(&observer);
         driver.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
             reflecting_[observer.axis()] = true;
@@ -680,6 +683,8 @@ struct MdHandle {
 #endif
         {
             nb::gil_scoped_release release;
+            for (auto* observer : charge_observers_)
+                observer->prepare(n_steps, continued);
             driver.run(target, n_steps);
         }
         if (fresh) {
@@ -1278,11 +1283,26 @@ void bind_md(nb::module_& m) {
         "zero. No solver required.")
         .def(
             "__init__",
-            [require_distinct_types](Charge* self, std::vector<int> types) {
+            [require_distinct_types](Charge* self, std::vector<int> types,
+                                     BigInt every) {
                 require_distinct_types(types, "ElectrodeChargeObserver");
-                new (self) Charge(std::move(types));
+                new (self) Charge(std::move(types), every);
             },
-            nb::arg("electrode_types"))
+            nb::arg("electrode_types"), nb::arg("capture_every") = 0)
+        .def_prop_ro("sample_steps", &Charge::sample_steps,
+                     "Snapshot of zero-based sampled MD steps.")
+        .def_prop_ro(
+            "sample_charges",
+            [](const Charge& obs) {
+                const auto& data = obs.sample_charges();
+                std::vector<std::vector<double>> rows;
+                rows.reserve(obs.sample_steps().size());
+                for (auto it = data.begin(); it != data.end();
+                     it += obs.n_electrodes())
+                    rows.emplace_back(it, it + obs.n_electrodes());
+                return rows;
+            },
+            "Charge snapshots in run units, indexed by sample then electrode.")
         .def_prop_ro("n_electrodes", &Charge::n_electrodes,
                      "Number of requested types.")
         .def_prop_ro("total_charges", &Charge::total_charges,

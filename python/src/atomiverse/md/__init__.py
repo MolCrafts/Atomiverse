@@ -933,15 +933,18 @@ def ClassicalPolarization(*, device: str = "cpu"):
     return backend_type(device, "ClassicalPolarization", "_CudaClassicalPolarization")()
 
 
-def ElectrodeChargeObserver(electrode_types, *, device: str = "cpu"):
+def ElectrodeChargeObserver(electrode_types, *, capture_every: int = 0, device: str = "cpu"):
     """Sum charges for distinct type IDs at the end of each local MD step.
 
     Match the MD device. Read total_charges in run units after run returns.
-    CUDA Python MD supports fixed charges on one GPU.
+    Positive capture_every retains steps 0, stride, ... in sample_steps and
+    corresponding rows in sample_charges. Changing Frame resets the history.
+    Zero (default) keeps only the latest totals.
     """
-    return backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")(
-        electrode_types
-    )
+    cls = backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
+    if capture_every:
+        return cls(electrode_types, capture_every=capture_every)
+    return cls(electrode_types)
 
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
