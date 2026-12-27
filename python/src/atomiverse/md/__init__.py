@@ -792,6 +792,7 @@ class MD:
 # InitVelocity lives next to MD (cpu/dynamics/init.h); integrators,
 # thermostats and barostats live in the sibling modules `md.integrator`,
 # `md.thermostat` and `md.barostat`.
+VoronoiVolume = _cpp.VoronoiVolume
 ConstPotBO = _cpp.ConstPotBO
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ElastanceObserver = _cpp.ElastanceObserver
@@ -850,6 +851,7 @@ __all__ = [
     "VirtualSites",
     "QEq",
     "ConfigurationalTemperature",
+    "VoronoiVolume",
     "ConstPotBO",
     "ChargeChargeAutocorr",
     "ElastanceObserver",

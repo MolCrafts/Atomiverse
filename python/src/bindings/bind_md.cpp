@@ -76,10 +76,13 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
+#include "atomiverse/cpu/observe/voronoi_volume.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. The four headers below
@@ -915,6 +918,28 @@ void bind_md(nb::module_& m) {
                      &cpu::md::GearPC::configurational_temperature,
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
+
+    nb::class_<cpu::VoronoiVolume>(
+        m, "VoronoiVolume",
+        "Unweighted periodic Voronoi cells for all sites in a snapshot.")
+        .def(nb::init<>())
+        .def(
+            "volumes",
+            [](const cpu::VoronoiVolume& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work =
+                    units::convert(cpu::internal::materialize(
+                                       *ref, cpu::internal::EmptyHost::allow),
+                                   "metal");
+                nb::gil_scoped_release release;
+                return self.volumes(work);
+            },
+            nb::arg("frame"),
+            "Return a list of volumes in Å³ in molpy.Frame row order. "
+            "The input is unchanged. Supply physical units and a zero-origin, "
+            "fully periodic orthorhombic box. An empty frame or invalid box "
+            "raises ValueError. Sites closer than 1e-6 Å under periodic "
+            "images raise RuntimeError with their row indices.");
 
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(

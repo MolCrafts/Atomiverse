@@ -292,6 +292,33 @@ Phys. **153**, 174704 (2020); MetalWalls `voronoi_volume` species keyword).
 ATV: `ConstPotBO::site_volume` + `cpu::VoronoiVolume` for geometry-derived
 \(v_i\).
 
+### Python geometry replay
+
+MetalWalls takes the site volume as input. Check the geometry independently
+with two closed forms. Translation symmetry partitions each conventional
+FCC cell into four equal shares of a³/4. A 2×2×2 cell at a = 4.07 Å has
+32 sites. In a periodic 10×4×4 Å box the sites (0,2,2), (2,2,2), (5,2,2)
+have cyclic gaps 2, 3, 5 Å. The bisectors give each site half of each
+adjacent gap times the transverse area of 16 Å².
+
+From the repository root with the MD extension installed, reproduce the
+pins and replay `atomiverse.VoronoiVolume().volumes(frame)` with
+
+```sh
+{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"1743063:Sun Dec 27 08:36:45 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"237be7be800047d397e2e6aed1a1d0a2","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"237be7be800047d397e2e6aed1a1d0a2"}
+python3 -m pytest -q python/tests/test_voronoi_volume.py
+```
+
+```text
+Python 3.12.16 closed-form geometry
+FCC sites 32 site_A3 16.85478575 box_A3 539.353144
+unequal_A3 56 40 64 box_A3 160
+```
+
+Require positive volumes, every FCC site within 1e-9 relative and each
+box sum within 1e-10 relative (zero absolute tolerance). Each unequal
+site must match within 1e-9 Å³ absolute for all six row permutations.
+
 ### Geometry (matched twin of `thomas-fermi-electrode`)
 
 Empty Au capacitor: 3+3 collinear sites, \(a_0 = 4.07\) Å, plane spacing
