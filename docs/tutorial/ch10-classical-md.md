@@ -562,6 +562,49 @@ included in `frame.meta["energy"]` without a spring virial. This example
 covers constant stiffness and single-rank Verlet runs. Restart files,
 variable stiffness, minimization and rRESPA are outside this interface.
 
+## Apply linear viscous drag
+
+`FixViscous` adds a force opposite to the velocity for positive drag
+coefficients. Set `gamma` in run units of force divided by velocity.
+The type factors are dimensionless. In this example the three atoms start
+with the same x velocity and receive x forces of −0.4, −0.6 and 0.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixViscous
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 2.0, 4.0]))
+atoms.insert("x", np.array([2.0, 4.0, 6.0]))
+atoms.insert("vx", np.ones(3))
+for key in ("y", "z", "vy", "vz"):
+    atoms.insert(key, np.zeros(3))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="lj")
+sim.set_integrator(VelocityVerlet(0.002))
+sim.set_evaluator(FixViscous(0.4, scales={2: 1.5, 3: 0.0}))
+sim.run(frame, 0)
+np.testing.assert_allclose(frame["atoms"]["fx"], [-0.4, -0.6, 0.0])
+sim.run(frame, 10)
+```
+
+Supply positive `type_id` values and all three velocity columns, including
+zeros. Unlisted types use a factor of one. Scales for absent types have no
+effect. Coefficients must be finite. A negative effective coefficient adds
+energy to the motion. Mass affects the velocity kicks only.
+
+Use this fix with single-rank Verlet on all atoms. It adds no potential
+energy or virial. After a step, the stored drag uses the half-step velocity.
+Continuing on the same frame reuses that force. Editing velocities before
+the next run causes a fresh initial force evaluation.
+
 ## Measurements and output
 
 The `end_of_step` phase is where observers and recorders live. It runs
