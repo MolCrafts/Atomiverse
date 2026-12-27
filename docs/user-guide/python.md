@@ -558,6 +558,66 @@ leaves charges fixed and performs no reciprocal sum. Each driver copies
 the parameters at registration, so you can reuse the same
 `PairGaussianCoul` object across drivers.
 
+### Implicit TIP4P water with cutoff electrostatics
+
+Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put
+the negative charge on the oxygen row. The pair places that charge on
+the bisector at the M site and returns its force to the three atoms.
+Supply the equilibrium O–H length and H–O–H angle (in radians).
+Lengths, charges and energies follow the run style.
+
+This single point uses two waters in real units. The bond endpoints
+are zero-based rows. The bonds establish connected shells and add no
+spring energy. The three special weights apply to both LJ and Coulomb.
+
+```python
+import math
+
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 2] * 2, dtype=np.uint64))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008] * 2))
+atoms.insert("charge", np.array([-1.04, 0.52, 0.52] * 2))
+atoms.insert("x", np.array([1, 1.59, 1.59, 4, 4.59, 4.59]))
+atoms.insert("y", np.array([2, 2.76, 1.24] * 2))
+atoms.insert("z", np.ones(6))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 0, 3, 3], dtype=np.uint64))
+bonds.insert("atomj", np.array([1, 2, 4, 5], dtype=np.uint64))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint64))
+frame["bonds"] = bonds
+
+pair = av.PairLJCutTip4pCut(
+    1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 9.0
+)
+pair.set_special_bonds(0, 0, 0)
+sim = av.Evaluate(device="cpu", units="real")
+sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 1.0))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The optional `cut_coul` defaults to the LJ cutoff. This local `Evaluate`
+pair uses shifted O–O LJ and unshifted cutoff electrostatics. Pass
+`neighbor_cutoff()` to the neighbor list before adding the skin.
+
+The pair does not constrain the water geometry. Its cutoff screening
+assumes that each instantaneous O–M distance stays at or below `qdist`,
+the equilibrium displacement. If a distortion moves M farther from O,
+the pair can miss an interaction between charge sites inside `cut_coul`.
+For example, it skips the M–M interaction when the O–O distance is at
+least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
+cannot change this internal check.
+
 ## OBC-II implicit solvent
 
 Use `GbObc2` with `Evaluate` for the solvent contribution to energy and

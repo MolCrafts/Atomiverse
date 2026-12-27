@@ -51,6 +51,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``neighbor.NeighborList``             ``NeighborList``            ``cpu::md::NeighborList<>``
 ``potentials.pair.LJCut``             ``PairLJCut``               ``cpu::PairLJCut``
 ``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
+``potentials.pair.LJCutTip4pCut``     ``PairLJCutTip4pCut``       ``cpu::PairLJCutTip4pCut``
 ``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
 ``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
 ``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
@@ -321,6 +322,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff"),
     "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
+    "PairLJCutTip4pCut": ("atomiverse.potentials.pair", "LJCutTip4pCut"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
     "PairCoulDSF": ("atomiverse.potentials.pair", "CoulDSF"),
@@ -529,6 +531,7 @@ _PUBLIC: tuple[str, ...] = (
     "ImproperClass2Coeff",
     "PairLJClass2CoulLong",
     "PairLJCutCoulLong",
+    "PairLJCutTip4pCut",
     "LJTypeCoeff",
     "R4TypeCoeff",
     "PairCoulDSF",

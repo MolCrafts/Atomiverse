@@ -70,6 +70,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("NeighborList", "atomiverse.neighbor", "NeighborList"),
     ("PairLJCut", "atomiverse.potentials.pair", "LJCut"),
     ("PairLJCutCoulLong", "atomiverse.potentials.pair", "LJCutCoulLong"),
+    ("PairLJCutTip4pCut", "atomiverse.potentials.pair", "LJCutTip4pCut"),
     ("LJTypeCoeff", "atomiverse.potentials.pair", "LJTypeCoeff"),
     ("R4TypeCoeff", "atomiverse.potentials.pair", "R4TypeCoeff"),
     ("BondHarmonic", "atomiverse.potentials.bond", "Harmonic"),
@@ -229,14 +230,14 @@ class TestDeepModulesImportable:
 
 class TestTopLevelIdentity:
     def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 71 entries including NEB and SoftCorePerturbation, 15 core rows, 7 Monte Carlo, 8 NDDO
+        """The base has 72 entries including NEB and SoftCorePerturbation, 15 core rows, 7 Monte Carlo, 8 NDDO
         semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
         single_point, 2 vibration, 7 finite-element, 8 geometry-optimization,
-        12 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
+        13 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
         LJTypeCoeff, R4TypeCoeff), AngleCosine, AngleCosineSquared, FixEfield, ChargingWork, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
         types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 71 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        expected = 72 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(
