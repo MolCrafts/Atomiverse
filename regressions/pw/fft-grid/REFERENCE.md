@@ -15,7 +15,9 @@ PYTHONPATH=".:$PYTHONPATH" python regressions/pw/fft-grid/check.py
 
 [The replay](check.py) reads the Cartesian positions and transposes the
 [QE input](../../../tools/qe_oracle/inputs/pw-fft-grid/si2-skew.in) cell rows
-into Frame columns. Both solves use restricted Γ-point PBE, GTH-PBE-q4,
+into Frame columns. It sets `pw.fft_grid` from `nr1`, `nr2`, and `nr3` in axis
+order and requires the smooth grid (`nr1s`, `nr2s`, `nr3s`) to match.
+Both solves use restricted Γ-point PBE, GTH-PBE-q4,
 eight electrons in four fixed-occupation bands and 8/32 Ry wave/density
 cutoffs. The PW density tolerance is 1e-9 with a 200-iteration cap.
 Both calls must converge and agree in energy within 1e-9 Ha.

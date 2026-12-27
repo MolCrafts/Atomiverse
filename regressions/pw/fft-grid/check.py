@@ -1,6 +1,7 @@
 """Replay the unequal-grid Si2 pin through the public PW interface."""
 
 import json
+import re
 from pathlib import Path
 
 import molpy
@@ -16,7 +17,13 @@ def main():
     if digest(deck) != pin["sha256"][deck.name]:
         raise ValueError("QE deck differs from the pinned input")
 
-    lines = deck.read_text().splitlines()
+    text = deck.read_text()
+    dimensions = dict(re.findall(r"\b(nr[123]s?)\s*=\s*(\d+)\b", text))
+    grid = tuple(int(dimensions[f"nr{i}"]) for i in range(1, 4))
+    if grid != tuple(int(dimensions[f"nr{i}s"]) for i in range(1, 4)):
+        raise ValueError("QE dense and smooth FFT grids differ")
+
+    lines = text.splitlines()
     cell = np.loadtxt(
         lines, skiprows=lines.index("CELL_PARAMETERS angstrom") + 1, max_rows=3
     )
@@ -41,7 +48,7 @@ def main():
     pw = PW(
         potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8, k_mesh=1, xc="PBE"
     )
-    pw.fft_grid = (24, 28, 30)
+    pw.fft_grid = grid
     pw.smearing = "none"
     pw.tol = 1e-9
     pw.max_iter = 200
