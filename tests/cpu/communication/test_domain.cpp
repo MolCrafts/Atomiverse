@@ -10,8 +10,29 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/frame/frame.h"
 
 using namespace ATV;
+
+TEST(DomainDecomposition, BindRefreshesStaleRowsAtUnchangedPopulation) {
+    cpu::Frame frame(3);
+    frame.rebuild_tag_index(0, 3);
+    frame.add_bond(0, 1, 0);
+    cpu::md::mpi::DomainDecomposition dd;
+    dd.bind(frame);
+    dd.bind(frame);
+    EXPECT_EQ(dd.tag_to_local.at(0), 0);
+    auto tags = frame.span(kAtom_tag);
+    std::swap(tags[0], tags[1]);
+    dd.bind(frame);
+    EXPECT_EQ(dd.tag_to_local.at(0), 1);
+    EXPECT_EQ(dd.tag_to_local.at(1), 0);
+    dd.tag_to_local.at(2) = frame.nlocal();
+    tags[2] = 17;
+    dd.bind(frame);
+    EXPECT_FALSE(dd.tag_to_local.contains(2));
+    EXPECT_EQ(dd.tag_to_local.at(17), 2);
+}
 
 /// With explicit cut planes the fractional subdomain bounds are the cuts of
 /// this rank's coordinate; the (here tilted) cell does not enter.

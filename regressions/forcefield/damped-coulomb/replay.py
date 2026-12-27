@@ -1,6 +1,8 @@
-"""Compare public CPU Evaluate with the 68 LAMMPS 20250722 single points."""
+"""Compare public Evaluate or MD with the 68 LAMMPS 20250722 single points."""
 
+import argparse
 import json
+import os
 from pathlib import Path
 
 import atomiverse as av
@@ -45,9 +47,18 @@ def cases():
         yield "bonded-" + name, (0, 1, 1), [origin, point], [(0, 1)]
 
 
-def replay(pair, alpha):
+def replay(pair, alpha, device="cpu", driver="evaluate"):
     for name, weights, xyz, bonds in cases():
-        sim = av.Evaluate(device="cpu", units="lj")
+        if driver == "md":
+            sim = av.MD(device=device, units="lj")
+            sim.enable_profiling("off")
+            sim.set_integrator(av.VelocityVerlet(0.001))
+            if device == "cuda":
+                sim.set_pressure_series(
+                    os.devnull, every=1, epsilon_ev=1.0, direction=0
+                )
+        else:
+            sim = av.Evaluate(device=device, units="lj")
         sim.set_neighbor(av.NeighborList(7, 0.5))
         sim.set_evaluator(
             pair(alpha, 7, *weights, coulomb=0.5 if name == "custom" else None)
@@ -77,7 +88,7 @@ def replay(pair, alpha):
                 for key, endpoints in zip(("atomi", "atomj"), zip(*bonds), strict=True):
                     frame["bonds"].insert(key, rows[list(endpoints)])
                 frame["atoms"].insert("charge", np.where(tags >= 6, 0, Q[tags]))
-            sim.run(frame)
+            sim.run(frame, *((0,) if driver == "md" else ()))
             atoms = frame["atoms"]
             order = np.argsort(atoms["tag"])
             forces = np.column_stack([atoms[key] for key in ("fx", "fy", "fz")])
@@ -90,6 +101,10 @@ def replay(pair, alpha):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--driver", choices=("evaluate", "md"), default="evaluate")
+    args = parser.parse_args()
     pins = {}
     for line in Path(__file__).with_name("lammps.jsonl").read_text().splitlines():
         row = json.loads(line)
@@ -101,7 +116,7 @@ def main():
         raise ValueError("Expected 68 pins")
     for style, pair in (("dsf", av.PairCoulDSF), ("wolf", av.PairCoulWolf)):
         for alpha in (0.32, 0):
-            for case, values in replay(pair, alpha):
+            for case, values in replay(pair, alpha, args.device, args.driver):
                 key = style, alpha, case
                 ref = pins.pop(key)
                 np.testing.assert_equal(values.shape, ref.shape)
@@ -114,6 +129,8 @@ def main():
                 print(
                     json.dumps(
                         dict(
+                            device=args.device,
+                            driver=args.driver,
                             style=style,
                             alpha=alpha,
                             case=case,

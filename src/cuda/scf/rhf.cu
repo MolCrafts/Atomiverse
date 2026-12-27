@@ -1,3 +1,4 @@
+#include "atomiverse/core/scf/rt_td.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
@@ -12,6 +13,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <optional>
@@ -200,6 +202,9 @@ struct RhfLoopState {
     EngineSlot slot;
     std::optional<internal::PointCharges> embedding;
     SCFWorkspace reference;
+    // The bare gradient belongs to exactly one detached vacuum reference.
+    std::optional<cpu::scf::GradientResult> bare;
+    std::vector<double> positions;
     ~RhfLoopState() {
         if (reference.C)
             internal::free_workspace_device(reference);
@@ -322,7 +327,8 @@ void RHF::release_engine_() {
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                    bool response_reference) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -379,7 +385,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle->build(ctx.stream, frame,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
-                                 : nullptr);
+                                 : nullptr,
+                             response_reference);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -451,7 +458,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current,
                      Correlation* correlation, bool accumulate,
                      SelectedCI* selected, internal::IpRequest* ip,
-                     internal::EspFit* esp) {
+                     internal::EspFit* esp, const AfterSCF& after) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -473,6 +480,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->status_.reset();
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
+    loop_->bare.reset();
     loop_->populations.reset();
     site_forces_.clear();
     const bool post_hf = correlation || selected || ip;
@@ -483,7 +491,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    assemble_(ctx, frame, host_current);
+    assemble_(ctx, frame, host_current, static_cast<bool>(after));
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
@@ -510,7 +518,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
+    loop_->slot.cycle->begin(
+        ctx.stream, after ? ATV::scf::internal::RTImpulse::gradient_limit
+                          : (esp ? 1e-11 : 0.));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -552,7 +562,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             analysis.enqueue();
         if (nuclear_forces && loop_->embedding)
             loop_->embedding->retrieve(site_forces_, ctx.stream);
+        if (after)
+            after(loop_->slot.cycle->workspace());
         pull_energy_(ctx, frame);
+
         if (loop_->analyze)
             loop_->populations = analysis.result();
 #ifndef ATV_GPU_HIP
@@ -570,20 +583,22 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 const SCFWorkspace& RHF::reference_() const {
     if (!energy_available_ || !loop_ || !loop_->reference.C)
         throw std::runtime_error(
-            "CUDA TDA requires a converged standalone RHF run");
+            "CUDA response requires a converged standalone RHF run");
     return loop_->reference;
 }
 
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*, internal::EspFit*);
+                                   internal::IpRequest*, internal::EspFit*,
+                                   const AfterSCF&);
 #ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<CCSD>(cuda::Context&, cuda::Frame&, int, bool,
-                                    bool, CCSD*, bool, SelectedCI*,
-                                    internal::IpRequest*, internal::EspFit*);
+template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
+                                         bool, bool, CCSD<RHF>*, bool,
+                                         SelectedCI*, internal::IpRequest*,
+                                         internal::EspFit*, const AfterSCF&);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
-    SelectedCI*, internal::IpRequest*, internal::EspFit*);
+    SelectedCI*, internal::IpRequest*, internal::EspFit*, const AfterSCF&);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -630,11 +645,17 @@ void RHF::run(cpu::Frame& frame) {
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    run_(frame, {});
+}
+
+void RHF::run_(cpu::Frame& frame, const AfterSCF& after) {
+    energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
-        drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force, /*host_current=*/true);
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
+                         max_iter, compute_force, /*host_current=*/true,
+                         nullptr, false, nullptr, nullptr, nullptr, after);
         this->teardown_pass(frame, compute_force);
     } catch (...) {
         energy_available_ = false;
@@ -677,6 +698,28 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
     }
 }
 
+cpu::scf::GradientResult RHF::ts_reference_(cpu::Frame& frame) {
+    // Recomputing the large bare gradient introduces independent atomic
+    // reduction error into the small total-minus-bare dispersion force.
+    if (energy_available_ && loop_->bare
+        && loop_->analyze == bool(loop_->populations)
+        && frame.nlocal() == host_Z_.size()
+        && std::equal(host_Z_.begin(), host_Z_.end(),
+                      frame.span(kAtom_atomic_number).data())) {
+        auto pos = loop_->positions.begin();
+        bool same = true;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto column = frame.span(key);
+            same &=
+                std::equal(column.data(), column.data() + frame.nlocal(), pos);
+            pos += frame.nlocal();
+        }
+        if (same)
+            return *loop_->bare;
+    }
+    return forces(frame);
+}
+
 cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic"))
         return ATV::units::evaluate_in(
@@ -712,6 +755,16 @@ cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
         result.embedding_forces(i, 0) = site.fx;
         result.embedding_forces(i, 1) = site.fy;
         result.embedding_forces(i, 2) = site.fz;
+    }
+    if (point_charges.empty() && basis == cpu::scf::BasisSet::STO3G
+        && loop_->reference.device_sp_shells) {
+        loop_->positions.clear();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto column = frame.span(key);
+            loop_->positions.insert(loop_->positions.end(), column.data(),
+                                    column.data() + natm);
+        }
+        loop_->bare = result;
     }
     return result;
 }

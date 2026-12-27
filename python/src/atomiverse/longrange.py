@@ -1,4 +1,15 @@
-"""Long-range electrostatics — the two halves of one Ewald/PME split.
+"""Long-range electrostatics and Lennard-Jones dispersion.
+
+``PairLJPME(rows, cutoff, alpha, mesh, order=5, mix=LJMix.geometric,
+part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
+charge column. Install it once with a NeighborList in Evaluate or local
+MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
+See the Python guide for a two-type example.
+
+``Ewald2D(alpha, cutoff, accuracy=1e-16)`` is the complete Coulomb term
+for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
+with a half neighbor list in local Evaluate or fixed-cell MD. Preserve
+the ``iz`` image counts across runs to track physical heights.
 
 In a periodic cell the Coulomb sum ``sum q_i q_j / r_ij`` converges only
 conditionally: ``1/r`` falls off too slowly to truncate at a cutoff. An
@@ -62,17 +73,17 @@ cutoff. Larger ``alpha`` screens the real-space term harder and shifts work
 into the reciprocal sum; smaller ``grid_spacing`` [Å] or larger ``order``
 makes that reciprocal sum finer and costlier.
 
-Charges are Frame data: every style here reads the per-atom ``charge``
-column [e] of the ``molpy.Frame``, and ``run()`` rejects a frame that has
-no such column instead of treating the system as neutral. A genuinely
-neutral system is still expressible — insert an explicit zero column.
+Electrostatic styles require a per-atom ``charge`` column [e] on the
+``molpy.Frame``. If the column is missing, ``run()`` rejects the frame.
+If all atoms are uncharged, supply an explicit column of zeros.
+``PairLJPME`` computes dispersion and needs no ``charge`` column.
 
 ``CoulLong`` comes with the ``potentials`` module: without it, importing
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
 The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
-``CoulLong`` and ``KSpaceEwald``, and asking for ``KSpacePME`` or
-``KSpacePPPM`` raises ``AttributeError`` naming the flag.
+``Ewald2D``, ``CoulLong`` and ``KSpaceEwald``. Asking for a mesh solver or LJ-PME enum
+raises ``AttributeError`` naming the flag.
 For the cutoff (non-Ewald) Coulomb style see
 :data:`atomiverse.potentials.pair.CoulCut`.
 """
@@ -97,6 +108,10 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
+Ewald2D = _cpp.Ewald2D
+
+__all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -110,12 +125,13 @@ if has_domain("kspace"):
     #: ``units`` is the run's LAMMPS style, default
     #: :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
-    __all__ = ["CoulLong", "KSpaceEwald", "KSpacePME", "KSpacePPPM"]
-else:
-    __all__ = ["CoulLong", "KSpaceEwald"]
+    LJMix = _cpp.LJMix
+    LJPart = _cpp.LJPart
+    PairLJPME = _cpp.PairLJPME
+    __all__.extend(_KSPACE_EXPORTS)
 
 
 def __getattr__(name: str) -> Any:
-    if name in ("KSpacePME", "KSpacePPPM"):
+    if name in _KSPACE_EXPORTS:
         raise AttributeError(missing_domain_message(f"{__name__}.{name}", "kspace"))
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

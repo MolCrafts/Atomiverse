@@ -19,7 +19,12 @@ factory. Forces accumulate on `kAtom_f*`, energies on `kEnergy`.
 - `cpu::md::FixDfield(Dx, Dy, Dz)` with `polarization_feedback = true` — the
   Zhang–Sprik constant-\(D\) ensemble.
 
-All sections run on CPU only. The case also registers the section
+For vacuum coupling (\(\mathbf E=\mathbf D\)), leave
+`polarization_feedback` at its default of `false`. The
+[CUDA example](#cuda-displacement-and-polarization) shows how to measure
+polarization with either coupling.
+
+See the [MD roadmap](../../roadmap/molecular-dynamics.md) for backend coverage. The archive also includes
 `displacement-dfield-md` (the vacuum `FixDfield` foothold, \(\mathbf{E}\equiv
 \mathbf{D}\); `REQUIRES KSPACE MD`), which has no section on this page.
 
@@ -151,9 +156,9 @@ Time-dependent uniform field on classical point charges: an AC cosine envelope
 \(\mathbf{E}(t)=\mathbf{E}_0\cos(2\pi t/T+\varphi)\) with forces
 \(\mathbf{F}_i=q_i\mathbf{E}(t)\) and constant-path potential energy at frozen
 \(E(t)\), via `cpu::md::FixOscillatingEfield`. Offline pin and fair wall use
-LAMMPS variable `fix efield` (equal-style `v_Ez`). Atomiverse public time is
-**fs** (metal-unit twin: \(T=1\) ps, \(\Delta t=0.001\) ps \(\Leftrightarrow\)
-\(T=1000\) fs, \(\Delta t=1\) fs). Fair ratio
+LAMMPS variable `fix efield` (equal-style `v_Ez`). Time follows the run style.
+In `metal`, use \(T=1\) ps and \(\Delta t=0.001\) ps for the historical
+1000 fs period and 1 fs step. Fair ratio
 \(r=T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\approx\mathbf{2.12}\) (≤ 10×).
 
 ### Method
@@ -184,7 +189,7 @@ F_{z,i}(t) = q_i E_z(t).
 Offline pin table (LAMMPS `run 0` at selected steps; full table in the pin
 notes):
 
-| step \(n\) | \(t\) (metal ps / ATV fs) | \(E_z\) [V/Å] | \(U\) [eV] | \(F_{z,1}\) | \(F_{z,2}\) | \(F_{z,3}\) |
+| step \(n\) | \(t\) (ps / fs) | \(E_z\) [V/Å] | \(U\) [eV] | \(F_{z,1}\) | \(F_{z,2}\) | \(F_{z,3}\) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 0 | **0.2** | **−0.8** | 0.2 | −0.2 | 0.1 |
 | 125 | 0.125 / 125 | **0.14142135623731000** | **−0.5656854249492400** | \(q_i E_z\) | … | … |
@@ -214,24 +219,66 @@ frame.span(kAtom_z)[0] = 10.0;
 // … fill atoms 2–3; tags/types/mass as needed
 frame.box = cpu::Box::cubic(20.0);
 
-// Amplitudes [V/Å], period and dt [fs], phase [rad] (default 0).
-const double phi = 2.0 * std::acos(-1.0) * step * dt / period;
-cpu::md::FixOscillatingEfield osc(/*Ex0=*/0.0, /*Ey0=*/0.0, /*Ez0=*/0.2,
-                                  /*period [fs]=*/1000.0, /*dt [fs]=*/1.0, phi);
+// Metal units. Evaluate samples step zero, so fold the sample time into phase.
+const double phase = 2.0 * std::acos(-1.0) * 125 * 0.001 / 1.0;
+cpu::md::FixOscillatingEfield osc(0.0, 0.0, 0.2, 1.0, 0.001, phase);
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator_ref(osc);
 eval.build();
 eval.run(frame);
-// osc.last_Ez() → 0.2 [V/Å] at step 0; frame.meta.get(kEnergy) → −0.8 [eV]
-// Fz[i] → q[i] * Ez
+// osc.last_Ez() is about 0.141421 V/Å at the selected time.
 ```
 
-On `cpu::md::MD` the Component binds at `post_force` +100 and forms
-\(t=n\cdot\Delta t\) from the step index; the caller must pass a `dt`
-consistent with the integrator timestep. Public members: `Ex0`/`Ey0`/`Ez0`,
-`period`, `dt`, `phase`. Files: `fix_oscillating_efield.h`,
-`src/cpu/dynamics/fix_oscillating_efield.cpp`; unit tests in
-`tests/cpu/dynamics/test_fix_oscillating_efield.cpp`.
+### Changing the field between runs
+
+Keep the field and the original Frame. Change any of `Ex0`, `Ey0`, `Ez0`,
+`period` or `phase` between calls to `run`. At completed step \(n\), MD
+recomputes the force with the edited schedule before the first Verlet
+half-kick. After drift it samples step \(n+1\). No intervening zero-step
+call is needed. In C++, borrow the field with `sim.set_evaluator_ref(osc)`
+or `sim.on(md::Phase::post_force).add_ref(osc, 100)`.
+If two drivers borrow the same field and run in turn, each uses its own
+unit style to convert the shared amplitudes into forces and energy.
+
+This local Python example changes the phase at step 3. The two ions have
+explicit charges in elementary charge units and start at rest.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList
+from atomiverse.md import MD, FixOscillatingEfield
+
+atoms = molpy.Block()
+atoms.insert("x", np.array([5., 12.]))
+for key in ("y", "z"):
+    atoms.insert(key, np.full(2, 8.))
+atoms.insert("mass", np.full(2, 40.))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("charge", np.array([1., -1.]))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.)
+frame["atoms"] = atoms
+
+field = FixOscillatingEfield(0.1, -0.05, 0.2, period=0.008, dt=0.001, phase=0.37)
+sim = MD(dt=0.001, units="metal")
+sim.set_neighbor(NeighborList(3., 0.5))
+sim.set_evaluator(field)
+sim.run(frame, 3)
+field.phase = -0.21
+sim.run(frame, 1)
+print(np.asarray(frame["atoms"]["fx"]))
+```
+
+Use finite amplitudes (V/Å in `metal`), phase in radians and positive finite
+period and timestep (ps in `metal`). The integrator publishes the effective
+`field.dt` at each run boundary. The constructor value or
+`field.set_timestep(h)` applies only without a published clock. Python
+copies the Verlet specification at registration. In C++, replacing a
+borrowed `VelocityVerlet` at the same address changes both kicks and sets
+the field clock to \(n h\) with the new step length \(h\).
 
 ### Validation (oracle: LAMMPS)
 
@@ -269,11 +316,8 @@ case>` prints PIN lines (step, time, Ez, Ufield from fix scalar + potential
 - **Uniform AC cosine only.** No atom-style \(E(\mathbf{r})\), no region mask,
   no arbitrary equal-style expression beyond
   \(\mathbf{E}_0\cos(2\pi t/T+\varphi)\).
-- **Caller supplies `dt`.** The Component does not read the integrator's
-  timestep — `period`/`dt` must stay consistent with the MD schedule for
-  \(t=n\Delta t\) to match the pin.
-- **No pair / electrolyte in the pin.** The gate is the pure field on frozen
-  charges; production MD composes with real potentials.
+- Use an orthorhombic cell. Energy uses unwrapped positions.
+- The MPI launcher cannot carry a borrowed Python field.
 
 ## finite-field-single-electrode — Finite field with a single electrode (Dufils) {#finite-field-single-electrode}
 
@@ -473,7 +517,7 @@ vacuum-foothold twin that must not move.
 
 ### Method
 
-In metal units (eV, Å, e, fs; \(k_e =\) `units::coulomb` \(= 14.399645\)
+In metal units (eV, Å, e, ps; \(k_e =\) `units::coulomb` \(= 14.39964547849\)
 eV·Å/e²), along the cell z axis:
 
 \[
@@ -524,20 +568,59 @@ Gate A pins (static, \(D_z = 0.5\) V/Å):
 | Quantity | Value | Units |
 | -------- | ----: | ----- |
 | \(P_z\) | 2.0e−3 | e/Å² |
-| \(E_z\) | 1.3809744842959204e−1 | V/Å |
-| \(U_D\) | 5.2696244279044818e−2 | eV |
-| \(F_z(+q)\) | 1.3809744842959204e−1 | eV/Å |
+| \(E_z\) | 0.13809743640387992 | V/Å |
+| \(U_D\) | 0.05269623335027438 | eV |
+| \(F_z(+q)\) | 0.13809743640387992 | eV/Å |
 | foothold twin \(E_z\) | 0.5 (= \(D_z\), unscreened) | V/Å |
 
-Gate B (dynamics, \(D_z = 0\)): \(\omega =\) **5.9091697154893236e−2** fs⁻¹
+Gate B (dynamics, \(D_z = 0\)): \(\omega =\) **0.059091699116584** fs⁻¹
 (period 106.329 fs), \(d(t) = d_0\cos\omega t\) with \(d_0 = 2\) Å, total
-energy \(U_0 =\) **3.6190255157040796e−1** eV.
+energy \(U_0 =\) **0.3619025635961201** eV.
 
 **Out of scope:** constant-D along x/y; Berry-phase / electronic polarization
 (point charges only); coupling to induced dipoles or electrode charge solvers in
 this pin (compose `FixDfield` with `ConstPotBO` separately).
 
 ### Usage
+
+For local Python MD, pass the same `device` to the driver and the field.
+Supply point charges and an orthorhombic cell. Feedback requires positive
+volume. The field uses signed image columns `ix`, `iy`, `iz` for unwrapping.
+Here a pair at rest screens the applied field along z.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList
+from atomiverse.md import MD, FixDfield
+
+device = "cpu"
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1., -1.]))
+atoms.insert("x", np.full(2, 5.))
+atoms.insert("y", np.full(2, 5.))
+atoms.insert("z", np.array([6., 4.]))
+frame["atoms"] = atoms
+field = FixDfield(0, 0, 0.5, polarization_feedback=True, device=device)
+sim = MD(dt=0.0001, units="metal", device=device)
+sim.set_neighbor(NeighborList(2., 0.5))
+sim.set_evaluator(field)
+sim.run(frame, 0)
+print(field.last_Pz, field.last_Ez, field.last_energy)
+field.Dz = 0.
+sim.run(frame, 266)
+```
+
+Read the diagnostics after each run. Set `field.polarization_feedback = False`
+to return to vacuum coupling. Changes to any field component or the feedback
+flag take effect from the next run's first kick. The field unit is V/Å for
+`metal` and `real`, and reduced field for `lj`. The energy is in the run's
+energy unit and polarization in charge per area. No field virial is added.
 
 Static single evaluation (Gate A):
 
@@ -552,6 +635,7 @@ cpu::md::FixDfield d(/*Dx=*/0.0, /*Dy=*/0.0, /*Dz [V/Å]=*/0.5);
 d.polarization_feedback = true;        // constant-D ensemble (default: foothold)
 
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator_ref(d);
 eval.build();
 eval.run(f);
@@ -562,51 +646,107 @@ double U  = d.last_energy();   // [eV]    V E_z² / (8π k_e)
 // forces q_i E_z added to frame.span(kAtom_fz)
 ```
 
-Constant-D MD (Gate B). Forces are seeded on the Frame by a single-point
-`Evaluate` with the same `FixDfield` before the first VV half-kick (the role of
-LAMMPS `fix setup()`), then:
+Constant-D MD (Gate B) starts from rest. Select `metal` on both drivers.
+The timestep is 0.0001 ps (0.1 fs) and the energy is in eV.
 
 ```cpp
-cpu::md::MD sim;
-sim.set_threads(1);            // 2 atoms: fork/join dwarfs the physics
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
+cpu::Frame frame(2);
+frame.box = cpu::Box::cubic(10.0);
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_tag)[i] = i + 1;
+    frame.span(kAtom_type)[i] = 1;
+    frame.span(kAtom_mass)[i] = 1.0;
+    frame.span(kAtom_charge)[i] = i == 0 ? 1.0 : -1.0;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 5.0;
+    frame.span(kAtom_z)[i] = i == 0 ? 6.0 : 4.0;
+}
+
 cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
 dfield.polarization_feedback = true;
-sim.set_observer_ref(dfield);
+{
+    cpu::Evaluate seed;
+    seed.set_units("metal");
+    seed.set_evaluator_ref(dfield);
+    seed.build();
+    seed.run(frame);
+}
+
+cpu::md::MD sim;
+sim.set_units("metal");
+sim.set_threads(1);
+sim.set_integrator(cpu::md::VelocityVerlet{0.0001});  // ps
+sim.on(ATV::md::Phase::post_force).add_ref(dfield, 100);
 sim.build();
 sim.run(frame, 266);           // probe at 26.6 fs
 sim.run(frame, 266);           // half a polarization-oscillation period (532 steps)
 ```
+
+Between runs you can replace the borrowed field in place, for example
+`dfield = cpu::md::FixDfield(0.0, 0.0, 0.5);`. This restores vacuum
+coupling unless you set `dfield.polarization_feedback = true;` again.
+The next run uses the new field from the first half kick.
 
 Files: `fix_dfield.h` (`Dx/Dy/Dz`, `polarization_feedback`,
 `last_Pz/last_Ez/last_energy`), `src/cpu/dynamics/fix_dfield.cpp` (\(P_z\) from
 unwrapped coords; \(E_z = D_z - 4\pi k_e P_z\); \(U_D\) + exact-gradient
 forces).
 
+### CUDA displacement and polarization
+
+Start with the two-charge `frame` above, immediately after filling its columns.
+The CUDA reduction covers the owned atoms on one device. Use a single rank
+for whole-cell polarization and feedback. In the Python example above, set
+`device = "cuda"` to run both the driver and the field on that device.
+If the cell becomes triclinic during a run, retrieval reports the error even
+if a later step restores the orthorhombic shape.
+Use an orthorhombic cell for both components. Feedback and the observer require
+positive volume. Keep the image flags current because the dipole uses unwrapped
+coordinates.
+
+```cpp
+ATV::cuda::md::FixDfield field(0.0, 0.0, 0.5);
+field.polarization_feedback = true;  // omit for vacuum
+ATV::cuda::md::ClassicalPolarization observer;
+ATV::cuda::md::MD sim;
+sim.set_units("metal");
+sim.set_neighbor(ATV::cuda::NeighborList{2.0, 0.1});
+sim.set_integrator(ATV::cuda::md::VelocityVerlet{0.0001});
+sim.on(ATV::md::Phase::post_force).add_ref(field, 100);
+sim.on(ATV::md::Phase::end_of_step).add_ref(observer, 50);
+sim.build();
+sim.run(frame, 266);
+const auto polarization = observer.P();
+const double ez = field.last_Ez();
+```
+
+Keep both borrowed objects alive for the lifetime of `sim`. Read the final
+step’s polarization, dipole and field samples after `run` returns. You can
+assign `observer = ATV::cuda::md::ClassicalPolarization{};` between runs to
+clear its retrieved sample without registering it again.
+
 ### Validation (oracle: literature)
 
 | Quantity | ATV | Oracle pin (closed-form constant-D) | Tol | Notes |
 | -------- | --- | ----------------------------------: | --- | ----- |
 | A: \(P_z\) [e/Å²] | `last_Pz()` | **2.0e−3** | abs ≤ **1e-13** | \(q\,d/V\), static |
-| A: \(E_z\) [V/Å] | `last_Ez()` | **1.3809744842959204e−1** | abs ≤ **1e-13** | \(D_z - 4\pi k_e P_z\), screened below \(D_z=0.5\) |
-| A: \(U_D\) [eV] | `last_energy()` | **5.2696244279044818e−2** | abs ≤ **1e-13** | \(V E_z^2/(8\pi k_e)\) |
-| A: \(F_z(+q)\) [eV/Å] | `span(kAtom_fz)[0]` | **1.3809744842959204e−1** | abs ≤ **1e-13** | \(q_i E_z\) = exact gradient |
+| A: \(E_z\) [V/Å] | `last_Ez()` | **0.13809743640387992** | abs ≤ **1e-13** | \(D_z - 4\pi k_e P_z\), screened below \(D_z=0.5\) |
+| A: \(U_D\) [eV] | `last_energy()` | **0.05269623335027438** | abs ≤ **1e-13** | \(V E_z^2/(8\pi k_e)\) |
+| A: \(F_z(+q)\) [eV/Å] | `span(kAtom_fz)[0]` | **0.13809743640387992** | abs ≤ **1e-13** | \(q_i E_z\) = exact gradient |
 | A: twin \(E_z\) [V/Å] | feedback off | **0.5** (= \(D_z\), unscreened) | exact | vacuum foothold |
-| B: \(d(t{=}26.6\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,26.6)\), \(\omega=\) **5.9091697154893236e−2** fs⁻¹ | abs ≤ **5e-5** | VV error ≤ 4.6e−6 Å |
+| B: \(d(t{=}26.6\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,26.6)\), \(\omega=\) **0.059091699116584** fs⁻¹ | abs ≤ **5e-5** | VV error ≤ 4.6e−6 Å |
 | B: \(d(t{=}53.2\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,53.2)\approx-d_0\) | abs ≤ **5e-5** | half period (106.329 fs / 2) |
-| B: \(KE + U_D\) [eV] | at step 532 | **3.6190255157040796e−1** | abs ≤ **1e-6** | energy conservation, \(U_0\) |
+| B: \(KE + U_D\) [eV] | at step 532 | **0.3619025635961201** | abs ≤ **1e-6** | energy conservation, \(U_0\) |
 | B: \(E_z + 4\pi k_e P_z\) [V/Å] | every probe | **0** (self-consistency at \(D_z=0\)) | abs ≤ **1e-13** | field tracks motion |
 | C: \(z_+, z_-\) [Å] | after 532 steps | **6.0, 4.0** (unmoved) | exact | feedback off, \(D=0\) → zero force |
 | C: \(E_z\) [V/Å] | after 532 steps | **0** (= \(D_z\)) | exact | foothold twin |
 
-Runtime is ~1064 MD steps of a 2-atom system, well under 60 s. Offline repro:
-`python <MetalWalls oracle pin for this case>`.
+Regenerate the closed-form pins and replay them from the repository root.
+Append `cuda` to the second command for the FP64 device comparison.
 
-### Performance
-
-`perf_exempt`: no MetalWalls binary on the agent host and no LAMMPS constant-D
-ensemble for a fair twin; the O(N) field evaluation on 2 atoms is sub-second
-(`ratio_atv_over_oracle` n/a, `within_10x` exempt).
+```sh
+python3 regressions/md/electric-fields/pin_dfield.py > regressions/md/electric-fields/dfield.jsonl
+python3 regressions/md/electric-fields/check_dfield.py
+```
 
 ### Limitations
 

@@ -25,6 +25,7 @@
 #include <array>
 
 #include "atomiverse/cpu/component/observer.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
 namespace ATV {
@@ -44,9 +45,12 @@ class MultipoleObserver : public Observer {
     bool requires_full_frame() const override { return true; }
     std::string name() const override { return "multipole_observer"; }
 
-    /// @brief Compute μ/Θ from the current determinant and write frame.meta.
-    /// @param ctx Launch context (frame + phase guard by the caller's plan).
+    /// @brief Prepare conversions and storage for the next publication.
+    /// @param ctx Build context with the run units.
     void build(const BuildContext& ctx) override;
+
+    /// @brief Compute μ/Θ from the current determinant and write frame.meta.
+    /// @param ctx Launch context with the current geometry.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Dipole from the last launch [a.u., e·Bohr].
@@ -66,10 +70,14 @@ class MultipoleObserver : public Observer {
     std::array<double, 3> origin_angstrom() const { return origin_ang_; }
 
   private:
-    void prepare_units_(const units::PhysicalUnits&);
+    void prepare_(const units::PhysicalUnits&);
     units::Conversion position_to_bohr_, dipole_to_run_, quadrupole_to_run_,
         origin_to_run_;
     scf::MeanFieldOutputs handle_;
+    MetaMap pending_;
+    static constexpr int width = scf::kMaxNCartOrbital;
+    std::array<double, 10 * width * width> moments_{};
+    std::array<double, width * width> density_{};
     std::array<double, 3> dipole_au_{};
     std::array<double, 6> quad_au_{}; // traceless, [e·Bohr²]
     std::array<double, 3> origin_ang_{};

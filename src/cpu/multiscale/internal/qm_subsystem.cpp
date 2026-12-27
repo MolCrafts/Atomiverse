@@ -3,11 +3,11 @@
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
@@ -111,7 +111,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     if (!engine_)
         throw std::runtime_error(
             "QmSubsystem: no engine — call set_engine(...) before build()");
-    embedding_ = engine_->as_embedding();
+    embedding_ = require_embedding ? engine_->as_embedding() : nullptr;
     if (require_embedding) {
         if (!embedding_) {
             throw std::runtime_error(
@@ -154,12 +154,6 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 
     // Derive covalent QM/MM cuts from mask × bond topology (no user links()).
     // No bonds ⇒ zero links (LJ / nonbonded QM/MM is valid).
-    std::unordered_map<TagInt, int> tag_to_row;
-    const int n = static_cast<int>(frame.nlocal());
-    for (int i = 0; i < n; ++i)
-        tag_to_row[tags[i]] = i;
-
-    std::unordered_set<int> qm_row_set(qm_rows_.begin(), qm_rows_.end());
     resolved_links_.clear();
     link_mm_tags_.clear();
     // Dedupe unordered tag pairs (bonds may be listed once on min-tag owner).
@@ -168,6 +162,10 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     const bool has_bonds = frame.blocks.at("atoms").contains("num_bond")
                            && frame.blocks.at("atoms").contains("bond_atom");
     if (has_bonds) {
+        const int n = static_cast<int>(frame.nlocal());
+        const TagIndex* index = &frame.meta.get(kTagIndex);
+        TagIndex local;
+
         const auto num_bond = frame.span(kAtom_num_bond);
         const auto bond_atom = frame.span(kAtom_bond_atom);
         const auto qm_mask = frame.span(kAtomQm);
@@ -175,8 +173,19 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
             const int nb = num_bond[static_cast<std::size_t>(i)];
             for (int m = 0; m < nb; ++m) {
                 const TagInt partner_tag = bond_atom(i, m);
-                auto it = tag_to_row.find(partner_tag);
-                if (it == tag_to_row.end())
+                // Bond columns can be empty. Only index local rows if a
+                // partner cannot be resolved through the published index.
+                auto it = index->find(partner_tag);
+                if (index != &local
+                    && (it == index->end() || it->second < 0 || it->second >= n
+                        || tags[it->second] != partner_tag)) {
+                    local.reserve(n);
+                    for (int row = 0; row < n; ++row)
+                        local[tags[row]] = row;
+                    index = &local;
+                    it = index->find(partner_tag);
+                }
+                if (it == index->end())
                     continue;
                 const int j = it->second;
                 const bool qi = qm_mask[i] == 1;
@@ -265,11 +274,25 @@ void QmSubsystem::refresh_(Frame& frame) {
     auto qfy = qm_frame_->span(kAtom_fy);
     auto qfz = qm_frame_->span(kAtom_fz);
 
+    // Keep the vacuum molecule together without changing the parent Frame.
+    // Each MM partner uses its own reconstructed host as the image origin.
+    using Position = std::array<double, 3>;
+    const bool periodic = image_molecule && frame.box.volume() > 0.;
+    const auto image = [&](int i, const Position& origin) -> Position {
+        if (!periodic)
+            return {x[i], y[i], z[i]};
+        double dx = x[i] - origin[0], dy = y[i] - origin[1],
+               dz = z[i] - origin[2];
+        frame.box.min_image(dx, dy, dz);
+        return {origin[0] + dx, origin[1] + dy, origin[2] + dz};
+    };
+    const int first = qm_rows_.front();
+    const Position anchor{x[first], y[first], z[first]};
     for (std::size_t k = 0; k < qm_rows_.size(); ++k) {
-        const int i = qm_rows_[k];
-        qx[k] = x[i];
-        qy[k] = y[i];
-        qz[k] = z[i];
+        const auto q = image(qm_rows_[k], anchor);
+        qx[k] = q[0];
+        qy[k] = q[1];
+        qz[k] = q[2];
         qtype[k] = qm_z_[k]; // species Z of the parent row
         qtag[k] = static_cast<TagInt>(k + 1);
         qmass[k] = 1.0;
@@ -278,9 +301,24 @@ void QmSubsystem::refresh_(Frame& frame) {
     for (const auto& rl : resolved_links_) {
         const int h = rl.fqm_h_row;
         double hx, hy, hz;
-        place_link_hydrogen(x[rl.qm_row], y[rl.qm_row], z[rl.qm_row],
-                            x[rl.mm_row], y[rl.mm_row], z[rl.mm_row],
-                            link_scale, hx, hy, hz);
+        const auto q = image(rl.qm_row, anchor);
+        // Reconstructing the host around the anchor can round its coordinates.
+        // Measure the bond between the original rows before translating it.
+        double dx = x[rl.mm_row] - x[rl.qm_row];
+        double dy = y[rl.mm_row] - y[rl.qm_row];
+        double dz = z[rl.mm_row] - z[rl.qm_row];
+        if (periodic)
+            frame.box.min_image(dx, dy, dz);
+        if (dx == 0. && dy == 0. && dz == 0.)
+            throw std::invalid_argument(
+                "QmSubsystem: zero-length link bond at QM row "
+                + std::to_string(rl.qm_row) + " and MM row "
+                + std::to_string(rl.mm_row));
+        const Position m =
+            periodic ? Position{q[0] + dx, q[1] + dy, q[2] + dz}
+                     : Position{x[rl.mm_row], y[rl.mm_row], z[rl.mm_row]};
+        place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx,
+                            hy, hz);
         qx[h] = hx;
         qy[h] = hy;
         qz[h] = hz;
@@ -310,8 +348,12 @@ void QmSubsystem::refresh_(Frame& frame) {
 void QmSubsystem::collect_sites_(const Frame& frame) {
     sites_.clear();
     site_user_rows_.clear();
-    if (!embedding_)
-        return; // mechanical path — no embedding sites
+    if (!embedding_) {
+        // A borrowed engine may have just evaluated an embedded region.
+        if (auto* capable = engine_->as_embedding())
+            capable->set_embedding_sites({});
+        return;
+    }
     const int n = static_cast<int>(frame.nlocal());
     const auto tags = frame.span(kAtom_tag);
     const auto charge = frame.span(kAtom_charge);

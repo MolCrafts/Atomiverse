@@ -1,6 +1,6 @@
 # response/dfpt
 
-One case; every section below is run by `atv_regressions --case response/dfpt` and keeps its own oracle record.
+Archived C++ sections were run by `atv_regressions --case response/dfpt` and retain their own oracle records.
 
 CPU PW GGA uses private 3/2-padded XC quadrature and a weighted-adjoint
 potential projection. Restricted and joint two-spin densities share one Pulay
@@ -1324,3 +1324,51 @@ These are observed native checks (2026-10-26 XC/response validation run),
 not replacement oracle pins.
 The existing external CP2K reference process wall was 585.9 s.
 It is retained as historical provenance, not a refreshed fair timing ratio.
+
+## Public Python Γ matrix against Quantum ESPRESSO 7.6
+
+From the repository root with QE 7.6 on PATH, regenerate the independent
+record and run the Python case with a PW-enabled installation.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m tools.qe_oracle.pin_dfpt_gamma --work-dir "${TMPDIR:-/tmp}" > qe_gamma_si.jsonl
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python regressions/response/dfpt/gamma_si.py
+```
+
+Compare the freshly printed record with [qe_gamma_si.jsonl](qe_gamma_si.jsonl)
+beside this file. The case reads the archived record. The pin invokes
+`pw.x -in scf.in` followed by `ph.x -in ph.in` in a fresh directory with the
+[SCF](../../../tools/qe_oracle/inputs/pw-dfpt-gamma/scf.in) and
+[phonon](../../../tools/qe_oracle/inputs/pw-dfpt-gamma/ph.in) decks and
+`tests/data/pw/Si_lda_nc.upf`. SHA-256 digests identify all three inputs.
+The nonmagnetic primitive diamond cell has a = 5.43 Å, four occupied bands,
+a 10 Ry orbital cutoff, an unshifted 2³ mesh without symmetry reduction
+and an explicit 20³ FFT grid. PWSCF printed SLA VWN and PHONON printed
+`XC-001I-002I-000I-000I-000I-000I`. The potential file's default XC would
+give a different comparison.
+
+QE 7.6 converged in nine ground-state iterations and six iterations for
+each of six responses. Its `conv_thr=1e-12` (estimated energy error, Ry)
+and `tr2_ph=1e-14` (squared response threshold) have different definitions
+from the native unmixed density L2 tolerance 1e-10, volume-weighted response
+density tolerance 1e-8 and relative CG tolerance 1e-10. Both native
+convergence flags must hold. In QE tag qe-7.6, `PHonon/PH/solve_linter.f90`
+and `LR_Modules/dfpt_kernels.f90` solve the screened Sternheimer response.
+The native Cartesian loop mixes induced density where QE mixes potential.
+At self-consistency both screen the bare ionic perturbation with the
+Hartree and XC response of the induced density.
+
+Read the four Cartesian blocks from `si.dyn` before mass weighting, ordered
+by atom then x, y, z. Multiply Ry/bohr² by 13.605693122994 / 0.529177210903²
+to obtain eV/Å². Apply the historical C00 absolute bound of 0.30 eV/Å² to
+**each** of the 36 entries. QE's `PHonon/PH/dynmatrix.f90` diagonalizes the
+mass-weighted matrix (Si 28.085 u). Compare the ascending optical modes to
+the printed 580.024916, 580.024951 and 580.025365 cm⁻¹ within 1 cm⁻¹ each.
+Keep the signed acoustic values without ASR or nonanalytic correction.
+
+Both this case and the automatic-grid replay require acoustic magnitudes
+≤30 cm⁻¹, optical modes in [500, 650] cm⁻¹ with spread ≤10 cm⁻¹, maximum
+sum over atoms for each Cartesian column direction ≤0.02 eV/Å² and
+preprojection half-asymmetry ≤1e-6 eV/Å². The replay keeps the archived
+SCF, response and CG tolerances (1e-8, 1e-5, 1e-9), mixing 0.7 and
+C00 = 17.2393 ± 0.30 eV/Å² as an internal finite-difference supplement.

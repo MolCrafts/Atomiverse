@@ -1,0 +1,20 @@
+chapter = "dft.md"
+label = "PW Slater exchange with PZ81 correlation"
+scope = "Gamma Al2 RKS and magnetic H3 UKS at 0.02 Ry Fermi–Dirac width with paired VWN5 controls, plus fully polarized fixed H2. QE 7.6 energy, forces and stress."
+rows = [
+    "pw.al2-rks-local.pz81",
+    "pw.al2-rks-local.lsda",
+    "pw.h3-uks-local.pz81",
+    "pw.h3-uks-local.lsda",
+    "pw.h2-empty.pz81",
+]
+cuda_rows = [
+    "pw.al2-rks-local.pz81",
+    "pw.al2-rks-local.lsda",
+    "pw.h3-uks-local.pz81",
+    "pw.h3-uks-local.lsda",
+    "pw.h2-empty.pz81",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "CUDA covers resident Gamma Fermi–Dirac RKS and UKS and fixed spin occupations including an empty minority channel."

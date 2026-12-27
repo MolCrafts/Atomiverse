@@ -26,18 +26,30 @@ class QmMmVdw {
 
     /// @brief Energy and optional forces for QM–MM pairs only.
     /// @param frame User frame (positions, types, forces).
-    /// @param qm_rows User-frame rows of real QM atoms.
+    /// @param qm_rows Increasing user-frame rows of real QM atoms.
     /// @param forces_requested When true, accumulate forces [eV/Å].
     /// @return Pair energy [eV].
     double launch(Frame& frame, const std::vector<int>& qm_rows,
                   bool forces_requested) const;
+
+    /// @brief Fused LJ and bare Coulomb on the same open cutoff sphere.
+    /// @param frame Parent frame, including classical charges on both sides.
+    /// @param qm_rows Increasing rows from QmSubsystem's mask scan.
+    /// @param forces_requested Accumulate opposite forces in run units.
+    /// @param coulomb Run Coulomb prefactor, zero for LJ alone.
+    /// @return Shifted LJ and unshifted Coulomb energies in run units.
+    std::pair<double, double> cross(Frame& frame,
+                                    const std::vector<int>& qm_rows,
+                                    bool forces_requested,
+                                    double coulomb) const;
 
     double cutoff() const { return cutoff_; }
 
   private:
     struct PairParam {
         double eps = 0;
-        double sigma = 0;
+        double sigma2 = 0;
+        double shift = 0;
     };
     /// Key: packed (min(ti,tj) << 32) | max(ti,tj)
     std::unordered_map<std::uint64_t, PairParam> table_;

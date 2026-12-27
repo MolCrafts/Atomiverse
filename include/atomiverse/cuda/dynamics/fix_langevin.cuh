@@ -85,7 +85,9 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
         return *this;
     }
 
-    /// @return Live thermostat setpoint [K], updated before each launch.
+    /// @brief Setup uses the current step. Each Verlet or outer rRESPA
+    /// step uses its end temperature, including the final ramp endpoint.
+    /// @return Live thermostat setpoint [temperature], updated before each launch.
     double T_target() const noexcept { return T_live_; }
 
     std::string name() const override { return "fix_langevin"; }

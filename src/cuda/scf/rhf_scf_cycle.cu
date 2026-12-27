@@ -175,7 +175,8 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
 }
 
 void RhfScfCycle::build(void* stream, cuda::Frame& frame,
-                        const double* positions_bohr) {
+                        const double* positions_bohr, bool response_reference) {
+    workspace_.response_reference = response_reference;
     SolverContext ctx{stream, frame, 0};
     switch (path_) {
     case Path::RHFHostIntegrals:
@@ -293,6 +294,17 @@ void RhfScfCycle::finish(void* stream) {
 }
 
 void RhfScfCycle::detach_reference(SCFWorkspace& reference) {
+    // TS consumes the converged density and shell-to-atom mapping together
+    // with the same orbitals and ERIs as TDA.
+    if (workspace_.device_sp_shells) {
+        reference.device_sp_shells = true;
+        reference.natm = workspace_.natm;
+        reference.n_prim = workspace_.n_prim;
+        std::swap(reference.P, workspace_.P);
+        std::swap(reference.d_atom_pos, workspace_.d_atom_pos);
+        std::swap(reference.d_atom_Z, workspace_.d_atom_Z);
+        std::swap(reference.d_shell_atom, workspace_.d_shell_atom);
+    }
     reference.n = workspace_.n;
     reference.n_occ = workspace_.n_occ;
     reference.n_shells = workspace_.n_shells;

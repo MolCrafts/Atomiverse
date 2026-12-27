@@ -56,6 +56,9 @@ class QmSubsystem {
     /// @brief Link-H scale g ∈ (0,1). Parameter, not a region list.
     double link_scale = 0.709;
 
+    /// @brief Reconstruct a compact mechanical QM region across cell faces.
+    bool image_molecule = false;
+
     double& embed_cutoff() { return embed_cutoff_; }
     double embed_cutoff() const { return embed_cutoff_; }
 

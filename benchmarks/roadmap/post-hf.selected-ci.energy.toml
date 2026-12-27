@@ -1,0 +1,8 @@
+chapter = "post-hf.md"
+label = "Variational selected CI"
+scope = "One closed-shell ground state from canonical RHF, STO-3G hydrogen clusters, no perturbative correction."
+rows = ["selected-ci.sto3g.minimal", "selected-ci.sto3g.coarse", "selected-ci.sto3g.medium",
+        "selected-ci.sto3g.default", "selected-ci.sto3g.tight", "selected-ci.sto3g.full"]
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "Public SelectedCI on RHF against live PySCF for six selection and pruning pairs on H2, H6 and H8."

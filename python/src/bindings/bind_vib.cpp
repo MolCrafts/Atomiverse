@@ -43,6 +43,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <stdexcept>
@@ -190,16 +191,46 @@ struct VibHandle {
         return result;
     }
 
-    /// @brief The result of the most recent `run()`.
-    /// @return A copy of the cached result — bit-identical to what that
-    ///         `run()` returned.
-    /// @throws std::runtime_error before the first `run()`; there is no
-    ///         zero-filled placeholder result to hand out.
+    /// @brief Project and diagonalize supplied curvature without building the force plan.
+    /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
+    /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
+    /// @return Modes and signed frequencies with zero thermochemistry fields.
+    cpu::vib::HessianResult run_from_cartesian(
+        nb::object frame_obj,
+        nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>
+            input) {
+        auto fref = borrow_molpy_frame(frame_obj);
+        auto frame = cpu::from_molpy_for_run(*fref, driver.units().name());
+        const std::size_t dim = 3 * frame.nlocal();
+        if (input.shape(0) != dim || input.shape(1) != dim)
+            throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
+        auto h = xt::xtensor<double, 2>::from_shape({dim, dim});
+        for (std::size_t i = 0; i < dim; ++i) {
+            for (std::size_t j = 0; j < dim; ++j) {
+                const double value = input(i, j);
+                if (!std::isfinite(value) || (j < i && value != h(j, i)))
+                    throw std::invalid_argument(
+                        "Cartesian Hessian must be finite and symmetric");
+                h(i, j) = value;
+            }
+        }
+        cpu::vib::HessianResult result;
+        {
+            nb::gil_scoped_release release;
+            result = driver.run_from_cartesian(frame, std::move(h));
+        }
+        ran_ = true;
+        return result;
+    }
+
+    /// @brief The result of the most recent successful analysis.
+    /// @return An independent copy of the cached result.
+    /// @throws std::runtime_error before either analysis method succeeds.
     cpu::vib::HessianResult last_result() const {
         if (!ran_)
             throw std::runtime_error(
                 "last_result(): no vibrational analysis has run yet on this "
-                "Hessian. Call run(frame) first — it returns the same object.");
+                "Hessian. Call run or run_from_cartesian first.");
         return driver.last_result();
     }
 
@@ -228,10 +259,13 @@ struct VibHandle {
 
 } // namespace
 
+void bind_phonon(nb::module_& m);
+
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
 /// @param m The extension module under construction.
 void bind_vib(nb::module_& m) {
+    bind_phonon(m);
     using cpu::vib::HessianResult;
 
     // ── Result ──
@@ -403,7 +437,7 @@ void bind_vib(nb::module_& m) {
         "independent oscillations, the NORMAL MODES, each with one "
         "characteristic frequency. That is what this class computes, together "
         "with the thermodynamics those frequencies imply.\n\n"
-        "The driver displaces every Cartesian coordinate by +/- h "
+        "run(frame) displaces every Cartesian coordinate by +/- h "
         "(h = 1e-3 A, fixed), differences the forces the registered evaluator "
         "produces, symmetrizes the resulting matrix, mass-weights it with the "
         "IUPAC-2013 standard atomic weights, projects out the translations "
@@ -426,8 +460,8 @@ void bind_vib(nb::module_& m) {
         "plan is compiled exactly once, so every setter raises RuntimeError "
         "afterwards. A different configuration means a new Hessian object.\n\n"
         "This is molecular vibrational analysis — free-molecule translations "
-        "and rotations are projected out. Periodic phonons are a different "
-        "calculation and are not bound.");
+        "and rotations are projected out. Use Phonon for "
+        "periodic crystals.");
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
         self.driver.set_units(style);
     });
@@ -527,10 +561,16 @@ void bind_vib(nb::module_& m) {
              "Raises RuntimeError when no force source was registered, and "
              "ValueError naming the atomic number when an atom's Z is outside "
              "the mass table's 1..18 range.")
+        .def("run_from_cartesian", &VibHandle::run_from_cartesian,
+             nb::arg("frame"), nb::arg("hessian_ev_ang2").noconvert(),
+             "Return a HessianResult from a finite symmetric float64 [3N,3N] "
+             "Cartesian matrix in eV/Å² (xyz per atom). Masses come from "
+             "atomic_number. No evaluator or force plan is needed. "
+             "Thermochemistry is skipped and its fields are zero placeholders.")
         .def("last_result", &VibHandle::last_result,
-             "The HessianResult of the most recent run() — the same values, "
-             "returned as an independent copy. Raises RuntimeError before the "
-             "first run(): there is no zero-filled placeholder result.");
+             "Return an independent copy of the last successful result from "
+             "run or run_from_cartesian. Raises RuntimeError before either "
+             "succeeds.");
 }
 
 #endif // ATV_HAS_VIB

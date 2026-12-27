@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "Closed-shell EA-ADC(2)"
+scope = "Signed attachment energies and spin-summed pole strengths of H2, neutral and doubly charged water, and formaldehyde in Cartesian STO-3G or 6-31G."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Public Python replay and PySCF 2.15.1 pins in regressions/scf/adc. The scientific campaign has no live ADC adapter."

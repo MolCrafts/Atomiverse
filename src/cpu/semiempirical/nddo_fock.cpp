@@ -210,15 +210,43 @@ NDDOFockBuilder::add_one_center(const NDDOSystem& system,
                                 const std::vector<double>& packed_hcore,
                                 const std::vector<double>& total_density,
                                 const std::vector<double>& spin_density) const {
+    std::vector<double> fock;
+    one_center_into_(system, packed_hcore, total_density, spin_density, fock,
+                     {});
+    return fock;
+}
+
+void NDDOFockBuilder::build_into_(
+    const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
+    const StorageReal* sp_z, const std::vector<double>& packed_hcore,
+    const std::vector<double>& total_density,
+    const std::vector<double>& spin_density, std::vector<double>& fock,
+    std::span<const NDDOOneCenterIntegrals> integrals) {
+    one_center_into_(system, packed_hcore, total_density, spin_density, fock,
+                     integrals);
+    if (has_two_center_cache(system))
+        accumulate_cached_(system, total_density, spin_density, fock);
+    else
+        accumulate_direct_(system, sp_x, sp_y, sp_z, total_density,
+                           spin_density, fock);
+}
+
+void NDDOFockBuilder::one_center_into_(
+    const NDDOSystem& system, const std::vector<double>& packed_hcore,
+    const std::vector<double>& total_density,
+    const std::vector<double>& spin_density, std::vector<double>& fock,
+    std::span<const NDDOOneCenterIntegrals> integrals) const {
     validate_packed_size("packed_hcore", system.n_orbitals, packed_hcore);
     validate_packed_size("total_density", system.n_orbitals, total_density);
     validate_packed_size("spin_density", system.n_orbitals, spin_density);
 
-    std::vector<double> fock = packed_hcore;
-    NDDOOneCenterIntegralBuilder integral_builder;
-
-    for (const auto& atom : system.atoms) {
-        const auto w = integral_builder.build(atom);
+    fock = packed_hcore;
+    for (std::size_t index = 0; index < system.atoms.size(); ++index) {
+        const auto& atom = system.atoms[index];
+        NDDOOneCenterIntegrals temporary;
+        if (integrals.empty())
+            temporary = NDDOOneCenterIntegralBuilder{}.build(atom);
+        const auto& w = integrals.empty() ? temporary : integrals[index];
         const int ia = atom.first_ao;
         const int ib = atom.last_ao;
         for (int i = ia; i <= ib; ++i) {
@@ -249,7 +277,6 @@ NDDOFockBuilder::add_one_center(const NDDOSystem& system,
             }
         }
     }
-    return fock;
 }
 
 std::vector<double>
@@ -277,6 +304,15 @@ std::vector<double> NDDOFockBuilder::add_two_center(
     }
 
     std::vector<double> fock = one_center_fock;
+    accumulate_direct_(system, sp_x, sp_y, sp_z, total_density, spin_density,
+                       fock);
+    return fock;
+}
+
+void NDDOFockBuilder::accumulate_direct_(
+    const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
+    const StorageReal* sp_z, const std::vector<double>& total_density,
+    const std::vector<double>& spin_density, std::vector<double>& fock) {
     // One bounded s/p block per thread is overwritten per pair.
     accumulate_pairs_(
         system, total_density, spin_density, fock,
@@ -284,7 +320,6 @@ std::vector<double> NDDOFockBuilder::add_two_center(
             build_two_center_integral_block(system, sp_x, sp_y, sp_z, i, j, w);
             return std::pair<const double*, int>{w.values.data(), w.n_pairs_j};
         });
-    return fock;
 }
 
 bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system,
@@ -353,13 +388,18 @@ NDDOFockBuilder::build_cached(const NDDOSystem& system,
                               const std::vector<double>& packed_hcore,
                               const std::vector<double>& total_density,
                               const std::vector<double>& spin_density) {
-    if (cached_atoms_ != static_cast<int>(system.atoms.size()))
+    if (!has_two_center_cache(system))
         throw std::logic_error(
             "NDDOFockBuilder::build_cached without a matching cache");
     std::vector<double> fock =
         add_one_center(system, packed_hcore, total_density, spin_density);
-    validate_packed_size("total_density", system.n_orbitals, total_density);
-    validate_packed_size("spin_density", system.n_orbitals, spin_density);
+    accumulate_cached_(system, total_density, spin_density, fock);
+    return fock;
+}
+
+void NDDOFockBuilder::accumulate_cached_(
+    const NDDOSystem& system, const std::vector<double>& total_density,
+    const std::vector<double>& spin_density, std::vector<double>& fock) {
     accumulate_pairs_(system, total_density, spin_density, fock,
                       [&](int i, int j, NDDOTwoCenterIntegralBlock&) {
                           const std::size_t q =
@@ -369,7 +409,6 @@ NDDOFockBuilder::build_cached(const NDDOSystem& system,
                           return std::pair<const double*, int>{
                               pair_values_.data() + pair_offset_[q], pj};
                       });
-    return fock;
 }
 
 template <typename BlockFn>

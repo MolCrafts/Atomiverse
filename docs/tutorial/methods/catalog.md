@@ -170,6 +170,32 @@ applies to both terms. Set the third constructor argument to `true` to
 include truncated Coulomb in both terms and supply the parent charges.
 Adding the same classical interaction separately counts it twice.
 
+In Python, use a molpy unsigned integer column for the mask. One selects
+a model atom and zero selects an environment atom. The mask stays on the
+input Frame. The evaluator borrows the engine and retains its Python owner.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 3.8, 0.78]))
+for axis in "yz":
+    atoms.insert(axis, np.zeros(3))
+atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 1], np.uint64))
+atoms.insert("qm", np.array([1, 0, 1], np.uint64))
+frame["atoms"] = atoms
+lj = [av.LJTypeCoeff(1, 1, 0.016, 0.69), av.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = av.QmmmOniom(lj, 6.0).set_engine(av.RHF("STO-3G", tol=1e-12))
+av.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
+```
+
 This C++ example selects the two hydrogens in an unbonded H₂–Ar cluster.
 It uses metal units (Å and eV).
 
