@@ -45,3 +45,42 @@ for line in open("regressions/scf/pw86pbe/pins.jsonl"):
         print(check.observable, error.max())
         assert np.all(error <= check.atol)
 ```
+
+## Mixed derivative in dilute spin densities
+
+[dilute.tsv](dilute.tsv) gives a label, two densities and the aa, ab and bb
+gradient products in atomic units. [dilute.jsonl](dilute.jsonl) records
+polarized LibXC 7.2.2 with default thresholds. From the repository root,
+set `L` to the LibXC installation prefix and `B` to a scratch directory.
+
+```bash
+cc -std=c11 -O2 -I"$L/include" tools/libxc_oracle/pin_spin_pbe.c \
+    -L"$L/lib" -Wl,-rpath,"$L/lib" -lxc -lm -o "$B/pin_spin_pbe"
+case_dir=regressions/scf/pw86pbe
+"$B/pin_spin_pbe" < "$case_dir/dilute.tsv" |
+    jq -c 'select(.mode == "default")' > "$B/dilute.jsonl"
+```
+
+LibXC's `xc_gga_exc_vxc` returns energy per electron followed here by
+derivatives of energy per volume. The mixed derivative is `output[4]`.
+PBE exchange (101) contributes exactly zero at each point. PW86 exchange
+also depends on each spin separately. Compare both native mixed derivatives
+directly with PBE correlation (130) to absolute error $10^{-12}$, with no
+relative allowance. The C++ batch check retains the combined absolute and
+relative bounds on the large diagonal derivatives.
+
+In the notation of the PBE gradient correction, let
+$x=(\sigma_{aa}+2\sigma_{ab}+\sigma_{bb})/(4\phi^2 k_s^2 n^2)$,
+$u=Ax$, $q=1/(1+u+u^2)$ and $r=(\beta/\gamma)x(1+u)q$.
+At fixed densities the derivative of $x(1+u)q$ with respect to $x$ is
+$(1+2u)q^2$. Applying this identity to $n\gamma\phi^3\log(1+r)$ gives
+
+$$
+v_{\sigma_{ab}} =
+\frac{2n\beta\phi^3(1+2u)q^2}{4\phi^2 k_s^2 n^2(1+r)}.
+$$
+
+The factor of two comes from the mixed gradient product. Factoring before
+evaluation avoids cancellation at large $u$. LibXC defines the equivalent
+combined energy in `maple/gga_exc/gga_c_pbe.mpl` (`f_pbe_p`) and generates
+the polarized derivatives in `src/maple2c/gga_exc/gga_c_pbe.c`.
