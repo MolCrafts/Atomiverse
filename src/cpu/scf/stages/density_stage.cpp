@@ -138,16 +138,9 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         return;
     }
 
-    // Keep the Fock input densities until the energy has been evaluated.
-    const RealMatrix& Hcore_cm = Hcore_;
-    const RealMatrix& F_alpha = F_alpha_;
-    const RealMatrix& F_beta = F_beta_;
-    const RealMatrix P_alpha = P_alpha_; // OLD α density
-    const RealMatrix P_beta = P_beta_;   // OLD β density
     const int n = n_basis_;
     const double damping = damping_;
     const bool restricted = restricted_;
-    const bool is_hf = is_hf_;
     const bool diis_active = diis_active_;
     const MomStyle mom = mom_style_;
     const bool use_mom = (mom != MomStyle::Off);
@@ -158,43 +151,37 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         select_(C_alpha_, mom_ref_C_alpha_, n_alpha_, alpha_);
         P_alpha_new = linalg::build_density_matrix(alpha_.occupied, n_alpha_, n,
                                                    restricted ? 2.0 : 1.0);
-        if (restricted) {
-            P_beta_new = P_alpha_new;
-        } else {
+        if (!restricted) {
             select_(C_beta_, mom_ref_C_beta_, n_beta_, beta_);
             P_beta_new =
                 linalg::build_density_matrix(beta_.occupied, n_beta_, n, 1.0);
         }
     } else if (restricted) {
         P_alpha_new = density_.step(C_alpha_, n_alpha_, n, double(2));
-        P_beta_new = P_alpha_new;
     } else {
         P_alpha_new = density_.step(C_alpha_, n_alpha_, n);
         P_beta_new = density_.step(C_beta_, n_beta_, n);
     }
 
     // 5. Damping (PySCF convention: damping = fraction of OLD retained).
-    RealMatrix P_alpha_next, P_beta_next;
     if (!diis_active) {
-        P_alpha_next = (double(1) - damping) * P_alpha_new + damping * P_alpha;
+        P_alpha_new = (1.0 - damping) * P_alpha_new + damping * P_alpha_;
         if (!restricted)
-            P_beta_next = (double(1) - damping) * P_beta_new + damping * P_beta;
-        else
-            P_beta_next = P_alpha_next;
-    } else {
-        P_alpha_next = P_alpha_new;
-        P_beta_next = restricted ? P_alpha_new : P_beta_new;
+            P_beta_new = (1.0 - damping) * P_beta_new + damping * P_beta_;
     }
 
     // Evaluate at the density that produced J and XC. Mixing in the
     // new density leaves a first-order energy error near stationarity.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
-        restricted, is_hf, Hcore_cm, F_alpha, F_beta, J_, P_alpha, P_beta,
+        restricted, is_hf_, Hcore_, F_alpha_, F_beta_, J_, P_alpha_, P_beta_,
         e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
 
     // Publish: new density (old-in/new-out) and the branch energies.
-    P_alpha_ = P_alpha_next;
-    P_beta_ = P_beta_next;
+    P_alpha_ = std::move(P_alpha_new);
+    if (restricted)
+        P_beta_ = P_alpha_;
+    else
+        P_beta_ = std::move(P_beta_new);
     e_total_ = e.total;
     e_one_ = e.one_electron;
     e_coulomb_ = e.coulomb;

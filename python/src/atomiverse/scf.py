@@ -246,6 +246,7 @@ __all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
+
         class MP2(_cpp.MP2):
             """MP2 on the supplied RHF reference, including fitted CPU references."""
 
@@ -291,4 +292,11 @@ if hasattr(_cpp, "CudaRHF"):
     CudaUHF = _cpp.CudaUHF
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += [
+        "CudaMP2",
+        "CudaRHF",
+        "CudaRKS",
+        "CudaUHF",
+        "cuda_backend_info",
+        "cuda_synchronize",
+    ]
