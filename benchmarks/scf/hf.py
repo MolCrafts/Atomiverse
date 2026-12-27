@@ -589,9 +589,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
     ri = row.model.get("ri")
+    open_shell = row.model["method"] in {"UHF", "ROHF"}
     mp2 = None
     if correlation_method == "MP2":
-        if row.model["method"] in {"UHF", "ROHF"}:
+        if open_shell:
             mp2 = importlib.import_module("pyscf.mp")
         else:
             mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2")
@@ -869,7 +870,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     row, correlation, total, vector, *vector._strs,
                     converged=correlation.converged, tol=correlation.conv_tol)
             elif mp2 is not None:
-                if row.model["method"] in {"UHF", "ROHF"}:
+                if open_shell:
                     method = mp2.UMP2
                 else:
                     method = mp2.DFRMP2 if ri else mp2.MP2

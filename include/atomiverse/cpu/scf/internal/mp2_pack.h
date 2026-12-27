@@ -73,10 +73,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 ///        semi-canonical spin-Fock diagonal orbital energies
 ///        \(\varepsilon_i^\sigma = (C^\dagger F_\sigma C)_{ii}\).
 ///
-/// Matches `mp.UMP2(scf.ROHF(...))` / `mp.MP2` on an ROHF reference, which
+/// Matches PySCF 2.15 `mp.UMP2(rohf).set(exclude_t1=True)`, which
 /// converts to UHF (shared \(C\), spin-resolved \(\varepsilon\)) then runs
 /// raw unprojected UMP2. No frozen core.
-/// @param ints     Integral pack with ERI materialized.
+/// @param ints     Materialized ERIs or shells for the cached path.
 /// @param det      Converged ROHF determinant (shared spatial \(C\); Roothaan
 ///                 \(\varepsilon\) on the det are ignored).
 /// @param F_alpha  True α Fock matrix in the AO basis [Hartree] (ROHF

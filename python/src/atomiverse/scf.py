@@ -165,9 +165,11 @@ Constructors
     and an owned alpha orbital seed in ``rotated_C``.
 
 ``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
-    ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    Pass an RHF, UHF, ROHF or CudaRHF reference to ``MP2``.
+    UHF and ROHF require frozen=0 and unit scales. ROHF uses unprojected
+    doubles with diagonal spin-Fock denominators (no iterative singles).
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
-    ``run(frame)`` performs fresh RHF followed by MP2.
+    ``run(frame)`` performs fresh HF followed by MP2.
     For RHF, finite coefficients weight the raw channels as
     ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both

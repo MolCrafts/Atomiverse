@@ -22,7 +22,7 @@ for reference, method in (("UHF", "ump2"), ("ROHF", "romp2")):
             reference=hf.reference,
             checks=[
                 Check(observable=name, unit="Ha", atol=1e-8 if name == "hf_energy_hartree" else 1e-6,
-                      justification="Live PySCF triplet reference and doubles at the archived MP2 tolerances.")
+                      justification="Live PySCF open-shell reference and doubles at the archived MP2 tolerances.")
                 for name in ("hf_energy_hartree", "energy_hartree", "correlation_energy_hartree",
                              "opposite_spin_energy_hartree", "same_spin_energy_hartree")
             ],
