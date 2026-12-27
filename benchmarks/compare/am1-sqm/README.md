@@ -74,11 +74,17 @@ The gated SQM charge parity lives in the Python test suite, not here:
 python benchmarks/compare/am1-sqm/bomd.py --sqm "$AMBERHOME/bin/sqm" --threads 8
 ```
 
-This measures five alternating cold single points per program on the same
-674-atom chain, including process startup and deck reading. The minimum for
-each includes the analytic gradient. It excludes integration and reuse of
-the previous step's density. Both use 1000 cycles at most, a density change
-of 1e-8 and an energy change of 1e-8 kcal/mol (divide by 23.061 for eV).
-There is no geometry convergence test. The script checks the criteria SQM
-prints with `tight_p_conv=1`, reports cycles, solver selection and load, and
-sets the same OpenMP and OpenBLAS thread counts for both programs.
+For each of the 205-atom trimer and 674-atom chain, public MD starts at
+rest and takes two 0.1 fs velocity Verlet steps. Each step reports propagation
+time (driver loop minus the nested AM1 force evaluation) and its Verlet
+portion from the component profile. Setup and initial forces lie outside
+that loop. Each program reads the same snapshot deck at 0.1 and 0.2 fs.
+
+Trial zero warms up both programs. Five measured trials alternate a fresh
+Atomiverse process and SQM at each snapshot, including startup and deck
+reading without density reuse. Each minimum is the best whole trial (two
+energies and analytic gradients). Both use 1000 cycles at most, a density
+change of 1e-8 and an energy change of 1e-8 kcal/mol (divide by 23.061 for
+eV). There is no geometry convergence test. The script checks the criteria
+SQM prints with `tight_p_conv=1`, reports cycles, solver selection and load,
+and sets the same OpenMP and OpenBLAS thread counts for both programs.
