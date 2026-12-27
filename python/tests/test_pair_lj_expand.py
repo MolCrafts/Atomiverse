@@ -27,7 +27,9 @@ def test_run_truncates_at_physical_radius(driver, delta):
         else:
             sim.run(frame)
         assert frame.meta["energy"] == 0
-        np.testing.assert_array_equal(frame["atoms"]["fx"], [-24, 24] if s == 1 else [0, 0])
+        np.testing.assert_array_equal(
+            frame["atoms"]["fx"], [-24, 24] if s == 1 else [0, 0]
+        )
 
 
 @pytest.mark.parametrize("r", [0, 0.5])

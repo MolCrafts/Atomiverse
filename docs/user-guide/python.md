@@ -289,6 +289,52 @@ print(atoms["x"] + 10.0 * atoms["ix"])
 print(frame.meta["energy"] + frame.meta["kinetic"])
 ```
 
+## Expanded Lennard-Jones pairs
+
+Use `PairLJExpand(epsilon, sigma, delta, cutoff, energy_shift=True)` for
+one set of coefficients shared by all pairs. The same class is available
+as `atomiverse.potentials.pair.LJExpand`. Use finite run units, with
+positive `epsilon` in energy units and positive `sigma` and `cutoff` in
+length units. The signed length `delta` moves the core and the physical
+cutoff together. Set the neighbor radius to at least `cutoff + delta`,
+which must be positive.
+
+For example, this dimer has physical separation 1.25 and effective
+separation 1.0 in reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([4.0, 5.25]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+frame["atoms"] = atoms
+
+sim = av.Evaluate(device="cpu", units="lj")
+sim.set_neighbor(av.NeighborList(2.75, 0.3))
+sim.set_evaluator(av.PairLJExpand(1.0, 1.0, delta=0.25, cutoff=2.5))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The interaction vanishes at and beyond the physical cutoff. Inside it,
+the LJ distance is `r - delta`. Negative distances retain their sign in
+the force. Coincident atoms and `r == delta` raise an error.
+
+The default matches LAMMPS 22 July 2025 with `pair_modify shift yes`.
+It subtracts ordinary LJ at `cutoff + delta`, so the energy can jump at
+the cutoff when `delta` is nonzero. Set `energy_shift=False` for the
+unshifted energy. Both choices give the same forces. The local evaluator
+uses unit pair weights without type mixing or tail corrections.
+
 ## Brownian diffusion and drift
 
 After `import atomiverse as av`, use `av.Brownian(dt, D, temperature=300, seed=1)`

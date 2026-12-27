@@ -17,7 +17,9 @@ def evaluate(record, control):
     atoms.insert("tag", np.arange(2, dtype=np.int32))
     atoms.insert("mass", np.ones(2))
     atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
-    for axis, start, end in zip("xyz", [record["origin"], 4, 4], record["end"], strict=True):
+    for axis, start, end in zip(
+        "xyz", [record["origin"], 4, 4], record["end"], strict=True
+    ):
         atoms.insert(axis, np.array([start, end], dtype=float))
     frame["atoms"] = atoms
     eps, sigma, delta, cutoff, shift = record["params"]
@@ -51,4 +53,8 @@ if __name__ == "__main__":
             np.testing.assert_array_equal(values[1:], shifted[1:])
         nonzero = ref != 0
         error = np.abs((values[nonzero] - ref[nonzero]) / ref[nonzero])
-        print(json.dumps(dict(case=index, values=values.tolist(), max_rel=error.max(initial=0))))
+        print(
+            json.dumps(
+                dict(case=index, values=values.tolist(), max_rel=error.max(initial=0))
+            )
+        )
