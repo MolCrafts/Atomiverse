@@ -137,9 +137,20 @@ def test_refined_force_constants(n, expected, device):
         actual = result.hessian
         vectors = result.normal_modes
         np.testing.assert_allclose(vectors.T @ vectors, np.eye(3 * count), atol=1e-12)
+        # Compare eigenpairs without choosing a basis for degenerate subspaces.
+        mass = np.repeat(np.tile([12.011, 28.085][:n], 4), 3)
+        weighted = hessian / np.sqrt(np.outer(mass, mass))
+        conversion = np.sqrt(1.6021766208e-19 * 1e20 * 6.022140857e23 * 1e3) / (
+            2 * np.pi * 299792458 * 100
+        )
+        np.testing.assert_allclose(
+            weighted @ vectors, vectors * (np.array(folded) / conversion) ** 2, atol=2e-13, rtol=0
+        )
         if device == "cuda":
             cpu = driver(displacement=2**-14, richardson=True).run(unit)
             np.testing.assert_allclose(actual, cpu.hessian, atol=2e-13, rtol=0)
+            nz = hessian != 0
+            np.testing.assert_allclose(actual[nz], cpu.hessian[nz], atol=0, rtol=1e-9)
             check_spectrum(result.frequencies, [0] * 3 + list(cpu.frequencies[3:]), rtol=1e-9)
             reference = av.PhononDispersion()
             reference.qfrac = Q
@@ -169,19 +180,20 @@ def test_unsigned_image_fails_between_grid_points():
         check_spectrum(unsigned, MONO[1])
 
 
-def test_configuration_and_path_errors():
+@pytest.mark.parametrize("device", DEVICES)
+def test_configuration_and_path_errors(device):
     with pytest.raises(ValueError):
-        av.Phonon(0)
-    oversized = driver(65536, 65536)
+        av.Phonon(0, device=device)
+    oversized = driver(65536, 65536, device=device)
     with pytest.raises(ValueError, match="index range"):
         oversized.run(chain(1))
-    p = driver()
+    p = driver(device=device)
     result = p.run(chain(1))
     with pytest.raises(RuntimeError):
         p.set_neighbor(NeighborList(96.0, 0.3))
     with pytest.raises(RuntimeError):
         p.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
-    path = av.PhononDispersion()
+    path = av.PhononDispersion(device=device)
     with pytest.raises(TypeError):
         path.qfrac = [[0, 1]]
     with pytest.raises(ValueError, match="finite"):

@@ -144,9 +144,11 @@ void bind_phonon(nb::module_& m) {
             nb::rv_policy::move,
             "Mass-weighted eigenvectors as columns (3N, 3N).");
 
-    nb::class_<PhononHandle> phonon(m, "Phonon",
-                                    "Periodic finite differences in metal "
-                                    "units. Configure before the first run.");
+    nb::class_<PhononHandle> phonon(
+        m, "Phonon",
+        "Periodic finite differences in metal "
+        "units. Configure before the first run. CUDA requires a periodic "
+        "orthorhombic cell and a single untyped LJCut.");
     phonon
         .def(nb::init<int, int, int, double, bool, const std::string&>(),
              nb::arg("na") = 1, nb::arg("nb") = 1, nb::arg("nc") = 1,
@@ -202,7 +204,8 @@ void bind_phonon(nb::module_& m) {
                 cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
         },
         nb::arg("comp"),
-        "Install a NeighborList checked on every displacement.");
+        "Install a NeighborList. CUDA extends the search by the largest "
+        "displacement.");
 #endif
 
     using Bands = PhononDispersionResult;
@@ -224,9 +227,9 @@ void bind_phonon(nb::module_& m) {
             nb::rv_policy::move,
             "Ascending signed wavenumbers (Q, 3n) in cm^-1.");
 
-    nb::class_<Path>(
-        m, "PhononDispersion",
-        "Interpolate a supercell Hessian using shortest periodic images.")
+    nb::class_<Path>(m, "PhononDispersion",
+                     "Interpolate a supercell Hessian using shortest periodic "
+                     "images. CUDA requires a periodic orthorhombic cell.")
         .def(nb::init<const std::string&>(), nb::kw_only(),
              nb::arg("device") = "cpu")
         .def_prop_rw(

@@ -14,6 +14,17 @@ namespace ATV::cuda::vib::internal {
 namespace {
 using namespace cpu::vib;
 
+void check_cell(const cpu::Frame& unit, int na, int nb, int nc) {
+    if (na < 1 || nb < 1 || nc < 1 || unit.nlocal() < 1
+        || unit.nlocal() > 15446 / na / nb / nc)
+        throw std::invalid_argument(
+            "Phonon: need 1..15446 supercell atoms for the dense index range");
+    if (!unit.box.is_orthorhombic() || !(unit.box.volume() > 0)
+        || unit.box.periodic() != std::array{true, true, true})
+        throw std::invalid_argument(
+            "CUDA Phonon requires a periodic orthorhombic cell");
+}
+
 // One workspace per public call. Nothing on the device outlives the result.
 struct Spectrum {
     cusolverDnHandle_t handle = nullptr;
@@ -215,14 +226,7 @@ PhononResult finite_displacements(const cpu::Frame& unit, int na, int nb,
                                   int nc, double step, bool richardson,
                                   potentials::LJKernel lj, double cutoff,
                                   double skin) {
-    if (na < 1 || nb < 1 || nc < 1 || unit.nlocal() < 1
-        || unit.nlocal() > 15446 / na / nb / nc)
-        throw std::invalid_argument(
-            "Phonon: need 1..15446 supercell atoms for the dense index range");
-    if (!unit.box.is_orthorhombic() || !(unit.box.volume() > 0)
-        || unit.box.periodic() != std::array{true, true, true})
-        throw std::invalid_argument(
-            "CUDA Phonon requires a periodic orthorhombic cell");
+    check_cell(unit, na, nb, nc);
     if (!(cutoff > 0 && cutoff * cutoff >= lj.cutoff() && lj.cutoff() > 0))
         throw std::invalid_argument(
             "Phonon: supply LJCut and a NeighborList covering its cutoff");
@@ -347,10 +351,13 @@ __global__ void hermitize(cuDoubleComplex* matrices, const double* inv, int n,
 PhononDispersionResult dispersion(const PhononDispersion& path,
                                   const PhononResult& result,
                                   const cpu::Frame& unit) {
-    if (!unit.box.is_orthorhombic() || !(unit.box.volume() > 0)
-        || unit.box.periodic() != std::array{true, true, true})
+    check_cell(unit, result.na, result.nb, result.nc);
+    const auto width = 3 * unit.nlocal() * result.na * result.nb * result.nc;
+    if (result.n_atoms != width / 3 || result.n_unit != unit.nlocal()
+        || result.hessian.shape(0) != size_t(width)
+        || result.hessian.shape(1) != size_t(width))
         throw std::invalid_argument(
-            "CUDA PhononDispersion requires a periodic orthorhombic cell");
+            "PhononDispersion: incompatible unit cell and Hessian dimensions");
     PhononDispersionResult out;
     out.na = result.na;
     out.nb = result.nb;
@@ -363,18 +370,18 @@ PhononDispersionResult dispersion(const PhononDispersion& path,
     }
     int atoms = out.n_atoms_unit = unit.nlocal();
     int n = out.n_branches = 3 * atoms;
-    if (atoms < 1 || atoms != result.n_unit || result.n_atoms > 15446
-        || out.qfrac.size() > size_t(INT_MAX - 256) / n / n)
-        throw std::invalid_argument("PhononDispersion: incompatible atom count "
-                                    "or batch exceeds dense index range");
+    if (out.qfrac.size() > size_t(INT_MAX - 256) / n / n)
+        throw std::invalid_argument(
+            "PhononDispersion: batch exceeds dense index range");
     int batch = out.qfrac.size(), total = batch * n * n,
         count = atoms * result.n_atoms;
     Cell cell{{out.na, out.nb, out.nc},
               {unit.box.length(0), unit.box.length(1), unit.box.length(2)}};
+    const auto x = unit.span(kAtom_x), y = unit.span(kAtom_y),
+               z = unit.span(kAtom_z);
     std::vector<double3> xyz(atoms);
     for (int i = 0; i < atoms; ++i)
-        xyz[i] = {unit.span(kAtom_x)[i], unit.span(kAtom_y)[i],
-                  unit.span(kAtom_z)[i]};
+        xyz[i] = {x[i], y[i], z[i]};
     auto stream = cudaStreamPerThread;
     Spectrum ws;
     auto mass = ws.prepare(unit, stream);
