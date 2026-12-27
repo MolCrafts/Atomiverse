@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include "atomiverse/cpu/observe/widom.h"
 
 namespace ATV::cuda {
@@ -15,8 +17,7 @@ class Widom {
     /// @param n_trials Attempts per sample.
     /// @param seed MT19937-64 seed.
     Widom(double temperature, double epsilon, double sigma, double cutoff,
-          int n_trials = 1000, std::uint64_t seed = 1)
-        : state_(temperature, epsilon, sigma, cutoff, n_trials, seed) {}
+          int n_trials = 1000, std::uint64_t seed = 1);
 
     /// @brief Use hard-sphere exclusion.
     /// @param temperature Reduced temperature.
@@ -25,8 +26,9 @@ class Widom {
     /// @param seed MT19937-64 seed.
     /// @param tag Must be cpu::WidomPotential::hard_sphere.
     Widom(double temperature, double diameter, int n_trials, std::uint64_t seed,
-          cpu::WidomPotential tag)
-        : state_(temperature, diameter, n_trials, seed, tag) {}
+          cpu::WidomPotential tag);
+    /// @brief Release cached snapshot storage and streams.
+    ~Widom();
 
     /// @brief Accumulate a batch without changing the host.
     /// @param frame Complete periodic orthorhombic snapshot in reduced LJ units.
@@ -44,6 +46,8 @@ class Widom {
     double mu_ex() const { return state_.mu_ex(); }
 
   private:
+    struct Workspace;
+    std::unique_ptr<Workspace> workspace_;
     cpu::Widom state_;
 };
 } // namespace ATV::cuda

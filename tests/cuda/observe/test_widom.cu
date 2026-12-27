@@ -75,6 +75,25 @@ TEST(Widom, SampleVisitsEachPeriodicBinOnceAndUsesStrictBoundaries) {
     }
 }
 
+TEST(Widom, SampleMatchesDenseCpuAcrossBufferReuseAndTail) {
+    ATV::cpu::Frame host(64);
+    host.box = ATV::cpu::Box::cubic(5.);
+    for (int i = 0; i < 64; ++i) {
+        host.span(ATV::kAtom_x)[i] = 1.25 * (i % 4);
+        host.span(ATV::kAtom_y)[i] = 1.25 * (i / 4 % 4);
+        host.span(ATV::kAtom_z)[i] = 1.25 * (i / 16);
+    }
+    constexpr int trials = 32781;
+    Widom gpu(3., 1., 1., 2.5, trials, 42);
+    ATV::cpu::Widom cpu(3., 1., 1., 2.5, trials, 42);
+    gpu.sample(host);
+    cpu.sample(host);
+    EXPECT_EQ(gpu.n_insertions(), trials);
+    EXPECT_NEAR(gpu.boltzmann_avg(), cpu.boltzmann_avg(),
+                1e-9 * cpu.boltzmann_avg());
+    EXPECT_NEAR(gpu.mu_ex(), cpu.mu_ex(), 1e-9 * std::abs(cpu.mu_ex()));
+}
+
 TEST(Widom, ResetRestartsSequenceAfterMultipleBatches) {
     ATV::cpu::Frame f(1);
     f.box = ATV::cpu::Box::cubic(8.);

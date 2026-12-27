@@ -291,8 +291,13 @@ weight with $\exp(-\Delta U/T)$ and both outputs between devices within
 
 The CUDA snapshot uses the CPU seed stream and sorts private coordinates
 by periodic cell on the device. The bin width is at least the interaction
-range unless the entire axis fits in one bin. Each trial block divides
-its lanes over up to 27 distinct bins, visiting each host at most once.
+range unless the entire axis fits in one bin. Each trial visits up to 27 distinct
+bins. When the estimated neighborhood contains at least 32 hosts, a warp
+shares the bins and votes on overlaps. Otherwise each thread handles a trial.
+Hard spheres use integer success counts. The host fills a pinned staging
+buffer in seed order and uploads into alternating device buffers. A separate
+stream evaluates the previous batch while the next one is generated and
+copied. This bounds trial storage independently of the number of attempts.
 For $d \leftarrow d - L\,\mathrm{round}(d/L)$ and $u=(\sigma/|d|)^6$,
 sum $4\epsilon(u^2-u)$ minus its cutoff value strictly inside the cutoff.
 A coincidence or a hard-sphere overlap contributes zero weight.
