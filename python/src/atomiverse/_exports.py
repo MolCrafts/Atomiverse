@@ -84,6 +84,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult", "cpu::scf::DirectRPAResult"),
     "EAADC2Result": ("atomiverse.scf", "EAADC2Result", "cpu::scf::EAADC2Result"),
     "DistanceCV": ("atomiverse.bias", "DistanceCV", "cpu::bias::DistanceCV"),
+    "EOMEACCSDResult": ("atomiverse.scf", "EOMEACCSDResult", "cpu::scf::EOMEACCSDResult"),
     "EOMIPCCSDResult": ("atomiverse.scf", "EOMIPCCSDResult", "cpu::scf::EOMIPCCSDResult"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver", "cpu::ElastanceObserver"),
     "ElasticSolid": ("atomiverse.multiscale", "ElasticSolid", "cpu::ElasticSolid"),
