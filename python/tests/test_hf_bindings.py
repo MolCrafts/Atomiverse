@@ -294,16 +294,16 @@ def test_mp2_spin_scaling(scales, expected_corr):
         rtol=0,
     )
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8, rel=0)
-    assert method.os_scale == scales.get("os_scale", 1.0)
-    assert method.ss_scale == scales.get("ss_scale", 1.0)
+    for name in ("os_scale", "ss_scale"):
+        assert getattr(method, name) == scales.get(name, 1.0)
 
 
 def test_mp2_scale_arguments():
     rhf = scf.RHF("STO-3G")
     method = scf.MP2(rhf, 1, ss_scale=0.0)
-    assert method.frozen == 1 and method.os_scale == 1.0
     result = method.run(water_frame())
-    assert result.frozen == 1 and result.e_corr == result.e_corr_os < 0
+    assert method.frozen == result.frozen == 1
+    assert method.os_scale == 1.0 and result.e_corr == result.e_corr_os < 0
     for name in ("os_scale", "ss_scale"):
         with pytest.raises(AttributeError):
             setattr(method, name, 2.0)
@@ -316,6 +316,15 @@ def test_mp2_scale_arguments():
         scf.MP2(rhf, 0, 1.2, 1 / 3)
     with pytest.raises(ValueError, match="nonnegative"):
         scf.MP2(rhf, -1, os_scale=1.2)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_mp2_cuda_dispatch_requires_unit_scales():
+    rhf = scf.CudaRHF("STO-3G")
+    assert isinstance(scf.MP2(rhf, os_scale=1.0, ss_scale=1.0), scf.CudaMP2)
+    for name in ("os_scale", "ss_scale"):
+        with pytest.raises(ValueError, match="CPU RHF"):
+            scf.MP2(rhf, **{name: 0.0})
 
 
 def water_frame():

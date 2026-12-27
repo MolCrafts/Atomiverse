@@ -46,7 +46,6 @@ struct MP2Result {
 //
 // Pack-based entry is private implementation — declared in
 // internal/mp2_pack.h if needed by unit tests.
-// Public: RHF::mp2(frame) / UHF::mp2(frame) / ROHF::mp2(frame).
 
 } // namespace scf
 } // namespace cpu

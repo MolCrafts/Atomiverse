@@ -676,9 +676,8 @@ void bind_scf(nb::module_& m) {
                        true>(
         m, "MP2",
         "Closed-shell MP2. e_corr = os_scale * e_corr_os + ss_scale * "
-        "e_corr_ss. "
-        "Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "
-        "fit.");
+        "e_corr_ss. Set rhf.ri to 'J' or 'JK' to reuse the RHF fit for "
+        "RI-MP2.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
     using ATV::cpu::scf::IPADC2Result;

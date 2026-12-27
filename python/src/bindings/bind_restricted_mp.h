@@ -13,7 +13,7 @@ template <class Method, class Reference, void (*Check)() = nullptr,
 void bind_restricted_mp(nb::module_& m, const char* name,
                         const char* description) {
     nb::class_<Method> method(m, name, description);
-    const auto init = [](Method* self, Reference& rhf, int frozen) {
+    constexpr auto init = [](Method* self, Reference& rhf, int frozen) {
         if (frozen < 0)
             throw std::invalid_argument("frozen must be nonnegative");
         new (self) Method(rhf.method);
@@ -23,8 +23,8 @@ void bind_restricted_mp(nb::module_& m, const char* name,
         method
             .def(
                 "__init__",
-                [init](Method* self, Reference& rhf, int frozen,
-                       double os_scale, double ss_scale) {
+                [](Method* self, Reference& rhf, int frozen, double os_scale,
+                   double ss_scale) {
                     if (!std::isfinite(os_scale) || !std::isfinite(ss_scale))
                         throw std::invalid_argument(
                             "os_scale and ss_scale must be finite");
