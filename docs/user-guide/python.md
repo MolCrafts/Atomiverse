@@ -2650,7 +2650,10 @@ The bare interaction is \(V(r)=k_e e^2 Z_i Z_j \phi(r/a)/r\), with
 +0.50986e^{-0.94229x}+0.18175e^{-3.19980x}\).
 A constant shifts the core energy. Starting at `inner`, a quartic
 correction brings energy, force and curvature smoothly to zero at
-`outer`. Use a neighbor list covering `outer` with Evaluate or local MD.
+`outer`. At and beyond `outer` the pair contributes exactly zero. Just
+inside it, direct screening exponentials and the LAMMPS metal operation
+order preserve the small residual before conversion to run units.
+Use a neighbor list covering `outer` with Evaluate or local MD.
 
 ```python
 import atomiverse as av

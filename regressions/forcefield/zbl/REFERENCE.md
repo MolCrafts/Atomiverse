@@ -18,7 +18,8 @@ Each JSON line gives the LAMMPS version, case, atoms in tag order
 (Z, x, y, z) and unmodified run-zero output. The values are total energy
 (eV), atom-major Cartesian forces (eV/Å), and pair pressure times volume
 converted to eV in xx, yy, zz, xy, xz, yz order. Cases cover reversed
-species, a periodic image, both sides of each switch boundary and a
+species, a periodic image, both sides of each switch boundary,
+separations of 2.99, 2.999 and 2.9999 Å inside the cutoff and a
 216-site disordered periodic mixture.
 
 Both public drivers must match each nonzero entry within 1e-8 relative
@@ -58,7 +59,14 @@ Each exponential argument moves by at most 3.19980/64 from the center.
 The relative truncation bound for its derivative is
 exp(0.1) × 0.05⁹ / 9! < 6e-18 before rounding. Positive screening
 weights preserve that bound for the sum. Larger arguments use direct
-exponentials. Work is linear in visited neighbor entries with fixed
+exponentials. The last 1/64 of the switch width also uses direct
+exponentials because the residual energy falls as (R − r)³ and rounding
+in the separate terms can dominate it. Setup and this interval use the
+same exponential products, with separate multiplies and adds as in
+LAMMPS. The kernel applies the run Coulomb scale divided by the LAMMPS
+metal scale after adding the shift and switch. This keeps the rounding
+of the cancelling terms independent of the Coulomb conversion.
+Work is linear in visited neighbor entries with fixed
 screening storage.
 
 Each bulk command runs one engine on the same input. The comparison uses 46,656 atoms at 0.08 Å⁻³ with identical seeded
