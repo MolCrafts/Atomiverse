@@ -17,7 +17,7 @@ here = Path(__file__).resolve().parent
 inputs = here.parents[2] / "tools/openmm_oracle/inputs"
 
 
-def minimize(xyz, tags, fixed, bonds, mass, alpha, budget, cap=None):
+def minimize(xyz, tags, fixed, bonds, mass, alpha, budget, cap=None, *, backend=device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(32)
@@ -35,8 +35,8 @@ def minimize(xyz, tags, fixed, bonds, mass, alpha, budget, cap=None):
     edges.insert("atomj", np.array(j, dtype=np.uint32))
     edges.insert("type_id", np.arange(len(bonds), dtype=np.uint32))
     frame["bonds"] = edges
-    opt = av.Minimize(device=device, units="lj")
-    opt.set_optimizer(av.SteepestDescent(alpha, device=device, max_step=cap))
+    opt = av.Minimize(device=backend, units="lj")
+    opt.set_optimizer(av.SteepestDescent(alpha, device=backend, max_step=cap))
     opt.set_evaluator(av.BondHarmonic(list(springs), [0.0] * len(bonds)))
     opt.add_criterion(av.ForceConverged(1e-10, 1e-10, 1e-10, 1e-10, 1e-12))
     result = opt.run(frame, budget)
@@ -48,7 +48,17 @@ def minimize(xyz, tags, fixed, bonds, mass, alpha, budget, cap=None):
     forces = np.column_stack([out["f" + c] for c in "xyz"])
     mask = np.array(fixed, dtype=bool)
     np.testing.assert_array_equal(positions[mask], np.asarray(xyz)[mask])
-    return result, positions, forces, frame.meta["energy"], frame.meta["stress"]
+    state = positions, forces, frame.meta["energy"], frame.meta["stress"]
+    if backend == "cuda":
+        cpu, *reference = minimize(
+            xyz, tags, fixed, bonds, mass, alpha, budget, cap, backend="cpu"
+        )
+        assert result.iterations == cpu.iterations
+        assert result.converged == cpu.converged
+        assert result.stop_reason == cpu.stop_reason
+        for observed, expected in zip(state, reference, strict=True):
+            np.testing.assert_allclose(observed, expected, rtol=1e-9, atol=0)
+    return result, *state
 
 
 def trajectory():
