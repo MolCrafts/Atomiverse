@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -34,14 +35,14 @@ def pin(case, parameters, acc, vipea=False):
     )
     if not version or banner not in out or not converged or "FAILED" in out.upper():
         raise ValueError(f"{case}: expected converged IPEA-xTB output")
-    record = dict(
-        case=case.name,
-        xtb=version[1],
-        banner=banner,
-        command=cmd,
-        xyz_angstrom=xyz[2:],
-        iterations=int(converged[1]),
-    )
+    record = {
+        "case": case.name,
+        "xtb": version[1],
+        "banner": banner,
+        "command": cmd,
+        "xyz_angstrom": xyz[2:],
+        "iterations": int(converged[1]),
+    }
     if vipea:
         for key in ("IP", "EA"):
             record[key + "_eV"] = float(
@@ -70,7 +71,20 @@ def pin(case, parameters, acc, vipea=False):
             "dispersion energy",
         ):
             record[label + "_Eh"] = float(out.split(label)[1].split()[0])
-    print(json.dumps(record, allow_nan=False))
+    return record
+
+
+@contextmanager
+def staged_ipea(parameters):
+    """Select the verified IPEA file under xtb's GFN1 lookup name."""
+    with tempfile.TemporaryDirectory() as directory:
+        staged = Path(directory) / "param_gfn1-xtb.txt"
+        shutil.copyfile(parameters, staged)
+        if hashlib.sha256(staged.read_bytes()).hexdigest() != (
+            "08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122"
+        ):
+            raise ValueError("unexpected IPEA parameters")
+        yield directory
 
 
 if __name__ == "__main__":
@@ -90,14 +104,10 @@ if __name__ == "__main__":
     ]
     if args.include_methane:
         cases += ["ch4_ipea", "ch4_ipea_offeq_grad"]
-    with tempfile.TemporaryDirectory() as directory:
-        staged = Path(directory) / "param_gfn1-xtb.txt"
-        shutil.copyfile(args.parameters, staged)
-        if hashlib.sha256(staged.read_bytes()).hexdigest() != (
-            "08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122"
-        ):
-            parser.error("unexpected IPEA parameters")
+    with staged_ipea(args.parameters) as directory:
         for name in cases:
-            pin(args.inputs / name, directory, args.acc)
+            record = pin(args.inputs / name, directory, args.acc)
+            print(json.dumps(record, allow_nan=False))
         if args.include_vipea:
-            pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+            record = pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+            print(json.dumps(record, allow_nan=False))

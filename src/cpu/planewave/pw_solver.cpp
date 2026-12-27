@@ -108,11 +108,7 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
       dispersion(dispersion_in) {
     internal::validate_dispersion(dispersion, xc);
-    if (potentials.empty()
-        || std::any_of(potentials.begin(), potentials.end(),
-                       [](const auto& p) { return !p; }))
-        throw std::invalid_argument(
-            "PW: non-null norm-conserving potentials are required");
+    internal::validate_nc_providers(potentials, "PW");
 }
 
 namespace internal {
@@ -342,6 +338,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
             ws.rho_spin_G_old[s].resize({ng});
             ws.V_xc_spin_G[s].resize({ng});
         }
+        // A uniform empty-spin guess can converge to a different magnetic
+        // state across infinitesimal strains. Use QE's GTH atomic seed.
+        if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
+            && smearing == electronic::Smearing::methfessel_paxton
+            && mp_order == 1)
+            internal::seed_gth_spin_density(prob, potentials, ws);
         // Seed spin densities by splitting the atomic total density.
         const AccReal fa =
             (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);

@@ -303,6 +303,38 @@ likewise treats `voronoi_volume` as a static input).
 
 ### Code
 
+Use a snapshot of the bulk electrode alone. Every row participates in the
+tessellation, including any ions you leave in the frame. The returned list
+follows row order and uses Å³ regardless of the declared physical units.
+For example, three sites with unequal periodic spacing divide this box
+into slabs of widths 3.5, 2.5 and 4 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import VoronoiVolume, units
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 2., 5.]))
+for axis in "yz":
+    atoms.insert(axis, np.full(3, 2.))
+frame["atoms"] = atoms
+frame.box = molpy.Box.ortho([10., 4., 4.])
+units.annotate(frame, "metal")
+volumes = VoronoiVolume().volumes(frame)
+np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
+```
+
+Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
+and positive edge lengths. All coordinates must be finite. A NaN or
+infinity raises `ValueError` with the zero-based index of the offending row.
+Sites closer than 1e-6 Å including periodic
+images raise `RuntimeError` with both row indices. The calculation leaves
+the frame unchanged and needs no MD driver.
+
+In C++, map bulk volumes to the corresponding rows of the run frame.
+
 ```cpp
 // 1. Site volumes from the bulk electrode crystal (MetalWalls workflow):
 //    bulk FCC Au 2x2x2, a0 = 4.07 Å, box = cubic(2*a0).

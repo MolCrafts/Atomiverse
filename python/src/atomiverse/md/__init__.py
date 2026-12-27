@@ -72,6 +72,13 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
     return types
 
 
+#: Components that couple the atoms to a solid; absent from a build without FEM.
+_SOLID_TYPES = tuple(
+    getattr(_cpp, name)
+    for name in ("ContinuumTie", "ElasticSolid")
+    if hasattr(_cpp, name)
+)
+
 #: The live (borrowed) components of thermostatted NEMD, by device.
 _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
 _CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
@@ -471,6 +478,8 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
+        ``ElasticSolid`` and ``ContinuumTie`` (borrowed, CPU only) move a solid
+        with the atoms; see ``help(atomiverse.multiscale)``.
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
@@ -481,9 +490,21 @@ class MD:
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
-        Register each observer instance once. Each electrode type must
-        occur in the Frame. These live components require a charge
-        column and cannot be serialized into an MPI task.
+        Register each observer instance once. Each type selected by the
+        solver must occur in the Frame and be registered once. Use
+        ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
+        This disables neutrality projection even with mixed controls.
+        After ``run(frame, 0)`` or a step, read site charges from
+        ``frame["atoms"]["charge"]`` and floating potentials [V] from
+        ``electrode_potential(group)`` in zero-based registration order.
+
+        ``ElectrodeChargeObserver`` sums current charges by distinct ``type_id``
+        at step end, with or without a solver. Absent types give zero.
+        The observer returns totals in the driver's run units. The first
+        three totals in ``frame.meta["electrode_charge"]`` use the Frame's
+        source units.
+        These live components require a charge column and cannot be serialized
+        into an MPI task.
         """
         local = isinstance(
             component,
@@ -502,6 +523,7 @@ class MD:
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
             _cpp.ElastanceObserver,
+            _cpp.ElectrodeChargeObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
@@ -510,12 +532,14 @@ class MD:
             _cpp.FixShake,
             _cpp.FixRattle,
             _cpp.FixLincs,
+            *_SOLID_TYPES,
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, PotentialProfile, a fixed LJ wall, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr or ElastanceObserver, got "
+                "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
+                "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -525,6 +549,8 @@ class MD:
             )
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
+        if isinstance(component, _SOLID_TYPES):
+            self._require_same_device(type(component).__name__, "cpu")
         if configurational:
             self._require_same_device(
                 "ConfigurationalTemperature",
@@ -592,6 +618,8 @@ class MD:
           refuses a second thermostat beside it; the result is simply
           double-thermostatted.
         """
+        if isinstance(component, _cpp.FixGravity) and self.device != "cpu":
+            raise ValueError("FixGravity requires local CPU MD")
         if isinstance(component, _cpp.FixOscillatingEfield) and self.device != "cpu":
             raise ValueError("FixOscillatingEfield requires local CPU MD")
         method_device = getattr(component, "device", None)
@@ -742,10 +770,10 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator or ``PotentialProfile`` is registered and *frame* has no
-        per-atom ``charge``
-        column [e]: once the frame reaches C++ a missing column is
-        indistinguishable from deliberate zeros, so it is caught here.
+        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        and *frame* has no per-atom ``charge`` column. Supply charges in the
+        Frame's source units. After import, a missing column is
+        indistinguishable from deliberate zeros.
         Insert an explicit zero column to mean zero.
 
         A completed run freezes driver registration. For a borrowed
@@ -826,7 +854,10 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
+    _cpp.FixSpringSelf,
+    _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
