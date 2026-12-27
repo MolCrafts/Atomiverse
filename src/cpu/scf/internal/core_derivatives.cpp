@@ -96,10 +96,10 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
                 const auto& C = nuclei[c];
                 if (C.Z == 0)
                     continue;
-                double ac[3];
+                double nucleus[3];
                 for (int x = 0; x < 3; ++x)
-                    ac[x] = C.pos[x] - A.center[x];
-                integrate(B.l + 1, order, z, p, origin, ab, ac,
+                    nucleus[x] = C.pos[x] - A.center[x];
+                integrate(B.l + 1, order, z, p, origin, ab, nucleus,
                           -C.Z * 2 * pi / z * fac, [&](const Recurrence& root) {
                               for (int ia = 0; ia < A.n_cart; ++ia)
                                   for (int ib = 0; ib < B.n_cart; ++ib) {
