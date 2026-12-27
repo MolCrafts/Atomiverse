@@ -1,12 +1,12 @@
 """Time matched public Verlet calls from one equilibrated LJ liquid."""
 
+import argparse
 import json
 import os
 from time import perf_counter
 
 import atomiverse as av
 import numpy as np
-from lammps import lammps
 from replay import DT, system
 
 N = 36**3
@@ -36,7 +36,20 @@ thermo_modify norm no
 """
 
 
-def benchmark(sim):
+def timed_run(x, v, steps, device):
+    md, frame = system(x, v, np.ones(N), SIDE, None, pair=True, device=device)
+    md.set_thermostat(av.Langevin(1, 1.5, 1, DT, 1327))
+    md.set_run_span(0, steps)
+    start = perf_counter()
+    md.run(frame, steps)
+    elapsed = perf_counter() - start
+    pe = frame.meta["energy"]
+    if not np.isfinite(pe):
+        raise ValueError("nonfinite liquid energy")
+    return elapsed, pe, md.profile()
+
+
+def benchmark(sim, save):
     if (
         sim.version() != 20250722
         or sim.extract_setting("world_size") != 1
@@ -56,7 +69,8 @@ def benchmark(sim):
         delay=0,
         every=1,
         check=True,
-        T=1,
+        T_start=1,
+        T_stop=1.5,
         damp=1,
         seed=1327,
         integrator="Verlet",
@@ -68,16 +82,14 @@ def benchmark(sim):
     sim.commands_string(DECK + "velocity all create 1 5317\nrun 1000 post no")
     initial = {k: sim.gather_atoms(k, 1, 3) for k in "xv"}
     x, v = (np.ctypeslib.as_array(initial[k]).reshape(N, 3) for k in "xv")
+    if save:
+        np.savez(save, x=x, v=v)
     times = []
     # Reinitialize after warmup so both timed trajectories start at the same
     # coordinates and velocities despite different random streams.
     for steps in (300, 0, 100, 100, 100, 100, 100):
-        md, frame = system(x, v, np.ones(N), SIDE, 1, pair=True)
-        start = perf_counter()
-        md.run(frame, steps)
-        cpu = perf_counter() - start
-        profile = md.profile()
-        sim.commands_string(DECK)
+        cpu, pe, profile = timed_run(x, v, steps, "cpu")
+        sim.commands_string(DECK + "unfix bath\nfix bath all langevin 1 1.5 1 1327")
         for k, values in initial.items():
             sim.scatter_atoms(k, 1, 3, values)
         start = perf_counter()
@@ -86,7 +98,6 @@ def benchmark(sim):
         completed = int(sim.get_thermo("step"))
         if profile["steps"] != steps or completed != steps:
             raise ValueError((profile["steps"], completed, steps))
-        pe = frame.meta["energy"]
         ref = sim.get_thermo("pe")
         if not np.isfinite([pe, ref]).all():
             raise ValueError("nonfinite liquid energy")
@@ -125,5 +136,38 @@ def benchmark(sim):
 
 
 if __name__ == "__main__":
-    with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
-        benchmark(sim)
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--save", help="save equilibrated liquid to NPZ")
+    mode.add_argument("--gpu", help="time both backends from saved NPZ")
+    args = parser.parse_args()
+    if args.gpu:
+        with np.load(args.gpu) as data:
+            x, v = data["x"], data["v"]
+        print(
+            json.dumps(
+                dict(atoms=N, load_before=os.getloadavg(), atomiverse=av.__version__)
+            ),
+            flush=True,
+        )
+        for steps in (300, 100, 100, 100, 100, 100):
+            for device in ("cpu", "cuda"):
+                elapsed, pe, _ = timed_run(x, v, steps, device)
+                print(
+                    json.dumps(
+                        dict(
+                            atoms=N,
+                            steps=steps,
+                            device=device,
+                            t_s=elapsed,
+                            pe=pe,
+                            load=os.getloadavg(),
+                        )
+                    ),
+                    flush=True,
+                )
+    else:
+        from lammps import lammps
+
+        with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
+            benchmark(sim, args.save)
