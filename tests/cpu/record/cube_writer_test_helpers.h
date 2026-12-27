@@ -14,9 +14,11 @@
 #pragma once
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -35,6 +37,12 @@
 
 namespace atv_test {
 namespace record {
+
+// Parallel test runs share the temporary directory and overwrite each step.
+inline std::filesystem::path cube_path(const std::string& stem) {
+    return std::filesystem::temp_directory_path()
+           / (stem + "_" + std::to_string(::getpid()) + ".cube");
+}
 
 inline ATV::cpu::Frame make_h2(double bond_length) {
     using namespace ATV;

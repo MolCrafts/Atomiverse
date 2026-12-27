@@ -41,7 +41,7 @@ TEST(DensityCubeWriter, LaunchWritesDensityIntegratingToElectronCount) {
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};
     auto handle = scf.result_handle();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_h2.cube";
+    const auto tmp = cube_test::cube_path("atv_rho_h2");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
 
@@ -76,7 +76,7 @@ TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState) {
     // 1e-6 precision.
     cube_test::expect_oracle_separates_iterations();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_steps.cube";
+    const auto tmp = cube_test::cube_path("atv_rho_steps");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};
