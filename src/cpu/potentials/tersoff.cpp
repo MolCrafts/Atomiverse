@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/potentials/tersoff.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <numbers>
 #include <sstream>
@@ -181,32 +182,37 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
     struct Gradient {
         double radial_j, radial_k, angular;
     };
+    std::atomic<bool> invalid_distance{false};
     md::ForcePass pass(ctx);
     pass.for_each_chunk(pl.inum, [&](int chunk, int begin, int end,
                                      md::ForceRows rows) {
         double energy = 0;
         md::Voigt6 vir;
         constexpr int batch = 64;
-        Leg first[batch], overflow[batch];
+        Leg first[batch];
         Gradient cache[batch];
         for (int ii = begin; ii < end; ++ii) {
             const int i = pl.ilist[ii], nn = pl.numneigh[i];
             const auto* center =
                 table_.data() + index_[species[i]] * count_ * count_;
             Vec3 fi = Vec3::zeros();
-            auto gather = [&](int& cursor, Leg* legs) {
-                int size = 0;
-                while (cursor < nn && size < batch) {
+            auto next_leg = [&](int& cursor, Leg& leg) {
+                while (cursor < nn) {
                     const int j = pl.neighbors[pl.firstneigh[i] + cursor++];
                     const Vec3 d{x[j] - x[i], y[j] - y[i], z[j] - z[i]};
                     const double sq = d.norm_squared();
                     if (sq >= range2)
                         continue;
                     const double r = std::sqrt(sq);
-                    legs[size++] = {j,           index_[species[j]], d,
-                                    d * (1 / r), r + shift_,         1 / r};
+                    if (r == 0 || r + shift_ <= 0) {
+                        invalid_distance.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    leg = {j,           index_[species[j]], d,
+                           d * (1 / r), r + shift_,         1 / r};
+                    return true;
                 }
-                return size;
+                return false;
             };
             auto scatter = [&](const Leg& leg, const Vec3& force) {
                 if constexpr (Forces) {
@@ -220,7 +226,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
                                  force.x(), force.y(), force.z());
             };
             int cursor = 0;
-            const int size = gather(cursor, first);
+            int size = 0;
+            while (size < batch && next_leg(cursor, first[size]))
+                ++size;
             // Keep the first short row resident. For unusually long rows,
             // replay the tail for each directed bond, using bounded storage.
             auto bond = [&](const Leg& a) {
@@ -246,11 +254,13 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
                         radial = rep * (p.lambda1 * fc - df);
                 }
                 double zeta = 0;
+                // Resolve dq/da and dq/db in the two unit-vector directions.
+                // The cross coefficient is shared before division by each physical length.
                 auto environment = [&](const Leg& b, Gradient& grad) {
                     const Triple& t = triples[b.type];
                     if (b.atom == j || b.r >= t.cut) {
                         grad = {};
-                        return;
+                        return 0.0;
                     }
                     const auto [fk, dfk] = t.cutoff<derivatives>(b.r);
                     const double cosine = a.u.dot(b.u), h = t.h - cosine;
@@ -267,7 +277,6 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
                         L = t.m == 3 ? 3 * t.lambda3 * w * w : t.lambda3;
                     }
                     const double q = fk * g * e;
-                    zeta += q;
                     if constexpr (derivatives) {
                         const double angular =
                             -2 * t.gamma * ratio * h / denom * fk * e;
@@ -275,16 +284,15 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
                                 dfk * g * e - q * L - angular * cosine * b.inv,
                                 angular};
                     }
+                    return q;
                 };
                 for (int k = 0; k < size; ++k)
-                    environment(first[k], cache[k]);
+                    zeta += environment(first[k], cache[k]);
                 int tail = cursor;
-                while (tail < nn) {
-                    int n = gather(tail, overflow);
-                    Gradient unused;
-                    for (int k = 0; k < n; ++k)
-                        environment(overflow[k], unused);
-                }
+                Leg b;
+                Gradient grad;
+                while (next_leg(tail, b))
+                    zeta += environment(b, grad);
                 const auto [bij, slope] = p.order<derivatives>(zeta);
                 const double attr = -0.5 * p.B * std::exp(-p.lambda2 * a.r);
                 energy += fc * attr * bij;
@@ -303,13 +311,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
                         for (int k = 0; k < size; ++k)
                             apply(first[k], cache[k]);
                         tail = cursor;
-                        while (tail < nn) {
-                            int n = gather(tail, overflow);
-                            for (int k = 0; k < n; ++k) {
-                                Gradient grad;
-                                environment(overflow[k], grad);
-                                apply(overflow[k], grad);
-                            }
+                        while (next_leg(tail, b)) {
+                            environment(b, grad);
+                            apply(b, grad);
                         }
                     }
                     scatter(a, fj);
@@ -318,12 +322,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
             for (int j = 0; j < size; ++j)
                 bond(first[j]);
             int next = cursor;
-            Leg extra[batch];
-            while (next < nn) {
-                int n = gather(next, extra);
-                for (int j = 0; j < n; ++j)
-                    bond(extra[j]);
-            }
+            Leg extra;
+            while (next_leg(next, extra))
+                bond(extra);
             if constexpr (Forces) {
                 rows.fx[i] += fi.x();
                 rows.fy[i] += fi.y();
@@ -332,6 +333,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const {
         }
         pass.store(chunk, energy, vir);
     });
+    if (invalid_distance)
+        throw std::invalid_argument(
+            "Tersoff: physical and shifted distances must be positive");
     const double energy = pass.energy();
     f.meta.get(kEnergy) += energy;
     f.meta.get(kEnergyPair) += energy;
