@@ -110,6 +110,7 @@
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping
 ::: ATV::pw::Dispersion
+::: ATV::pw::TS
 ::: ATV::pw::kD2PbeScale
 ::: ATV::pw::kD2QeCutoffBohr
 ::: ATV::scf::RTSample

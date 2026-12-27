@@ -1,5 +1,5 @@
 /// @file python/bind_pw.cpp
-/// @brief Plane-wave DFT bindings backed directly by cpu::pw::PW.
+/// @brief Plane-wave DFT bindings for the native PW methods.
 ///
 /// **Plane-wave DFT** solves the Kohn-Sham equations of density-functional
 /// theory — the one-electron eigenvalue problem whose orbitals reproduce the
@@ -70,6 +70,10 @@
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/device/compat/cuda_runtime.h"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 
 namespace {
 
@@ -151,6 +155,28 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
     return work;
 }
 
+// Python always uses the built-in plan. Check the mutable filling at
+// each solve so a later knob change cannot select host-stepped SCF.
+template <class Method>
+void validate_execution(const Method& solver) {
+#ifdef ATV_HAS_CUDA
+    if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>) {
+#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+        throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
+#else
+        if (solver.k_mesh != 1 || solver.max_iter <= 0
+            || (solver.smearing != Smearing::fermi_dirac
+                && !(solver.spin_polarized
+                     && solver.smearing == Smearing::none)))
+            throw std::invalid_argument(
+                "CudaPW requires resident SCF: use k_mesh=1, max_iter > 0 "
+                "and smearing='fermi_dirac' or fixed spin occupations "
+                "(spin_polarized=True, smearing='none').");
+#endif
+    }
+#endif
+}
+
 /// @brief Run one plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
@@ -170,7 +196,9 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
 ///         `PW::forces`: odd valence-electron count on the
 ///         restricted fixed-occupation path, incompatible multiplicity
 ///         parity, empty frame.
-ForceArray pw_forces(PW& solver, nb::object frame_obj) {
+template <class Method>
+ForceArray pw_forces(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::vector<double> flat;
@@ -206,7 +234,9 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
 /// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
 ///         path, incompatible multiplicity parity, empty frame.
-VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
+template <class Method>
+VectorArray pw_cell_stress(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::array<double, 6> stress{};
@@ -228,167 +258,12 @@ auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method,
     return self.compute(method, work);
 }
 
-} // namespace
-#endif // ATV_HAS_PW
-
-/// @brief Register the plane-wave classes on the `_atomiverse` module.
-///        Everything below is compiled only with `ATV_BUILD_PW=ON`, so on any
-///        other build the module carries no `PW` attribute — which is what
-///        `atomiverse.pw` probes for before populating its `__all__`.
-/// @param m The nanobind module under construction.
-void bind_pw(nb::module_& m) {
-
-#ifdef ATV_HAS_PW
-    using ATV::cpu::pw::BerryPolarization;
-    using ATV::cpu::pw::BerryPolarizationResult;
-    nb::class_<BerryPolarizationResult>(
-        m, "BerryPolarizationResult",
-        "Owned Berry phases and polarization in the direct lattice basis.")
-        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
-                "Electronic phase [rad], averaged over spins.")
-        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
-                "Spin-summed electronic contribution [e].")
-        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
-                "Unreduced ionic sum in all directions [e].")
-        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
-                "Centered total [e], period 2 for restricted even valences, 1 "
-                "otherwise.")
-        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
-                "Cartesian dipole from selected directions [e Angstrom].")
-        .def_ro("computed", &BerryPolarizationResult::computed,
-                "Directions included in the total.")
-        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
-                "Whether the density converged.")
-        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
-                "SCF energy [Ry].");
-    nb::class_<BerryPolarization>(m, "BerryPolarization",
-                                  "Formal polarization for fixed-occupation "
-                                  "insulators. Requires a resolved gap across "
-                                  "the sampled strings and spins.")
-        .def(nb::init<>())
-        .def_rw("k_perp", &BerryPolarization::k_perp,
-                "Transverse mesh size per axis (>= 1).")
-        .def_rw("k_string", &BerryPolarization::k_string,
-                "Points per string excluding the repeated endpoint (>= 2).")
-        .def_rw("directions", &BerryPolarization::directions,
-                "Three lattice-axis flags. Omitted phases and totals are zero.")
-        .def(
-            "compute",
-            [](const BerryPolarization& berry, const PW& method,
-               nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                const auto work = periodic_frame(*ref);
-                nb::gil_scoped_release release;
-                return berry.compute(method, work);
-            },
-            nb::arg("method"), nb::arg("frame"),
-            "Run SCF and frozen-potential strings without writing to the "
-            "periodic Frame. Restricted calculations require an even number "
-            "of valence electrons. Increase ecut_ry if the basis cannot fit "
-            "the SCF bands or an extra empty band on the strings.");
-
-    nb::class_<PWResult>(m, "PWResult",
-                         "Result of a plane-wave DFT calculation.")
-        .def_prop_ro(
-            "energy", [](const PWResult& r) { return r.energy; },
-            "Total energy [Ry]. With metallic smearing this is the Mermin "
-            "free energy E - TS, the quantity the forces and stress are the "
-            "derivatives of.")
-        .def_prop_ro(
-            "energy_ha", [](const PWResult& r) { return r.energy_ha; },
-            "The same total energy in Hartree (1 Ha = 2 Ry).")
-        .def_prop_ro(
-            "converged", [](const PWResult& r) { return r.converged; },
-            "Whether SCF converged within max_iter.")
-        .def_prop_ro(
-            "iterations", [](const PWResult& r) { return r.iterations; },
-            "Number of SCF iterations taken.")
-        .def_prop_ro(
-            "magnetization", [](const PWResult& r) { return r.magnetization; },
-            "Collinear magnetization N_up - N_down [electrons]. Exactly 0 on "
-            "a restricted (spin_polarized = False) run. With fixed "
-            "occupations it is exactly multiplicity - 1; with metallic "
-            "smearing it is self-consistent and need not be an integer.")
-        .def_prop_ro(
-            "e_fermi", [](const PWResult& r) { return r.e_fermi; },
-            "Fermi level [Ry] — the chemical potential the smearing search "
-            "converged to. 0 with fixed occupations, which have no such "
-            "search.")
-        .def_prop_ro(
-            "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
-            "Electron count sum(w f) recovered from the occupations of the "
-            "last iteration — the sanity check on the Fermi-level search. 0 "
-            "on the fixed-occupation path, which never runs one.")
-        .def_prop_ro(
-            "e_entropy", [](const PWResult& r) { return r.e_entropy; },
-            "The -TS term [Ry] already included in `energy`. Nonzero only "
-            "with metallic smearing: fractional occupations carry an "
-            "electronic entropy, fixed ones do not.")
-        .def_prop_ro(
-            "n_kpts", [](const PWResult& r) { return r.n_kpts; },
-            "Total Monkhorst-Pack k-points of this run (the k_mesh**3 set "
-            "after symmetry-free generation); k_mesh = 1 is the Gamma point "
-            "alone.")
-        .def("__repr__", [](const PWResult& r) {
-            std::string conv = r.converged ? "converged" : "NOT converged";
-            return "PWResult(" + conv + ", E=" + std::to_string(r.energy)
-                   + " Ry, iters=" + std::to_string(r.iterations) + ")";
-        });
-
-    using ATV::cpu::pw::GthPseudopotential;
-    using ATV::cpu::pw::UpfPseudopotential;
+template <class PW>
+void bind_method(nb::module_& m, const char* name) {
     using ATV::electronic::NormConservingPotential;
-    nb::class_<NormConservingPotential>(m, "NormConservingPotential")
-        .def_prop_ro("atomic_number", &NormConservingPotential::atomic_number)
-        .def_prop_ro("valence", &NormConservingPotential::valence);
-    nb::class_<GthPseudopotential, NormConservingPotential>(
-        m, "GthPseudopotential")
-        .def(
-            "__init__",
-            [](GthPseudopotential* self, int z, const std::string& name) {
-                new (self)
-                    GthPseudopotential(static_cast<molrs::Element>(z), name);
-            },
-            nb::arg("atomic_number"), nb::arg("name"));
-    nb::class_<UpfPseudopotential, NormConservingPotential>(
-        m, "UpfPseudopotential")
-        .def(nb::init<const std::string&>(), nb::arg("path"));
-
     using ATV::pw::D2;
-    using Elements = std::map<int, std::pair<double, double>>;
-    nb::class_<D2>(
-        m, "D2",
-        "Periodic Grimme D2. Pass as PW(dispersion=...). PW validates the "
-        "scale, cutoff and overrides at construction.")
-        .def(
-            "__init__",
-            [](D2* self, double scale, double cutoff_bohr,
-               const Elements& elements) {
-                D2 model{scale, cutoff_bohr, {}};
-                for (const auto& [z, pair] : elements)
-                    model.elements.try_emplace(z, pair.first, pair.second);
-                new (self) D2(std::move(model));
-            },
-            nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
-            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
-            nb::arg("elements") = Elements{})
-        .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
-        .def_ro("cutoff_bohr", &D2::cutoff_bohr,
-                "Inclusive image cutoff [Bohr].")
-        .def_prop_ro(
-            "elements",
-            [](const D2& model) {
-                Elements pairs;
-                for (const auto& [z, element] : model.elements)
-                    pairs.emplace(
-                        z, std::pair{element.c6_ry_bohr6, element.radius_bohr});
-                return pairs;
-            },
-            "Copy of overrides keyed by atomic number (1..86), each a pair "
-            "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
-
     nb::class_<PW>(
-        m, "PW",
+        m, name,
         "Plane-wave density-functional theory (DFT) for a periodic cell: the "
         "Kohn-Sham orbitals are expanded in plane waves e^{i(k+G)r}, the "
         "basis a periodic system asks for. The pseudopotentials, cutoff, "
@@ -396,6 +271,9 @@ void bind_pw(nb::module_& m) {
         "the SCF knobs are plain writable members (there is no PWConfig bag "
         "and no factory). Construct, then build(frame) / run(frame) / "
         "forces(frame) / stress(frame).\n\n"
+        "CudaPW requires CUDA 12.4+, k_mesh=1 and max_iter > 0. Set "
+        "smearing='fermi_dirac' before solving. Fixed occupations require "
+        "spin_polarized=True and exclude TS.\n\n"
         "Every entry point reads the frame's per-atom 'atomic_number' column "
         "[Z], the positions [A] and the box, and refuses a frame with no box.")
         .def(
@@ -404,24 +282,37 @@ void bind_pw(nb::module_& m) {
                std::vector<std::shared_ptr<const NormConservingPotential>>
                    potentials,
                double ecut_ry, int k_mesh, const std::string& xc,
-               const D2* dispersion) {
-                new (self)
-                    PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc),
-                       dispersion ? ATV::pw::Dispersion{*dispersion}
-                                  : ATV::pw::Dispersion{});
+               nb::object dispersion) {
+                ATV::pw::Dispersion model;
+                if (nb::isinstance<ATV::pw::TS>(dispersion))
+                    model = nb::cast<ATV::pw::TS>(dispersion);
+                else if (!dispersion.is_none()) {
+                    if (!nb::isinstance<D2>(dispersion))
+                        throw nb::type_error(
+                            "dispersion must be D2, TS or None");
+                    model = nb::cast<D2>(dispersion);
+                }
+                new (self) PW(std::move(potentials), ecut_ry, k_mesh,
+                              xc_from_name(xc), std::move(model));
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             nb::arg("dispersion") = nb::none(),
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2 "
+            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
+            "TS() for self-consistent restricted Gamma PBE dispersion, "
             "or leave it None to omit dispersion. For Slater exchange, select "
             "xc='PZ81' "
             "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
         .def_prop_ro(
             "dispersion",
-            [](const PW& pw) { return std::get_if<D2>(&pw.dispersion); },
-            "Periodic D2 model or None.")
+            [](const PW& pw) -> nb::object {
+                if (const auto* ts = std::get_if<ATV::pw::TS>(&pw.dispersion))
+                    return nb::cast(*ts, nb::rv_policy::copy);
+                return nb::cast(std::get_if<D2>(&pw.dispersion),
+                                nb::rv_policy::copy);
+            },
+            "Periodic D2 or TS model or None.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
@@ -520,6 +411,7 @@ void bind_pw(nb::module_& m) {
         .def(
             "run",
             [](PW& solver, nb::object frame_obj) {
+                validate_execution(solver);
                 auto fref = borrow_molpy_frame(frame_obj);
                 ATV::cpu::Frame work = periodic_frame(*fref);
                 PWResult result;
@@ -543,7 +435,7 @@ void bind_pw(nb::module_& m) {
             "(set spin_polarized, or a smearing), when multiplicity and the "
             "electron count have incompatible parity, or Frame species differ "
             "from the provider atomic number.")
-        .def("forces", &pw_forces, nb::arg("frame"),
+        .def("forces", &pw_forces<PW>, nb::arg("frame"),
              "Run one SCF and return the analytic ionic forces F = -dE/dR as "
              "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
              "ion-ion + Kleinman-Bylander nonlocal, computed from the "
@@ -555,7 +447,7 @@ void bind_pw(nb::module_& m) {
              "when the restricted fixed-occupation path is asked for an odd "
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
-        .def("stress", &pw_cell_stress, nb::arg("frame"),
+        .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
              "Run one SCF and return the compression-positive cell stress "
              "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
              "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
@@ -576,6 +468,188 @@ void bind_pw(nb::module_& m) {
             "Before the first solve this is a default PWResult (energy 0, "
             "converged "
             "False, iterations 0).");
+}
+
+} // namespace
+#endif // ATV_HAS_PW
+
+/// @brief Register the plane-wave classes on the `_atomiverse` module.
+///        Everything below is compiled only with `ATV_BUILD_PW=ON`, so on any
+///        other build the module carries no `PW` attribute — which is what
+///        `atomiverse.pw` probes for before populating its `__all__`.
+/// @param m The nanobind module under construction.
+void bind_pw(nb::module_& m) {
+
+#ifdef ATV_HAS_PW
+    using ATV::cpu::pw::BerryPolarization;
+    using ATV::cpu::pw::BerryPolarizationResult;
+    nb::class_<BerryPolarizationResult>(
+        m, "BerryPolarizationResult",
+        "Owned Berry phases and polarization in the direct lattice basis.")
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
+                "Electronic phase [rad], averaged over spins.")
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
+                "Spin-summed electronic contribution [e].")
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
+                "Unreduced ionic sum in all directions [e].")
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
+                "Centered total [e], period 2 for restricted even valences, 1 "
+                "otherwise.")
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
+                "Cartesian dipole from selected directions [e Angstrom].")
+        .def_ro("computed", &BerryPolarizationResult::computed,
+                "Directions included in the total.")
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
+                "Whether the density converged.")
+        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
+                "SCF energy [Ry].");
+    nb::class_<BerryPolarization>(m, "BerryPolarization",
+                                  "Formal polarization for fixed-occupation "
+                                  "insulators. Requires a resolved gap across "
+                                  "the sampled strings and spins.")
+        .def(nb::init<>())
+        .def_rw("k_perp", &BerryPolarization::k_perp,
+                "Transverse mesh size per axis (>= 1).")
+        .def_rw("k_string", &BerryPolarization::k_string,
+                "Points per string excluding the repeated endpoint (>= 2).")
+        .def_rw("directions", &BerryPolarization::directions,
+                "Three lattice-axis flags. Omitted phases and totals are zero.")
+        .def(
+            "compute",
+            [](const BerryPolarization& berry, const PW& method,
+               nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return berry.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and frozen-potential strings without writing to the "
+            "periodic Frame. Restricted calculations require an even number "
+            "of valence electrons. Increase ecut_ry if the basis cannot fit "
+            "the SCF bands or an extra empty band on the strings.");
+
+    nb::class_<PWResult>(m, "PWResult",
+                         "Result of a plane-wave DFT calculation.")
+        .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
+                "Explicit TS correction included in the total [Ha], zero "
+                "without TS.")
+        .def_ro("ts_volumes", &PWResult::ts_volumes,
+                "Effective volumes [Bohr³] in atom order, empty without TS.")
+        .def_ro("ts_ratios", &PWResult::ts_ratios,
+                "Effective/free volume ratios in atom order, empty without TS.")
+        .def_prop_ro(
+            "energy", [](const PWResult& r) { return r.energy; },
+            "Total energy [Ry]. With metallic smearing this is the Mermin "
+            "free energy E - TS, the quantity the forces and stress are the "
+            "derivatives of.")
+        .def_prop_ro(
+            "energy_ha", [](const PWResult& r) { return r.energy_ha; },
+            "The same total energy in Hartree (1 Ha = 2 Ry).")
+        .def_prop_ro(
+            "converged", [](const PWResult& r) { return r.converged; },
+            "Whether SCF converged within max_iter.")
+        .def_prop_ro(
+            "iterations", [](const PWResult& r) { return r.iterations; },
+            "Number of SCF iterations taken.")
+        .def_prop_ro(
+            "magnetization", [](const PWResult& r) { return r.magnetization; },
+            "Collinear magnetization N_up - N_down [electrons]. Exactly 0 on "
+            "a restricted (spin_polarized = False) run. With fixed "
+            "occupations it is exactly multiplicity - 1; with metallic "
+            "smearing it is self-consistent and need not be an integer.")
+        .def_prop_ro(
+            "e_fermi", [](const PWResult& r) { return r.e_fermi; },
+            "Fermi level [Ry] — the chemical potential the smearing search "
+            "converged to. 0 with fixed occupations, which have no such "
+            "search.")
+        .def_prop_ro(
+            "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
+            "Electron count sum(w f) recovered from the occupations of the "
+            "last iteration — the sanity check on the Fermi-level search. 0 "
+            "on the fixed-occupation path, which never runs one.")
+        .def_prop_ro(
+            "e_entropy", [](const PWResult& r) { return r.e_entropy; },
+            "The -TS term [Ry] already included in `energy`. Nonzero only "
+            "with metallic smearing: fractional occupations carry an "
+            "electronic entropy, fixed ones do not.")
+        .def_prop_ro(
+            "n_kpts", [](const PWResult& r) { return r.n_kpts; },
+            "Total Monkhorst-Pack k-points of this run (the k_mesh**3 set "
+            "after symmetry-free generation); k_mesh = 1 is the Gamma point "
+            "alone.")
+        .def("__repr__", [](const PWResult& r) {
+            std::string conv = r.converged ? "converged" : "NOT converged";
+            return "PWResult(" + conv + ", E=" + std::to_string(r.energy)
+                   + " Ry, iters=" + std::to_string(r.iterations) + ")";
+        });
+
+    using ATV::cpu::pw::GthPseudopotential;
+    using ATV::cpu::pw::UpfPseudopotential;
+    using ATV::electronic::NormConservingPotential;
+    nb::class_<NormConservingPotential>(m, "NormConservingPotential")
+        .def_prop_ro("atomic_number", &NormConservingPotential::atomic_number)
+        .def_prop_ro("valence", &NormConservingPotential::valence);
+    nb::class_<GthPseudopotential, NormConservingPotential>(
+        m, "GthPseudopotential")
+        .def(
+            "__init__",
+            [](GthPseudopotential* self, int z, const std::string& name) {
+                new (self)
+                    GthPseudopotential(static_cast<molrs::Element>(z), name);
+            },
+            nb::arg("atomic_number"), nb::arg("name"));
+    nb::class_<UpfPseudopotential, NormConservingPotential>(
+        m, "UpfPseudopotential")
+        .def(nb::init<const std::string&>(), nb::arg("path"));
+
+    using ATV::pw::D2;
+    using Elements = std::map<int, std::pair<double, double>>;
+    nb::class_<D2>(
+        m, "D2",
+        "Periodic Grimme D2. Pass as PW(dispersion=...). PW validates the "
+        "scale, cutoff and overrides at construction.")
+        .def(
+            "__init__",
+            [](D2* self, double scale, double cutoff_bohr,
+               const Elements& elements) {
+                D2 model{scale, cutoff_bohr, {}};
+                for (const auto& [z, pair] : elements)
+                    model.elements.try_emplace(z, pair.first, pair.second);
+                new (self) D2(std::move(model));
+            },
+            nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
+            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
+            nb::arg("elements") = Elements{})
+        .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
+        .def_ro("cutoff_bohr", &D2::cutoff_bohr,
+                "Inclusive image cutoff [Bohr].")
+        .def_prop_ro(
+            "elements",
+            [](const D2& model) {
+                Elements pairs;
+                for (const auto& [z, element] : model.elements)
+                    pairs.emplace(
+                        z, std::pair{element.c6_ry_bohr6, element.radius_bohr});
+                return pairs;
+            },
+            "Copy of overrides keyed by atomic number (1..86), each a pair "
+            "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
+
+    using ATV::pw::TS;
+    nb::class_<TS>(
+        m, "TS",
+        "Self-consistent Tkatchenko–Scheffler dispersion for restricted Gamma "
+        "PBE with Fermi–Dirac occupations and UPF atomic densities.")
+        .def(nb::init<double>(),
+             nb::arg("shell_tolerance_ha") = TS{}.shell_tolerance_ha)
+        .def_ro("shell_tolerance_ha", &TS::shell_tolerance_ha,
+                "Absolute image-shell energy threshold [Ha].");
+
+    bind_method<PW>(m, "PW");
+#ifdef ATV_HAS_CUDA
+    bind_method<ATV::cuda::pw::PW>(m, "CudaPW");
+#endif
 
     using ATV::cpu::pw::BandsResult;
     nb::class_<BandsResult>(m, "BandsResult",
