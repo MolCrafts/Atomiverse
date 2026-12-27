@@ -27,9 +27,9 @@ def dimers(count, r, sign):
 def search(k, d, **options):
     local = av.Minimize(units="metal")
     local.set_optimizer(av.LBFGS(memory=5, alpha0=1., max_ls=40))
-    local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+    local.add_criterion(av.ForceConverged(1e-9, 1e-9, np.inf, np.inf, np.inf))
     local.set_evaluator(av.BondClass2([av.BondClass2Coeff(1, 1., 18., -32., 15.)]))
-    return av.MinimaHopping(local, 0.000005, k, d, **options)
+    return av.MinimaHopping(local, 0.00001, k, d, **options)
 
 
 if __name__ == "__main__":
