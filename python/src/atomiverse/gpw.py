@@ -1,4 +1,4 @@
-"""Periodic Gaussian and plane-wave DFT."""
+"""Periodic and isolated Gaussian and plane-wave DFT."""
 
 from atomiverse._binding import _cpp, require_domain
 
@@ -21,3 +21,6 @@ __all__ = [
     "DosResult",
     "integrate_dos_to",
 ]
+if hasattr(_cpp, "CudaGpwDft"):
+    CudaGpwDft = _cpp.CudaGpwDft
+    __all__.append("CudaGpwDft")

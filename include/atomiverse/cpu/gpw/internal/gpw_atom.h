@@ -64,6 +64,12 @@ struct GpwAtom {
             const GthPotential& pot, int z = 0);
 };
 
+/// @brief Require a 15 percent margin on each face of the isolated cell.
+/// @param edges Orthorhombic cell lengths [Bohr].
+/// @param reference Atoms with positions in Bohr.
+void validate_mt_cell(const std::array<double, 3>& edges,
+                      const std::vector<GpwAtom>& reference);
+
 /// @brief GPW cell [Bohr] from a Frame box [Å].
 ///
 /// GPW carries the cell as three edge lengths and builds its lattice images

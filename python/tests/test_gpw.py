@@ -410,3 +410,16 @@ def test_occupied_only_spectral_edges(h, spin):
     for result in (path, mesh):
         assert result.e_cbm_ha == result.e_vbm_ha
         assert result.gap_ha == 0
+
+
+def test_build_isolated_margin(h):
+    import atomiverse.gpw as gpw
+
+    methods = [GpwDft]
+    if hasattr(gpw, "CudaGpwDft"):
+        methods.append(gpw.CudaGpwDft)
+    for cls in methods:
+        method = cls([h], 80, "PBE", nonperiodic=True)
+        method.build(hydrogen())
+        with pytest.raises(ValueError, match="Centre the molecule"):
+            method.build(hydrogen(shift=-2.5))

@@ -113,9 +113,10 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     int diis_depth = 6;        ///< Pulay DIIS history depth.
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree] (Γ path).
-    bool nonperiodic = false;       ///< MT Poisson — not on device (throws).
-    bool local_pp_on_grid = true;   ///< collocate GTH local SR PP on grid.
-    bool use_ot = false;            ///< OT — not on device product (throws).
+    bool nonperiodic =
+        false; ///< Isolated MT Poisson for single-grid Gamma RKS.
+    bool local_pp_on_grid = true; ///< collocate GTH local SR PP on grid.
+    bool use_ot = false;          ///< OT — not on device product (throws).
     /// @brief Monkhorst–Pack subdivisions (CP2K convention). `{1,1,1}` is Γ
     ///        product path; any \(N_d>1\) selects multi-k DIIS.
     int k_mesh[3] = {1, 1, 1};

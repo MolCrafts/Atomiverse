@@ -308,16 +308,15 @@ double spin_contamination_s2(const RealMatrix& Ca, const RealMatrix& Cb,
     return sz * (sz + 1.0) + static_cast<double>(n_beta) - ov;
 }
 
-CollocateGridDesc to_coll(const UniformGrid& g, double eps_win = 1.0e-14) {
+CollocateGridDesc to_coll(const UniformGrid& g, double eps_win = 1.0e-14,
+                          bool periodic = true) {
     CollocateGridDesc d;
     for (int i = 0; i < 3; ++i) {
         d.n[i] = g.n[i];
         d.L[i] = g.L[i];
         d.origin[i] = g.origin[i];
     }
-    // CUDA GPW product rejects nonperiodic; collocate/integrate always
-    // sphere-window PBC (cuda-gpw-product-collocate-pbc).
-    d.periodic = true;
+    d.periodic = periodic;
     d.eps_win = eps_win;
     return d;
 }
@@ -1518,10 +1517,9 @@ void GpwDft::validate_slice_() const {
             + std::to_string(n_occ)
             + "), or set n_alpha/n_beta for collinear UKS");
     }
-    if (nonperiodic)
-        throw std::invalid_argument(
-            "cuda::gpw::GpwDft: nonperiodic (Martyna–Tuckerman) Poisson has no "
-            "device path yet — set nonperiodic=false or use cpu::gpw::GpwDft.");
+    if (nonperiodic && (is_uks() || uses_kpath() || ngrids != 1))
+        throw std::invalid_argument("cuda::gpw::GpwDft: isolated MT requires "
+                                    "fixed-occupation Gamma RKS with ngrids=1");
     if (use_ot)
         throw std::invalid_argument(
             "cuda::gpw::GpwDft: OT minimizer is not on the first CUDA product "
@@ -1623,6 +1621,8 @@ std::vector<GpwDft::GpwAtom> GpwDft::prepare_(const cpu::Frame& frame) {
     for (int d = 0; d < 3; ++d)
         cell_[d] = edges[d];
     auto atoms = atoms_from_frame(*this, frame);
+    if (nonperiodic)
+        cpu::gpw::internal::validate_mt_cell(edges, atoms);
     fill_closed_shell_occ(*this, atoms);
     validate_slice_();
     return atoms;
@@ -1659,8 +1659,9 @@ GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method,
     const auto& ao = geometry.ao;
     if (ao.nb() < 1)
         throw std::invalid_argument("cuda::gpw::GpwDft::run: empty AO basis");
-    build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_, true,
-                method.local_pp_on_grid, ao.mimg, S, T, Vpp);
+    build_STVpp(geometry.atoms, ao.basis, ao.radii, method.cell_,
+                !method.nonperiodic, method.local_pp_on_grid, ao.mimg, S, T,
+                Vpp);
     // Orthogonalization and the initial projector need no device state.
     CanonicalOrth orth(S, method.lindep_threshold);
     if (orth.s_min < -1e-8)
@@ -1684,7 +1685,7 @@ GpwDft::ScfAssembly::ScfAssembly(const GpwDft& method,
     }
     X = std::move(orth.X);
     n_ion = cpu::gpw::internal::ionic_density(
-        geometry.grid, geometry.atoms, true,
+        geometry.grid, geometry.atoms, !method.nonperiodic,
         method.local_pp_on_grid ? &v_locsr : nullptr);
 }
 
@@ -1912,7 +1913,7 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
     }
 
     result_ = GpwResult{};
-    const bool periodic = true;
+    const bool periodic = !nonperiodic;
     const double eps = eps_default;
     const bool uks = is_uks();
 
@@ -1994,7 +1995,8 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                                                             stream);
     } else {
         wpack.build(stream, nb, nullptr, nullptr);
-        ks_sg = std::make_unique<KsChainDevice>(to_coll(grid), stream);
+        ks_sg = std::make_unique<KsChainDevice>(
+            to_coll(grid, 1.0e-14, periodic), stream);
         if (uks)
             ks_sg->prepare_compact_uks(geometry.cbg, nb, kxc);
     }
@@ -2468,8 +2470,9 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
             out.cloc[k] = atom.cloc[k];
     }
     auto workspace = std::make_unique<internal::GpwForceWorkspace>();
-    workspace->build(to_coll(grid), geometry.cbg, derivatives, owner,
-                     force_atoms, entries, core_overlap.pairs(), stream);
+    workspace->build(to_coll(grid, 1.0e-14, periodic), geometry.cbg,
+                     derivatives, owner, force_atoms, entries,
+                     core_overlap.pairs(), stream);
     if (std::getenv("ATV_GPW_CUDA_TRACE"))
         std::fprintf(stderr,
                      "[cuda gpw force cold] ao_entries=%zu geometry_bytes=%zu "

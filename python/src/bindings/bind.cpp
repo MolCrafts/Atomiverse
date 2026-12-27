@@ -104,6 +104,9 @@ void bind_xc(nb::module_& m);
 #endif
 #ifdef ATV_HAS_GPW
 void bind_gpw(nb::module_& m);
+#ifdef ATV_HAS_CUDA
+void bind_cuda_gpw(nb::module_& m);
+#endif
 #endif
 #if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
 void bind_continuum(nb::module_& m);
@@ -727,6 +730,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_GPW
     bind_gpw(m);
+#ifdef ATV_HAS_CUDA
+    bind_cuda_gpw(m);
+#endif
 #endif
 #if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
     bind_continuum(m);

@@ -168,6 +168,24 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     EXPECT_TRUE(bloch.v_locsr.empty());
 }
 
+TEST(GpwDft, BuildChecksIsolatedDomain) {
+    auto method = frame_method();
+    auto frame = h2_frame();
+    method.nonperiodic = true;
+    EXPECT_NO_THROW(method.build(frame));
+    method.ngrids = 2;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.ngrids = 1;
+    method.n_alpha = method.n_beta = 1;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.n_alpha = method.n_beta = 0;
+    method.k_mesh[0] = 2;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.k_mesh[0] = 1;
+    frame.span(ATV::kAtom_x)[0] = 0;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
 TEST(GpwDft, BuildAcceptsMultiKMesh) {
     auto frame = h2_frame();
     auto method = frame_method();

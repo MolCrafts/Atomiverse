@@ -5444,6 +5444,48 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
 // ── GpwDft — the public solver face over run_gpw_scf_impl ────────
 
+void internal::validate_mt_cell(const std::array<double, 3>& edges,
+                                const std::vector<GpwAtom>& reference) {
+    // Martyna-Tuckerman cluster boundaries assume the charge density is
+    // *contained* in the cell: the collocation does not wrap in this mode,
+    // so a Gaussian centred near a face is clipped, the energy stops being
+    // translation invariant, and the ionic forces acquire a huge spurious
+    // boundary term (Sum_A F_A != 0). Energy still looks plausible, which
+    // makes this a silent-wrong-answer trap: it cost one full worker shift
+    // on gpw-fd-phonon-si, where an atom sat exactly at (0,0,0).
+    //
+    // Require every nucleus to keep one margin from each face. The margin
+    // is a fixed fraction of the edge rather than a basis-tail estimate so
+    // the check cannot itself depend on the basis being loaded.
+    constexpr double kMtMarginFraction = 0.15;
+    for (int d = 0; d < 3; ++d) {
+        if (!(edges[d] > 0.0))
+            throw std::invalid_argument(
+                "GpwDft::build: nonperiodic (MT) cell edge " + std::to_string(d)
+                + " must be > 0 Bohr (got " + std::to_string(edges[d]) + ")");
+        const double margin = kMtMarginFraction * edges[d];
+        for (std::size_t a = 0; a < reference.size(); ++a) {
+            const double p = reference[a].pos[d];
+            if (!std::isfinite(p) || p < margin || p > edges[d] - margin)
+                throw std::invalid_argument(
+                    "GpwDft::build: nonperiodic (Martyna-Tuckerman) "
+                    "boundaries require the system to sit inside the cell, "
+                    "but atom "
+                    + std::to_string(a) + " has axis " + std::to_string(d)
+                    + " coordinate " + std::to_string(p)
+                    + " Bohr, outside the allowed [" + std::to_string(margin)
+                    + ", " + std::to_string(edges[d] - margin)
+                    + "] Bohr window (cell edge " + std::to_string(edges[d])
+                    + " Bohr). Centre the molecule in the cell (or enlarge "
+                      "the cell); an isolated system's absolute position "
+                      "is "
+                      "physically irrelevant, but the cluster boundary "
+                      "condition is not translation invariant and off-"
+                      "centre placement silently corrupts the forces.");
+        }
+    }
+}
+
 void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
     require_gpw_xc(xc);
     if (ngrids < 1)
@@ -5499,46 +5541,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
                                             + " must be > 0 Bohr (got "
                                             + std::to_string(cell_[d]) + ")");
     } else {
-        // Martyna-Tuckerman cluster boundaries assume the charge density is
-        // *contained* in the cell: the collocation does not wrap in this mode,
-        // so a Gaussian centred near a face is clipped, the energy stops being
-        // translation invariant, and the ionic forces acquire a huge spurious
-        // boundary term (Sum_A F_A != 0). Energy still looks plausible, which
-        // makes this a silent-wrong-answer trap: it cost one full worker shift
-        // on gpw-fd-phonon-si, where an atom sat exactly at (0,0,0).
-        //
-        // Require every nucleus to keep one margin from each face. The margin
-        // is a fixed fraction of the edge rather than a basis-tail estimate so
-        // the check cannot itself depend on the basis being loaded.
-        constexpr double kMtMarginFraction = 0.15;
-        for (int d = 0; d < 3; ++d) {
-            if (!(cell_[d] > 0.0))
-                throw std::invalid_argument(
-                    "GpwDft::build: nonperiodic (MT) cell edge "
-                    + std::to_string(d) + " must be > 0 Bohr (got "
-                    + std::to_string(cell_[d]) + ")");
-            const double margin = kMtMarginFraction * cell_[d];
-            for (std::size_t a = 0; a < reference.size(); ++a) {
-                const double p = reference[a].pos[d];
-                if (p < margin || p > cell_[d] - margin)
-                    throw std::invalid_argument(
-                        "GpwDft::build: nonperiodic (Martyna-Tuckerman) "
-                        "boundaries require the system to sit inside the cell, "
-                        "but atom "
-                        + std::to_string(a) + " has axis " + std::to_string(d)
-                        + " coordinate " + std::to_string(p)
-                        + " Bohr, outside the allowed ["
-                        + std::to_string(margin) + ", "
-                        + std::to_string(cell_[d] - margin)
-                        + "] Bohr window (cell edge " + std::to_string(cell_[d])
-                        + " Bohr). Centre the molecule in the cell (or enlarge "
-                          "the cell); an isolated system's absolute position "
-                          "is "
-                          "physically irrelevant, but the cluster boundary "
-                          "condition is not translation invariant and off-"
-                          "centre placement silently corrupts the forces.");
-            }
-        }
+        internal::validate_mt_cell(cell_, reference);
     }
     internal::validate_k_sampling(k_mesh, k_points, k_point_weights,
                                   k_gamma_centered);
