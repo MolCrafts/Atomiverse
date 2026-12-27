@@ -590,11 +590,19 @@ struct ProjectionRow {
 };
 } // namespace
 
+// Keep projection rows in registers across the small coupled solve. Otherwise
+// GCC can materialize each row and its captured column pointers on the stack.
+#ifdef __GNUC__
+#define ATV_RATTLE_INLINE __attribute__((always_inline))
+#else
+#define ATV_RATTLE_INLINE
+#endif
+
 template <class Equation, class Apply>
 double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
                                            Equation equation,
                                            Apply apply) const {
-    const auto shared_mass = [&](int p, int q) {
+    const auto shared_mass = [&](int p, int q) ATV_RATTLE_INLINE {
         // Signed inverse mass of the shared endpoint, zero for disjoint rows.
         return local_imi_[p]
                    * ((local_i_[p] == local_i_[q])
@@ -676,7 +684,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
         for (; iter < max_iter; ++iter) {
             worst = project_sweep_(
                 k0, k1, !star,
-                [&](int q) {
+                [&](int q) ATV_RATTLE_INLINE {
                     const int i = local_i_[q], j = local_j_[q];
                     std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
                                             z[i] - z[j]};
@@ -689,7 +697,8 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                                          std::abs(sigma) / local_d2_[q],
                                          5e-13};
                 },
-                [&](int q, const std::array<double, 3>& direction, double g) {
+                [&](int q, const std::array<double, 3>& direction,
+                    double g) ATV_RATTLE_INLINE {
                     const int i = local_i_[q], j = local_j_[q];
                     const double sx = direction[0], sy = direction[1],
                                  sz = direction[2];
@@ -765,7 +774,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         for (; iter < max_iter; ++iter) {
             worst = project_sweep_(
                 k0, k1, /*coupled=*/true,
-                [&](int q) {
+                [&](int q) ATV_RATTLE_INLINE {
                     const int i = local_i_[q], j = local_j_[q];
                     std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
                                             z[i] - z[j]};
@@ -776,19 +785,20 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
                     return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q],
                                          0.0};
                 },
-                [&](int q, const std::array<double, 3>& direction, double g) {
-                    const int i = local_i_[q], j = local_j_[q];
-                    const double rx = direction[0], ry = direction[1],
-                                 rz = direction[2];
-                    const double ki = g * local_imi_[q];
-                    const double kj = g * local_imj_[q];
-                    vx[i] += ki * rx;
-                    vy[i] += ki * ry;
-                    vz[i] += ki * rz;
-                    vx[j] -= kj * rx;
-                    vy[j] -= kj * ry;
-                    vz[j] -= kj * rz;
-                });
+                [&](int q, const std::array<double, 3>& direction, double g)
+                    ATV_RATTLE_INLINE {
+                        const int i = local_i_[q], j = local_j_[q];
+                        const double rx = direction[0], ry = direction[1],
+                                     rz = direction[2];
+                        const double ki = g * local_imi_[q];
+                        const double kj = g * local_imj_[q];
+                        vx[i] += ki * rx;
+                        vy[i] += ki * ry;
+                        vz[i] += ki * rz;
+                        vx[j] -= kj * rx;
+                        vy[j] -= kj * ry;
+                        vz[j] -= kj * rz;
+                    });
             if (worst <= tol)
                 break;
         }
@@ -803,6 +813,8 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
             + std::to_string(failed_residual) + ").");
     last_vel_iters_ = most_iters;
 }
+
+#undef ATV_RATTLE_INLINE
 
 void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx) {
     // At run(0) there is no position impulse yet. Solve the differentiated
