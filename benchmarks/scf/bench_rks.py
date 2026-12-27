@@ -41,7 +41,7 @@ SPEC = Method(
                 ["water", "water_asymmetric"] if task == "forces" else ["water"],
                 basis="def2-SVP",
             )
-            for xc in ["PBE", "PBE0", "CAMB3LYP"]
+            for xc in ["PBE", "PBEsol", "RevPBE", "RPBE", "PBE0", "CAMB3LYP"]
             for task in ["energy", "forces"]
         ],
     ],

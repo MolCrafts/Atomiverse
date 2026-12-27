@@ -277,6 +277,43 @@ cpu::scf::DirectRPAResult rpa = cpu::scf::DirectRPA<cpu::scf::RHF>{rhf}.run();
 // rpa.e_corr, rpa.e_tot [Hartree]; rpa.omega_ha; rpa.tr_A
 ```
 
+### Direct RPA in Python
+
+Solve H₂ once and reuse its closed-shell RHF orbitals. The response retains
+the RHF object. Each call uses its latest solve and leaves the Frame energy
+at the RHF value. If a solve fails or does not converge, run RHF successfully
+again before requesting the response.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))  # Å
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12)
+rhf.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+response = scf.DirectRPA(rhf)
+result = response.run()
+print(result.e_corr, result.e_tot)  # about -0.020633 and -1.137392 Ha
+print(result.omega_ha)  # one pole near 1.570852 Ha
+```
+
+The read-only result contains all occupied–virtual pairs, so the dense
+response matrix grows quadratically in the number of pairs. Reading
+`omega_ha` returns an independent list.
+
 See the [standalone CUDA example](../electronic-excitations.md#direct-rpa-correlation-energy)
 for the same observable on H₂.
 

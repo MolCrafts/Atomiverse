@@ -125,6 +125,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     int iterations_ = 0;
 
   private:
+    virtual void validate_nested_() const {}
     void commit_evaluation() noexcept override;
     NDDOSolver* pending_solver_ = nullptr;
     /// Parent Runtime while nested (`build_on`); null for standalone entries.
