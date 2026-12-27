@@ -3,6 +3,7 @@ label = "RHF dipole and traceless quadrupole via Python Evaluate"
 scope = "All-electron RHF moments about the centre of nuclear charge."
 rows = ["rhf.multipoles"]
 cpu_rows = ["rhf.multipoles"]
+cuda_rows = ["rhf.multipoles"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "Live Cartesian water and eight-water comparisons supplement the archived PySCF water and hydronium origin checks."
