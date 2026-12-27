@@ -78,6 +78,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "G0W0Result": ("atomiverse.scf", "G0W0Result", "cpu::scf::G0W0Result"),
     "GasteigerCharges": ("atomiverse.semiempirical", "GasteigerCharges", "molpy GasteigerModel"),
     "GaussThermostat": ("atomiverse.md.thermostat", "GaussThermostat", "cpu::md::GaussThermostat"),
+    "GbObc1": ("atomiverse.potentials", "GbObc1", "cpu::GbObc1"),
     "GbObc2": ("atomiverse.potentials", "GbObc2", "cpu::GbObc2"),
     "GCMC": ("atomiverse.montecarlo", "GCMC", "MC::set_gcmc"),
     "GearPC": ("atomiverse.md.integrator", "GearPC", "cpu::md::GearPC"),

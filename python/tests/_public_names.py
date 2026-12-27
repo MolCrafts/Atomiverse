@@ -80,6 +80,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "G0W0Result": ("atomiverse.scf", "G0W0Result"),
     "GasteigerCharges": ("atomiverse.semiempirical", "GasteigerCharges"),
     "GaussThermostat": ("atomiverse.md.thermostat", "GaussThermostat"),
+    "GbObc1": ("atomiverse.potentials", "GbObc1"),
     "GbObc2": ("atomiverse.potentials", "GbObc2"),
     "GCMC": ("atomiverse.montecarlo", "GCMC"),
     "GearPC": ("atomiverse.md.integrator", "GearPC"),
