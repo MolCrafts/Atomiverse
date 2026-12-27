@@ -174,7 +174,7 @@ struct GaussianWindow {
             hi[d] = ic + ih;
             if (!periodic) { // isolated: clamp to the box, no wrap
                 lo[d] = std::max(0L, lo[d]);
-                hi[d] = std::min(n[d] - 1, hi[d]);
+                hi[d] = std::min(n[d] - 1L, hi[d]);
             }
             width[d] = hi[d] - lo[d] + 1;
         }
