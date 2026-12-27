@@ -68,8 +68,8 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `LibrationMove`, `DimerFlipMove` | Three or four consecutive tags. Rotate the interior about the line through the exterior anchors. The affected bond angles must be flexible. |
 | `PivotMove` | Directed bond with an isotropic rotation axis through the first tag. The angles at the pivot must be flexible. |
 | `ReptationMove` | Whole linear homopolymer paths. Shift coordinates and draw a new end bond from a Cartesian Gaussian. |
-| `CBMCMove` | First tag fixed, remaining branch-free flexible segment grown toward a chain end. |
-| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible branch-free interior using conditional Gaussian draws. |
+| `CBMCMove` | Keep the first tag fixed and grow the rest of the path. |
+| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible interior using conditional Gaussian draws. |
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
@@ -83,6 +83,48 @@ reverse pool contains the old bead. The reference Gaussian densities and
 the Rosenbluth selection probabilities enter the proposal ratio once.
 Use energy evaluators whose scores are reproducible functions of the trial
 state. A draw with no valid reverse candidate is rejected.
+
+### Regrow a path with stationary branches
+
+Select an ordered path of distinct tags. Each consecutive pair must share
+exactly one bond. Extra bonds between selected tags, including a ring
+closure, are invalid. Other atoms stay put, even when bonded to moving
+beads. Their bonds can stretch and their interactions contribute to the
+trial energy. Use flexible bonds. A list of paths offers alternatives for
+one attempt and cannot move a fork as a unit.
+
+Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
+`av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
+as another off-path neighbor. The example uses reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3., 4., 5., 6., 4.]))
+atoms.insert("y", np.array([4., 4., 4., 4., 5.]))
+atoms.insert("z", np.full(5, 4.0))
+atoms.insert("mass", np.ones(5))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1, 2, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2, 3, 4], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(1.0, 191, units="lj")
+mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+mc.set_mover(av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
+mc.run(frame, 10)
+print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
+```
+
+### Closure moves
 
 ConRot and parallel rotation use local deterministic closure followed by
 a reverse solve to verify the same branch. The acceptance correction is
