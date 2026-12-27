@@ -1068,3 +1068,16 @@ assert np.linalg.norm(X @ (P - ref["density"]) @ X) < 3e-8
 occupations = np.linalg.eigvalsh(X @ P @ X)[::-1][8:12]
 assert max(abs(occupations - ref["active_occupations"])) < 3e-8
 ```
+
+## State-averaged CASSCF
+
+The absolute gates for each total root energy and the weighted total are
+1e-8 Ha. Require both solvers to converge, the weighted identity and electron
+trace to within 1e-12, and the overlap-metric density error defined above
+below 3e-8. The packed norm of F − Fᵀ must be below 1e-8 Ha, with accepted
+energy and active density changes below 1e-12 Ha and 3e-8 respectively.
+For a full active space these changes vanish by construction. PySCF
+`mc1step.gen_g_hop` packs the antisymmetric generalized Fock once per pair.
+The rotation derivative includes both bra and ket and equals twice that
+quantity up to orientation. For a one-electron coupling h to a virtual
+orbital from an orbital of occupation n these magnitudes are n|h| and 2n|h|.
