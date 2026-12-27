@@ -1510,6 +1510,10 @@ At fixed N, the occupation term in dU cancels T dS. The Frame publishes
 F = Tr(PH⁰) + ΔqᵀγΔq/2 + Erep − TS, plus optional molecular dispersion.
 
 The stretched H₂ and asymmetric water pins exercise fractional occupations.
+Ethylene checks the carbon p shell used in the timing deck. That deck
+builds a planar all-trans C₂₅₆H₂₅₈ chain with alternating 1.34 and 1.46 Å
+bonds, 1.09 Å C–H distances and 120° angles. Adjust its length with
+`--double-bonds`. Both programs use the same coordinates and kBT = 0.01 Ha.
 The short H₂ bond controls zero temperature. Compare `results.tag` Mermin
 energy and `detailed.out` total energy and TS to 1e-8 Ha each, S/kB to
 1e-8 divided by the positive width (exact zero at 0 K), every tagged

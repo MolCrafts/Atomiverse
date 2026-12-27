@@ -292,8 +292,9 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
     /// Each atom contributes half the quadratic form of its Mulliken shell
-    /// spins [e] with W converted to eV. Closed shells ignore this flag.
-    /// Periodic open shells and triplet TD require the default false.
+    /// spins [e] with W converted to eV. Closed shells ignore this flag at 0 K.
+    /// Positive electronic temperatures, periodic open shells and triplet TD
+    /// require the default false.
     bool shell_resolved_spin = false;
 
     /// @brief SCC-DFTB2.
@@ -453,8 +454,8 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Last pair repulsive energy [eV] — DFTB+ `Repulsive energy`.
     ///
-    /// `internal_energy() - last_e_rep()` is DFTB+'s `Total Electronic energy`
-    /// (before any D3 / +U add-on).
+    /// Without +U, DFTB+'s `Total Electronic energy` is
+    /// `internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return e_rep_; }
 
     /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).

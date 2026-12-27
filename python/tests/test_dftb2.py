@@ -74,6 +74,10 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
     assert d.entropy > 0
     assert d.electron_count == pytest.approx(2)
     assert all(0 < n < 2 for n in d.occupations)
+    d.shell_resolved_spin = True
+    with pytest.raises(ValueError, match="Fermi filling.*shell_resolved_spin"):
+        d.run(hydrogen)
+    d.shell_resolved_spin = False
     d.k_mesh = (2, 1, 1)
     with pytest.raises(ValueError, match="Fermi filling"):
         d.run(hydrogen)
@@ -89,3 +93,16 @@ def test_saturated_fermi_spectrum(hydrogen, charge):
     assert d.occupations == [1 - charge / 2] * 2
     assert d.entropy == 0
     assert d.internal_energy == d.last_energy()
+
+
+def test_thermal_electronic_energy_excludes_d3(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=3000)
+    d.boundary = av.DftbBoundary.cluster
+    d.run(hydrogen)
+    electronic = d.internal_energy - d.last_e_rep()
+    d.d3 = True
+    d.run(hydrogen)
+    assert d.last_e_disp() != 0
+    assert d.internal_energy - d.last_e_rep() - d.last_e_disp() == pytest.approx(
+        electronic, abs=1e-12
+    )

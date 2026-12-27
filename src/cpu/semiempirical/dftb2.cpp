@@ -2965,7 +2965,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             || shell_resolved_spin))
         throw std::invalid_argument(
             "DFTB2: Fermi filling requires restricted Gamma cluster without +U "
-            "or periodic dispersion");
+            "or periodic dispersion and with shell_resolved_spin=false");
     if (multi_k && !lattice_bc)
         throw std::runtime_error(
             "DFTB2: k_mesh beyond Gamma needs boundary=lattice — a cluster "

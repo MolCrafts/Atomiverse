@@ -10,8 +10,7 @@ Hamiltonian = DFTB {
   MaxSCCIterations = 200
   Filling = Fermi { Temperature = WIDTH }
   MaxAngularMomentum {
-    H = "s"
-    O = "p"
+ANGULAR
   }
   SlaterKosterFiles = Type2FileNames {
     Prefix = "SK_DIR/"

@@ -4,4 +4,4 @@ scope = "Restricted molecular Gamma SCC with mio-1-1 or 3ob-3-1 at fixed electro
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"
-reason = "DFTB+ 26.1 pins in regressions/semiempirical/dftb2/fermi.jsonl and water cluster timing in benchmarks/compare/dftb2-fermi."
+reason = "DFTB+ 26.1 pins in regressions/semiempirical/dftb2/fermi.jsonl and conjugated polyene timing in benchmarks/compare/dftb2-fermi."

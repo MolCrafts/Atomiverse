@@ -866,6 +866,8 @@ d.scc_tol = 1e-12
 forces = d.forces(frame)
 print(d.occupations, d.electron_count, d.entropy)
 print(d.internal_energy, d.last_energy(), frame.meta["energy"])
+# DFTB+ Total Electronic energy in eV (without +U)
+print(d.internal_energy - d.last_e_rep() - d.last_e_disp())
 ```
 
 The default 0 K retains integer filling. Positive temperatures require an

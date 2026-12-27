@@ -637,10 +637,12 @@ void bind_semiempirical(nb::module_& m) {
             "By default launch() collapses each element's matrix to the HOAO "
             "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
             "DFTB+ ShellResolvedSpin = No.")
-        .def_rw("shell_resolved_spin", &DFTB2::shell_resolved_spin,
-                "Use full symmetric spin_w_ha matrices for open-shell mio "
-                "clusters. False uses the HOAO diagonal. Closed shells ignore "
-                "this flag. Triplet TD and periodic spin require False.")
+        .def_rw(
+            "shell_resolved_spin", &DFTB2::shell_resolved_spin,
+            "Use full symmetric spin_w_ha matrices for open-shell mio "
+            "clusters. False uses the HOAO diagonal. Closed shells ignore "
+            "this flag at 0 K. Positive electronic temperatures, triplet TD "
+            "and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
                 "Tolerance on the largest absolute SCC input-output change [e] "
                 "in atomic charge or active spin (atomic for HOAO, per shell "
@@ -750,9 +752,10 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_e_scc", &DFTB2::last_e_scc,
              "Second-order charge-fluctuation energy [eV] — the DFTB+ "
              "'Energy SCC' line.")
-        .def("last_e_rep", &DFTB2::last_e_rep,
-             "Pair repulsive energy [eV]. internal_energy() - last_e_rep() is "
-             "DFTB+'s 'Total Electronic energy'.")
+        .def(
+            "last_e_rep", &DFTB2::last_e_rep,
+            "Pair repulsive energy [eV]. Without +U, DFTB+'s 'Total Electronic "
+            "energy' is d.internal_energy - d.last_e_rep() - d.last_e_disp().")
         .def("last_e_disp", &DFTB2::last_e_disp,
              "D3(BJ) dispersion energy [eV]; 0 when d3 is off.")
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,

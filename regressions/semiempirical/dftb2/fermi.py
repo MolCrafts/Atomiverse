@@ -14,7 +14,7 @@ KB = 1.380649e-23 / 1.602176634e-19
 
 def molecule(row):
     xyz = np.asarray(row["xyz"], dtype=float)
-    z = np.array([{"H": 1, "O": 8}[s] for s in row["symbols"]], dtype=np.uint32)
+    z = np.array([{"H": 1, "C": 6, "O": 8}[s] for s in row["symbols"]], dtype=np.uint32)
     frame = molpy.Frame(
         {"atoms": {"atomic_number": z, **dict(zip("xyz", xyz.T.copy()))}}
     )

@@ -13,9 +13,23 @@ else:
     from pin_dftb2_k import BOHR, digest, tagged
 
 DECK = Path(__file__).parent / "inputs/dftbplus/fermi/molecule.hsd"
+SHELL = {"H": "s", "C": "p", "O": "p"}
 CASES = [
     ("mio", 0.01, ["H", "H"], [[0, 0, 0], [2.1, 0, 0]]),
     ("threeob", 0.03, ["O", "H", "H"], [[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0.08]]),
+    (
+        "mio",
+        0.01,
+        ["C", "C", "H", "H", "H", "H"],
+        [
+            [-0.67, 0, 0],
+            [0.67, 0, 0],
+            [-1.21, 0.94, 0],
+            [-1.21, -0.94, 0],
+            [1.21, 0.94, 0],
+            [1.21, -0.94, 0],
+        ],
+    ),
     ("mio", 0.0, ["H", "H"], [[0, 0, 0], [0.78, 0, 0]]),
 ]
 
@@ -29,8 +43,8 @@ def input_deck(directory, width, symbols, xyz):
     deck = (
         DECK.read_text().replace("SK_DIR", str(directory)).replace("WIDTH", str(width))
     )
-    if "O" not in types:
-        deck = deck.replace('    O = "p"', "")
+    angular = "\n".join(f'    {t} = "{SHELL[t]}"' for t in types)
+    deck = deck.replace("ANGULAR", angular)
     return deck.replace("TYPES", " ".join(json.dumps(t) for t in types)).replace(
         "COORDS", "\n".join(geometry)
     )
@@ -41,7 +55,7 @@ def solve(args, sk, width, symbols, xyz):
     types = sorted(set(symbols))
     files = [directory / f"{a}-{b}.skf" for a in types for b in types]
     n = len(symbols)
-    m = n + 3 * symbols.count("O")
+    m = sum(4 if SHELL[t] == "p" else 1 for t in symbols)
     with TemporaryDirectory(dir=args.scratch) as tmp:
         work = Path(tmp)
         deck = input_deck(directory, width, symbols, xyz)
