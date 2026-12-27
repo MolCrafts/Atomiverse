@@ -7,6 +7,7 @@
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
+#include "gfn1_predictor.h"
 #include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
@@ -343,13 +344,15 @@ struct ThermalScc {
     linalg::RealVector energies;
     std::optional<internal::FactoredOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
-    double tolerance = 0;
-    double shell_boost = 0;
+    internal::Gfn1Predictor predictor;
+    double target = 0, tolerance = 0;
+    double shell_boost = 0, relaxation = 0;
     internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
 
     void prepare() {
         const int n = sys.n_ao;
+        predictor.resize(n);
         orbitals.emplace(n);
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
@@ -398,6 +401,13 @@ struct ThermalScc {
                 }});
         scc.on(Phase::diagonalize)
             .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
+                             // A predictor iteration can never satisfy SccResidual.
+                             tolerance = predictor.active() ? 0. : target;
+                             if (predictor.active()) {
+                                 predictor.density(sys.S, H, energies, *filling,
+                                                   out.P, out.W);
+                                 return;
+                             }
                              orbitals->diagonalize(H, energies);
                              filling->fill(energies);
                              orbitals->backtransform(H,
@@ -456,13 +466,20 @@ struct ThermalScc {
                 q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
         }
         out.q = mixer->next(out.q, q_out);
+        if (predictor.active()) {
+            predictor.advance(out.residual);
+            if (!predictor.active())
+                mixer->reset(sys.n_sh, relaxation);
+        }
     }
     void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta,
                bool want_grad) {
         if (max_scc < 0 || !std::isfinite(scc_tol) || !(scc_tol > 0))
             throw std::invalid_argument(
                 "GFN1: invalid SCC budget or tolerance");
-        tolerance = scc_tol;
+        target = scc_tol;
+        relaxation = mix_beta;
+        predictor.start(sys, max_scc);
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
         mixer->reset(sys.n_sh, mix_beta);

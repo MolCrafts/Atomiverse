@@ -65,6 +65,8 @@ def GFN1(
     CPU accepts multiplicity = 1 + unpaired electrons through 0.1 K.
     Shared orbitals have integer occupations. Higher temperatures (kelvin)
     and CUDA require a singlet.
+    CPU iteration counts include any initial block charge estimates.
+    Convergence always requires the full molecular shell residual.
     run(frame) writes free energy. forces(frame) also returns analytic forces.
     Drivers borrow this instance. Set with_forces=True for mounted gradients.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.

@@ -25,6 +25,12 @@ of \(k_B T\), so degenerate levels can share electrons even just above 0.1 K.
 If CPU SCC exhausts `max_scc`, the exception reports the maximum shell
 charge residual and `scc_tol` in scientific notation (electrons).
 
+For weakly coupled groups of atoms, CPU GFN1 can estimate the initial
+charges with smaller orbital solves. These steps count toward
+`last_scc_iterations()` and use at most half of `max_scc`, capped at 16.
+Only a full molecular solve can satisfy `scc_tol`. Atom ordering can
+affect which groups the predictor finds and how many iterations it takes.
+
 ### Integer open shells
 
 On CPU, set `multiplicity` to one plus the number of unpaired electrons

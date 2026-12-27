@@ -471,3 +471,35 @@ the same 0 K limits. For the 288-atom singlet control place 48 formamides
 at (12i,0,0) Å with uhf 0. Adding the same NH₂ at (576,0,0) Å gives the
 291-atom doublet control. Compare all three through `GFN1.forces(frame)`
 with the same vector checks as the small cases.
+
+### CPU charge predictor and size sweep
+
+The CPU predictor reduces early diagonalization work for weakly coupled
+groups. It cuts the AO matrix at atom boundaries where every crossing
+overlap has magnitude at most 0.01. It uses the partition only when no
+block exceeds half the AO dimension and the LAPACK work array fits in
+the density buffer.
+
+For each block solve \(H_b C_b = S_b C_b \epsilon_b\) with LAPACK DSYGVD.
+The shell shifts in \(H_b\) include all atoms. Sort the combined spectrum,
+fill once for the whole molecule and scatter the occupations back to form
+\(P_b=C_b\,\mathrm{diag}(f_b)C_b^T\). This costs
+\(O(n^2 + \sum_b n_b^3)\) per estimate for \(n\) AOs and block sizes
+\(n_b\). The predictor ends below a shell residual of 1e-9 e or after
+half the iteration budget, capped at one maximum mixer history. Clear the
+mixer history at the transition. Only the full Hamiltonian and overlap
+can pass the original SCC test and supply the energy and gradient.
+The approximation affects the starting charges for refinement.
+
+With Atomiverse installed, xtb 6.8.0 on PATH and its matching libxtb.so
+on the library path, run from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_UNBUFFERED_ALL=y \
+  python benchmarks/compare/gfn1-spin/compare.py
+```
+
+The script uses the archived formamide and NH₂ coordinates at 0 K.
+It adds the radical after 12, 24, 48 and 96 formamides spaced 12 Å
+apart, then runs the compact doublet above. Each pair of force calls
+uses the spin replay gates above. Discard the warmup pair for each size.
