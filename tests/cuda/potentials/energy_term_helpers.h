@@ -79,21 +79,25 @@ inline void expect_only_term(const ATV::cpu::Frame& gpu,
 
 inline constexpr double kBondedBox = 14.0;
 
-/// Three five-atom chains with off-plane kinks: 4 bonds, 3 angles, 2
+/// Independent copies of three five-atom chains with off-plane kinks: 4 bonds, 3 angles, 2
 /// dihedrals and 2 impropers per chain, two types each; chain 2 is wrapped
 /// through x = L.
-inline ATV::cpu::Frame chains_frame() {
+inline ATV::cpu::Frame chains_frame(int copies = 1) {
     using namespace ATV;
-    constexpr int kChains = 3, kPer = 5, n = kChains * kPer;
+    constexpr int kPer = 5;
+    const int kChains = 3 * copies, n = kChains * kPer;
     cpu::Frame f(n);
     for (int c = 0; c < kChains; ++c)
         for (int k = 0; k < kPer; ++k) {
             const int i = c * kPer + k;
-            const double x = 1.0 + 4.0 * c + 1.1 * k + (c == 2 ? 3.0 : 0.0);
+            const int shape = c % 3;
+            const double x =
+                1.0 + 4.0 * shape + 1.1 * k + (shape == 2 ? 3.0 : 0.0);
             f.span(kAtom_x)[i] = std::fmod(x, kBondedBox);
-            f.span(kAtom_y)[i] = 3.0 + 3.5 * c + 0.9 * (k % 2) + 0.07 * k * k;
+            f.span(kAtom_y)[i] =
+                3.0 + 3.5 * shape + 0.9 * (k % 2) + 0.07 * k * k;
             // Bond lengths stay in 1.1–1.8 Å, inside both FENE R0.
-            f.span(kAtom_z)[i] = 5.0 + 0.5 * std::sin(1.9 * k + c);
+            f.span(kAtom_z)[i] = 5.0 + 0.5 * std::sin(1.9 * k + shape);
         }
     for (int i = 0; i < n; ++i) {
         f.span(kAtom_tag)[i] = i;
@@ -169,7 +173,7 @@ void expect_torsion_parity(
     style.build({input.context, input.frame});
     style.launch({input.context, input.frame, 0, 0});
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
-    auto result = chains_frame();
+    cpu::Frame result(frame.nlocal());
     cuda::to_cpu(input.frame, result);
     style.destroy({input.context, input.frame});
     for (const auto* term : terms) {
