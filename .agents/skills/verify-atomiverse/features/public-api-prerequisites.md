@@ -13,7 +13,8 @@ item's current commit. A native result can pass while the public call is missing
 2. List each required change separately. Apply an explicit decision only within
    its scope, even when an older proposal still says open. A recommendation,
    roadmap state, implementation or successful timing cannot grant approval.
-3. Inventory existing evidence by path and check. Match embedded product SHAs
+3. Inventory existing evidence by path and check. A single file can span
+   multiple builds. For each record, match embedded product SHAs
    or linked run records to HEAD. Label older results historical and unverified
    associations unknown. A filename, verifier commit or oracle revision alone
    cannot identify the product build. Record missing evidence explicitly.
@@ -56,6 +57,13 @@ report the failed lookup and leave the decision unverified. No job is part of th
     revisions[$slug]=$(git rev-parse --verify "autodev/$slug^{commit}") || exit 1
     echo "$slug ${revisions[$slug]}"
     wc -l "$E/$slug"/*.jsonl || echo "Incomplete evidence inventory for $slug"
+    for file in "$E/$slug"/*.jsonl; do
+      [[ -f "$file" ]] || continue
+      rg -nH '"(head|commit|sha)"[[:space:]]*:' "$file" || {
+        [[ $? == 1 ]] || exit 1
+        echo "Check linked run records for $file"
+      }
+    done
   done
   wc -l "$R/.tack/tmp/normal-modes-live/external.jsonl" || echo "Temporary evidence unavailable"
   git grep -nE 'SteepestDescent|validate_columns\(src, "atoms"|def check' "${revisions[cpu-sd]}" -- \
@@ -81,7 +89,9 @@ to the item's evidence directory unless stated otherwise.
   is serialized or in-process only. Approval of the mask alone still leaves
   the selector blocked. `native-f2fcce022.jsonl` confirms nine tests, 13
   OpenMM states, both convergences and failures for the constructor, keyword
-  and mask. `native-56d7b684f.jsonl` is historical. Public replay of both
+  and mask. All three records match HEAD. As a negative control, check
+  `native-56d7b684f.jsonl`. Its four records belong to `38a4e74e3`,
+  `d3e259cb5` and `56d7b684f`. All are historical. Public replay of both
   decks through `regressions/minimizer/sd/check.py` remains open.
 - **casci-python at `1ed50f98b`**. Decide whether to append
   `e_cas = e_casci - e_core` in Hartree to `CASCIResult`, changing its layout.
@@ -100,7 +110,8 @@ to the item's evidence directory unless stated otherwise.
   with `regressions/response/vibrations/check_normal_modes.py`.
 - **respa-fixes (read-only control)**. The second set of owner decisions on
   2026-12-25 explicitly selects A over the older blanket rejection proposal.
-  Proceed to ordinary verification of outer-level FixLangevin acceptance and
+  The dated decision alone supplies this control even if the reserved branch
+  has been retired. Proceed to ordinary verification of outer-level FixLangevin acceptance and
   separate rejections for wrong placement and unsupported thermostats.
   Do not request approval or start work on this reserved item.
 
