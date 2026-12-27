@@ -5,21 +5,7 @@ The MD and minimization drivers and the components the tutorials mount on them.
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
-::: ATV::cpu::md::MD
-
-::: ATV::cpu::path::Remd
-
-::: ATV::cpu::path::Pimd
-
-::: ATV::cpu::md::VelocityVerlet
-
-::: ATV::cpu::md::Brownian
-
-::: ATV::cpu::md::NVELimit
-
-::: ATV::cpu::md::FixLincs
-
-::: ATV::cuda::md::FixLincs
+--8<-- "dynamics-symbols.txt"
 
 ::: ATV::cpu::electrodes::ChargingWork
 
@@ -27,61 +13,9 @@ For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-c
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
 attach the component at `pre_force` to refresh charges as atoms move.
 
-::: ATV::cpu::md::ConstPotBO
-
-::: ATV::cpu::ChargeChargeAutocorr
-
-::: ATV::cpu::ElastanceObserver
-
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq
-
-::: ATV::cpu::md::VirtualSites
-
-::: ATV::cpu::md::VirtualSites::Place
-
-::: ATV::cpu::md::VirtualSites::Redistribute
-
-::: ATV::cuda::md::VirtualSites
-
-::: ATV::cuda::md::VirtualSites::Place
-
-::: ATV::cuda::md::VirtualSites::Redistribute
-
-::: ATV::cpu::md::FixFreeze
-
-::: ATV::cuda::md::FixFreeze
-
-::: ATV::cpu::md::FixMove
-
-::: ATV::cuda::md::FixMove
-
-::: ATV::cpu::md::FixAddForce
-
-::: ATV::cuda::md::FixAddForce
-
-::: ATV::cpu::md::FixEfield
-
-::: ATV::cuda::md::FixEfield
-
-::: ATV::cpu::md::FixGravity
-
-::: ATV::cpu::md::FixOscillatingEfield
-
-::: ATV::cuda::md::FixOscillatingEfield
-
-::: ATV::cpu::md::NeighborList
-
-::: ATV::cpu::BondFeneExpand
-
-::: ATV::cpu::AngleCharmm
-
-::: ATV::cpu::PairLJCut
-
-::: ATV::cpu::PairLJSoft
-
-::: ATV::cpu::PairCoulSoft
 
 ::: ATV::cpu::PairLJPME
 
@@ -112,14 +46,6 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
-::: ATV::cuda::PairLJCut
-
-::: ATV::cuda::PairLJCutCoulLong
-
-::: ATV::cpu::GbObc2
-
-::: ATV::cuda::GbObc2
-
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -148,41 +74,6 @@ eval.run(f);
 ::: ATV::cuda::PairCoulDSF
 
 ::: ATV::cuda::PairCoulWolf
-
-::: ATV::cpu::PairGaussianCoul
-::: ATV::cuda::PairGaussianCoul
-::: ATV::cpu::PimInducedDipole
-::: ATV::cuda::PimInducedDipole
-
-::: ATV::cpu::PairDpd
-
-::: ATV::cpu::Ewald2D
-
-::: ATV::cuda::Ewald2D
-
-::: ATV::cpu::md::FixWallLJ
-
-::: ATV::cpu::md::FixWallLJ93
-
-::: ATV::cpu::md::FixWallLJ126
-
-::: ATV::cpu::md::FixWallLJ1043
-
-::: ATV::cuda::md::FixWallLJ1043
-
-::: ATV::cuda::md::FixWallLJ
-
-::: ATV::cuda::md::FixWallLJ93
-
-::: ATV::cuda::md::FixWallLJ126
-
-::: ATV::cpu::minimizer::Minimize
-
-::: ATV::cpu::minimizer::BasinHopping
-
-::: ATV::cpu::path::Dimer
-
-::: ATV::cuda::path::Dimer
 
 ### Variable-cell minimization
 
@@ -307,8 +198,6 @@ Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
 gradient is zero on fixed rows. The reaction includes only distance
 constraints. `kStress` includes their virial in energy units.
 
-::: ATV::cpu::minimizer::LBFGS
-
 Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
 Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
 for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
@@ -335,20 +224,10 @@ shows the fixed displacement per unit force in metal units.
 
 ::: ATV::cpu::minimizer::CG
 
-::: ATV::cpu::minimizer::SteepestDescent
-
 `ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
 uses a fixed step and restarts along the force on a non-descent direction.
 Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
 `ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
-
-::: ATV::cuda::minimizer::Minimize
-
-::: ATV::cuda::minimizer::LBFGS
-
-::: ATV::cuda::minimizer::CG
-
-::: ATV::cuda::minimizer::FIRE
 
 ## Harmonic RMSD restraint
 
@@ -397,6 +276,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Squared cosine angles
+
+::: ATV::cpu::AngleCosineSquared
 
 ## Harmonic impropers
 
@@ -513,3 +396,32 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Fixed-image strings
+
+`atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+requires at least three images including the two endpoints, positive finite
+`step` (length/force), a positive iteration budget and finite nonnegative
+`f_tol` (force). Zero tolerance disables early stopping.
+
+Call `use_muller_brown()` for the dimensionless one-particle model or
+`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
+`frame["atoms"]` on the supplied snapshot. Use the same energy and length
+units throughout. The return value and other edits are ignored. Exceptions
+propagate to the caller.
+
+`run(start_frame, end_frame)` returns the completed update count.
+Supply nonempty Frames of the same system with matching units, row order
+and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
+must match row by row or be absent from both Frames. Each callback gets a
+fresh copy of the start Frame with the current coordinates and with energy
+and forces reset to NaN. The start Frame also supplies the template for
+exported images.
+Read `converged` for the force criterion and `n_images` for the fixed count.
+After a successful run, `image(i)` copies a final Frame with physical forces,
+`energy(i)` reads its energy and `max_energy()` returns the largest energy
+including both endpoints. Indices start at zero. See the
+[string example](../user-guide/methods.md#following-a-fixed-image-string).
+
+::: ATV::cpu::path::StringMethod

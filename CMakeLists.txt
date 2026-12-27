@@ -440,6 +440,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
@@ -863,6 +864,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
+        src/cpu/scf/internal/uccsd_cycle.cpp
         src/cpu/scf/ccsd_spatial.cpp
         src/cpu/scf/eom_ee_ccsd.cpp
         src/cpu/scf/eom_ea_ccsd.cpp
@@ -918,11 +920,13 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu

@@ -62,6 +62,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/berry_polarization.h"
+#include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -224,6 +226,54 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW
+    using ATV::cpu::pw::BerryPolarization;
+    using ATV::cpu::pw::BerryPolarizationResult;
+    nb::class_<BerryPolarizationResult>(
+        m, "BerryPolarizationResult",
+        "Owned Berry phases and polarization in the direct lattice basis.")
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
+                "Electronic phase [rad], averaged over spins.")
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
+                "Spin-summed electronic contribution [e].")
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
+                "Unreduced ionic sum in all directions [e].")
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
+                "Centered total [e], period 2 for restricted even valences, 1 "
+                "otherwise.")
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
+                "Cartesian dipole from selected directions [e Angstrom].")
+        .def_ro("computed", &BerryPolarizationResult::computed,
+                "Directions included in the total.")
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
+                "Whether the density converged.")
+        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
+                "SCF energy [Ry].");
+    nb::class_<BerryPolarization>(m, "BerryPolarization",
+                                  "Formal polarization for fixed-occupation "
+                                  "insulators. Requires a resolved gap across "
+                                  "the sampled strings and spins.")
+        .def(nb::init<>())
+        .def_rw("k_perp", &BerryPolarization::k_perp,
+                "Transverse mesh size per axis (>= 1).")
+        .def_rw("k_string", &BerryPolarization::k_string,
+                "Points per string excluding the repeated endpoint (>= 2).")
+        .def_rw("directions", &BerryPolarization::directions,
+                "Three lattice-axis flags. Omitted phases and totals are zero.")
+        .def(
+            "compute",
+            [](const BerryPolarization& berry, const PW& method,
+               nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return berry.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and frozen-potential strings without writing to the "
+            "periodic Frame. Restricted calculations require an even number "
+            "of valence electrons. Increase ecut_ry if the basis cannot fit "
+            "the SCF bands or an extra empty band on the strings.");
+
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
         .def_prop_ro(
@@ -314,7 +364,8 @@ void bind_pw(nb::module_& m) {
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh.")
+            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
@@ -468,6 +519,83 @@ void bind_pw(nb::module_& m) {
             "converged "
             "False, iterations 0).");
 
+    using ATV::cpu::pw::DfptPhonon;
+    using ATV::cpu::pw::DfptPhononResult;
+    nb::class_<DfptPhononResult>(
+        m, "DfptPhononResult",
+        "Gamma phonons. Each array access returns an independent NumPy copy.")
+        .def_ro("n_atoms", &DfptPhononResult::n_atoms)
+        .def_ro("scf_converged", &DfptPhononResult::scf_converged)
+        .def_ro("response_converged", &DfptPhononResult::response_converged,
+                "True if the outer response density converged for all 3N "
+                "perturbations. Inner CG failures produce separate warnings. "
+                "Resolve them before interpreting the spectrum.")
+        .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
+                "Maximum half-difference from the transpose before "
+                "symmetrization [eV/Å²].")
+        .def_prop_ro(
+            "frequencies",
+            [](const DfptPhononResult& r) {
+                return to_vector_array(
+                    {r.frequencies.data(), r.frequencies.size()});
+            },
+            nb::rv_policy::move,
+            "Ascending 3N frequencies [cm⁻¹]. Negative values denote imaginary "
+            "modes.")
+        .def_prop_ro(
+            "force_constants",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            nb::rv_policy::move,
+            "Cartesian Hessian [eV/Å²], both axes indexed by 3*atom + axis.")
+        .def_prop_ro(
+            "force_constants_imag",
+            [](const DfptPhononResult& r) {
+                const auto& c = r.force_constants_imag;
+                return to_matrix_array({c.data(), c.size()}, c.shape()[0],
+                                       c.shape()[1]);
+            },
+            nb::rv_policy::move,
+            "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
+
+    nb::class_<DfptPhonon>(
+        m, "DfptPhonon",
+        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+        .def(nb::init<>())
+        .def_rw("response_tol", &DfptPhonon::response_tol,
+                "Volume-weighted response density L2 tolerance.")
+        .def_rw("response_max_iter", &DfptPhonon::response_max_iter,
+                "Response iteration limit per perturbation.")
+        .def_rw("cg_tol", &DfptPhonon::cg_tol,
+                "Relative CG residual tolerance.")
+        .def_rw("cg_max_iter", &DfptPhonon::cg_max_iter, "CG iteration limit.")
+        .def_rw("mix_beta", &DfptPhonon::mix_beta,
+                "Response density mixing fraction in (0, 1].")
+        .def(
+            "compute",
+            [](const DfptPhonon& phonon, const PW& method,
+               nb::object frame_obj) {
+                if (method.smearing == Smearing::methfessel_paxton)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT does not support signed "
+                        "Methfessel-Paxton occupations. Use smearing='none'.");
+                if (method.smearing != Smearing::none)
+                    throw std::invalid_argument(
+                        "Python Gamma DFPT requires fixed occupations "
+                        "(smearing='none')");
+                auto fref = borrow_molpy_frame(frame_obj);
+                const auto work = periodic_frame(*fref);
+                nb::gil_scoped_release release;
+                return phonon.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run ground-state SCF and all Gamma responses without modifying "
+            "the periodic Frame. "
+            "No acoustic sum rule is imposed. Check both convergence flags "
+            "and the log for inner CG warnings.");
 #else
     (void)m;
 #endif

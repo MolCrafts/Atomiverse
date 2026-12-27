@@ -27,12 +27,12 @@ failures in both reduced modes. Verification of the fixes on HIP remains open.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Velocity Verlet | ✓ | ✓ | |
+| Velocity Verlet | ✓ | ✓ | Public CPU Python MD matches LAMMPS 20250722 fix nve for unequal masses across opposite periodic crossings, a rebuild and continued runs. [NVE reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/nve/REFERENCE.md) |
 | rRESPA (LAMMPS `run_style respa`) | ◐ | ◐ | `MD::set_respa(ATV::md::Respa({n1, ...}).set_level(term, level))` (Python `MD.set_respa(loop, levels)`), same schedule, event order and placement rule on both backends (`core/respa.h`): LAMMPS `Respa` levels and defaults, per-level forces, energy and virial. Single rank / single GPU (CUDA: the level walk is captured into the step graphs; checked fixed-point sums reject overflow at setup and during stepping, including the two-level bond and angle cases in `regressions/forcefield/small-force-resolution`). `VelocityVerlet` (`fix nve`) and `NoseHooverNH` (`fix npt`/`nph`) step on every level, constant `FixEfield` and translational `FixLangevin` act on the outermost level (Langevin requires `post_force` even with an explicit phase override, [drag, field and ramp reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/respa-fixes/REFERENCE.md)), end-of-step thermostats (`FixCSVR`) act once per step on the summed forces; any other integrate- or force-phase fix is refused at the first run. Matches LAMMPS `run_style respa 2 4 dihedral 2` NVE, NPH and NPH + `fix efield` in real units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/lammps-units/lammps_units.cpp)) |
 | Langevin (Schneider–Stoll) | ✓ | ✓ | Not BAOAB/GJF |
 | Brownian dynamics | ✓ | ◐ | CUDA: device kernel; CPU-only build throws `brownian_integrate`. Einstein ⟨r²⟩=6Dt pin stays the CPU regression for free diffusion. Python `md.integrator.Brownian` on CPU supports single-rank runs. LAMMPS checks cover drift and Gaussian displacement moments. [Brownian reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/brownian/REFERENCE.md) |
 | Nosé–Hoover (single chain) | ✓ | ✓ | Standalone NVT |
-| Nosé–Hoover chain (M-chain) | ✓ | ✓ | Inside MTK NPT only |
+| Nosé–Hoover chain (M-chain) | ✓ | ✓ | Inside MTK NPT only [evidence](../../regressions/md/npt/mtk.jsonl) |
 | Bussi / CSVR | ✓ | ✓ | `FixCSVR(T, tau, dt, seed[, types, bias])`, LAMMPS `fix temp/csvr`: whole system or a type group (`types`, Frame `kAtom_type`), bias `None` (`compute temp`) or `Com` (`compute temp/com`: rescale relative to the group COM velocity, group momentum kept); N_f = 3N_g − 3 − constraints owned by group atoms (`ConstraintProvider::count_constraints_by_type`, LAMMPS `FixShake::dof(igroup)`); several instances per driver (plural thermostat slot). Both backends draw R₁ and χ²(N_f−1) from one counter-keyed stream (`core/csvr.h`, splitmix64 + Box–Muller + Marsaglia–Tsang), so both thermostats use the same random draws; `kThermostatEnergy` accumulates −ΔK over every instance and `kConserved = E + K + kThermostatEnergy`. CUDA: two kernels per step, no host sync, graph-capturable, single GPU; `conserved` is assembled from the step's `energy`, so it is meaningful on the steps whose energy is evaluated (thermo / recorder cadence). Unit tests: noise moments, α² limits, group/bias/DOF, canonical K sampling (CPU); CUDA vs CPU one-to-25-step parity incl. three COM-biased species groups; pytest CPU ⇄ CUDA parity through `MD`. The SHAKE mixture uses an analytic bond-length reference and group temperatures because LAMMPS draws different noise |
 | DPD thermostat | ✓ | ✓ | Ordinary pairs on one GPU. FP64 CPU and CUDA matched across 65,536 tag-keyed draws. LAMMPS 20250722 drag, noise and 32-replica temperature checks passed. See `regressions/forcefield/dpd/REFERENCE.md`. |
 | NVELimit | ✓ | ✓ | Displacement cap after each half-kick. Python `NVELimit(dt, xmax)` on CPU only, without the MPI launcher. Checked against LAMMPS 22 Jul 2025. [evidence](../../regressions/md/nve-limit) |
@@ -47,10 +47,10 @@ failures in both reduced modes. Verification of the fixes on HIP remains open.
 | ---------- | :-: | :--: | ----- |
 | NVE / NVT / NPT | ✓ | ✓ | |
 | NPH (LAMMPS `fix nph`) | ✓ | ✓ | `NoseHooverNH` with `tau_T = 0` (CUDA: orthorhombic; t0 read once at build, then graph-capturable): FixNH without the atom thermostat, barostat chain at the starting temperature (or `T_target` as `ptemp`); takes an outside thermostat (`fix nph` + `fix temp/csvr`). Steps match LAMMPS `fix nph iso` in lj, real and metal units ([units parity](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/lammps-units/lammps_units.cpp)) |
-| MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial |
+| MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial [evidence](../../regressions/md/npt/mtk.jsonl) |
 | Parrinello–Rahman NPT (full cell) | ✓ | ○ | CPU full-cell LJ regression; general-cell neighbor lists and spatial decomposition |
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |
-| Berendsen barostat | ✓ | ✓ | Protocol reproduction — not for sampling |
+| Berendsen barostat | ✓ | ✓ | Protocol reproduction — not for sampling (CPU isotropic relaxation in LJ and metal units checked against LAMMPS 22 Jul 2025). [evidence](../../regressions/md/berendsen) |
 | Temperature ramp | ✓ | ✓ | |
 
 CPU `Box` uses lattice vectors in columns (`r = H s`) and supports general
@@ -113,6 +113,7 @@ cluster hardware.
 | Uniaxial Deform | ✓ | ✓ | C++ `Deform` and Python `MD.set_deform(mode, rate, dt, axis=0)` on both backends support `erate` and `trate` with remap x. The selected cell row and coordinates scale together, preserving fractional coordinates in tilted cells. See `regressions/md/deform` for LAMMPS pins on all three axes. The Python replay checks both backends against LAMMPS and each other. |
 | Uniform gravity | ✓ | ○ | Local MD FixGravity applies a constant vector field to all masses. Energy uses stored positions. [evidence](../../regressions/md/gravity) |
 | NVT SLLOD (`fix nvt/sllod` + `fix deform erate`, remap v) | ◐ | ◐ | `NvtSllod`, one direction per run (x y z yz xz xy), constant engineering rate, upper-triangular cell, Nosé–Hoover chain of length `tchain` (default 1, the LAMMPS `fix nvt/sllod` default; FixNH order with the carried peculiar temperature), LAMMPS `flip yes` box flip when a tilt passes half its box length (decided at end_of_step, executed at the next pre_exchange with `Domain::image_flip`; on CUDA both on the device). Same scalar laws on both backends (`core/sllod_flow.h`); unit tests: the chain against a transcription of `FixNH::nhc_temp_integrate`, CUDA vs CPU one step and an eight-step `tchain = 3` run (chain variables, unwrapped state), the flip on both backends, and an LJ shear across the flip whose per-step energy and forces equal a freshly built list (CPU) and the CPU run (CUDA). `PressureSeries` writes the six-component −P (lab-frame kinetic, LAMMPS default thermo) for one continuous run. Python: `NvtSllod(..., tchain=1)` + `MD.set_pressure_series` (CUDA). |
+| Per-atom springs (LAMMPS fix spring/self) | ✓ | ○ | C++ and Python `FixSpringSelf` for constant stiffness, Cartesian axes, optional type selection and continued single-rank Verlet runs. See the [LAMMPS spring/self comparison](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/spring-self/REFERENCE.md). |
 | NVT SLLOD xy shear through a box flip | ✓ | ✓ | [LAMMPS 22 Jul 2025 comparison](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/dynamics/sllod/REFERENCE.md) through public C++ MD on CPU and CUDA covers positive and negative xy shear, an exact half-length tilt and a boundary crossing on the flip step. For crossings one and two steps before the flip, CPU with neighbor list reuse and CUDA both match the LAMMPS trajectory rebuilt every step and preserve the peculiar velocity across the wrap. |
 | Lees–Edwards / heat flux | ○ | ○ | |
 
@@ -125,7 +126,7 @@ cluster hardware.
 | GPW BOMD | ✓ | ○ | Γ pinned; multi-k / UKS / smear reachable, not separately pinned |
 | PW BOMD | ✓ | ○ | Foothold |
 | AM1 BOMD | ◐ | ○ | AM1 forces pinned; no external-pinned MD case (self-pinned case removed) |
-| DFTB / xTB MD | ◐ | ○ | Via forces → MD; forces pinned, no external-pinned MD case (self-pinned DFTB2 MD cases removed) |
+| DFTB / xTB MD | ◐ | ○ | Isolated mio-1-1 SCC-DFTB2 NVE trajectories pinned to DFTB+ 26.1. xTB dynamics still lack an external trajectory. [evidence](../../regressions/semiempirical/dftb2) |
 | CPMD (GPW) | ✓ | ○ | eNH; multi-k / UKS |
 | Second-gen CPMD | ✓ | ○ | ASPC + partial SCF; OT variants |
 | XL-BOMD | ✓ | ○ | Incl. linearized F/σ |
