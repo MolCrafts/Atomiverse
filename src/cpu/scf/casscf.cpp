@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -44,14 +45,106 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-void internal::casscf_fock(const xt::xtensor<double, 2>& h,
-                           const xt::xtensor<double, 4>& g,
+internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao,
+                                           int orbitals, int active)
+    : eri(ao) {
+    const auto n = eri.shape(0), m = static_cast<std::size_t>(orbitals),
+               a = static_cast<std::size_t>(active);
+    if (!n || eri.shape() != std::array{n, n, n, n} || !m || m > n || !a
+        || a > m || a > 14)
+        throw std::invalid_argument("CASSCF: inconsistent integral dimensions");
+    if (n > std::numeric_limits<int>::max() / a / a)
+        throw std::overflow_error(
+            "CASSCF: integral blocks exceed BLAS dimensions");
+    density.resize({n, n});
+    potential.resize({n, n});
+    j.resize({n, n, a, a});
+    k.resize({n, n, a, a});
+    half.resize({m, n, a, a});
+    coulomb.resize({m, m, a, a});
+    exchange.resize({m, m, a, a});
+    // The materialized tensor is fixed throughout the orbital optimization.
+    // Skip only identically zero AO pair rows, without another screening cutoff.
+    partners.resize(n);
+#pragma omp parallel for schedule(static)
+    for (std::size_t mu = 0; mu < n; ++mu)
+        for (std::size_t nu = 0; nu < n; ++nu) {
+            const double* row = &eri(mu, nu, 0, 0);
+            if (std::any_of(row, row + n * n, [](double x) { return x != 0; }))
+                partners[mu].push_back(static_cast<int>(nu));
+        }
+}
+
+void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h,
+                                          const xt::xtensor<double, 2>& C,
+                                          int core) {
+    using linalg::internal::gemm;
+    const int n = eri.shape(0), m = coulomb.shape(0), a = coulomb.shape(2);
+    if (C.shape(0) != eri.shape(0) || C.shape(1) != coulomb.shape(0)
+        || h.shape() != density.shape() || core < 0 || core > m - a)
+        throw std::invalid_argument(
+            "CASSCF: inconsistent coefficient or core dimensions");
+    // D = C_core C_core^T. BLAS views row-major buffers as transposes.
+    if (core)
+        gemm('T', 'N', n, n, core, 1, C.data(), m, C.data(), m, 0,
+             density.data(), n);
+    else
+        density.fill(0);
+    potential = h;
+    j.fill(0);
+    k.fill(0);
+    // Share the sigma -> v projection between Coulomb and exchange.
+    // Each worker owns complete output rows for one leading AO.
+#pragma omp parallel for schedule(static)
+    for (int mu = 0; mu < n; ++mu) {
+        for (int nu : partners[mu]) {
+            double direct = 0;
+            for (int r = 0; r < n; ++r) {
+                std::array<double, 14>
+                    projected{}; // ci_dimension active-space cap
+                double exch = 0;
+                const double* row = &eri(mu, nu, r, 0);
+                for (int s = 0; s < n; ++s) {
+                    const double x = row[s];
+                    if (x == 0)
+                        continue;
+                    direct += x * density(r, s);
+                    exch += x * density(nu, s);
+                    for (int v = 0; v < a; ++v)
+                        projected[v] += x * C(s, core + v);
+                }
+                potential(mu, r) -= exch;
+                for (int u = 0; u < a; ++u) {
+                    const double cr = C(r, core + u), cn = C(nu, core + u);
+                    for (int v = 0; v < a; ++v) {
+                        j(mu, nu, u, v) += cr * projected[v];
+                        k(mu, r, u, v) += cn * projected[v];
+                    }
+                }
+            }
+            potential(mu, nu) += 2 * direct;
+        }
+    }
+    inactive = mo_hcore(potential, C, m);
+    // Leave the active pair contiguous through both remaining rotations.
+    auto rotate = [&](const auto& block, auto& result) {
+        gemm('N', 'T', n * a * a, m, n, 1, block.data(), n * a * a, C.data(), m,
+             0, half.data(), n * a * a);
+        for (int p = 0; p < m; ++p)
+            gemm('N', 'T', a * a, m, n, 1, &half(p, 0, 0, 0), a * a, C.data(),
+                 m, 0, &result(p, 0, 0, 0), a * a);
+    };
+    rotate(j, coulomb);
+    rotate(k, exchange);
+}
+
+void internal::casscf_fock(const CasscfIntegrals& mo,
                            const xt::xtensor<double, 2>& one,
                            const xt::xtensor<double, 4>& two, int core,
                            std::span<double> integrals,
                            std::span<double> density,
                            xt::xtensor<double, 2>& F) {
-    const int n = static_cast<int>(h.shape(0));
+    const int n = static_cast<int>(mo.inactive.shape(0));
     const int a = static_cast<int>(one.shape(0));
     F.fill(0.0);
 
@@ -60,14 +153,12 @@ void internal::casscf_fock(const xt::xtensor<double, 2>& h,
         for (int i = 0; i < core; ++i) {
             if (p < core && p != i)
                 continue;
-            double f = 2 * h(p, i);
-            for (int j = 0; j < core; ++j)
-                f += 4 * g(p, i, j, j) - 2 * g(p, j, i, j);
+            double f = 2 * mo.inactive(p, i);
             for (int u = 0; u < a; ++u)
                 for (int v = 0; v < a; ++v)
                     f += one(u, v)
-                         * (2 * g(p, i, core + u, core + v)
-                            - g(p, core + u, i, core + v));
+                         * (2 * mo.coulomb(p, i, u, v)
+                            - mo.exchange(p, i, u, v));
             F(p, i) = f;
         }
     }
@@ -86,12 +177,8 @@ void internal::casscf_fock(const xt::xtensor<double, 2>& h,
         auto* row = integrals.data() + p * width;
         for (int u = 0; u < a; ++u) {
             const int U = core + u;
-            row[u] = h(p, U);
-            for (int i = 0; i < core; ++i)
-                row[u] += 2 * g(p, U, i, i) - g(p, i, U, i);
-            for (int x = 0; x < a; ++x)
-                std::copy_n(&g(p, U, core + x, core), a,
-                            row + a + (u * a + x) * a);
+            row[u] = mo.inactive(p, U);
+            std::copy_n(&mo.coulomb(p, U, 0, 0), a * a, row + a + u * a * a);
         }
     }
 
@@ -114,8 +201,7 @@ void internal::casscf_fock(const xt::xtensor<double, 2>& h,
     }
 }
 
-void internal::casscf_core_active_curvature(const xt::xtensor<double, 2>& h_mo,
-                                            const xt::xtensor<double, 4>& g,
+void internal::casscf_core_active_curvature(const CasscfIntegrals& mo,
                                             const xt::xtensor<double, 2>& act1,
                                             const xt::xtensor<double, 4>& act2,
                                             const xt::xtensor<double, 2>& F,
@@ -123,27 +209,24 @@ void internal::casscf_core_active_curvature(const xt::xtensor<double, 2>& h_mo,
                                             xt::xtensor<double, 2>& curvature) {
     const int ncas = static_cast<int>(act1.shape(0));
     for (int i = 0; i < ncore; ++i) {
-        double bii = h_mo(i, i);
-        for (int j = 0; j < ncore; ++j)
-            bii += 2 * g(i, i, j, j) - g(i, j, i, j);
+        const double bii = mo.inactive(i, i);
         for (int t = 0; t < ncas; ++t) {
             const int q = ncore + t;
             // Half the fixed-CI second derivative of the energy under
             // C_i' = C_q, C_q' = -C_i, from differentiating F_qi-F_iq.
-            double d = -F(i, i) - F(q, q) + 2 * h_mo(q, q) + act1(t, t) * bii
-                       + 2 * (3 * g(i, q, i, q) - g(i, i, q, q));
-            for (int j = 0; j < ncore; ++j)
-                d += 4 * g(q, q, j, j) - 2 * g(q, j, q, j);
+            double d =
+                -F(i, i) - F(q, q) + 2 * mo.inactive(q, q) + act1(t, t) * bii
+                + 2 * (3 * mo.exchange(i, i, t, t) - mo.coulomb(i, i, t, t));
             for (int u = 0; u < ncas; ++u) {
-                const int U = ncore + u;
-                d -= 2 * act1(t, u) * (3 * g(i, q, i, U) - g(i, i, q, U));
-                for (int v = 0; v < ncas; ++v) {
-                    const int V = ncore + v;
-                    d +=
-                        act1(u, v) * (2 * g(q, q, U, V) - g(q, U, q, V))
-                        + act2(t, t, u, v) * g(i, i, U, V)
-                        + (act2(t, u, t, v) + act2(t, u, v, t)) * g(i, U, i, V);
-                }
+                d -= 2 * act1(t, u)
+                     * (3 * mo.exchange(i, i, t, u) - mo.coulomb(i, i, t, u));
+                for (int v = 0; v < ncas; ++v)
+                    d += act1(u, v)
+                             * (2 * mo.coulomb(q, q, u, v)
+                                - mo.exchange(q, q, u, v))
+                         + act2(t, t, u, v) * mo.coulomb(i, i, u, v)
+                         + (act2(t, u, t, v) + act2(t, u, v, t))
+                               * mo.exchange(i, i, u, v);
             }
             curvature(i, t) = 2 * d;
         }
@@ -233,6 +316,7 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     }
     ci_dimension(ncas, n_act, n_act);
     C = coefficients;
+    mo.emplace(ints.ERI, n_mo, ncas);
     const int nvirt = n_mo - ncore - ncas;
     const auto a = static_cast<std::size_t>(ncas);
     const auto core = static_cast<std::size_t>(ncore);
@@ -279,16 +363,11 @@ void CasscfCycle::rotate() {
 }
 
 void CasscfCycle::casci() {
-    h_mo = mo_hcore(ints.Hcore, C, n_mo);
-    g_mo = ao2mo_full(ints.ERI, C, n_mo);
-
-    // Frozen-core energy (closed-shell).
+    mo->transform(ints.Hcore, C, ncore);
+    const auto h = mo_hcore(ints.Hcore, C, n_mo);
     double e_core = ints.V_nuc;
-    for (int i = 0; i < ncore; ++i) {
-        e_core += 2.0 * h_mo(i, i);
-        for (int j = 0; j < ncore; ++j)
-            e_core += 2.0 * g_mo(i, i, j, j) - g_mo(i, j, j, i);
-    }
+    for (int i = 0; i < ncore; ++i)
+        e_core += h(i, i) + mo->inactive(i, i);
 
     // Effective active Hamiltonian.
     const std::size_t na = static_cast<std::size_t>(ncas);
@@ -298,20 +377,10 @@ void CasscfCycle::casci() {
         const int U = ncore + u;
         for (int v = 0; v < ncas; ++v) {
             const int V = ncore + v;
-            double he = h_mo(U, V);
-            for (int i = 0; i < ncore; ++i)
-                he += 2.0 * g_mo(U, V, i, i) - g_mo(U, i, i, V);
-            h_eff(u, v) = he;
-            for (int r = 0; r < ncas; ++r) {
-                const int R = ncore + r;
-                for (int s = 0; s < ncas; ++s) {
-                    const int S = ncore + s;
-                    g_act(u, v, r, s) = g_mo(U, V, R, S);
-                }
-            }
+            h_eff(u, v) = mo->inactive(U, V);
+            std::copy_n(&mo->coulomb(U, V, 0, 0), na * na, &g_act(u, v, 0, 0));
         }
     }
-
     ci = dense_ci_solve(h_eff, g_act, e_core, n_act, n_act);
     e_cas = ci.energy;
 }
@@ -327,7 +396,7 @@ void CasscfCycle::gradient() {
 
     make_rdm12(ci, ncas, act1, act2);
 
-    internal::casscf_fock(h_mo, g_mo, act1, act2, ncore, integrals, density, F);
+    internal::casscf_fock(*mo, act1, act2, ncore, integrals, density, F);
     const auto occupation = [&](int p) {
         if (p < ncore)
             return 2.0;
@@ -362,7 +431,7 @@ void CasscfCycle::gradient() {
         // Hessian with negative core-active curvature at the RHF seed.
         // Symmetry can make the derivative of a downhill rotation zero.
         double lowest = -gmax;
-        internal::casscf_core_active_curvature(h_mo, g_mo, act1, act2, F, ncore,
+        internal::casscf_core_active_curvature(*mo, act1, act2, F, ncore,
                                                curvature);
         for (std::size_t k = 0; k < curvature.size(); ++k) {
             if (curvature.data()[k] < lowest) {

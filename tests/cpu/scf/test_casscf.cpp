@@ -10,6 +10,36 @@
 namespace {
 using namespace ATV::cpu::scf;
 
+TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
+    auto g = xt::xtensor<double, 4>::from_shape({5, 5, 5, 5});
+    auto C = xt::xtensor<double, 2>::from_shape({5, 4});
+    xt::xtensor<double, 2> h = xt::eye<double>(5);
+    for (std::size_t i = 0; i < g.size(); ++i)
+        g.data()[i] = i < 25 ? 0.0 : std::cos(i + 0.3);
+    internal::CasscfIntegrals mo(g, 4, 2);
+    for (int core : {0, 1, 2}) {
+        for (std::size_t i = 0; i < C.size(); ++i)
+            C.data()[i] = std::sin(i + 0.7 * core);
+        mo.transform(h, C, core);
+        const auto full = ao2mo_full(g, C, 4);
+        const auto bare = mo_hcore(h, C, 4);
+        for (int p = 0; p < 4; ++p)
+            for (int q = 0; q < 4; ++q) {
+                double expected = bare(p, q);
+                for (int i = 0; i < core; ++i)
+                    expected += 2 * full(p, q, i, i) - full(p, i, q, i);
+                EXPECT_NEAR(mo.inactive(p, q), expected, 1e-12);
+                for (int u = 0; u < 2; ++u)
+                    for (int v = 0; v < 2; ++v) {
+                        EXPECT_NEAR(mo.coulomb(p, q, u, v),
+                                    full(p, q, core + u, core + v), 1e-12);
+                        EXPECT_NEAR(mo.exchange(p, q, u, v),
+                                    full(p, core + u, q, core + v), 1e-12);
+                    }
+            }
+    }
+}
+
 TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
     // Two active electrons with both single and double excitations.
     CiSolution active;
@@ -38,7 +68,9 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {
             F.fill(1.0);
             constexpr auto width = internal::casscf_row_width(2);
             std::vector<double> integrals(m * width), density(2 * width);
-            internal::casscf_fock(h, g, one, two, core, integrals, density, F);
+            internal::CasscfIntegrals mo(g, n, 2);
+            mo.transform(h, xt::eye<double>(n), core);
+            internal::casscf_fock(mo, one, two, core, integrals, density, F);
             auto space = [core](int p) {
                 return (p >= core) + (p >= core + 2);
             };
@@ -79,16 +111,18 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative) {
     auto curvature = xt::xtensor<double, 2>::from_shape({1, 3});
     constexpr auto width = internal::casscf_row_width(3);
     std::vector<double> integrals(4 * width), density(3 * width);
-    internal::casscf_fock(h, g, one, two, 1, integrals, density, F);
-    internal::casscf_core_active_curvature(h, g, one, two, F, 1, curvature);
+    internal::CasscfIntegrals mo(g, 4, 3);
+    mo.transform(h, xt::eye<double>(4), 1);
+    internal::casscf_fock(mo, one, two, 1, integrals, density, F);
+    internal::casscf_core_active_curvature(mo, one, two, F, 1, curvature);
     for (int q = 1; q < 4; ++q) {
         auto slope = [&](double theta) {
             xt::xtensor<double, 2> U = xt::eye<double>(4);
             U(0, 0) = U(q, q) = std::cos(theta);
             U(q, 0) = std::sin(theta);
             U(0, q) = -U(q, 0);
-            internal::casscf_fock(h, ao2mo_full(g, U, 4), one, two, 1,
-                                  integrals, density, F);
+            mo.transform(h, U, 1);
+            internal::casscf_fock(mo, one, two, 1, integrals, density, F);
             return 2 * (F(q, 0) - F(0, q));
         };
         constexpr double delta = 1e-5;

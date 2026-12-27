@@ -634,6 +634,27 @@ for system in row.systems:
         assert abs(total + 1.1372838344885028) <= 1e-10
 ```
 
+#### Partial integral transformation
+
+As in PySCF 2.15.1 `mcscf/mc_ao2mo.py` (`_ERIS`) and
+`mcscf/mc1step.py` (`gen_g_hop`), only two active-pair blocks and
+the inactive Fock matrix are needed. For active orbitals \(u,v\) and
+arbitrary orbitals \(p,q\), these blocks are \((pq|uv)\) and \((pu|qv)\).
+Atomiverse first contracts the last AO index of \((\mu\nu|rs)\)
+with \(C_{sv}\). Contracting the result with \(C_{ru}\) or \(C_{\nu u}\)
+gives the two blocks with two AO indices left for BLAS to rotate.
+The same traversal contracts the core density \(D=C_c C_c^T\) to form
+\(B=C^T[h+2J(D)-K(D)]C\). Exactly zero AO pair rows can be omitted
+for every rotation. The frozen-core shift is
+\(V_{\rm nuc}+\sum_i[(C^ThC)_{ii}+B_{ii}]\).
+The active submatrices of \(B\) and the first block supply the CI
+Hamiltonian. Both blocks enter the orbital step below.
+
+For \(n\) AOs and \(a\) active orbitals, this costs at most
+\(O(n^4a+n^3a^2)\) per rotation with \(O(n^2a^2)\) workspace beyond
+the input AO tensor. A unit test compares all three blocks with the
+full four-index transform to 1e-12 Ha.
+
 #### Orbital gradient contraction
 
 For core indices \(i,j\), active indices \(u,v,x,y\) and arbitrary

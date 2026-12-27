@@ -3,6 +3,7 @@
 #pragma once
 
 #include <span>
+#include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf::internal {
@@ -10,9 +11,25 @@ namespace ATV::cpu::scf::internal {
 /// @brief Elements per packed row for a active orbitals.
 constexpr int casscf_row_width(int a) { return a + a * a * a; }
 
+/// @brief Inactive Fock matrix and the two active-pair ERI blocks [Ha].
+struct CasscfIntegrals {
+    CasscfIntegrals(const xt::xtensor<double, 4>& eri, int orbitals,
+                    int active);
+    /// Refresh the blocks for the current MO coefficients.
+    void transform(const xt::xtensor<double, 2>& h,
+                   const xt::xtensor<double, 2>& C, int core);
+    xt::xtensor<double, 2> inactive;
+    xt::xtensor<double, 4> coulomb, exchange; // (pq|uv), (pu|qv)
+
+  private:
+    const xt::xtensor<double, 4>& eri;
+    std::vector<std::vector<int>> partners;
+    xt::xtensor<double, 2> density, potential;
+    xt::xtensor<double, 4> j, k, half;
+};
+
 /// @brief Contract active densities with MO integrals and a doubly occupied core.
-/// @param h One-electron MO integrals [Ha].
-/// @param g Chemist-ordered two-electron MO integrals [Ha].
+/// @param mo Inactive and active-pair MO blocks [Ha].
 /// @param one Spin-summed active one-particle density.
 /// @param two Spin-summed active two-particle density.
 /// @param core Number of doubly occupied inactive orbitals.
@@ -20,23 +37,19 @@ constexpr int casscf_row_width(int a) { return a + a * a * a; }
 /// @param density Scratch with one packed row per active orbital.
 /// @param F Output [Ha] on the diagonal and between different orbital subspaces.
 ///         Unused within-subspace off-diagonal entries are zero.
-void casscf_fock(const xt::xtensor<double, 2>& h,
-                 const xt::xtensor<double, 4>& g,
-                 const xt::xtensor<double, 2>& one,
+void casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 2>& one,
                  const xt::xtensor<double, 4>& two, int core,
                  std::span<double> integrals, std::span<double> density,
                  xt::xtensor<double, 2>& F);
 
 /// @brief Fixed-CI diagonal orbital Hessian at the starting orbitals.
-/// @param h_mo One-electron integrals [Ha].
-/// @param g Chemist-ordered two-electron integrals [Ha].
+/// @param mo Inactive and active-pair MO blocks [Ha].
 /// @param act1 Spin-summed active one-particle density.
 /// @param act2 Spin-summed active two-particle density.
 /// @param F Generalized Fock matrix [Ha].
 /// @param ncore Number of doubly occupied inactive orbitals.
 /// @param curvature Output [Ha] indexed by core and active orbital.
-void casscf_core_active_curvature(const xt::xtensor<double, 2>& h_mo,
-                                  const xt::xtensor<double, 4>& g,
+void casscf_core_active_curvature(const CasscfIntegrals& mo,
                                   const xt::xtensor<double, 2>& act1,
                                   const xt::xtensor<double, 4>& act2,
                                   const xt::xtensor<double, 2>& F, int ncore,

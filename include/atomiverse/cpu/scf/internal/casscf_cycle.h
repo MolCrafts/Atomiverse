@@ -11,11 +11,13 @@
 /// Nothing here sets a converged flag.
 #pragma once
 
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -62,8 +64,7 @@ struct CasscfCycle {
     internal::IntegralView ints;
     xt::xtensor<double, 2> C;
     xt::xtensor<double, 2> K;
-    xt::xtensor<double, 2> h_mo;
-    xt::xtensor<double, 4> g_mo;
+    std::optional<internal::CasscfIntegrals> mo;
     CiSolution ci;
     std::vector<std::pair<int, int>> pairs;
     /// @brief SCF total stored at construction [Hartree].
