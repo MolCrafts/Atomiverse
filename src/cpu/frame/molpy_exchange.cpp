@@ -10,10 +10,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <functional>
 #include <initializer_list>
-#include <iterator>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -62,11 +60,14 @@ Columns validate_columns(const molrs::FrameRef& src, const char* block,
     return columns;
 }
 
-Columns validate_exchange_schema(const molrs::FrameRef& src, bool qm_mask) {
+Columns validate_exchange_schema(const molrs::FrameRef& src,
+                                 std::span<const std::string_view> elsewhere,
+                                 bool qm_mask) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
-                      {"atoms", "bonds", "angles", "dihedrals", "impropers"}))
+                      {"atoms", "bonds", "angles", "dihedrals", "impropers"})
+            && std::ranges::find(elsewhere, block) == elsewhere.end())
             throw std::runtime_error("cpu::from_molpy: unsupported block '"
                                      + block + "'");
     }
@@ -109,18 +110,6 @@ bool has_column(const Columns& columns, std::string_view key) {
     return false;
 }
 
-::rust::Vec<double> require_f64(const molrs::FrameRef& src,
-                                const Columns& columns, const char* col,
-                                internal::EmptyHost empty_host) {
-    auto values = molrs::frame_column_f64(src, "atoms", col);
-    if (values.empty()
-        && (empty_host == internal::EmptyHost::reject
-            || !has_column(columns, col)))
-        throw std::runtime_error("cpu::from_molpy: required field 'atoms."
-                                 + std::string(col) + "' is missing or empty");
-    return values;
-}
-
 /// @brief Read one optional per-atom identity column (`atomic_number` /
 ///        `type_id`, molpy UInt) into its `int` Frame column.
 /// @param max Largest value the column may hold (118 for Z).
@@ -146,19 +135,6 @@ bool copy_identity(const molrs::FrameRef& src, const Columns& columns,
         out[i] = static_cast<int>(data[i]);
     }
     return true;
-}
-
-template <typename T>
-void copy_optional_f64(const molrs::FrameRef& src, const Columns& columns,
-                       const char* key, Span<T> destination, int n) {
-    if (!has_column(columns, key))
-        return;
-    auto values = molrs::frame_column_f64(src, "atoms", key);
-    if (values.size() != static_cast<std::size_t>(n))
-        throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
-                                 + std::string(key)
-                                 + "' has the wrong dtype or row count");
-    std::copy_n(values.data(), n, destination.data());
 }
 
 int checked_int(std::uint64_t value, std::string_view field) {
@@ -229,56 +205,43 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
                             std::optional<std::string_view> run_profile,
-                            bool qm_mask) try {
-    const auto columns = validate_exchange_schema(src, qm_mask);
+                            std::span<const std::string_view> elsewhere,
+                            const AtomViews* qm_views) try {
+    const bool qm_mask = qm_views != nullptr;
+    const auto columns = validate_exchange_schema(src, elsewhere, qm_mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
 
-    // Resolve spans serially before sharing the read-only molpy handle.
-    // Each worker holds just one bridge-owned column at a time. Report
-    // failures in schema order after joining, even for a bad Rust dtype.
-    constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
-    constexpr std::array optional{kAtom_vx, kAtom_vy, kAtom_vz, kAtom_mass,
-                                  kAtom_charge};
-    constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-    const auto destinations = [&frame](auto keys) {
-        std::array<decltype(frame.span(keys[0])), keys.size()> spans;
-        for (std::size_t i = 0; i < keys.size(); ++i)
-            spans[i] = frame.span(keys[i]);
-        return spans;
-    };
-    const auto xyz = destinations(positions);
-    const auto state = destinations(optional);
-    const auto force = destinations(forces);
-    constexpr int fields = positions.size() + optional.size() + forces.size();
-    std::array<std::exception_ptr, fields> errors;
-    const int readers = device::team_for(n, 4096);
-#pragma omp parallel for schedule(static, 1)                                   \
-    num_threads(readers) if (readers > 1)
-    for (int i = 0; i < fields; ++i) {
-        try {
-            if (i < std::ssize(positions)) {
-                const auto values =
-                    require_f64(src, columns, positions[i].key, empty_host);
-                if (values.size() != count)
-                    throw std::runtime_error("cpu::from_molpy: required atom "
-                                             "columns have inconsistent rows");
-                std::copy_n(values.data(), n, xyz[i].data());
-            } else if (i < std::ssize(positions) + std::ssize(optional)) {
-                const auto j = i - positions.size();
-                copy_optional_f64(src, columns, optional[j].key, state[j], n);
-            } else {
-                const auto j = i - positions.size() - optional.size();
-                copy_optional_f64(src, columns, forces[j].key, force[j], n);
-            }
-        } catch (...) {
-            errors[i] = std::current_exception();
+    // Copy once into the private Frame. Keep the owned reader for native
+    // calls, noncontiguous inputs and molcxx's dtype diagnostics.
+    const auto copy_real = [&](auto key, bool required = false) {
+        if (!required && !has_column(columns, key.key))
+            return;
+        ::rust::Vec<double> owned;
+        std::span<const double> values;
+        if (qm_views && qm_views->contains(key.key)) {
+            values = qm_views->at(key.key);
+        } else {
+            owned = molrs::frame_column_f64(src, "atoms", key.key);
+            values = {owned.data(), owned.size()};
         }
-    }
-    for (const auto& error : errors)
-        if (error)
-            std::rethrow_exception(error);
+        if (required && values.empty() && empty_host == EmptyHost::reject)
+            throw std::runtime_error("cpu::from_molpy: required field 'atoms."
+                                     + std::string(key.key)
+                                     + "' is missing or empty");
+        if (values.size() != count)
+            throw std::runtime_error("cpu::from_molpy: field 'atoms."
+                                     + std::string(key.key)
+                                     + "' has the wrong dtype or row count");
+        std::copy_n(values.data(), n, frame.span(key).data());
+    };
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        copy_real(key, true);
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz, kAtom_mass, kAtom_charge})
+        copy_real(key);
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        copy_real(key);
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,

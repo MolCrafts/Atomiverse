@@ -138,3 +138,16 @@ def test_evaluate_preserves_distinct_image_columns():
     av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
     for key, values in images.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
+def test_evaluate_refreshes_borrowed_inputs_between_calls():
+    frame = helium(np.array([1, 0], np.uint64))
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    driver = av.Evaluate(units="metal").set_evaluator(coupling)
+    driver.run(frame)
+    energy = coupling.last_coul_energy()
+    frame["atoms"].insert("x", np.array([0.0, 4.0]))
+    frame["atoms"].insert("charge", np.array([0.2, 0.4]))
+    driver.run(frame)
+    assert coupling.last_coul_energy() == pytest.approx(-1.5 * energy)

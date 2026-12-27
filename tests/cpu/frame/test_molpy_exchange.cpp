@@ -434,20 +434,6 @@ TEST(MolpyExchange, MaterializeAllowsOnlyExplicitEmptyCoordinatesForSnapshots) {
     EXPECT_EQ(ATV::cpu::internal::materialize(*fr, allow).nlocal(), 0);
 }
 
-TEST(MolpyExchange, MaterializeReportsFirstInvalidColumnAcrossWorkers) {
-    auto fr = molrs::frame_new();
-    const std::vector<double> coordinates(10000, 1.0);
-    // Both y and z are missing. Their workers can finish in either order.
-    molrs::frame_set_column_f64(*fr, "atoms", "x",
-                                {coordinates.data(), coordinates.size()});
-    try {
-        from_molpy(*fr);
-        FAIL() << "missing coordinates must fail import";
-    } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("atoms.y"), std::string::npos);
-    }
-}
-
 TEST(MolpyExchange, FromMolpyReadsPositionsAndAtomCount) {
     auto fr = make_h2_molpy();
     ATV::cpu::Frame frame = ATV::cpu::from_molpy(*fr);

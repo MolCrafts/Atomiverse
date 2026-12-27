@@ -43,6 +43,7 @@
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -325,13 +326,33 @@ NB_MODULE(_atomiverse, m) {
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
 #endif
+                // The capsule has already been checked. Keep molpy's NumPy
+                // views alive until their data has crossed into the Frame.
+                using View = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
+                                         nb::c_contig, nb::device::cpu>;
+                std::vector<View> owners;
+                ATV::cpu::internal::AtomViews views;
+                if (self.qm_mask) {
+                    nb::object atoms = obj["atoms"];
+                    for (const char* key :
+                         {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",
+                          "mass", "charge"}) {
+                        View view;
+                        if (nb::cast<bool>(atoms.attr("__contains__")(key))
+                            && nb::try_cast(atoms[key], view, false)) {
+                            views.emplace(key, std::span<const double>(
+                                                   view.data(), view.size()));
+                            owners.push_back(std::move(view));
+                        }
+                    }
+                }
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
                     [&](ATV::cpu::Frame& work) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
                     },
-                    self.qm_mask);
+                    self.qm_mask ? &views : nullptr);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif
