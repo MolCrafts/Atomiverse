@@ -80,7 +80,10 @@ struct DfptPhononResult {
     bool scf_converged = false;
 
     /// @brief Whether every one of the `3N` response SCFs converged.
-    /// Restricted Gaussian and MP1 also require successful inner CG solves.
+    /// The Γ solver also requires all inner CG solves to converge for
+    /// restricted Gaussian and MP1 smearing. This includes the commensurate
+    /// supercell Γ path. For direct finite-q Gaussian calculations, check
+    /// the log for CG warnings even when this flag is true.
     bool response_converged = false;
 
     /// @brief Max |C − C†|/2 before Hermitian projection [eV/Å²].
