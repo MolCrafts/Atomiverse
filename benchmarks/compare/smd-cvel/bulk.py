@@ -88,32 +88,27 @@ if __name__ == "__main__":
     parser.add_argument("mode", choices=["cpu", "lammps"])
     parser.add_argument("input", help="Shared liquid .npy file")
     args = parser.parse_args()
-    result = (
-        cpu_run(args.input)
-        if args.mode == "cpu"
-        else lammps_run(args.mode == args.input)
-    )
-    if result:
-        elapsed, pe, work = result
-        print(
-            json.dumps(
-                dict(
-                    mode=args.mode,
-                    lammps=20250722,
-                    n=N,
-                    steps=STEPS,
-                    dt=DT,
-                    units="lj",
-                    density=0.8,
-                    cutoff=2.5,
-                    skin=0.3,
-                    sort=1000,
-                    K=K,
-                    threads=int(os.environ["OMP_NUM_THREADS"]),
-                    load=os.getloadavg(),
-                    t_s=elapsed,
-                    pe=pe,
-                    work=work,
-                )
+    result = cpu_run(args.input) if args.mode == "cpu" else lammps_run(args.input)
+    elapsed, pe, work = result
+    print(
+        json.dumps(
+            dict(
+                mode=args.mode,
+                lammps=20250722,
+                n=N,
+                steps=STEPS,
+                dt=DT,
+                units="lj",
+                density=0.8,
+                cutoff=2.5,
+                skin=0.3,
+                sort=1000,
+                K=K,
+                threads=int(os.environ["OMP_NUM_THREADS"]),
+                load=os.getloadavg(),
+                t_s=elapsed,
+                pe=pe,
+                work=work,
             )
         )
+    )
