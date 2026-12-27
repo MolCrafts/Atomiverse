@@ -964,6 +964,8 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
+constexpr work_t kEriUnderflow = 840;
+
 // Group pairs with the same Cartesian recurrence and similar Gaussian
 // attenuation. The key affects scheduling only, never integral screening.
 __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
@@ -981,11 +983,26 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
     const double* A = centers + 3 * a;
     const double* B = centers + 3 * b;
     const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
-    const double attenuation =
-        distance2 / (1 / alpha[a * np] + 1 / alpha[b * np]);
+    // Group lanes that enter the same primitive loops. Each fractional
+    // bit predicts whether one primitive pair can survive on its own.
+    // Rounding a long key only merges scheduling groups. Break ties by
+    // attenuation so that similar combined exponents stay together.
+    double key = kind;
+    double bit = 0.5;
+    double work = 0;
+    for (int p = 0; p < np; ++p) {
+        for (int q = 0; q < np; ++q) {
+            const double ap = alpha[a * np + p], aq = alpha[b * np + q];
+            const double decay = ap * aq / (ap + aq) * distance2;
+            if (decay >= 0 && decay <= kEriUnderflow) {
+                key += bit;
+                work += 1 - decay / kEriUnderflow;
+            }
+            bit *= 0.5;
+        }
+    }
     const int index = j * (j + 1) / 2 + i;
-    keys[index] =
-        kind + (isfinite(attenuation) ? attenuation / (1 + attenuation) : 1.);
+    keys[index] = key + bit * work / (np * np);
     pairs[index] = pair;
 }
 
@@ -1049,7 +1066,6 @@ __global__ void __launch_bounds__(256, 2)
         }
         const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
         const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
-        constexpr work_t underflow = 840;
         work_t result = 0;
         for (int p = 0; p < n_prim; ++p) {
             work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
@@ -1058,7 +1074,7 @@ __global__ void __launch_bounds__(256, 2)
                 work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
                 work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
                 const work_t ab = ap * aq / (ap + aq) * ab2;
-                if (bounded && ab > underflow)
+                if (bounded && ab > kEriUnderflow)
                     continue;
                 for (int r = 0; r < n_prim; ++r) {
                     work_t ar =
@@ -1071,7 +1087,7 @@ __global__ void __launch_bounds__(256, 2)
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
                         if (bounded
-                            && ab + ar * as / (ar + as) * cd2 > underflow)
+                            && ab + ar * as / (ar + as) * cd2 > kEriUnderflow)
                             continue;
                         result +=
                             cp * cq * cr * cs

@@ -28,8 +28,11 @@ and seed the total density X diag(f) Xᵀ using neutral atomic occupations f.
 This costs O(n³) once and avoids repeated Fock builds from a poor core
 guess. Hermite shells and elements without MINAO data retain the core start.
 During setup the uniform s/p path groups unordered AO pairs by Cartesian
-component and an estimate of Gaussian attenuation from the first primitives.
-Sorting O(n²) pairs groups similar recurrences within warps. Each pair of
+component and the pattern of primitive pairs with Gaussian decay exponent
+d = αβ|A − B|²/(α + β) ≤ 840. The sum of 1 − d/840 for those pairs
+breaks ties to group similar combined decay within warps. Forming these
+sort keys costs O(n² p²) for p primitives per shell. Key rounding affects
+only scheduling. Each pair of
 pairs still uses the original symmetry representative and fills all eight
 images, with no change to the O(n⁴) integral or its screening. Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
