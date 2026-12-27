@@ -1,7 +1,8 @@
 """Time alternating SDK 9-6 and LAMMPS SPICA runs on the binary liquid."""
 
 from atomiverse.potentials.pair import SDK
-from mie_cut import CUTOFF, compare
+
+from benchmarks.compare.binary_liquid import CUTOFF, compare
 
 if __name__ == "__main__":
     coefficients = {(0, 0): [1, 1], (0, 1): [1.2, 0.95], (1, 1): [0.8, 0.95]}

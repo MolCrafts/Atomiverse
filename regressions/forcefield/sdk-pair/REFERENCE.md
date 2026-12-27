@@ -7,7 +7,7 @@ with the corresponding Python packages available, run
 ```sh
 python tools/lammps_oracle/pin_sdk_pair.py > regressions/forcefield/sdk-pair/lammps.jsonl
 OMP_NUM_THREADS=1 python benchmarks/compare/sdk-pair/replay.py
-OMP_NUM_THREADS=1 python benchmarks/compare/sdk_pair.py
+OMP_NUM_THREADS=1 python -m benchmarks.compare.sdk-pair.bulk
 ```
 
 The pin script supplies the input parameters for the decks under
