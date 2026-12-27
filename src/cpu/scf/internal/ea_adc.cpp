@@ -146,6 +146,24 @@ EAADC2Result EaAdc::solve(int count) const {
            residual = Matrix::from_shape({count, d});
     for (int i = 0; i < m; ++i)
         basis(i, order[i]) = 1;
+    std::vector<double> overlap(limit);
+    const auto admit = [&] {
+        // Reproject twice before admitting a nearly dependent direction.
+
+        for (int pass = 0; pass < 2; ++pass) {
+            gemm('T', 'N', m, 1, d, 1, basis.data(), d, &basis(m, 0), d, 0,
+                 overlap.data(), m);
+            gemm('N', 'N', d, 1, m, -1, basis.data(), d, overlap.data(), m, 1,
+                 &basis(m, 0), d);
+        }
+        auto* row = &basis(m, 0);
+        double length = std::sqrt(std::inner_product(row, row + d, row, 0.0));
+        if (length < 1e-14)
+            return;
+        for (int i = 0; i < d; ++i)
+            row[i] /= length;
+        ++m;
+    };
     for (int cycle = 0; cycle < 150; ++cycle) {
         apply(&basis(cached, 0), &image(cached, 0), m - cached);
         cached = m;
@@ -177,26 +195,74 @@ EAADC2Result EaAdc::solve(int count) const {
             if (norm <= 1e-24)
                 continue;
             converged = false;
-            // Reproject twice before admitting a nearly dependent direction.
-            std::vector<double> overlap(m);
-            for (int pass = 0; pass < 2; ++pass) {
-                gemm('T', 'N', m, 1, d, 1, basis.data(), d, &basis(m, 0), d, 0,
-                     overlap.data(), m);
-                gemm('N', 'N', d, 1, m, -1, basis.data(), d, overlap.data(), m,
-                     1, &basis(m, 0), d);
-            }
-            auto* row = &basis(m, 0);
-            double length =
-                std::sqrt(std::inner_product(row, row + d, row, 0.0));
-            if (length < 1e-14)
-                continue;
-            for (int i = 0; i < d; ++i)
-                row[i] /= length;
-            ++m;
+            admit();
         }
         if (converged) {
-            out.spec_factor = strengths(roots);
-            return out;
+            // Residuals certify eigenpairs, but a disconnected symmetry
+            // sector can still contain a lower root. Count eigenvalues
+            // below the last Ritz cluster by symmetric elimination.
+            const double shift = e(count - 1) - 1e-11;
+            const int found =
+                std::lower_bound(e.begin(), e.begin() + count, shift)
+                - e.begin();
+            std::vector<int> low;
+            for (int i = v_; i < d; ++i)
+                if (diagonal_[i] < shift + 5e-12)
+                    low.push_back(i);
+
+            xt::view(basis, xt::range(0, count), xt::all()) = roots;
+            m = count;
+            cached = 0;
+            if (low.size() >= static_cast<std::size_t>(count)) {
+                // The doubles alone give count lower trial directions.
+                for (int i : low) {
+                    xt::view(basis, m, xt::all()) = 0;
+                    basis(m, i) = 1;
+                    admit();
+                    if (m == 2 * count)
+                        break;
+                }
+                continue;
+            }
+
+            // Keep low doubles explicitly, including poles at the shift.
+            // The remaining diagonal block D-shift is positive definite.
+            const int size = v_ + low.size();
+            Matrix h = xt::zeros<double>({size, size});
+            xt::view(h, xt::range(0, v_), xt::range(0, v_)) = singles_;
+            Matrix scaled = Matrix::from_shape({n_, v_});
+            int next = v_;
+            for (int i = v_; i < d; ++i) {
+                const double gap = diagonal_[i] - shift;
+                if (diagonal_[i] < shift + 5e-12) {
+                    h(next, next) = diagonal_[i];
+                    xt::view(h, next++, xt::range(0, v_)) =
+                        xt::view(coupling_, i - v_, xt::all());
+                    xt::view(scaled, i - v_, xt::all()) = 0;
+                } else {
+                    for (int a = 0; a < v_; ++a)
+                        scaled(i - v_, a) = coupling_(i - v_, a) / gap;
+                }
+            }
+            gemm('N', 'T', v_, v_, n_, -1, coupling_.data(), v_, scaled.data(),
+                 v_, 1, h.data(), size);
+            auto [values, directions] = xt::linalg::eigh(h, 'L');
+            if (found >= size || values(found) >= shift) {
+                out.spec_factor = strengths(roots);
+                return out;
+            }
+            // Lift negative directions of the shifted Schur complement
+            // into the full space and restart alongside the Ritz vectors.
+            for (int k = 0; k < std::min(count, size) && values(k) < shift;
+                 ++k) {
+                for (int a = 0; a < v_; ++a)
+                    basis(m, a) = directions(a, k);
+                gemm('T', 'N', n_, 1, v_, -1, scaled.data(), v_, &basis(m, 0),
+                     v_, 0, &basis(m, v_), n_);
+                for (int a = v_; a < size; ++a)
+                    basis(m, low[a - v_]) = directions(a, k);
+                admit();
+            }
         }
         if (m == cached)
             break;

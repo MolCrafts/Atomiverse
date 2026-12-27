@@ -659,6 +659,28 @@ def test_ea_adc2_reads_latest_retained_reference():
     assert frame.meta["energy"] == energy
 
 
+def test_ea_adc2_lowest_roots_match_full_spectrum_across_symmetry_sectors():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(40.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 6, 8], dtype=np.uint32))
+    atoms.insert("mass", np.array([16.0, 12.0, 16.0]))
+    atoms.insert("x", np.zeros(3))
+    atoms.insert("y", np.zeros(3))
+    atoms.insert("z", np.array([0.0, 1.4, 2.8]))
+    frame["atoms"] = atoms
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.run(frame)
+    assert rhf.converged()
+    adc = scf.ADC(rhf)
+    full = adc.ea_adc2(4 + 11 * 4**2)
+    for count in (1, 4, 5):
+        partial = adc.ea_adc2(count)
+        np.testing.assert_allclose(partial.energy_ev, full.energy_ev[:count], atol=1e-9, rtol=0)
+        np.testing.assert_allclose(partial.spec_factor, full.spec_factor[:count], atol=1e-9, rtol=0)
+
+
 def test_ea_adc2_rejects_invalid_root_count():
     rhf = scf.RHF("STO-3G")
     rhf.run(h2_frame())

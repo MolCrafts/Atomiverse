@@ -421,6 +421,18 @@ quadratic doubles correction to obtain \(2\|TU\|^2\). Packing the coupling
 once costs \(O(ov^3)\) storage and each matrix application costs
 \(O(ov^3)\) work. Only small or near-complete solves form a dense matrix.
 
+A converged residual alone can miss a disconnected symmetry sector.
+For linear CO₂ at 1.4 Å bond length in STO-3G, compare the partial
+spectrum and strengths with all 180 roots in the Python binding test.
+At convergence count roots below a shift \(x\) just below the highest
+requested energy. Retain low doubles explicitly in \(A\) and eliminate
+the positive block \(D-xI\) of the remaining doubles. By congruence the
+negative eigenvalue count of \(A-xI-C^T(D-xI)^{-1}C\) equals that of
+the full shifted operator, where \(C\) couples the blocks. If roots are
+missing, restart with the Ritz vectors and negative directions \(u\)
+extended by \(-(D-xI)^{-1}Cu\). This check costs \(O(ov^4)\) for the
+contraction plus a diagonalization of order at most \(v+n_{states}\).
+
 ### Performance
 
 Fair wall-time protocol (`tools/pyscf_oracle/fair_bench.py`): same geom/basis,
