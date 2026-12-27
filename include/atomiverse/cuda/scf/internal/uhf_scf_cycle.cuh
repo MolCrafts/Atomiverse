@@ -25,11 +25,10 @@
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
-#include <functional>
 #include <memory>
 
-#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
+#include "atomiverse/cuda/scf/internal/hf_graph.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 namespace ATV {
@@ -58,39 +57,6 @@ struct UhfBeta {
     int n_occ = 0;
 };
 
-/// Device policy supplied by the registered UHF criterion.
-struct UhfAcceptance {
-    bool required;
-    __host__ __device__ driver::internal::DeviceVerdict
-    judge(bool polish, bool candidate, const int* info) const {
-        driver::internal::DeviceVerdict decision{};
-        decision.stopped = info[0] || info[1] || info[2] || info[3];
-        decision.add(
-            0, polish && candidate ? Verdict::Converged : Verdict::Continue,
-            required);
-        return decision;
-    }
-};
-
-/// Iteration and mixer state for one UHF graph.
-struct UhfProgress {
-    static constexpr int history = 8;
-    static constexpr int last_variant = 2 * history - 1;
-    int count = 0;
-    int variant = 0;
-    bool polish = false;
-    int info[4]{};
-    driver::internal::DeviceVerdict decision{};
-
-    __host__ __device__ void advance(bool candidate) {
-        ++count;
-        // Step zero has no history. A full ring repeats after history pushes.
-        if (!polish)
-            variant = variant == last_variant ? history : variant + 1;
-        polish = candidate && !polish;
-    }
-};
-
 class UhfScfCycle {
   public:
     /// @brief STO-3G s/p shell list already packed by the driver.
@@ -103,7 +69,7 @@ class UhfScfCycle {
 
     void build(void* stream, cuda::Frame& frame, EriPairOrder& order,
                const double* positions_bohr = nullptr);
-    void begin(void* stream);
+    void begin(void* stream, double gradient_limit = 0);
     DeltaScf* delta = nullptr;
     void promote(void* stream, int from, int to);
     void step_fock(void* stream, cuda::Frame& frame, int step);
@@ -111,22 +77,17 @@ class UhfScfCycle {
     void step_diagonalize(void* stream, cuda::Frame& frame, int step);
     void step_density(void* stream, cuda::Frame& frame, int step);
     void step_check(void* stream, cuda::Frame& frame, int step);
-    UhfProgress replay(void* stream,
-                       const std::function<void(void*, int)>& dispatch,
-                       UhfAcceptance criterion, int cap, double gradient_limit);
+    HfGraph graph;
     double spin_square(void* stream) const;
     void destroy(void* stream, cuda::Frame& frame);
 
-    const SCFWorkspace& workspace() const { return workspace_; }
+    SCFWorkspace& workspace() { return workspace_; }
     const UhfBeta& beta() const { return beta_; }
     /// @brief True — this cycle has no host-ERI path.
     bool device_integrals() const { return true; }
 
   private:
-    void* blas_workspace_ = nullptr;
     bool built_ = false;
-    void* mix_branch_ = nullptr;
-    UhfProgress* progress_ = nullptr;
 
     SCFWorkspace workspace_;
     UhfBeta beta_;

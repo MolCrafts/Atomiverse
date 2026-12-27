@@ -67,12 +67,8 @@ struct SCFWorkspace {
     double* d_V_nuc = nullptr; ///< Nuclear repulsion [Hartree], device scalar.
 
     // -- Device SCF control (no scientific D2H during the SCF loop) --
-    prec_t* d_residual = nullptr; ///< ||P−P_old||_F, device scalar.
-    int* d_converged = nullptr;   ///< Device view of mapped convergence flag.
-    /// Host-mapped write target for `d_converged` (cudaHostAllocMapped).
-    /// Device kernels write; host reads after stream order — no
-    /// cudaMemcpy DeviceToHost of residual matrices or energy mid-loop.
-    int* h_converged_mapped = nullptr;
+    prec_t* d_residual = nullptr;       ///< ||P−P_old||_F, device scalar.
+    int* d_converged = nullptr;         ///< Device convergence candidate.
     prec_t* d_scalar_scratch = nullptr; ///< cuBLAS device-pointer results.
     prec_t* d_W = nullptr; ///< Energy-weighted density for device forces [n×n].
     double* d_gradient = nullptr; ///< Analytic force scratch [3*natm, Ha/Bohr].

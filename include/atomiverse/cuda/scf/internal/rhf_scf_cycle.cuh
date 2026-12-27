@@ -8,6 +8,7 @@
 /// `scf.diis.CDIIS.update` is the mix stage (device CDIIS).
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
+#include "atomiverse/cuda/scf/internal/hf_graph.cuh"
 
 #include <memory>
 #include <vector>
@@ -100,21 +101,13 @@ class RhfScfCycle {
     /// @brief `scf::Phase::check` — density residual (device flag or host).
     void step_check(void* stream, cuda::Frame& frame, int step);
 
-    /// @brief Copy the device convergence flag onto the host workspace.
-    /// @param stream CUDA stream the check kernel was launched on.
-    /// @param step SCF iteration index [dimensionless].
-    /// @return True when this iteration met `tol`.
-    bool poll_converged(void* stream, int step);
-
-    /// @brief Post-loop virtual-orbital de-shift on device.
-    /// @param stream CUDA stream.
-    void finish(void* stream);
+    HfGraph graph;
 
     /// @brief Free device workspaces and library handles.
     void destroy(void* stream, cuda::Frame& frame);
 
     /// @brief Device SCF workspace (after `build()`).
-    const SCFWorkspace& workspace() const { return workspace_; }
+    SCFWorkspace& workspace() { return workspace_; }
 
     /// @brief True on the device s/p integral path (no host ERI).
     bool device_integrals() const { return path_ == Path::RHFDeviceIntegrals; }
@@ -126,8 +119,6 @@ class RhfScfCycle {
     double tol_;
     double level_shift_ = 0.0;
     bool built_ = false;
-    bool polishing_ = false;
-    bool canonicalized_ = false;
 
     SCFWorkspace workspace_;
 

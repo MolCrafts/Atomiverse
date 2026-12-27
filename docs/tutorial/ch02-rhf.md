@@ -229,6 +229,15 @@ The last allowed cycle can succeed. Check `rhf.converged()` before using
 the energy, since `rhf.iterations() == rhf.max_iter` also occurs when
 the budget runs out.
 
+On CUDA 12.4 or later, use `scf.CudaRHF("STO-3G", tol=1e-12,
+max_iter=200, level_shift=0.5)` with the same Frame. The optional shift
+is in Hartree and defaults to zero. The built-in criterion controls a
+device loop. A candidate must pass a second check with a fresh physical
+Fock matrix, without extrapolation or level shift. This cycle counts
+toward `max_iter`. If it fails, mixing resumes at the next unused history
+slot. Exhausting the budget raises `RuntimeError` and `iterations()` gives
+the number of completed cycles.
+
 Each call to `run` starts with an empty history and reads the current
 controls. A compatible converged density can still seed the next run.
 To compare iteration counts from the same initial guess, construct a fresh

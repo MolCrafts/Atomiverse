@@ -83,6 +83,7 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
 
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    detail::bind_stream(handle, ctx);
     int n = scf.n;
     int nn = n * n;
 

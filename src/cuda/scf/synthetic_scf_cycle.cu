@@ -36,11 +36,7 @@ static void free_workspace_device(SCFWorkspace& workspace_) {
     cudaFree(workspace_.d_atom_pos);
     cudaFree(workspace_.d_V_nuc);
     cudaFree(workspace_.d_residual);
-    if (workspace_.h_converged_mapped) {
-        cudaFreeHost(workspace_.h_converged_mapped);
-        workspace_.h_converged_mapped = nullptr;
-        workspace_.d_converged = nullptr;
-    }
+    cudaFree(workspace_.d_converged);
     cudaFree(workspace_.d_scalar_scratch);
     cudaFree(workspace_.d_W);
     cudaFree(workspace_.C_prime);

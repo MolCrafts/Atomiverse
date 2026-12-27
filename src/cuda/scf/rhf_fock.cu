@@ -745,17 +745,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     // Device control scalars + force W (no mid-SCF scientific D2H).
     ATV::cuda::device_malloc(&scf.d_residual, sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.d_scalar_scratch, sizeof(prec_t));
-    // Mapped convergence flag: device writes, host polls without cudaMemcpy.
-    {
-        int* h_map = nullptr;
-        cudaHostAlloc(reinterpret_cast<void**>(&h_map), sizeof(int),
-                      cudaHostAllocMapped);
-        scf.h_converged_mapped = h_map;
-        *scf.h_converged_mapped = 0;
-        void* d_ptr = nullptr;
-        cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
-        scf.d_converged = static_cast<int*>(d_ptr);
-    }
+    ATV_CUDA_CHECK(cuda::device_malloc(&scf.d_converged, sizeof(int)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
@@ -873,6 +863,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
 
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    detail::bind_stream(handle, ctx);
     int n = scf.n;
     int nn = n * n;
 

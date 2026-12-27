@@ -977,6 +977,41 @@ def test_cuda_hf_run_preserves_forces_and_explicit_force_array_is_owned(name, ar
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_rhf_polish_matches_cpu_and_budget_is_exact():
+    frame = h2_frame()
+    for axis, direction in zip("xyz", (1, 2, 2), strict=True):
+        frame["atoms"][axis][0] = 0
+        frame["atoms"][axis][1] = 0.74 * direction / 3
+    cpu = scf.RHF("STO-3G", tol=1e-12)
+    cpu.init_guess = "hcore"
+    cpu.level_shift = 0.5
+    reference = np.asarray(cpu.forces(frame))
+    gpu = scf.CudaRHF("STO-3G", tol=1e-12, level_shift=cpu.level_shift)
+    np.testing.assert_allclose(gpu.forces(frame), reference, rtol=1e-9, atol=0)
+    assert gpu.converged() and cpu.converged()
+    assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9, abs=0)
+    assert gpu.iterations() >= 3
+    for cap in (gpu.iterations(), gpu.iterations() - 1):
+        trial = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=cap, level_shift=0.5)
+        if cap == gpu.iterations():
+            trial.run(frame)
+            assert trial.converged()
+        else:
+            with pytest.raises(RuntimeError, match="did not converge"):
+                trial.run(frame)
+            assert not trial.converged()
+        assert trial.iterations() == cap
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_rhf_shifted_water_matches_pyscf():
+    method = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=200, level_shift=0.5)
+    method.run(water_frame())
+    assert method.converged()
+    assert method.energy() == pytest.approx(-74.96302313846289, abs=1e-8, rel=0)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 def test_cuda_uhf_polish_matches_cpu_and_budget_is_exact():
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
     # Rotate the bond so all six components have a nonzero relative scale.

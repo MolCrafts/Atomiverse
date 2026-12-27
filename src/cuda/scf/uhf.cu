@@ -159,7 +159,7 @@ class UhfStage : public cuda::Component {
 class UhfConverged : public cuda::Criterion {
   public:
     bool contributes_to_convergence() const override { return true; }
-    internal::UhfAcceptance scf_policy() const {
+    internal::HfAcceptance scf_policy() const {
         return {contributes_to_convergence()};
     }
     explicit UhfConverged(UhfEngineSlot* slot) : slot_(slot) {}
@@ -469,7 +469,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(stream, ws, &beta);
-    loop_->slot.cycle->begin(ctx.stream);
+    loop_->slot.cycle->begin(
+        ctx.stream,
+        loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off
+            ? 0.
+            : conv_tol_grad);
     if (guess && (guess->has_alpha || guess->has_beta)) {
         const std::size_t n = ws.n;
         const std::array<std::size_t, 2> shape{n, n};
@@ -530,18 +534,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!criterion)
         throw std::invalid_argument(
             "CUDA UHF graph requires the built-in SCF criterion");
-    const auto final = loop_->slot.cycle->replay(
-        ctx.stream,
-        [&](void* stream, int step) {
-            struct RestoreStream {
-                cuda::Context& ctx;
-                void* saved;
-                ~RestoreStream() { ctx.stream = saved; }
-            } restore{ctx, ctx.stream};
-            ctx.stream = stream;
-            step_stages_(ctx, frame, step);
-        },
-        criterion->scf_policy(), cap, conv_tol_grad);
+    auto& scf_cycle = *loop_->slot.cycle;
+    const auto final = scf_cycle.graph.replay(
+        ctx.stream, scf_cycle.workspace(),
+        [&](int step) { step_stages_(ctx, frame, step); },
+        criterion->scf_policy(), cap);
     const int iters = final.count;
     iterations_ = iters;
     if (this->publish_verdict_(final.decision) == Verdict::Stop)

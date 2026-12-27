@@ -21,14 +21,6 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
-// ── Kernel: de-shift the virtual orbital energies ────────────────────
-__global__ void deshift_virtuals_kernel(prec_t* __restrict__ eig, prec_t lambda,
-                                        int n_occ, int n) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x + n_occ;
-    if (i < n)
-        eig[i] -= lambda;
-}
-
 // Free workspace device arrays (shared destroy epilogue).
 void free_workspace_device(SCFWorkspace& workspace_) {
     cudaFree(workspace_.H0);
@@ -54,11 +46,7 @@ void free_workspace_device(SCFWorkspace& workspace_) {
     cudaFree(workspace_.d_atom_pos);
     cudaFree(workspace_.d_V_nuc);
     cudaFree(workspace_.d_residual);
-    if (workspace_.h_converged_mapped) {
-        cudaFreeHost(workspace_.h_converged_mapped);
-        workspace_.h_converged_mapped = nullptr;
-        workspace_.d_converged = nullptr;
-    }
+    cudaFree(workspace_.d_converged);
     cudaFree(workspace_.d_scalar_scratch);
     cudaFree(workspace_.d_W);
     cudaFree(workspace_.d_gradient);
@@ -87,7 +75,7 @@ RhfScfCycle::RhfScfCycle(xt::xtensor<double, 2> S, xt::xtensor<double, 2> Hcore,
         std::make_unique<RHFFock>(std::move(S), std::move(Hcore),
                                   std::move(ERI), V_nuc, n_occ, level_shift_);
     rhf_density_ = std::make_unique<RHFDensity>(n_occ);
-    diis_ = std::make_unique<DIISMixer>(/*max_vectors=*/8, /*start_iter=*/1,
+    diis_ = std::make_unique<DIISMixer>(HfProgress::history, /*start_iter=*/1,
                                         level_shift_);
 }
 
@@ -117,7 +105,7 @@ RhfScfCycle::RhfScfCycle(int n_shells_per_atom, int n_prim,
     rhf_fock_device_ = std::make_unique<RHFFockDevice>(
         n_shells_per_atom, n_prim, alpha_atom, coeff_atom, n_occ, level_shift_);
     rhf_density_ = std::make_unique<RHFDensity>(n_occ);
-    diis_ = std::make_unique<DIISMixer>(/*max_vectors=*/8, /*start_iter=*/1,
+    diis_ = std::make_unique<DIISMixer>(HfProgress::history, /*start_iter=*/1,
                                         level_shift_);
 }
 
@@ -142,7 +130,7 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, int n_prim,
         n_shells, n_ao, n_prim, alpha_mol, coeff_mol, L_mol, atom_of_mol, n_occ,
         level_shift_);
     rhf_density_ = std::make_unique<RHFDensity>(n_occ);
-    diis_ = std::make_unique<DIISMixer>(/*max_vectors=*/8, /*start_iter=*/1,
+    diis_ = std::make_unique<DIISMixer>(HfProgress::history, /*start_iter=*/1,
                                         level_shift_);
 }
 
@@ -170,7 +158,7 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
         n_shells, n_ao, alpha, coeff, n_prim_total, nprim, prim_off, L_mol,
         atom_of_mol, n_occ, level_shift_, spherical);
     rhf_density_ = std::make_unique<RHFDensity>(n_occ);
-    diis_ = std::make_unique<DIISMixer>(/*max_vectors=*/8, /*start_iter=*/1,
+    diis_ = std::make_unique<DIISMixer>(HfProgress::history, /*start_iter=*/1,
                                         level_shift_);
 }
 
@@ -208,10 +196,6 @@ void RhfScfCycle::begin(void* stream, double gradient_limit) {
     auto& scf = workspace_;
     scf.converged = false;
     scf.iteration = 0;
-    polishing_ = false;
-    canonicalized_ = false;
-    if (scf.h_converged_mapped)
-        *scf.h_converged_mapped = 0;
     if (scf.n > 0 && scf.P)
         cudaMemsetAsync(scf.P, 0, scf.n * scf.n * sizeof(cuda::prec_t),
                         cu_stream);
@@ -221,7 +205,7 @@ void RhfScfCycle::begin(void* stream, double gradient_limit) {
 }
 
 void RhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, graph.blas_workspace};
     if (path_ == Path::RHFHostIntegrals)
         rhf_fock_->step(ctx, workspace_);
     else
@@ -229,70 +213,29 @@ void RhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
 }
 
 void RhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
-    if (polishing_)
-        diis_->canonicalize(ctx, workspace_);
-    else
-        diis_->step(ctx, workspace_);
+    SolverContext ctx{stream, frame, step, graph.blas_workspace};
+    graph.mix(ctx, workspace_, *diis_);
 }
 
 void RhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
-    eigen_->step(ctx, workspace_);
+    SolverContext ctx{stream, frame, step, graph.blas_workspace};
+    if (device_integrals())
+        eigen_->launch(ctx, workspace_, graph.progress->info);
+    else
+        eigen_->step(ctx, workspace_);
 }
 
 void RhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, graph.blas_workspace};
     rhf_density_->step(ctx, workspace_);
 }
 
 void RhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, graph.blas_workspace};
     if (path_ == Path::RHFDeviceIntegrals)
         convergence_->step_hf(ctx, workspace_, diis_->error());
     else
         convergence_->step(ctx, workspace_);
-}
-
-bool RhfScfCycle::poll_converged(void* stream, int step) {
-    auto& scf = workspace_;
-    if (path_ == Path::RHFDeviceIntegrals) {
-        cudaStreamSynchronize(static_cast<cudaStream_t>(stream));
-        const bool accepted =
-            scf.h_converged_mapped && *scf.h_converged_mapped != 0;
-        if (accepted && !polishing_) {
-            // A candidate must survive one ordinary scheduled iteration with
-            // the fresh physical Fock and no DIIS/level shift. Poll changes
-            // control only; the existing five stages own all science.
-            polishing_ = true;
-            *scf.h_converged_mapped = 0;
-            scf.converged = false;
-            return false;
-        }
-        canonicalized_ = polishing_ && accepted;
-        polishing_ = false;
-        scf.converged = accepted;
-        if (scf.converged)
-            scf.iteration = step;
-    }
-    return scf.converged;
-}
-
-void RhfScfCycle::finish(void* stream) {
-    auto cu_stream = static_cast<cudaStream_t>(stream);
-    auto& scf = workspace_;
-    if (path_ == Path::RHFDeviceIntegrals) {
-        if (scf.h_converged_mapped)
-            scf.converged = (*scf.h_converged_mapped != 0);
-    }
-
-    if (scf.converged && !canonicalized_ && std::abs(level_shift_) > 1e-4
-        && scf.n_occ < scf.n) {
-        const int n_virt = scf.n - scf.n_occ;
-        int blocks = cuda::grid_size(n_virt, cuda::kDefaultBlock);
-        deshift_virtuals_kernel<<<blocks, cuda::kDefaultBlock, 0, cu_stream>>>(
-            scf.eig, static_cast<cuda::prec_t>(level_shift_), scf.n_occ, scf.n);
-    }
 }
 
 void RhfScfCycle::detach_reference(SCFWorkspace& reference) {
@@ -339,6 +282,7 @@ void RhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
         rhf_fock_device_->destroy(ctx, workspace_);
         break;
     }
+    graph.destroy();
     free_workspace_device(workspace_);
     built_ = false;
 }

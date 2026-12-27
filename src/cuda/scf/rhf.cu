@@ -187,13 +187,11 @@ class RhfConverged : public cuda::Criterion {
     bool contributes_to_convergence() const override { return true; }
     explicit RhfConverged(EngineSlot* slot) : slot_(slot) {}
     std::string name() const override { return "scf_converged"; }
-    ATV::Verdict verdict(const cuda::LoopState& state) override {
-        if (!slot_ || !slot_->cycle)
-            return ATV::Verdict::Continue;
-        // PySCF kernel: stop when |ΔE| and the orbital gradient are inside
-        // tolerance. This path judges the density residual the check stage
-        // wrote (device flag or host `workspace.converged`).
-        if (slot_->cycle->poll_converged(state.runtime.stream, state.iteration))
+    internal::HfAcceptance scf_policy() const {
+        return {contributes_to_convergence()};
+    }
+    ATV::Verdict verdict(const cuda::LoopState&) override {
+        if (slot_ && slot_->cycle && slot_->cycle->workspace().converged)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -565,15 +563,23 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->metrics_ = ConvergenceMetrics{};
 
     const int cap = budget > 0 ? budget : max_iter;
-    int iters = 0;
-    for (int i = 0; i < cap; ++i) {
-        this->mutable_outer_status().reset();
-        step_stages_(ctx, frame, i);
-        ++iters;
-        if (this->poll_criteria_(i, frame, ctx) != ATV::Verdict::Continue)
-            break;
-    }
-    loop_->slot.cycle->finish(ctx.stream);
+    auto* criterion = criteria_.size() == 1
+                          ? dynamic_cast<RhfConverged*>(criteria_.front())
+                          : nullptr;
+    if (!criterion)
+        throw std::invalid_argument(
+            "CUDA RHF graph requires the built-in SCF criterion");
+    auto& scf_cycle = *loop_->slot.cycle;
+    const auto final = scf_cycle.graph.replay(
+        ctx.stream, scf_cycle.workspace(),
+        [&](int step) { step_stages_(ctx, frame, step); },
+        criterion->scf_policy(), cap);
+    const int iters = final.count;
+    iterations_ = iters;
+    if (this->publish_verdict_(final.decision) == Verdict::Stop)
+        throw std::runtime_error(
+            "CUDA RHF eigensolver failed, info=" + std::to_string(final.info[0])
+            + ", input_status=" + std::to_string(final.info[1]));
     if (!this->converged())
         throw std::runtime_error(
             "cuda::scf::RHF: SCF did not converge within the iteration budget");
@@ -619,7 +625,6 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     }
     if (npa)
         *populations = npa->result();
-    this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
     guard.complete = true;

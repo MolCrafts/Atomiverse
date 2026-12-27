@@ -147,18 +147,20 @@ void bind_cuda_scf(nb::module_& m) {
     using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;
-    nb::class_<CudaHfHandle<RHF>> rhf(m, "CudaRHF",
-                                      "CUDA-only restricted Hartree-Fock; "
-                                      "unsupported device envelopes throw.");
+    nb::class_<CudaHfHandle<RHF>> rhf(
+        m, "CudaRHF",
+        "Restricted Hartree-Fock on CUDA 12.4+. The final unshifted "
+        "check counts toward max_iter. level_shift is in Hartree. "
+        "unsupported device envelopes throw.");
     rhf.def(
         "__init__",
         [](CudaHfHandle<RHF>* self, const std::string& basis, int charge,
-           double tol, int max_iter) {
+           double tol, int max_iter, double level_shift) {
             new (self) CudaHfHandle<RHF>(basis_from_name(basis), charge, tol,
-                                         max_iter);
+                                         max_iter, level_shift);
         },
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
-        nb::arg("max_iter") = 100);
+        nb::arg("max_iter") = 100, nb::arg("level_shift") = 0.0);
     bind_method(rhf);
     bind_npa<ATV::cuda::scf::NPA>(rhf);
 #ifndef ATV_GPU_HIP
