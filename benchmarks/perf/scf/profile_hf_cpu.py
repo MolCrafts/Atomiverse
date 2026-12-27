@@ -91,7 +91,7 @@ def main():
                 os.sched_setaffinity(0, parent_cpus)
         (args.out / f"{label}.log").write_text(result.stdout)
         result.check_returncode()
-        perf = json.loads((case_dir / "atv.json").read_text())
+        (perf,) = json.loads((case_dir / "atv.json").read_text())
         if perf["status"] != "ok":
             raise RuntimeError(f"{label}: atv_perf {perf['status']} ({perf['reason']})")
         if perf["host"]["omp_threads"] != args.threads:
