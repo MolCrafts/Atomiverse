@@ -50,9 +50,15 @@ method = atv.IPEA(charge=0, multiplicity=1)
 method.with_forces = True
 atv.single_point(frame, method)
 print(frame.meta["energy"])  # eV
+print(frame["atoms"]["charge"])  # Mulliken charges in e
 print(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
+
+Each call replaces the atomic charges, even for energy-only calculations.
+They sum to the molecular charge. Positive values indicate an electron
+deficit. The charges stay in the initial charge state when you request
+vertical ionization or electron attachment.
 
 For vertical ionization energy or electron affinity, enable `compute_vip` or
 `compute_vea` before the call. Read `last_vip()` or `last_vea()` in eV.

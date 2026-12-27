@@ -3,7 +3,7 @@
 ## Polar molecules and methane controls, xtb 6.8.0
 
 The [versioned records](xtb-6.8.0.jsonl) contain the input coordinates,
-commands, convergence counts, energy components and raw gradients. Regenerate
+commands, convergence counts, energy components, atomic charges and raw gradients. Regenerate
 them from the repository root with the xtb 6.8.0 executable on PATH and
 `XTB_SHARE` pointing to its `share/xtb` directory.
 
@@ -24,6 +24,12 @@ formaldehyde, a pair of waters and both methane geometries must agree to
 the separated planar waters isolate the 49.975 Bohr dispersion switch
 (absolute tolerance 1e-7 eV/Å). Convert gradients with
 \(F=-g\times27.211386245988\times1.8897261245650618\).
+The Frame stores \(q_A=-X_A\) from the converged ground state before
+either vertical solve reuses the shell populations. Check the sum against
+the molecular charge within 1e-9 e on every call. Compare each atom in
+the gradient cases with xtb's eight-decimal `charges` file within 2e-6 e,
+allowing ten times the 2e-7 e RMS SCC threshold for the shell sum and
+different stopping norms.
 The methane IP and EA windows remain 0.15 eV each. The independent
 6.7.1 Hessian, frequency and displaced-methane checks below still apply.
 

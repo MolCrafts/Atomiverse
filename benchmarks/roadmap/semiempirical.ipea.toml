@@ -1,6 +1,6 @@
 chapter = "semiempirical.md"
 label = "IPEA-xTB polar molecular energies and analytic forces, methane Hessian"
-scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, with optional vertical IP and EA. Python Hessian on methane with all Cartesian entries and projected frequencies."
+scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, including ground-state Mulliken charges and optional vertical IP and EA. Python Hessian on methane with all Cartesian entries and projected frequencies."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

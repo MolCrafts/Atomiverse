@@ -38,6 +38,9 @@ def compare(pin):
     )
     if not 0 <= residual < method.scc_tol:
         raise ValueError("unconverged shell populations")
+    charges = np.asarray(frame["atoms"]["charge"])
+    print("charges (e)", charges, "sum", charges.sum())
+    np.testing.assert_allclose(charges.sum(), method.charge, atol=1e-9, rtol=0)
     if method.compute_vip:
         values = [method.last_vip(), method.last_vea()]
         print("VIP, VEA (eV)", values)
@@ -45,6 +48,8 @@ def compare(pin):
             values, [pin["IP_eV"], pin["EA_eV"]], atol=0.15, rtol=0
         )
         return
+    print("charge errors (e)", charges - pin["charges_e"])
+    np.testing.assert_allclose(charges, pin["charges_e"], atol=2e-6, rtol=0)
     forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
     energy = frame.meta["energy"]
     ref = pin["TOTAL ENERGY_Eh"] * 27.211386245988
@@ -56,6 +61,7 @@ def compare(pin):
         "max force error (eV/A)",
         np.max(np.abs(forces - pin["forces_eV_A"])),
     )
+    print("signed force errors (eV/A)", forces - pin["forces_eV_A"])
     np.testing.assert_allclose(energy, ref, atol=0.05, rtol=0)
     np.testing.assert_allclose(forces, pin["forces_eV_A"], atol=0.001, rtol=0)
     if pin["case"] == "h2o_pair_ipea_switch":
