@@ -34,7 +34,7 @@ thermo 1
 """
 
 
-def run_pair(profile=False):
+def run_pair():
     with lammps(cmdargs=["-screen", "none", "-log", "none"]) as ref:
         assert ref.version() == 20250722
         ref.commands_string(DECK)
@@ -58,13 +58,9 @@ def run_pair(profile=False):
         sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=True))
         sim.enable_profiling("off")
         sim.run(frame, WARM)
-        if profile:
-            sim.enable_profiling("scopes")
         start = perf_counter()
         sim.run(frame, STEPS)
         cpu = perf_counter() - start
-        if profile:
-            print(json.dumps(sim.profile()), flush=True)
         ref.command(f"run {WARM} post no")
         start = perf_counter()
         ref.command(f"run {STEPS} pre no post no")
@@ -87,7 +83,6 @@ def run_pair(profile=False):
                     steps=STEPS,
                     dt=0.005,
                     thermo_every=1,
-                    profile=profile,
                     t_s=cpu,
                     t_oracle_s=oracle,
                 )
@@ -122,5 +117,3 @@ if __name__ == "__main__":
         ),
         flush=True,
     )
-    if cpu > oracle:
-        run_pair(profile=True)

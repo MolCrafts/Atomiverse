@@ -15,7 +15,7 @@ LENGTH = 10.0
 MASS = np.array([1.0, 2.0, 1.0, 2.0])
 
 
-def replay(chunks, dt=0.005, device="cpu"):
+def replay(chunks, dt=0.005):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.meta["energy"] = 999.0
@@ -31,7 +31,7 @@ def replay(chunks, dt=0.005, device="cpu"):
         atoms.insert("i" + axis, np.zeros(4, dtype=np.int32))
         atoms.insert("f" + axis, np.full(4, 999.0))
     frame["atoms"] = atoms
-    sim = av.MD(device=device, units="lj")
+    sim = av.MD(device="cpu", units="lj")
     sim.set_integrator(av.VelocityVerlet(dt))
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=True))
@@ -54,11 +54,12 @@ def replay(chunks, dt=0.005, device="cpu"):
         )
         pe = frame.meta["energy"]
         ke = frame.meta["kinetic"] if step else 0.5 * np.sum(MASS[:, None] * v**2)
+        energies = [pe, ke, pe + ke]
         for key, actual, reference in (
             ("x", x, expected),
             ("v", v, np.reshape(pin["v"], (-1, 3))),
             ("f", force, np.reshape(pin["f"], (-1, 3))),
-            ("energy", [pe, ke, pe + ke], [pin["pe"], pin["ke"], pin["etotal"]]),
+            ("energy", energies, [pin["pe"], pin["ke"], pin["etotal"]]),
         ):
             assert np.isfinite([actual, reference]).all(), (step, key)
             trajectory = key in ("x", "v")
@@ -69,7 +70,7 @@ def replay(chunks, dt=0.005, device="cpu"):
                 rtol=0 if trajectory else 1e-8,
                 err_msg=f"step {step} {key}",
             )
-        endpoints[step] = (x, v, force, [pe, ke, pe + ke])
+        endpoints[step] = (x, v, force, energies)
         if step == 1:
             assert x[0, 0] > LENGTH and x[3, 0] < 0
         if step == 20:
