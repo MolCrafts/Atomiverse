@@ -454,17 +454,23 @@ void bind_scf(nb::module_& m) {
     rhf.def(
         "__init__",
         [](MethodHandle<RHF>* self, const std::string& basis, int charge,
-           double tol, int max_iter) {
+           double tol, int max_iter, bool x2c) {
             new (self) MethodHandle<RHF>(basis_from_name(basis), charge, tol,
                                          max_iter);
+            self->method.x2c = x2c;
         },
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-9,
-        nb::arg("max_iter") = 100,
+        nb::arg("max_iter") = 100, nb::arg("x2c") = false,
         "Construct with basis-set name (the fixed set of Gaussian functions "
         "the orbitals are expanded in — a bigger set is more accurate and "
         "more expensive), molecular charge [e], SCF tolerance on the "
         "energy change per iteration [Hartree], and the iteration cap. "
+        "Set x2c=True for contracted spin-free X2C-1e energies and analytic "
+        "forces on all-electron systems. "
         "An unknown basis name raises ValueError listing the supported ones.");
+    rhf.def_prop_ro(
+        "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
+        "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
     rhf.def_prop_rw(
         "ri",
@@ -497,6 +503,79 @@ void bind_scf(nb::module_& m) {
             self.method.aux_basis = AuxBasis::Def2JKFIT;
         },
         "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
+
+    struct CPCM {
+        ATV::cpu::scf::WithSolvent<RHF> solvent;
+        // Frame conversion can fail before the native solve starts.
+        bool completed = false;
+
+        bool converged() const { return completed && solvent.mf.has_result(); }
+
+        const ATV::cpu::scf::WithSolvent<RHF>& result() const {
+            if (!converged())
+                throw std::runtime_error("CPCM requires a converged run");
+            return solvent;
+        }
+    };
+    nb::class_<CPCM>(
+        m, "CPCM",
+        "Closed-shell molecular RHF in a C-PCM dielectric (x=0). "
+        "The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br. "
+        "For other elements run(frame) raises ValueError even if the basis "
+        "covers them. The basis must also cover every atom. "
+        "Each scaled modified Bondi sphere starts with 302 Lebedev points.")
+        .def(
+            "__init__",
+            [](CPCM* self, const std::string& basis, double eps,
+               double radii_scale, int charge, double tol, int max_iter) {
+                if (!std::isfinite(eps) || eps <= 0)
+                    throw std::invalid_argument(
+                        "eps must be finite and positive");
+                if (!std::isfinite(radii_scale) || radii_scale <= 0)
+                    throw std::invalid_argument(
+                        "radii_scale must be finite and positive");
+                new (self)
+                    CPCM{{RHF{basis_from_name(basis), charge, tol, max_iter},
+                          ATV::cpu::scf::SolventModel::CPCM, eps}};
+                self->solvent.radii_scale = radii_scale;
+            },
+            nb::arg("basis"), nb::arg("eps") = 78.4,
+            nb::arg("radii_scale") = 1.2, nb::arg("charge") = 0,
+            nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
+        .def(
+            "run",
+            [](CPCM& self, nb::object frame) {
+                self.completed = false;
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                {
+                    nb::gil_scoped_release release;
+                    self.solvent.run(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                self.completed = true;
+            },
+            nb::arg("frame"),
+            "Solve self-consistently and write total energy in Frame units.")
+        .def(
+            "e_solvent",
+            [](const CPCM& self) { return self.result().e_solvent(); },
+            "Electrostatic solvation free energy (Hartree). Raises "
+            "RuntimeError without a converged run.")
+        .def(
+            "energy",
+            [](const CPCM& self) { return self.result().mf.energy(); },
+            "Total energy including solvent (Hartree). Raises RuntimeError "
+            "without a converged run.")
+        .def("converged", &CPCM::converged,
+             "Whether the latest run completed and converged.")
+        .def(
+            "iterations",
+            [](const CPCM& self) {
+                return self.completed ? self.solvent.mf.iterations() : 0;
+            },
+            "Latest iteration count, or zero before a run or after an "
+            "exception.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
@@ -993,6 +1072,25 @@ void bind_scf(nb::module_& m) {
             "Integrated semilocal XC energy [Hartree].");
     bind_single_point(rks);
     bind_ks_grid(rks);
+
+    using RestrictedTDA = ATV::cpu::scf::TDA<RKS>;
+    nb::class_<RestrictedTDA>(
+        m, "RKSTDA",
+        "Tamm-Dancoff response on a retained, converged RKS reference. "
+        "Supports local, GGA and global hybrid kernels.")
+        .def(
+            "__init__",
+            [](RestrictedTDA* self, MethodHandle<RKS>& mf) {
+                new (self) RestrictedTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("run", &RestrictedTDA::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest 1 to n_occ * n_virtual roots in eV after "
+             "mf.run(frame). Triplet transition dipoles and oscillator "
+             "strengths "
+             "are zero.");
 
     nb::class_<MethodHandle<UKS>, ATV::cpu::DriverNode> uks(
         m, "UKS",
