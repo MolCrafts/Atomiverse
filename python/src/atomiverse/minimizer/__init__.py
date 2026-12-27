@@ -27,7 +27,8 @@ Choose one optimizer. For a fixed cell use one of the following.
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
-    direction. The usual first choice; fastest near a minimum.
+    direction. CPU uses strong Wolfe with a steepest-descent retry on failure.
+    CUDA uses Armijo backtracking and raises RuntimeError on exhaustion.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
     Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
     CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
@@ -191,13 +192,13 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
         StressConverged. The relax and check masks are independent. Combining
-        electronic evaluators with CUDA CG, FIRE or AnisotropicCellRelax
-        raises ValueError in either registration order. CPU optimizers
-        are never silently converted to a different CUDA line-search policy.
+        electronic evaluators with CUDA LBFGS, CG, FIRE or AnisotropicCellRelax
+        raises ValueError in either registration order. For PairLJCut use
+        LBFGS and install a NeighborList with set_neighbor.
     """
 
     def __init__(
