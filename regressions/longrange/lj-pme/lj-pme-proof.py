@@ -105,7 +105,7 @@ def replay(cases, device):
     frame = frame_for(case)
     md = av.MD(device=device, units="lj", dt=0.001)
     configure(md, case, av.LJPart.full)
-    md.set_thermo(1).set_deform("erate", 1.0, 0.001)
+    md.set_thermo(1, ["pe", "press"]).set_deform("erate", 1.0, 0.001)
     for step, name in enumerate(("geometric-1", "live-1", "live-2")):
         md.run(frame, int(step > 0))
         expected = cases[name]

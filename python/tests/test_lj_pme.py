@@ -85,9 +85,10 @@ def test_set_evaluator_cross_overrides_both_rules(device):
 def test_set_evaluator_independent_drivers_without_charge(device):
     pair = _pair()
     md = av.MD(device=device, units="lj", dt=1e-5).set_neighbor(av.NeighborList(4, 0.3))
-    md.set_evaluator(pair).set_thermo(1)
+    md.set_evaluator(pair).set_thermo(1, ["pe", "press"])
     f = _frame()
     md.run(f, 0)
+    assert np.any(np.asarray(f.meta["stress"]) != 0)
     assert f.meta["energy"] == pytest.approx(_energy(device, pair), abs=1e-12)
     md.run(f, 1)
     assert np.isfinite(f.meta["energy"])
@@ -114,7 +115,7 @@ def test_set_evaluator_rejects_short_mesh(device):
 
 
 def test_run_requires_types_and_diagonals(device):
-    with pytest.raises(RuntimeError, match="type"):
+    with pytest.raises(ValueError if device == "cuda" else RuntimeError, match="type"):
         av.Evaluate(device=device, units="lj").set_neighbor(
             av.NeighborList(4, 0.3)
         ).set_evaluator(_pair()).run(_frame(False))

@@ -767,7 +767,7 @@ print(frame.meta["energy"], frame.meta["stress"])
 
 md = av.MD(device=device, units="lj", dt=1e-5)
 md.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
-md.set_thermo(1).run(frame, 1)
+md.set_thermo(1, ["pe", "press"]).run(frame, 1)
 ```
 
 Supply one diagonal row per zero-based type, with epsilon in energy units
@@ -790,7 +790,8 @@ To inspect the split, run separate evaluations with
 the self and zero-mode terms. Their energies, forces and extensive virials
 sum to the full result. Use the same pair and neighbor settings with local
 single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
-FFT plans. The MPI launcher cannot serialize this evaluator.
+FFT plans. Request `press` to compute the virial on output steps. The MPI
+launcher cannot serialize this evaluator or custom thermo columns.
 
 ## OBC-I and OBC-II implicit solvent
 
