@@ -105,8 +105,9 @@ auto bonds(const cpu::Frame& f) {
 }
 
 // Both paths compare identities after establishing row correspondence.
-void check_endpoints(const cpu::Frame& initial, const cpu::Frame& end,
-                     const std::string& method) {
+std::string_view check_endpoints(const cpu::Frame& initial,
+                                 const cpu::Frame& end,
+                                 const std::string& method) {
     const auto style = units::frame_profile(initial);
     if (style != units::frame_profile(end)
         || (style == "lj"
@@ -129,6 +130,7 @@ void check_endpoints(const cpu::Frame& initial, const cpu::Frame& end,
     };
     check_identity(kAtom_type);
     check_identity(kAtom_atomic_number);
+    return style;
 }
 
 // Preserve input-only molpy fields when exporting native image snapshots.
@@ -255,7 +257,7 @@ struct NEB {
         if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
             throw std::invalid_argument(
                 "NEB endpoints need matching unique tags");
-        check_endpoints(initial, end, "NEB");
+        const auto style = check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
