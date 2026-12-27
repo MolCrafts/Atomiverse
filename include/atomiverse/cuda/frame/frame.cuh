@@ -98,11 +98,14 @@ struct ForceFault {
     static constexpr unsigned kHalo = 64u;
     /// Invalid isolated molecular geometry or elemental identity.
     static constexpr unsigned kMolecule = 128u;
+    /// A molecular self-consistent charge evaluation failed.
+    static constexpr unsigned kScc = 256u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.
     long long tag = -1;  ///< Global tag of `row` at that step, -1 if unknown.
     long long required = -1; ///< Entries a `kCapacity` fault needed.
+    int scc_status = 0;      ///< First device SCC error, retained until retry.
 };
 
 /// @brief GPU-side system state -- device pointers + host-cached metadata.

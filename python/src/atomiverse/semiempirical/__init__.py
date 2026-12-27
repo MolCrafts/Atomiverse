@@ -60,6 +60,7 @@ def GFN1(
 
     Set electronic_temperature in kelvin (integer pairs through 0.1 K).
     run(frame) writes free energy. forces(frame) also returns analytic forces.
+    Drivers borrow this instance. Set with_forces=True for mounted gradients.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
     return backend_type(device, "GFN1", "_CudaGFN1")(

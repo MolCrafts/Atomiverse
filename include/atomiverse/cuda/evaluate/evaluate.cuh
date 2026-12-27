@@ -76,7 +76,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
             std::optional<InputGeometry::Snapshot> geometry;
             if constexpr (kPrecisionMode == PrecisionMode::Single) {
                 for (auto* component : this->plan_.components()) {
-                    auto* consumer = dynamic_cast<InputGeometry*>(component);
+                    auto* consumer = component->as_input_geometry();
                     if (!consumer)
                         continue;
                     if (!geometry)

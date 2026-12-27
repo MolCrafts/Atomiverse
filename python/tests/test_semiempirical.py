@@ -1018,3 +1018,39 @@ def test_gfn1_thermal_water():
     np.testing.assert_allclose(gpu.last_charges(), cpu.last_charges(), atol=1e-10, rtol=0)
     gpu.run(other)
     assert gpu.last_energy() == pytest.approx(cpu.last_energy(), rel=1e-9)
+
+
+def test_gfn1_borrowed_evaluate_retry():
+    """A rejected SCC trial must leave the last accepted result intact."""
+    from atomiverse._binding import _cpp
+
+    xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+    for device in (["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]):
+        frame = _make_water_frame(xyz, 30)
+        frame.meta["units_style"] = "metal"
+        method = av.GFN1(electronic_temperature=10000, device=device)
+        driver = av.Evaluate(device=device, units="metal").set_evaluator(method)
+        method.with_forces = True
+        method.scc_tol = 1e-11
+        driver.run(frame)
+        assert method.last_energy() == pytest.approx(frame.meta["energy"])
+        assert method.last_scc_residual() <= method.scc_tol
+        assert method.last_electron_count() == pytest.approx(8)
+        charges = method.last_charges()
+        assert charges[0] == pytest.approx(-0.6628498584879172, abs=1e-5)
+        assert np.any(frame["atoms"]["fx"])
+        if device == "cuda":
+            method.max_scc = 1
+            frame.meta["energy"] = 42.0
+            frame["atoms"]["fx"] = np.full(3, 17.0)
+            with pytest.raises(RuntimeError, match="SCC did not converge"):
+                driver.run(frame)
+            assert frame.meta["energy"] == 42.0
+            np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
+            np.testing.assert_array_equal(method.last_charges(), charges)
+            method.max_scc = 250
+        del method
+        driver.run(frame)
+        assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
+                                                     abs=1e-4)
+        np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])

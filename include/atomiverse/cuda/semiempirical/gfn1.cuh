@@ -81,6 +81,7 @@ class GFN1 final : public Component,
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    InputGeometry* as_input_geometry() override { return this; }
     void upload_geometry(std::span<const Position> positions,
                          double angstrom_per_unit) override;
     struct Workspace;

@@ -117,9 +117,13 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     return to_force_array(flat);
 }
 
-template <class Method>
-void bind_gfn1(nb::module_& m, const char* name) {
-    nb::class_<Method>(m, name, "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+template <class Method, class... Base>
+void bind_gfn1(nb::module_& m, const char* name, const char* device) {
+    nb::class_<Method, Base...>(m, name,
+                                "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+        .def_prop_ro("device", [device](const Method&) { return device; })
+        .def_rw("with_forces", &Method::with_forces,
+                "Add analytic forces when mounted on a driver.")
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
@@ -255,9 +259,9 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::GFN0;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
-    bind_gfn1<cpu::semiempirical::GFN1>(m, "GFN1");
+    bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-    bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1");
+    bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
 #endif
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);

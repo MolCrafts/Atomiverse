@@ -435,7 +435,16 @@ __global__ void validate(System s, bool forces) {
 }
 __global__ void publish(System s, Frame f, bool forces) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= s.atoms || s.state->error)
+    // The workspace resets on every launch. The parent fault survives
+    // later evaluations and prevents integration and host publication.
+    if (s.state->error) {
+        if (!i) {
+            atomicCAS(&f.force_fault->scc_status, 0, s.state->error);
+            raise_force_fault(f.force_fault, ForceFault::kScc, -1);
+        }
+        return;
+    }
+    if (i >= s.atoms)
         return;
     if (!i)
         f.scalars->energy +=
@@ -820,19 +829,6 @@ void GFN1::on_retrieve(const BuildContext&) {
     const auto& s = work_->s;
     ATV_CUDA_CHECK(
         cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
-    if (st.error == -5)
-        throw std::runtime_error("GFN1: invalid SCC residual");
-    if (st.error == -4)
-        throw std::runtime_error("GFN1: SCC did not converge in "
-                                 + std::to_string(st.iterations)
-                                 + " iterations");
-    if (st.error == -1)
-        throw std::runtime_error("GFN1: invalid geometry or changed species");
-    if (st.error == -2)
-        throw std::runtime_error("GFN1: overlap is not positive definite");
-    if (st.error)
-        throw std::runtime_error("GFN1: invalid spectrum or density, status "
-                                 + std::to_string(st.error));
     std::vector<double> occupations(s.n), charges(s.atoms);
     ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double),
                               cudaMemcpyDeviceToHost));

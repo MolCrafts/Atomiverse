@@ -41,6 +41,19 @@ forces = method.forces(frame)
 print(frame.meta["energy"], forces, method.last_occupations())
 ```
 
+To mount the same instance, continue with the same device and Å/eV units.
+The driver retains the method. Set `with_forces` before running to request
+analytic forces. After an SCC failure, correct the controls and rerun the
+same evaluation. The last accepted charges remain available.
+
+```python
+frame.meta["units_style"] = "metal"
+method.with_forces = True
+evaluation = av.Evaluate(device=method.device, units="metal").set_evaluator(method)
+evaluation.run(frame)
+print(method.last_charges(), method.last_scc_residual())
+```
+
 For a single point, `run`, `forces` and CUDA `Evaluate` use the original
 Frame coordinates even in single precision. Reusing the Frame preserves
 that geometry. In dynamics, GFN1 reads the current device coordinates

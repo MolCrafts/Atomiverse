@@ -12,7 +12,7 @@ struct InputGeometry {
     struct Position {
         double x[3];
     };
-    // Retrieval writes back FP32 positions even on a rejected solve.
+    // Retrieval writes back FP32 positions on a successful solve.
     // Restore the unchanged single-point input on both exit paths.
     struct Snapshot {
         cpu::Frame& frame;

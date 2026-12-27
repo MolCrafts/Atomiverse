@@ -106,6 +106,7 @@ int thermal() {
                 return 11;
             const double accepted = m.last_energy();
             m.max_scc = 1;
+            displaced.span(kAtom_fx)[0] = 17;
             try {
                 ev.run(displaced);
                 return 5;
@@ -116,6 +117,13 @@ int thermal() {
             }
             if (m.last_energy() != accepted || m.last_scc_iterations() <= 1)
                 return 6;
+#ifdef __CUDACC__
+            if (displaced.meta.get(kEnergy) != 42
+                || displaced.span(kAtom_fx)[0] != 17)
+                return 12;
+            m.max_scc = 500;
+            ev.run(f);
+#endif
         }
         std::cout << std::setprecision(17) << "GFN1 " << f.meta.get(kEnergy);
         for (int i = 0; i < n; ++i)
