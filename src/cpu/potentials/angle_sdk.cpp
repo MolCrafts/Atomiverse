@@ -8,6 +8,7 @@
 #include "internal/local_partner.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 
@@ -17,8 +18,6 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0,
                    const std::vector<double>& repscale)
     : K_(std::move(K)), theta0_(std::move(theta0)) {
     ATV::internal::validate_angle_harmonic(K_, theta0_);
-    for (double k : K_)
-        bend_ |= k != 0;
     if (!repscale.empty() && repscale.size() != K_.size())
         throw std::invalid_argument(
             "AngleSDK: supply one repscale per angle type");
@@ -177,7 +176,8 @@ void AngleSDK::launch(const LaunchContext& ctx) {
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    auto evaluate = [&]<bool Bend, Power Mode>() {
+    std::atomic<bool> zero_leg{false}, coincident_endpoints{false};
+    auto evaluate = [&]<Power Mode>() {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end,
                                             md::ForceRows tf) {
             double energy_total = 0;
@@ -199,11 +199,15 @@ void AngleSDK::launch(const LaunchContext& ctx) {
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
                 double fi[3] = {}, fk[3] = {};
-                if constexpr (Bend) {
+                if (K_[type] != 0) {
                     const double aa =
                         d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
                     const double bb =
                         d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
+                    if (aa == 0 || bb == 0) {
+                        zero_leg.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
                     const double ab = std::sqrt(aa) * std::sqrt(bb);
                     const double cosine = std::clamp(
                         (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab,
@@ -236,6 +240,11 @@ void AngleSDK::launch(const LaunchContext& ctx) {
                                         d1[2] - d2[2]};
                     const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                     if (r2 < e.minimum2 && e.a != 0) {
+                        if (r2 == 0) {
+                            coincident_endpoints.store(
+                                true, std::memory_order_relaxed);
+                            continue;
+                        }
                         const double q = 1 / r2, q2 = q * q, q3 = q2 * q;
                         const Power power = Mode == mixed ? e.power : Mode;
                         const double rn =
@@ -275,28 +284,32 @@ void AngleSDK::launch(const LaunchContext& ctx) {
         });
     };
 
-    auto dispatch = [&]<bool Bend>() {
-        switch (power_) {
-        case off:
-            return evaluate.operator()<Bend, off>();
-        case lj96:
-            return evaluate.operator()<Bend, lj96>();
-        case lj124:
-            return evaluate.operator()<Bend, lj124>();
-        case lj125:
-            return evaluate.operator()<Bend, lj125>();
-        case lj126:
-            return evaluate.operator()<Bend, lj126>();
-        case mixed:
-            return evaluate.operator()<Bend, mixed>();
-        }
-    };
-    if (bend_)
-        dispatch.operator()<true>();
-    else if (power_ != off)
-        dispatch.operator()<false>();
-    else
-        return;
+    switch (power_) {
+    case off:
+        evaluate.operator()<off>();
+        break;
+    case lj96:
+        evaluate.operator()<lj96>();
+        break;
+    case lj124:
+        evaluate.operator()<lj124>();
+        break;
+    case lj125:
+        evaluate.operator()<lj125>();
+        break;
+    case lj126:
+        evaluate.operator()<lj126>();
+        break;
+    case mixed:
+        evaluate.operator()<mixed>();
+        break;
+    }
+    if (zero_leg.load(std::memory_order_relaxed))
+        throw std::runtime_error("AngleSDK: zero-length minimum-image angle "
+                                 "leg with nonzero stiffness");
+    if (coincident_endpoints.load(std::memory_order_relaxed))
+        throw std::runtime_error(
+            "AngleSDK: coincident endpoints with active repulsion");
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;

@@ -2687,6 +2687,10 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+A nonzero bend stiffness requires two nonzero minimum-image legs.
+Active repulsion with positive ε requires distinct endpoint positions in
+that molecular image. Violating either condition raises `RuntimeError`.
+
 Ordinary pair cutoffs and exclusions leave the bonded repulsion active.
 When adding a 9–6 `PairSDK`, supply the bonds and set `special=(0, 0, 1)`
 to exclude ordinary 1–2 and 1–3 interactions. Keeping the ordinary 1–3

@@ -50,6 +50,8 @@ class AngleSDK final : public Potential {
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate angle energy, forces and virial.
     /// @param ctx Launch context.
+    /// @throws std::runtime_error for a zero-length leg with nonzero K or
+    /// coincident endpoints with active repulsion.
     void launch(const LaunchContext& ctx) override;
     /// @brief Release tuple storage.
     /// @param ctx Teardown context.
@@ -65,7 +67,6 @@ class AngleSDK final : public Potential {
     std::vector<Entry> table_;
     std::size_t width_ = 0;
     Power power_ = off;
-    bool bend_ = false;
     md::BondedTupleCache cache_;
 };
 } // namespace ATV::cpu

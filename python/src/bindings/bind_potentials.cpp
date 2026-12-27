@@ -1291,7 +1291,9 @@ void bind_potentials(nb::module_& m) {
         m, "AngleSDK",
         "SDK bend K (energy/rad²), theta0 (rad) and 1-3 repulsion. "
         "Map each unordered type pair to (LJ label, epsilon, sigma). "
-        "Any positive repscale enables full repulsion for all angle types.")
+        "Any positive repscale enables full repulsion for all angle types. "
+        "A zero-length leg with nonzero K or coincident endpoints with "
+        "active repulsion raise RuntimeError during evaluation.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       const cpu::AngleSDK::Coefficients&,
                       const std::vector<double>&>(),

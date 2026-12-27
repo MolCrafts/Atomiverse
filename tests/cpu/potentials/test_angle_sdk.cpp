@@ -49,6 +49,35 @@ TEST(AngleSDK, LaunchReadsCurrentTypesDespiteSpecialExclusions) {
     EXPECT_THROW(angle.launch({ctx, f, 3, 0}), std::runtime_error);
 }
 
+TEST(AngleSDK, LaunchRejectsSingularActiveTerms) {
+    auto f = atv_test::potentials::four_atom_chain();
+    f.add_angle(0, 1, 2, 0);
+    cpu::Context ctx;
+    AngleSDK angle({1}, {1}, {{{0, 0}, {"lj12_6", 1, 1}}});
+    angle.build({ctx, f});
+    auto x = f.span(kAtom_x);
+    x[0] = x[1];
+    EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
+    x[0] = 0;
+    x[2] = x[1];
+    EXPECT_THROW(angle.launch({ctx, f, 1, 0}), std::runtime_error);
+    x[2] = x[0];
+    EXPECT_THROW(angle.launch({ctx, f, 2, 0, false, false}),
+                 std::runtime_error);
+}
+
+TEST(AngleSDK, LaunchSkipsSingularInactiveTerms) {
+    auto f = atv_test::potentials::four_atom_chain();
+    f.add_angle(0, 1, 2, 0);
+    cpu::Context ctx;
+    AngleSDK angle({0, 1}, {1, 1}, {{{0, 0}, {"lj12_6", 0, 1}}});
+    angle.build({ctx, f});
+    f.span(kAtom_x)[0] = f.span(kAtom_x)[2] = f.span(kAtom_x)[1];
+    angle.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergyAngle), 0);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}
+
 TEST(AngleSDK, LaunchExcludesMinimumAndBeyond) {
     auto f = atv_test::potentials::four_atom_chain();
     f.add_angle(0, 1, 2, 0);
