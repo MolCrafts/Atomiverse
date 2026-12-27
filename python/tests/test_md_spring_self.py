@@ -11,6 +11,7 @@ skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse.md import FixSpringSelf, MD
 from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
 
 
 def test_constructor_and_ownership():
@@ -58,6 +59,7 @@ def test_run_keeps_temporary_across_crossing(argon_frame, n_atoms):
     argon_frame["atoms"] = atoms
     sim = MD(device="cpu", units="lj")
     sim.set_integrator(VelocityVerlet(0.01))
+    sim.set_neighbor(NeighborList(2.5, 0.01))
     sim.set_evaluator(FixSpringSelf(1))
     gc.collect()
     sim.run(argon_frame, 0)

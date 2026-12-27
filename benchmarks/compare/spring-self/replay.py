@@ -16,7 +16,8 @@ PINS = Path(__file__).resolve().parents[3] / "regressions/md/spring-self/lammps.
 def driver(case, k):
     sim = MD(device="cpu", units="metal")
     sim.set_integrator(VelocityVerlet(0.001))
-    sim.set_neighbor(NeighborList(3, 0.3))
+    # Force a rebuild on each crossing, as in the LAMMPS deck.
+    sim.set_neighbor(NeighborList(3, 0.01))
     if case == "lj":
         sim.set_evaluator(LJCut(0.2, 1, 3, energy_shift=False))
     direction = "xyz" if case in ("tilt", "lj", "split") else case
