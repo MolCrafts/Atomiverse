@@ -69,6 +69,7 @@ def evaluate(case, driver, omit=False):
     return np.r_[
         frame.meta["energy"],
         frame.meta["energy_angle"],
+        frame.meta["energy_pair"],
         forces.ravel(),
         frame.meta["stress"],
     ]
@@ -77,7 +78,9 @@ def evaluate(case, driver, omit=False):
 if __name__ == "__main__":
     for line in Path(__file__).with_name("lammps.jsonl").read_text().splitlines():
         case = json.loads(line)
-        ref = np.r_[case["energy"], case["angle"], case["forces"], case["virial"]]
+        ref = np.r_[
+            case["energy"], case["angle"], case["pair"], case["forces"], case["virial"]
+        ]
         nonzero = ref != 0
         bounds = np.where(nonzero, 1e-8 * abs(ref), 1e-12)
         if case["id"] in ("minimum", "above"):

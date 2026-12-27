@@ -49,6 +49,21 @@ TEST(AngleSDK, LaunchReadsCurrentTypesDespiteSpecialExclusions) {
     EXPECT_THROW(angle.launch({ctx, f, 3, 0}), std::runtime_error);
 }
 
+TEST(AngleSDK, LaunchExcludesMinimumAndBeyond) {
+    auto f = atv_test::potentials::four_atom_chain();
+    f.add_angle(0, 1, 2, 0);
+    cpu::Context ctx;
+    const double sigma = std::pow(2., -1. / 6);
+    AngleSDK angle({0}, {0}, {{{0, 0}, {"lj12_6", 1, sigma}}});
+    angle.build({ctx, f});
+    for (double r : {1., 1.125}) {
+        f.span(kAtom_x)[2] = r;
+        angle.launch({ctx, f, 0, 0});
+        EXPECT_EQ(f.meta.get(kEnergyAngle), 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+    }
+}
+
 TEST(AngleSDK, LaunchRefreshesRowsAndRejectsInvalidAngleType) {
     auto f = atv_test::potentials::four_atom_chain();
     f.add_angle(0, 1, 2, 0);

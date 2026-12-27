@@ -82,6 +82,7 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0,
         }
     }
 }
+
 std::span<const GhostField> AngleSDK::declare_ghosts() const {
     static constexpr std::array fields = {
         GhostField::read_stable(kAtom_type, "AngleSDK")};
@@ -89,6 +90,7 @@ std::span<const GhostField> AngleSDK::declare_ghosts() const {
         return fields;
     return {};
 }
+
 void AngleSDK::build(const BuildContext& ctx) {
     cache_.flat.reserve(4ULL * ctx.frame.capacity()
                         * ctx.frame.meta.get(kAnglePerAtom));
@@ -98,18 +100,17 @@ void AngleSDK::build(const BuildContext& ctx) {
 
 void AngleSDK::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    const auto num_angle = f.span(kAtom_num_angle);
-    const auto angle_atom = f.span(kAtom_angle_atom);
-    const auto angle_type = f.span(kAtom_angle_type);
-
-    const md::ResolveView rv(ctx);
-    const int nlocal = rv.n_local();
 
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, k, type} per angle (j = centre/owner).
     std::string invalid;
     if (cache_.stale(ctx)) {
+        const auto num_angle = f.span(kAtom_num_angle);
+        const auto angle_atom = f.span(kAtom_angle_atom);
+        const auto angle_type = f.span(kAtom_angle_type);
+        const md::ResolveView rv(ctx);
+        const int nlocal = rv.n_local();
         const auto resolve = internal::local_partner(ctx, rv);
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
@@ -303,5 +304,6 @@ void AngleSDK::launch(const LaunchContext& ctx) {
     if (do_virial)
         forces.virial().flush_to(f.meta.get(kStress));
 }
+
 void AngleSDK::destroy(const DestroyContext&) { cache_.clear(); }
 } // namespace ATV::cpu
