@@ -44,7 +44,39 @@ present at the current distance. Set it to 1 for constant heights.
 This zero-timestep example keeps the atoms stationary to show the clock.
 With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
 trial evaluations only read the history. Continue with the same MD object
-and Frame to keep the hills. A fresh build clears them.
+and Frame to keep the hills. A new Frame starts a fresh history.
+Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
+MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
+`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
+so avoid crossing the signed angle boundary.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 6.0 if axis == "x" else 4.0]))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+bias = av.Metadynamics1D(av.DistanceCV(1, 2), height=0.1, sigma=0.2,
+                          temperature=300, bias_factor=10, pace=2)
+md = av.MD(units="metal")
+md.set_integrator(av.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 2)
+md.run(frame, 5)
+assert bias.n_hills() == 3
+print(bias.last_cv(), bias.last_bias_energy())
+```
+
+The equivalent C++ example borrows the bias for the lifetime of the driver.
 
 ```cpp
 #include <iostream>

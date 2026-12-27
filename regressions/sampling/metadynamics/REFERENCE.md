@@ -11,7 +11,15 @@ uses Python 3.12.16 Decimal at 60 digits. The printed values are in
 ```bash
 python3 -B pin_1d.py | cmp - pin_1d.jsonl
 python3 -B check_1d.py ./replay_1d
+python3 -B replay_1d.py
 ```
+
+The Python replay requires a matching Atomiverse and molpy installation.
+Both clients run one production step at a time with zero timestep, changing
+the tagged positions on the same Frame. They use the same `check_1d.py`
+comparisons. MD reserves storage for at most $\lceil n/\mathrm{pace}\rceil$
+new hills before each chunk of $n$ steps, doubling capacity on growth
+to amortize repeated short calls.
 
 The metal-unit deck sets $h_0=a=0.1$ eV, $\sigma=0.2$ Å, $T=300$ K,
 $k_B=1.380649\times10^{-23}/(1.602176634\times10^{-19})$ eV/K.
