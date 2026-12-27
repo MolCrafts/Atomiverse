@@ -467,9 +467,12 @@ additional n × n buffer and no extra diagonalization.
 
 The parallel single-grid projections above combine partial contributions
 in arbitrary block order. Nearly dependent residuals can amplify the
-last few bits of a grid integral into a different SCF decision. As in
-the multi-k solve, CUDA treats a pivot below 1e−14 in the unscaled
-bordered system as numerically singular. The accepted history remains
+last few bits of a grid integral into a different SCF decision. At Γ, CUDA
+treats a residual pivot below 1e−14 times the largest absolute entry of
+its original Gram column as numerically singular. Scaling every residual
+by the same factor scales that column quadratically. An absolute cutoff
+would discard independent directions as the residuals shrink. The unit
+constraint and the multi-k policy are unchanged. The accepted history remains
 available and the step uses the newest physical Hamiltonian for each
 spin. This changes neither the energy nor residual stopping thresholds.
 

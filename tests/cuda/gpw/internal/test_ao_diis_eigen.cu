@@ -511,19 +511,39 @@ TEST(AoDiisEigenDevice, StepKeepsLatestOperatorForUnresolvedPulayPivot) {
     RealMatrix p = {{2., 0.}, {0., 0.}};
     RealMatrix h = {{-1., 0.}, {0., 1.}};
     AoDiisEigenDevice device;
-    device.build(nullptr, 2, 2, 2, 1, 2., 0.);
+    device.build(nullptr, 2, 2, 3, 1, 2., 0.);
     device.upload_SX(identity.data(), identity.data());
     device.reset();
-    device.upload_P(p.data());
-    device.step(h.data());
-    // The first residual is zero. The next one gives a nonzero
-    // 16 * (1e-8)^2 pivot. An unchecked solve selects the old H.
-    h(0, 1) = h(1, 0) = 1e-8;
-    device.upload_P(p.data());
-    device.step(h.data());
+    // Three collinear commutators give a singular bordered system.
+    // Decimal couplings leave a nonzero pivot after FP64 elimination.
+    for (double v : {0.1, 0.2, 0.3}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.step(h.data());
+    }
     const auto latest = Probe::H(device);
     EXPECT_EQ(latest(0, 1), h(0, 1));
     EXPECT_EQ(latest(1, 0), h(1, 0));
+}
+
+TEST(AoDiisEigenDevice, StepMixesResolvedResidualsAtSmallScale) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 2, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    // Equal and opposite residuals have a unique half-and-half mix.
+    for (double v : {-0x1p-30, 0x1p-30}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.step(h.data());
+    }
+    const auto mixed = Probe::H(device);
+    EXPECT_EQ(mixed(0, 1), 0.);
+    EXPECT_EQ(mixed(1, 0), 0.);
 }
 
 TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
