@@ -1,0 +1,88 @@
+&GLOBAL
+  PROJECT h16_fd
+  RUN_TYPE ENERGY_FORCE
+  PRINT_LEVEL HIGH
+&END GLOBAL
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_SET
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 400
+      NGRIDS 1
+    &END MGRID
+    &QS
+      METHOD GPW
+      EPS_DEFAULT 1.0E-8
+    &END QS
+    &SCF
+      SCF_GUESS ATOMIC
+      EPS_SCF 1.0E-10
+      MAX_SCF 300
+      &SMEAR ON
+        METHOD FERMI_DIRAC
+        ELECTRONIC_TEMPERATURE [K] 47366.2537206105
+      &END SMEAR
+      ADDED_MOS -1
+      &DIAGONALIZATION
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+      &MIXING
+        METHOD DIRECT_P_MIXING
+        ALPHA 0.4
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PADE
+      &END XC_FUNCTIONAL
+    &END XC
+    &KPOINTS
+      SCHEME MONKHORST-PACK 1 1 3
+      SYMMETRY ON
+      INVERSION_SYMMETRY_ONLY T
+      FULL_GRID OFF
+    &END KPOINTS
+    &PRINT
+      &MO ON
+        EIGENVALUES TRUE
+        OCCUPATION_NUMBERS TRUE
+        NDIGITS 12
+        FILENAME __STD_OUT__
+      &END MO
+    &END PRINT
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC [bohr] 12 12 12
+      PERIODIC XYZ
+    &END CELL
+    &COORD
+      UNIT BOHR
+      H 2.4 3 3
+      H 3.6 3.1 2.9
+      H 2.4 3 9
+      H 3.6 3.1 8.9
+      H 2.4 9 3
+      H 3.6 9.1 2.9
+      H 2.4 9 9
+      H 3.6 9.1 8.9
+      H 8.4 3 3
+      H 9.6 3.1 2.9
+      H 8.4 3 9
+      H 9.6 3.1 8.9
+      H 8.4 9 3
+      H 9.6 9.1 2.9
+      H 8.4 9 9
+      H 9.6 9.1 8.9
+    &END COORD
+    &KIND H
+      BASIS_SET DZV-GTH-PADE
+      POTENTIAL GTH-PADE-q1
+    &END KIND
+  &END SUBSYS
+  &PRINT
+    &FORCES ON
+    &END FORCES
+  &END PRINT
+&END FORCE_EVAL
