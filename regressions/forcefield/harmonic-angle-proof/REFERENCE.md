@@ -21,7 +21,8 @@ Forces follow increasing tag order. Frame stress is compared to the pressure-der
 virial in LAMMPS order (xx, yy, zz, xy, xz, yz).
 
 With a CUDA build, append `--cuda` to the replay command to check both
-drivers on the device as well. Each thread evaluates one bend with the
+drivers on the device as well. The CUDA MD pressure recorder requests
+virials at step zero. Each thread evaluates one bend with the
 same length product and squared-length denominators as the host. Device
 results must also match CPU results to 1e-9 relative with exact zeros.
 
