@@ -6,9 +6,10 @@ LAMMPS stable_22Jul2025 (Python version 20250722) produced the raw
 Run from the repository root with the corresponding Python packages installed.
 
 ```sh
-python tools/lammps_oracle/pin_berendsen.py > regressions/md/berendsen/lammps.jsonl
+python tools/lammps_oracle/pin_berendsen.py > lammps-check.jsonl
+cmp lammps-check.jsonl regressions/md/berendsen/lammps.jsonl
 python regressions/md/berendsen/replay.py
-OMP_NUM_THREADS=1 python benchmarks/compare/berendsen/compare.py
+python regressions/md/berendsen/replay.py --device cuda
 ```
 
 The two atoms have equal masses and opposite velocities. In reduced units
@@ -18,6 +19,22 @@ Each history starts at setup and takes eight single steps without repeating
 setup. The pin also requires an uninterrupted LAMMPS run to give the same
 endpoint. The replay checks every step, splits of 2, 1 and 5, and one call
 of eight steps. Doubling the contraction modulus must fail on the first box.
+
+The default replay uses CPU. With an FP64 CUDA build, `--device cuda`
+first checks CPU and then runs the same public `MD.run(frame, count)`
+calls on CUDA. Each partition starts fresh and keeps its driver and Frame
+between calls. Lines beginning with `{` contain JSON observations in tag order
+or the negative control verdict. The replay checks each split and whole-run
+boundary against the corresponding single-step result. These checks and
+CPU/CUDA comparisons include every component of both stress tensors and
+use 1e-9 relative tolerance with zero absolute tolerance. Nonfinite results
+fail. LAMMPS supplies scalar pressure rather than separate stress tensors.
+
+To check sensitivity to an error shared by both backends, replace
+`cbrt(volume_factor)` with `sqrt(volume_factor)` in
+`include/atomiverse/core/dynamics_math.h` in a scratch copy, rebuild the
+extension and run the unchanged CPU replay. It must reject
+`expand step 1 lengths` before any cross-device comparison.
 
 ## Which pressure and force?
 
@@ -47,8 +64,22 @@ edge, coordinate, velocity and force component must agree to 1e-8
 relative with zero absolute tolerance. Tags, zeros and stationary
 Atomiverse coordinates and edges are exact.
 
+## Matched liquid runs
+
+```sh
+export OMP_NUM_THREADS=1
+python benchmarks/compare/berendsen/compare.py --save liquid.npz
+python benchmarks/compare/berendsen/compare.py --device cuda --load liquid.npz
+```
+
 The timing client melts a 25 × 25 × 20 FCC lattice (50,000 atoms) at reduced
 density 0.8442. Both programs start with the same orthorhombic box,
 positions and velocities.
 It alternates five pairs of single-thread runs with 20 warmup and
 100 measured steps each, comparing final volumes as well.
+
+The first command alternates CPU and LAMMPS. The second alternates CUDA
+and CPU using the saved positions, velocities, cell and reference final
+volume without importing LAMMPS. Both check final volumes at 1e-8 relative
+tolerance with zero absolute tolerance. Add `--profile` to the second
+command for a single CUDA run without CPU timing.

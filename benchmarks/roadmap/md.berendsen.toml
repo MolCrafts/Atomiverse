@@ -4,4 +4,4 @@ scope = "Constant isotropic pressure with VelocityVerlet and shifted Lennard-Jon
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU histories against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."
+reason = "Public CPU and FP64 CUDA histories (split and uninterrupted) against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."
