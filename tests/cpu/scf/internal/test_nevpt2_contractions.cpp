@@ -32,6 +32,20 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionUsesOneDyallGapPerSpatialPattern) {
                 -norm * norm / moment, 1e-13);
 }
 
+TEST(Nevpt2Contractions, Nevpt2CorrectionResolvesDegenerateVirtualsInAoOrder) {
+    // A roundoff-sized splitting selects 45-degree eigenvectors. In AO
+    // order, the two Sr channels have distinct gaps of 5 and 7 Ha.
+    xt::xtensor<double, 2> h = {
+        {-1, 0, 0.3, 0}, {0, 1, 0, 0}, {0.3, 0, 4, 1e-13}, {0, 0, 1e-13, 4}};
+    xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
+    for (int i : {0, 1})
+        for (int j : {0, 3})
+            g(i, 1 - i, j, 3 - j) = g(j, 3 - j, i, 1 - i) = 0.2;
+    CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
+    EXPECT_NEAR(internal::nevpt2_correction(h, g, ci, 0, 2, 0),
+                -2 * (0.09 / 5 + 0.04 / 7), 1e-13);
+}
+
 TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange) {
     xt::xtensor<double, 2> h = xt::zeros<double>({5, 5});
     h(0, 0) = -3;
