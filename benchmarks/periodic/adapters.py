@@ -88,6 +88,7 @@ def check_qe_xc(output: str, xc: str) -> str:
 
 def qe_observables(
     output: str, system: System, *, fermi_dirac: bool, mp1: bool = False,
+    metadata: dict | None = None,
     population: bool = False,
 ) -> tuple[str, dict]:
     version = _required(r"Program PWSCF\s+v\.\s*(\S+)", output, "QE version")[1]
@@ -128,6 +129,9 @@ def qe_observables(
         )
         if abs(moment) <= 0.1:
             raise ScientificFailure("QE reference collapsed to a different spin state")
+    if metadata is not None:
+        metadata.update(entropy_ry=entropy if fermi_dirac or mp1 else 0.0,
+                        magnetization=moment if system.spin else 0.0)
     force_header = _required(
         r"Forces acting on atoms \(cartesian axes, Ry/au\):",
         output,
@@ -658,14 +662,23 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
             output = _run(
                 binary, cwd=scratch, args=("-in" if qe else "-i", source.name)
             )
+        details = {}
         if qe:
-            local_pw = model["xc"] in QE_LOCAL_XC
-            if local_pw or model["xc"] in {"PW86PBE", "PBE"}:
-                check_qe_xc(output, model["xc"])
+            details["xc"] = check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"],
-                population=local_pw,
+                population=model["xc"] in QE_LOCAL_XC, metadata=details,
             )
+            details["iterations"] = int(_required(
+                r"convergence has been achieved in\s+(\d+)", output, "QE iterations"
+            )[1])
+            details["bands"] = int(_required(
+                r"number of Kohn-Sham states=\s*(\d+)", output, "QE bands"
+            )[1])
+            details["fft_grid"] = list(map(int, _required(
+                r"Dense\s+grid:.*FFT dimensions:\s*\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)",
+                output, "QE FFT grid"
+            ).groups()))
         else:
             version, observables = cp2k_observables(
                 output, system, stress_kind=model["stress_kind"]
@@ -743,6 +756,7 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
                 "engine": participant.engine,
                 "engine_version": version,
                 "requested_threads": threads,
+                **details,
                 "archived_input_sha256": model["oracle_input_sha256"],
                 "executed_input_sha256": hashlib.sha256(deck.encode()).hexdigest(),
                 "asset_sha256": {path.name: sha for path, sha in assets.items()},

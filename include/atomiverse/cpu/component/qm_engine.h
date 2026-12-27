@@ -84,11 +84,14 @@ class EmbeddingEngine {
   public:
     virtual ~EmbeddingEngine() = default;
 
-    /// @brief Replace the external charge set (positions [Å], charges [e]).
-    virtual void set_embedding_sites(std::vector<EmbeddingSite> sites) = 0;
+    /// @brief Access engine-owned site storage, reserving at setup.
+    /// @param capacity Minimum number of sites, or zero to reuse storage.
+    /// @return Ordered positions [Å] and charges [e] to fill before evaluation.
+    virtual std::vector<EmbeddingSite>&
+    embedding_sites(std::size_t capacity) = 0;
 
     /// @brief Site forces [eV/Å] of the last forces-enabled evaluate, ordered
-    ///        as given to `set_embedding_sites`.
+    ///        as stored in `embedding_sites`.
     virtual const std::vector<EmbeddingForce>&
     embedding_site_forces() const = 0;
 

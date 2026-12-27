@@ -120,11 +120,36 @@ gives U(A), U(B), U(B) − U(A), U′(A), U′(B) in eV. Distances are in Å,
 charges in e and the box is cubic. Every value must be finite and within
 1e-8 relative error, with exact agreement for prescribed zeros.
 
+Add `--device cuda` to the replay to run each window on both devices.
+For FP64 the five values, forces sorted by atom tag and six extensive virial
+entries must agree with CPU within 1e-9 relative error, with exact zeros.
+On each backend the final energy, forces and virial must also match a
+standalone `Evaluate` at B to that tolerance.
+
 At fixed coordinates both couplings use the same raw distance cutoff.
 One neighbor build therefore suffices. Two walks over the same candidate
 pairs compute U(A), U′(A) and U(B), U′(B) with linear work in the list
 length. The first energy is saved before clearing the Frame accumulators,
-so the final forces and virial are those of B alone.
+so the final forces and virial are those of B alone. On CUDA a stream-ordered
+device copy preserves A until retrieval. The Python CUDA Evaluate driver
+issues the initial rebuild directly because the pass ends before a second
+skin check could reuse a conditional graph. A new call rebuilds from the
+current Frame. Each walk packs the same neighbor
+masks and evaluates the Beutler law on tiles. Slot identity distinguishes
+coincident atoms from padding and self pairs. At coincidence the softened
+force is zero. At a singular endpoint an interacting pair sets a fault that
+survives the accumulator reset. A zero charge removes the Coulomb term.
+
+For bulk timings use `PYTHONPATH=. python benchmarks/compare/fep-openmm/compare.py cpu openmm`
+with both packages installed and equal `OMP_NUM_THREADS` and
+`OPENMM_CPU_THREADS`. Use `cuda cpu` for device calibration. The default
+`--lattice sc` uses 36³ simple cubic cells (46,656 sites). Append
+`--lattice fcc` to either command for 16³ face-centered cubic cells
+(16,384 sites). Both use jitter seeded with 42, reduced density 0.8,
+an 8 Å cutoff, a 1 Å
+Atomiverse skin and couplings 0.2 and 0.7. Discard repeat zero and compare
+the best of five alternating complete window calls. No integration or
+iterative solve is involved.
 
 OpenMM revision b399af4725573963b46d6c1083fdcf7a37615857 uses
 `CustomNonbondedForce::addEnergyParameterDerivative` in

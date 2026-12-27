@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/longrange/pme_spline.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
+#include "internal/periodicity.h"
 #include <complex>
 #include <string>
 
@@ -248,6 +249,8 @@ PairLJPME::PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha,
 }
 
 void PairLJPME::build(const BuildContext& ctx) {
+    if (part_ != longrange::LJPart::real)
+        longrange::internal::require_periodicity(ctx.frame.box);
     if (multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("PairLJPME: single rank required");
     state_ = std::make_unique<State>();

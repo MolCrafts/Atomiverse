@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
+from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
@@ -441,3 +442,9 @@ def test_rhf_hessian_chain_matches_cartesian_response_contract():
     assert row.model["conv_tol_grad"] == 1e-10
     assert checks(row)["hessian"].atol == 1e-6
     assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+
+
+def test_polarizability_rows_preserve_scf_thresholds():
+    for row in POLARIZABILITY.rows:
+        assert row.model["conv_tol"] == 1e-14
+        assert row.model["conv_tol_grad"] == 1e-11

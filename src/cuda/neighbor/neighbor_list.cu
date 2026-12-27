@@ -432,9 +432,9 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
         &a.control->overflow, stream ATV_REBUILD_GATE_ARG);
     launch_compute_csr_masks<force_t>(
         b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
-        b.row_ptr.data(), b.col_idx.data(), a.nc, a.capacity, a.cut_skin_sq,
-        ctx.runtime.host_box, b.interaction_mask.data(),
-        stream ATV_REBUILD_GATE_ARG);
+        b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), a.nc,
+        a.capacity, a.cut_skin_sq, ctx.runtime.host_box,
+        b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
         b.row_ptr.data(), b.col_idx.data(), b.original_index.data(),
         b.atom_slot.data(), a.n, a.live, a.nc, ctx.runtime.md.excl_offsets,

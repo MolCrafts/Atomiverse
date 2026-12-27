@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -114,7 +115,13 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
     if (cache) {
         ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
-        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        // (ij|ab) = (ab|ij). Transform the smaller pair first to keep
+        // only min(no², nv²) rows in the half transform.
+        if (nv_ < no_)
+            oovv_ = xt::transpose(ao2mo_cached_ov(*cache, Cv, Cv, Co, Co),
+                                  {2, 3, 0, 1});
+        else
+            oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
         return;
     }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
@@ -125,22 +132,31 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Read the row-major tensors as column-major (last axis, other axes).
-    // GEMM writes (other axes, transformed axis), placing the new axis
-    // first in row-major storage. Four rotations restore chemist order.
+    // For row-major X[rows,n] and C[n,k], the next quarter needs
+    // (X C)^T[k,rows]. Column-major BLAS sees both inputs transposed
+    // and writes X C straight into that layout. Rotating the last axis
+    // to the front four times restores chemist order [p,q,r,s].
+    static_assert(xt::xtensor<double, 4>::static_layout
+                  == xt::layout_type::row_major);
+    static_assert(xt::xtensor<double, 2>::static_layout
+                  == xt::layout_type::row_major);
     xt::xtensor<double, 4> cur;
+    const auto* input = &eri_ao;
     for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
-        const auto& src = cur.size() == 0 ? eri_ao : cur;
-        const auto& sh = src.shape();
-        const auto cols = coeff->shape()[1];
-        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
-        const int k = static_cast<int>(sh[3]);
-        auto next =
-            xt::xtensor<double, 4>::from_shape({cols, sh[0], sh[1], sh[2]});
-        linalg::internal::gemm('T', 'T', rows, static_cast<int>(cols), k, 1,
-                               src.data(), k, coeff->data(),
-                               static_cast<int>(cols), 0, next.data(), rows);
+        const auto& sh = input->shape();
+        const auto rows = sh[0] * sh[1] * sh[2];
+        if (rows > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "OrbitalHessian: quarter transform exceeds BLAS integer range");
+        const int m = static_cast<int>(rows);
+        const int n = static_cast<int>(sh[3]);
+        const int k = static_cast<int>(coeff->shape(1));
+        auto next = xt::xtensor<double, 4>::from_shape(
+            {coeff->shape(1), sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', m, k, n, 1.0, input->data(), n,
+                               coeff->data(), k, 0.0, next.data(), m);
         cur = std::move(next);
+        input = &cur;
     }
     return cur;
 }

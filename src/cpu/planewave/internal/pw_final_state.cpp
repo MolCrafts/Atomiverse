@@ -154,7 +154,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             result.reference_spin_density_G.push_back(copy(channel));
     PWWorkspace ws, compact;
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve

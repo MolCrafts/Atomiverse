@@ -1,11 +1,14 @@
 /// @file src/cpu/bias/metadynamics_1d.cpp
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "compact.h"
 
 namespace ATV {
 namespace cpu {
@@ -18,77 +21,105 @@ Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv,
       gamma_(bias_factor), pace_(pace) {
     if (!cv_)
         throw std::invalid_argument("Metadynamics1D: null CV");
-    if (!(h0_ > 0.0) || !(sigma_ > 0.0) || !(temperature_ > 0.0)
+    if (!std::isfinite(h0_) || !std::isfinite(sigma_)
+        || !std::isfinite(temperature_) || !std::isfinite(gamma_)
+        || !(h0_ > 0.0) || !(sigma_ > 0.0) || !(temperature_ > 0.0)
         || !(gamma_ >= 1.0) || pace_ < 1)
         throw std::invalid_argument("Metadynamics1D: invalid parameters");
 }
 
 void Metadynamics1D::build(const BuildContext& ctx) {
+    if (ctx.runtime.mpi_size > 1)
+        throw std::invalid_argument("Metadynamics1D: use a single rank");
     cv_->build(ctx.frame);
-    grad_.assign(static_cast<std::size_t>(3 * ctx.frame.capacity()), 0.0);
-    centers_.clear();
-    heights_.clear();
+    if (!internal::BuiltinCV::visit(
+            *cv_, [this]<class CV>(const auto&, std::type_identity<CV>) {
+                compact_ = [](const CollectiveVariable& cv, const Frame& f,
+                              bool force) {
+                    return internal::BuiltinCV::evaluate<CV>(
+                        cv, f, force, f.block(kAtom_x.block));
+                };
+            }))
+        grad_.resize(3ULL * ctx.frame.capacity());
+    hills_.clear();
     step_ = 0;
+    last_u_ = last_cv_ = 0;
 }
 
-double Metadynamics1D::bias_at_(double s) const {
-    double v = 0;
-    const double inv2s2 = 1.0 / (2.0 * sigma_ * sigma_);
-    for (std::size_t k = 0; k < centers_.size(); ++k) {
-        const double d = s - centers_[k];
-        v += heights_[k] * std::exp(-d * d * inv2s2);
-    }
-    return v;
+void Metadynamics1D::reserve_history(BigInt launches) {
+    // At most ceil(launches / pace) deposits regardless of the starting phase.
+    const std::size_t extra = launches / pace_ + (launches % pace_ != 0);
+    const auto needed = hills_.size() + extra;
+    if (needed > hills_.capacity())
+        hills_.reserve(std::max(needed, 2 * hills_.size()));
+}
+
+void Metadynamics1D::invalidate_inputs(InputChange, const BuildContext& ctx) {
+    if (!compact_)
+        grad_.resize(3ULL * ctx.frame.capacity());
 }
 
 void Metadynamics1D::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    if (static_cast<int>(grad_.size()) < 3 * f.nlocal())
-        grad_.assign(static_cast<std::size_t>(3 * f.capacity()), 0.0);
+    const bool stress = compact_ && ctx.stress_requested;
+    const bool need_gradient = ctx.forces_requested || stress;
+    internal::Tuple tuple{};
+    if (compact_) {
+        tuple = compact_(*cv_, f, need_gradient);
+        last_cv_ = tuple.geometry.value;
+    } else {
+        if (need_gradient && grad_.size() < 3ULL * f.nlocal())
+            throw std::runtime_error(
+                "Metadynamics1D: rebuild after Frame capacity growth");
+        last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
+    }
 
-    const bool want_force = ctx.forces_requested;
-    last_cv_ = cv_->evaluate(f, want_force ? grad_.data() : nullptr);
+    last_u_ = 0;
+    double scale = 0;
+    for (const auto& hill : hills_) {
+        // Normalize first so even a width whose square underflows is valid.
+        const double z = (last_cv_ - hill.center) / sigma_;
+        const double g = hill.height * std::exp(-0.5 * z * z);
+        last_u_ += g;
+        // In the far tail z can be infinite while the Gaussian is zero.
+        if (need_gradient && g != 0)
+            scale += z * g;
+    }
 
-    // Deposit hill before evaluating bias for this step (after pace).
-    if (!ctx.runtime.exec.initializing_forces
-        && !ctx.runtime.exec.trial_evaluation && step_ > 0
-        && (step_ % pace_) == 0) {
-        const double Vhere = bias_at_(last_cv_);
+    const bool production = !ctx.runtime.exec.initializing_forces
+                            && !ctx.runtime.exec.trial_evaluation;
+    if (production && step_ > 0 && step_ % pace_ == 0) {
         double h = h0_;
         if (gamma_ > 1.0) {
             const double kT =
                 ctx.runtime.units.boltzmann_constant() * temperature_;
-            h = h0_ * std::exp(-Vhere / ((gamma_ - 1.0) * kT));
+            h *= std::exp(-last_u_ / ((gamma_ - 1.0) * kT));
         }
-        centers_.push_back(last_cv_);
-        heights_.push_back(h);
+        hills_.push_back({last_cv_, h});
+        last_u_ += h; // A hill at its own center has zero slope.
     }
-    if (!ctx.runtime.exec.initializing_forces
-        && !ctx.runtime.exec.trial_evaluation)
+    if (production)
         ++step_;
-
-    last_u_ = bias_at_(last_cv_);
     f.meta.get(kEnergy) += last_u_;
-
-    if (want_force && !centers_.empty()) {
-        // dV/ds = Σ h_k (−(s−s_k)/σ²) exp(...)
-        double dVds = 0;
-        const double inv_s2 = 1.0 / (sigma_ * sigma_);
-        const double inv2s2 = 0.5 * inv_s2;
-        for (std::size_t k = 0; k < centers_.size(); ++k) {
-            const double d = last_cv_ - centers_[k];
-            dVds += heights_[k] * (-d * inv_s2) * std::exp(-d * d * inv2s2);
-        }
-        const double fac = -dVds; // F = −∇V = −(dV/ds) ∇s
-        const int n = f.nlocal();
-        AccReal* fx = f.span(kAtom_fx);
-        AccReal* fy = f.span(kAtom_fy);
-        AccReal* fz = f.span(kAtom_fz);
-        for (int i = 0; i < n; ++i) {
-            fx[i] += fac * grad_[3 * i + 0];
-            fy[i] += fac * grad_[3 * i + 1];
-            fz[i] += fac * grad_[3 * i + 2];
-        }
+    if (scale == 0)
+        return;
+    scale /= sigma_;
+    if (stress) {
+        md::Voigt6 virial;
+        tuple.geometry.virial(tuple.count, scale, virial.v);
+        virial.flush_to(f.meta.get(kStress));
+    }
+    if (!ctx.forces_requested)
+        return;
+    auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+    const int n = compact_ ? tuple.count : f.nlocal();
+    for (int i = 0; i < n; ++i) {
+        const auto* g =
+            compact_ ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;
+        const int row = compact_ ? tuple.rows[i] : i;
+        fx[row] += scale * g[0];
+        fy[row] += scale * g[1];
+        fz[row] += scale * g[2];
     }
 }
 

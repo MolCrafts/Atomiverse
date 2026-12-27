@@ -4,6 +4,7 @@
 ///        Nose-Hoover), and the constraint fault of an oxygen thrown out of
 ///        its molecular plane where the CPU twin throws.
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -13,6 +14,11 @@
 
 using namespace ATV;
 namespace parity = atv_test::dynamics;
+
+TEST(FixSettle, ConstructorRejectsInfiniteImpulseTimestep) {
+    EXPECT_THROW(cuda::md::FixSettle{std::numeric_limits<double>::infinity()},
+                 std::invalid_argument);
+}
 
 TEST(FixSettle, LaunchMatchesCpuAfterOneMdStep) {
     atv_test::dynamics::expect_one_step_matches_cpu("SettleWater");

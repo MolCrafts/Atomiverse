@@ -18,8 +18,8 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
-#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include <xtensor/generators/xbuilder.hpp>
@@ -188,51 +188,6 @@ double ov3d(int lxa, int lya, int lza, double alpha, const double A[3], int lxb,
            * ov1d(lza, lzb, alpha, beta, A[2], B[2]);
 }
 
-void ov1d_grad(int la, int lb, double alpha, double beta, double Aa, double Ba,
-               double& I, double& dI_dA) {
-    const double gamma = alpha + beta;
-    const double mu = alpha * beta / gamma;
-    const double dx = Aa - Ba;
-    const double I00 = std::sqrt(kPi / gamma) * std::exp(-mu * dx * dx);
-    const double dI00 = -2.0 * mu * dx * I00;
-    const double P = (alpha * Aa + beta * Ba) / gamma;
-    if (la == 0 && lb == 0) {
-        I = I00;
-        dI_dA = dI00;
-        return;
-    }
-    const double I10 = (P - Aa) * I00;
-    const double I01 = (P - Ba) * I00;
-    const double dP = alpha / gamma;
-    const double dI10 = (dP - 1.0) * I00 + (P - Aa) * dI00;
-    const double dI01 = dP * I00 + (P - Ba) * dI00;
-    if (la == 1 && lb == 0) {
-        I = I10;
-        dI_dA = dI10;
-        return;
-    }
-    if (la == 0 && lb == 1) {
-        I = I01;
-        dI_dA = dI01;
-        return;
-    }
-    I = (P - Aa) * I01 + 0.5 / gamma * I00;
-    dI_dA = (dP - 1.0) * I01 + (P - Aa) * dI01 + 0.5 / gamma * dI00;
-}
-
-void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
-               int lxb, int lyb, int lzb, double beta, const double B[3],
-               double& s, double ds_dA[3]) {
-    double Ix = 0, Iy = 0, Iz = 0, dIx = 0, dIy = 0, dIz = 0;
-    ov1d_grad(lxa, lxb, alpha, beta, A[0], B[0], Ix, dIx);
-    ov1d_grad(lya, lyb, alpha, beta, A[1], B[1], Iy, dIy);
-    ov1d_grad(lza, lzb, alpha, beta, A[2], B[2], Iz, dIz);
-    s = Ix * Iy * Iz;
-    ds_dA[0] = dIx * Iy * Iz;
-    ds_dA[1] = Ix * dIy * Iz;
-    ds_dA[2] = Ix * Iy * dIz;
-}
-
 void cart_pow(int l, int m, int pows[3][3]) {
     pows[m][0] = pows[m][1] = pows[m][2] = 0;
     if (l == 1)
@@ -297,28 +252,66 @@ bool screened(double a, double b, double r2) {
     return a * b * r2 > 25. * (a + b);
 }
 
+// With D = A - B, the Gaussian product centre has offsets -beta D/g
+// and alpha D/g from A and B. Contract the radial factors once per shell
+// pair. A p-p pair also has a diagonal term from the variance 1/(2g).
+struct ShellOverlap {
+    double radial = 0, diagonal = 0;
+    double d_radial = 0, d_diagonal = 0; // twice the derivatives w.r.t. |D|²
+
+    ShellOverlap(const Shell& a, const Shell& b, double r2) {
+        for (const auto& p : a.prim) {
+            for (const auto& q : b.prim) {
+                if (screened(p.a, q.a, r2))
+                    continue;
+                const double g = p.a + q.a;
+                const double mu = p.a * q.a / g;
+                const double volume = kPi / g;
+                double term =
+                    p.c * q.c * volume * std::sqrt(volume) * std::exp(-mu * r2);
+                if (a.l && b.l) {
+                    const double variance = term * (0.5 / g);
+                    diagonal += variance;
+                    d_diagonal -= 2 * mu * variance;
+                }
+                if (a.l)
+                    term *= -q.a / g;
+                if (b.l)
+                    term *= p.a / g;
+                radial += term;
+                d_radial -= 2 * mu * term;
+            }
+        }
+    }
+
+    double value(int i, int j, const double d[3],
+                 double* grad = nullptr) const {
+        // An s orbital has no Cartesian factor.
+        const double x = i < 0 ? 1. : d[i];
+        const double y = j < 0 ? 1. : d[j];
+        const bool same_axis = i >= 0 && i == j;
+        if (grad) {
+            const double slope =
+                d_radial * x * y + (same_axis ? d_diagonal : 0.);
+            for (int k = 0; k < 3; ++k)
+                grad[k] = slope * d[k];
+            if (i >= 0)
+                grad[i] += radial * y;
+            if (j >= 0)
+                grad[j] += radial * x;
+        }
+        return radial * x * y + (same_axis ? diagonal : 0.);
+    }
+};
+
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                      const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
-    int pa[3][3] = {}, pb[3][3] = {};
-    for (int ia = 0; ia < a.nao; ++ia)
-        cart_pow(a.l, ia, pa);
-    for (int ib = 0; ib < b.nao; ++ib)
-        cart_pow(b.l, ib, pb);
-    double r2 = 0;
-    for (int d = 0; d < 3; ++d)
-        r2 += (A[d] - B[d]) * (A[d] - B[d]);
+    const double d[3] = {A[0] - B[0], A[1] - B[1], A[2] - B[2]};
+    const ShellOverlap overlap(a, b, d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     for (int ia = 0; ia < a.nao; ++ia) {
         for (int ib = 0; ib < b.nao; ++ib) {
-            double sij = 0;
-            for (const auto& p : a.prim)
-                for (const auto& q : b.prim) {
-                    if (screened(p.a, q.a, r2))
-                        continue;
-                    sij += p.c * q.c
-                           * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
-                                  pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
-                }
+            const double sij = overlap.value(a.l ? ia : -1, b.l ? ib : -1, d);
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
             S(nu, mu) = S(mu, nu) = sij;
@@ -646,12 +639,14 @@ struct SccOut {
 
 struct IPEA::Workspace {
     IpeaSystem sys;
-    internal::IpeaOrbitals solver;
+    internal::FactoredOrbitals solver;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
     std::vector<double> q_at, q_out, occ;
+    std::vector<double> equilibrium_q;
     internal::ChargeMixer mixer;
-    linalg::RealMatrix H;
+    linalg::RealMatrix H, C;
+    linalg::RealVector eps;
     SccOut out;
 
     Workspace(IpeaSystem basis, const int* type, double beta)
@@ -664,6 +659,8 @@ struct IPEA::Workspace {
         out.q.resize(sys.n_sh);
         out.V.resize(sys.n_sh);
         H.resize(sys.S.shape());
+        C.resize(sys.S.shape());
+        eps.resize({static_cast<std::size_t>(sys.n_ao)});
         out.P.resize(sys.S.shape());
         out.W.resize(sys.S.shape());
     }
@@ -679,7 +676,10 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
     const int max_scc = method.max_scc;
     mixer.reset(sys.n_sh, method.mix_beta);
     auto& q = out.q;
-    std::fill(q.begin(), q.end(), 0.);
+    if (electrons == sys.n_elec && !equilibrium_q.empty())
+        q = equilibrium_q;
+    else
+        std::fill(q.begin(), q.end(), 0.);
     auto& V = out.V;
     // x = population - reference = -q_xtb. Return the electrostatic
     // energy and retain its derivative for both H and the overlap force.
@@ -703,8 +703,6 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
         return energy;
     };
     double previous = std::numeric_limits<double>::infinity();
-    const auto& C = solver.coefficients();
-    const auto& eps = solver.eigenvalues();
     int occupied = 0;
     SccDriver scc;
     scc.energy_tol_ = 1e-8; // Hartree, xtb --acc 0.01
@@ -712,7 +710,7 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
         host, max_scc, scc_tol,
         [&] {
             electrostatic(q);
-            std::copy_n(sys.H0.data(), sys.H0.size(), H.data());
+            std::copy_n(sys.H0.data(), sys.H0.size(), C.data());
             for (int i = 0; i < sys.n_sh; ++i) {
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                 for (int j = 0; j < sys.n_sh; ++j) {
@@ -722,19 +720,19 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
                                           + V[static_cast<std::size_t>(j)]);
                     for (int ia = 0; ia < si.nao; ++ia)
                         for (int ja = 0; ja < sj.nao; ++ja)
-                            H(si.ao0 + ia, sj.ao0 + ja) +=
+                            C(si.ao0 + ia, sj.ao0 + ja) +=
                                 vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
                 }
             }
         },
         [&] {
-            solver.diagonalize(H);
+            solver.diagonalize(C, eps);
             occupations(eps, n, electrons, kT_ha, occ);
-            // Column-major C. Reuse the spent Hamiltonian for C sqrt(occ).
+            // Column-major C. Use H for C sqrt(occ).
             occupied = 0;
             while (occupied < n && occ[occupied] > 0)
                 ++occupied;
-            solver.backtransform(occupied);
+            solver.backtransform(C, occupied);
             for (int j = 0; j < occupied; ++j) {
                 const double weight = std::sqrt(occ[j]);
                 for (int i = 0; i < n; ++i)
@@ -826,9 +824,6 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const int a = si.atom;
         const double* A = sys.xyz[static_cast<std::size_t>(a)].data();
-        int pa[3][3] = {};
-        for (int ia = 0; ia < si.nao; ++ia)
-            cart_pow(si.l, ia, pa);
         for (int j = 0; j < sys.n_sh; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const int b = sj.atom;
@@ -863,29 +858,13 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
-            int pb[3][3] = {};
-            for (int ib = 0; ib < sj.nao; ++ib)
-                cart_pow(sj.l, ib, pb);
+            const double d[3] = {dx, dy, dz};
+            const ShellOverlap overlap(si, sj, dx * dx + dy * dy + dz * dz);
             for (int ia = 0; ia < si.nao; ++ia) {
                 for (int ib = 0; ib < sj.nao; ++ib) {
-                    double sij = 0;
-                    double ds[3] = {0, 0, 0};
-                    for (const auto& p : si.prim) {
-                        for (const auto& qq : sj.prim) {
-                            if (screened(p.a, qq.a, r * r))
-                                continue;
-                            double sp = 0;
-                            double dsp[3];
-                            ov3d_grad(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
-                                      pb[ib][0], pb[ib][1], pb[ib][2], qq.a, B,
-                                      sp, dsp);
-                            const double c = p.c * qq.c;
-                            sij += c * sp;
-                            ds[0] += c * dsp[0];
-                            ds[1] += c * dsp[1];
-                            ds[2] += c * dsp[2];
-                        }
-                    }
+                    double ds[3];
+                    const double sij =
+                        overlap.value(si.l ? ia : -1, sj.l ? ib : -1, d, ds);
                     const int mu = si.ao0 + ia;
                     const int nu = sj.ao0 + ib;
                     const double Pmn = P(mu, nu);
@@ -984,6 +963,27 @@ void IPEA::build(const BuildContext& ctx) {
     prepare_basis(basis, type.data(), n, charge);
     workspace_ =
         std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta);
+
+    // The vibration driver builds at R0 before displacing any coordinate.
+    // Give both signs the same SCC seed, independent of traversal order.
+    auto* host = ctx.runtime.exec.runtime;
+    auto& w = *workspace_;
+    if (host && host->active_kind() == PhaseKind::Vib && multiplicity == 1
+        && w.sys.n_elec % 2 == 0 && mix_beta > 0 && mix_beta <= 1) {
+        auto seed = [&](Frame& frame) {
+            update_geometry(w.sys, frame.span(kAtom_x), frame.span(kAtom_y),
+                            frame.span(kAtom_z), type.data());
+            w.solver.factor(w.sys.S);
+            w.solve(*this, w.sys.n_elec, 0., false, nullptr);
+            w.equilibrium_q = w.out.q;
+        };
+        if (units::needs_conversion(ctx.frame, "electronic")) {
+            auto native = units::convert(ctx.frame, "electronic");
+            seed(native);
+        } else {
+            seed(ctx.frame);
+        }
+    }
 }
 
 void IPEA::launch(const LaunchContext& ctx) {

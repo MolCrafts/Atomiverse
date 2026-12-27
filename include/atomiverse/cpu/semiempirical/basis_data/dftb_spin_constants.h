@@ -40,8 +40,8 @@ struct DftbSpinConstant {
     ///
     /// Indexed \(\{s,p\}\times\{s,p\}\); second index \(l'\) varies fastest,
     /// matching DFTB+ `SpinConstants` input order
-    /// \(w_{ss}, w_{sp}, w_{ps}, w_{pp}\). Converted Ha→eV only when
-    /// `DFTB2` collapses the table onto a per-atom scalar.
+    /// \(w_{ss}, w_{sp}, w_{ps}, w_{pp}\). Converted Ha→eV when
+    /// `DFTB2` prepares the active shell blocks or HOAO scalars.
     double w_ha[2][2];
 };
 
