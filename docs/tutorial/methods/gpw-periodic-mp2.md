@@ -18,7 +18,46 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 (`cpu/gpw/mp2.h`), `direct_rpa()` → `RpaResult` (`cpu/gpw/rpa.h`) or
 `g0w0()` → `G0W0Result` (`cpu/gpw/g0w0.h`). The spin branch follows the SCF
 (`n_occ` → RKS, `n_alpha`/`n_beta` → UKS) and the k branch follows `k_mesh`.
-CPU backend only.
+
+
+## Direct RPA from Python
+
+Use a converged canonical reference with virtual orbitals. This example
+matches the restricted Γ hydrogen [CP2K record](../../../regressions/gpw/periodic-rpa/REFERENCE.md).
+Coordinates and box lengths enter molpy in Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8]])
+bohr = 0.52917721092
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.ortho((np.array([12, 11, 10]) * bohr).tolist())
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
+atoms.insert("mass", np.full(len(xyz), 1.008))
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values * bohr)
+frame["atoms"] = atoms
+method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE",
+                tol=1e-11, residual_tol=1e-11, eps_default=1e-10)
+method.build(frame)
+if not method.run(frame).converged:
+    raise RuntimeError("PBE did not converge")
+rpa = method.direct_rpa()
+print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
+```
+
+The read-only `GpwRpaResult` snapshot survives later calls. Energies,
+the response trace `tr_A` and sorted positive roots `omega_ha` are in
+Hartree. The total adds correlation to PBE without exchange replacement.
+Here `n_occ` and `n_virt` count spatial orbitals, `n_kpts == 0` denotes
+the Γ path, and `ri` identifies the product RI calculation.
+
+## Archived silicon cases
 
 **Only the MP2 sections are run by the case:**
 [periodic-ri-mp2-si](#periodic-ri-mp2-si) (Γ RI-GPW MP2) and
@@ -113,7 +152,7 @@ stay eV on `kEnergy`. Kernels are private (`cpu/gpw/internal/mp2_kernels.h`).
 | `cpu/gpw/mp2.h`, `rpa.h`, `g0w0.h` | `Mp2Result`, `RpaResult`, `G0W0Result` value types |
 | `src/cpu/gpw/mp2.cpp`, `rpa.cpp`, `g0w0.cpp` | dispatch (RI vs Poisson, Γ vs multi-k, RKS vs UKS) |
 | `src/cpu/gpw/internal/mp2_kernels.cpp` | MO-on-grid, RI-GPW \((ia|jb)\), doubles sums, plasmon and spectral kernels |
-| `tests/cpu/gpw/internal/test_mp2_kernels_g0w0_kpoints.cpp` | unit tier: multi-k G0W0 kernels invariant under Bloch-MO phases (no full SCF); the MP2 and RPA kernels have no unit test in the tree |
+| `tests/cpu/gpw/internal/test_mp2_kernels.cpp` | unit tier: multi-k G0W0 kernels invariant under Bloch-MO phases (no full SCF); restricted plasmon roots and RI/Poisson agreement |
 
 ### Systems
 
@@ -293,16 +332,10 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 - **MP2 is a same-algorithm twin.** CP2K `MP2_GPW` assembles \((ia|jb)\) the
   RI-GPW way, so the case sections pin absolute \(E_{\mathrm{corr}}\) to CP2K
   digits at \(10^{-3}\) Ha (grid/SCF twin band) and report a fair wall ratio.
-- **RPA and GW are not.** CP2K's default `&RI_RPA` / `&RI_G0W0` paths are
-  frequency-integrated (minimax quadrature, Gaussian `RI_AUX`, EXX / periodic
-  HF in the total energy or GW step) — not the exact plasmon formula or the
-  spectral \(G_0W_0\) with MT exchange on PW-RI \((ia|jb)\). Printed CP2K
-  numbers are a near-twin diagnostic, never a hard digit gate, and no CP2K
-  digits are filled in without a same-algorithm twin. These variants are gated
-  internally (convergence, signs, identities, spectrum sizes, RI ≡ Poisson)
-  plus a frozen Atomiverse band or a UKS ≡ RKS dual gate, and their speed is
-  **`perf_exempt`**. The multi-k MP2 / UMP2 and Γ UMP2 variants were recorded
-  without a CP2K binary on the host and are likewise `perf_exempt`.
+- **Restricted Γ dRPA** compares the PBE reference and correlation
+  separately against CP2K. Frequency integration and the plasmon sum
+  compute the same correlation in the converged auxiliary space. The
+  archived silicon and GW values below remain diagnostics.
 - **Fair wall** when a method-class-matched twin exists:
   \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\) on the same host and core
   count.
@@ -681,8 +714,7 @@ const RpaResult& r = m.direct_rpa();   // r.e_corr, r.e_total, r.tr_A, r.omega_h
 
 CP2K twin deck: same geometry / basis / PP / cutoff / level shift with
 `&RI_RPA` (minimax, 8 quadrature points, Gaussian `RI_AUX`) and EXX
-total-energy assembly — diagnostic only. Wall (OMP=4, EPYC): ~22 s total (SCF
-≈ 20 s, RI-RPA ≈ 1 s, Poisson cross-check ≈ 0.3 s); `perf_exempt`.
+total-energy assembly — diagnostic only.
 
 ## periodic-rpa-kpoints — Multi-k k-diagonal direct RPA — bct Si₄, MP 2×1×1 {#periodic-rpa-kpoints}
 

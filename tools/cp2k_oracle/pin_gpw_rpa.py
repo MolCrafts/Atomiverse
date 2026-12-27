@@ -102,6 +102,8 @@ def main():
             a["scf"] - b["scf"]
         ) > 5e-7:
             raise ValueError((a, b))
+        if abs(b["total"] - b["scf"] - b["corr"]) > 1e-12:
+            raise ValueError("Unexpected exchange replacement or extra correction")
         row = json.dumps(
             dict(
                 version=version.splitlines()[0].strip(),
@@ -137,6 +139,26 @@ def main():
     ]
     with ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(collect, cases))
+    for atoms in (2, 4):
+        records = [json.loads(row) for row in rows]
+        group = [r for r in records if r["atoms"] == atoms]
+        target = next(
+            r
+            for r in group
+            if r["cutoff"] == 320
+            and r["eps"] == 1e-11
+            and r["points"] == 32
+            and r["basis"] == large
+        )
+        for r in group:
+            if r["cutoff"] < 320 or r["basis"].startswith("RI_41"):
+                continue  # coarse diagnostics
+            refinement = r["cutoff"] > 320 or r["basis"] != large
+            limit = 2e-6 if refinement else 5e-7
+            if abs(r["rpa"]["corr"] - target["rpa"]["corr"]) > limit:
+                raise ValueError(f"Correlation refinement failed: {r}")
+            if abs(r["reference"]["scf"] - target["reference"]["scf"]) > 5e-7:
+                raise ValueError(f"Reference refinement failed: {r}")
     args.output.write_text("\n".join(rows) + "\n")
 
 
