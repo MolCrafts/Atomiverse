@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "cpu/potentials/alkane_chain_helpers.h"
 #include "mpi/potentials/bonded_bruteforce_helpers.h"
 
 using namespace atv_test::potentials;
@@ -26,11 +25,15 @@ TEST(AngleHarmonic, LaunchRejectsOneOwnersInvalidTopologyOnEightRanks) {
     ctx.md.dd = &dd;
     int rank;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    auto frame = make_all_trans_alkane(3, 20);
-    frame.span(ATV::kAtom_angle_type)(1, 0) = 1;
+    cpu::Frame frame(3);
+    for (int i = 0; i < 3; ++i)
+        frame.span(ATV::kAtom_tag)[i] = i;
+    frame.rebuild_tag_index(0, 3);
+    frame.add_angle(0, 1, 2, 1);
     cpu::AngleHarmonic angle({1}, {2});
     angle.build({ctx, frame});
-    for (int count : {1, frame.meta.get(ATV::kAnglePerAtom) + 1}) {
+    for (int count :
+         {1, static_cast<int>(frame.meta.get(ATV::kAnglePerAtom)) + 1}) {
         frame.span(ATV::kAtom_num_angle)[1] = rank == 0 ? count : 0;
         EXPECT_THROW(angle.launch({ctx, frame, 0, 0}), std::runtime_error);
     }
