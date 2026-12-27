@@ -35,6 +35,7 @@
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93
+::: ATV::cpu::md::FixWallMorse
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::md::NeighborList
