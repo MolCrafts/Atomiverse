@@ -230,7 +230,8 @@ double ss_overlap(const std::vector<Prim>& a, const std::vector<Prim>& b) {
 }
 
 void orthogonalize_s(std::vector<Prim>& target, const std::vector<Prim>& ref) {
-    const double s = ss_overlap(ref, target);
+    // The tabulated contraction coefficients are rounded.
+    const double s = ss_overlap(ref, target) / self_overlap(ref, 0);
     for (const auto& p : ref)
         target.push_back({p.a, -s * p.c});
     renormalize(target, 0);

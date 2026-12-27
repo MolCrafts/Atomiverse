@@ -46,6 +46,14 @@ The oxygen shell polynomial in `src/xtb/hamiltonian.F90` uses 0.64 Å
 (`src/param/atomicrad.f90`). Coordination uses 0.63 Å
 (`src/param/covalentradd3.f90`). No fitted coefficient changes.
 
+The contracted s reference has a small normalization error from tabulated
+rounding. Project the extra s shell with the coefficient
+\(\langle s|s'\rangle / \langle s|s\rangle\) and renormalize.
+The contractions and Hückel factors depend only on species and shell.
+Cache them once and use the same factors for energies and derivatives.
+For the unit Klopman–Ohno exponent, the distinct-center derivative is
+\(-\gamma_{ij}^2\), using the symmetric matrix from the SCC solve.
+
 As in `src/scf_module.F90`, the primitive exponent cutoff is 25.
 The molecular D3 workspace contracts pairs up to 49.95 Bohr with a
 25 Bohr coordination cutoff. Over the last 0.05 Bohr, the pair energy
