@@ -1,5 +1,5 @@
 #pragma once
-#include "atomiverse/cpu/potentials/bond.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include <array>
 #include <optional>
@@ -7,7 +7,7 @@
 
 namespace ATV::cpu {
 /// @brief Independently spline-resampled energy and signed force with linear lookup.
-class BondTable final : public Bond {
+class BondTable final : public Potential {
   public:
     /// @brief Supply one table per raw zero-based bond type.
     /// @param radii Strictly increasing nonnegative knots [length].
@@ -23,15 +23,33 @@ class BondTable final : public Bond {
     /// @brief Identify the style.
     /// @return Profiling label.
     std::string name() const override { return "table_bond"; }
+    /// @brief Account for this term in the bond energy.
+    /// @return The bond profiling category.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
+
+    /// @brief Schedule this term at the bonded rRESPA level.
+    /// @return The bond term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::bond;
+    }
+
+    /// @brief The energy depends only on bond geometry for fixed coefficients.
+    /// @return True for trial evaluations.
+    bool trial_invariant() const override { return true; }
+
     /// @brief Reserve topology and force storage.
     /// @param ctx Setup context.
     void build(const BuildContext& ctx) override;
+    /// @brief Accumulate tabulated bond energy, forces and virial.
+    /// @param ctx Driver evaluation context.
+    void launch(const LaunchContext& ctx) override;
     /// @brief Release cached topology.
     /// @param ctx Teardown context.
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    void compute(const LaunchContext& ctx) override;
     struct Entry {
         double energy, force, de, df;
     };

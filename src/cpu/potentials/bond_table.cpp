@@ -109,7 +109,7 @@ void BondTable::build(const BuildContext& ctx) {
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void BondTable::compute(const LaunchContext& ctx) {
+void BondTable::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const auto num_bond = f.span(kAtom_num_bond);
     const auto bond_atom = f.span(kAtom_bond_atom);
