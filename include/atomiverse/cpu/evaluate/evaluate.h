@@ -67,6 +67,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/role.h"
@@ -87,17 +88,25 @@ namespace cpu {
 namespace internal {
 // Only the native pass may release the Python GIL. Keep the import and
 // writeback together so both entry points preserve molpy's row-based topology.
+struct EvaluationIndex {
+    TagIndex index;
+    std::vector<TagInt> tags;
+};
+
 template <class Pass>
 void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
                     bool qm_mask = false, const AtomViews& views = {},
-                    TagIndex* previous_index = nullptr,
+                    EvaluationIndex* previous_index = nullptr,
                     SpecialList special = SpecialList::build) {
+    EvaluationIndex saved;
+    if (previous_index)
+        saved = std::exchange(*previous_index, {});
     auto work =
-        materialize(frame, EmptyHost::reject,
-                    previous_index ? std::move(*previous_index) : TagIndex{},
-                    units, {}, FixedAtoms::reject, special, qm_mask, views);
+        materialize(frame, EmptyHost::reject, std::move(saved.index), units, {},
+                    FixedAtoms::reject, special, qm_mask, views, saved.tags);
     const int n = work.nlocal();
-    std::vector<TagInt> tags(n);
+    auto& tags = saved.tags;
+    tags.resize(n);
     if (n)
         std::copy_n(work.span(kAtom_tag).data(), n, tags.begin());
     pass(work);
@@ -108,8 +117,14 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
         throw std::runtime_error(
             "Evaluate must preserve the unique imported atom tags");
     to_molpy(work, frame);
-    if (previous_index)
-        previous_index->swap(work.meta.get(kTagIndex));
+    if (previous_index) {
+        // Only direct bonded plans leave the imported map untouched.
+        // For arbitrary components revalidate the donated map entry by entry.
+        if (special != SpecialList::omit)
+            tags.clear();
+        previous_index->tags = std::move(tags);
+        previous_index->index.swap(work.meta.get(kTagIndex));
+    }
 }
 } // namespace internal
 #endif

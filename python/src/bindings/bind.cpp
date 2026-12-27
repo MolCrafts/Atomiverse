@@ -234,7 +234,7 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MD
         bool charging_work = false;
 #endif
-        ATV::cpu::TagIndex previous_index;
+        ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");

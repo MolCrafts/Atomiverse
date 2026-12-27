@@ -47,10 +47,14 @@ def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
         frame["atoms"].insert("tag", np.array(tags, dtype=np.int32))
         ev.run(frame)
         assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
-    frame = _frame("bonds")
+    # Mutate the same input after a successful pass. A failed import must
+    # also discard the old order before the next call.
     frame["atoms"].insert("tag", np.array([81, 32, 4, 4], dtype=np.int32))
     with pytest.raises(RuntimeError, match="duplicate atom tag"):
         ev.run(frame)
+    frame["atoms"].insert("tag", np.array([81, 32, 4, 17], dtype=np.int32))
+    ev.run(frame)
+    assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
 
 
 def test_run_preserves_signed_image_columns():

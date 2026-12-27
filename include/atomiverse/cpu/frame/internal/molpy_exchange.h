@@ -28,7 +28,8 @@ enum class SpecialList { build, omit };
 
 /// Import through the same schema checks even for a zero-row snapshot.
 /// A previous run may donate its index. Check every tag against this input
-/// before using it. A run profile requests conversion after validation.
+/// before using it. When supplied, indexed_tags is the exact row order
+/// used to build the donated index. A run profile requests conversion after validation.
 /// `elsewhere` names the blocks another importer reads from the same frame.
 Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
@@ -36,6 +37,7 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   std::span<const std::string_view> elsewhere = {},
                   FixedAtoms fixed = FixedAtoms::reject,
                   SpecialList special = SpecialList::build,
-                  bool qm_mask = false, const AtomViews& views = {});
+                  bool qm_mask = false, const AtomViews& views = {},
+                  std::span<const TagInt> indexed_tags = {});
 
 } // namespace ATV::cpu::internal

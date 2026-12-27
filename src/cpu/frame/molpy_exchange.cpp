@@ -13,6 +13,7 @@
 #include <functional>
 #include <initializer_list>
 #include <limits>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -212,7 +213,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             std::optional<std::string_view> run_profile,
                             std::span<const std::string_view> elsewhere,
                             FixedAtoms fixed, SpecialList special, bool qm_mask,
-                            const AtomViews& views) try {
+                            const AtomViews& views,
+                            std::span<const TagInt> indexed_tags) try {
     const auto columns =
         validate_exchange_schema(src, elsewhere, fixed, qm_mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
@@ -338,7 +340,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         // A match at every row also proves uniqueness. Never infer identity
         // from the input object, which molpy callers may edit between runs.
         bool matches = index.size() == count;
-        if (matches) {
+        if (matches && !indexed_tags.empty()) {
+            matches = std::equal(tags.begin(), tags.end(), indexed_tags.begin(),
+                                 indexed_tags.end());
+        } else if (matches) {
             const auto& previous = index;
             const int team = device::team_for(n, 4096);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
@@ -505,29 +510,26 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
 
     const auto* image = src.span(kAtom_image).data();
     const TagInt* tags = src.span(kAtom_tag).data();
-    std::vector<std::int32_t> ix(static_cast<std::size_t>(n));
-    std::vector<std::int32_t> iy(static_cast<std::size_t>(n));
-    std::vector<std::int32_t> iz(static_cast<std::size_t>(n));
-    std::vector<std::int32_t> tag_values(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-        ix[i] = image[3 * std::size_t(i) + 0];
-        iy[i] = image[3 * std::size_t(i) + 1];
-        iz[i] = image[3 * std::size_t(i) + 2];
-        if (tags[i] > std::numeric_limits<std::int32_t>::max()
-            || tags[i] < std::numeric_limits<std::int32_t>::min())
-            throw std::runtime_error("to_molpy: atom tag does not fit i32");
-        tag_values[i] = static_cast<std::int32_t>(tags[i]);
-    }
-    auto set_i32 = [&](const char* key,
-                       const std::vector<std::int32_t>& values) {
+    // The bridge copies each slice synchronously. Reuse one staging
+    // column for strided images and for checked narrowing of wide tags.
+    const auto size = static_cast<std::size_t>(n);
+    auto values = std::make_unique_for_overwrite<std::int32_t[]>(size);
+    const auto set_i32 = [&](const char* key, const std::int32_t* data) {
         molrs::frame_set_column_i32(
-            dst, "atoms", key,
-            ::rust::Slice<const std::int32_t>(values.data(), values.size()));
+            dst, "atoms", key, ::rust::Slice<const std::int32_t>(data, size));
     };
-    set_i32("ix", ix);
-    set_i32("iy", iy);
-    set_i32("iz", iz);
-    set_i32("tag", tag_values);
+    for (int i = 0; i < n; ++i) {
+        if (!std::in_range<std::int32_t>(tags[i]))
+            throw std::runtime_error("to_molpy: atom tag does not fit i32");
+        values[i] = static_cast<std::int32_t>(tags[i]);
+    }
+    set_i32("tag", values.get());
+    const char* axes[] = {"ix", "iy", "iz"};
+    for (int d = 0; d < 3; ++d) {
+        for (std::size_t i = 0; i < size; ++i)
+            values[i] = image[3 * i + d];
+        set_i32(axes[d], values.get());
+    }
 
     // The cell is an OUTPUT of a run under a barostat / cell relaxation, so
     // it crosses back in the same molpy row-major H order the read side uses
