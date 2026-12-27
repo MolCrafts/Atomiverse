@@ -68,15 +68,25 @@ Rest2::Rest2(double t, double e, double s, double rc, double c, double k,
 
 struct Rest2::Pairs final : PairPotential {
     const Rest2& h;
-    Channels w;
-    std::vector<Channels>& sums;
-    Channels other;
-    std::vector<Trial>& trial;
-    const Pairs* second = nullptr;
-    Pairs(const Rest2& h, Channels w, std::vector<Channels>& sums,
-          Channels other, std::vector<Trial>& trial)
-        : PairPotential(h.cutoff_), h(h), w(w), sums(sums), other(other),
-          trial(trial) {}
+    struct Buffers {
+        Channels w, other;
+        std::vector<Channels> sums;
+        std::vector<Trial> trial;
+        void prepare(int n, Channels current, Channels proposed) {
+            w = current;
+            other = proposed;
+            sums.resize(n);
+            if (proposed[0]) {
+                trial.resize(device::max_team());
+                for (auto& t : trial)
+                    t.forces.resize(n);
+            }
+        }
+    };
+    Buffers& first;
+    Buffers* second;
+    Pairs(const Rest2& h, Buffers& first, Buffers* second)
+        : PairPotential(h.cutoff_), h(h), first(first), second(second) {}
     std::string name() const override { return "rest2"; }
     // The bond and exchange passes use the owned index after MD.run.
     bool requires_tag_index() const override { return true; }
@@ -87,16 +97,16 @@ struct Rest2::Pairs final : PairPotential {
         return fields;
     }
     struct Kernel {
-        const Pairs& p;
+        const Rest2& h;
+        Buffers& p;
         const int* owner;
         const int* mask;
         const StorageReal* q;
         const TagInt* tags;
         Span<const int> counts;
         Span<const TagInt> partners;
-        double cutoff_sq() const { return p.h.cutoff_ * p.h.cutoff_; }
+        double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
         bool singular_at_zero(int i, int j) const {
-            const auto& h = p.h;
             return h.epsilon_ != 0
                    || (h.coulomb_ != 0 && q[i] != 0
                        && q[owner ? owner[j] : j] != 0);
@@ -120,7 +130,6 @@ struct Rest2::Pairs final : PairPotential {
                     return {};
             const int j = owner ? owner[site.j] : site.j;
             const int channel = mask[i] + mask[j];
-            const auto& h = p.h;
             if (site.r2 == 0)
                 return {}; // Only noninteracting overlaps reach the kernel.
             const double inv = 1 / site.r2, s2 = h.sigma_ * h.sigma_ * inv,
@@ -143,8 +152,9 @@ struct Rest2::Pairs final : PairPotential {
         if (f.n_total() > f.nlocal()
             && (!owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error("Rest2 requires a local image map");
-        Kernel kernel{second && !ctx.runtime.exec.initializing_forces ? *second
-                                                                      : *this,
+        Kernel kernel{h,
+                      second && !ctx.runtime.exec.initializing_forces ? *second
+                                                                      : first,
                       owner,
                       f.span(kAtomSolute),
                       f.span(kAtom_charge),
@@ -160,7 +170,7 @@ struct Rest2::State {
     Frame f;
     std::set<std::pair<TagInt, TagInt>> bonds;
     Channels energy{};
-    std::vector<Trial> trial;
+    Pairs::Buffers pairs;
     double other_pair = 0, other_bond = 0;
     State(const Frame& source, const Rest2& h) : f(source) {
         if (!f.has("atoms", "solute") || f.span(kAtomSolute).cols() != 1)
@@ -260,23 +270,11 @@ struct Rest2::State {
     double value(Channels w) const {
         return energy[0] + w[1] * energy[1] + w[2] * energy[2];
     }
-    std::vector<Channels> sums;
-    void prepare(bool exchange) {
-        sums.resize(f.nlocal());
-        if (exchange) {
-            trial.resize(device::max_team());
-            for (auto& t : trial)
-                t.forces.resize(f.nlocal());
-        }
-    }
     void run(const Rest2& h, Channels w, Channels other = {},
              State* next = nullptr) {
-        prepare(other[0] != 0);
-        std::optional<Pairs> second;
-        if (next) {
-            next->prepare(true);
-            second.emplace(h, other, next->sums, w, next->trial);
-        }
+        pairs.prepare(f.nlocal(), w, other);
+        if (next)
+            next->pairs.prepare(f.nlocal(), other, w);
         {
             md::MD md;
             md.set_units("metal");
@@ -284,10 +282,7 @@ struct Rest2::State {
             md.set_neighbor(
                 cpu::md::NeighborList<>{h.cutoff_, skin}.set_atom_sort(1, 0,
                                                                        false));
-            Pairs first(h, w, sums, other, trial);
-            if (second)
-                first.second = &*second;
-            md.set_evaluator(std::move(first));
+            md.set_evaluator(Pairs(h, pairs, next ? &next->pairs : nullptr));
             md.set_integrator(NextReplica(next ? &next->f : nullptr));
             md.enable_profiling(ProfileLevel::off);
             md.build();
@@ -302,7 +297,7 @@ struct Rest2::State {
     }
     void finish(const Rest2& h, Channels w, Channels other) {
         energy = {};
-        for (auto& s : sums)
+        for (auto& s : pairs.sums)
             for (int c = 0; c < 3; ++c)
                 energy[c] += s[c];
         f.meta.get(kEnergyPair) = value(w);
@@ -329,8 +324,8 @@ struct Rest2::State {
             bond_energy += w[channel] * u;
             other_bond += other[channel] * u;
             double raw = -h.spring_ * dr / r;
-            if (!trial.empty())
-                trial[0].add(i, j, x, y, z, other[channel] * raw);
+            if (!pairs.trial.empty())
+                pairs.trial[0].add(i, j, x, y, z, other[channel] * raw);
             double factor = w[channel] * raw;
             vir.add_pair(x, y, z, x * factor, y * factor, z * factor);
             const double displacement[] = {x, y, z};
@@ -355,7 +350,7 @@ struct Rest2::State {
         for (int i = 0; i < n; ++i) {
             int j = rows.at(tags[i]);
             std::array<double, 3> v{};
-            for (const auto& t : trial)
+            for (const auto& t : pairs.trial)
                 for (int k = 0; k < 3; ++k)
                     v[k] += t.forces[j][k];
             fx[i] = v[0];
@@ -364,7 +359,7 @@ struct Rest2::State {
         }
         auto& stress = out.meta.get(kStress);
         stress = {};
-        for (const auto& t : trial)
+        for (const auto& t : pairs.trial)
             t.virial.flush_to(stress);
         out.meta.get(kEnergy) = u;
         out.meta.get(kEnergyPair) = other_pair;

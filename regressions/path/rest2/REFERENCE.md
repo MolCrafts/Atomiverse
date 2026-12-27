@@ -55,3 +55,16 @@ mean spacing and two perturbed configurations. It alternates a persistent
 OpenMM CPU context with public Python attempts. Both request energy and
 forces. OpenMM CPU uses packed float coordinates, so the accuracy gate uses
 the Reference records above.
+
+The four-replica benchmark in `benchmarks/compare/rest2/run.py` uses 12,105
+particles per replica, including a villin Cα chain, with a 9 Å cutoff.
+OpenMM's CPU `CpuCustomNonbondedForce::calculatePairIxn` processes pairs
+from the context's neighbor list. REST2 batches configurations with matching
+tag order into one Verlet run. Its initial force evaluation visits the first
+configuration. The integrator then loads the second set of coordinates
+without advancing physical time. The neighbor list includes a skin of 5%
+of the cutoff. When every displacement is at most half the skin, the triangle
+inequality guarantees that every newly interacting pair was in the list.
+Larger moves trigger a rebuild. Both passes apply the physical cutoff and
+accumulate independent forces and virials. Permuted rows use independent
+lists. Replay checks the same OpenMM records in both row orders.

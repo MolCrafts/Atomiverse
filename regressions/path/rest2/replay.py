@@ -55,7 +55,7 @@ def frame(d, xyz, mask, bonds, reverse=False):
     return f
 
 
-def replay():
+def replay(reverse_rows):
     h = model(DATA)
     errors = []
 
@@ -77,7 +77,7 @@ def replay():
         li, lj = [r["lambdas"][s] for s in (i, j)]
         for u, accepted in zip(r["draws"], r["accept"]):
             x = frame(DATA, DATA["x"], mask, bonds)
-            y = frame(DATA, DATA["y"], mask, bonds, True)
+            y = frame(DATA, DATA["y"], mask, bonds, reverse_rows)
             result = h.attempt(x, y, li, lj, u)
             check([result.ui_x, result.uj_y, result.ui_y, result.uj_x], r["energies"])
             check(result.probability, r["probability"])
@@ -105,7 +105,7 @@ def replay():
             if row["case"] == r["case"] and row["slots"] == [j, i]
         )
         x = frame(DATA, DATA["x"], mask, bonds)
-        y = frame(DATA, DATA["y"], mask, bonds, True)
+        y = frame(DATA, DATA["y"], mask, bonds, reverse_rows)
         ladder = model(DATA, replicas=[y], lambdas=[li, lj])
         first, second = ladder.run(x, 2, draws=r["draws"])
         assert first.accepted == r["accept"][0]
@@ -120,4 +120,5 @@ def replay():
 
 
 if __name__ == "__main__":
-    replay()
+    for reverse_rows in (False, True):
+        replay(reverse_rows)

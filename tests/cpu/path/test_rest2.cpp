@@ -91,3 +91,22 @@ TEST_F(Rest2, AttemptUsesStrictBoundaryAndSwapsByTag) {
     EXPECT_EQ(f.span(kAtom_fx)[1], 1);
     EXPECT_EQ(g.span(kAtom_fx)[0], 0.125);
 }
+TEST_F(Rest2, AttemptChecksCutoffOnBothSidesOfVerletRebuild) {
+    // The first pair is outside the cutoff. The second is inside, either
+    // from the skin of the original list or after a full rebuild.
+    for (double distance : {5.03125, 6.0}) {
+        f.span(kAtom_x)[1] = distance;
+        auto g = f;
+        g.span(kAtom_x)[1] = 4.96875;
+        const double inv = 1.0 / 4.96875;
+        auto d = h.attempt(f, g, 1, 0.25, 0.99);
+        ASSERT_FALSE(d.accepted);
+        EXPECT_EQ(d.ui_x, 0);
+        EXPECT_EQ(d.uj_x, 0);
+        EXPECT_DOUBLE_EQ(d.ui_y, inv);
+        EXPECT_DOUBLE_EQ(d.uj_y, 0.5 * inv);
+        EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+        EXPECT_DOUBLE_EQ(g.span(kAtom_fx)[1], 0.5 * inv * inv);
+        EXPECT_DOUBLE_EQ(g.meta.get(kStress)[0], 0.5 * inv);
+    }
+}
