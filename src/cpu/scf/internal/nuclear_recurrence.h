@@ -8,12 +8,17 @@
 #pragma once
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_roots.h"
+#include <array>
 
 namespace ATV::cpu::scf::internal::nuclear {
 // ipkin raises one leg by one and the Laplacian leg by two.
 constexpr int levels = 2 * kMaxLOrbital + 4;
 struct Recurrence {
     double g[3][levels][levels];
+    std::array<double, 3> moments(const int* i, const int* j) const {
+        return {g[0][i[0]][j[0]], g[1][i[1]][j[1]], g[2][i[2]][j[2]]};
+    }
+
     void build(int lj, int order, const double* p, const double* a,
                const double* b, double variance, double factor) {
         for (int x = 0; x < 3; ++x) {

@@ -90,9 +90,7 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                                       const int k = ia * B.n_cart + ib;
                                       const int* i = ac[ia];
                                       const int* j = bc[ib];
-                                      double v[3];
-                                      for (int t = 0; t < 3; ++t)
-                                          v[t] = root.g[t][i[t]][j[t]];
+                                      const auto v = root.moments(i, j);
                                       out[n + k] += v[0] * v[1] * v[2];
                                       for (int t = 0; t < 3; ++t) {
                                           const int y = (t + 1) % 3,

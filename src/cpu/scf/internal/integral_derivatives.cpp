@@ -399,12 +399,11 @@ void attraction_deriv(const int i[3], const int j[3], double a, const double* A,
     const double factor = 2 * units::pi / z * std::exp(-a * b / z * rr);
     integrate(lb + (Pvp ? 2 : 1), la + lb + (Pvp ? 3 : 1), z, p, A, B, C,
               factor, [&](const Recurrence& root) {
-                  double v[3], mixed[3];
-                  for (int t = 0; t < 3; ++t) {
-                      v[t] = root.g[t][i[t]][j[t]];
-                      if constexpr (Pvp)
+                  const auto v = root.moments(i, j);
+                  double mixed[3];
+                  if constexpr (Pvp)
+                      for (int t = 0; t < 3; ++t)
                           mixed[t] = didj(root.g[t], i[t], j[t], a, b);
-                  }
                   for (int t = 0; t < 3; ++t) {
                       const int y = (t + 1) % 3, w = (t + 2) % 3;
                       const auto& h = root.g[t];

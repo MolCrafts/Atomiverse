@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+from functools import partial
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ skip_module_unless("ATV_BUILD_HF")
 scf = pytest.importorskip("atomiverse.scf")
 
 
-def diatomic_frame(distance, *, element, mass):
+def diatomic_frame(distance=0.74, *, element, mass):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -33,8 +34,7 @@ def diatomic_frame(distance, *, element, mass):
     return frame
 
 
-def h2_frame(distance=0.74):
-    return diatomic_frame(distance, element=1, mass=1.008)
+h2_frame = partial(diatomic_frame, element=1, mass=1.008)
 
 
 def test_cpu_backend_info_reports_compiler_and_observed_team():

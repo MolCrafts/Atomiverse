@@ -305,9 +305,7 @@ void pvp_block(const native::ShellBlock& A, const native::ShellBlock& B,
                             for (int ib = 0; ib < B.n_cart; ++ib) {
                                 const auto* i = a_ang[ia];
                                 const auto* j = b_ang[ib];
-                                double v[3];
-                                for (int t = 0; t < 3; ++t)
-                                    v[t] = root.g[t][i[t]][j[t]];
+                                const auto v = root.moments(i, j);
                                 for (int t = 0; t < 3; ++t)
                                     out[ia * B.n_cart + ib] +=
                                         didj(root.g[t], i[t], j[t], aa, ab)
