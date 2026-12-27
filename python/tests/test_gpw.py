@@ -196,7 +196,12 @@ def test_spectral_mesh_snapshot(h):
 
     frame = hydrogen()
     method = GpwDft(
-        [h], 80, "PBE", k_points=[(0, 0, 0), (0.25, 0, 0)], k_point_weights=[1.0, 3.0]
+        [h],
+        80,
+        "PBE",
+        tol=1e-12,
+        k_points=[(0, 0, 0), (0.25, 0, 0)],
+        k_point_weights=[1.0, 3.0],
     )
     method.build(frame)
     dos = Dos()

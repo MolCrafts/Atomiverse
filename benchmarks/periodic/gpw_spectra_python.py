@@ -85,10 +85,10 @@ def run_python(_binary, case, pin, backend):
         for point, *pair in zip(points, *channels, strict=True)
         for spin, bands in enumerate(pair, 1)
     ]
-    return dict(
-        case=case,
-        backend=backend,
-        seconds=time.perf_counter() - start,
-        iterations=mesh.iters,
-        records=records,
-    )
+    return {
+        "case": case,
+        "backend": backend,
+        "seconds": time.perf_counter() - start,
+        "iterations": mesh.iters,
+        "records": records,
+    }

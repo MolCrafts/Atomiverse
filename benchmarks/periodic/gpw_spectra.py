@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import subprocess
 import time
 from collections import defaultdict
@@ -49,17 +50,17 @@ def inputs(case, pin):
         kind,
         atoms,
         (x, x, z),
-        dict(
-            eps_default=1e-12 if "tight" in case else 1e-7,
-            k_mesh=(2, 2, 2),
-            k_points=points,
-            k_point_weights=weights,
-            n_alpha=8 if case.startswith("uks") else 0,
-            n_beta=8 if case.startswith("uks") else 0,
-            degauss_ry=0.02 if na else 0,
-            extra_bands=4 if na else 0,
-            mix=0.4 if na else 0.5,
-        ),
+        {
+            "eps_default": 1e-12 if "tight" in case else 1e-7,
+            "k_mesh": (2, 2, 2),
+            "k_points": points,
+            "k_point_weights": weights,
+            "n_alpha": 8 if case.startswith("uks") else 0,
+            "n_beta": 8 if case.startswith("uks") else 0,
+            "degauss_ry": 0.02 if na else 0,
+            "extra_bands": 4 if na else 0,
+            "mix": 0.4 if na else 0.5,
+        },
         samples,
         16 if na else 12,
     )
@@ -360,6 +361,7 @@ if __name__ == "__main__":
     if str(args.binary) == "python":
         if args.backend != "cpu":
             parser.error("The GPW Python participant requires the CPU backend")
+        os.environ.setdefault("ATV_LOG_LEVEL", "warn")
         from benchmarks.periodic.gpw_spectra_python import run_python
 
         participant = run_python
