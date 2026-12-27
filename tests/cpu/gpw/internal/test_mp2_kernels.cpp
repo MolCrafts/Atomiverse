@@ -186,3 +186,17 @@ TEST(Mp2Kernels, DirectRpaRhfEnergyMatchesPlasmonRoots) {
     EXPECT_DOUBLE_EQ(trace, 4);
     EXPECT_NEAR(energy, (std::sqrt(2.) - 2) / 2, 1e-14);
 }
+
+TEST(Mp2Kernels, MoEriOvovRiMatchesPoissonAcrossPanels) {
+    using namespace ATV::cpu::gpw::internal;
+    const double cell[3] = {5, 5, 5};
+    const auto grid = make_uniform_grid(cell, 12.);
+    std::vector<double> occ(grid.npts(), 0.1), virt(35 * grid.npts());
+    for (std::size_t i = 0; i < virt.size(); ++i)
+        virt[i] = 0.1 * std::sin(i * 0.123);
+    auto ri = mo_eri_ovov_ri(grid, occ, 1, virt, 35);
+    auto poisson = mo_eri_ovov(grid, occ, 1, virt, 35, false);
+    ASSERT_EQ(ri.size(), poisson.size());
+    for (std::size_t i = 0; i < ri.size(); ++i)
+        EXPECT_NEAR(ri[i], poisson[i], 1e-10);
+}

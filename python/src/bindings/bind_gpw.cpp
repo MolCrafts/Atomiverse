@@ -277,6 +277,9 @@ void bind_gpw(nb::module_& m) {
         .def(
             "direct_rpa",
             [](PeriodicGpw& self) -> RpaResult {
+                if (self.species.empty())
+                    throw std::logic_error(
+                        "Call build(frame) before direct_rpa");
                 nb::gil_scoped_release release;
                 return self.solver.direct_rpa();
             },

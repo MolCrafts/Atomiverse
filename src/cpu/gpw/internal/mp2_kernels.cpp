@@ -1073,7 +1073,7 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
     // A-B = D (diagonal gaps). Only the spectrum of sqrt(D)(D+4V)sqrt(D)
     // enters the plasmon sum, so never form eigenvectors or amplitudes.
     std::vector<double> roots(n);
-    auto matrix = xt::empty<double>({n, n});
+    xt::xtensor<double, 2> matrix = xt::zeros<double>({n, n});
     tr_A = 0;
     for (std::size_t i = 0; i < n; ++i) {
         const double gap = eps_virt[i % nv] - eps_occ[i / nv];
@@ -1092,7 +1092,7 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
     const auto squared = xt::linalg::eigvalsh(matrix, 'L');
     double sum = 0;
     for (std::size_t i = 0; i < n; ++i) {
-        if (!std::isfinite(squared(i)) || squared(i) <= 0)
+        if (!std::isfinite(squared(i)) || squared(i) <= 1e-10)
             throw std::runtime_error(
                 "gpw direct_rpa_rhf_energy: unstable response");
         roots[i] = std::sqrt(squared(i));

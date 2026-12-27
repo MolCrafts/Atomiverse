@@ -410,3 +410,37 @@ def test_occupied_only_spectral_edges(h, spin):
     for result in (path, mesh):
         assert result.e_cbm_ha == result.e_vbm_ha
         assert result.gap_ha == 0
+
+
+def test_direct_rpa_snapshot(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    with pytest.raises(RuntimeError, match="build"):
+        method.direct_rpa()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    scf = method.run(frame)
+    result = method.direct_rpa()
+    roots = result.omega_ha
+    assert (result.n_occ, result.n_virt, result.n_kpts) == (1, 3, 0)
+    assert result.ri and len(roots) == 3 and min(roots) > 0
+    assert roots == sorted(roots)
+    assert result.e_scf == scf.e_total
+    assert result.e_corr == pytest.approx((sum(roots) - result.tr_A) / 2, abs=1e-12)
+    assert result.e_total == pytest.approx(result.e_scf + result.e_corr, abs=1e-12)
+    with pytest.raises(AttributeError):
+        result.e_corr = 0
+    frame["atoms"]["x"][0] += 0.01
+    assert method.run(frame).converged
+    assert method.direct_rpa().omega_ha != roots
+    assert result.omega_ha == roots
+
+
+def test_direct_rpa_rejects_unconverged_reference(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    assert not method.run(frame).converged
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
