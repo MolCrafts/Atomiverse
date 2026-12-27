@@ -947,6 +947,7 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>

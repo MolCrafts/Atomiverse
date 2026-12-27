@@ -34,6 +34,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
+#include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
@@ -227,6 +228,8 @@ NB_MODULE(_atomiverse, m) {
     struct EvaluateHandle {
         bool qm_mask = false;
 #ifdef ATV_HAS_POTENTIALS
+        using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
+        std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
@@ -402,6 +405,8 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    ATV::python::bind_endpoint_energies(m, evaluate,
+                                        "_CpuHarmonicEndpointWork");
     // Local FEP only. Equal-order operations retain registration order, so
     // both pairs see the same neighbor rows and only B reaches the Frame.
     evaluate
@@ -512,6 +517,7 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::BondHarmonicParams& p) {
             self.driver.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+            self.springs.push_back(p);
         },
         nb::arg("evaluator"));
     evaluate.def(

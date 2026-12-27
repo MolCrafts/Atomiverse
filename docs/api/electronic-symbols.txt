@@ -1,9 +1,11 @@
+::: ATV::cpu::ChelpgCharges
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
+::: ATV::cpu::MKCharges
 ::: ATV::cpu::MultipoleObserver
 ::: ATV::cpu::pw::Bands
 ::: ATV::cpu::pw::BandsResult
@@ -47,6 +49,7 @@
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
 ::: ATV::cpu::scf::MP2Result
+::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
 ::: ATV::cpu::scf::RHF

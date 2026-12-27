@@ -54,6 +54,16 @@ def eight_water_chain() -> System:
                   positions_angstrom=chain.positions_angstrom[:24])
 
 
+def thirty_two_water_chain() -> System:
+    from benchmarks.framework.specification import System
+
+    chain = systems("water_chain16")[0]
+    return System(id="water_chain32", label="32-water chain", tiers=["performance"],
+                  atomic_numbers=chain.atomic_numbers * 2,
+                  positions_angstrom=chain.positions_angstrom
+                  + [[x + 64, y, z] for x, y, z in chain.positions_angstrom])
+
+
 def participants(method: str, basis: str, task: str, guess: str) -> list[Participant]:
     from benchmarks.framework.specification import Participant
 
@@ -308,6 +318,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if participant.backend == "cpu" and row.task != "cpcm":
                 solver.max_memory_mb = participant.options["max_memory_mb"]
                 solver.init_guess = row.model["init_guess"]
+                if "level_shift" in row.model:
+                    solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
             if row.task == "hessian" and correlation_method == "MP2":
@@ -358,6 +370,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
                 if frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
+            elif row.task == "polarizability":
+                alpha = solver.polarizability(frame)
+                if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
+                    raise ScientificFailure("Invalid static dipole tensor")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 from_frame = np.column_stack([np.asarray(frame["atoms"][k]) for k in ["fx", "fy", "fz"]])
@@ -382,6 +398,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "polarizability":
+                directions = np.asarray(row.model["directions"])
+                directions = directions / np.linalg.norm(directions, axis=1, keepdims=True)
+                observables["dipole_response"] = (directions @ alpha.T).tolist()
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
             if correlation_method == "CASSCF":
@@ -480,6 +500,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
                 observed.update({key: getattr(solver, key) for key in ["max_memory_mb", "init_guess", "damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]})
+                if "level_shift" in row.model:
+                    observed["level_shift"] = solver.level_shift
                 observed["density_criterion"] = "not_exposed"
             else:
                 tol = float(solver.tol)
@@ -487,7 +509,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     initial_guess="hcore" if method == "RHF" else "minao",
                     initial_guess_observability="documented native policy for declared H/O systems; no public guess getter",
                     level_shift=float(solver.level_shift),
-                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=math.sqrt(tol),
+                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=1e-11 if row.task == "polarizability" else math.sqrt(tol),
                     criterion_observability="native CUDA convergence contract; final residual values not exposed",
                     conv_tol_grad="not_exposed; requested CPU control not applied",
                     damping="not_exposed", diis_space="not_exposed", diis_start_cycle="not_exposed",
@@ -499,6 +521,16 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if participant.backend == "cuda" and hasattr(scf, "cuda_synchronize"):
                 scf.cuda_synchronize()
     return run
+
+
+def field_derivatives(records, step):
+    """Richardson response and step sensitivity for each independent direction."""
+    import numpy as np
+
+    mu = np.asarray([record["dipole"] for record in records]).reshape(-1, 4, 3)
+    coarse = (mu[:, 0] - mu[:, 1]) / (2 * step)
+    fine = (mu[:, 2] - mu[:, 3]) / step
+    return (4 * fine - coarse) / 3, float(np.max(np.abs(fine - coarse)))
 
 
 def pyscf_adapter(row: Row, system: System, participant: Participant, threads: int):
@@ -599,6 +631,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.diis_space = row.model["diis_space"]
         mf.diis_start_cycle = row.model["diis_start_cycle"]
         mf.damp = row.model["damping"]
+        if "level_shift" in row.model:
+            mf.level_shift = row.model["level_shift"]
+            mf.chkfile = None
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
@@ -625,6 +660,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "polarizability":
+                from tools.pyscf_oracle.pin_rhf_polarizability import field_records
+
+                step = row.model["step"]
+                records = field_records(mf, row.model["directions"], step)
+                response, sensitivity = field_derivatives(records, step)
+                observables["dipole_response"] = response.tolist()
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
             if mrpt is not None:
@@ -799,6 +841,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.task == "polarizability":
+                settings["max_step_difference"] = sensitivity
             if row.model.get("x2c"):
                 settings.update(x2c=mf.with_x2c is not None, xuncontract=mf.with_x2c.xuncontract)
             if row.task == "cpcm":

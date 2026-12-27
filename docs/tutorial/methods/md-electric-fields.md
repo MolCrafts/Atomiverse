@@ -319,6 +319,51 @@ case>` prints PIN lines (step, time, Ez, Ufield from fix scalar + potential
 - Use an orthorhombic cell. Energy uses unwrapped positions.
 - The MPI launcher cannot carry a borrowed Python field.
 
+## Measure the classical dipole and polarization in Python
+
+Register `ClassicalPolarization()` on a local MD driver. At the end of each
+step, after charge updates, it sums charge times unwrapped position. The
+`polarization` vector is that dipole divided by the orthorhombic box volume.
+Supply `atoms.charge` even for zero charges. In metal units the dipole is in
+e·Å and the polarization is in e/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList, PairLJCut
+from atomiverse.md import MD, ClassicalPolarization
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([20.0] * 3)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+for key in ("x", "y", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+atoms.insert("z", np.array([12.0, 8.0]))
+frame["atoms"] = atoms
+
+sim = MD(units="metal")
+sim.set_integrator(VelocityVerlet(1.0))
+sim.set_neighbor(NeighborList(2.0, 0.3))
+sim.set_evaluator(PairLJCut(0.0, 1.0, 2.0))
+pol = ClassicalPolarization()
+sim.set_observer(pol)
+sim.run(frame, 1)
+print(pol.dipole, pol.polarization)  # (0, 0, 4) and (0, 0, 0.0005)
+print(pol.px, pol.py, pol.pz)
+```
+
+The vectors are snapshots of the last completed step in the run units.
+Keep the same frame for continuation so the signed int32 columns `ix`, `iy`
+and `iz` follow periodic crossings. Each missing image column starts at zero.
+For a wrapped initial configuration supply the image counts needed to
+recover the original positions. See the [two-charge crossing example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/classical-polarization/REFERENCE.md).
+
 ## finite-field-single-electrode — Finite field with a single electrode (Dufils) {#finite-field-single-electrode}
 
 ### Summary

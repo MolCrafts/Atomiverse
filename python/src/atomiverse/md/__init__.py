@@ -484,6 +484,8 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
+        an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
@@ -514,6 +516,7 @@ class MD:
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
+                _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
                 _cpp.FixSettle,
                 _cpp.VirtualSites,
@@ -539,7 +542,7 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, PotentialProfile, a fixed LJ wall, "
+                "VirtualSites, ClassicalPolarization, PotentialProfile, a fixed LJ wall, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
@@ -773,7 +776,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        evaluator, ``ClassicalPolarization``, ``PotentialProfile`` or
+        ``ElectrodeChargeObserver`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
         indistinguishable from deliberate zeros.
