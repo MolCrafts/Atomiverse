@@ -100,6 +100,9 @@ CoulWolf = _cpp.PairCoulWolf
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
 
+#: Fixed Gaussian and point charges for Evaluate, with optional self energy.
+GaussianCoul = _cpp.PairGaussianCoul
+
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
@@ -163,6 +166,7 @@ __all__ = [
     "CoulDSF",
     "CoulWolf",
     "CoulCut",
+    "GaussianCoul",
     "Morse",
     "Buck",
     "Born",
