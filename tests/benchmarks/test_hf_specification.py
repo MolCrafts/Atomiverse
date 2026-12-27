@@ -104,7 +104,7 @@ def test_guess_rows_compare_seeds_and_initial_energies_without_converged_state()
 
 
 def test_hf_matrix_has_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 9, "rohf": 4, "ghf": 5}
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 15, "uhf": 9, "rohf": 4, "ghf": 5}
     assert len({r.id for r in ROWS}) == len(ROWS)
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)

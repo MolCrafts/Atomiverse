@@ -587,6 +587,28 @@ def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
         assert method.damping == 0.4
 
 
+@pytest.mark.parametrize("damping", [0.0, 0.1])
+def test_rhf_damping_preserves_capped_h2_forces(damping):
+    # PySCF 2.15.1, oniom_three/pin.jsonl, neutral equal masks, electronic[1].
+    frame = h2_frame(0.13)
+    frame["atoms"]["x"][1] = 0.78
+    frame["atoms"]["y"][1] = 0.26
+    method = scf.RHF("STO-3G", tol=1e-12, max_iter=100)
+    method.init_guess = "minao"
+    method.conv_tol_grad = 1e-9
+    method.damping = damping
+    forces = np.asarray(method.forces(frame))
+    assert method.converged()
+    assert abs(method.energy() + 1.1057376273113817) < 1e-8
+    gradient = -forces * (0.52917721092 / 27.211386245988)
+    expected = [[-0.08676094356965053, -0.028920314523216806, -0.014460157261608403],
+                [0.08676094356965042, 0.028920314523216833, 0.014460157261608403]]
+    np.testing.assert_allclose(gradient, expected, atol=1e-6, rtol=0)
+    assert np.linalg.norm(gradient.sum(axis=0)) < 1e-8
+    for axis, key in enumerate(("fx", "fy", "fz")):
+        np.testing.assert_array_equal(frame["atoms"][key], forces[:, axis])
+
+
 def test_rhf_damping_changes_early_density_but_preserves_water_energy():
     # PySCF 2.15.1, regressions/scf/rhf/damping/REFERENCE.md
     histories = []
