@@ -51,6 +51,12 @@ class EvaluatedBand final : public Component {
     }
 
     void write(int image, Frame& f) const {
+        write(image, f, energies_, stresses_, optimizer_.x_, optimizer_.g_);
+    }
+    static void write(int image, Frame& f, const std::vector<double>& energies_,
+                      const std::vector<MetaF64x6>& stresses_,
+                      const std::vector<double>& positions_in,
+                      const std::vector<double>& gradients) {
         f.meta.get(kEnergy) = energies_[image];
         f.meta.get(kEnergyBond) = energies_[image];
         f.meta.get(kStress) = stresses_[image];
@@ -61,8 +67,8 @@ class EvaluatedBand final : public Component {
             auto force = f.span(forces[d]);
             for (int i = 0; i < f.nlocal(); ++i) {
                 const int j = (image * f.nlocal() + i) * 3 + d;
-                x[i] = optimizer_.x_[j];
-                force[i] = -optimizer_.g_[j];
+                x[i] = positions_in[j];
+                force[i] = -gradients[j];
             }
         }
     }
@@ -288,6 +294,9 @@ struct NEB {
             else {
                 const auto& params =
                     nb::cast<const cpu::BondClass2&>(evaluator).rows();
+                if (params.empty())
+                    throw std::invalid_argument(
+                        "NEB requires Class2 coefficients");
                 rows.resize(size_t(params.back().type_id) + 1,
                             {-1, 0, 0, 0, 0});
                 for (auto row : params)
@@ -310,20 +319,9 @@ struct NEB {
             }
             nb::list output;
             for (int i = 0; i < count; ++i) {
-                initial.meta.get(kEnergy) = initial.meta.get(kEnergyBond) =
-                    result.energy[i];
-                initial.meta.get(kStress) = result.stress[i];
-                constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
-                constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-                for (int d = 0; d < 3; ++d) {
-                    auto x = initial.span(positions[d]);
-                    auto f = initial.span(forces[d]);
-                    for (int j = 0; j < n; ++j) {
-                        int k = (i * n + j) * 3 + d;
-                        x[j] = result.x[k];
-                        f[j] = -result.g[k];
-                    }
-                }
+                cpu::path::EvaluatedBand::write(i, initial, result.energy,
+                                                result.stress, result.x,
+                                                result.g);
                 auto image = start.attr("copy")();
                 cpu::to_molpy(initial, *borrow_molpy_frame(image));
                 output.append(image);

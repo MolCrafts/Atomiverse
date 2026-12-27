@@ -83,7 +83,9 @@ __global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end,
         if (j == band.size - 1)
             return mixed_t(last);
         double t = band.parameters[j];
-        return mixed_t((1 - t) * v + t * last);
+        // Round the final endpoint contribution before the sum.
+        // Contracting it instead can break an equal-energy climbing tie.
+        return mixed_t(fma(1.0 - t, double(v), t * double(last)));
     };
     store_position(b.x, b.x_corr, i, coordinate(a.x, a.x_corr, 0));
     store_position(b.y, b.y_corr, i, coordinate(a.y, a.y_corr, 1));

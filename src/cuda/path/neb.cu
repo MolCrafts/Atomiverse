@@ -134,7 +134,7 @@ __global__ void weights(ReplicaBand band, Work w, const long long* step,
 __global__ void tangent(ReplicaBand band, Work w) {
     int i = blockIdx.x * block + threadIdx.x, j = blockIdx.y + 1;
     auto& r = w.images[j];
-    ::cuda::std::array<double, 4> sum{};
+    ::cuda::std::array<double, 3> sum{};
     if (i < w.n) {
         auto& a = band.frames[j].atoms;
         double force[] = {decode_force<double>(a.fx[i]),
@@ -149,16 +149,34 @@ __global__ void tangent(ReplicaBand band, Work w) {
             sum[0] += u * u;
             sum[1] += v * v;
             sum[2] += t * t;
-            sum[3] += t * force[d];
         }
     }
-    auto total = reduce<4>(sum);
+    auto total = reduce<3>(sum);
     if (!threadIdx.x) {
         atomicAdd(&r.forward, total[0]);
         atomicAdd(&r.backward, total[1]);
         atomicAdd(&r.norm, total[2]);
-        atomicAdd(&r.dot, total[3]);
     }
+}
+
+// Normalize before taking the dot product. Projecting an almost
+// parallel force subtracts two large terms and is sensitive to rounding.
+__global__ void normalize(Work w) {
+    int i = blockIdx.x * block + threadIdx.x, j = blockIdx.y + 1;
+    auto& r = w.images[j];
+    double norm = sqrt(r.norm), dot = 0;
+    if (i < w.n && norm > 0) {
+        for (int d = 0; d < 3; ++d) {
+            int k = 3 * (j * w.n + i) + d;
+            w.tau[k] /= norm;
+            dot -= w.tau[k] * w.g[k];
+        }
+    }
+    using R = cub::BlockReduce<double, block>;
+    __shared__ R::TempStorage temp;
+    double sum = R(temp).Sum(dot);
+    if (!threadIdx.x)
+        atomicAdd(&r.dot, sum);
 }
 
 __global__ void project(ReplicaBand band, Work w, double spring) {
@@ -170,13 +188,13 @@ __global__ void project(ReplicaBand band, Work w, double spring) {
             atomicExch(&w.state->error, 1);
         return;
     }
-    double correction = j == w.state->climber ? -2 * r.dot / norm
-                                              : spring * (a - b) - r.dot / norm;
+    double correction =
+        j == w.state->climber ? -2 * r.dot : spring * (a - b) - r.dot;
     double m = 0;
     if (i < w.n) {
         for (int d = 0; d < 3; ++d) {
             int k = 3 * (j * w.n + i) + d;
-            double g = w.g[k] - correction * (w.tau[k] / norm);
+            double g = w.g[k] - correction * w.tau[k];
             w.g[k] = g;
             m += g * g;
         }
@@ -221,7 +239,6 @@ __global__ void accept(Work w) {
         c.next = (c.next + 1) % (w.h + 1);
         c.count = min(c.count + 1, w.h);
     }
-    *w.dot = 0;
 }
 
 // Sweep from newest to oldest and back. Each update also accumulates
@@ -347,6 +364,7 @@ struct BandStep final : Optimizer, BandOperation {
         weights<<<(m + block - 1) / block, block, 0, stream>>>(
             band, w, ctx.runtime.device_step, climb, after);
         tangent<<<grid, block, 0, stream>>>(band, w);
+        normalize<<<grid, block, 0, stream>>>(w);
         project<<<grid, block, 0, stream>>>(band, w, spring);
         difference<<<tiles, block, 0, stream>>>(w, ctx.runtime.device_step);
         ATV_CUDA_CHECK(
