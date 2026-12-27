@@ -578,6 +578,8 @@ class TestScfSurface:
         """SCF exports the carried methods and their documented backend queries."""
         scf = importlib.import_module("atomiverse.scf")
         expected = {*_SCF_METHODS, "backend_info", "RESPCharges"}
+        if hasattr(_cpp, "QmmmMechanical"):
+            expected.add("QmmmMechanical")
         if _HAS_CUDA_HF:
             expected.update(
                 (*_CUDA_SCF_METHODS, "cuda_backend_info", "cuda_synchronize")
