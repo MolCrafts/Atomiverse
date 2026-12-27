@@ -31,6 +31,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "BondMorse": ("atomiverse.potentials.bond", "Morse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
+    "CC2": ("atomiverse.scf", "CC2"),
+    "CC2Result": ("atomiverse.scf", "CC2Result"),
     "CG": ("atomiverse.minimizer", "CG"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
