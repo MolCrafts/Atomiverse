@@ -166,3 +166,23 @@ TEST(Mp2Kernels, SpectralG0w0UhfKpointsEqualsRhfForEqualSpins) {
     expect_same(sxr, sxu, "sigma_x");
     expect_same(qpr, qpu, "qp");
 }
+
+TEST(Mp2Kernels, DirectRpaRhfEnergyMatchesPlasmonRoots) {
+    using ATV::cpu::gpw::internal::direct_rpa_rhf_energy;
+    double energy, trace;
+    std::vector<double> roots;
+    direct_rpa_rhf_energy({0.75}, {-0.5}, {0.5}, energy, trace, roots);
+    ASSERT_EQ(roots.size(), 1u);
+    EXPECT_DOUBLE_EQ(roots[0], 2);
+    EXPECT_DOUBLE_EQ(trace, 2.5);
+    EXPECT_DOUBLE_EQ(energy, -0.25);
+
+    // D = I, V has symmetric and antisymmetric eigenvalues 0.75 and 0.25.
+    direct_rpa_rhf_energy({0.5, 0.25, 0.25, 0.5}, {0}, {1, 1}, energy, trace,
+                          roots);
+    ASSERT_EQ(roots.size(), 2u);
+    EXPECT_NEAR(roots[0], std::sqrt(2.), 1e-14);
+    EXPECT_NEAR(roots[1], 2, 1e-14);
+    EXPECT_DOUBLE_EQ(trace, 4);
+    EXPECT_NEAR(energy, (std::sqrt(2.) - 2) / 2, 1e-14);
+}

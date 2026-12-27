@@ -7,6 +7,7 @@
 ::: ATV::cpu::gpw::GpwResult
 ::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
 ::: ATV::cpu::gpw::Kind
+::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector

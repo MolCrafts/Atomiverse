@@ -148,27 +148,27 @@ mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ,
 
     std::vector<double> v(static_cast<std::size_t>(nov)
                           * static_cast<std::size_t>(nov));
-#pragma omp parallel for schedule(static)
-    for (int ia = 0; ia < nov; ++ia) {
-        const double* Via =
-            V.data()
-            + static_cast<std::size_t>(ia) * static_cast<std::size_t>(npts);
-        for (int jb = ia; jb < nov; ++jb) {
-            const double* pj = psi_occ.data()
-                               + static_cast<std::size_t>(jb / n_virt)
-                                     * static_cast<std::size_t>(npts);
-            const double* pb = psi_virt.data()
-                               + static_cast<std::size_t>(jb % n_virt)
-                                     * static_cast<std::size_t>(npts);
-            double s = 0.0;
+    // Contract a panel of pair densities with all preceding potentials.
+    // BLAS owns threading. Mirror only after the diagonal tile is complete.
+    const int width = std::min(nov, 32);
+    std::vector<double> panel(static_cast<std::size_t>(width) * npts);
+    for (int first = 0; first < nov; first += width) {
+        const int count = std::min(width, nov - first);
+        for (int k = 0; k < count; ++k) {
+            const int jb = first + k;
+            const auto* pj = psi_occ.data() + (jb / n_virt) * npts;
+            const auto* pb = psi_virt.data() + (jb % n_virt) * npts;
             for (long g = 0; g < npts; ++g)
-                s += Via[g] * pj[g] * pb[g];
-            const double val = w * s;
-            v[static_cast<std::size_t>(ia) * static_cast<std::size_t>(nov)
-              + static_cast<std::size_t>(jb)] = val;
-            v[static_cast<std::size_t>(jb) * static_cast<std::size_t>(nov)
-              + static_cast<std::size_t>(ia)] = val;
+                panel[k * npts + g] = pj[g] * pb[g];
         }
+        cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans,
+                                        cxxblas::Trans, first + count, count,
+                                        npts, w, V.data(), npts, panel.data(),
+                                        npts, 0.0, v.data() + first, nov);
+        for (int j = first; j < first + count; ++j)
+            for (int i = 0; i < j; ++i)
+                v[static_cast<std::size_t>(j) * nov + i] =
+                    v[static_cast<std::size_t>(i) * nov + j];
     }
     return v;
 }
@@ -1064,11 +1064,42 @@ void direct_rpa_rhf_energy(const std::vector<double>& v_ovov,
                            const std::vector<double>& eps_occ,
                            const std::vector<double>& eps_virt, double& e_corr,
                            double& tr_A, std::vector<double>& omega) {
-    DirectRpaAmplitudes full;
-    direct_rpa_rhf(v_ovov, eps_occ, eps_virt, full);
-    e_corr = full.e_corr;
-    tr_A = full.tr_A;
-    omega = std::move(full.omega);
+    const auto nv = eps_virt.size();
+    const auto n = eps_occ.size() * nv;
+    if (!n || v_ovov.size() != n * n)
+        throw std::invalid_argument(
+            "gpw direct_rpa_rhf_energy: invalid transition tensor shape");
+
+    // A-B = D (diagonal gaps). Only the spectrum of sqrt(D)(D+4V)sqrt(D)
+    // enters the plasmon sum, so never form eigenvectors or amplitudes.
+    std::vector<double> roots(n);
+    auto matrix = xt::empty<double>({n, n});
+    tr_A = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const double gap = eps_virt[i % nv] - eps_occ[i / nv];
+        if (!std::isfinite(gap) || gap <= 1e-10)
+            throw std::runtime_error("gpw direct_rpa_rhf_energy: invalid gap");
+        roots[i] = std::sqrt(gap);
+        tr_A += gap + 2 * v_ovov[i * n + i];
+        for (std::size_t j = 0; j <= i; ++j) {
+            matrix(i, j) = roots[i] * roots[j]
+                           * (4.0 * v_ovov[i * n + j] + (i == j ? gap : 0.0));
+            if (!std::isfinite(matrix(i, j)))
+                throw std::runtime_error(
+                    "gpw direct_rpa_rhf_energy: nonfinite response");
+        }
+    }
+    const auto squared = xt::linalg::eigvalsh(matrix, 'L');
+    double sum = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!std::isfinite(squared(i)) || squared(i) <= 0)
+            throw std::runtime_error(
+                "gpw direct_rpa_rhf_energy: unstable response");
+        roots[i] = std::sqrt(squared(i));
+        sum += roots[i];
+    }
+    omega = std::move(roots);
+    e_corr = 0.5 * (sum - tr_A);
 }
 
 void direct_rpa_uhf(

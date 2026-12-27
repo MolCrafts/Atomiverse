@@ -173,6 +173,18 @@ void bind_gpw(nb::module_& m) {
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.")
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
+    nb::class_<RpaResult>(m, "GpwRpaResult",
+                          "Direct RPA snapshot. Energies and roots in Hartree.")
+        .def_ro("e_corr", &RpaResult::e_corr)
+        .def_ro("e_scf", &RpaResult::e_scf)
+        .def_ro("e_total", &RpaResult::e_total)
+        .def_ro("tr_A", &RpaResult::tr_A)
+        .def_ro("n_occ", &RpaResult::n_occ)
+        .def_ro("n_virt", &RpaResult::n_virt)
+        .def_ro("ri", &RpaResult::ri)
+        .def_ro("n_kpts", &RpaResult::n_kpts)
+        .def_ro("omega_ha", &RpaResult::omega_ha);
+
     nb::class_<PeriodicGpw>(
         m, "GpwDft",
         "Periodic GPW with one "
@@ -262,6 +274,16 @@ void bind_gpw(nb::module_& m) {
             nb::arg("frame"),
             "Return a GpwResult and publish energy in Frame units. Check "
             "converged before using the energy.")
+        .def(
+            "direct_rpa",
+            [](PeriodicGpw& self) -> RpaResult {
+                nb::gil_scoped_release release;
+                return self.solver.direct_rpa();
+            },
+            "After converged canonical run(frame), return a GpwRpaResult "
+            "snapshot. "
+            "e_total adds correlation to the SCF energy without replacing "
+            "exchange.")
         .def(
             "forces",
             [](PeriodicGpw& self, nb::object frame) {
