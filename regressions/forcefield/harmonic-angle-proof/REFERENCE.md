@@ -39,13 +39,33 @@ needs its own image selection.
 
 ## Liquid comparison
 
-Run `benchmarks/compare/angle-charmm/bulk.py` with `--style harmonic` on
+Run `benchmarks/compare/angle-charmm/bulk.py` with `--style harmonic --atoms 50001` on
 every invocation from the same scratch directory. Use one rank and one
 thread for each engine. Run `prepare` then `check-lammps` with LAMMPS and
 `check-cpu` with Atomiverse to compare initial energies and forces.
 Warm up once each with `cpu` and `lammps`, then alternate these modes
 five times. Compare the best time per engine for 100 NVE steps including
 initial evaluation, with timestep 0.002. Both use the same equilibrated
-46,656 atoms at density 0.8, LJ cutoff 2.5 and skin 0.3, excluding
-1–2 and 1–3 pairs. The 15,552 bends alternate between K = 25 at 105°
+50,001 atoms at density 0.8, LJ cutoff 2.5 and skin 0.3, excluding
+1–2 and 1–3 pairs. The 16,667 bends alternate between K = 25 at 105°
 and K = 30 at 110°.
+
+The larger setup selects 16,667 evenly spaced whole molecules from
+16,872 candidates on a 36 × 38 × 37 lattice before equilibration.
+Omitting `--atoms` keeps the original 46,656-atom lattice and omitting
+`--style` selects CHARMM. For example, with both packages available,
+start in the repository root and use an empty scratch directory.
+
+```sh
+runner=$PWD/benchmarks/compare/angle-charmm/bulk.py
+cd "$(mktemp -d)"
+export OMP_NUM_THREADS=1
+for mode in prepare check-lammps check-cpu cpu lammps; do
+    python "$runner" --style harmonic --atoms 50001 "$mode" || exit 1
+done
+```
+
+For a device comparison, run `check-cuda` after `check-cpu` in the same
+directory. It checks the initial energies and forces against LAMMPS
+(1e-8 relative) and the saved CPU result (1e-9 relative). Use `cuda`
+for the corresponding 100-step timing.

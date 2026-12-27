@@ -7,18 +7,22 @@ from time import perf_counter
 
 import numpy as np
 
-SIDE = 36 / 0.8 ** (1 / 3)
-N = 36**3
 STEPS = 100
-TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
-BONDS = np.vstack((TRIPLES[:, :2], TRIPLES[:, 1:]))
 
 
-def prepare(style):
+def prepare():
     # Tile each 3 x 2 rectangle with two bent molecules.
-    tiles = np.indices((12, 18, 36)).reshape(3, -1).T * [3, 2, 1]
+    shape = (12, 19, 37) if N == 50001 else (12, 18, 36)
+    cell = np.array([3, 2, 1])
+    tiles = np.indices(shape).reshape(3, -1).T * cell
     basis = [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0], [2, 1, 0], [2, 0, 0]]
-    xyz = (tiles[:, None, :] + basis + 0.5).reshape(N, 3) * (SIDE / 36)
+    molecules = (tiles[:, None, :] + basis + 0.5).reshape(-1, 3, 3)
+    if len(TRIPLES) < len(molecules):
+        # Spread vacancies across the lattice without splitting a trimer.
+        molecules = molecules[
+            np.linspace(0, len(molecules) - 1, len(TRIPLES), dtype=int)
+        ]
+    xyz = molecules.reshape(N, 3) * (SIDE / (shape * cell))
     with open("trimers.data", "w") as f:
         print("LJ trimers\n", file=f)
         for label, count in (
@@ -28,7 +32,7 @@ def prepare(style):
         ):
             print(count, label + "s", file=f)
             print(
-                2 if label == "angle" and style == "harmonic" else 1,
+                ANGLE_TYPES if label == "angle" else 1,
                 label,
                 "types",
                 file=f,
@@ -41,7 +45,7 @@ def prepare(style):
         for name, indices in (("Bonds", BONDS), ("Angles", TRIPLES)):
             print(f"\n{name}\n", file=f)
             for i, row in enumerate(indices + 1):
-                kind = i % 2 if name == "Angles" and style == "harmonic" else 0
+                kind = ANGLE_IDS[i] if name == "Angles" else 0
                 print(i + 1, kind + 1, *row, file=f)
 
 
@@ -51,7 +55,7 @@ def reference(mode, style):
     with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         assert sim.version() == 20250722 and sim.extract_setting("world_size") == 1
         if mode == "prepare":
-            prepare(style)
+            prepare()
         coefficients = (
             "angle_coeff 1 25 105\nangle_coeff 2 30 110"
             if style == "harmonic"
@@ -88,6 +92,8 @@ run 500 post no""")
             return
         with np.load("liquid.npz") as data:
             for key in ("x", "v"):
+                if data[key].shape != (N, 3) or sim.get_natoms() != N:
+                    raise ValueError("Rerun prepare with the selected atom count")
                 sim.scatter_atoms(key, 1, 3, np.ctypeslib.as_ctypes(data[key]))
         if mode == "check-lammps":
             sim.command("run 0 post no")
@@ -103,7 +109,7 @@ run 500 post no""")
         return perf_counter() - start, sim.get_thermo("pe"), sim.get_thermo("eangle")
 
 
-def cpu(mode, style):
+def atomiverse(mode, style):
     import molpy
     from atomiverse.md import MD
     from atomiverse.md.integrator import VelocityVerlet
@@ -128,12 +134,13 @@ def cpu(mode, style):
         block = molpy.Block()
         for axis, col in zip("ijk", rows.T):
             block.insert("atom" + axis, col.copy())
-        ids = np.zeros(len(rows), dtype=np.uint64)
-        if name == "angles" and style == "harmonic":
-            ids[1::2] = 1
-        block.insert("type_id", ids)
+        block.insert(
+            "type_id",
+            ANGLE_IDS if name == "angles" else np.zeros(len(rows), dtype=np.uint64),
+        )
         frame[name] = block
-    md = MD(device="cpu", units="lj")
+    device = "cuda" if mode in ("cuda", "check-cuda") else "cpu"
+    md = MD(device=device, units="lj")
     md.set_neighbor(NeighborList(2.5, 0.3))
     md.set_integrator(VelocityVerlet(0.002))
     md.set_evaluator(
@@ -144,21 +151,33 @@ def cpu(mode, style):
         md.set_evaluator(angle.Harmonic([25, 30], np.deg2rad([105, 110]).tolist()))
     else:
         md.set_evaluator(angle.Charmm([25], [np.deg2rad(105)], [10], [1.6]))
-    if mode == "check-cpu":
+    if mode in ("check-cpu", "check-cuda"):
         md.run(frame, 0)
         atoms = frame["atoms"]
         order = np.argsort(atoms["tag"])
         forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[order]
-        with np.load("initial.npz") as ref:
-            for name, actual in (
-                ("energy", frame.meta["energy"]),
-                ("angle", frame.meta["energy_angle"]),
-                ("forces", forces),
-            ):
-                np.testing.assert_allclose(
-                    actual, ref[name], atol=0, rtol=1e-8, equal_nan=False, err_msg=name
-                )
-        print(json.dumps(dict(lammps=20250722, atoms=N, initial="passed")))
+        actual = dict(
+            energy=frame.meta["energy"], angle=frame.meta["energy_angle"], forces=forces
+        )
+        references = [("initial.npz", 1e-8)]
+        if device == "cuda":
+            references.append(("cpu.npz", 1e-9))
+        for path, tolerance in references:
+            with np.load(path) as ref:
+                for name, value in actual.items():
+                    np.testing.assert_allclose(
+                        value,
+                        ref[name],
+                        atol=0,
+                        rtol=tolerance,
+                        equal_nan=False,
+                        err_msg=f"{path} {name}",
+                    )
+        if device == "cpu":
+            np.savez("cpu.npz", **actual)
+        print(
+            json.dumps(dict(lammps=20250722, atoms=N, initial="passed", device=device))
+        )
         return
     profile = mode == "profile"
     md.enable_profiling("components" if profile else "off")
@@ -174,14 +193,32 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "mode",
-        choices=["prepare", "cpu", "lammps", "profile", "check-cpu", "check-lammps"],
+        choices=[
+            "prepare",
+            "cpu",
+            "cuda",
+            "lammps",
+            "profile",
+            "check-cuda",
+            "check-cpu",
+            "check-lammps",
+        ],
     )
     parser.add_argument("--style", choices=["charmm", "harmonic"], default="charmm")
+    parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
+    if args.mode in ("cuda", "check-cuda") and args.style != "harmonic":
+        parser.error("CUDA modes require --style harmonic")
+    N = args.atoms
+    SIDE = (N / 0.8) ** (1 / 3) if N == 50001 else 36 / 0.8 ** (1 / 3)
+    TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
+    BONDS = np.vstack((TRIPLES[:, :2], TRIPLES[:, 1:]))
+    ANGLE_TYPES = 2 if args.style == "harmonic" else 1
+    ANGLE_IDS = np.arange(len(TRIPLES), dtype=np.uint64) % ANGLE_TYPES
     mode = args.mode
     result = (
-        cpu(mode, args.style)
-        if mode in ("cpu", "profile", "check-cpu")
+        atomiverse(mode, args.style)
+        if mode not in ("prepare", "lammps", "check-lammps")
         else reference(mode, args.style)
     )
     if result:
