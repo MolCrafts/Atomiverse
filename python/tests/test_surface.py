@@ -356,6 +356,7 @@ class TestScfSurface:
             *_SCF_METHODS,
             "CCSDResult",
             "DeltaScfResult",
+            "Hessian",
             "MomStyle",
             "RESPCharges",
             "UCCSD",

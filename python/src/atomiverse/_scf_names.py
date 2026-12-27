@@ -25,6 +25,7 @@ FCIResult = _cpp.FCIResult
 G0W0 = _cpp.G0W0
 G0W0Result = _cpp.G0W0Result
 GHF = _cpp.GHF
+Hessian = _cpp.ScfHessian
 IPADC2Result = _cpp.IPADC2Result
 MomStyle = _cpp.MomStyle
 MP2 = _cpp.MP2

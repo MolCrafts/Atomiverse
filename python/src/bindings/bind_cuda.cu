@@ -1,6 +1,7 @@
 /// @brief Native CUDA Python boundaries; scientific scheduling stays in Drivers.
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -108,8 +109,11 @@
 #endif
 #endif
 #ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "python_cg.h"
 #endif
 
 using namespace ATV;
@@ -156,6 +160,8 @@ struct CudaEvaluateHandle {
         ran = true;
     }
 };
+struct CudaMinimizeHandle;
+
 // Keep concrete types at the mount boundary: CUDA output capabilities must
 // survive registration (the erased CUDA DriverNode does not expose them).
 template <class Handle, class Method, bool obc = false>
@@ -164,7 +170,11 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, Method& method) {
             self.require_configurable();
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.require_compatible(self.has_cg);
             self.driver.set_evaluator_ref(method);
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.has_electronic = true;
             if constexpr (obc)
                 self.requires_charge = self.requires_type = true;
         },
@@ -586,6 +596,15 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
+    bool has_cg = false;
+    bool has_electronic = false;
+
+    // Nested electronic forces cannot predicate work after device convergence.
+    static void require_compatible(bool conflict) {
+        if (conflict)
+            throw nb::value_error("CUDA CG requires harmonic bonds only. Use "
+                                  "SteepestDescent for electronic evaluators.");
+    }
     bool ran = false;
     void require_configurable() const {
         if (ran)
@@ -595,7 +614,13 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
+        // CUDA CG accepts only harmonic bonds, which never read 1-2,
+        // 1-3 or 1-4 exclusion shells.
+        using cpu::internal::SpecialList;
+        auto work = cpu::internal::materialize(
+            *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
+            {}, cpu::internal::FixedAtoms::reject,
+            has_cg ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
@@ -1053,6 +1078,29 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_optimizer_ref(optimizer);
             },
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
+        .def(
+            "set_optimizer",
+            [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
+                self.require_configurable();
+                if (!p.fixed_fletcher_reeves)
+                    throw nb::type_error(
+                        "CUDA CG requires fixed_fletcher_reeves=True. "
+                        "The CPU line search is unavailable.");
+                self.require_compatible(self.has_electronic);
+                self.driver.set_optimizer(cuda::minimizer::CG{
+                    p.params.alpha0,
+                    ATV::minimizer::CGFormula::FletcherReeves});
+                self.has_cg = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_evaluator",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::BondHarmonicParams& p) {
+                self.require_configurable();
+                self.driver.set_evaluator(cuda::BondHarmonic{p.K, p.r0});
+            },
+            nb::arg("evaluator"))
         .def(
             "add_criterion",
             [](CudaMinimizeHandle& self,

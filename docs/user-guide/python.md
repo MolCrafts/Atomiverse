@@ -1171,6 +1171,18 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
+**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+[RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
+[UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
+independent symmetric float64 array in eV/Å². Index `3*a + i` selects
+atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
+analytic forces at 6N displaced geometries and restores the reference
+energy. The reference and every displaced solve use `ks.max_memory_mb`.
+Set `ks.max_memory_mb = 0` to disable the ERI cache throughout the calculation.
+The frame's positions and forces stay unchanged. Use an
+exact-integral method with analytic forces. A failed SCF raises
+`RuntimeError`. This calculation does not produce frequencies or modes.
+
 **Open shells.** Pass `n_alpha` and `n_beta` to `UHF`, `UKS` or `ROKS`.
 Their sum must equal the total nuclear charge minus `charge`. For `ROKS`,
 `n_alpha >= n_beta`. For example, neutral triplet O₂ has 16 electrons and
@@ -1323,9 +1335,11 @@ print(oh.spin_contamination())  # about 0.003255
 ```
 
 You can read both values repeatedly after `run(frame)` or `forces(frame)`.
+For UKS, a successful `scf.Hessian(ks).run(frame)` also makes both values
+available for the restored reference geometry.
 Before the first converged calculation and after a failed or unconverged
 attempt, either call raises `RuntimeError`. Each new attempt invalidates the
-previous result.
+previous result, even if the Hessian call fails while reading the frame.
 
 ### Closed-shell excitation spectra
 
@@ -1540,7 +1554,7 @@ np.testing.assert_array_equal(frame["atoms"]["x"], [2., 3.75])
 assert result.iterations == 1 and not result.converged
 ```
 
-For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
+For **fixed-step Fletcher–Reeves**, run locally without the MPI launcher. Each call to
 `run` starts along the force. Later directions add the previous direction
 weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
@@ -1549,7 +1563,13 @@ it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
 strong Wolfe line search and a default trial step of 0.01.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
-toward the other on the first step.
+toward the other on the first step. To run the same exact check on a double-precision GPU build,
+change the driver to `av.Minimize(device="cuda", units="metal")`. Keep the
+same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
+CUDA CG accepts only harmonic bond evaluators and rejects the default line
+search. Use `SteepestDescent` with AM1, RM1, MNDO or PM3. Combining any
+of these electronic evaluators with CUDA CG raises `ValueError` at the
+second setter, whichever component you register first.
 
 ```python
 import molpy

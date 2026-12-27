@@ -90,8 +90,9 @@ namespace internal {
 template <class Pass>
 void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
                     bool qm_mask = false, const AtomViews& views = {}) {
-    auto work = materialize(frame, EmptyHost::reject, {}, units, {},
-                            FixedAtoms::reject, qm_mask, views);
+    auto work =
+        materialize(frame, EmptyHost::reject, {}, units, {}, FixedAtoms::reject,
+                    SpecialList::build, qm_mask, views);
     const int n = work.nlocal();
     std::vector<TagInt> tags(n);
     if (n)

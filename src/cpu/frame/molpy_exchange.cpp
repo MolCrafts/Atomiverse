@@ -211,7 +211,7 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
                             std::optional<std::string_view> run_profile,
                             std::span<const std::string_view> elsewhere,
-                            FixedAtoms fixed, bool qm_mask,
+                            FixedAtoms fixed, SpecialList special, bool qm_mask,
                             const AtomViews& views) try {
     const auto columns =
         validate_exchange_schema(src, elsewhere, fixed, qm_mask);
@@ -399,7 +399,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
                                checked_int(kind[k], "topology type_id"));
     }
-    frame.build_special_list();
+    if (special == SpecialList::build)
+        frame.build_special_list();
 
     if (molrs::frame_has_box(src)) {
         const auto box_data = molrs::frame_box(src);
