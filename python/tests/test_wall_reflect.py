@@ -44,3 +44,42 @@ def test_run_keeps_temporary_face_across_exact_contact():
     for steps, x, vx, y in [(0, 0.75, 1, 0), (1, 1, 1, 0.125), (1, 0.75, -1, 0.25)]:
         driver.run(frame, steps)
         assert [frame["atoms"][k][0] for k in ("x", "vx", "y", "vy")] == [x, vx, y, 0.5]
+
+
+def test_run_slab_preserves_open_axis_and_lateral_images():
+    from atomiverse import NeighborList, PairLJCut
+
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(8, pbc=[True, True, False])
+    atoms = molpy.Block()
+    for name, values in zip(
+        ("x", "y", "z", "vx", "vy", "vz", "mass"),
+        (
+            [0.5, 7.5, 0.5],
+            [2] * 3,
+            [0.5, 0.5, 7.5],
+            [0] * 3,
+            [0] * 3,
+            [0, 0, 1],
+            [1] * 3,
+        ),
+        strict=True,
+    ):
+        atoms.insert(name, np.array(values, dtype=float))
+    atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+    frame["atoms"] = atoms
+    sim = MD(dt=1 / 128, units="lj")
+    sim.set_neighbor(NeighborList(2.5, 0.3))
+    sim.set_evaluator(PairLJCut(1, 1, 2.5))
+    sim.set_observer(FixWallReflect(2, 1, 7.5))
+    sim.run(frame, 1)
+    # The lateral pair at r=sigma contributes +24 to atom one's x force.
+    assert frame["atoms"]["x"][0] == 0.5 + 12 / 128**2
+    assert frame["atoms"]["z"][2] == 7.5 - 1 / 128
+    np.testing.assert_array_equal(frame.box.pbc, [True, True, False])
+    sim.run(frame, 1)
+    assert frame["atoms"]["vz"][2] == -1
+    frame.box = molpy.Box.cube(8)
+    with pytest.raises(ValueError, match="nonperiodic"):
+        sim.run(frame, 0)
