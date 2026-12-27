@@ -30,7 +30,9 @@ share the immutable Si provider after the caller releases its reference.
 The example checks both against the QE pins below and compares Mermin and
 Frame energies, all six forces, returned stresses and Frame virial entries
 at 1e-9 relative to CPU. It also retries after rejecting an unsupported
-species and checking that the previous energy and marked forces survived.
+species. The rejection must preserve the accepted SCF energy, convergence
+flag and iteration count, along with the marked Frame energy, forces and
+virial. The retry checks energy, forces and stress against QE again.
 The CUDA method samples the callback during host setup. The existing device
 band solver applies the rotated projectors with two complex matrix products
 and diagonal scaling. The derivative contractions retain the original full D.

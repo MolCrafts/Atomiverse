@@ -122,7 +122,11 @@ void preserved_forces(const cpu::Frame& frame) {
     }
 }
 void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
-    const double accepted_energy = method.last_result().energy_ha;
+    const auto& accepted = method.last_result();
+    const double accepted_energy = accepted.energy_ha;
+    const int iterations = accepted.iterations;
+    constexpr MetaF64x6 marker{1, 2, 3, 4, 5, 6};
+    frame.meta.get(kStress) = marker;
     mark_forces(frame);
     frame.meta.get(kEnergy) = 123;
     frame.span(kAtom_atomic_number)[1] = 8; // provider describes Si only.
@@ -139,9 +143,13 @@ void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
                      "species rejection output preservation");
     nc_example::near(method.last_result().energy_ha, accepted_energy, 0,
                      "species rejection accepted-state preservation");
+    if (frame.meta.get(kStress) != marker)
+        throw std::runtime_error("species rejection changed the Frame virial");
+    if (!method.last_result().converged
+        || method.last_result().iterations != iterations)
+        throw std::runtime_error("species rejection changed SCF status");
     frame.span(kAtom_atomic_number)[1] = 14;
-    method.forces(frame);
-    force(method, frame);
+    check_derivatives(method, frame);
 }
 } // namespace
 

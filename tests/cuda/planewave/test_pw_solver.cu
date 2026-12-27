@@ -159,13 +159,16 @@ TEST(PW, LastResultIsEmptyBeforeFirstRun) {
     EXPECT_FALSE(pw.last_result().converged);
 }
 
-TEST(PW, RunRejectsMissingSpeciesBeforeEnergyPublication) {
+TEST(PW, RunRejectsMissingSpeciesBeforeFramePublication) {
     auto method = make_supported();
     auto frame = make_h2_cubic(6);
     frame.span(kAtom_atomic_number)[1] = 8;
+    constexpr MetaF64x6 virial{1, 2, 3, 4, 5, 6};
+    frame.meta.get(kStress) = virial;
     frame.meta.get(kEnergy) = 123;
     EXPECT_THROW(method.run(frame), std::invalid_argument);
     EXPECT_EQ(frame.meta.get(kEnergy), 123);
+    EXPECT_EQ(frame.meta.get(kStress), virial);
 }
 
 TEST(PW, RunRejectsUnsupportedXc) {
