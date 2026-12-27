@@ -1,5 +1,50 @@
 # semiempirical/gfn2-xtb
 
+## Fluorine
+
+```text
+oracle: tblite
+oracle_version: 0.8.0
+```
+
+From the repository root, generate [the pins](tblite-fluorine.jsonl) with
+the tblite Python package, then run the comparison with Atomiverse installed.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_gfn2_tblite.py \
+  tools/tb_oracle/inputs/tblite/gfn2-fluorine.jsonl \
+  > regressions/semiempirical/gfn2-xtb/tblite-fluorine.jsonl
+python regressions/semiempirical/gfn2-xtb/public.py
+```
+
+The input covers stretched and oblique HF in opposite atom orders,
+asymmetric CH3F, distorted CF4, carbamoyl fluoride and Gly53 aldehyde
+with the first alpha carbon's positive-z hydrogen replaced by F
+(373 atoms, 1012 orbitals). All are isolated neutral singlets.
+`Calculator.singlepoint` uses SAD, zero electronic temperature,
+accuracy 0.0005 and at most 250 iterations. Only 0 and 2 occupations
+are accepted. The archive records the SCC count, energy in Eh, atomic
+Mulliken charges in e and gradient in Eh/Bohr in input order.
+
+The public comparison uses the default 1e-8 SCC residual limit and the
+same iteration cap. Multiply energy by 27.211386245988 and gradients by
+−27.211386245988 × 1.8897261245650618. Absolute limits are 1e-6 eV for
+total energy, 1e-6 e per atom for both Frame and method charges and
+1e-5 eV/Å per signed force component. Substituting the 0.64 Å CN radius
+for the 0.60 Å polynomial radius fails the stretched HF check.
+
+GFN2 follows Bannwarth, Ehlert and Grimme, JCTC (2019),
+[doi:10.1021/acs.jctc.8b01176](https://doi.org/10.1021/acs.jctc.8b01176).
+The F row uses tblite 0.8.0 `xtb/gfn2.f90` (`new_gfn2_calculator`,
+`get_reference_occ`), xtb 6.8.0 `param_gfn2-xtb.txt` Z=9 and mctc-lib
+0.7.0 `atomicrad`, `covrad` and `paulingen`. The existing two-shell
+solver includes F without a change to the SCC equations. In tblite,
+`xtb/singlepoint.f90:xtb_singlepoint` and `scf/iterator.f90:next_scf`
+use the charge response from `disp/d4.f90:get_potential`. For this term
+the GFN2 selector pairs F and HF atom and hydrogen reference charges
+from dftd4 4.3.1 `src/dftd4/reference.inc` (refq/refh) with the existing
+polarizabilities. EEQ uses its own reference charges.
+
 ## Complete GFN2 gradient from Python
 
 Run `python regressions/semiempirical/gfn2-xtb/public.py` from the repository

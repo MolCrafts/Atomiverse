@@ -154,15 +154,7 @@ def check_invariants():
 
 if __name__ == "__main__":
     check_invariants()
-    pending = set(ENERGY_TOL_EV)
-    for line in Path(__file__).with_name("xtb.jsonl").read_text().splitlines():
-        pin = json.loads(line)
-        pending.remove(pin["case"])
-        check(pin)
-    if pending:
-        raise ValueError(f"missing cases: {pending}")
-
-    pending = {
+    fluorine = {
         "hf_stretched",
         "hf_oblique",
         "ch3f",
@@ -170,11 +162,13 @@ if __name__ == "__main__":
         "carbamoyl_fluoride",
         "fluoro_gly53",
     }
-    for line in (
-        Path(__file__).with_name("tblite-fluorine.jsonl").read_text().splitlines()
+    for filename, pending in (
+        ("xtb.jsonl", set(ENERGY_TOL_EV)),
+        ("tblite-fluorine.jsonl", fluorine),
     ):
-        pin = json.loads(line)
-        pending.remove(pin["case"])
-        check(pin)
-    if pending:
-        raise ValueError(f"missing tblite cases: {pending}")
+        for line in Path(__file__).with_name(filename).read_text().splitlines():
+            pin = json.loads(line)
+            pending.remove(pin["case"])
+            check(pin)
+        if pending:
+            raise ValueError(f"{filename}: missing cases: {pending}")
