@@ -356,6 +356,42 @@ TEST(DavidsonSolver, StepReusesOnlyGeometrySeedsWhenLocalPotentialChanges) {
         EXPECT_NEAR(ws.eigenvalues[band], previous[band] + .375, 1e-9);
 }
 
+TEST(DavidsonSolver, StepRestoresRealRitzOverlapsBeforeRotation) {
+    GVectorList modes;
+    PWWorkspace ws;
+    ws.gvec = &modes;
+    ws.n_g = 3;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.V_eff_r = xt::zeros<AccReal>({8});
+    modes.h = {-1, 0, 1};
+    modes.k = modes.l = {0, 0, 0};
+    modes.g = {{-1, 0, 0}, {0, 0, 0}, {1, 0, 0}};
+    modes.ekin = {.5, 0, .5};
+    DavidsonSolver solver(2, 1e-11, 1);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ASSERT_FALSE(seeds.empty());
+    // The constant and sine span an invariant space. Mix and rescale
+    // them so one sweep must recover the correct metric and eigenvalues.
+    ws.wfc = xt::zeros<Complex>({2, 3});
+    ws.wfc(0, 1) = 1.05;
+    ws.wfc(1, 1) = .1;
+    ws.wfc(1, 0) = Complex(0, .7);
+    ws.wfc(1, 2) = Complex(0, -.7);
+    solver.step(ws, &seeds, true);
+    EXPECT_NEAR(ws.eigenvalues[0], 0, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], .5, 1e-12);
+    for (int b = 0; b < 2; ++b) {
+        double norm2 = 0;
+        for (int i = 0; i < 3; ++i)
+            norm2 += std::norm(ws.wfc(b, i));
+        EXPECT_NEAR(norm2, 1, 1e-12);
+    }
+}
+
 TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
     GVectorList modes;
     PWWorkspace ws;

@@ -58,3 +58,17 @@ SCF energy error of 10⁻¹² Ry and initial diagonalization threshold 10⁻¹²
 PW uses an unmixed density L2 tolerance of 10⁻¹² and band residual target
 10⁻¹³ Ha. These residuals measure different quantities. Compare the
 reported iterations and errors alongside the wall times.
+
+## Reusing a real Bloch subspace
+
+On a warm Davidson prediction, time-reversed plane-wave coefficients
+come in conjugate pairs. Their imaginary overlap contributions cancel.
+Stacking the real and imaginary parts of each band in a real column of
+\(X\) therefore gives the physical overlap \(S=X^T X\). When
+\(\|S-I\|_F < 1/2\), all eigenvalues lie between 1/2 and 3/2.
+The solver factors \(S=LL^T\) and uses \(X L^{-T}\) as the orthonormal
+starting block. This preserves its span and costs
+\(O(N_G N_b^2 + N_b^3)\) for \(N_G\) modes and \(N_b\) bands, with one
+symmetric rank update and one triangular solve on the tall matrix.
+Other blocks retain the two-pass projection with rank compaction.
+The independent seeds for acceptance and the residual tests are unchanged.

@@ -22,6 +22,13 @@
 #include <stdexcept>
 #include <vector>
 
+extern "C" {
+void dpotrf_(const char*, const int*, double*, const int*, int*);
+void dtrsm_(const char*, const char*, const char*, const char*, const int*,
+            const int*, const double*, const double*, const int*, double*,
+            const int*);
+}
+
 namespace ATV {
 namespace cpu {
 namespace pw {
@@ -69,6 +76,43 @@ void project_real(Complex* v, std::span<const int> partner) {
             v[j] = std::conj(v[i]);
         }
     }
+}
+
+// A retained real Bloch block is already close to orthonormal. In the
+// interleaved real representation X, the imaginary overlaps cancel in
+// reflected pairs. Factor XᵀX = LLᵀ and replace X by X L⁻ᵀ in one solve.
+bool refresh_ritz_block(Complex* vectors, int bands,
+                        std::span<const int> partner,
+                        std::vector<double>& gram) {
+    if (partner.empty())
+        return false;
+    const int ng = static_cast<int>(partner.size());
+    for (int b = 0; b < bands; ++b)
+        if (!real_bloch(vectors + b * ng, partner))
+            return false;
+    const int rows = 2 * ng;
+    auto* x = reinterpret_cast<double*>(vectors);
+    gram.resize(static_cast<std::size_t>(bands) * bands);
+    linalg::internal::syrk_lower('T', bands, rows, 1, x, rows, 0, gram.data(),
+                                 bands);
+    // Bound the condition number of the Gram matrix by three. Outside
+    // this neighbourhood leave X untouched for rank-revealing projection.
+    double defect2 = 0;
+    for (int j = 0; j < bands; ++j)
+        for (int i = j; i < bands; ++i) {
+            const double d = gram[j * bands + i] - (i == j);
+            defect2 += (i == j ? 1 : 2) * d * d;
+        }
+    if (!(defect2 < .25))
+        return false;
+    int info = 0;
+    dpotrf_("L", &bands, gram.data(), &bands, &info);
+    if (info != 0)
+        return false;
+    constexpr double one = 1;
+    dtrsm_("R", "L", "T", "N", &rows, &bands, &one, gram.data(), &bands, x,
+           &rows);
+    return true;
 }
 
 } // namespace
@@ -375,7 +419,10 @@ void DavidsonSolver::step(PWWorkspace& ws,
         && ws.wfc.shape()[0] == static_cast<std::size_t>(nb)
         && ws.wfc.shape()[1] == static_cast<std::size_t>(ng)) {
         sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
-        n_sub = orthonormalize(sub_vectors, ng, 0, nb, panel_.overlaps);
+        n_sub =
+            refresh_ritz_block(sub_vectors.data(), nb, partner, panel_.overlaps)
+                ? nb
+                : orthonormalize(sub_vectors, ng, 0, nb, panel_.overlaps);
     }
     const bool warm = n_sub > 0 && n_sub == nb;
     if (!warm)
