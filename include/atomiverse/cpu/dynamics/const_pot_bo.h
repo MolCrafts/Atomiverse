@@ -150,6 +150,8 @@ class ConstPotBO : public cpu::Component {
 
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
+    bool provides_force() const override { return alpha_ > 0; }
+    bool provides_energy() const override { return alpha_ > 0; }
     bool updates_owned_charges() const override { return true; }
 
     std::vector<DefaultBinding> default_bindings() const override {
