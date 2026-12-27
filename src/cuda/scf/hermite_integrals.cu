@@ -854,7 +854,8 @@ void EspFit::prepare_pairs(const SCFWorkspace& w) {
     ATV_CUDA_CHECK(device_malloc(&reduction_, bytes_));
 }
 
-void EspFit::electronic_potential(const SCFWorkspace& w, double* density) {
+const double* EspFit::electronic_potential(const SCFWorkspace& w,
+                                           double* density) {
     Basis b{};
     b.alpha = w.d_shell_alpha;
     b.coeff = w.d_shell_coeff;
@@ -897,5 +898,6 @@ void EspFit::electronic_potential(const SCFWorkspace& w, double* density) {
             offsets_ + 1, stream_));
         start += n;
     }
+    return potential_;
 }
 } // namespace ATV::cuda::scf::internal

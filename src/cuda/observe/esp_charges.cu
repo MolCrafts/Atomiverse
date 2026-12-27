@@ -160,7 +160,7 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
     auto alloc = [](double*& ptr, size_t count) {
         ATV_CUDA_CHECK(device_malloc(&ptr, count * sizeof(double)));
     };
-    if (!ws)
+    if (!grid_.empty())
         alloc(grid_d_, 3ull * points_);
     alloc(design_, size_t(points_) * atoms_);
     alloc(potential_, points_);
@@ -182,17 +182,19 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws) {
         alloc(temp_, size_t(ws->n_cart) * ws->n);
         alloc(cart_, size_t(ws->n_cart) * ws->n_cart);
     }
-    if (ws) {
+    if (grid_.empty()) {
         to_bohr<<<grid_size(points_), kDefaultBlock, 0, stream>>>(grid_d_,
                                                                   points_);
         ATV_CUDA_CHECK(cudaGetLastError());
-        prepare_pairs(*ws);
     } else {
-        alloc(sites_, 3ull * atoms_);
         ATV_CUDA_CHECK(cudaMemcpyAsync(grid_d_, grid_.data(),
                                        3ull * points_ * sizeof(double),
                                        cudaMemcpyHostToDevice, stream));
     }
+    if (ws)
+        prepare_pairs(*ws);
+    else
+        alloc(sites_, 3ull * atoms_);
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, charge_bytes_, rhs_,
                                           work_ + atoms_, atoms_, stream));
     ATV_CUDA_CHECK(device_malloc(&charge_scratch_, charge_bytes_));

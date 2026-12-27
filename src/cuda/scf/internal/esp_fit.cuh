@@ -29,6 +29,8 @@ class EspFit {
     std::vector<double> supplied(std::vector<double> values, double total,
                                  std::optional<units::Unit> potential_unit);
     void prepare(cudaStream_t stream, const SCFWorkspace* ws);
+    // Device samples owned by this prepared fit, valid until solve or destruction.
+    const double* electronic_potential(const SCFWorkspace& ws, double* density);
     double solve(const SCFWorkspace* ws, const double* energy);
 
   private:
@@ -49,7 +51,6 @@ class EspFit {
     int* info_ = nullptr;
     int lwork_ = 0;
     void prepare_pairs(const SCFWorkspace& ws);
-    void electronic_potential(const SCFWorkspace& ws, double* density);
     EspPrimitive* pairs_ = nullptr;
     double* descriptors_ = nullptr;
     int counts_[9] = {};
