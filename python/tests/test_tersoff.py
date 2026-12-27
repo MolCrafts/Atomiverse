@@ -1,4 +1,4 @@
-"""Original Tersoff through public Evaluate."""
+"""Original Tersoff through public Evaluate and MD."""
 
 import gc
 
@@ -67,3 +67,21 @@ def test_run_requires_positive_shifted_distance():
     )
     with pytest.raises(ValueError, match="positive"):
         driver.set_evaluator(term).run(_dimer())
+
+
+def test_md_set_evaluator_retains_tersoff():
+    frame = _dimer()
+    for key in ("vx", "vy", "vz"):
+        frame["atoms"].insert(key, np.zeros(2))
+    frame["atoms"].insert("mass", np.full(2, 28.085))
+    md = av.MD(device="cpu", units="metal")
+    md.set_integrator(av.VelocityVerlet(0.001))
+    md.set_neighbor(av.NeighborList(3.25, 0.3))
+    md.set_evaluator(av.Tersoff(TEXT, {14: "Si"}))
+    gc.collect()
+    md.run(frame, 0)
+    repulsion, attraction = 30 * np.exp(-4), 5 * np.exp(-2)
+    force = 2 * repulsion - attraction
+    assert frame.meta["energy"] == pytest.approx(repulsion - attraction)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [-force, force])
+    np.testing.assert_allclose(frame.meta["stress"], [2 * force, 0, 0, 0, 0, 0])

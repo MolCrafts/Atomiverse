@@ -120,6 +120,22 @@ driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
+For a local MD run, add velocities and masses to the same frame. Zero
+steps evaluates the initial forces and virial without moving the atoms.
+The MPI launcher cannot transport this evaluator.
+
+```python
+for key in ("vx", "vy", "vz"):
+    frame["atoms"].insert(key, np.zeros(3))
+frame["atoms"].insert("mass", np.full(3, 28.085))
+md = av.MD(device="cpu", units="metal")
+md.set_integrator(av.VelocityVerlet(0.001))
+md.set_neighbor(av.NeighborList(term.neighbor_cutoff, 0.3))
+md.set_evaluator(term)
+md.run(frame, 0)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
 The optional shift adds a distance in Å to the radial arguments. Both
 physical and shifted distances must stay positive. The cutoff accounts
 for the shift and the largest environment radius. Add the skin separately.
