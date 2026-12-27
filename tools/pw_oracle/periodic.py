@@ -1,4 +1,4 @@
-"""Print the catalogue's seven periodic QE 7.6 references as JSON Lines."""
+"""Print the manifest’s periodic QE 7.6 references as JSON Lines."""
 
 import argparse
 import json

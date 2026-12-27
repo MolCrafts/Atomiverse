@@ -19,13 +19,9 @@ from benchmarks.periodic.cases import ROOT, _deck_fft_grid, _fixture
 
 def catalogue():
     feature = tomllib.loads((ROOT / "benchmarks/roadmap/dft.pw.periodic.toml").read_text())
-    # Keep the explicit-grid campaign separate from the later PBE and PW86 controls.
-    rows = [
-        name for name in feature["rows"]
-        if name.endswith((".pbesol", ".revpbe", ".rpbe")) or name == "pw.h2o-rks.pbe"
-    ]
-    if len(rows) != 7 or len(set(rows)) != 7:
-        raise ValueError("Expected seven distinct periodic PW cases")
+    rows = feature["rows"]
+    if not rows or len(set(rows)) != len(rows):
+        raise ValueError("Expected distinct periodic PW cases")
     for name in rows:
         (row,) = (r for r in SPEC.rows if r.id == name)
         (system,) = row.systems
@@ -65,7 +61,7 @@ def deck_settings(row, system):
         electron_maxstep=model["max_iter"],
         mixing_beta=model["mix_beta"],
         diago_thr_init=1e-12,
-        conv_thr=1e-11 if system.id in {"si2-rks", "si16-rks", "si32-rks"} else 1e-12,
+        conv_thr=1e-11 if set(system.atomic_numbers) == {14} else 1e-12,
     )
     if model["fermi_dirac"]:
         bands += model["extra_bands"]
@@ -82,7 +78,8 @@ def deck_settings(row, system):
         if float(fields[key].replace("d", "e")) != value:
             raise ValueError(f"{path}: inconsistent {key}")
     if (
-        grid != [int(fields[f"nr{i}s"]) for i in range(1, 4)]
+        model["fft_grid"] not in ([0, 0, 0], grid)
+        or grid != [int(fields[f"nr{i}s"]) for i in range(1, 4)]
         or fields["input_dft"].lower() != model["xc"].lower()
         or fields["occupations"] != ("smearing" if model["fermi_dirac"] else "fixed")
     ):
