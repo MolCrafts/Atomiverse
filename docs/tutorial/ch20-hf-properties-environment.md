@@ -425,7 +425,9 @@ Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the
 run units, including electronegativity and hardness contributions.
 Omitting `units` selects `av.units_style()`. Repeat the call after editing
-the geometry. It evaluates neither forces nor an MD step.
+the geometry. A zero-row Frame clears the population and energy when
+the target is zero. A nonzero target requires at least one site.
+The call evaluates neither forces nor an MD step.
 
 ### Hirshfeld charges from a density grid
 

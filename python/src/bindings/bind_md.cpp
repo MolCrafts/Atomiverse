@@ -752,7 +752,8 @@ void bind_md(nb::module_& m) {
             [](QEq& self, nb::object frame,
                const std::optional<std::string>& style) {
                 auto ref = borrow_molpy_frame(frame);
-                auto work = cpu::from_molpy(*ref);
+                auto work = cpu::internal::materialize(
+                    *ref, cpu::internal::EmptyHost::allow);
                 const auto name = python::resolve_units(style);
                 {
                     nb::gil_scoped_release release;
