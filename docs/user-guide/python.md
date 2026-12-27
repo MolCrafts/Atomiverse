@@ -169,8 +169,8 @@ Current surface:
   and `PairLJCut([LJTypeCoeff, ...], cutoff, ...)` is the per-type LJ form
   with weights and an `energy_shift` switch — the two kernels a molpy `lj/cut` + `coul/cut`
   force field translates to (see *Force fields from molpy*).
-- **Geometry optimization** — CPU `minimizer.Minimize` with three fixed-cell
-  optimizers (`LBFGS`, `CG`, `FIRE`), four variable-cell relaxers
+- **Geometry optimization** — CPU `minimizer.Minimize` with fixed-cell
+  optimizers (`LBFGS`, `CG`, `FIRE`, `SteepestDescent`), four variable-cell relaxers
   (`IsotropicCellRelax`, `AnisotropicCellRelax`, `TriclinicCellRelax`,
   `JointIsotropicRelax`) and independent loop policies — `ForceConverged`
   for a fixed cell, `PressureConverged` / `StressConverged` for a variable
@@ -1461,14 +1461,14 @@ which is how you interleave analysis with chunks of optimization.
 
 ### Choosing an optimizer
 
-The optimizer slot is singular — the three fixed-cell algorithms are
-alternatives, not a stack:
+Choose one fixed-cell optimizer.
 
 | Optimizer | Shape | Use it when |
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
 | `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
+| `SteepestDescent(alpha, device="cpu", max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 
 When a CPU `LBFGS` or `CG` line search finds no lower energy within its trial
@@ -1490,6 +1490,47 @@ makes the three interchangeable under one `ForceConverged`:
 ```python
 opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20.0)
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
+```
+
+For **steepest descent**, set `device="cpu"` on both objects for a local run.
+The optimizer constructor defaults to `device="cuda"`, which rejects a cap.
+Each mobile atom moves by its acceleration times `alpha` (positive, in
+squared time units). Supply finite positive masses. A positive `max_step`
+limits the displacement length in run units while preserving the force
+direction. Without a line search an oversized step can increase the energy.
+
+On a single rank, the optional scalar int32 column `atoms.fixed` marks
+anchors with 1 and mobile atoms with 0. Anchors retain their positions,
+images and reaction forces. Velocities stay unchanged. `ForceConverged`
+checks mobile maximum and RMS forces and absolute energy change. Steepest
+descent supplies no displacement metrics. Here the unconstrained step
+would move the second atom by one length unit. The cap limits it to 0.25.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2., 4.]))
+for key in ("y", "z", "mass"):
+    atoms.insert(key, np.ones(2))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cpu", units="lj")
+opt.set_optimizer(av.SteepestDescent(0.5, device="cpu", max_step=0.25))
+opt.set_evaluator(av.BondHarmonic([0.5], [0.0]))
+result = opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [2., 3.75])
+assert result.iterations == 1 and not result.converged
 ```
 
 For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
@@ -1536,7 +1577,8 @@ Lennard-Jones dimer has a residual of ~10⁻² eV/Å — needs a longer pseudo-t
 scale, hence the `dt0=1.0, dt_max=20.0` retune above
 (`fire_lj_dimer`).
 
-`ForceConverged` has five tolerances and **all five** must hold at once: the
+Each available metric must fall strictly below its `ForceConverged` tolerance.
+In metal units the five possible checks cover the
 largest per-atom force `ftol` and the RMS force `rms_ftol` (both eV/Å), the
 largest and RMS displacement of the last step `max_dtol` / `rms_dtol` (Å), and
 the energy change `etol` (eV).
@@ -1663,8 +1705,8 @@ enough.
 
 The multi-rank MPI launcher sends the configuration to the workers on
 every `run()`. Its payload supports `PairLJCut`, `NeighborList` and the
-seven optimizers described above, with CG limited to its default policy.
-Fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+cell relaxers, LBFGS, FIRE and default CG.
+Steepest descent, fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
 naming the components. Run these configurations locally. Before the first
 run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
 support if the other components are supported. A rejected optimizer change
