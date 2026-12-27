@@ -23,7 +23,7 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 | Löwdin charge and spin | CPU, CUDA (standalone HF) | PySCF 2.15.1 `lowdin.cpp` — RHF water (6-31G*, STO-3G) and UHF OH (STO-3G), Cartesian |
 | MK / CHELPG | CPU + CUDA (RHF or supplied potentials) | Analytic point charges. PySCF 2.15.1 `h2o_esp` charges, potentials and residuals. |
 | Widom μ_ex | `Widom` | Analytic HS free volume |
-| Voronoi volume | `VoronoiVolume` | MetalWalls |
+| Voronoi volume | `cpu::VoronoiVolume` and `cuda::VoronoiVolume` | [FCC and periodic slab geometry](../../regressions/md/thomas-fermi) |
 | Ψ(z) profile | `PotentialProfile` | Analytic planar Poisson |
 | Electrode Q(t) | `ElectrodeChargeObserver` | LAMMPS |
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
