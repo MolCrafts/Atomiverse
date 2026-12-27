@@ -86,7 +86,7 @@ BSEResult BSE<Method>::run(int n_states, bool tda) const {
     const G0W0Result gw = G0W0<Method>{mf}.run();
     if (!gw.converged)
         throw std::runtime_error(
-            "BSE::run: G0W0 quasiparticle Newton did not converge");
+            "BSE::run: G0W0 quasiparticle solve did not converge");
 
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri_ao =

@@ -6,7 +6,8 @@
 #include <optional>
 #include <stdexcept>
 
-#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/generators/xbuilder.hpp>
+#include <xtensor/misc/xmanipulation.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
 #include "atomiverse/core/log.h"
@@ -132,17 +133,36 @@ FockResult HamiltonianBuilder::step(
     // `c2s`; the exact J/K engine takes and returns working-basis matrices.
     const bool sph = integrals.spherical();
     const auto& Csp = integrals.c2s;
+    // Csp is shell-local. For A = Csp (density) or Cspᵀ (operator),
+    // form T = M Aᵀ and A T in O(nnz(A) (rows(A) + cols(A))) work.
+    // Scan the transform once per product, skipping only exact zeros.
+    const auto transform = [](const RealMatrix& M, const auto& A) {
+        const auto [rows, cols] = A.shape();
+        RealMatrix T = xt::zeros<double>({cols, rows});
+        RealMatrix result = xt::zeros<double>({rows, rows});
+        for (std::size_t i = 0; i < rows; ++i)
+            for (std::size_t k = 0; k < cols; ++k) {
+                const double a = A(i, k);
+                if (a != 0.0)
+                    for (std::size_t j = 0; j < cols; ++j)
+                        T(j, i) += a * M(j, k);
+            }
+        for (std::size_t i = 0; i < rows; ++i)
+            for (std::size_t k = 0; k < cols; ++k) {
+                const double a = A(i, k);
+                if (a != 0.0)
+                    for (std::size_t j = 0; j < rows; ++j)
+                        result(i, j) += a * T(k, j);
+            }
+        return result;
+    };
     const auto to_eng = [&](const RealMatrix& M) {
-        return sph ? RealMatrix(xt::linalg::dot(
-                         Csp,
-                         RealMatrix(xt::linalg::dot(M, xt::transpose(Csp)))))
-                   : M;
+        return sph ? transform(M, Csp) : M;
     };
     const auto to_ao = [&](RealMatrix M) {
-        return sph ? RealMatrix(
-                         xt::linalg::dot(xt::transpose(Csp),
-                                         RealMatrix(xt::linalg::dot(M, Csp))))
-                   : M;
+        if (sph)
+            return transform(M, xt::transpose(Csp));
+        return M;
     };
 
     // Restricted convention: P_alpha is the FULL doubly occupied density

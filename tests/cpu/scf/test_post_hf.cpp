@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/scf/uhf.h"
 
 #include "cpu/scf/driver_plan_helpers.h"
 
@@ -293,4 +294,21 @@ TEST(CC2, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion) {
         std::array<const char*, 4>{"cc2_update", "cc2_mix", "cc2_energy",
                                    "cc2_check"},
         "cc2_amplitude");
+}
+
+TEST(CCSD, ConstructorRejectsUnrestrictedFrozenCoreAndInvalidBudget) {
+    cpu::scf::UHF mf{cpu::scf::BasisSet::STO3G, 5, 4};
+    using Method = cpu::scf::CCSD<cpu::scf::UHF>;
+    EXPECT_THROW((Method{mf, true, 1}), std::invalid_argument);
+    EXPECT_THROW((Method{mf, true, 0, 1e-10, 0}), std::invalid_argument);
+    EXPECT_THROW((Method{mf, true, 0, NAN}), std::invalid_argument);
+}
+
+TEST(CCSD, ForcesRefusesUhfBeforeReferenceSolve) {
+    cpu::scf::UHF mf{cpu::scf::BasisSet::STO3G, 5, 4};
+    cpu::scf::CCSD method{mf};
+    cpu::Frame frame;
+    EXPECT_FALSE(method.provides_force());
+    EXPECT_FALSE(method.converged());
+    EXPECT_THROW(method.forces(frame), std::invalid_argument);
 }

@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Spherical AO transformations"
+scope = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "PySCF pins cover s through g coefficients and contracted spherical g blocks independently of the ZnH2 RHF rows. Standalone live transformation rows remain pending."

@@ -1,9 +1,9 @@
 /// @file tests/cpu/scf/stages/test_density_stage.cpp
 /// @brief Unit tests of `cpu::scf::DensityStage`
 ///        (cpu/scf/stages/density_stage.h): density build + damping and the
-///        four energy branches (restricted / unrestricted × HF / KS at the Fock
-///        density), bit-identical to `internal::DensityBuilder` and the
-///        solver's energy contraction.
+///        four energy branches (restricted / unrestricted × HF/KS)
+///        at the Fock input density, bit-identical to `internal::DensityBuilder`
+///        and the solver's energy contraction.
 
 #ifdef ATV_HAS_HF
 
@@ -140,7 +140,7 @@ TEST(DensityStage, LaunchSkipsDampingWhileDiisActive) {
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
 }
 
-TEST(DensityStage, LaunchUsesFockDensityEnergyForRestrictedKs) {
+TEST(DensityStage, LaunchUsesInputDensityEnergyForRestrictedKs) {
     RealMatrix C = sym2(0.8, 0.6, -0.8);
     RealMatrix Hcore = sym2(-1.2, 0.1, -0.9);
     RealMatrix F = sym2(-1.0, 0.4, -0.6); // unused by KS energy
@@ -196,7 +196,7 @@ TEST(DensityStage, LaunchUsesOldDensityEnergyForUnrestrictedHf) {
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
 }
 
-TEST(DensityStage, LaunchUsesFockDensityEnergyForUnrestrictedKs) {
+TEST(DensityStage, LaunchUsesInputDensityEnergyForUnrestrictedKs) {
     RealMatrix Ca = sym2(0.8, 0.6, -0.8);
     RealMatrix Cb = sym2(0.6, 0.8, -0.6);
     RealMatrix Hcore = sym2(-1.2, 0.1, -0.9);

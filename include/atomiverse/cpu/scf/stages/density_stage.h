@@ -8,7 +8,7 @@
 /// bag: reads are `const&`, the density and energy outputs are `&`.
 ///
 /// The `P_alpha` / `P_beta` references are **old-in / new-out**: on entry they
-/// carry the previous iteration's density (read by the HF energy branches);
+/// carry the input density used for the energy in every branch;
 /// on exit they carry the freshly built, optionally damped, density. Energy
 /// convention: Hartree throughout (matching the internal SCF helpers).
 #pragma once
@@ -30,7 +30,7 @@ namespace scf {
 ///        the retained old density (when DIIS is inactive), and the
 ///        four-branch (restricted/unrestricted × HF/KS) energy evaluation.
 ///
-/// Bit-identical to `scf_solver.cpp` steps 4-6. Bound at `scf::Phase::density`;
+/// Bound at `scf::Phase::density`;
 /// `launch()` self-guards via `ctx.at(scf::Phase::density)`.
 class DensityStage : public cpu::Component {
   public:

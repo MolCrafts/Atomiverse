@@ -152,30 +152,32 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc) {
                     D(mu, nu) +=
                         0.5 * v(a * no + i)
                         * (C(mu, i) * C(nu, no + a) + C(mu, no + a) * C(nu, i));
-    const cpu::xc::BuiltinXc pbe(cpu::xc::XCType::PBE);
-    for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        const double sb = ch == Channel::singlet ? 1.0 : -1.0;
-        const auto central = [&](double h) {
-            const auto xp = cpu::scf::evaluate_xc_batched(
-                w.grid, view.shells, 7, RealMatrix(P0 + h * D),
-                RealMatrix(P0 + sb * h * D), pbe);
-            const auto xm = cpu::scf::evaluate_xc_batched(
-                w.grid, view.shells, 7, RealMatrix(P0 - h * D),
-                RealMatrix(P0 - sb * h * D), pbe);
-            return RealMatrix((xp.Vxc_alpha - xm.Vxc_alpha) / (2 * h));
-        };
-        // Richardson-extrapolated O(h^4) reference with steps unlike the
-        // kernel's own.
-        const RealMatrix dV = (4.0 * central(1e-3) - central(2e-3)) / 3.0;
-        const XcResponseKernel K{w.det, view, cpu::xc::XCType::PBE, w.grid, ch};
-        const RealVector Kv = K.apply(v);
-        for (int b = 0; b < nv; ++b)
-            for (int j = 0; j < no; ++j) {
-                double ref = 0.0;
-                for (int mu = 0; mu < 7; ++mu)
-                    for (int nu = 0; nu < 7; ++nu)
-                        ref += C(mu, j) * dV(mu, nu) * C(nu, no + b);
-                EXPECT_NEAR(Kv(b * no + j), ref, 1e-6);
-            }
+    for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE}) {
+        const cpu::xc::BuiltinXc functional(type);
+        for (Channel ch : {Channel::singlet, Channel::triplet}) {
+            const double sb = ch == Channel::singlet ? 1.0 : -1.0;
+            const auto central = [&](double h) {
+                const auto xp = cpu::scf::evaluate_xc_batched(
+                    w.grid, view.shells, 7, RealMatrix(P0 + h * D),
+                    RealMatrix(P0 + sb * h * D), functional);
+                const auto xm = cpu::scf::evaluate_xc_batched(
+                    w.grid, view.shells, 7, RealMatrix(P0 - h * D),
+                    RealMatrix(P0 - sb * h * D), functional);
+                return RealMatrix((xp.Vxc_alpha - xm.Vxc_alpha) / (2 * h));
+            };
+            // Richardson-extrapolated O(h^4) reference with steps unlike the
+            // kernel's own.
+            const RealMatrix dV = (4.0 * central(1e-3) - central(2e-3)) / 3.0;
+            const XcResponseKernel K{w.det, view, type, w.grid, ch};
+            const RealVector Kv = K.apply(v);
+            for (int b = 0; b < nv; ++b)
+                for (int j = 0; j < no; ++j) {
+                    double ref = 0.0;
+                    for (int mu = 0; mu < 7; ++mu)
+                        for (int nu = 0; nu < 7; ++nu)
+                            ref += C(mu, j) * dV(mu, nu) * C(nu, no + b);
+                    EXPECT_NEAR(Kv(b * no + j), ref, 1e-6);
+                }
+        }
     }
 }

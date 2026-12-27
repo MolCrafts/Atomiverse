@@ -1,0 +1,23 @@
+{
+  "units": "metal (angstrom, eV, e, V/angstrom)",
+  "box": 16,
+  "tags": [17, 41, 83],
+  "charges": [1, 0, -1],
+  "bonds": [[0, 1], [1, 2]],
+  "K": 2,
+  "r0": 1,
+  "cases": [
+    {"name": "harmonic", "periodic": false, "field": [0, 0, 0],
+     "initial": [[2, 4, 4], [4, 4, 4], [5, 4, 4]],
+     "exchanged": [[5, 4, 4], [4, 4, 4], [2, 4, 4]],
+     "images": [[0, 0, 0], [0, 0, 0], [0, 0, 0]]},
+    {"name": "field", "periodic": false, "field": [0.5, 0.25, -0.125],
+     "initial": [[2, 4, 4], [4, 4, 4], [5, 5, 6]],
+     "exchanged": [[5, 5, 6], [4, 4, 4], [2, 4, 4]],
+     "images": [[0, 0, 0], [0, 0, 0], [0, 0, 0]]},
+    {"name": "periodic", "periodic": true, "field": [0.5, 0.25, -0.125],
+     "initial": [[15, 4, 4], [1, 4, 4], [2, 5, 6]],
+     "exchanged": [[2, 5, 6], [1, 4, 4], [15, 4, 4]],
+     "images": [[-1, -1, 1], [0, 0, 0], [0, 0, 0]]}
+  ]
+}

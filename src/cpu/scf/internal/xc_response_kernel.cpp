@@ -93,9 +93,87 @@ XcResponseKernel::XcResponseKernel(const SlaterDeterminant& det,
             Cv_(mu, static_cast<std::size_t>(a)) =
                 C_eng(mu, static_cast<std::size_t>(virt[a]));
     }
-    P0_ = xt::linalg::dot(Co_, xt::transpose(Co_));
     basis_.build(grid_, pack.shells, static_cast<int>(n),
                  (static_cast<unsigned>(functional_.ingredients()) & 2u) != 0);
+    // For density-only functionals, store one scalar derivative per point
+    // alongside the orbitals. Gradient blocks stay streamed in dense().
+    if (!basis_.gga
+        && (static_cast<unsigned>(functional_.ingredients()) & 4u) == 0) {
+        local_.resize(basis_.blocks.size());
+#pragma omp parallel
+        {
+            std::vector<double> coeff;
+#pragma omp for
+            for (std::size_t b = 0; b < local_.size(); ++b) {
+                auto& block = basis_.blocks[b];
+                if (!block.ao.empty() && block.ng)
+                    linearize(block, coeff, local_[b]);
+                block.phi = RealMatrix{}; // Replaced by the cached orbitals.
+            }
+        }
+    } else {
+        P0_ = xt::linalg::dot(Co_, xt::transpose(Co_));
+    }
+}
+
+void XcResponseKernel::linearize(const XCGridBasis::Block& block,
+                                 std::vector<double>& coeff,
+                                 GridResponse& response) const {
+    using linalg::internal::gemm;
+    const int orbitals = no_ + nv_;
+    const int fields = basis_.gga ? 4 : 1;
+    const double spin = ch_ == Channel::singlet ? 1.0 : -1.0;
+    const int m = static_cast<int>(block.ao.size());
+    const int ng = block.ng;
+    const int rows = ng * fields;
+    auto& mo = response.mo;
+    auto& hessian = response.hessian;
+    coeff.resize(m * orbitals);
+    mo.resize(rows * orbitals);
+    for (int j = 0; j < orbitals; ++j)
+        for (int k = 0; k < m; ++k)
+            coeff[j * m + k] =
+                j < no_ ? Co_(block.ao[k], j) : Cv_(block.ao[k], j - no_);
+    const RealMatrix* ao[] = {&block.phi, &block.dx, &block.dy, &block.dz};
+    for (int d = 0; d < fields; ++d)
+        gemm('N', 'N', ng, orbitals, m, 1, ao[d]->data(), ng, coeff.data(), m,
+             0, mo.data() + d * ng, rows);
+
+    // Differentiate locally once per point, independent of pair count.
+    // Scale the central step with density (atomic units) to keep both
+    // spin densities positive and the vacuum cutoff on the same side.
+    hessian.assign(rows * fields, 0);
+    for (int g = 0; g < ng; ++g) {
+        Fields ref{};
+        for (int i = 0; i < no_; ++i) {
+            const double* occupied = mo.data() + i * rows + g;
+            ref[0] += occupied[0] * occupied[0];
+            for (int d = 1; d < fields; ++d)
+                ref[d] += 2 * occupied[0] * occupied[d * ng];
+        }
+        constexpr double floor = electronic::internal::kXcVacuumDensity / 2;
+        if (ref[0] <= floor)
+            continue;
+        const double h = 1e-5 * (ref[0] - floor);
+        const double scale = grid_.points[block.g0 + g].weight / (2 * h);
+        for (int d = 0; d < fields; ++d) {
+            const auto plus = potential(functional_, ref, d, h, spin);
+            const auto minus = potential(functional_, ref, d, -h, spin);
+            for (int c = 0; c < fields; ++c)
+                hessian[(c * fields + d) * ng + g] =
+                    scale * (plus[c] - minus[c]);
+        }
+    }
+
+    // Symmetrize the local finite differences before contraction:
+    // Q^T sym(H) Q = sym(Q^T H Q). Only one triangle is needed.
+    for (int c = 0; c < fields; ++c)
+        for (int d = 0; d < c; ++d)
+            for (int g = 0; g < ng; ++g) {
+                auto& x = hessian[(c * fields + d) * ng + g];
+                auto& y = hessian[(d * fields + c) * ng + g];
+                x = y = 0.5 * (x + y);
+            }
 }
 
 RealVector XcResponseKernel::apply(const RealVector& v) const {
@@ -111,6 +189,42 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
     norm = std::sqrt(norm);
     if (!(norm > 0.0))
         return out;
+
+    if (!local_.empty()) {
+        // Q(g,ia) = O(g,i) V(g,a). Apply Q^T H Q without forming Q:
+        // contract O X first, then back-project the weighted density.
+        using linalg::internal::gemm;
+#pragma omp parallel
+        {
+            RealVector partial = xt::zeros<double>({nov});
+            std::vector<double> tmp(XCGridBasis::kBlockSize * nv_);
+            std::array<double, XCGridBasis::kBlockSize> rho;
+#pragma omp for
+            for (const auto& block : local_) {
+                const int ng = static_cast<int>(block.hessian.size());
+                if (!ng)
+                    continue;
+                const double* occ = block.mo.data();
+                const double* virt = occ + ng * no_;
+                gemm('N', 'N', ng, nv_, no_, 1, occ, ng, v.data(), no_, 0,
+                     tmp.data(), ng);
+                std::fill_n(rho.data(), ng, 0.0);
+                for (int a = 0; a < nv_; ++a)
+                    for (int g = 0; g < ng; ++g)
+                        rho[g] += tmp[a * ng + g] * virt[a * ng + g];
+                for (int g = 0; g < ng; ++g)
+                    rho[g] *= block.hessian[g];
+                for (int a = 0; a < nv_; ++a)
+                    for (int g = 0; g < ng; ++g)
+                        tmp[a * ng + g] = rho[g] * virt[a * ng + g];
+                gemm('T', 'N', no_, nv_, ng, 1, occ, ng, tmp.data(), ng, 1,
+                     partial.data(), no_);
+            }
+#pragma omp critical(xc_response_sum)
+            out += partial;
+        }
+        return out;
+    }
 
     // Transition density D = Co X Cvᵀ (X(i,a) = v(a·no + i)), hermitized.
     RealMatrix X = xt::zeros<double>(
@@ -152,70 +266,26 @@ RealMatrix XcResponseKernel::dense() const {
         return K;
     if ((static_cast<unsigned>(functional_.ingredients()) & 4u) != 0)
         throw std::invalid_argument("Dense XC response requires LDA or GGA");
-    const int orbitals = no_ + nv_;
     const int fields = basis_.gga ? 4 : 1;
-    const double spin = ch_ == Channel::singlet ? 1.0 : -1.0;
     using linalg::internal::gemm;
 #pragma omp parallel
     {
         RealMatrix partial = xt::zeros<double>({nov, nov});
-        std::vector<double> coeff, mo, products, weighted, hessian;
+        GridResponse scratch;
+        std::vector<double> coeff, products, weighted;
 #pragma omp for schedule(dynamic)
-        for (const auto& block : basis_.blocks) {
+        for (std::size_t index = 0; index < basis_.blocks.size(); ++index) {
+            const auto& block = basis_.blocks[index];
             const int m = static_cast<int>(block.ao.size());
             const int ng = block.ng;
             if (!m || !ng)
                 continue;
             const int rows = ng * fields;
-            coeff.resize(m * orbitals);
-            mo.resize(rows * orbitals);
-            for (int j = 0; j < orbitals; ++j)
-                for (int k = 0; k < m; ++k)
-                    coeff[j * m + k] = j < no_ ? Co_(block.ao[k], j)
-                                               : Cv_(block.ao[k], j - no_);
-            const RealMatrix* ao[] = {&block.phi, &block.dx, &block.dy,
-                                      &block.dz};
-            for (int d = 0; d < fields; ++d)
-                gemm('N', 'N', ng, orbitals, m, 1, ao[d]->data(), ng,
-                     coeff.data(), m, 0, mo.data() + d * ng, rows);
-
-            // Differentiate locally once per point, independent of pair count.
-            // Scale the central step with density (atomic units) to keep both
-            // spin densities positive and the vacuum cutoff on the same side.
-            hessian.assign(rows * fields, 0);
-            for (int g = 0; g < ng; ++g) {
-                Fields ref{};
-                for (int i = 0; i < no_; ++i) {
-                    const double* occupied = mo.data() + i * rows + g;
-                    ref[0] += occupied[0] * occupied[0];
-                    for (int d = 1; d < fields; ++d)
-                        ref[d] += 2 * occupied[0] * occupied[d * ng];
-                }
-                constexpr double floor =
-                    electronic::internal::kXcVacuumDensity / 2;
-                if (ref[0] <= floor)
-                    continue;
-                const double h = 1e-5 * (ref[0] - floor);
-                const double scale =
-                    grid_.points[block.g0 + g].weight / (2 * h);
-                for (int d = 0; d < fields; ++d) {
-                    const auto plus = potential(functional_, ref, d, h, spin);
-                    const auto minus = potential(functional_, ref, d, -h, spin);
-                    for (int c = 0; c < fields; ++c)
-                        hessian[(c * fields + d) * ng + g] =
-                            scale * (plus[c] - minus[c]);
-                }
-            }
-
-            // Symmetrize the local finite differences before contraction:
-            // Q^T sym(H) Q = sym(Q^T H Q). Only one triangle is needed.
-            for (int c = 0; c < fields; ++c)
-                for (int d = 0; d < c; ++d)
-                    for (int g = 0; g < ng; ++g) {
-                        auto& x = hessian[(c * fields + d) * ng + g];
-                        auto& y = hessian[(d * fields + c) * ng + g];
-                        x = y = 0.5 * (x + y);
-                    }
+            if (local_.empty())
+                linearize(block, coeff, scratch);
+            const auto& response = local_.empty() ? scratch : local_[index];
+            const auto& mo = response.mo;
+            const auto& hessian = response.hessian;
 
             // Q[(d,g),a*no+i] contains phi_i phi_a and its gradient.
             // Accumulate Q^T (w H Q) without storing the full grid.
