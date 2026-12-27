@@ -343,6 +343,10 @@ void bind_semiempirical(nb::module_& m) {
     nb::class_<IPEA, cpu::Component>(
         m, "IPEA",
         "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
         "for vertical ionization energy or electron affinity (eV).")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
