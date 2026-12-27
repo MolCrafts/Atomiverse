@@ -1,10 +1,13 @@
 """Time single-thread velocity Verlet loops and check the initial periodic state."""
 
+import argparse
 import json
 import os
-from pathlib import Path
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
@@ -142,78 +145,107 @@ def compare(method, mesh, actual, ref):
     return err.max()
 
 
+def time_round(rep, meshes):
+    steps = STEPS if rep else 5
+    times = {}
+    for method, mesh in meshes.items():
+        start = perf_counter()
+        if method == "cpu":
+            loop, values = cpu(mesh, steps)
+        else:
+            with TemporaryDirectory() as tmp:
+                log = Path(tmp) / "log"
+                with lammps(cmdargs=["-log", str(log), "-screen", "none"]) as sim:
+                    values = reference(sim, method, mesh, steps)
+                loop = float(re.findall(r"Loop time of (\S+) on", log.read_text())[-1])
+        report(
+            method=method,
+            rep=rep,
+            steps=steps,
+            wall_s=perf_counter() - start,
+            loop_s=loop,
+            energy=values[0],
+        )
+        times[method] = loop
+    return times
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--native-only",
+        action="store_true",
+        help="time only the native PPPM diagnostic after all accuracy checks",
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        choices=range(1, 6),
+        default=1,
+        help="maximum concurrent rounds (default 1)",
+    )
+    args = parser.parse_args()
     if os.environ.get("OMP_NUM_THREADS") != "1":
         raise ValueError("Set OMP_NUM_THREADS=1 for serial PPPM")
-    with TemporaryDirectory() as tmp:
-        log = Path(tmp) / "log"
-        with lammps(cmdargs=["-log", str(log), "-screen", "none"]) as sim:
-            if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
-                raise ValueError("Use single-rank LAMMPS 20250722")
-            ref = reference(sim, "ewald", 16, 0, REF_RC)
-            if (
-                compare("ewald", 12, reference(sim, "ewald", 12, 0, REF_RC), ref)
-                > 1e-12
-            ):
-                raise ValueError("Unconverged bulk reference")
-            truncated = reference(sim, "ewald", 16, 0)
-            if compare("ewald-cutoff", 16, truncated, ref) > 1e-8:
-                raise ValueError("Unconverged real-space cutoff")
-            meshes = {"cpu": 144, "overlay": 360, "native": 360}
-            for method, mesh in meshes.items():
-                for size in (mesh, mesh * 5 // 4):
-                    values = (
-                        cpu(size, 0)[1]
-                        if method == "cpu"
-                        else reference(sim, method, size, 0)
-                    )
-                    error = compare(method, size, values, ref)
-                    if method != "native" and error > 1e-8:
-                        raise ValueError(f"{method} at {size} missed the bulk target")
-            report(
-                load=os.getloadavg(),
-                steps=STEPS,
-                threads=1,
-                alpha=ALPHA,
-                cutoff=RC,
-                reference_cutoff=REF_RC,
-                skin=SKIN,
-                dt=DT,
-                side=SIDE,
-                meshes=meshes,
-                orders=[12, 7, 7],
-            )
-            best = {}
-            for rep in range(6):
-                steps = STEPS if rep else 5
-                for method, mesh in meshes.items():
-                    start = perf_counter()
-                    if method == "cpu":
-                        loop, values = cpu(mesh, steps)
-                    else:
-                        values = reference(sim, method, mesh, steps)
-                        sim.command("log none")
-                        loop = float(
-                            re.findall(r"Loop time of (\S+) on", log.read_text())[-1]
-                        )
-                        sim.command(f"log {log}")
-                    report(
-                        method=method,
-                        rep=rep,
-                        steps=steps,
-                        wall_s=perf_counter() - start,
-                        loop_s=loop,
-                        energy=values[0],
-                    )
-                    if rep:
-                        best[method] = min(loop, best.get(method, loop))
-            report(
-                load=os.getloadavg(),
-                steps=STEPS,
-                t_s=best["cpu"],
-                t_oracle_s=best["overlay"],
-                native_s=best["native"],
-            )
+    with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
+        if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
+            raise ValueError("Use single-rank LAMMPS 20250722")
+        ref = reference(sim, "ewald", 16, 0, REF_RC)
+        if compare("ewald", 12, reference(sim, "ewald", 12, 0, REF_RC), ref) > 1e-12:
+            raise ValueError("Unconverged bulk reference")
+        truncated = reference(sim, "ewald", 16, 0)
+        if compare("ewald-cutoff", 16, truncated, ref) > 1e-8:
+            raise ValueError("Unconverged real-space cutoff")
+        meshes = {"cpu": 144, "overlay": 360, "native": 360}
+        for method, mesh in meshes.items():
+            for size in (mesh, mesh * 5 // 4):
+                values = (
+                    cpu(size, 0)[1]
+                    if method == "cpu"
+                    else reference(sim, method, size, 0)
+                )
+                error = compare(method, size, values, ref)
+                if method != "native" and error > 1e-8:
+                    raise ValueError(f"{method} at {size} missed the bulk target")
+        report(
+            load=os.getloadavg(),
+            steps=STEPS,
+            threads=1,
+            jobs=args.jobs,
+            native_only=args.native_only,
+            alpha=ALPHA,
+            cutoff=RC,
+            reference_cutoff=REF_RC,
+            skin=SKIN,
+            dt=DT,
+            side=SIDE,
+            meshes=meshes,
+            orders=[12, 7, 7],
+        )
+
+    timed = (
+        {"native": meshes["native"]}
+        if args.native_only
+        else {name: meshes[name] for name in ("cpu", "overlay")}
+    )
+    # Spawn independent single-rank instances. Forking an initialized MPI
+    # runtime can leave workers sharing communicator and file state.
+    with ProcessPoolExecutor(
+        max_workers=args.jobs, mp_context=get_context("spawn")
+    ) as pool:
+        pool.submit(time_round, 0, timed).result()
+        rounds = [pool.submit(time_round, rep, timed) for rep in range(1, 6)]
+        results = [future.result() for future in rounds]
+    best = {name: min(row[name] for row in results) for name in timed}
+    if args.native_only:
+        report(load=os.getloadavg(), steps=STEPS, native_s=best["native"])
+    else:
+        report(
+            load=os.getloadavg(),
+            steps=STEPS,
+            t_s=best["cpu"],
+            t_oracle_s=best["overlay"],
+        )
 
 
 if __name__ == "__main__":

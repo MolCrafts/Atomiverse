@@ -42,11 +42,28 @@ bound 16 reference to 1e-8 relative before timing.
   coefficient can miss the target. Its errors and runtime are
   diagnostics only.
 
-The program alternates three fresh runs from identical coordinates,
-discards one five-step warm-up round and prints five measured rounds. Each
-measured loop computes 100 steps with energy and virial requested every step.
+The default timing runs CPU SPME followed by matched PPPM from identical
+coordinates in each round. Round 0 is a five-step warm-up excluded from
+the minima. Rounds 1 through 5 each run 100 steps per method with energy
+and virial requested every step.
 Compare the best MD profile loop time with the best LAMMPS loop time
 in seconds. The separate wall times include setup and extraction.
 The driver records component timings explicitly so the loop duration and
 completed step count are available even when profiling defaults to off.
 Component profiling disables CUDA graph capture.
+
+Both commands below retain all initial accuracy checks, including native
+PPPM. The first reports the paired minima `t_s` and `t_oracle_s`. The
+second times native PPPM separately and reports `native_s`.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python benchmarks/compare/pme-proof/run.py --jobs 3
+python benchmarks/compare/pme-proof/run.py --jobs 3 --native-only
+```
+
+By default rounds run serially. On a host with enough memory for three
+independent meshes and neighbor lists, `--jobs 3` runs the five rounds
+with up to three in flight after warm-up. Each worker runs one method at a time on
+one thread and one rank. Match records by `rep` because output from
+different rounds can interleave. Use the same concurrency for comparisons.
