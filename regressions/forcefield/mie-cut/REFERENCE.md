@@ -52,6 +52,12 @@ and −r U′ = P x^m + n U. For x > 1 factor out x^n instead, giving
 U = −P x^n expm1(−d log x)/d and −r U′ = P x^n + m U. This avoids
 subtracting nearly equal powers and forming large reciprocal powers.
 Cutoff shifts and uncached special pairs use the same calculation.
+When x^k is outside the normal range, evaluate P x^k as
+exp(log P + k log x). For ε = 2^−1000, σ = 1, r = 1/2, n = 1100 and
+m = 6, the closed form gives U = C (2^100 − 2^−994) and
+−r U′ = C (1100 × 2^100 − 6 × 2^−994). Check energy, axial forces
+and axial virial to 1e−12 relative against this identity because the
+unscaled power 2^1100 exceeds double precision range.
 
 For the bulk comparison install both packages in one environment and run
 

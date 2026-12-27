@@ -2133,8 +2133,9 @@ gives Lennard-Jones. Pairs at or beyond their cutoff contribute zero.
 The default is unshifted. Set `shift=True` to subtract the cutoff energy
 without changing forces. There is no tail correction.
 For steep interactions such as `PairMieCut(1, 4, 520, 6, 5)`, the evaluator
-can use powers of `sigma / r` even when `sigma**n` overflows. The normalization
-and any requested cutoff shift must remain finite.
+can use powers of `sigma / r` even when `sigma**n` overflows. If the ratio power
+itself overflows, the evaluator combines it with the well depth in log
+space. The normalization and any requested cutoff shift must remain finite.
 
 For mixtures, key the coefficients by pairs of `atoms.type_id`. Supply
 every diagonal from zero through the largest type. Each row takes

@@ -17,8 +17,15 @@ md::PairTerm PairMieCut::Entry::radial(double r, double weight) const {
         return {};
     const double x = sigma / r;
     const bool repulsive = x > 1;
-    const double base = prefactor * std::pow(x, repulsive ? n : m);
-    const double arg = -gap * std::abs(std::log(x));
+    const double exponent = repulsive ? n : m;
+    const double log_x = std::log(x);
+    const double power = std::pow(x, exponent);
+    // The well depth can bring an out-of-range power back into range.
+    const double base =
+        std::isnormal(power)
+            ? prefactor * power
+            : std::exp(std::fma(exponent, log_x, std::log(prefactor)));
+    const double arg = -gap * std::abs(log_x);
     const double delta = std::expm1(arg);
     const double energy = base * ((repulsive ? -delta : delta) / gap);
     // r F = prefactor x^n + m U. On the attractive side compute x^(n-m)

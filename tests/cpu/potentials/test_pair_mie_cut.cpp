@@ -100,6 +100,22 @@ TEST(PairMieCut, LaunchUsesRatiosWhenCachedPowersOverflow) {
     EXPECT_NEAR(energy / std::pow(4., 500), scale, 1e-14);
 }
 
+TEST(PairMieCut, LaunchScalesOverflowingRatioPowerByWellDepth) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_x)[1] = 0.5;
+    PairMieCut pair(0x1p-1000, 1, 1100, 6, 3);
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    // epsilon * 2^1100 = 2^100. The 2^-994 attraction is below one ulp.
+    const double u = 0x1p100 * (1100. / 1094) * std::pow(1100. / 6, 6. / 1094);
+    EXPECT_NEAR(energy / u, 1, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0] / (-2200 * u), 1, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[1] / (2200 * u), 1, 1e-12);
+    EXPECT_NEAR(stress.v[0] / (1100 * u), 1, 1e-12);
+}
+
 TEST(PairMieCut, LaunchRetainsAttractionForLargeExponentRatios) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12);
