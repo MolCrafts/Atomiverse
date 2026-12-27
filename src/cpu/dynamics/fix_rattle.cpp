@@ -768,13 +768,26 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
+        // Velocity impulses leave the corrected positions fixed. Keep the
+        // coupled block's minimum images local across corrections and the
+        // residual check. General clusters still stream one row at a time.
+        const auto displacement = [&](int q) ATV_RATTLE_INLINE {
+            const int i = local_i_[q], j = local_j_[q];
+            std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+            box.min_image(r[0], r[1], r[2]);
+            return r;
+        };
+        std::array<std::array<double, 3>, 3> directions;
+        const bool coupled = k1 - k0 == 2 || k1 - k0 == 3;
+        if (coupled)
+            for (int q = k0; q < k1; ++q)
+                directions[q - k0] = displacement(q);
         int iter = 0;
         const double worst = project_cluster_(
             k0, k1, /*position=*/false, iter,
             [&](int q) ATV_RATTLE_INLINE {
                 const int i = local_i_[q], j = local_j_[q];
-                std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
-                box.min_image(r[0], r[1], r[2]);
+                const auto r = coupled ? directions[q - k0] : displacement(q);
                 const double rv = r[0] * (vx[i] - vx[j])
                                   + r[1] * (vy[i] - vy[j])
                                   + r[2] * (vz[i] - vz[j]);
