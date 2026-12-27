@@ -14,17 +14,20 @@ __host__ __device__
     inline double rattle_sweep(int begin, int end, bool coupled, double tol,
                                Equation equation, Apply apply,
                                SharedMass shared_mass) {
-    const auto diagonal = [&](int k, const auto& row) {
-        return shared_mass(k, k) * row.coefficient(row);
+    // Residuals are nonnegative. Preserve fmax's single-NaN rule without
+    // spilling the coupled rows across a host libm call.
+    const auto max_error = [](double a, double b) {
+        return a > b || b != b ? a : b;
     };
     if (coupled && end - begin == 2) {
         const int p = begin, q = p + 1;
         const auto a = equation(p), b = equation(q);
-        const double worst = fmax(a.error, b.error);
+        const double worst = max_error(a.error, b.error);
         if (worst <= tol)
             return worst;
         const double shared = shared_mass(p, q);
-        const double aa = diagonal(p, a), bb = diagonal(q, b);
+        const double aa = shared_mass(p, p) * a.coefficient(a),
+                     bb = shared_mass(q, q) * b.coefficient(b);
         const double ab = shared * a.coefficient(b),
                      ba = shared * b.coefficient(a);
         const double det = aa * bb - ab * ba;
@@ -37,14 +40,15 @@ __host__ __device__
     if (coupled && end - begin == 3) {
         const int p = begin, q = p + 1, t = p + 2;
         const auto a = equation(p), b = equation(q), c = equation(t);
-        const double worst = fmax(a.error, fmax(b.error, c.error));
+        const double worst = max_error(a.error, max_error(b.error, c.error));
         if (worst <= tol)
             return worst;
 
         const double pq = shared_mass(p, q), pt = shared_mass(p, t),
                      qt = shared_mass(q, t);
-        const double aa = diagonal(p, a), bb = diagonal(q, b),
-                     cc = diagonal(t, c);
+        const double aa = shared_mass(p, p) * a.coefficient(a),
+                     bb = shared_mass(q, q) * b.coefficient(b),
+                     cc = shared_mass(t, t) * c.coefficient(c);
         const double ab = pq * a.coefficient(b), ba = pq * b.coefficient(a);
         const double ac = pt * a.coefficient(c), ca = pt * c.coefficient(a);
         const double bc = qt * b.coefficient(c), cb = qt * c.coefficient(b);
@@ -72,10 +76,10 @@ __host__ __device__
     double worst = 0;
     for (int k = begin; k < end; ++k) {
         const auto row = equation(k);
-        worst = fmax(worst, row.error);
+        worst = max_error(worst, row.error);
         if (row.error <= tol)
             continue;
-        const double denom = diagonal(k, row);
+        const double denom = shared_mass(k, k) * row.coefficient(row);
         if (fabs(denom) > row.min_diagonal)
             apply(k, row.direction, row.rhs / denom);
     }
