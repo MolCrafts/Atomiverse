@@ -35,10 +35,10 @@ struct PopulationSolve {
             cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         frame = cpu::to_cuda(source);
         w.ensure(frame, stream);
-        w.prepare(frame, stream);
         w.criterion.density_tol = method.density_tol;
         w.criterion.energy_tol = method.energy_tol;
-        w.capture(frame, stream, method.max_iter);
+        w.capture(frame, stream);
+        w.prepare(frame, stream, method.max_iter);
     }
 
     NDDOResult& run(const cpu::Frame& source) {

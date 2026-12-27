@@ -185,7 +185,9 @@ void MNDO::standalone_(const cpu::Frame& frame) {
                        static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
 #ifndef ATV_GPU_HIP
-    workspace_->setup_observers(this->plan(), max_iter);
+    workspace_->setup(this->backend_->frame(),
+                      static_cast<cudaStream_t>(ctx.stream), this->plan(),
+                      max_iter, this->criteria_);
 #endif
     last_stream_ = ctx.stream;
 }
@@ -227,21 +229,17 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     last_stream_ = ctx.stream;
     workspace_->criterion.density_tol = density_tol;
     workspace_->criterion.energy_tol = energy_tol;
-    // Device-side identity changes trigger a rebuild at the solve boundary.
-    // Standalone inputs were already checked before the borrowed plan build.
-    if (accumulate)
-        workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
-    workspace_->prepare(frame, stream);
 #ifndef ATV_GPU_HIP
-    workspace_->capture(frame, stream, cap);
-    ATV_CUDA_CHECK(cudaGraphLaunch(workspace_->graph, stream));
-    workspace_->retrieve_metrics(ctx);
+    workspace_->launch(ctx, frame, cap);
     const int completed = workspace_->host_metrics->iterations;
     if (workspace_->checks)
         for (int i = 0; i < completed; ++i)
             this->step_borrowed_(ctx, frame, i);
-    this->poll_criteria_(completed - 1, frame, ctx);
+    this->publish_verdict_(workspace_->host_metrics->decision);
 #else
+    if (accumulate)
+        workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
+    workspace_->prepare(frame, stream, cap);
     for (int i = 0; i < cap; ++i) {
         this->step_borrowed_(ctx, frame, i);
         const auto verdict = this->poll_criteria_(i, frame, ctx);
@@ -355,6 +353,11 @@ void MNDO::invalidate_inputs(InputChange changes, cuda::Context& ctx,
                              cuda::Frame& frame) {
     workspace_->accepted = false;
     workspace_->discard();
+#ifndef ATV_GPU_HIP
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
+    workspace_->setup(frame, stream, this->plan(), max_iter, this->criteria_);
+#endif
     for (auto* component : this->plan_.components())
         component->invalidate_inputs(changes, {ctx, frame});
 }
@@ -369,7 +372,13 @@ void MNDO::build_on(cuda::Context& ctx, cuda::Frame& frame) {
                        ctx.exec.trial_evaluation);
     this->build_borrowed_(ctx, frame);
 #ifndef ATV_GPU_HIP
-    workspace_->setup_observers(this->plan(), max_iter);
+    try {
+        workspace_->setup(frame, static_cast<cudaStream_t>(ctx.stream),
+                          this->plan(), max_iter, this->criteria_);
+    } catch (...) {
+        this->destroy_borrowed_(ctx, frame);
+        throw;
+    }
 #endif
     attached_ = &ctx;
 }

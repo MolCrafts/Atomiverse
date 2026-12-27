@@ -6,11 +6,14 @@
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
+#include <condition_variable>
 #include <cstddef>
+#include <mutex>
 #include <vector>
 
 #include "atomiverse/core/plan.h"
 #include "atomiverse/cuda/component/criterion.cuh"
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
 
@@ -27,6 +30,13 @@ struct NddoMetrics {
     double rotation_delta = 0, previous_rotation = 0;
     Verdict verdict = Verdict::Continue;
     bool valid = false;
+    int cap = 0;
+    double dtol = 0, etol = 0;
+    driver::internal::DeviceVerdict decision;
+    ConvergenceMetrics values;
+    Verdict vote = Verdict::Continue;
+    int enabled = 1;
+    bool external = false;
 
     __host__ __device__ void decide(int cap, double dtol, double etol) {
         ++iterations;
@@ -42,7 +52,7 @@ struct NddoMetrics {
             verdict = iterations < cap ? Verdict::Continue : Verdict::Stop;
     }
 
-    void publish(ConvergenceMetrics& values) const {
+    __host__ __device__ void publish(ConvergenceMetrics& values) const {
         values.energy = energy;
         values.energy_change = energy_delta;
         values.residual = density_delta;
@@ -96,7 +106,7 @@ struct NddoWorkspace {
 
     void ensure(const cuda::Frame& frame, cudaStream_t stream,
                 bool trial_evaluation = false);
-    void prepare(const cuda::Frame& frame, cudaStream_t stream);
+    void prepare(const cuda::Frame& frame, cudaStream_t stream, int cap);
     void diagonalize(cudaStream_t stream);
     void density(cudaStream_t stream);
     void fock(const cuda::Frame& frame, cudaStream_t stream,
@@ -113,7 +123,22 @@ struct NddoWorkspace {
     // terminal retrieval makes them visible to the phase observers.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;
     int check_capacity = 0;
-    void capture(const cuda::Frame& frame, cudaStream_t stream, int cap);
+    void setup(const cuda::Frame& frame, cudaStream_t stream,
+               const Plan<cuda::Component>& plan, int cap,
+               const std::vector<cuda::Criterion*>& criteria);
+    void capture(const cuda::Frame& frame, cudaStream_t stream);
+    void launch(const cuda::Context& ctx, const cuda::Frame& frame, int cap);
+    struct Policy {
+        Criterion::DevicePolicy enqueue;
+        bool required;
+        Criterion* criterion;
+    };
+    std::vector<Policy> policies;
+    bool host_poll = false;
+    std::mutex mutex;
+    std::condition_variable completed;
+    int outstanding = 0;
+    bool terminal = false;
     void invalidate_graph() noexcept;
     cudaGraphExec_t graph = nullptr, response_graph = nullptr;
     void rotate(const cuda::Frame& frame, cudaStream_t stream,
@@ -121,8 +146,7 @@ struct NddoWorkspace {
     cusolverDnParams_t solver_params = nullptr;
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
-    int captured_cap = 0;
-    double captured_density_tol = 0, captured_energy_tol = 0;
+
 #endif
     void commit() noexcept;
     void discard() noexcept { pending = false; }

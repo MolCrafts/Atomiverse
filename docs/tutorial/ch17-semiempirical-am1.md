@@ -182,6 +182,15 @@ method result alias. Numerical tolerances and iteration limits can be changed
 between C++ solves; exhausting the budget raises an error rather than publishing
 a successful result.
 
+For CUDA AM1, RM1, MNDO and PM3, register extra C++ criteria before
+building the parent. Stop guards can reject the first iteration. Every
+required criterion must agree with the density and energy thresholds on
+the same iteration. Supply a `device_policy()` for each extra criterion
+to keep voting on the GPU. A host-only criterion selects host polling of
+completed iterations for the whole plan. The parent prepares both SCF
+and force graphs at setup and refreshes them on input replacement.
+Rebuild the parent if a Check observer needs a larger iteration buffer.
+
 ## Python method ownership
 
 `AM1`, `RM1`, `MNDO` and `PM3` have the same Python call shape. Choose the

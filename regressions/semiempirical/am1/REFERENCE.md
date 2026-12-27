@@ -370,6 +370,16 @@ that the first qualifying record, trace length and reported count agree.
 CUDA delivers the records after the graph completes. They describe SCF
 iterations and cannot be used to intervene in the running graph.
 
+The CUDA client also mounts each method in Evaluate. With loose physical
+thresholds the second iteration qualifies. A stop guard must reject the
+first iteration without committing a density, and a fifth-iteration
+requirement must delay success to iteration five. Both device and host
+policies are exercised. The device policy receives its index by value,
+so this case submits one graph iteration at a time, with at most two
+submissions outstanding. Ordered votes disable the graph entry and any
+further votes after the first terminal decision. Without extra criteria
+the graph loops internally until the SCF criterion or budget stops it.
+
 The CUDA graph solves the lower triangle of F in FP64 with
 `cusolverDnXsyevBatched`, forms P′ = 2 Cocc Coccᵀ, reduces
 max|P′−P| over all entries and copies P′ back to the fixed input address.

@@ -76,7 +76,13 @@ __global__ void initial_density(int count, int n, const NDDOAtom* atoms,
         p[static_cast<std::size_t>(mu) * n + mu] = value;
     }
 }
-__global__ void prepare_metrics(NddoMetrics* m) {
+__global__ void prepare_metrics(NddoMetrics* m, int cap, double dtol,
+                                double etol, bool external) {
+    m->cap = cap;
+    m->dtol = dtol;
+    m->etol = etol;
+    m->external = external;
+    m->enabled = 1;
     m->iterations = 0;
     m->rotations = 0;
     m->rotation_error = false;
@@ -365,7 +371,8 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
     check_solver(cusolverDnSetStream(solver, stream));
 }
 
-void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
+void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream,
+                            int cap) {
     if (!matrices)
         throw std::logic_error("NDDO workspace was not built");
     result.converged = false;
@@ -394,7 +401,12 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream) {
             n_atoms, n, atoms, p, charge);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    prepare_metrics<<<1, 1, 0, stream>>>(metrics);
+    bool external = false;
+#ifndef ATV_GPU_HIP
+    external = !policies.empty();
+#endif
+    prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol,
+                                         criterion.energy_tol, external);
     ATV_CUDA_CHECK(cudaGetLastError());
     fock(frame, stream);
     // Do not enter a library eigen solve with failed pair data.

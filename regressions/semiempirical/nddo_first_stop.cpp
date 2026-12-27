@@ -3,6 +3,7 @@
 #include <limits>
 #include <stdexcept>
 #ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
 #include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
@@ -37,8 +38,80 @@ class Trace final : public backend::Component {
     }
 };
 
+#ifdef ATV_HAS_CUDA
+using ATV::Verdict;
+__global__ void vote(const ATV::ConvergenceMetrics* values, ATV::BigInt step,
+                     const int* enabled, Verdict* out, bool required) {
+    if (*enabled)
+        *out = !required || !isfinite(values->energy) ? Verdict::Stop
+               : step >= 4                            ? Verdict::Converged
+                                                      : Verdict::Continue;
+}
+
+class IterationPolicy final : public backend::Criterion {
+    bool required_, device_;
+
+  public:
+    IterationPolicy(bool required, bool device)
+        : required_(required), device_(device) {}
+    std::string name() const override { return required_ ? "fifth" : "guard"; }
+    bool contributes_to_convergence() const override { return required_; }
+    DevicePolicy device_policy() const override {
+        if (!device_)
+            return {};
+        return [required = required_](const ATV::ConvergenceMetrics* values,
+                                      ATV::BigInt step, const int* enabled,
+                                      Verdict* out, void* stream) {
+            vote<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+                values, step, enabled, out, required);
+        };
+    }
+    Verdict verdict(const backend::LoopState& state) override {
+        if (device_)
+            throw std::runtime_error("device policy was ignored");
+        return !required_             ? Verdict::Stop
+               : state.iteration >= 4 ? Verdict::Converged
+                                      : Verdict::Continue;
+    }
+};
+
+template <class Method>
+void check_policies(const char* name) {
+    for (bool device : {true, false}) {
+        for (bool required : {false, true}) {
+            auto frame = atv_reg_nddo_mopac::make_frame(
+                atv_reg_nddo_mopac::kMndoPins[2]);
+            IterationPolicy policy(required, device);
+            // Both SCF thresholds pass on the second iteration.
+            Method method{0, 1, 8, 1.e4, 1.e4};
+            method.add_criterion_ref(policy);
+            backend::Evaluate parent;
+            parent.on(ATV::evaluate::Phase::evaluate).add_ref(method);
+            parent.build();
+            try {
+                parent.run(frame);
+                if (!required || !method.converged()
+                    || method.last_result().iterations != 5)
+                    throw std::runtime_error("incorrect combined convergence");
+            } catch (const std::runtime_error&) {
+                if (required || method.converged()
+                    || method.stop_reason() != "guard"
+                    || method.last_result().iterations != 1
+                    || method.has_density())
+                    throw;
+            }
+            std::printf("%s device_policy=%d required=%d iterations=%d\n", name,
+                        device, required, method.last_result().iterations);
+        }
+    }
+}
+#endif
+
 template <class Method>
 void replay(const char* name) {
+#ifdef ATV_HAS_CUDA
+    check_policies<Method>(name);
+#endif
     for (const auto& geometry : atv_reg_nddo_mopac::kMndoPins) {
         auto frame = atv_reg_nddo_mopac::make_frame(geometry);
         Trace trace;

@@ -10,13 +10,34 @@
 
 namespace ATV::cuda::semiempirical::internal {
 namespace {
-__global__ void decide(NddoMetrics* m, NddoMetrics* checks, int cap,
-                       double dtol, double etol,
+__global__ void decide(NddoMetrics* m, NddoMetrics* checks,
                        cudaGraphConditionalHandle loop) {
-    m->decide(cap, dtol, etol);
+    m->decide(m->cap, m->dtol, m->etol);
+    m->decision = {};
+    m->decision.add(0, m->verdict, true);
+    if (m->external) {
+        m->values = {};
+        m->publish(m->values);
+    }
     if (checks)
         checks[m->iterations - 1] = *m;
-    cudaGraphSetConditional(loop, m->verdict == Verdict::Continue);
+    cudaGraphSetConditional(loop,
+                            !m->external && m->verdict == Verdict::Continue);
+}
+
+__global__ void enter_iteration(const NddoMetrics* m,
+                                cudaGraphConditionalHandle loop) {
+    cudaGraphSetConditional(loop, m->enabled);
+}
+
+__global__ void add_vote(NddoMetrics* m, std::size_t index, bool required,
+                         bool last) {
+    if (!m->enabled)
+        return;
+    m->decision.add(index, m->vote, required);
+    m->verdict = m->decision.result();
+    if (last)
+        m->enabled = m->verdict == Verdict::Continue;
 }
 
 // CUDA 13.0 XsyevBatched synchronizes its stream above this order,
@@ -224,7 +245,10 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     std::size_t count = 0;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
                                             &tails, nullptr, &count));
-    std::vector<cudaGraphNode_t> deps(tails, tails + count);
+    // start_jacobi is the single stream tail. Save it before ending capture.
+    if (count != 1)
+        throw std::logic_error("Unexpected Jacobi capture dependencies");
+    const auto dependency = tails[0];
     cudaGraph_t captured = nullptr;
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
     cudaGraphNodeParams sweep{};
@@ -234,7 +258,7 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     sweep.conditional.size = 1;
     cudaGraphNode_t node;
     ATV_CUDA_CHECK(
-        cudaGraphAddNode(&node, body, deps.data(), nullptr, count, &sweep));
+        cudaGraphAddNode(&node, body, &dependency, nullptr, count, &sweep));
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
         stream, sweep.conditional.phGraph_out[0], nullptr, nullptr, 0,
         cudaStreamCaptureModeThreadLocal));
@@ -304,14 +328,25 @@ void NddoWorkspace::invalidate_graph() noexcept {
     response_graph = nullptr;
 }
 
-void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
-                            int cap) {
-    if (checks && cap > check_capacity)
-        throw std::logic_error(
-            "Rebuild NDDO observers after increasing max_iter");
-    if (graph && x == frame.atoms.x && y == frame.atoms.y && z == frame.atoms.z
-        && captured_cap == cap && captured_density_tol == criterion.density_tol
-        && captured_energy_tol == criterion.energy_tol)
+void NddoWorkspace::setup(const cuda::Frame& frame, cudaStream_t stream,
+                          const Plan<cuda::Component>& plan, int cap,
+                          const std::vector<cuda::Criterion*>& criteria) {
+    setup_observers(plan, cap);
+    policies.clear();
+    host_poll = false;
+    if (criteria.empty() || criteria.front() != &criterion)
+        throw std::logic_error("CUDA NDDO requires its SCF criterion");
+    for (std::size_t i = 1; i < criteria.size(); ++i) {
+        policies.push_back({criteria[i]->device_policy(),
+                            criteria[i]->contributes_to_convergence(),
+                            criteria[i]});
+        host_poll |= !policies.back().enqueue;
+    }
+    capture(frame, stream);
+}
+
+void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
+    if (graph && x == frame.atoms.x && y == frame.atoms.y && z == frame.atoms.z)
         return;
     invalidate_graph();
     auto capture_loop = [&](cudaGraphExec_t& executable, bool response) {
@@ -327,8 +362,19 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
             params.conditional.type = cudaGraphCondTypeWhile;
             params.conditional.size = 1;
             cudaGraphNode_t node;
-            ATV_CUDA_CHECK(cudaGraphAddNode(&node, definition, nullptr, nullptr,
-                                            0, &params));
+            cudaGraphNode_t entry = nullptr;
+            if (!response) {
+                cudaKernelNodeParams gate{};
+                gate.func = reinterpret_cast<void*>(enter_iteration);
+                gate.gridDim = gate.blockDim = dim3(1);
+                void* args[] = {&metrics, &loop};
+                gate.kernelParams = args;
+                ATV_CUDA_CHECK(cudaGraphAddKernelNode(&entry, definition,
+                                                      nullptr, 0, &gate));
+            }
+            ATV_CUDA_CHECK(cudaGraphAddNode(&node, definition,
+                                            entry ? &entry : nullptr, nullptr,
+                                            entry ? 1 : 0, &params));
             ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
                 stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
                 cudaStreamCaptureModeThreadLocal));
@@ -341,9 +387,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
                     density(stream);
                     fock(frame, stream);
                     check(stream);
-                    decide<<<1, 1, 0, stream>>>(metrics, device_checks, cap,
-                                                criterion.density_tol,
-                                                criterion.energy_tol, loop);
+                    decide<<<1, 1, 0, stream>>>(metrics, device_checks, loop);
                     ATV_CUDA_CHECK(cudaGetLastError());
                 }
             } catch (...) {
@@ -370,8 +414,86 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream,
     x = frame.atoms.x;
     y = frame.atoms.y;
     z = frame.atoms.z;
-    captured_cap = cap;
-    captured_density_tol = criterion.density_tol;
-    captured_energy_tol = criterion.energy_tol;
+}
+
+// A DevicePolicy takes the iteration by value. With extra criteria, replay
+// one physical iteration per submission and publish only completed votes.
+// Device votes can run one submission ahead: the entry gate predicates
+// the entire next iteration off on a terminal vote. Host-only policies
+// require the completed metrics before the next iteration can be submitted.
+void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
+                           int cap) {
+    if (!graph || n_atoms != frame.n_atoms() || x != frame.atoms.x
+        || y != frame.atoms.y || z != frame.atoms.z
+        || (checks && cap > check_capacity))
+        throw std::logic_error(
+            "Rebuild CUDA NDDO after changing storage or observer capacity");
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    prepare(frame, stream, cap);
+    if (policies.empty()) {
+        ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
+        retrieve_metrics(ctx);
+    } else {
+        outstanding = 0;
+        terminal = false;
+        for (int step = 0; step < cap; ++step) {
+            {
+                std::unique_lock lock(mutex);
+                completed.wait(lock, [&] { return outstanding < 2; });
+                if (terminal)
+                    break;
+                ++outstanding;
+            }
+            ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
+            if (!host_poll) {
+                for (std::size_t i = 0; i < policies.size(); ++i) {
+                    const auto& policy = policies[i];
+                    policy.enqueue(&metrics->values, step, &metrics->enabled,
+                                   &metrics->vote, ctx.stream);
+                    add_vote<<<1, 1, 0, stream>>>(metrics, i + 1,
+                                                  policy.required,
+                                                  i + 1 == policies.size());
+                    ATV_CUDA_CHECK(cudaGetLastError());
+                }
+                ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->enabled,
+                                               &metrics->enabled, sizeof(int),
+                                               cudaMemcpyDeviceToHost, stream));
+            } else {
+                ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics,
+                                               sizeof(NddoMetrics),
+                                               cudaMemcpyDeviceToHost, stream));
+            }
+            ATV_CUDA_CHECK(cudaLaunchHostFunc(
+                stream,
+                [](void* data) {
+                    auto& w = *static_cast<NddoWorkspace*>(data);
+                    std::lock_guard lock(w.mutex);
+                    --w.outstanding;
+                    w.terminal = !w.host_metrics->enabled;
+                    w.completed.notify_one();
+                },
+                this));
+            if (host_poll) {
+                std::unique_lock lock(mutex);
+                completed.wait(lock, [&] { return outstanding == 0; });
+                lock.unlock();
+                // Criterion's empty policy selects host polling for the whole plan.
+                auto& m = *host_metrics;
+                const LoopState state{step, frame, ctx, m.values};
+                for (std::size_t i = 0; i < policies.size(); ++i)
+                    m.decision.add(i + 1, policies[i].criterion->verdict(state),
+                                   policies[i].required);
+                m.verdict = m.decision.result();
+                if (m.verdict != Verdict::Continue)
+                    break;
+            }
+        }
+        if (!host_poll)
+            retrieve_metrics(ctx);
+    }
+    result.iterations = host_metrics->iterations;
+    host_metrics->publish(*ctx.loop.metrics);
+    if (host_metrics->valid)
+        record_energy(host_metrics->energy);
 }
 } // namespace ATV::cuda::semiempirical::internal
