@@ -111,13 +111,13 @@ def main():
     occupations = {"ch2": (4, 2), "ch3": (4, 3), "nh2": (4, 3), "aminoalkoxy": (16, 15),
                    "aminoperoxy": (19, 18)}
     assert pins.keys() == occupations.keys()
+    triplet = av.AM1(multiplicity=3, device=args.device)
     if args.device == "cuda":
         # Only standalone AM1 admits the neutral CH2 triplet replayed below.
         with np.testing.assert_raises_regex(ValueError, "neutral closed-shell"):
             av.RM1(multiplicity=3, device="cuda")
         with np.testing.assert_raises_regex(ValueError, "zero charge"):
             av.AM1(charge=1, multiplicity=3, device="cuda")
-        triplet = av.AM1(multiplicity=3, device="cuda")
         with np.testing.assert_raises_regex(ValueError, "requires more electrons"):
             triplet.run(frame_for(dict(elements=["H"], coordinates_angstrom=[[0, 0, 0]])))
         with np.testing.assert_raises_regex(ValueError, "electron parity"):
@@ -126,9 +126,9 @@ def main():
         with np.testing.assert_raises_regex(ValueError, "at most 32 orbitals"):
             triplet.run(frame_for(dict(elements=large["elements"] + ["H"],
                                        coordinates_angstrom=large["coordinates_angstrom"] + [[7, 1, 0]])))
-        evaluation = av.Evaluate(device="cuda", units="metal").set_evaluator(triplet)
-        with np.testing.assert_raises_regex(ValueError, "requires standalone run or forces"):
-            evaluation.run(frame_for(pins["ch2"]))
+    evaluation = av.Evaluate(device=args.device, units="metal").set_evaluator(triplet)
+    with np.testing.assert_raises_regex(ValueError, "requires standalone run or forces"):
+        evaluation.run(frame_for(pins["ch2"]))
     for name, pin in pins.items():
         assert (pin["alpha"], pin["beta"]) == occupations[name]
         replay(name, pin, 1 + pin["alpha"] - pin["beta"], args.device)

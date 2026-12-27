@@ -123,6 +123,7 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
                  bool accumulate) override;
 
   private:
+    void validate_nested_() const override;
     void sync_engine_();
     std::unique_ptr<NDDOSolver> engine_;
 };
