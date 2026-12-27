@@ -214,6 +214,15 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
         std::span<const double>(stress.data(), stress.size()));
 }
 
+template <class Spectrum>
+auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method,
+                      nb::object frame) {
+    auto ref = borrow_molpy_frame(frame);
+    auto work = periodic_frame(*ref);
+    nb::gil_scoped_release release;
+    return self.compute(method, work);
+}
+
 } // namespace
 #endif // ATV_HAS_PW
 
@@ -518,16 +527,9 @@ void bind_pw(nb::module_& m) {
         .def_rw("kfrac", &Bands::kfrac)
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Set the diamond path with shared segment endpoints.")
-        .def(
-            "compute",
-            [](const Bands& self, const PW& method, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = periodic_frame(*ref);
-                nb::gil_scoped_release release;
-                return self.compute(method, work);
-            },
-            nb::arg("method"), nb::arg("frame"),
-            "Run SCF and compute the BandsResult on its frozen potential.");
+        .def("compute", compute_spectrum<Bands>, nb::arg("method"),
+             nb::arg("frame"),
+             "Run SCF and compute the BandsResult on its frozen potential.");
 
     using ATV::cpu::pw::Dos;
     nb::class_<Dos>(m, "Dos",
@@ -539,16 +541,9 @@ void bind_pw(nb::module_& m) {
         .def_rw("n_bins", &Dos::n_bins)
         .def_rw("e_min_ry", &Dos::e_min_ry)
         .def_rw("e_max_ry", &Dos::e_max_ry)
-        .def(
-            "compute",
-            [](const Dos& self, const PW& method, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = periodic_frame(*ref);
-                nb::gil_scoped_release release;
-                return self.compute(method, work);
-            },
-            nb::arg("method"), nb::arg("frame"),
-            "Run SCF and compute the DosResult on its frozen potential.");
+        .def("compute", compute_spectrum<Dos>, nb::arg("method"),
+             nb::arg("frame"),
+             "Run SCF and compute the DosResult on its frozen potential.");
 
 #else
     (void)m;
