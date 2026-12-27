@@ -49,6 +49,7 @@ struct XCName {
 /// Order is the table's published order and is what the diagnostics list.
 inline constexpr XCName kXCNames[] = {
     {"LSDA", ATV::cpu::xc::XCType::LSDA},
+    {"PZ81", ATV::cpu::xc::XCType::PZ81},
     {"PBE", ATV::cpu::xc::XCType::PBE},
     {"PBEsol", ATV::cpu::xc::XCType::PBEsol},
     {"RevPBE", ATV::cpu::xc::XCType::RevPBE},
