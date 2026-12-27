@@ -64,6 +64,12 @@ previous energy intact. Use `frozen=0`. See the
 
 ::: ATV::cpu::scf::CCSDResult
 
+UHF starts from Hcore by default. Select `method.init_guess = "minao"`
+in Python or `method.init_guess = ATV::cpu::scf::InitGuess::MINAO` in C++
+before calling `run(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
+shows how to inspect both spin densities with `method.initial_density(frame)`,
+read the first energy and interpret the projected charge.
+
 ::: ATV::cpu::scf::MomStyle
 
 ::: ATV::cpu::scf::DeltaScfResult

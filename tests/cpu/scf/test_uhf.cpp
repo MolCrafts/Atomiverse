@@ -33,6 +33,34 @@ TEST(UHF, ConstructorDefaultsChargeToleranceAndIterationCap) {
     EXPECT_EQ(uhf.max_iter, 100);
 }
 
+TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels) {
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 11;
+    UHF sodium{BasisSet::Pople631G, 6, 5};
+    sodium.init_guess = ATV::cpu::scf::InitGuess::MINAO;
+    ATV::cpu::scf::RealMatrix overlap;
+    const auto seed = sodium.initial_density(frame, &overlap);
+    ASSERT_TRUE(seed.has_alpha && seed.has_beta);
+    // PySCF 2.15.1, minao-second-row line 2, normalized 1s.
+    EXPECT_NEAR(seed.P_alpha(0, 0) * overlap(0, 0), 1.0568334711605107, 1e-9);
+    EXPECT_DOUBLE_EQ(seed.P_alpha(0, 0), seed.P_beta(0, 0));
+    frame.span(ATV::kAtom_atomic_number)[0] = 1;
+    UHF hydrogen{BasisSet::STO3G, 1, 0};
+    hydrogen.init_guess = sodium.init_guess;
+    EXPECT_DOUBLE_EQ(hydrogen.initial_density(frame).P_beta(0, 0), 0.);
+}
+
+TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace) {
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 1;
+    const UHF wrong{BasisSet::STO3G, 1, 1};
+    EXPECT_THROW(wrong.initial_density(frame), std::invalid_argument);
+    UHF hydrogen{BasisSet::STO3G, 1, 0};
+    hydrogen.init_guess = ATV::cpu::scf::InitGuess::MINAO;
+    hydrogen.lindep_threshold = 2.0;
+    EXPECT_THROW(hydrogen.initial_density(frame), std::runtime_error);
+}
+
 TEST(UHF, NameIsUhf) {
     const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
                   /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};

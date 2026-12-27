@@ -13,7 +13,7 @@ namespace ATV::cpu::scf::internal::exact_jk_detail {
 
 namespace {
 template <int M>
-void contract_dense(int n, int rank, int ranks, const std::vector<double>& eri,
+void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                     int mk, const double* pj, const double* pk,
                     const double* sk, std::vector<std::vector<double>>& js,
                     std::vector<std::vector<double>>& ks) {
@@ -148,7 +148,7 @@ void contract_dense(int n, int rank, int ranks, const std::vector<double>& eri,
 } // namespace
 
 bool try_contract_dense_cache(int n, int rank, int ranks,
-                              const std::vector<double>& eri, int mj, int mk,
+                              std::span<const double> eri, int mj, int mk,
                               const double* pj, const double* pk,
                               const double* sk,
                               std::vector<std::vector<double>>& js,
