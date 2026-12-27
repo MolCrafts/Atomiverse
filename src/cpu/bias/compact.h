@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <typeinfo>
 #include <vector>
 
@@ -195,13 +196,15 @@ struct TuplePositions {
 inline thread_local TuplePositions tuple_positions{};
 
 template <int N>
-Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
-              std::uint64_t& revision, bool derivatives) {
+[[gnu::always_inline]] inline Tuple
+compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
+        std::uint64_t& revision, bool derivatives,
+        const Block* block = nullptr) {
     if (!revision)
         throw std::runtime_error("CV: build() not called");
     if (revision != frame.row_revision())
         resolve(frame, tags, rows, revision);
-    const auto& atoms = frame.block(kAtom_x.block);
+    const auto& atoms = block ? *block : frame.block(kAtom_x.block);
     auto& columns = tuple_positions;
     if (columns.revision != revision || columns.owner != &atoms
         || columns.generation != atoms.generation())
@@ -248,24 +251,28 @@ struct BuiltinCV {
         const auto& type = typeid(cv);
         if (type == typeid(DistanceCV))
             visit_tuple(static_cast<const DistanceCV&>(cv).tags_,
-                        evaluate<DistanceCV>);
+                        std::type_identity<DistanceCV>{});
         else if (type == typeid(AngleCV))
             visit_tuple(static_cast<const AngleCV&>(cv).tags_,
-                        evaluate<AngleCV>);
+                        std::type_identity<AngleCV>{});
         else if (type == typeid(DihedralCV))
             visit_tuple(static_cast<const DihedralCV&>(cv).tags_,
-                        evaluate<DihedralCV>);
+                        std::type_identity<DihedralCV>{});
         else
             return false;
         return true;
     }
 
-  private:
     template <class CV>
-    static Tuple evaluate(const CollectiveVariable& base, const Frame& frame,
-                          bool derivatives) {
+    static constexpr int count = std::extent_v<decltype(CV::tags_)>;
+
+    template <class CV>
+    [[gnu::always_inline]] static inline Tuple
+    evaluate(const CollectiveVariable& base, const Frame& frame,
+             bool derivatives, const Block& atoms) {
         const auto& cv = static_cast<const CV&>(base);
-        return compact(frame, cv.tags_, cv.rows_, cv.revision_, derivatives);
+        return compact(frame, cv.tags_, cv.rows_, cv.revision_, derivatives,
+                       &atoms);
     }
 };
 } // namespace ATV::cpu::bias::internal

@@ -51,9 +51,12 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 // retains its value and zero gradients, as in the dense CV protocol.
 template <bool CrossProductAngle = false, int N, class MinImage,
           class TorsionSine = decltype(nullptr)>
-ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
-                        bool derivatives, Geometry& out,
-                        TorsionSine torsion_sine = nullptr) {
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
+[[gnu::always_inline]]
+#endif
+ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
+                               bool derivatives, Geometry& out,
+                               TorsionSine torsion_sine = nullptr) {
     static_assert(N >= 2 && N <= 4);
     auto& a = out.offset[0];
     auto& b = out.offset[2];
