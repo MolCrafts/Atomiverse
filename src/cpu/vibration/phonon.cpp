@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/units/frame.h"
 
 #include <limits>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -43,8 +44,24 @@ PhononResult Phonon::run(cpu::Frame& unit) {
 
     const int n_disp = 6 * n_atoms;
     setup_pass(*work);
-    for (int d = 0; d < n_disp; ++d)
-        step_once(d);
+    const auto sweep = [&](double h) {
+        workspace_->displacement = h;
+        for (int d = 0; d < n_disp; ++d)
+            step_once(d);
+    };
+    if (richardson_) {
+        sweep(2 * displacement_);
+        // Keep the coarse estimate in the unused mass-weighting buffer
+        // until finalize. Both sweeps reference the same cached geometry.
+        std::swap(workspace_->hessian, workspace_->hessian_mw);
+    }
+    sweep(displacement_);
+    if (richardson_) {
+        auto& fine = workspace_->hessian;
+        const auto& coarse = workspace_->hessian_mw;
+        for (std::size_t i = 0; i < fine.size(); ++i)
+            fine.data()[i] += (fine.data()[i] - coarse.data()[i]) / 3;
+    }
     step_once(n_disp); // finalize: symmetrize, mass-weight, diagonalize
     teardown_pass();
 

@@ -45,9 +45,8 @@ namespace vib {
 
 /// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
 ///
-/// Termination is a fixed \(6N_\mathrm{sc}\) displacement budget + one finalize
-/// pass (same budget shape as `Hessian`). Parameters are constructor args and
-/// public members — no `PhononConfig` bag.
+/// Each sweep has a fixed \(6N_\mathrm{sc}\) displacement budget. One finalize
+/// pass follows the last sweep.
 class Phonon : public Driver<ATV::vib::Phase> {
   public:
     /// @brief Finite displacements require the complete supercell on each rank.
@@ -68,9 +67,11 @@ class Phonon : public Driver<ATV::vib::Phase> {
     /// @param nb_ Repeats along b [dimensionless].
     /// @param nc_ Repeats along c [dimensionless].
     /// @param displacement Positive finite Cartesian step [Å].
+    /// @param richardson Combine steps h and 2h for fourth-order accuracy.
     Phonon(int na_, int nb_, int nc_,
-           double displacement = kHessianStepAngstrom)
-        : na(na_), nb(nb_), nc(nc_) {
+           double displacement = kHessianStepAngstrom, bool richardson = false)
+        : na(na_), nb(nb_), nc(nc_), displacement_(displacement),
+          richardson_(richardson) {
         this->set_units("metal");
         if (na < 1 || nb < 1 || nc < 1)
             throw std::invalid_argument(
@@ -78,7 +79,9 @@ class Phonon : public Driver<ATV::vib::Phase> {
         if (!std::isfinite(displacement) || displacement <= 0)
             throw std::invalid_argument(
                 "Phonon: displacement must be positive and finite in Angstrom");
-        workspace_->displacement = displacement;
+        if (richardson && !std::isfinite(2 * displacement))
+            throw std::invalid_argument(
+                "Phonon: twice the displacement must be finite");
         // Structural FD chain (no molecular TR diagonalizer / thermochem).
         this->bind_defaults(ReferenceGeometry{workspace_.get()});
         this->bind_defaults(DisplaceStep{workspace_.get()});
@@ -127,6 +130,8 @@ class Phonon : public Driver<ATV::vib::Phase> {
     }
 
   private:
+    double displacement_;
+    bool richardson_;
     std::unique_ptr<HessianWorkspace> workspace_{
         std::make_unique<HessianWorkspace>()};
     PhononResult last_result_;

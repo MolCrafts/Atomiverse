@@ -62,19 +62,19 @@ def chain(n):
     return unit
 
 
-def driver(na=4, nb=1):
-    phonon = av.Phonon(na=na, nb=nb)
+def driver(na=4, nb=1, **options):
+    phonon = av.Phonon(na=na, nb=nb, **options)
     phonon.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     phonon.set_neighbor(NeighborList(96.0, 0.3))
     return phonon
 
 
-def check_spectrum(actual, expected):
+def check_spectrum(actual, expected, rtol=1e-6):
     expected = np.asarray(expected)
     assert actual.shape == expected.shape
     zero = expected == 0
     np.testing.assert_allclose(actual[zero], 0, atol=1e-4)
-    np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-6, atol=0)
+    np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=rtol, atol=0)
 
 
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
@@ -110,6 +110,34 @@ def test_crystal_spectrum(n, expected):
     for key, before in columns.items():
         np.testing.assert_array_equal(unit["atoms"][key], before)
     np.testing.assert_array_equal(unit.box.matrix, box)
+
+
+@pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
+def test_refined_force_constants(n, expected):
+    # Diagonal entries of K from analytic_chain.py (Python 3.12.3).
+    spring = np.diag(
+        [0.003350315552562333, 0.0006479570338544173, 0.0006479570338544173]
+    )
+    count = 4 * n
+    identity = np.eye(count)
+    neighbors = np.roll(identity, 1, axis=1) + np.roll(identity, -1, axis=1)
+    hessian = np.kron(2 * identity - neighbors, spring)
+    folded = sorted(expected[0] + 2 * expected[2] + expected[3])
+    unit = chain(n)
+    path = av.PhononDispersion()
+    path.qfrac = Q
+    phonon = driver(displacement=2**-14, richardson=True)
+    for _ in range(2):
+        result = phonon.run(unit)
+        np.testing.assert_allclose(result.hessian, hessian, atol=2e-13, rtol=0)
+        check_spectrum(result.frequencies, folded, rtol=1e-9)
+        check_spectrum(path.compute(result, unit).frequencies_cm, expected, rtol=1e-9)
+
+
+@pytest.mark.parametrize("step", [0, -0.1, np.inf, np.nan])
+def test_invalid_displacement(step):
+    with pytest.raises(ValueError, match="displacement"):
+        av.Phonon(displacement=step)
 
 
 def test_unsigned_image_fails_between_grid_points():

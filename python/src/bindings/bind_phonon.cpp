@@ -36,8 +36,8 @@ struct PhononHandle {
     bool built = false;
     std::mutex running;
 
-    PhononHandle(int a, int b, int c, double displacement)
-        : driver(a, b, c, displacement) {}
+    PhononHandle(int a, int b, int c, double displacement, bool richardson)
+        : driver(a, b, c, displacement, richardson) {}
 
     Phonon& configurable() {
         if (built)
@@ -111,11 +111,13 @@ void bind_phonon(nb::module_& m) {
                                     "Periodic finite differences in metal "
                                     "units. Configure before the first run.");
     phonon
-        .def(nb::init<int, int, int, double>(), nb::arg("na") = 1,
+        .def(nb::init<int, int, int, double, bool>(), nb::arg("na") = 1,
              nb::arg("nb") = 1, nb::arg("nc") = 1,
              nb::arg("displacement") = kHessianStepAngstrom,
+             nb::arg("richardson") = false,
              "Use a positive finite displacement in Angstrom on either side of "
-             "equilibrium.")
+             "equilibrium. Set richardson=True to include twice that step and "
+             "cancel the leading error.")
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
              "Masses follow atomic_number (Z=1..18).");

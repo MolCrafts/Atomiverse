@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
@@ -13,4 +14,21 @@ TEST(HessianAccumulator, ProvidesHessianIsTrue) {
     ATV::cpu::vib::HessianWorkspace ws;
     ATV::cpu::vib::HessianAccumulator acc{&ws};
     EXPECT_TRUE(acc.provides_hessian());
+}
+
+TEST(HessianAccumulator, LaunchDividesForceDifferenceByFullSeparation) {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    cpu::Context ctx;
+    cpu::vib::HessianWorkspace ws;
+    ws.displacement = 0.125;
+    ws.allocate(1);
+    cpu::vib::HessianAccumulator acc{&ws};
+    frame.span(kAtom_fx)[0] = 1;
+    frame.span(kAtom_fy)[0] = 0;
+    frame.span(kAtom_fz)[0] = 0;
+    acc.launch({ctx, frame, 0, 0});
+    frame.span(kAtom_fx)[0] = 2;
+    acc.launch({ctx, frame, 0, 1});
+    EXPECT_DOUBLE_EQ(ws.hessian(0, 0), 4);
 }
