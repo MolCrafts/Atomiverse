@@ -762,7 +762,9 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
             "implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "NEVPT2::run");
     const auto* cache = mf.post_hf_coulomb_cache_();
-    if (!cache || !cache->expand_unscreened_coulomb(mf.ints_ERI_))
+    if (!cache
+        || !cache->expand_unscreened_coulomb(mf.ints_ERI_,
+                                             mf.integral_view_().spherical()))
         mf.materialize_eri_();
     using Reference = CASSCF<Method>;
     Reference reference(mf, ncas, nelecas, std::max(mf.tol, 1e-8), 50);

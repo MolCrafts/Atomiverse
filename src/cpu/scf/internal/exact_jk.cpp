@@ -51,11 +51,10 @@ double resident_mb() {
 }
 // Visit each symmetry-unique AO quartet once. Block-pair order is not AO-pair
 // order, so only a diagonal block quartet needs the ab >= cd filter.
-// `bound(bra, ket)` scales the Schwarz product by the largest density element
-// the quartet can touch (1 for cache construction).
-template <typename Consume, typename Bound>
+// The cache and its complement use opposite selections on the same bounds.
+template <typename Consume, typename Select>
 void visit_quartets(const ShellBlockPairList& pairs, int left,
-                    Consume&& consume, Bound&& bound, double omega,
+                    Consume&& consume, Select&& select, double omega,
                     const std::vector<RealMatrix>* transforms = nullptr,
                     const std::vector<int>* starts = nullptr) {
     const auto& bra = pairs.pairs[left];
@@ -67,7 +66,7 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
         const auto& ket = pairs.pairs[right];
         // erf(ω r)/r ≤ 1/r in Fourier space, so Coulomb Schwarz bounds the
         // attenuated quartets too.
-        if (bra.schwarz * ket.schwarz * bound(bra, ket) < pairs.threshold)
+        if (!select(bra, ket))
             continue;
         const auto& C = pairs.blocks[ket.si];
         const auto& D = pairs.blocks[ket.sj];
@@ -276,8 +275,9 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                     offset += ns;
                 }
             }
-            const auto unit = [](const ShellBlockPair&, const ShellBlockPair&) {
-                return 1.0;
+            const auto retained = [&](const ShellBlockPair& a,
+                                      const ShellBlockPair& b) {
+                return a.schwarz * b.schwarz >= pairs_.threshold;
             };
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
@@ -290,7 +290,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                         eri_[pair_index(pair_index(a, b), pair_index(c, d))] =
                             v;
                     },
-                    unit, omega_, transforms.empty() ? nullptr : &transforms,
+                    retained, omega_,
+                    transforms.empty() ? nullptr : &transforms,
                     transforms.empty() ? nullptr : &starts);
         }
     } else {
@@ -316,16 +317,20 @@ std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
     return pairs_.threshold * max_schwarz;
 }
 
-bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri) const {
-    const auto blocks = pairs_.blocks.size();
-    if (!cached() || omega_ != 0
-        || pairs_.pairs.size() != blocks * (blocks + 1) / 2)
+bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri,
+                                        bool spherical) const {
+    if (!cached() || omega_ != 0)
         return false;
-    // visit_quartets uses unit density bounds when filling the cache.
-    // The smallest product is the smallest retained pair bound squared.
-    for (const auto& pair : pairs_.pairs)
-        if (pair.schwarz * pair.schwarz < pairs_.threshold)
-            return false;
+    const auto blocks = pairs_.blocks.size();
+    const bool complete =
+        pairs_.pairs.size() == blocks * (blocks + 1) / 2
+        && std::all_of(
+            pairs_.pairs.begin(), pairs_.pairs.end(), [&](const auto& pair) {
+                return pair.schwarz * pair.schwarz >= pairs_.threshold;
+            });
+    // Omitted spherical quartets need the original shell transforms.
+    if (!complete && spherical)
+        return false;
     const auto n = static_cast<std::size_t>(n_);
     eri.resize({n, n, n, n});
 #ifdef _OPENMP
@@ -338,6 +343,36 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri) const {
             if (i != j)
                 std::copy_n(row, n * n, &eri(j, i, 0, 0));
         }
+    if (complete)
+        return true;
+
+    // Reconstruct the canonical list, marking absent pairs with zero. The
+    // cache owns the primitive data referenced by these shell descriptors.
+    ShellBlockPairList all;
+    all.blocks = pairs_.blocks;
+    all.pairs.resize(blocks * (blocks + 1) / 2);
+    for (int i = 0; i < static_cast<int>(blocks); ++i)
+        for (int j = 0; j <= i; ++j)
+            all.pairs[pair_index(i, j)] = {i, j, 0};
+    for (const auto& pair : pairs_.pairs)
+        all.pairs[pair_index(pair.si, pair.sj)] = pair;
+    const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
+        return a.schwarz == 0 || b.schwarz == 0
+               || a.schwarz * b.schwarz < pairs_.threshold;
+    };
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int left = 0; left < static_cast<int>(all.pairs.size()); ++left)
+        visit_quartets(
+            all, left,
+            [&](int a, int b, int c, int d, double value) {
+                eri(a, b, c, d) = eri(b, a, c, d) = eri(a, b, d, c) =
+                    eri(b, a, d, c) = value;
+                eri(c, d, a, b) = eri(d, c, a, b) = eri(c, d, b, a) =
+                    eri(d, c, b, a) = value;
+            },
+            omitted, 0);
     return true;
 }
 

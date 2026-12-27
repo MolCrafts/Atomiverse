@@ -131,18 +131,23 @@ TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis) {
     ints.ERI = {};
     internal::ExactJK engine;
     engine.prepare(ints.view(), 4000);
-    ASSERT_TRUE(engine.expand_unscreened_coulomb(ints.ERI));
+    ASSERT_TRUE(
+        engine.expand_unscreened_coulomb(ints.ERI, ints.view().spherical()));
     ASSERT_EQ(reference.shape(), ints.ERI.shape());
     EXPECT_LT(xt::amax(xt::abs(reference - ints.ERI))(), 1e-12);
 }
 
-TEST(ExactJK, ExpandUnscreenedCoulombRejectsOmittedPairs) {
-    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0,
-                                     false);
+TEST(ExactJK, ExpandUnscreenedCoulombCompletesScreenedQuartets) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G, 0, true);
+    auto reference = std::move(ints.ERI);
+    ints.ERI = {};
     internal::ExactJK engine;
-    engine.prepare(ints.view(), 4000);
-    EXPECT_FALSE(engine.expand_unscreened_coulomb(ints.ERI));
+    engine.prepare(ints.view(), 4000, false, 0, 0.2);
+    ASSERT_FALSE(engine.expand_unscreened_coulomb(ints.ERI, true));
     EXPECT_EQ(ints.ERI.size(), 0u);
+    ASSERT_TRUE(engine.expand_unscreened_coulomb(ints.ERI, false));
+    ASSERT_EQ(reference.shape(), ints.ERI.shape());
+    EXPECT_LT(xt::amax(xt::abs(reference - ints.ERI))(), 1e-12);
 }
 
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {

@@ -642,9 +642,12 @@ and `_norm_to_energy`. The dense determinant implementation evaluates the
 same projectors directly. The orbital loop uses a BFGS inverse Hessian
 update on the independent rotations, with a maximum rotation of 0.2 rad
 per pair. Only the leading index of (pk|ij) needs virtuals in the gradient,
-so three AO indices contract into the core and active space first. An RHF
-Coulomb cache is used only if it contains every pair and its smallest
-Schwarz product passes the quartet screen.
+so three AO indices contract into the core and active space first. For Cartesian
+orbitals, expand the RHF Coulomb cache and evaluate only the missing
+quartets (a discarded shell pair or a Schwarz product below the cutoff).
+This visits O(shell pairs²) bounds and restores all eight ERI permutations
+without repeating retained integrals. A screened spherical cache still
+requires the full working-basis transform.
 
 After convergence, diagonalize the inactive and external Fock blocks
 separately using the spin-summed CAS density. A complete active space is
