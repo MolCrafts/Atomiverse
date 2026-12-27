@@ -341,6 +341,37 @@ class TestUHF:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_b2plyp_water(self) -> None:
+        frame = _h2o_pyscf_frame()
+        method = RKS("STO-3G", "B2PLYP", tol=1e-12)
+        result = method.b2plyp(frame)
+        assert method.converged()
+        assert result.frozen == 0 and not result.ri
+        # PySCF 2.15.1, regressions/scf/rks/REFERENCE.md
+        full = result.e_corr_os + result.e_corr_ss
+        assert method.energy() == pytest.approx(-75.198832360592, abs=1e-6, rel=0)
+        assert result.e_corr_os == pytest.approx(-0.042201144205, abs=1e-6, rel=0)
+        assert result.e_corr_ss == pytest.approx(-0.002525235581, abs=1e-6, rel=0)
+        assert full == pytest.approx(-0.044726379786, abs=1e-6, rel=0)
+        assert result.e_corr == pytest.approx(-0.012076122542, abs=1e-6, rel=0)
+        assert result.e_tot == pytest.approx(-75.210908483134, abs=1e-6, rel=0)
+        assert abs(result.e_corr - 0.27 * full) < 1e-12
+        assert abs(result.e_tot - method.energy() - result.e_corr) < 1e-12
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.e_tot) < 1e-12
+
+    def test_b2plyp_rejects_other_functionals(self) -> None:
+        with pytest.raises(ValueError, match="B2PLYP"):
+            RKS("STO-3G", "B3LYP").b2plyp(_h2o_pyscf_frame())
+
+    def test_b2plyp_requires_convergence(self) -> None:
+        frame = _h2o_pyscf_frame()
+        frame.meta["energy"] = 1.0
+        method = RKS("STO-3G", "B2PLYP", max_iter=1)
+        with pytest.raises(ValueError, match="did not converge"):
+            method.b2plyp(frame)
+        assert not method.converged()
+        assert frame.meta["energy"] == 1.0
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
 

@@ -396,17 +396,17 @@ E_{\mathrm{xc}}
 Concrete public API (no Config bag, no factory):
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B2PLYP);
-const double a_c = cpu::scf::hybrid_pt2_fraction(cpu::scf::XCType::B2PLYP);
-rks.mp2_os_scale = a_c;
-rks.mp2_ss_scale = a_c;
-auto dh = rks.mp2(frame);   // dh.e_tot [Ha] = E_KS + a_c * E_MP2
+const auto xc = ATV::cpu::xc::XCType::B2PLYP;
+ATV::cpu::scf::RKS rks(ATV::cpu::scf::BasisSet::STO3G, xc);
+ATV::cpu::scf::MP2<decltype(rks)> mp2{rks};
+mp2.os_scale = mp2.ss_scale = ATV::cpu::xc::hybrid_pt2_fraction(xc);
+auto dh = mp2.run(frame);   // dh.e_tot [Ha] = E_KS + a_c * E_MP2
 ```
 
 - Hybrid KS semi-local part: `0.47 * B88 + 0.73 * LYP` via `evaluate_xc`.
 - Exact exchange fraction: `hybrid_exchange_fraction(B2PLYP) = 0.53`.
 - PT2 scale: `hybrid_pt2_fraction(B2PLYP) = 0.27`, applied through
-  `mp2_os_scale` / `mp2_ss_scale` so both spin channels share a_c.
+  `os_scale` / `ss_scale` so both spin channels share a_c.
 - MP2 is the closed-shell canonical RMP2 kernel on the converged KS orbitals
   and orbital energies (same composition as offline PySCF `mp.MP2(mf)`).
 
@@ -482,6 +482,21 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 }
 ```
 
+#### Python replay with PySCF 2.15.1
+
+Run `python -B tools/pyscf_oracle/pin_scf.py b2plyp --geom water --basis sto-3g --conv-tol 1e-12`
+with one OpenMP and BLAS thread. PySCF 2.15.1 printed these Hartree values
+for the same input (`dft/rks.py:get_veff`, then `mp/mp2.py:kernel`).
+
+```json
+{"e_ks_ha":-75.19883236059154,"e_corr_os_ha":-0.042201144205103805,"e_corr_ss_ha":-0.002525235581344494,"e_corr_mp2_ha":-0.0447263797864483,"e_corr_ha":-0.012076122542341042,"e_tot_ha":-75.21090848313388}
+```
+
+The [Python example](../../../docs/user-guide/python.md) uses
+`RKS.b2plyp(frame)` with `tol=1e-12`. Check each energy within 1e-6 Ha
+and both identities below within 1e-12 Ha. The electronic Frame holds
+the correlated total in eV.
+
 ### Tolerance and its rationale
 
 **1 × 10⁻⁶ Ha** on e_ks, e_mp2 (unscaled), a_c·E_MP2, and e_tot. Job gate for
@@ -491,8 +506,8 @@ energy to micro-Hartree.
 
 ### What is checked
 
-`cpu::scf::RKS{XCType::B2PLYP}` with `mp2_os_scale = mp2_ss_scale = 0.27` and
-`mp2(frame)` converges the hybrid KS reference, reports finite energies, and
+`MP2<RKS>` with `os_scale = ss_scale = 0.27` and
+`mp2.run(frame)` converges the hybrid KS reference, reports finite energies, and
 matches the pinned e_ks / unscaled MP2 / PT2 / e_tot within 1e-6 Ha.
 Reconstructs `e_corr == a_c * (e_corr_os + e_corr_ss)` and
 `e_tot == e_ks + e_corr`.

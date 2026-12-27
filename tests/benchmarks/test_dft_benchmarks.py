@@ -175,3 +175,21 @@ def test_uks_tddft_standalone_report_uses_its_catalog_entry(monkeypatch, tmp_pat
     assert entry["id"] == "excited-states.uks-tddft"
     assert entry["chapter"] == "excited-states.md" and entry["scope"]
     assert entry["cpu"] == "implemented" and entry["cuda"] == "not_implemented"
+
+
+def test_b2plyp_requires_both_energy_stages():
+    from benchmarks.scf.bench_b2plyp import SPEC
+
+    (item,) = SPEC.rows
+    assert item.capability == "dft.b2plyp.energy"
+    assert item.model["pyscf_xc"] == "0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP"
+    assert [len(s.atomic_numbers) for s in item.systems] == [3, 24, 48]
+    assert {check.observable: check.atol for check in item.checks} == {
+        "energy_hartree": 1e-6,
+        "ks_hartree": 1e-6,
+        "mp2_hartree": 1e-6,
+        "pt2_hartree": 1e-6,
+    }
+    assert {p.id for p in item.participants if p.required} == {"atv.cpu", "pyscf.cpu"}
+    with pytest.raises(ValueError, match="unsupported"):
+        row("UKS", "B2PLYP", "double_hybrid", ["water"])

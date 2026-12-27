@@ -129,12 +129,12 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 ### Implementation
 
 ```cpp
-using ATV::cpu::scf::XCType;
+using ATV::cpu::xc::XCType;
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, XCType::B2PLYP};
 rks.tol = 1e-10;
 rks.max_iter = 100;
 
-const double a_c = ATV::cpu::scf::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
+const double a_c = ATV::cpu::xc::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
 ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
 mp_corr.os_scale = a_c;
 mp_corr.ss_scale = a_c;
@@ -159,7 +159,7 @@ Functional metadata (no bag type):
 | `rks.h` | `RKS` ctor / `XCType` latch |
 | `xc_functional.h` | `XCType::B2PLYP`, hybrid/PT2 fractions, `evaluate_xc` |
 | `post_hf.h` | `MP2<Method>`, `os_scale` / `ss_scale` |
-| `src/cpu/scf/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
+| `src/cpu/xc/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
 
 ### Validation (vs PySCF)
 
