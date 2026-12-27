@@ -170,7 +170,13 @@ __global__ void volumes_kernel(Grid g, double range, double diagonal,
                     atomicMin(collision + row, j);
                     continue;
                 }
-                if (r2 > range * range)
+                // At |dx| >= L, shifting that image one period toward
+                // the origin is at least as close everywhere inside
+                // the self-image cuboid. Exclude even exact tangencies
+                // to avoid spurious sliver faces in thin boxes.
+                if (fabs(a.v[0]) >= g.length.v[0]
+                    || fabs(a.v[1]) >= g.length.v[1]
+                    || fabs(a.v[2]) >= g.length.v[2] || r2 > range * range)
                     continue;
                 int slot = atomicAdd(&count, 1);
                 if (slot < max_planes)

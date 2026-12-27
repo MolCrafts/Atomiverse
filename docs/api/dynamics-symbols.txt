@@ -94,3 +94,4 @@
 ::: ATV::cuda::PairLJCutCoulLong
 ::: ATV::cuda::path::Dimer
 ::: ATV::cuda::PimInducedDipole
+::: ATV::cuda::VoronoiVolume

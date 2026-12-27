@@ -316,7 +316,7 @@ print("Python", python_version(), "closed-form geometry")
 print("FCC sites", 4 * 2**3, "site_A3", a**3 / 4, "box_A3", (2 * a)**3)
 print("unequal_A3", *volumes, "box_A3", sum(gaps) * 16)
 PY
-python3 -m pytest -q python/tests/test_voronoi_volume.py
+python3 -m pytest -q python/tests/{test_voronoi_volume,test_cuda_voronoi_volume}.py
 ```
 
 ```text
@@ -328,6 +328,34 @@ unequal_A3 56 40 64 box_A3 160
 Require positive volumes, every FCC site within 1e-9 relative and each
 box sum within 1e-10 relative (zero absolute tolerance). Each unequal
 site must match within 1e-9 Å³ absolute for all six row permutations.
+
+### Device geometry replay
+
+Use `VoronoiVolume(device="cuda").volumes(frame)` on the same inputs.
+Check every site against CPU at 1e-9 relative with zero absolute tolerance,
+including a shuffled FCC cell, distorted FCC and an irregular rectangular
+cell (seeds and coordinates in `test_cuda_voronoi_volume.py`). For a negative
+control move the middle slab site to 2.1 Å. The volumes become 56.8, 40
+and 63.2 Å³, so the original per-row check fails while the sum stays 160 Å³.
+
+A CUDA block builds one cell. Periodic bins supply image displacements
+\(d\) within an expanding radius, initially 2.2 times the mean spacing
+\((V/N)^{1/3}\) or the coincidence threshold, whichever is larger. Within
+the self-image cuboid, an image with any component at or beyond a full period
+is dominated by the image one period closer on that axis. Thus one wrap
+per axis suffices. After clipping, if the largest vertex norm is \(R\),
+a distance of at least \(2R\) implies \(d\cdot p\le |d|^2/2\) throughout
+the cell. Otherwise double the search radius up to the box diagonal.
+
+Each thread intersects a candidate face with the other half-spaces.
+Eliminate the coordinate with largest absolute normal component \(|d_k|\).
+For projected polygon area \(A\), the pyramid volume is
+\(A |d|^2/(6 |d_k|)\), since the area scale is \(|d|/|d_k|\) and the
+height is \(|d|/2\). Sum these volumes across the block. For \(K\) planes
+and at most \(M\) vertices per polygon, one pass costs \(O(K^2 M)\)
+per cell plus bin traversal. The grid uses linear storage. Fixed scratch
+holds 512 planes per cell and 64 vertices per face, with explicit failure
+on overflow.
 
 ### Geometry (matched twin of `thomas-fermi-electrode`)
 
