@@ -5,6 +5,9 @@ before running any commands that launch work.
 
 See [paired MD timing](paired-md-timing.md) for harmonic and PME replays.
 
+See [round 11 CPU replays](cpu-python.md#round-11-replays) for Voronoi volumes,
+electrode charge, molecular HF, NPT, GCMC and DFTB2 dynamics.
+
 See [Morse bonds](cpu-python.md#round-10-morse-bonds) for the bonded Python replay.
 The [Morse pair](morse.md) uses a different evaluator and different pins.
 

@@ -156,6 +156,28 @@ bond energy, tag-ordered forces and virial. Doubling the second depth must
 fail the mixed case. See `bond-morse/final/replay.jsonl` and `replay.log`
 under the [evidence root](#landed-on-dev).
 
+## Round 11 replays
+
+Use the [backend lookup](#backend-lookup) for each ID at the product revision
+(checked on dev `c3e6f7f1b`). Read both backend fields and the applicable row
+lists. These runs supply CPU evidence only. In particular, the HF clean run
+does not qualify the separate CUDA rows. Evidence paths below start at the
+[archive root](#landed-on-dev) under each slug, **before** `final/`.
+
+Run from the product root with the staged Python above. For both Monte Carlo
+clients set `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1` and keep the same Frame
+and sampler across calls.
+
+| Slug and catalogue IDs | Public call and replay | Reference and evidence |
+| --- | --- | --- |
+| voronoi-volume-python · `electrodes.voronoi-volume-python` | Run pytest on the copied `tests/test_voronoi_volume.py`. Compare `VoronoiVolume().volumes(frame)` in input row order, including all six permutations of the unequal slabs. | FCC and slab volumes in `regressions/md/thomas-fermi/REFERENCE.md`, `verify-head21915.jsonl` |
+| electrode-charge-python · `electrodes.charge` | In `regressions/md/electrode-observables/`, pipe `python -B pin_electrode_charge.py` into `python -B check_electrode_charge.py` with pipefail. Attach `ElectrodeChargeObserver(order)` via `MD.set_observer` and run one step. Check all of `obs.total_charges` separately from the three metadata slots. | Four fixed-charge sums, `verify-5a379b2e.jsonl` |
+| hf-ghf-public · `hf.ghf.energy`, `hf.ghf.gradient` | Run the example in `docs/tutorial/methods/scf-ghf.md` and the five rows in `benchmarks/scf/bench_ghf.py`. After `scf.GHF.forces(frame)`, check the H₃ off-diagonal spin density. A collinear solution can converge too. | PySCF 2.15.1, `final/compare.jsonl` and `final/confirmation.jsonl` |
+| hf-clean · `hf.rhf.energy`, `hf.rhf.gradient`, `hf.uhf.energy`, `hf.uhf.gradient` | Follow the receipt procedure in `benchmarks/scf/README.md` for `python -m benchmarks.scf.hf_clean --build-receipt "$E/receipt.json" --out "$E/results"`. Use the extension from that build. Keep both O₂ starts and both ZnH₂ basis conventions. | PySCF 2.15.1, `final/accept.jsonl` and `final/receipt.json` |
+| npt-volume-proof · `mc-npt` | Run `python -B regressions/mc/metropolis/npt_volume.py` for `NptMC.run`, volume statistics and final energy. For bytewise pin regeneration match the archived Python version. The first replay used 3.12.3 against 3.12.16 and differed only in the version field. | Finite-N volume and width, `verify-68a134457-output` |
+| gcmc-population-proof · `sampling.gcmc.population` | Run `python -B regressions/mc/metropolis/gcmc_population.py` for `GCMC.run`. At each activity the exchange chain must pass and the frozen population control must fail. | Mayer activity expansion, `verify-f9e3be7f9.jsonl` |
+| se-bomd · `se-bomd` | Run `python -B -m regressions.semiempirical.dftb2.bomd` so the oracle inputs import from the checkout. Use `MD.set_evaluator` with `DFTB2(DftbSkSet.mio).predictor(1)`. Convert fs to ps for metal units and check split runs. | DFTB+ 26.1, 59 states in `verify-states.jsonl`, commands in `verify-commands.jsonl` |
+
 ## Branch handoffs
 
 These checks describe the indicated CPU revisions only. Evidence paths
