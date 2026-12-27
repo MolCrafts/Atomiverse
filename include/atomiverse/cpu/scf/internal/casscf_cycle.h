@@ -5,7 +5,7 @@
 /// is the engine that loop calls. The step order is PySCF
 /// `pyscf/mcscf/mc1step.py` `kernel`: `rotate_mo`, then `casci`, then the
 /// orbital gradient `gen_g_hop` packs from the generalized Fock. The
-/// rotation generator is bounded inverse BFGS for standalone CASSCF and BFGS
+/// rotation generator is bounded inverse BFGS/SR1 for standalone CASSCF and BFGS
 /// for the tightly stationary SC-NEVPT2 reference.
 ///
 /// Nothing here sets a converged flag.
@@ -114,6 +114,7 @@ struct CasscfCycle {
     xt::xtensor<double, 2> inverse_hessian, accepted_C, curvature;
     std::vector<double> integrals, packed_density, previous_gradient, step, y,
         by;
+    bool rejected = false;
     bool signed_model = false;
     bool have_accepted = false;
     double accepted_energy = 0;

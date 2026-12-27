@@ -251,6 +251,8 @@ class OrbitalGradientConverged : public cpu::Criterion {
     void launch(const cpu::LaunchContext&) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& state) override {
+        if (cycle_->rejected)
+            return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty()) {
             const auto& bfgs = *cycle_->bfgs;
             if (!(bfgs.energy_change < bfgs.energy_tol
