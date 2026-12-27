@@ -15,8 +15,8 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <cmath>
-#include <cooperative_groups.h>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -133,7 +133,8 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
         C[i + j * leading] = i == j ? 1 : 0;
         local_norm2 = fma(value, value, local_norm2);
     }
-    const double norm2 = reduce(local_norm2, ::cuda::plus<>{});
+    auto sum = [](double a, double b) { return a + b; };
+    const double norm2 = reduce(local_norm2, sum);
     if (tid == 0)
         threshold2 = kRelativeTolerance * kRelativeTolerance * norm2;
     __syncthreads();
@@ -150,7 +151,7 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
             else if (i != j)
                 off2 = fma(value, value, off2);
         }
-        const double off_norm2 = reduce(off2, ::cuda::plus<>{});
+        const double off_norm2 = reduce(off2, sum);
         if (tid == 0)
             done = off_norm2 <= threshold2;
         __syncthreads();
