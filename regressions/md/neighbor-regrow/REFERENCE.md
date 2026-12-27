@@ -2,7 +2,7 @@
 
 Run `python tools/lammps_oracle/pin_neighbor_regrow.py` with LAMMPS 22 Jul
 2025 and one thread to regenerate `lammps-20250722.jsonl`. The script
-includes the input deck. It records extensive LJ energy, pressure times
+includes the input deck. It records extensive LJ energy shifted at the cutoff, pressure times
 volume without kinetic contributions (xx yy zz xy xz yz), coordinates,
 velocities and forces by tag. Two asymmetric 32-atom slabs approach with
 relative speed 20. The initial x gap exceeds the search radius 2.8.

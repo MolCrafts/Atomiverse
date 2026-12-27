@@ -27,6 +27,7 @@ velocity left set 10 0.1 -0.2 units box
 velocity right set -10 -0.3 0.15 units box
 pair_style lj/cut 2.5
 pair_coeff 1 1 1 1
+pair_modify shift yes
 neighbor 0.3 bin
 neigh_modify every 1 delay 0 check yes
 fix integrate all nve
