@@ -94,7 +94,7 @@ def require_close(label, actual, expected, atol=0):
     return check["max_abs_error"]
 
 
-def solve(row, system, *, energy_only=False):
+def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=False):
     import molpy
     from atomiverse.pw import GthPseudopotential, PW, UpfPseudopotential
 
@@ -120,7 +120,9 @@ def solve(row, system, *, energy_only=False):
         else UpfPseudopotential(str(ROOT / name))
         for z, kind, name in model["nc_potentials"]
     ]
-    pw = PW(potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=1, xc=model["xc"], qe_pw92=True)
+    pw = PW(potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=1, xc=model["xc"], qe_pw92=True, ecutrho_ry=ecutrho_ry)
+    if automatic_grid:
+        settings["fft_grid"] = [0, 0, 0]
     pw.fft_grid = settings["fft_grid"]
     pw.tol = model["tol"]
     pw.max_iter = model["max_iter"]
