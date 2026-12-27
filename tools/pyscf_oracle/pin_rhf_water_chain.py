@@ -20,6 +20,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
 
 
+def resolved_core(mol, derivative=False):
+    """Sum PySCF all-electron point-charge integrals before rounding."""
+    prefix = "int1e_ip" if derivative else "int1e_"
+    core = mol.intor(prefix + "kin").astype(np.longdouble)
+    for atom, charge in enumerate(mol.atom_charges()):
+        with mol.with_rinv_at_nucleus(atom):
+            core -= np.longdouble(charge) * mol.intor(prefix + "rinv")
+    # grad.rhf.get_hcore differentiates the bra centre, not the electron.
+    return -core if derivative else core
+
+
 def shell_gradient_jk(mol, dm):
     """Accumulate PySCF derivative J and K over the shared k shell."""
     opt = _vhf._VHFOpt(
@@ -89,6 +100,8 @@ def solve(settings, waters, width=None):
     mf = scf.RHF(mol)
     if mode:
         mf.direct_scf_tol = 1e-16
+        core = resolved_core(mol).astype(float)
+        mf.get_hcore = lambda mol=None: core
 
         # Promote both energy traces without changing native J/K buffers.
         def energy_tot(dm, h1e, vhf):
@@ -183,21 +196,35 @@ def solve(settings, waters, width=None):
         extended = SimpleNamespace(**vars(np))
         extended.zeros = partial(np.zeros, dtype=np.longdouble)
         extended.einsum = partial(np.einsum, dtype=np.longdouble)
-        gradient.get_jk = shell_gradient_jk
+        gradient.get_hcore = partial(resolved_core, derivative=True)
+        dm = mf.make_rdm1()
+        primary = shell_gradient_jk(mol, dm)
+        gradient.get_jk = lambda mol, dm: primary
         with lib.temporary_env(rhf, numpy=extended):
             electronic = gradient.grad_elec()
             # Change only the derivative J/K contraction, holding the
             # orbitals and all other gradient operations fixed.
             alternate_threads = 8 if record["threads"] == 1 else 1
-            get_jk = gradient.get_jk
 
             def alternate_jk(*args, **kwargs):
                 with lib.with_omp_threads(alternate_threads):
-                    return get_jk(*args, **kwargs)
+                    return shell_gradient_jk(*args, **kwargs)
 
             with lib.temporary_env(gradient, get_jk=alternate_jk):
                 alternate = gradient.grad_elec()
-        coords = mol.atom_coords().astype(np.longdouble)
+
+            # Change only the origin of the core derivative integrals.
+            coords = mol.atom_coords().astype(np.longdouble)
+            shifted = coords.copy()
+            shifted[:, 0] += 0.125
+            moved = mol.set_geom_(
+                shifted.astype(float), unit="Bohr", symmetry=False, inplace=False
+            )
+            np.testing.assert_array_equal(moved.atom_coords(), shifted)
+            with lib.temporary_env(
+                gradient, hcore_generator=lambda _: rhf.hcore_generator(gradient, moved)
+            ):
+                translated = gradient.grad_elec()
         with lib.temporary_env(mol, atom_coords=lambda: coords):
             nuclear = gradient.grad_nuc()
         if electronic.dtype != np.longdouble or nuclear.dtype != np.longdouble:
@@ -205,7 +232,7 @@ def solve(settings, waters, width=None):
         raw = np.asarray(-(electronic + nuclear), dtype=float)
         forces = gradient.symmetrize(raw) if symmetry else raw
         alternate_raw = np.asarray(-(alternate + nuclear), dtype=float)
-        dm = mf.make_rdm1()
+        translated_raw = np.asarray(-(translated + nuclear), dtype=float)
         fock = mf.get_hcore() + mf.get_veff(mol, dm)
         fds = fock @ dm @ mf.get_ovlp()
         diagnostics = dict(
@@ -218,6 +245,9 @@ def solve(settings, waters, width=None):
             alternate_jk_threads=alternate_threads,
             alternate_jk_au=(
                 gradient.symmetrize(alternate_raw) if symmetry else alternate_raw
+            ).tolist(),
+            translated_core_au=(
+                gradient.symmetrize(translated_raw) if symmetry else translated_raw
             ).tolist(),
             correction_au=(forces - raw).tolist(),
             net_au=forces.sum(axis=0).tolist(),
