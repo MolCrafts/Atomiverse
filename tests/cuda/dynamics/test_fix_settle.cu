@@ -58,10 +58,11 @@ TEST(FixSettle, LaunchRaisesConstraintFaultWhereCpuThrowsOnOutOfPlaneOxygen) {
 }
 
 namespace {
-void check_coincident_hydrogens(double hh, double oxygen_speed) {
+void check_coincident_pair(double hh, int moving, double speed) {
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(24);
     constexpr double oh = 0.9572;
+    const double drift = moving == 0 ? 0.016 : 0;
     for (int i = 0; i < 3; ++i) {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i ? 2 : 1;
@@ -69,9 +70,9 @@ void check_coincident_hydrogens(double hh, double oxygen_speed) {
         f.span(kAtom_x)[i] = 8 + (i == 0 ? 0 : i == 1 ? -hh / 2 : hh / 2);
         f.span(kAtom_y)[i] = i ? 8 - std::sqrt(oh * oh - hh * hh / 4) : 8;
         f.span(kAtom_z)[i] = 9;
-        f.span(kAtom_vx)[i] = 0.012;
-        f.span(kAtom_vy)[i] = 0.014;
-        f.span(kAtom_vz)[i] = i ? 0.016 : 0.016 + oxygen_speed;
+        f.span(kAtom_vx)[i] = moving == 0 ? 0.012 : 0;
+        f.span(kAtom_vy)[i] = moving == 0 ? 0.014 : 0;
+        f.span(kAtom_vz)[i] = i == moving ? drift + speed : drift;
     }
     f.rebuild_tag_index(0, 3);
     cuda::md::MD sim;
@@ -85,22 +86,29 @@ void check_coincident_hydrogens(double hh, double oxygen_speed) {
     sim.set_observer(std::move(fix));
     sim.build();
     sim.run(f, 1);
+    const int first = (moving + 1) % 3, second = (moving + 2) % 3;
     for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
         const auto v = f.span(key);
-        EXPECT_EQ(v[1], v[2]);
-        if (oxygen_speed == 0)
-            EXPECT_EQ(v[0], v[1]);
+        EXPECT_EQ(v[first], v[second]);
+        if (speed == 0)
+            EXPECT_EQ(v[moving], v[first]);
     }
-    if (oxygen_speed != 0) {
+    if (speed != 0) {
         const auto vz = f.span(kAtom_vz);
-        EXPECT_NEAR(vz[0] - vz[1], oxygen_speed,
-                    std::nextafter(0.016, 1.) - 0.016);
+        if (moving == 0) {
+            EXPECT_NEAR(vz[0] - vz[1], speed,
+                        std::nextafter(drift, 1.) - drift);
+        } else {
+            EXPECT_NEAR(vz[moving] - vz[0], speed, 1e-9 * speed);
+            EXPECT_NEAR(15.9994 * vz[0] + 1.008 * (vz[1] + vz[2]),
+                        1.008 * speed, 1e-9 * speed);
+        }
     }
 }
 } // namespace
 
 TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
-    check_coincident_hydrogens(1.5139006545273224, 0);
+    check_coincident_pair(1.5139006545273224, 0, 0);
 }
 
 #ifndef ATV_CUDA_PRECISION_SINGLE
@@ -108,7 +116,14 @@ TEST(FixSettle, LaunchPreservesSlowRotationAboutHydrogenAxis) {
     // 1e-11 rad/fs about H–H. The oxygen speed increment is below one
     // float ulp of the drift, so this requires double-precision velocities.
     constexpr double hh = 1.5139;
-    check_coincident_hydrogens(
-        hh, 1e-11 * std::sqrt(0.9572 * 0.9572 - hh * hh / 4));
+    check_coincident_pair(hh, 0,
+                          1e-11 * std::sqrt(0.9572 * 0.9572 - hh * hh / 4));
+}
+
+TEST(FixSettle, LaunchPreservesSlowRotationAboutEitherOHBond) {
+    for (int hydrogen : {1, 2}) {
+        SCOPED_TRACE(hydrogen);
+        check_coincident_pair(1.5139, hydrogen, 1e-11);
+    }
 }
 #endif

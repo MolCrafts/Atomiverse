@@ -308,10 +308,11 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
         coincident[c] = speed2 <= resolution * resolution;
     }
     if (coincident[0] || coincident[1] || coincident[2]) {
-        // Equal H velocities require the O–H difference to be normal to
-        // both bonds. Bond impulses leave that normal component unchanged.
+        // When two sites move together, the third site's relative velocity
+        // must be normal to both incident bonds. The impulses are in-plane,
+        // so take the normal component before the solve.
         mixed_t n[3] = {}, speed = 0;
-        if (coincident[2] && !(coincident[0] && coincident[1])) {
+        if (!(coincident[0] && coincident[1])) {
             V3 normal;
             if (!normalized(cross({e[0][0], e[0][1], e[0][2]},
                                   {e[1][0], e[1][1], e[1][2]}),
@@ -325,8 +326,12 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
             auto relative = [&](int h) {
                 return V3{vx[w.x] - vx[h], vy[w.x] - vy[h], vz[w.x] - vz[h]};
             };
-            speed = mixed_t(0.5)
+            if (coincident[2])
+                speed =
+                    mixed_t(0.5)
                     * (dot(normal, relative(w.y)) + dot(normal, relative(w.z)));
+            else
+                speed = dot(normal, relative(coincident[0] ? w.z : w.y));
             // As on CPU, round the speed once along the component most
             // exposed to rounding when the drift is added back.
             const mixed_t drift[3] = {vx[w.x], vy[w.x], vz[w.x]};
@@ -348,12 +353,9 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
         auto store = [&](const mixed_t* column, int d) {
             const mixed_t va = column[w.x] - column[w.y];
             const mixed_t vb = column[w.x] - column[w.z];
-            const mixed_t ta = coincident[2]   ? speed * n[d]
-                               : coincident[0] ? 0
-                                               : vnew[0][d] - vnew[1][d];
-            const mixed_t tb = coincident[2]   ? speed * n[d]
-                               : coincident[1] ? 0
-                                               : vnew[0][d] - vnew[2][d];
+            const mixed_t delta = speed * n[d];
+            const mixed_t ta = coincident[0] && !coincident[2] ? 0 : delta;
+            const mixed_t tb = coincident[1] && !coincident[2] ? 0 : delta;
             const mixed_t oxygen =
                 column[w.x] + (ma * (ta - va) + mb * (tb - vb)) / total;
             vnew[0][d] = oxygen;

@@ -219,7 +219,9 @@ Waters can start at rest. If the force on each oxygen acts along its
 water's symmetry axis and the hydrogens feel no force, all three sites
 accelerate together without rotating. For rotation about the H–H axis,
 both hydrogens have the same velocity. Their velocity relative to oxygen
-is perpendicular to the water plane. This holds even for slow rotation
+is perpendicular to the water plane. For rotation about either O–H bond,
+oxygen and that hydrogen move together, and the other hydrogen moves
+relative to them along the same normal. This holds even for slow rotation
 (1e-11 rad/fs) with uniform translation. As with any stored velocity,
 motion below the floating-point resolution of the drift can be lost.
 
