@@ -490,10 +490,8 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_neighbor",
         [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
-            ATV::cpu::md::NeighborList<> list{p.cutoff, p.skin};
-            // molpy keeps species, types and topology in input row order.
-            list.forbid_row_reordering();
-            self.driver.set_neighbor(std::move(list));
+            self.driver.set_neighbor(
+                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
         },
         nb::arg("comp"));
 #endif
