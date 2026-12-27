@@ -20,7 +20,7 @@ under `md`.
 | Per-electrode Ψ + η | ✓ | ○ | |
 | Constant charge (conq) | ✓ | ○ | |
 | Electroneutrality (electrode / global) | ✓ | ○ | |
-| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` |
+| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
