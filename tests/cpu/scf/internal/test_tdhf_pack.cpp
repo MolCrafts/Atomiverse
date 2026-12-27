@@ -390,6 +390,19 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     one.dense_threshold = 0;
     EXPECT_NEAR(one.tda(1).omega(0), 1.1, 1e-12);
 
+    // The 1 Ha gap is an exact eigenvector at 1.2 Ha after Coulomb
+    // repulsion. The uncoupled 1.01 Ha root lies outside the gap window.
+    SlaterDeterminant split{C, RealVector{-1., 0., 0.01, 1.},
+                            RealVector{1., 0., 0., 0.}, 1};
+    eri.fill(0.);
+    eri(1, 0, 1, 0) = eri(0, 1, 1, 0) = eri(1, 0, 0, 1) = eri(0, 1, 0, 1) = 0.1;
+    OrbitalHessian separated{split, eri};
+    TDHFPack lowest{separated, Channel::singlet};
+    const double dense_root = lowest.tda(1).omega(0);
+    EXPECT_NEAR(dense_root, 1.01, 1e-12);
+    lowest.dense_threshold = 0;
+    EXPECT_NEAR(lowest.tda(1).omega(0), dense_root, 1e-12);
+
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
     OrbitalHessian h{syn.det, syn.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {

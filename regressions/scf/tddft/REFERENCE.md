@@ -1477,7 +1477,10 @@ kernel. Convert ω with 27.211386245988 eV/Ha.
 Benzene has 102 orbitals and 1701 occupied–virtual pairs. It exercises
 the matrix-free Davidson path above 512 pairs. Like PySCF's
 `TDA.get_init_guess`, start with all gaps within 0.001 Ha of or below
-the last requested gap. An isolated seed can converge to an excited
+the last requested gap. Also include the lowest interacting diagonal
+entries, one per requested root, because Coulomb repulsion can raise
+a frontier excitation above an uncoupled state outside that window.
+An isolated seed can converge to an excited
 symmetry sector while missing the lowest root. This changes only the
 starting subspace. The per-root residual threshold remains 1e-9 Ha.
 PySCF tests squared correction norms, so the pin uses a linear-dependence

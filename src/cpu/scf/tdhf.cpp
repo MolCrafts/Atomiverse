@@ -267,6 +267,11 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     // triplet diagonal is exactly the independent-particle gap.
     const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
     const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
+    // Interactions can push a frontier excitation above an uncoupled
+    // state outside the gap window. Seed both sectors exactly once.
+    xt::xtensor<bool, 1> seeds = gaps <= cutoff;
+    for (int idx : seed_indices(diag, k))
+        seeds(idx) = true;
     const int max_iter = 300;
 
     std::vector<RealVector> V, W; // orthonormal subspace and A·V products
@@ -275,7 +280,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         V.push_back(std::move(direction));
     };
     for (int idx = 0; idx < n; ++idx) {
-        if (gaps(idx) > cutoff)
+        if (!seeds(idx))
             continue;
         RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
         b(idx) = 1.0;
