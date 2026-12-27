@@ -37,7 +37,6 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
-#include "frame_guards.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -46,6 +45,7 @@
 #endif
 #endif
 #include "atv_source_stamp.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/nanobind.h>
