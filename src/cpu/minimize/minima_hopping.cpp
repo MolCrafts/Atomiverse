@@ -160,8 +160,10 @@ void MinimaHopping::validate_components() const {
                    && c->provides_energy() && c->provides_force())
             source = true;
         else if (!c->neighbor_provider() && !dynamic_cast<Criterion*>(c)
-                 && c->name() != "zero_energy" && c->name() != "zero_forces"
-                 && c->name() != "zero_stress" && c->name() != "reduce")
+                 && !dynamic_cast<ZeroEnergy*>(c)
+                 && !dynamic_cast<ZeroForces*>(c)
+                 && !dynamic_cast<ZeroStress*>(c)
+                 && !dynamic_cast<md::mpi::Reduce*>(c))
             throw std::invalid_argument("Unsupported MinimaHopping component: "
                                         + c->name());
     }
@@ -203,6 +205,31 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             throw std::invalid_argument("Expected finite positive masses");
         total += masses[i];
     }
+    for (const auto& direction : directions) {
+        if (units::has_frame_units(direction))
+            units::require_frame_units(direction, context.units.style);
+        if (direction.nlocal() != n
+            || units::for_frame(local_.units(), direction).reference()
+                   != context.units.reference())
+            throw std::invalid_argument("Incompatible velocity Frame");
+        bool relative = false;
+        for (int i = 0; i < n; ++i) {
+            if (direction.span(kAtom_tag)[i] != frame.span(kAtom_tag)[i]
+                || direction.span(kAtom_mass)[i] != masses[i])
+                throw std::invalid_argument(
+                    "Velocity Frame tags and masses must match");
+            for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+                const auto v = direction.span(key);
+                if (!std::isfinite(v[i]))
+                    throw std::invalid_argument("Expected finite velocities");
+                relative |= v[i] != v[0];
+            }
+        }
+        if (!relative)
+            throw std::invalid_argument("Expected nonzero relative velocity");
+    }
+    const auto& force =
+        local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
     Frame initial(frame);
     local_.run(initial, iterations_);
     policy_.converged = local_.converged();
@@ -211,17 +238,6 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     for (BigInt step = 0; step < attempts; ++step) {
         Frame trial(snapshots.current);
         const Frame* dir = directions.empty() ? nullptr : &directions[step];
-        if (dir) {
-            if (dir->nlocal() != n
-                || units::for_frame(local_.units(), *dir).style
-                       != context.units.style)
-                throw std::invalid_argument("Incompatible velocity Frame");
-            for (int i = 0; i < n; ++i)
-                if (dir->span(kAtom_tag)[i] != frame.span(kAtom_tag)[i]
-                    || dir->span(kAtom_mass)[i] != masses[i])
-                    throw std::invalid_argument(
-                        "Velocity Frame tags and masses must match");
-        }
         double sum = 0;
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
             auto v = trial.span(key);
@@ -252,15 +268,23 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             for (auto* c : local_.plan().components()) {
                 if (c->neighbor_provider())
                     dynamics.set_neighbor_ref(*c);
-                else if (dynamic_cast<Potential*>(c))
-                    dynamics.set_evaluator_ref(*c);
             }
+            for (const auto& op : force.ops)
+                if (auto* potential = dynamic_cast<Potential*>(op.component))
+                    dynamics.set_evaluator_ref(*potential);
             dynamics.add_criterion_ref(stop);
             dynamics.build();
             dynamics.run(trial, steps_);
         }
         policy_.escaped = stop.remaining == 0;
         if (policy_.escaped) {
+            // Minimize disables neighbor sorting. Check this invariant before
+            // copying the saved rows or comparing with tag-aligned history.
+            if (trial.nlocal() != n
+                || !std::equal(frame.span(kAtom_tag).data(),
+                               frame.span(kAtom_tag).data() + n,
+                               trial.span(kAtom_tag).data()))
+                throw std::runtime_error("Escape changed atom tag order");
             auto src = stop.valley.begin();
             for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
                 std::copy_n(src, n, trial.span(key).data());

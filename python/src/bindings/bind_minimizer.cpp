@@ -441,6 +441,10 @@ struct MinimaHandle {
             for (auto item : nb::borrow<nb::iterable>(directions)) {
                 auto velocity =
                     borrow_molpy_frame(nb::borrow<nb::object>(item));
+                for (auto key : {"vx", "vy", "vz", "mass"})
+                    if (!has_molpy_column(*velocity, "atoms", key))
+                        throw std::invalid_argument(
+                            "Velocity Frames require vx, vy, vz and mass");
                 schedule.push_back(cpu::from_molpy_for_run(
                     *velocity, local.driver.units().name()));
             }
