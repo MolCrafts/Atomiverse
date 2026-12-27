@@ -437,3 +437,35 @@ TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
 TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
     check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
+
+TEST(PivotMove, LaunchLiftsReversedChainAlongSuccessiveBonds) {
+    atv_test::montecarlo::MoverHarness h(4);
+    initialize_polymer(h.frame,
+                       {{4, 15, 15}, {25, 15, 15}, {16, 15, 15}, {7, 15, 15}});
+    h.frame.span(kAtom_image)(0, 0) = 1;
+    cpu::mc::PivotMove move({{13, 12}}, 1.5);
+    move.launch(h.launch());
+    ASSERT_EQ(h.txn.size(), 2u);
+    EXPECT_EQ(h.txn.require_log_proposal_ratio(), 0);
+    EXPECT_EQ((polymer_point(h.frame, 3) - Vec3{7, 15, 15}).norm(), 0);
+    EXPECT_EQ((polymer_point(h.frame, 2) - Vec3{16, 15, 15}).norm(), 0);
+    Vec3 end = polymer_point(h.frame, 0);
+    for (int d = 0; d < 3; ++d)
+        end[d] += 30 * h.frame.span(kAtom_image)(0, d);
+    auto first = polymer_point(h.frame, 1) - polymer_point(h.frame, 2);
+    EXPECT_NEAR(first.norm(), 9, 1e-5);
+    EXPECT_NEAR((end - polymer_point(h.frame, 1) - first).norm(), 0, 1e-5);
+    h.txn.rollback(h.frame);
+    EXPECT_EQ(h.frame.span(kAtom_image)(0, 0), 1);
+    EXPECT_EQ(h.frame.span(kAtom_x)[0], 4);
+}
+
+TEST(PivotMove, LaunchLeavesRingCutEmpty) {
+    atv_test::montecarlo::MoverHarness h(3);
+    initialize_polymer(h.frame, {{4, 5, 5}, {5, 5, 5}, {5, 6, 5}});
+    h.frame.add_bond(11, 13, 0);
+    cpu::mc::PivotMove move({{11, 12}}, 1);
+    move.launch(h.launch());
+    EXPECT_EQ(h.txn.verb, cpu::mc::Transaction::Verb::None);
+    EXPECT_EQ(h.txn.size(), 0u);
+}
