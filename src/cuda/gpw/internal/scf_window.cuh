@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "scf_control.cuh"
 #include <chrono>
+#include <cinttypes>
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
@@ -12,11 +13,11 @@ namespace ATV::cuda::gpw::internal {
 struct ScfTrace {
     double energy, change, alpha, beta;
 
-    void print(int i) const {
-        std::fprintf(
-            stderr,
-            "[cuda gpw scf %3d] E=%.10f  dE=%.3e  err_a=%.3e err_b=%.3e\n", i,
-            energy, change, alpha, beta);
+    void print(BigInt i) const {
+        std::fprintf(stderr,
+                     "[cuda gpw scf %3" PRId64
+                     "] E=%.10f  dE=%.3e  err_a=%.3e err_b=%.3e\n",
+                     i, energy, change, alpha, beta);
     }
 };
 
@@ -121,7 +122,8 @@ class ScfWindow {
     Slot* slots_ = nullptr;
     std::mutex mutex_;
     std::condition_variable ready_;
-    int submitted_ = 0, published_ = 0, consumed_ = 0, printed_ = 0;
+    int submitted_ = 0, published_ = 0, consumed_ = 0;
+    BigInt printed_ = 0;
     bool pending_ = false, terminal_ = false;
 };
 

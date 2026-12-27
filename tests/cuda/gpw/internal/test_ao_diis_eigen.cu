@@ -324,14 +324,19 @@ TEST(AoDiisEigenDevice,
                  std::logic_error);
     device.reserve_force_state();
     device.finalize_physical_force_state(boundary.H);
-    std::array<double, 9> got_W{}, got_P{};
+    std::array<double, 9> got_W{}, got_P{}, physical{};
     device.download_P(got_P.data());
+    ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(),
+                              sizeof(physical), cudaMemcpyDeviceToHost,
+                              boundary.stream),
+              cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(got_W.data(), device.d_W(), sizeof(got_W),
                               cudaMemcpyDeviceToHost, boundary.stream),
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(boundary.stream), cudaSuccess);
     for (int i = 0; i < 9; ++i) {
         EXPECT_EQ(got_P[i], 0);
+        EXPECT_EQ(physical[i], 0);
         EXPECT_EQ(got_W[i], 0);
     }
 }
