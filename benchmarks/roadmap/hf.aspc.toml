@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "ASPC density prediction"
+scope = "Independent trajectory warm-start rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Independent trajectory warm-start rows not migrated."
