@@ -1,5 +1,5 @@
 /// @file cpu/path/string_method.h
-/// @brief Simplified string method (E–Ren–Vanden-Eijnden) skeleton (CPU).
+/// @brief Simplified string method (E–Ren–Vanden-Eijnden) (CPU).
 #pragma once
 
 #include <functional>
@@ -11,44 +11,64 @@ namespace ATV {
 namespace cpu {
 namespace path {
 
-/// @brief Simplified string method over a chain of 1-particle Frames (2D/3D).
-/// No `StringConfig` bag.
+/// @brief Simplified string method with fixed endpoints and uniform Cartesian arc spacing.
 class StringMethod {
   public:
     /// @brief Interior + endpoints count (≥ 3).
     int n_images = 12;
-    /// @brief Steepest-descent step [coord units].
+    /// @brief Maximum steepest-descent step [length/force].
     double step = 0.01;
     /// @brief Outer iterations.
     int max_iter = 200;
     /// @brief Stop when max |F_perp| < f_tol.
     double f_tol = 0.05;
 
+    /// @brief Configure a fixed number of images.
     /// @param n_images Image count (≥ 3).
-    /// @param step Steepest-descent step [coord units].
+    /// @param step Maximum steepest-descent step [length/force].
     /// @param max_iter Outer iterations.
-    /// @param f_tol Perp-force stop threshold.
+    /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = 0.01,
                           int max_iter = 200, double f_tol = 0.05);
 
+    /// @brief Write physical energy and all three force columns only.
     using ForceFn = std::function<void(cpu::Frame&)>;
+    /// @brief Select a physical evaluator.
+    /// @param fn Energy and force callback in consistent units.
     void set_force_fn(ForceFn fn);
+    /// @brief Select the dimensionless one-particle Müller–Brown potential.
     void use_muller_brown();
+    /// @brief Interpolate, evolve and reevaluate the redistributed images.
+    /// @param start First endpoint and image template.
+    /// @param end Last endpoint with corresponding Cartesian rows.
+    /// @return Completed updates, at most max_iter.
     int run(const cpu::Frame& start, const cpu::Frame& end);
 
-    double max_energy() const { return max_energy_; }
-    double energy(int i) const { return energies_.at(static_cast<size_t>(i)); }
+    /// @brief Inspect the final maximum.
+    /// @return Maximum physical energy in evaluator units.
+    double max_energy() const;
+    /// @brief Inspect one final energy.
+    /// @param i Zero-based index.
+    /// @return Physical energy in evaluator units.
+    double energy(int i) const;
+    /// @brief Copy a final image with physical forces.
+    /// @param i Zero-based index.
+    /// @param out Destination Frame.
     void image(int i, cpu::Frame& out) const;
-    bool converged() const { return converged_; }
+    /// @brief Inspect the last update.
+    /// @return Whether its maximum perpendicular force fell below f_tol.
+    bool converged() const { return ready_ && converged_; }
 
   private:
+    void validate_() const;
+    void evaluate_();
     void reparameterize_();
     void evolve_once_();
 
     ForceFn force_;
-    std::vector<cpu::Frame> images_;
-    std::vector<double> energies_;
-    double max_energy_ = 0;
+    std::vector<cpu::Frame> images_, scratch_;
+    std::vector<double> arc_, tangent_;
+    bool ready_ = false;
     bool converged_ = false;
 };
 

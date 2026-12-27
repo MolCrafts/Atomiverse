@@ -18,7 +18,7 @@ under `md`.
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ○ | |
-| Constant charge (conq) | ✓ | ○ | |
+| Constant charge (conq) | ✓ | ○ | [evidence](../../regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ○ | |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |

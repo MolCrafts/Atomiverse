@@ -243,12 +243,16 @@ def test_backend_scope_cannot_inherit_an_unmeasured_required_row():
     assert cpu["coverage_complete"] is False
 
 
-def test_roadmap_command_updates_only_the_evidence_block(tmp_path, monkeypatch):
+@pytest.mark.parametrize("verified", [False, True])
+def test_roadmap_command_updates_only_the_evidence_block(tmp_path, monkeypatch, verified):
     from benchmarks import __main__ as cli
 
     data = evaluate(bundle())
+    if verified:
+        data.source.update(dirty=False, build_verified=True, tree_sha256="tree")
+        data.protocol["build_receipt"] = {"source_tree_sha256": "tree", "binary_sha256": "a" * 64}
     data.protocol["catalog"] = {"capabilities": [{"id": "example.energy", "rows": ["example.energy"],
-        "cpu": "implemented", "cuda": "not_implemented", "chapter": "hartree-fock.md"}]}
+        "cpu": "implemented", "cuda": "implemented", "chapter": "hartree-fock.md"}]}
     input_path = tmp_path / "result.json"
     write_json(input_path, data.model_dump())
     chapter = tmp_path / "docs/roadmap/hartree-fock.md"
@@ -260,6 +264,11 @@ def test_roadmap_command_updates_only_the_evidence_block(tmp_path, monkeypatch):
     updated = chapter.read_text()
     assert updated.startswith("Before\n") and updated.endswith("\nAfter\n")
     assert "CPU numerical pass" in updated
+    assert "CUDA outside this campaign" in updated
+    assert "numerical evidence missing or failed" not in updated
+    assert data.campaign_id in updated
+    assert (data.source["commit"] in updated) == verified
+    assert ("a" * 64 in updated) == verified
     assert "example.energy" in updated
     monkeypatch.setattr("sys.argv", ["benchmarks", "roadmap", "--input", str(input_path), "--check"])
     assert cli.main() == 0

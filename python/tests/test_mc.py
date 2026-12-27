@@ -619,6 +619,29 @@ class TestNptMc:
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
 
+    def test_run_continues_accepted_box_and_counts(
+        self, npt_frame: "molpy.Frame"
+    ) -> None:
+        split = _npt_handle()
+        whole = _npt_handle()
+        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+        assert whole.run(reference, 100) == 100
+        assert split.run(npt_frame, 40) == 40
+        assert split.attempts() == 40
+        assert split.accepts("box") > 0
+        assert npt_frame.box.volume() == pytest.approx(
+            split.current_volume(), rel=1e-10
+        )
+        assert split.run(npt_frame, 60) == 60
+        assert split.attempts() == 100
+        for verb in ("displace", "box"):
+            assert split.attempts(verb) == whole.attempts(verb)
+            assert split.accepts(verb) == whole.accepts(verb)
+        assert split.current_energy() == whole.current_energy()
+        assert npt_frame.box.volume() == pytest.approx(
+            reference.box.volume(), rel=1e-10
+        )
+
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
         sim = _npt_handle()

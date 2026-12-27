@@ -661,9 +661,10 @@ For example, it skips the M–M interaction when the O–O distance is at
 least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
 cannot change this internal check.
 
-## OBC-II implicit solvent
+## OBC-I and OBC-II implicit solvent
 
-Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
+Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
+for the solvent contribution to energy and
 forces. Each atom needs a charge (zero is valid) and a zero-based
 `type_id` indexing both the intrinsic radii and dimensionless screening
 scales. Neutral and bonded atoms also screen their neighbors.
@@ -685,7 +686,10 @@ for axis in "yz":
     atoms.insert(axis, np.array([10.0, 10.0]))
 frame["atoms"] = atoms
 
-gb = av.GbObc2([1.5, 1.7], [0.8, 0.9], av.GbObc2.Mode.CutoffPeriodic, 10.0)
+gb = av.GbObc1(
+    [1.5, 1.7], [0.8, 0.9], av.GbObc1.Mode.CutoffPeriodic, 10.0,
+    solute=1.0, solvent=78.3,
+)
 driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(10.0, 0.5))
 driver.set_evaluator(gb).run(frame)
 print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
@@ -694,7 +698,11 @@ print(dict(zip(gb.radius_tags, gb.born_radii)))
 
 The default `Mode.NoCutoff` uses all pairs without images and needs no
 neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
-need a positive cutoff and a half list covering it. OBC-II includes pairs
+need a positive cutoff and a half list whose interaction cutoff is at least
+the solvent cutoff. The Verlet skin does not count toward this minimum.
+OBC-I excludes pairs exactly at the cutoff, so equal cutoffs work with
+zero skin. For OBC-II, replace both occurrences of `GbObc1`
+with `GbObc2` in the example. OBC-II includes pairs
 exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
 a positive skin as above. With zero skin, set the list cutoff higher.
 Only the periodic mode uses minimum images. Supply unique tags and a cell
@@ -703,8 +711,10 @@ the box and use distinct positions.
 
 Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
 0.009 nm. The relative permittivities default to `solute=1` and
-`solvent=78.3`. The ACE surface coefficient `gamma=2.25936` always uses
-kJ/mol/nm². Set it to zero for polar energy alone.
+`solvent=78.3`. The ACE surface coefficient `gamma` always uses
+kJ/mol/nm². It defaults to 28.3919551 divided by 4π for OBC-I and
+2.25936 for OBC-II. Set it to zero for polar energy alone. Both models
+require a single rank.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and
@@ -1163,6 +1173,39 @@ in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
 phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
 
+**Open-shell TDDFT.** For triplet oxygen, use a converged UKS reference
+with LSDA. `scf.UKSTDDFT(mf)` accepts only UKS references and gives the
+same spectrum as `scf.TDDFT(mf)`. The response conserves spin projection. Both spin blocks enter
+one spectrum, so the solver ignores the channel argument and reports
+`ExcitationChannel.singlet` as a placeholder. The dense solver accepts up to
+512 occupied–virtual pairs in total and requires occupied orbitals of both
+spins. Here the 9 alpha and 7 beta electrons give 9 × 1 + 7 × 3 = 30 pairs.
+Request between 1 and 30 roots for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import UKS, scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+
+mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
+mf.init_guess = "minao"
+mf.grid = "MatchPySCF"
+mf.run(frame)
+assert mf.converged()
+result = scf.UKSTDDFT(mf).run(5)
+print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
+```
+
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
 and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
@@ -1331,6 +1374,46 @@ For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
 Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
 current volume.
+
+For a shear step, choose an evaluator that supports triclinic cells.
+`TriclinicCellRelax` drives all six stress components toward zero.
+It halves the off-diagonal strain entries before applying the component
+cap, then left-multiplies the cell and positions by the same matrix.
+It has no axis mask or applied stress target and rejects Cartesian-fixed
+atoms. The mask and target on `StressConverged` affect only the stopping
+test. It checks selected diagonal pressures with a strict tolerance, so
+check the shear virials separately if they matter for equilibrium.
+
+This compressed bond drives xy shear. The printed stress contains the
+**final** extensive virial in eV, ordered xx, yy, zz, xy, xz, yz.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.minimizer import Minimize, StressConverged, TriclinicCellRelax
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 0, 0])
+atoms = molpy.Block()
+atoms.insert("x", np.array([8., 9.]))
+atoms.insert("y", np.array([8., 9.]))
+atoms.insert("z", np.array([8., 8.]))
+atoms.insert("mass", np.full(2, 12.))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = Minimize(units="metal")
+opt.set_evaluator(Harmonic([2.0], [2.5]))  # K in eV/Å², rest length in Å
+opt.set_optimizer(TriclinicCellRelax(alpha0=1.0, bulk_mod=160217.6634))
+opt.add_criterion(StressConverged(stol=1e-8))  # bar
+opt.run(frame, 1)
+print(frame.box.matrix, frame.meta["stress"])
+```
 
 On CPU, `IsotropicCellRelax`, `AnisotropicCellRelax` and
 `JointIsotropicRelax` require finite coordinates, energy and virial
@@ -1642,6 +1725,17 @@ npt.set_mover(
 npt.run(frame, 200_000)
 print(npt.current_volume(), frame.box.volume())     # [Å³], the same cell
 print(npt.acceptance_ratio("box"))                  # volume moves alone
+```
+
+Repeated calls to `npt.run(frame, n)` advance the same chain and accumulate
+acceptance counts. Read `frame.box.volume()` after each call to sample the
+accepted cell. To reproduce the finite-N volume check from the repository
+root, run the following example. It sets `units="lj"` explicitly, discards
+20,000 equilibration trials and checks the dilute vapor mean, width and final
+energy over 400,000 production trials.
+
+```bash
+python3 -B regressions/mc/metropolis/npt_volume.py
 ```
 
 ```python
@@ -2017,6 +2111,35 @@ The bond uses the nearest periodic image. Its energy is zero at `r0` and
 approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance
 and exert zero force. Add any pair interactions separately.
+
+#### Constant-temperature Langevin dynamics
+
+From the repository root, run 12 velocity Verlet steps at 80 K in three
+chunks. In metal units the timestep is 0.001 ps and the damping time is
+0.1 ps. Equal start and stop temperatures keep the target fixed.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(device="cpu", units="metal")
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(80, 80, 0.1, 0.001, 42))
+sim.run(frame, 0)
+for steps in (3, 4, 5):
+    sim.run(frame, steps)
+print(frame.meta["energy"], frame.meta["kinetic"])
+```
+
+Zero steps evaluate the initial forces, including drag and noise. Keep the
+same driver and unedited Frame to continue the seeded trajectory. The
+integrator sets the timestep used for noise scaling. Drag and noise change
+the forces without adding potential energy. At positive temperature the
+Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
+trajectories differ between engines.
 
 #### Langevin temperature ramps with rRESPA
 
