@@ -228,7 +228,13 @@ integrals. This evaluates $r_d-R_d$ directly and avoids subtracting
 $R_d S$ from large first moments. For all response bases, compensated
 Fock formation and orthonormal CDIIS preserve the physical Fock matrix
 for the energy trace at the input density. A Newton polar step corrects
-orbital orthogonality before rebuilding the density.
+orbital orthogonality before rebuilding the density. When the previous
+orthonormal commutator norm falls below $10^{-12}$, the response cycle
+uses $P_{k+1}=P_k+(2C_o C_o^T-P_k)/16$ for the next Fock build.
+This $O(n^2)$ update damps numerical noise from rotations within nearly
+degenerate occupied spaces and preserves the fixed point. Energy and density
+changes are checked on successive physical iterates. The commutator and
+response use the undamped orbitals, including the final canonical check.
 
 The CUDA calculation contracts Cartesian first moments by raising one
 Gaussian exponent in the overlap recurrence, retaining its original

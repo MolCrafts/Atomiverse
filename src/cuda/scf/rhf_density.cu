@@ -5,6 +5,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_density.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -22,6 +23,17 @@ using cuda::work_t;
 namespace cuda {
 namespace scf {
 namespace internal {
+
+// Once the physical commutator is small, average out roundoff from
+// diagonalizing nearly degenerate occupied spaces. Only the AO density
+// feeding the next Fock is damped. The orbital check and response still
+// use the full, orthogonalized eigensolution.
+static __global__ void damp_response_density(double* density, const double* old,
+                                             const double* residual, int nn) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < nn && *residual < 1e-12)
+        density[i] = old[i] + (density[i] - old[i]) / 16.;
+}
 
 /// energy_ev = (0.5 * dot + V_nuc) * Ha→eV.
 /// Prefer `d_V_nuc` (device s/p path — no mid-SCF scientific D2H). Host-fill
@@ -89,6 +101,11 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     prec_t two = prec_t(2);
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n,
                  scf.C, n, &zero, scf.P, n);
+
+    if (scf.polar_response && ctx.step > 0)
+        damp_response_density<<<cuda::grid_size(nn, cuda::kDefaultBlock),
+                                cuda::kDefaultBlock, 0, stream>>>(
+            scf.P, scf.P_old, scf.d_residual, nn);
 
     // Hcore + F → d_HplusF_
     cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t),
