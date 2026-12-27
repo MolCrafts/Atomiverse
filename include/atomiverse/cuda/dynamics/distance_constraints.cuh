@@ -38,8 +38,9 @@ struct NhDrift {
 /// `constrain_angle()` (its 1–3 distance), in the CPU table order (per owner
 /// atom: its bonds, then the angles it centres). Constraints that share an
 /// atom form one cluster (an X–H₃ group is three bonds, plus three 1–3
-/// distances when its H–X–H angles are rigid). LINCS uses a cooperative grid for large
-/// clusters. SHAKE and RATTLE use one thread per cluster.
+/// distances when its H–X–H angles are rigid). LINCS and RATTLE use cooperative grids for large
+/// clusters. RATTLE colors disjoint bonds above 32 constraints and uses one
+/// thread per smaller cluster. SHAKE uses one thread per cluster.
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
 /// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
@@ -130,6 +131,7 @@ class DistanceConstraints : public cuda::Constraint,
     DistanceConstraints* next_shake_ = nullptr;
     using Velocity = ATV::md::internal::ShakeVelocity;
     using Prediction = std::variant<Velocity, const internal::NhDrift*>;
+    void project_(const LaunchContext& ctx, double inv_dt);
     void solve_shake_(const LaunchContext& ctx, const Prediction& prediction);
     struct Rule {
         int type = 0;

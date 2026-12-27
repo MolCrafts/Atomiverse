@@ -1137,3 +1137,30 @@ TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange) {
     bo.launch({ctx, f, 1, 0});
     EXPECT_NEAR(bo.total_charge(0), 0.0, 1e-12);
 }
+
+TEST(ConstPotBO, BuildRejectsPartialForceOptionInSlab) {
+    auto f = two_site_vacuum(4);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    bo.add_electrode(1, 0).add_electrode(2, 1);
+    bo.write_electrode_forces = true;
+    EXPECT_THROW(bo.build({ctx, f}), std::invalid_argument);
+}
+TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion) {
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 7, 20);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+    bo.add_electrode(1, 0).add_electrode(2, 1);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    double old = bo.last_matrix()[1];
+    f.span(kAtom_z)[1] += 1;
+    const auto before = allocations;
+    bo.launch({ctx, f, 0, 1});
+    const auto count = allocations - before;
+    EXPECT_EQ(count, 0u);
+    EXPECT_LT(bo.last_matrix()[1], old);
+    EXPECT_NEAR(bo.total_charge(0) + bo.total_charge(1), 0, 1e-12);
+    EXPECT_NEAR(bo.constrained_residual(), 0, 1e-12);
+}

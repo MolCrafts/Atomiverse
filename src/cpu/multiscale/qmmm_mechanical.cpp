@@ -2,9 +2,11 @@
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
+#include <stdexcept>
 #include <tuple>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/driver/runtime.h"
 
 namespace ATV {
 namespace cpu {
@@ -14,6 +16,10 @@ QmmmMechanical::QmmmMechanical(std::vector<LJTypeCoeff> cross_lj,
     : vdw_(std::move(cross_lj), lj_cutoff) {}
 
 void QmmmMechanical::build(const BuildContext& ctx) {
+    if (ctx.runtime.exec.runtime && ctx.runtime.exec.runtime->stress_consumed())
+        throw std::runtime_error(
+            "QmmmMechanical provides no cell virial. Use a fixed cell without "
+            "pressure or stress criteria.");
     sub_.image_molecule = true;
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1,
                /*require_embedding=*/false);

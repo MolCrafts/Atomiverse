@@ -17,7 +17,7 @@ HA = 27.211386245988
 AU = HA * 1.8897261245650618
 
 
-def evaluate(row, lj, charged, deck=DECK):
+def evaluate(row, lj, charged, deck=DECK, *, budget=None, result=None):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
@@ -29,10 +29,12 @@ def evaluate(row, lj, charged, deck=DECK):
         "qm", (np.arange(len(deck["types"])) < row["qm_count"]).astype(np.uint64)
     )
     atoms.insert("charge", np.array(deck["charges_e"]) * charged)
+    if "fixed" in deck:
+        atoms.insert("fixed", np.array(deck["fixed"], np.int32))
     frame["atoms"] = atoms
     if row["scale"]:
         bonds = molpy.Block()
-        for key, value in dict(atomi=0, atomj=2, type_id=1).items():
+        for key, value in dict(atomi=0, atomj=row["qm_count"], type_id=1).items():
             bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
     coeffs = [av.LJTypeCoeff(*p) for p in deck["lj_eV_A"]] if lj else []
@@ -41,19 +43,33 @@ def evaluate(row, lj, charged, deck=DECK):
         coupling.link_scale = row["scale"]
     rhf = av.RHF("STO-3G", tol=1e-12)
     coupling.set_engine(rhf)
-    driver = av.Evaluate(units="metal").set_evaluator(coupling)
+    if budget is None:
+        driver = av.Evaluate(units="metal")
+    else:
+        from atomiverse.minimizer import Minimize, LBFGS, ForceConverged
+
+        driver = Minimize(units="metal")
+        driver.set_optimizer(LBFGS())
+        driver.add_criterion(ForceConverged(0.05, 0.03, 0.002, 0.001, 1e-5))
+    driver.set_evaluator(coupling)
     start = perf_counter()
-    driver.run(frame)
+    status = driver.run(frame) if budget is None else driver.run(frame, budget)
     elapsed = perf_counter() - start
+    if budget is not None:
+        xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+        if result is None:
+            np.testing.assert_array_equal(xyz, row["xyz_A"])
+        else:
+            result.update(status=status, xyz_A=xyz)
     assert coupling.last_n_links() == int(bool(row["scale"]))
     forces = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
     return coupling, forces, frame.meta["energy"], elapsed, rhf.iterations()
 
 
-def check(row):
-    vacuum, f0, *_ = evaluate(row, False, False)
-    neutral, fl, *_ = evaluate(row, True, False)
-    full, f, total, elapsed, it = evaluate(row, True, True)
+def check(row, deck=DECK, budget=None, optimized=None):
+    vacuum, f0, *_ = evaluate(row, False, False, deck, budget=budget)
+    neutral, fl, *_ = evaluate(row, True, False, deck, budget=budget)
+    full, f, total, elapsed, it = evaluate(row, True, True, deck, budget=budget)
     eq = full.last_qm_energy()
     np.testing.assert_allclose(eq, row["energy_Ha"] * HA, atol=1e-8 * HA, rtol=0)
     assert eq == vacuum.last_qm_energy() == neutral.last_qm_energy()
@@ -96,6 +112,22 @@ def check(row):
     assert abs(total - energy) <= tolerance
     assert np.all(abs(f - target) <= bound)
     assert np.max(abs(f.sum(axis=0))) <= 1e-8 * AU
+    if optimized is not None:
+        _, raw, value, *_ = optimized
+        assert abs(value - energy) <= tolerance
+        assert np.all(abs(raw - target) <= bound)
+        assert np.max(abs(raw.sum(axis=0))) <= 1e-8 * AU
+        if row["case"] == "final":
+            norms = np.linalg.norm(target[np.array(deck["fixed"]) == 0], axis=1)
+            print(
+                json.dumps(
+                    dict(
+                        max_mobile=float(norms.max()),
+                        rms_mobile=float(np.sqrt(np.mean(norms**2))),
+                    )
+                )
+            )
+            assert norms.max() <= 0.05 and np.sqrt(np.mean(norms**2)) <= 0.03
     print(
         json.dumps(
             dict(

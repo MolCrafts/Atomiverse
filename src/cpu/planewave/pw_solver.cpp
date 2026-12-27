@@ -643,7 +643,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                     != static_cast<std::size_t>(2 * n_kpts * n_bs))
                     throw std::runtime_error(
                         "PW spin filling: incomplete spectrum");
-                const auto fill = internal::fill_pw_spectrum(
+                auto fill = internal::fill_pw_spectrum(
                     all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
                     mp_order, AccReal(1), n_elec);
                 n_occ = fill.n_occ;
@@ -684,6 +684,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
 
                     extract_spin_density(rho_out[s]);
                 }
+                result_.scf_occupations = std::move(fill.occ);
 
 #ifdef ATV_HAS_MPI
                 if (layout.active) {
@@ -711,6 +712,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
+                result_.n_dn = n_dn;
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
                 result_.e_fermi =
@@ -1006,8 +1008,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                         compact.bind(prob.mesh.point(ik));
                     auto& orbitals = ws.wfc_k[ik];
                     std::swap(band_ws.wfc, orbitals);
+                    // Bound corrections on improving warm predictors. Once
+                    // the band schedule reaches its target, fully converge
+                    // even trial bands before feeding them to Pulay.
                     davidson_->step(band_ws, &seeds[ik], trial_only,
-                                    &panels[ik], /*converge_trial=*/true);
+                                    &panels[ik],
+                                    /*converge_trial=*/band_tol.at_target());
                     // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);
@@ -1075,6 +1081,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
+    if (!spin_polarized)
+        result_.n_dn = result_.n_elec_occ / 2;
+    else if (!use_smear)
+        result_.n_dn = n_beta;
     // Geometry-only: the dispersion term joins the converged SCF energy; its
     // forces and virial are added by every derivative of this solve.
     if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion))
@@ -1215,6 +1225,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::BLYP
+            && smearing == electronic::Smearing::fermi_dirac)
         || (xc == cpu::xc::XCType::PZ81
             && (smearing == electronic::Smearing::none
                 || smearing == electronic::Smearing::fermi_dirac));

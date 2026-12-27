@@ -108,7 +108,7 @@ pw.mix_beta = 0.35
 pw.max_iter = 250
 result = pw.run(frame)
 assert result.converged
-print(result.energy_ha, (result.n_elec_occ - result.magnetization) / 2)
+print(result.energy_ha, result.n_dn)
 ```
 
 Expect about −0.431839 Ha and −0.00141 minority electrons. Use

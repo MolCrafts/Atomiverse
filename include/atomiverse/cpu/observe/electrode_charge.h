@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -22,6 +23,10 @@
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace python {
+template <class Charge>
+struct ElectrodeAttachments;
+}
 namespace cpu {
 
 /// @brief Per-electrode total charge observer for classical MD electrodes.
@@ -37,13 +42,22 @@ class ElectrodeChargeObserver : public Observer {
     /// @brief Construct with one type id per electrode.
     /// @param electrode_types Atom type ids (one entry per electrode); must be
     ///        non-empty. Parallel-plate foothold: `{left_type, right_type}`.
-    explicit ElectrodeChargeObserver(std::vector<int> electrode_types)
-        : electrode_types_(std::move(electrode_types)) {
-        if (electrode_types_.empty())
-            throw std::invalid_argument(
-                "ElectrodeChargeObserver: need at least one electrode type");
-        totals_.assign(electrode_types_.size(), 0.0);
-    }
+    /// @param capture_every Step stride, zero disables retention.
+    explicit ElectrodeChargeObserver(std::vector<int> electrode_types,
+                                     BigInt capture_every = 0);
+
+    /// @brief Reserve history before each native MD run.
+    /// @param steps Upcoming step budget.
+    /// @param continued Keep previous samples for the same trajectory.
+    void prepare(BigInt steps, bool continued);
+
+    /// @brief Captured step labels.
+    /// @return Zero-based MD steps in chronological order.
+    const std::vector<BigInt>& sample_steps() const { return steps_; }
+
+    /// @brief Retained totals.
+    /// @return Row-major charges in run units, one column per requested type.
+    const std::vector<double>& sample_charges() const { return charges_; }
 
     /// @brief Component identifier.
     /// @return `"electrode_charge"`.
@@ -76,8 +90,14 @@ class ElectrodeChargeObserver : public Observer {
     const std::vector<double>& total_charges() const { return totals_; }
 
   private:
+    friend struct ATV::python::ElectrodeAttachments<ElectrodeChargeObserver>;
     std::vector<int> electrode_types_;
     std::vector<double> totals_;
+    std::vector<std::pair<int, std::size_t>> lookup_;
+    BigInt every_;
+    std::vector<BigInt> steps_;
+    std::vector<double> charges_;
+    std::size_t row_limit_ = 0;
 };
 
 } // namespace cpu

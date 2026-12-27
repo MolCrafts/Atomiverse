@@ -104,3 +104,41 @@ TEST(StringMethod, RunBoundsSteepUpdatesSymmetrically) {
         EXPECT_NEAR(image.span(kAtom_y)[0], y, 1e-7);
     }
 }
+
+TEST(StringMethod, ProjectedForceKeepsLastInputSeparateFromPhysicalOutput) {
+    cpu::path::StringMethod sm(3, 0.125, 2, 0.);
+    sm.use_double_well();
+    sm.run(at(-1, 1), at(1, 1));
+    EXPECT_EQ(sm.projected_force(1), (std::vector<double>{0, -0.875, 0}));
+    cpu::Frame image;
+    sm.image(1, image);
+    EXPECT_DOUBLE_EQ(image.span(kAtom_fy)[0], -0.875 * 0.875);
+}
+
+TEST(StringMethod, ProjectedForceRejectsMissingAndNonInteriorImages) {
+    cpu::path::StringMethod sm(3, 0.125, 1);
+    sm.use_double_well();
+    EXPECT_THROW(sm.projected_force(1), std::runtime_error);
+    sm.run(at(-1, 0), at(1, 0));
+    for (int i : {-1, 0, 2, 3})
+        EXPECT_THROW(sm.projected_force(i), std::out_of_range);
+    EXPECT_THROW(sm.run(at(1e100, 0), at(0, 0)), std::invalid_argument);
+    EXPECT_THROW(sm.projected_force(1), std::runtime_error);
+}
+
+TEST(StringMethod, RunPreservesCollapsedBandAndUsesFullForceAtZeroChord) {
+    cpu::path::StringMethod sm(5, 0.125, 1, 1.);
+    sm.use_double_well();
+    sm.run(at(0, 0), at(0, 0));
+    EXPECT_TRUE(sm.converged());
+    EXPECT_DOUBLE_EQ(sm.energy(2), 1.);
+    // Three evolved interior images coincide at the middle arc target.
+    sm.run(at(0, 1), at(0, 1));
+    EXPECT_FALSE(sm.converged());
+    EXPECT_EQ(sm.projected_force(2), (std::vector<double>{0, -1, 0}));
+    for (int i = 0; i < 5; ++i) {
+        cpu::Frame image;
+        sm.image(i, image);
+        EXPECT_DOUBLE_EQ(image.span(kAtom_y)[0], 0.875 + std::abs(i - 2) / 16.);
+    }
+}

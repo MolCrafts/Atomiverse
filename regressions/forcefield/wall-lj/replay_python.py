@@ -14,7 +14,7 @@ WALLS = {"lj93": FixWallLJ93, "lj126": FixWallLJ126}
 METAL_IMPULSE = 1.602176634e-19 * 6.02214076e23 * 0.1
 
 
-def replay(pin, include_cutoff=False):
+def replay(pin, include_cutoff=False, *, wall_type=None, width=5):
     xyz = np.asarray(pin["xyz"], dtype=float)
     n = len(xyz)
     dynamics = pin["case"] == "md"
@@ -41,16 +41,14 @@ def replay(pin, include_cutoff=False):
         driver = Evaluate(units="metal")
     walls = []
     fields = iter(pin["walls"].split())
-    for face, plane, epsilon, sigma, cutoff in zip(*[fields] * 5, strict=True):
+    for face, *parameters, cutoff in zip(*[fields] * width, strict=True):
         rc = float(cutoff)
         if include_cutoff:
             rc = np.nextafter(rc, np.inf)
-        wall = WALLS[pin["style"]](
+        wall = (wall_type or WALLS[pin["style"]])(
             "xyz".index(face[0]),
             -1 if face.endswith("lo") else 1,
-            float(plane),
-            float(epsilon),
-            float(sigma),
+            *map(float, parameters),
             float(rc),
         )
         driver.set_evaluator(wall)

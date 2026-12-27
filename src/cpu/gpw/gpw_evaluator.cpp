@@ -127,6 +127,9 @@ void GPWEvaluator::set_timestep(double dt_fs) {
 }
 
 void GPWEvaluator::build(const cpu::BuildContext& ctx) {
+    if (method_.d2)
+        throw std::invalid_argument(
+            "GPWEvaluator does not support D2. Use GpwDft directly.");
     if (units::needs_conversion(ctx.frame, "electronic")) {
         auto native = units::convert(ctx.frame, "electronic");
         build({ctx.runtime, native});

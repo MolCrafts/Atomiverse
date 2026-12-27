@@ -50,6 +50,24 @@ TEST(Dfpt, SternheimerCgAcceptsAlreadySolvedProjectedInitialGuess) {
     EXPECT_EQ(solution[2], Cx(-.5, .375));
 }
 
+TEST(Dfpt, SternheimerCgReportsIndefiniteOperatorAsFailure) {
+    using Cx = std::complex<AccReal>;
+    GVectorList modes;
+    PWWorkspace ws;
+    ws.n_g = ws.nr = ws.fft_nx = ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(1, 1, 1);
+    ws.gvec = &modes;
+    modes.h = modes.k = modes.l = {0};
+    modes.ekin = {0.};
+    ws.V_eff_r = xt::zeros<AccReal>({1});
+    const Cx rhs = 1;
+    Cx solution = 0;
+    FFTWBuffer<fftw_complex> work(ws.nr);
+    EXPECT_GT(sternheimer_cg(ws, nullptr, 0, 1, &rhs, &solution, 1e-12, 10,
+                             work.data()),
+              10);
+}
+
 // Solve a nontrivial projected response with known solution and an independent
 // full-D RHS. This checks the public internal DFPT linear solver without a
 // ground-state or response SCF. Private finite-q ionic perturbations are

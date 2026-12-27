@@ -761,7 +761,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Materialize working-basis ERIs only for a post-HF consumer.
     void materialize_eri_();
-    /// Borrow the current molecular RHF, UHF or RKS Coulomb cache after convergence.
+    /// Borrow the current molecular RHF, UHF, ROHF or RKS Coulomb cache after convergence.
     [[nodiscard]] const internal::ExactJK* post_hf_coulomb_cache_() const;
     [[nodiscard]] const RealMatrix& post_hf_fitted_pairs_() const;
 
@@ -855,6 +855,41 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    // Keep the promoted orbitals for UKS root validation after the solve.
+    SlaterDeterminant prepare_promotion_(int from, int to,
+                                         SCFInitialGuess& seed) {
+        using Spin = SlaterDeterminant::Spin;
+        auto promoted = determinant().with_occupation(Spin::alpha, from, to);
+        seed.P_alpha = promoted.density(Spin::alpha);
+        seed.P_beta = promoted.density(Spin::beta);
+        seed.has_alpha = true;
+        seed.has_beta = true;
+        set_mom_reference(promoted);
+        return promoted;
+    }
+
+    // Both promotion paths borrow the solver and publish only an accepted root.
+    struct PromotionScope {
+        MeanFieldMethod& method;
+        MomStyle style;
+        RealMatrix alpha, beta;
+        Frame& frame;
+        double energy = frame.meta.get(kEnergy);
+        double electronic = frame.meta.get(kEnergyElectronic);
+        bool accepted = false;
+        ~PromotionScope() {
+            if (!accepted) {
+                *method.has_result_sp_ = false;
+                frame.meta.get(kEnergy) = energy;
+                frame.meta.get(kEnergyElectronic) = electronic;
+            }
+            method.mom = style;
+            method.mom_ref_C_alpha_ = std::move(alpha);
+            method.mom_ref_C_beta_ = std::move(beta);
+        }
+    };
+
+    friend class UKS;
     friend class UHF; // Scope temporary reference columns to delta_scf.
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when
     /// `mom == Off`. Updated in-place by DensityStage under MomStyle::MOM.

@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
+#include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
@@ -313,7 +314,7 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
     } else if (mf.spin_ == SpinType::RestrictedOpen) {
         result = romp2_energy(mf.integral_view_(), mf.determinant(),
                               mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,
-                              mf.energy(), os_scale, ss_scale);
+                              mf.energy(), os_scale, ss_scale, cached_jk);
     } else if (mf.spin_ == SpinType::Unrestricted) {
         result = ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
                              os_scale, ss_scale, cached_jk);
@@ -1104,6 +1105,46 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states) {
     mf.materialize_eri_();
     return eom_ee_ccsd_energies(mf.integral_view_(), mf.determinant(),
                                 mf.energy(), n_states);
+}
+
+template <typename Method>
+EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
+                                              int n_states)
+    requires std::is_same_v<Method, RHF>
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return cvs_eom_ip_ccsd(native, n_core, n_states);
+        });
+    if (n_core < 1 || n_states < 1 || frozen != 0 || !std::isfinite(tol)
+        || tol <= 0 || max_iter < 1)
+        throw std::invalid_argument("CVS-IP requires positive counts and "
+                                    "tolerance and all-electron CCSD");
+    auto& mf = *mf_;
+    if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
+        || !mf.ecp.empty())
+        throw std::invalid_argument(
+            "CVS-IP requires molecular all-electron RHF with exact integrals");
+    const auto prior = capture(frame);
+    drive_converged(mf, frame, nullptr, "CCSD::cvs_eom_ip_ccsd");
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                             mf.energy(), diis);
+    const auto& cycle = *loop_->cycle;
+    const ATV::scf::internal::IpAdcSpace space(cycle.no, cycle.nv, n_core);
+    if (n_states > space.dimension())
+        throw std::invalid_argument("Too many CVS-IP states");
+    const auto ground =
+        walk_amplitudes(frame, Write::Overwrite, prior, max_iter);
+    auto result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2,
+                                     mf.determinant().orbital_energies(
+                                         SlaterDeterminant::Spin::alpha),
+                                     n_core)
+                      .solve(n_states);
+    result.e_corr_ha = cycle.e_corr;
+    result.e_ccsd_ha = ground.e_tot;
+    result.ccsd_iterations = ground.iterations;
+    return result;
 }
 
 template <typename Method>

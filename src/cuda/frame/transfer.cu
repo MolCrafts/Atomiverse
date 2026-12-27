@@ -239,13 +239,24 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
 
     // Per-atom topology stores global tags. Flat CUDA topology indexes
     // these exact uploaded rows; atom order can be unrelated to tag order.
-    TagIndex rows;
-    rows.reserve(n);
     const auto tags = frame.span(kAtom_tag);
-    for (int i = 0; i < n; ++i)
-        if (!rows.emplace(tags[i], i).second)
-            throw std::runtime_error("cpu::to_cuda: duplicate atom tag "
-                                     + std::to_string(tags[i]));
+    const auto& index = frame.meta.get(kTagIndex);
+    // A complete index that maps every local tag back to its own row
+    // also proves uniqueness. Raw column edits can leave it stale.
+    bool current = index.size() == static_cast<std::size_t>(n);
+    for (int i = 0; current && i < n; ++i) {
+        const auto it = index.find(tags[i]);
+        current = it != index.end() && it->second == i;
+    }
+    TagIndex rebuilt;
+    if (!current) {
+        rebuilt.reserve(n);
+        for (int i = 0; i < n; ++i)
+            if (!rebuilt.emplace(tags[i], i).second)
+                throw std::runtime_error("cpu::to_cuda: duplicate atom tag "
+                                         + std::to_string(tags[i]));
+    }
+    const auto& rows = current ? index : rebuilt;
     const auto device_row = [&](TagInt tag) {
         const auto it = rows.find(tag);
         if (it == rows.end())
@@ -569,6 +580,9 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kFourierAngle)
+        what += std::string(what.empty() ? "" : "; ")
+                + "AngleFourier requires two finite nonzero legs";
     if (fault.kinds & ForceFault::kSoftOverlap)
         what += std::string(what.empty() ? "" : "; ")
                 + "coincident interacting sites require positive softening";
@@ -576,6 +590,15 @@ void throw_if_force_fault(const Frame& d) {
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "
                   "an isolated padded box";
+    if (fault.kinds & ForceFault::kFeneExpandInvalid)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: invalid bond type or singular geometry";
+    if (fault.kinds & ForceFault::kFeneExpandStretch)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondFeneExpand: overstretched bond (q <= -3)";
+    if (fault.kinds & ForceFault::kNddoForce)
+        what += std::string(what.empty() ? "" : "; ")
+                + "CUDA NDDO analytic force assembly failed";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";

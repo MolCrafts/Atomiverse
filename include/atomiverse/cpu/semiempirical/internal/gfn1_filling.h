@@ -14,9 +14,17 @@ namespace ATV::cpu::semiempirical::internal {
 
 class Gfn1Filling {
   public:
+    struct HartreeWidth {
+        double value;
+    };
     Gfn1Filling(int orbitals, int pairs, double kelvin)
-        : pairs_(pairs),
-          width_(electronic::internal::Gfn1Fermi::width(kelvin)) {
+        : Gfn1Filling(
+              orbitals, pairs,
+              HartreeWidth{electronic::internal::Gfn1Fermi::width(kelvin)}) {}
+    Gfn1Filling(int orbitals, int pairs, HartreeWidth width)
+        : pairs_(pairs), width_(width.value) {
+        if (!std::isfinite(width_) || width_ < 0)
+            throw std::invalid_argument("Invalid Fermi width");
         if (orbitals <= 0 || pairs < 0 || pairs > orbitals)
             throw std::invalid_argument(
                 "GFN1: electron count outside orbital capacity");
@@ -27,7 +35,7 @@ class Gfn1Filling {
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
-    void fill(const linalg::RealVector& spectrum) {
+    void fill(const linalg::RealVector& spectrum, double to_ha = 1.) {
         if (spectrum.size() != occ.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
         for (std::size_t i = 0; i < occ.size(); ++i) {
@@ -35,7 +43,7 @@ class Gfn1Filling {
                 || (i && spectrum[i] < spectrum[i - 1]))
                 throw std::invalid_argument(
                     "GFN1: expected a finite sorted spectrum");
-            eps_[i] = spectrum[i];
+            eps_[i] = spectrum[i] * to_ha;
         }
         if (width_ == 0 || pairs_ == 0
             || pairs_ == static_cast<int>(occ.size()))

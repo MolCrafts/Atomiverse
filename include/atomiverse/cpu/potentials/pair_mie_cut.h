@@ -8,6 +8,7 @@
 
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair.h"
+#include "atomiverse/potentials/internal/mie_cut.h"
 
 namespace ATV::cpu {
 
@@ -46,18 +47,15 @@ class PairMieCut final : public PairPotential {
     /// @param ctx Frame and runtime services.
     void build(const BuildContext& ctx) override;
 
+    /// @brief Read the resolved coefficients for backend registration.
+    /// @return Immutable table owned by this evaluator.
+    const potentials::internal::MieCutTable& coefficients() const {
+        return table_;
+    }
+
   private:
-    struct Entry {
-        double n, m, gap, sigma, prefactor, rc2, offset;
-        double a, b, na, mb;
-        bool separated, interacting;
-        md::PairTerm radial(double r, double weight) const;
-    };
     void compute(const LaunchContext& ctx) override;
-    std::vector<Entry> table_;
-    std::size_t width_ = 0;
-    bool lj_ = true;
-    std::array<double, 3> weights_;
+    potentials::internal::MieCutTable table_;
     internal::SpecialPairRows special_;
     md::PairLoop loop_;
 };

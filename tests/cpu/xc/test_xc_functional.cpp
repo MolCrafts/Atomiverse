@@ -137,7 +137,7 @@ TEST(XcFunctional, IsGgaHoldsForGradientDependentFunctionals) {
 
 TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
     for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE,
-                            XCType::PW86PBE, XCType::OptB88VdW}) {
+                            XCType::PW86PBE, XCType::OptB88VdW, XCType::PW92}) {
         EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(type), 0.0)
             << static_cast<int>(type);
     }
@@ -149,7 +149,7 @@ TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
 TEST(XcFunctional, HybridPt2FractionIsZeroForNonDoubleHybrids) {
     for (const auto type :
          {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE,
-          XCType::OptB88VdW, XCType::CAMB3LYP}) {
+          XCType::OptB88VdW, XCType::CAMB3LYP, XCType::PW92}) {
         EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.0)
             << static_cast<int>(type);
     }
@@ -714,6 +714,75 @@ TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary) {
         EXPECT_NEAR(e[i], energy[i], 1e-12);
         EXPECT_NEAR(va[i], potential[i], 1e-12);
         EXPECT_EQ(va[i], vb[i]);
+    }
+}
+
+TEST(BuiltinXc, IngredientsPw92UsesOnlyDensity) {
+    EXPECT_EQ(BuiltinXc(XCType::PW92).ingredients(),
+              ATV::electronic::XcIngredients::Rho);
+}
+
+TEST(XcFunctional, EvaluateXcPw92IgnoresGradients) {
+    const auto p = evaluate_xc(XCType::PW92, 0.4, 0.1, 0.2, 0.1, 0.3);
+    EXPECT_NEAR(p.energy_density, -0.028582306367624582, 1e-12);
+    EXPECT_EQ(p.vsigma_aa, 0);
+    EXPECT_EQ(p.vsigma_ab, 0);
+    EXPECT_EQ(p.vsigma_bb, 0);
+}
+
+TEST(BuiltinXc, EvaluateBatchPw92MatchesLibxcAcrossSpinAndDensityLimits) {
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw92/pins.jsonl.
+    struct Pin {
+        XcSpin spin;
+        double a, b, e, va, vb;
+    };
+    const Pin pins[] = {
+        {XcSpin::Restricted, 0.3, 0.3, -0.04021917961277862,
+         -0.07509344888750319, -0.07509344888750319},
+        {XcSpin::Restricted, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {XcSpin::Restricted, 4.999999999999999e-16, 4.999999999999999e-16, 0.0,
+         0.0, 0.0},
+        {XcSpin::Restricted, 5e-16, 5e-16, -6.896026162869543e-21,
+         -9.179473475881279e-06, -9.179473475881279e-06},
+        {XcSpin::Restricted, 5.000000000000001e-16, 5.000000000000001e-16,
+         -6.896026162869546e-21, -9.179473475881282e-06,
+         -9.179473475881282e-06},
+        {XcSpin::Restricted, 7.5e-16, 7.5e-16, -1.1830008401090396e-20,
+         -1.0496938912339802e-05, -1.0496938912339802e-05},
+        {XcSpin::Collinear, 0.3, 0.3, -0.04021917961277862,
+         -0.07509344888750319, -0.07509344888750319},
+        {XcSpin::Collinear, 0.4, 0.1, -0.028582306367624582,
+         -0.051945158062609645, -0.11333145053042877},
+        {XcSpin::Collinear, 0.1, 0.4, -0.028582306367624582,
+         -0.11333145053042877, -0.051945158062609645},
+        {XcSpin::Collinear, 0.5, 0, -0.017276963266600064, -0.03863420339027736,
+         -0.28238763638495806},
+        {XcSpin::Collinear, 0, 0.5, -0.017276963266600064, -0.28238763638495806,
+         -0.03863420339027736},
+        {XcSpin::Collinear, 100, 0, -5.836953662498222, -0.06317991381619875,
+         -0.5158049069839522},
+        {XcSpin::Collinear, 0, 100, -5.836953662498222, -0.5158049069839522,
+         -0.06317991381619875},
+        {XcSpin::Collinear, 0, 0, 0.0, 0.0, 0.0},
+        {XcSpin::Collinear, 1e-15, 0, -8.674368527038774e-21,
+         -1.154434230228021e-05, -1.154434230228021e-05},
+        {XcSpin::Collinear, 1e-13, 1e-13, -7.916227219139922e-18,
+         -5.256556101421853e-05, -5.256556101421853e-05},
+    };
+    const BuiltinXc functional(XCType::PW92);
+    for (auto p : pins) {
+        SCOPED_TRACE(::testing::Message() << p.a << ", " << p.b);
+        XcBatch in;
+        in.spin = p.spin;
+        in.rho_alpha = {&p.a, 1};
+        in.rho_beta = {&p.b, 1};
+        std::array<double, 1> e{}, va{}, vb{};
+        XcOutput out{e, va, vb};
+        functional.evaluate(in, XcOrder::First, out);
+        EXPECT_NEAR(e[0], p.e, 1e-12);
+        EXPECT_NEAR(va[0], p.va, 1e-12);
+        EXPECT_NEAR(vb[0], p.vb, 1e-12);
     }
 }
 

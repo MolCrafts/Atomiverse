@@ -6,6 +6,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -189,9 +190,9 @@ bool unwrap_fragment(const Topology& topology, const Box& box, int first,
 }
 
 void write_displacement(
-    Frame& frame, const std::vector<int>& rows,
-    const std::vector<Vec3>& displacements, const std::vector<Vec3>& original,
-    const std::vector<std::array<ImageInt, 3>>& original_images) {
+    Frame& frame, std::span<const int> rows,
+    std::span<const Vec3> displacements, std::span<const Vec3> original,
+    std::span<const std::array<ImageInt, 3>> original_images) {
     const auto xs = frame.span(kAtom_x);
     const auto ys = frame.span(kAtom_y);
     const auto zs = frame.span(kAtom_z);
@@ -211,29 +212,31 @@ void write_displacement(
     }
 }
 
-struct Displacement {
-    Displacement(Frame& frame, Transaction& txn, const std::vector<int>& rows,
-                 const std::vector<Vec3>& original)
-        : frame(frame), rows(rows) {
-        txn.begin(Transaction::Verb::Displace, frame,
-                  static_cast<int>(rows.size()));
-        const auto image = frame.span(kAtom_image);
-        for (const int row : rows) {
-            txn.record_touch(frame, row);
-            points.push_back(original[row]);
-            images.push_back({image(row, 0), image(row, 1), image(row, 2)});
-        }
+void record_displacement(Frame& frame, Transaction& txn,
+                         std::span<const int> rows,
+                         std::span<const Vec3> original,
+                         std::vector<Vec3>& points,
+                         std::vector<std::array<ImageInt, 3>>& images) {
+    txn.begin(Transaction::Verb::Displace, frame,
+              static_cast<int>(rows.size()));
+    const auto image = frame.span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
     }
+}
 
-    void write(const std::vector<Vec3>& deltas) const {
-        write_displacement(frame, rows, deltas, points, images);
-    }
-
-    Frame& frame;
-    const std::vector<int>& rows;
+void displace(Frame& frame, Transaction& txn, std::span<const int> rows,
+              std::span<const Vec3> original, std::span<const Vec3> deltas) {
     std::vector<Vec3> points;
     std::vector<std::array<ImageInt, 3>> images;
-};
+    record_displacement(frame, txn, rows, original, points, images);
+    write_displacement(frame, rows, deltas, points, images);
+}
 
 std::vector<DefaultBinding> proposal_binding() {
     return {make_binding(sampling::Phase::propose, 0)};
@@ -358,7 +361,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx) {
         displacements.push_back(updated[row] - old_positions[row]);
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
+    displace(frame, txn, moving, topology.points, displacements);
     txn.log_proposal_ratio = 0;
 }
 
@@ -414,7 +417,7 @@ void ReptationMove::launch(const LaunchContext& ctx) {
         return;
     bonds.push_back(added);
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, chain, topology.points).write(bonds);
+    displace(frame, txn, chain, topology.points, bonds);
     txn.log_proposal_ratio = ratio;
 }
 
@@ -441,11 +444,33 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     const ParticleIdentity identity(frame);
     std::optional<int> first;
     int kind = 0;
+    const auto tags = frame.span(kAtom_tag);
+    const auto partners = frame.span(kAtom_angle_atom);
+    const auto types = frame.span(kAtom_angle_type);
+    std::optional<int> angle_type;
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (angles[row]) {
+            angle_type = types(row, 0);
+            break;
+        }
+    std::vector<bool> visited(frame.nlocal());
     for (int row = 0; row < frame.nlocal(); ++row) {
-        if (angles[row] || dihedrals[row] || impropers[row])
-            throw std::invalid_argument(
-                "GeneralizedReptationMove supports a bond-only force field");
+        if (dihedrals[row] || impropers[row])
+            throw std::invalid_argument("GeneralizedReptationMove does not "
+                                        "support dihedrals or impropers");
         const auto& bonds = topology.neighbors[row];
+        if (angles[row] != (angle_type && bonds.size() == 2))
+            throw std::invalid_argument(
+                "Expected one angle per interior bead and none at endpoints");
+        if (angles[row]) {
+            const auto left = tags[bonds[0].first],
+                       right = tags[bonds[1].first];
+            const auto a = partners(row, 0), b = partners(row, 1);
+            if (types(row, 0) != *angle_type
+                || !((a == left && b == right) || (a == right && b == left)))
+                throw std::invalid_argument(
+                    "Expected uniform angles between bonded neighbors");
+        }
         if (bonds.empty())
             continue;
         if (!first) {
@@ -459,10 +484,36 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
                 "GeneralizedReptationMove requires identical beads and bonds "
                 "on unbranched chains");
     }
+    // Every path is reachable from an endpoint. A ring has none.
+    for (int row = 0; row < frame.nlocal(); ++row) {
+        if (topology.neighbors[row].size() != 1 || visited[row])
+            continue;
+        int previous = row;
+        visited[row] = true;
+        int current = topology.neighbors[row].front().first;
+        while (!visited[current]) {
+            visited[current] = true;
+            const auto& edges = topology.neighbors[current];
+            if (edges.size() == 1)
+                break;
+            const int next =
+                edges[edges.front().first == previous ? 1 : 0].first;
+            previous = current;
+            current = next;
+        }
+    }
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (!visited[row] && !topology.neighbors[row].empty())
+            throw std::invalid_argument(
+                "GeneralizedReptationMove rejects cycles");
     // A linear chain needs at most two owned bonds and six 1-2/1-3/1-4
     // neighbors. Fix the strides before the first transactional snapshot.
     frame.grow_bond_per_atom(2);
+    if (angle_type)
+        frame.grow_angle_per_atom(1);
     frame.grow_maxspecial(6);
+    frame.build_special_list();
+    endpoints_.reserve(frame.nlocal());
 }
 
 void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
@@ -472,62 +523,106 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     auto& rng = *ctx.runtime.mc.rng;
     auto& frame = ctx.frame;
     auto& txn = *ctx.runtime.mc.proposal;
-    const Topology topology(frame);
-    std::vector<int> endpoints;
+    const auto shell = frame.span(kAtom_nspecial);
+    const auto special = frame.span(kAtom_special);
+    const auto tags = frame.span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    endpoints_.clear();
     for (int row = 0; row < frame.nlocal(); ++row)
-        if (topology.neighbors[row].size() == 1)
-            endpoints.push_back(row);
-    if (endpoints.size() < 4)
+        if (shell(row, 0) == 1)
+            endpoints_.push_back(row);
+    if (endpoints_.size() < 4)
         return;
-    const auto donor_index = pick(rng, endpoints.size());
-    auto recipient_index = pick(rng, endpoints.size() - 1);
+    const auto donor_index = pick(rng, endpoints_.size());
+    auto recipient_index = pick(rng, endpoints_.size() - 1);
     if (recipient_index >= donor_index)
         ++recipient_index;
-    const int donor = endpoints[donor_index];
-    const int recipient = endpoints[recipient_index];
-    const auto [previous, kind] = topology.neighbors[donor].front();
-    if (topology.neighbors[previous].size() != 2)
-        return; // Keep at least two beads in each chain.
-
+    const int donor = endpoints_[donor_index];
+    const int recipient = endpoints_[recipient_index];
+    const int previous = index.at(special(donor, 0));
+    if (shell(previous, 0) != 2)
+        return; // Removing a bead from a dimer is a null proposal.
     int last = donor;
     int next = previous;
-    while (topology.neighbors[next].size() == 2) {
-        const auto& edges = topology.neighbors[next];
-        const int onward = edges[edges[0].first == last ? 1 : 0].first;
+    while (shell(next, 0) == 2) {
+        const int onward =
+            index.at(special(next, special(next, 0) == tags[last] ? 1 : 0));
         last = next;
         next = onward;
     }
     if (next == recipient)
         return;
 
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
     const Vec3 new_bond = gaussian_vector(rng, bond_sigma_);
     if (!same_image(frame.box, new_bond))
         return;
-    const Vec3 old_bond =
-        mic(frame.box, topology.points[donor] - topology.points[previous]);
+    const Vec3 old_bond = mic(frame.box, point(donor) - point(previous));
     const double log_ratio = 0.5
                              * ((new_bond / bond_sigma_).norm_squared()
                                 - (old_bond / bond_sigma_).norm_squared());
     if (!std::isfinite(log_ratio))
         return;
 
-    // All rows' special-neighbor tables are recomputed for the proposed graph.
-    // Snapshot them with the bonded rows before any mutation. Both directions
-    // have the same number of ordered endpoint choices.
-    txn.begin(Transaction::Verb::Displace, frame, frame.nlocal());
-    for (int row = 0; row < frame.nlocal(); ++row)
-        txn.record_touch(frame, row);
+    // A leaf transfer changes no distance between two other beads.
+    // Each endpoint has at most one neighbor at each depth. Snapshot the
+    // old and new shells of the leaf (disjoint because the chains differ).
+    const int old_size = shell(donor, 2);
+    const int new_size = 1 + shell(recipient, 1);
+    std::array<int, 3> old_rows{}, new_rows{recipient};
+    for (int i = 0; i < old_size; ++i)
+        old_rows[i] = index.at(special(donor, i));
+    for (int i = 1; i < new_size; ++i)
+        new_rows[i] = index.at(special(recipient, i - 1));
+    txn.begin(Transaction::Verb::Displace, frame, 1 + old_size + new_size);
+    txn.record_touch(frame, donor);
+    for (int i = 0; i < old_size; ++i)
+        txn.record_touch(frame, old_rows[i]);
+    for (int i = 0; i < new_size; ++i)
+        txn.record_touch(frame, new_rows[i]);
     txn.log_proposal_ratio = log_ratio;
     txn.connectivity_changed = true;
-    const auto tags = frame.span(kAtom_tag);
     const TagInt donor_tag = tags[donor];
     const TagInt recipient_tag = tags[recipient];
+    const TagInt neighbor_tag = special(recipient, 0);
+
+    // Frame::build_special_list orders each shell by row, not by tag.
+    for (int depth = 0; depth < old_size; ++depth) {
+        const int row = old_rows[depth];
+        int pos = depth ? shell(row, depth - 1) : 0;
+        if (special(row, pos) != donor_tag)
+            ++pos;
+        for (; pos + 1 < shell(row, 2); ++pos)
+            special(row, pos) = special(row, pos + 1);
+        for (int i = depth; i < 3; ++i)
+            --shell(row, i);
+    }
+    for (int depth = 0; depth < new_size; ++depth) {
+        const int row = new_rows[depth];
+        int pos = depth ? shell(row, depth - 1) : 0;
+        if (pos < shell(row, depth) && index.at(special(row, pos)) < donor)
+            ++pos;
+        for (int i = shell(row, 2); i > pos; --i)
+            special(row, i) = special(row, i - 1);
+        special(row, pos) = donor_tag;
+        for (int i = depth; i < 3; ++i)
+            ++shell(row, i);
+        special(donor, depth) = tags[row];
+    }
+    for (int i = 0; i < 3; ++i)
+        shell(donor, i) = std::min(i + 1, new_size);
+
+    int kind = 0;
     auto counts = frame.span(kAtom_num_bond);
     auto partners = frame.span(kAtom_bond_atom);
     auto types = frame.span(kAtom_bond_type);
     auto remove = [&](int owner, TagInt partner) {
         for (int i = 0; i < counts[owner]; ++i) {
             if (partners(owner, i) == partner) {
+                kind = types(owner, i);
                 --counts[owner];
                 partners(owner, i) = partners(owner, counts[owner]);
                 types(owner, i) = types(owner, counts[owner]);
@@ -542,10 +637,16 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     auto images = frame.span(kAtom_image);
     const auto recipient_image = std::array{
         images(recipient, 0), images(recipient, 1), images(recipient, 2)};
-    write_displacement(frame, {donor}, {new_bond}, {topology.points[recipient]},
-                       {recipient_image});
+    const auto origin = point(recipient);
+    write_displacement(frame, {&donor, 1}, {&new_bond, 1}, {&origin, 1},
+                       {&recipient_image, 1});
     frame.add_bond(donor_tag, recipient_tag, kind);
-    frame.build_special_list();
+    auto angles = frame.span(kAtom_num_angle);
+    if (angles[previous]) {
+        const int type = frame.span(kAtom_angle_type)(previous, 0);
+        angles[previous] = 0;
+        frame.add_angle(donor_tag, recipient_tag, neighbor_tag, type);
+    }
 }
 
 namespace {
@@ -819,7 +920,7 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
         }
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
+    displace(frame, txn, moving, topology.points, displacements);
     txn.log_proposal_ratio = *log_ratio;
 }
 
@@ -952,23 +1053,37 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
 }
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, false) {}
+                   double bias_beta, bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Free) {}
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta, bool fixed_endpoint)
+                   double bias_beta, bool move_branches, Endpoint endpoint)
     : paths_(std::move(paths)), trials_(trials), bond_sigma_(bond_sigma),
-      bias_beta_(bias_beta), fixed_endpoint_(fixed_endpoint) {
-    validate_paths(paths_, fixed_endpoint ? 3 : 2);
+      bias_beta_(bias_beta), fixed_endpoint_(endpoint == Endpoint::Fixed),
+      move_branches_(move_branches) {
+    validate_paths(paths_, fixed_endpoint_ ? 3 : 2);
     if (trials < 1 || !(bond_sigma > 0 && std::isfinite(bond_sigma))
         || !(bias_beta >= 0 && std::isfinite(bias_beta)))
         throw std::invalid_argument("CBMC requires trials >= 1, finite sigma > "
                                     "0 and finite bias_beta >= 0");
+    std::size_t stages = 0;
+    for (const auto& path : paths_)
+        stages = std::max(stages, path.size() - 1 - fixed_endpoint_);
+    offsets_.resize(stages + 1);
+    log_weights_.resize(trials_);
+    proposal_.forward.reserve(stages * trials_);
+    proposal_.reverse.reserve(stages * trials_);
+    proposal_.chosen.reserve(stages);
+    proposal_.log_forward.reserve(stages);
+    proposal_.log_reverse.reserve(stages);
 }
 
 ExtendedCBMCMove::ExtendedCBMCMove(std::vector<Path> paths, int trials,
-                                   double bond_sigma, double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, true) {}
+                                   double bond_sigma, double bias_beta,
+                                   bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Fixed) {}
 
 std::string CBMCMove::name() const {
     return fixed_endpoint_ ? "extended_cbmc" : "cbmc";
@@ -978,9 +1093,22 @@ std::vector<DefaultBinding> CBMCMove::default_bindings() const {
     return proposal_binding();
 }
 
+void CBMCMove::build(const BuildContext& ctx) {
+    parent_.reserve(ctx.frame.capacity());
+    const auto rows =
+        move_branches_ ? ctx.frame.capacity() : offsets_.size() - 1;
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(ctx.frame, static_cast<int>(rows));
+    moving_.reserve(rows);
+    deltas_.reserve(rows);
+    original_.reserve(rows);
+    original_images_.reserve(rows);
+}
+
 void CBMCMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
+    complete_ = false;
     require_mc(ctx);
     const auto& evaluate = ctx.runtime.mc.evaluate_trial;
     if (!evaluate)
@@ -992,25 +1120,48 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     const Topology topology(frame);
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
-    const std::vector<int> moving(path.begin() + 1, path.begin() + end);
-    // bonded_path already established every consecutive edge. Any extra
-    // edge within the selection is a duplicate or a chord. Off-path beads
-    // stay fixed and contribute only through the full trial energy.
+    // Mark every backbone row before exploring any tree. bonded_path
+    // guarantees the consecutive edges, so the degree also detects duplicates.
+    constexpr int backbone = -2, unseen = -1;
+    parent_.assign(frame.nlocal(), unseen);
+    for (int row : path)
+        parent_[row] = backbone;
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto& edges = topology.neighbors[path[i]];
         const auto degree =
             std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
-                const int neighbor = edge.first;
-                if ((i > 0 && neighbor == path[i - 1])
-                    || (i + 1 < path.size() && neighbor == path[i + 1]))
-                    return true;
-                return std::find(path.begin(), path.end(), neighbor)
-                       != path.end();
+                return parent_[edge.first] == backbone;
             });
         if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
                 "CBMC path must have exactly one bond between consecutive "
                 "tags and no other internal bonds");
+    }
+
+    // Each root and its descendants occupy one contiguous range. The
+    // output doubles as a traversal queue. A revisit means two routes
+    // to a bead, including an attachment to a fixed anchor.
+    moving_.clear();
+    for (std::size_t i = 1; i < end; ++i) {
+        moving_.push_back(path[i]);
+        if (move_branches_) {
+            for (auto k = offsets_[i - 1]; k < moving_.size(); ++k) {
+                const int row = moving_[k];
+                for (const auto& edge : topology.neighbors[row]) {
+                    const int next = edge.first;
+                    if (next == parent_[row]
+                        || (row == path[i] && parent_[next] == backbone))
+                        continue;
+                    if (parent_[next] != unseen)
+                        throw std::invalid_argument(
+                            "CBMC moving branches must be trees with a single "
+                            "path attachment");
+                    parent_[next] = row;
+                    moving_.push_back(next);
+                }
+            }
+        }
+        offsets_[i] = moving_.size();
     }
 
     std::vector<Vec3> old(path.size());
@@ -1020,11 +1171,14 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                  + mic(frame.box,
                        topology.points[path[i]] - topology.points[path[i - 1]]);
 
-    const Displacement displacement(frame, txn, moving, topology.points);
-    std::vector<Vec3> deltas(moving.size());
+    // Every candidate starts from the same wrapped coordinates and images.
+    record_displacement(frame, txn, moving_, topology.points, original_,
+                        original_images_);
+    deltas_.resize(moving_.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            deltas[j - 1] = points[j] - old[j];
+            std::fill(deltas_.begin() + offsets_[j - 1],
+                      deltas_.begin() + offsets_[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
         struct RestoreWindow {
@@ -1033,7 +1187,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             ~RestoreWindow() { frame.restore_resolution_window(saved); }
         } restore{frame, frame.resolution_window()};
         frame.begin_resolution_window(kResolveBudgetPerLaunch);
-        displacement.write(deltas);
+        write_displacement(frame, moving_, deltas_, original_,
+                           original_images_);
         frame.end_resolution_window("CBMC trial coordinates");
     };
 
@@ -1088,12 +1243,20 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     std::vector<Vec3> candidates(trials_);
     std::vector<double> forward(trials_);
     std::vector<double> reverse(trials_);
-    const auto normalize = [](std::vector<double>& weights, double shift) {
+    proposal_.forward.resize((end - 1) * trials_);
+    proposal_.reverse.resize((end - 1) * trials_);
+    proposal_.chosen.resize(end - 1);
+    proposal_.log_forward.resize(end - 1);
+    proposal_.log_reverse.resize(end - 1);
+    const auto normalize = [](std::vector<double>& weights, double shift,
+                              double* probabilities) {
         double total = 0;
         for (double& log_w : weights) {
             log_w = std::exp(log_w - shift);
             total += log_w;
         }
+        for (double w : weights)
+            *probabilities++ = w / total;
         return std::log(total);
     };
 
@@ -1120,8 +1283,10 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             reject();
             return;
         }
-        const auto log_weights = forward;
-        const double log_forward_sum = normalize(forward, maximum);
+        log_weights_ = forward;
+        const auto offset = (i - 1) * trials_;
+        const double log_forward_sum =
+            normalize(forward, maximum, proposal_.forward.data() + offset);
         const auto chosen = std::discrete_distribution<int>(forward.begin(),
                                                             forward.end())(rng);
         grown[i] = candidates[chosen];
@@ -1131,13 +1296,17 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                 weight(old, i, reverse_mean + gaussian_vector(rng, width));
         const double reverse_max =
             *std::max_element(reverse.begin(), reverse.end());
-        const double log_reverse_sum = normalize(reverse, reverse_max);
+        const double log_reverse_sum =
+            normalize(reverse, reverse_max, proposal_.reverse.data() + offset);
+        proposal_.chosen[i - 1] = chosen;
+        proposal_.log_forward[i - 1] = maximum + log_forward_sum;
+        proposal_.log_reverse[i - 1] = reverse_max + log_reverse_sum;
         const double log_reference_ratio =
             0.5
             * (((grown[i] - forward_mean) / width).norm_squared()
                - ((old[i] - reverse_mean) / width).norm_squared());
         log_ratio += log_reference_ratio + (old_weight - reverse_max)
-                     - (log_weights[chosen] - maximum) + log_forward_sum
+                     - (log_weights_[chosen] - maximum) + log_forward_sum
                      - log_reverse_sum;
     }
     if (!std::isfinite(log_ratio)) {
@@ -1146,6 +1315,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     }
     install(grown);
     txn.log_proposal_ratio = log_ratio;
+    proposal_.log_ratio = log_ratio;
+    complete_ = true;
 }
 
 } // namespace ATV::cpu::mc

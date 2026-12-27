@@ -97,6 +97,10 @@ void AM1::start_() {
             "CUDA AM1 requires positive finite SCF controls");
 }
 void AM1::release_backend_() {
+#ifndef ATV_GPU_HIP
+    if (workspace_)
+        workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     auto cleanup = [&](auto&& operation) {
         try {
@@ -201,6 +205,12 @@ void AM1::standalone_(const cpu::Frame& frame) {
     workspace_->ensure(this->backend_->frame(),
                        static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
+#ifndef ATV_GPU_HIP
+    if (multiplicity == 1)
+        workspace_->setup(this->backend_->frame(),
+                          static_cast<cudaStream_t>(ctx.stream), this->plan(),
+                          max_iter, this->criteria_);
+#endif
     last_stream_ = ctx.stream;
 }
 void AM1::build(const cpu::Frame& frame) {
@@ -237,15 +247,17 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->mutation_lock_ = &this->launching_;
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     last_stream_ = ctx.stream;
     workspace_->criterion.density_tol = density_tol;
     workspace_->criterion.energy_tol = energy_tol;
-    // Device-side identity changes trigger a rebuild at the solve boundary.
-    // Standalone inputs were already checked before the borrowed plan build.
+#ifndef ATV_GPU_HIP
+    if (multiplicity == 1)
+        return workspace_->solve(*this, ctx, frame, cap, accumulate);
+#endif
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
-    workspace_->prepare(frame, stream);
+    workspace_->prepare(frame, stream, cap);
     const auto publish = [&] {
         if (ctx.exec.forces_requested)
             workspace_->compute_forces(frame, stream);
@@ -358,7 +370,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         publish();
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
-    if (ctx.exec.forces_requested)
+    if (!accumulate && ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
     return workspace_->result.iterations;
@@ -382,13 +394,10 @@ AM1Result& AM1::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage();
+        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;
@@ -439,6 +448,7 @@ void AM1::commit_evaluation() noexcept {
         workspace_->commit();
 }
 void AM1::discard_evaluation() noexcept {
+    this->status_.converged = false;
     if (workspace_)
         workspace_->discard();
 }
@@ -456,6 +466,11 @@ void AM1::invalidate_inputs(InputChange changes, cuda::Context& ctx,
                             cuda::Frame& frame) {
     workspace_->accepted = false;
     workspace_->discard();
+#ifndef ATV_GPU_HIP
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
+    workspace_->setup(frame, stream, this->plan(), max_iter, this->criteria_);
+#endif
     for (auto* component : this->plan_.components())
         component->invalidate_inputs(changes, {ctx, frame});
 }
@@ -469,11 +484,13 @@ void AM1::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA AM1 is already attached");
     release_backend_();
-    workspace_->ensure(frame, static_cast<cudaStream_t>(ctx.stream),
-                       ctx.exec.trial_evaluation);
-    this->build_borrowed_(ctx, frame);
-    attached_ = &ctx;
+    workspace_->attach(*this, ctx, frame);
 }
+#ifndef ATV_GPU_HIP
+void AM1::retrieve_nested(cuda::Context& ctx) {
+    workspace_->retrieve(*this, ctx, true);
+}
+#endif
 void AM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!attached_)
         return;
@@ -486,10 +503,16 @@ void AM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
             method.last_stream_ = nullptr;
         }
     } detach{*this};
+#ifndef ATV_GPU_HIP
+    workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     try {
         ATV_CUDA_CHECK(
             cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+#ifndef ATV_GPU_HIP
+        workspace_->retrieve(*this, ctx, false);
+#endif
     } catch (...) {
         failure = std::current_exception();
     }
@@ -508,19 +531,18 @@ int AM1::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         throw std::logic_error("CUDA AM1 was not built on this parent");
     try {
         const int iterations = solve_(ctx, frame, budget, true);
+#ifdef ATV_GPU_HIP
         if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation) {
             if (!ctx.exec.evaluation_transaction)
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage();
+            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         }
+#endif
         return iterations;
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;
