@@ -77,8 +77,14 @@ def test_set_observer_keeps_temporary_alive():
 
 
 @pytest.mark.parametrize("column", ["charge", "type_id"])
-def test_run_requires_columns_without_evaluator(column):
+def test_run_requires_columns_without_coulomb_evaluator(column):
+    from atomiverse.neighbor import NeighborList
+    from atomiverse.potentials.pair import LJCut
+
     sim = MD(units="metal").set_observer(ElectrodeChargeObserver([1]))
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_neighbor(NeighborList(3.0, 0.3))
+    sim.set_evaluator(LJCut(0.01, 1.0, 3.0))
     with pytest.raises(RuntimeError, match=f"ElectrodeChargeObserver.*{column}"):
         sim.run(cell([1], [0.0], omit=column), 1)
 

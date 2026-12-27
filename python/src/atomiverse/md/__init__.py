@@ -473,10 +473,12 @@ class MD:
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
-        Register each observer instance once. Each solver type must occur in the Frame.
+        Register each observer instance once. Each type selected by the
+        solver must occur in the Frame.
         ``ElectrodeChargeObserver`` sums current charges by distinct ``type_id``
         at step end, with or without a solver. Absent types give zero.
-        These live components require a charge column and cannot be serialized into an MPI task.
+        These live components require a charge column and cannot be serialized
+        into an MPI task.
         """
         local = isinstance(
             component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
@@ -726,9 +728,9 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator is registered and *frame* has no per-atom ``charge``
-        column [e]: once the frame reaches C++ a missing column is
-        indistinguishable from deliberate zeros, so it is caught here.
+        evaluator or ``ElectrodeChargeObserver`` is registered and *frame*
+        has no per-atom ``charge`` column [e]. After import, a missing column
+        is indistinguishable from deliberate zeros.
         Insert an explicit zero column to mean zero.
 
         A completed run freezes driver registration. For a borrowed
