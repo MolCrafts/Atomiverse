@@ -12,7 +12,7 @@ from pyscf.data import nist
 from pyscf.hessian import thermo
 
 
-def pin(case):
+def prepare(case):
     mol = gto.M(
         atom=list(zip(case["Z"], case["xyz"], strict=True)),
         unit="Angstrom",
@@ -23,11 +23,11 @@ def pin(case):
     np.testing.assert_equal(mol.multiplicity, case["multiplicity"])
     # Each entry in the deck denotes a scalar times the Cartesian identity.
     blocks = np.asarray(case["blocks"])[..., None, None] * np.eye(3)
-    modes = thermo.harmonic_analysis(
-        mol,
-        blocks * (nist.BOHR**2 * nist.E_CHARGE / nist.HARTREE2J),
-        imaginary_freq=False,
-    )
+    return mol, blocks * (nist.BOHR**2 * nist.E_CHARGE / nist.HARTREE2J)
+
+
+def analyze(case, mol, hessian):
+    modes = thermo.harmonic_analysis(mol, hessian, imaginary_freq=False)
     result = thermo.thermo(
         SimpleNamespace(mol=mol, e_tot=0.0),
         modes["freq_au"],
@@ -36,12 +36,17 @@ def pin(case):
         qrrho=False,
         qrrho_enthalpy=False,
     )
+    return modes["freq_wavenumber"], result
+
+
+def pin(case):
+    frequencies, result = analyze(case, *prepare(case))
     np.testing.assert_equal(result["sym_number"][0], case["sigma"])
     return {
         "pyscf": pyscf.__version__,
         "input": case,
         "units": {"xyz": "Angstrom", "mass": "amu", "blocks": "eV/Angstrom^2"},
-        "frequency_cm1": modes["freq_wavenumber"].tolist(),
+        "frequency_cm1": frequencies.tolist(),
         "thermo": {
             key: [float(value), unit]
             for key, (value, unit) in result.items()

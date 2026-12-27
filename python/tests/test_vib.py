@@ -580,3 +580,16 @@ def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame, device):
             driver.run_from_cartesian(ar_dimer_frame, bad)
     with pytest.raises(RuntimeError, match="no vibrational analysis"):
         driver.last_result()
+
+
+@pytest.mark.parametrize("device", _DEVICES)
+def test_run_rrho_symmetry_entropy(device, ar_dimer_frame):
+    """Doubling the symmetry number divides the rotor partition function by two."""
+    first, second = (
+        _lj_hessian(device=device, temperature=350, symmetry_number=sigma).run(ar_dimer_frame)
+        for sigma in (1, 2)
+    )
+    assert first.zpe > 0 and first.s_trans > 0 and first.s_vib > 0
+    shift = 1.38064852e-23 / _HARTREE2J * math.log(2)
+    assert first.s_rot - second.s_rot == pytest.approx(shift, rel=1e-9, abs=0)
+    assert second.g_tot - first.g_tot == pytest.approx(350 * shift, rel=1e-9, abs=0)

@@ -156,16 +156,15 @@ def check(pin, clients):
         t = case["temperature"]
         compare(result["H_tot"] - result["E_tot"], R * t, label)
         compare(result["G_tot"], result["H_tot"] - t * result["S_tot"], label)
+        compare(result["G_thermal"], result["G_tot"], label)
         if case["id"] == "O2":
             for key, field, sign in SHIFTS:
                 modes, changed = run(client, {**case, key: 2 * case[key]})
                 compare(modes, freq, key)
-                for name in FIELDS:
-                    compare(
-                        changed[name],
-                        shifts.setdefault((key, name), changed[name]),
-                        name,
-                    )
+                if key in shifts:
+                    for name in FIELDS:
+                        compare(changed[name], shifts[key][name], name)
+                shifts[key] = changed
                 shift = sign * R * math.log(2)
                 compare(changed[field] - result[field], shift, field)
                 compare(changed["G_tot"] - result["G_tot"], -t * shift, key)
@@ -176,13 +175,15 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--record", choices=("cpu", "cuda"))
     group.add_argument("--replay", action="store_true")
-    parser.add_argument("cpu", nargs="?")
+    parser.add_argument(
+        "cpu", help="CPU executable, recording destination or CPU JSONL"
+    )
     parser.add_argument("cuda", nargs="?")
     args = parser.parse_args()
     pins = Path(__file__).with_name("rrho_pyscf.jsonl")
     deck = pins.parents[3] / "tools/pyscf_oracle/rrho.json"
-    if not args.cpu:
-        parser.error("provide a CPU client, replay file or recording destination")
+    if args.record and args.cuda:
+        parser.error("record takes one destination")
     clients = [args.cpu, args.cuda] if args.cuda else [args.cpu]
     if args.replay:
         clients = [
@@ -190,11 +191,16 @@ if __name__ == "__main__":
             for device, path in zip(("cpu", "cuda"), clients)
         ]
     records = []
-    for case, line in zip(
-        json.loads(deck.read_text()), pins.read_text().splitlines(), strict=True
+    for case, line, counts in zip(
+        json.loads(deck.read_text()),
+        pins.read_text().splitlines(),
+        [(1, 0), (6, 0), (1, 0), (0, 0), (1, 1)],
+        strict=True,
     ):
         pin = json.loads(line)
         np.testing.assert_equal(pin["input"], case)
+        freq = pin["frequency_cm1"]
+        np.testing.assert_equal((len(freq), sum(x < 0 for x in freq)), counts)
         if args.record:
             records.append(record(case, args.record))
             if case["id"] == "O2":
