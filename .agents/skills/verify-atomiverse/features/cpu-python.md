@@ -2,8 +2,8 @@
 
 Check [prerequisites](public-api-prerequisites.md) first. Use the [backend lookup](#backend-lookup)
 at the product revision under test for CPU and CUDA state, scope and live rows. A C++ row
-alone cannot establish Python coverage. These records cover CPU only.
-There is no CUDA measurement here. Deferred Python work uses the ledger
+alone cannot establish Python coverage. Unless a row cites paired evidence, the Python replay covers CPU only.
+Deferred Python work uses the ledger
 key `cuda-<slug>`.
 
 Use the product worktree as the working directory in the testbox job.
@@ -198,3 +198,30 @@ start at the slug directory above, outside `final/`.
   and run `regressions/longrange/lj-pme/lj-pme-proof.py` for `PairLJPME`,
   `LJMix` and `LJPart` in Evaluate and local MD. Check all three mixing
   modes and the deforming cell against LAMMPS 20250722. See `verified.jsonl`.
+
+## Round 12 replays
+
+Use the [backend lookup](#backend-lookup) for both CPU and CUDA at the product
+revision. The IDs below select the split files on dev. For gravity and signed
+MP1 use the named chapter rows. The last column identifies what was exercised
+in this round. Evidence paths start at the [slug directory](#landed-on-dev)
+itself, without `final/`.
+
+Run each Python client with the staged interpreter above from the product
+root. Paths start at `regressions/` unless they begin with `benchmarks/`.
+Keep assertions enabled. Use HF for TDDFT and CCSD, and PW for both QE cases.
+
+| Slug and catalogue ID | Public entry point and replay | Reference and evidence |
+| --- | --- | --- |
+| triclinic-relax-proof · `cell-triclinic` | Run `minimizer/triclinic-cell-relax/check.py`. Use `Minimize.set_optimizer(TriclinicCellRelax(...))`. Check both signs of all three shears at fixed fractional coordinates. | OpenMM and analytic derivatives, 25 checks in `verify-fddb12b38.jsonl`. |
+| string-method-python · `optimization.path.fixed-image-simplified-string` | Run `path/chain-of-states/replay_string_muller_brown.py` for `StringMethod.run(start, end)`. This is a fixed string. The 21 images used all 80 updates without convergence. | Analytic Müller–Brown energies and shifted control in `verify-35a032a87.jsonl`. |
+| electrode-conq-python · `electrodes.conq-python` | In a subshell with pipefail, change to `regressions/md/constant-charge` and run `python -B pin_conq.py \| python -B check_conq.py`. Register each target with `ConstPotBO.add_electrode_charge` and attach via `MD.set_observer`. | Gaussian closed forms, split and contiguous runs in `recheck-43f83d55.jsonl`. |
+| uks-tddft-python · `excited-states.uks-tddft` | Run `scf/tddft/uks-tddft.py`. Converge triplet O₂ with UKS, then call `TDDFT(mf).run(5)` for full response. | PySCF 2.15.1, five roots and ground energy in `verify5f.log`. |
+| pw-dfpt-gamma-python · `dft.pw.dfpt-gamma` | Run `response/dfpt/gamma_si.py` for `DfptPhonon.compute(pw, frame)` with fixed occupations at Γ. Check the Cartesian matrix and optical triplet separately. | QE 7.6 Si₂ in `recheck-e04bc6d5.jsonl`. |
+| spring-self · `md.spring-self` | Run `benchmarks/compare/spring-self/replay.py`. Keep the same `FixSpringSelf` evaluator across Verlet runs. Compare unwrapped origins by tag after crossings and row reversal. | LAMMPS 20250722, 22 observations in `head-652e1666.jsonl`. |
+| fire-trajectory-proof · `optimization.fire-python` | Run `minimizer/fire-quadratic/replay.py` for `Minimize.set_optimizer(FIRE(...))`. Check mixing, reset and early stops. [Native CUDA FIRE](public-replays.md#minimization) has separate evidence. | Analytic harmonic prefixes and stops in `4fb74dd5b/cpu.out`. |
+| pw-gga-signed-minority · [Metallic smearing](../../../../docs/roadmap/dft.md) | Set `d=regressions/pw/empty-spin`. Run `python -B "$d/replay.py" "$d/pins/pbe-mp-atom-gamma-0.04/pin.json"` for `PW.run`, `forces` and `stress`. Pass one pin per invocation. Resolve absolute paths before changing directories for the native probe. | QE 7.6, 26 public replays using the commands in `verify-public.txt`. The separate native classification check still misses three 0.002 Ry tails. See `verify-28fbc5983.jsonl`. |
+| rccsd-python · `post-hf.rccsd.energy` | Run `scf/coupled-cluster/ccsd-python.py` for `scf.CCSD(rhf, diis=diis).run(frame)`. The CUDA catalogue evidence comes from native `scf/coupled-cluster/ccsd-cuda.cpp`. | PySCF 2.15.1, Jacobi and DIIS in `verify-71eefe1d.jsonl`. |
+| gravity · [Uniform gravity](../../../../docs/roadmap/molecular-dynamics.md) | Run `md/gravity/proof.py` with `MD.set_evaluator(FixGravity(...))`. Check stored-coordinate energy. Removing the sole force source triggers a driver build error before any numerical assertion. | LAMMPS 20250722, ten snapshots in `verify-beab6c2-1798349694.jsonl`. |
+| gb-obc1 · `multiscale.gb-obc1` | Set `d=regressions/multiscale/gb_obc2` and run `ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py" --model obc1` for Evaluate with GbObc1. Repeat with `GB_PERMUTE=1`. Omitting the model selects OBC-II. | OpenMM Reference, 14 pins in `verify-2ac72e6.jsonl`. |
+| langevin-proof · `md.langevin` | Attach `FixLangevin` via `MD.set_thermostat` with Velocity Verlet. Run `benchmarks/compare/langevin/replay.py --device cpu` and repeat with `--device cuda` in the GPU job. Use `bulk.py` beside it for timing. Temperature ramps are outside this replay. | LAMMPS 20250722 and free diffusion. See `recheck-a49b1/replay.jsonl` for CPU, `gpu.jsonl` for RTX 5090 and `parity.jsonl` for both in that directory. |
