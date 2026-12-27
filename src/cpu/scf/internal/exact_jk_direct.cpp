@@ -9,6 +9,7 @@
 // block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
 #include "atomiverse/core/log.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "exact_jk_contraction.h"
@@ -17,7 +18,6 @@
 #include <limits>
 #include <omp.h>
 #include <type_traits>
-#include <xtensor-blas/xlinalg.hpp>
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -654,10 +654,19 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
         if (profile)
             profile->reduction_s += elapsed_ms(reduction_start) * .001;
         const auto output_start = LogClock::now();
-        if (c2s_.size())
-            matrix = xt::linalg::dot(xt::transpose(c2s_),
-                                     RealMatrix(xt::linalg::dot(matrix, c2s_)));
-        *output = std::move(matrix);
+        if (c2s_.size()) {
+            // Dual of the density transform: M_sph = C^T (M_cart C).
+            const int nao = c2s_.shape(1);
+            RealMatrix mc =
+                RealMatrix::from_shape({std::size_t(n_), std::size_t(nao)});
+            output->resize({nao, nao});
+            linalg::internal::gemm('N', 'N', n_, nao, n_, 1., matrix.data(), n_,
+                                   c2s_.data(), n_, 0., mc.data(), n_);
+            linalg::internal::gemm('T', 'N', nao, nao, n_, 1., c2s_.data(), n_,
+                                   mc.data(), n_, 0., output->data(), nao);
+        } else {
+            *output = std::move(matrix);
+        }
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };

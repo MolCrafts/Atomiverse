@@ -12,6 +12,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/log.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
@@ -384,9 +385,16 @@ void ExactJK::compute(std::span<const JKRequest> requests,
             throw std::invalid_argument("ExactJK request without density");
         if (q.P->shape()[0] != nao || q.P->shape()[1] != nao)
             throw std::invalid_argument("ExactJK density dimension mismatch");
-        if (c2s_.size())
-            engine[r] = xt::linalg::dot(
-                c2s_, RealMatrix(xt::linalg::dot(*q.P, xt::transpose(c2s_))));
+        if (c2s_.size()) {
+            // P_cart = C (P_sph C^T). Keep the rectangular intermediate
+            // column-major and pass the transpose directly to BLAS.
+            RealMatrix pc = RealMatrix::from_shape({nao, std::size_t(n_)});
+            engine[r].resize({n_, n_});
+            linalg::internal::gemm('N', 'T', nao, n_, nao, 1., q.P->data(), nao,
+                                   c2s_.data(), n_, 0., pc.data(), nao);
+            linalg::internal::gemm('N', 'N', n_, n_, nao, 1., c2s_.data(), n_,
+                                   pc.data(), nao, 0., engine[r].data(), n_);
+        }
         if (q.J)
             j_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
         if (q.K)
@@ -497,9 +505,6 @@ void ExactJK::compute(std::span<const JKRequest> requests,
             }
         }
 #endif
-        if (c2s_.size())
-            M = xt::linalg::dot(xt::transpose(c2s_),
-                                RealMatrix(xt::linalg::dot(M, c2s_)));
         *out = std::move(M);
     };
     for (int t = 0; t < mj; ++t)
