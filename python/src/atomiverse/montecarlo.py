@@ -244,7 +244,10 @@ class KMC(_cpp.KMC):
 
     KMC(seed=0, units=None, *, device="cpu") keeps the random stream across
     run calls. Attach an event model and a solver before the first run.
-    An unavailable device raises ValueError.
+    CUDA accepts StateTransitions and LinearKineticSolver only. Use
+    run_history(frame, n_events) for a scalar trace or run_ensemble(frames,
+    n_events) for independent chains in fixed order. Philox streams differ
+    from CPU streams. An unavailable device raises ValueError.
     """
 
     def __new__(cls, seed=0, units=None, *, device="cpu"):
