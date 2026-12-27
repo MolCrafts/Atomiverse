@@ -6,12 +6,13 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cuda/potentials/pair.cuh"
+#include "atomiverse/cuda/component/neighbor_protocol.cuh"
+#include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/potentials/internal/mie_cut.h"
 #include <memory>
 namespace ATV::cuda {
 /// @brief C ε [(σ/r)^n − (σ/r)^m], normalized to minimum −ε before shifting.
-class PairMieCut final : public Pair {
+class PairMieCut final : public Potential, public NeighborConsumer {
   public:
     /// @brief Uniform coefficients, independent of atom type.
     /// @param epsilon Well depth [energy].
@@ -59,6 +60,30 @@ class PairMieCut final : public Pair {
     /// @return Always true.
     bool graph_capturable() const override { return true; }
 
+    /// @brief Schedule the interaction at the pair level of rRESPA.
+    /// @return The pair term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
+
+    /// @brief Request a neighbor list from the driver.
+    /// @return This evaluator's neighbor requirements.
+    const NeighborConsumer* as_neighbor_consumer() const override {
+        return this;
+    }
+
+    /// @brief Report the largest resolved pair radius.
+    /// @return Maximum cutoff [length].
+    double pair_cutoff() const;
+
+    /// @brief Report the required neighbor coverage.
+    /// @return Maximum cutoff [length].
+    double neighbor_cutoff() const override { return pair_cutoff(); }
+
+    /// @brief Evaluate Mie interactions on the neighbor tiles.
+    /// @param ctx Driver launch context for this force evaluation.
+    void launch(const LaunchContext& ctx) override;
+
     /// @brief Validate atom types, upload coefficients and prepare the tiles.
     /// @param ctx Driver setup context containing the device frame.
     void build(const BuildContext& ctx) override;
@@ -68,7 +93,6 @@ class PairMieCut final : public Pair {
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    void compute(const LaunchContext& ctx) override;
     struct State;
     std::unique_ptr<State> state_;
 };

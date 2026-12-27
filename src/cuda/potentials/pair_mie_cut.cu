@@ -75,10 +75,12 @@ PairMieCut::PairMieCut(
     std::array<double, 3> special)
     : PairMieCut(Table(coeffs, cutoff, mix, shift, special)) {}
 PairMieCut::PairMieCut(const Table& table)
-    : Pair(table.max_cutoff), state_(std::make_unique<State>(table)) {}
+    : state_(std::make_unique<State>(table)) {}
 PairMieCut::~PairMieCut() = default;
 PairMieCut::PairMieCut(PairMieCut&&) noexcept = default;
 PairMieCut& PairMieCut::operator=(PairMieCut&&) noexcept = default;
+
+double PairMieCut::pair_cutoff() const { return state_->table.max_cutoff; }
 
 void PairMieCut::build(const BuildContext& ctx) {
     const auto& t = state_->table;
@@ -104,7 +106,8 @@ void PairMieCut::destroy(const DestroyContext&) {
     state_->tiles.destroy();
     thrust::device_vector<Table::Entry>().swap(state_->entries);
 }
-void PairMieCut::compute(const LaunchContext& ctx) {
-    state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_));
+void PairMieCut::launch(const LaunchContext& ctx) {
+    const auto cutoff = force_t(pair_cutoff());
+    state_->tiles.compute(ctx, cutoff * cutoff);
 }
 } // namespace ATV::cuda
