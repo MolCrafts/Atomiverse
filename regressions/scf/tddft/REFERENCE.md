@@ -1280,14 +1280,19 @@ in 32 Cartesian STO-3G orbitals. Requesting 16 × 16 + 15 × 17 = 511 roots
 spans the whole singles space in PySCF's `tdscf/uhf.py:TDA.get_init_guess`.
 All 511 roots converged above 0.001 Ha with TDA tolerance 1e-10.
 The record retains the determinant, ordered energies, transition dipoles
-and strengths. Regenerate the response vectors with `td.xy` for subspace
-checks.
+and strengths. The default output omits the response vectors.
 
 ```bash
 python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom h32 --basis sto-3g --cart --charge 1 --spin 1 --nstates 511 --conv-tol 1e-10
 ```
 
-Keep the original pin above. For timing, repeat that command with
+For principal angles and projectors, append `--amplitudes` to the command
+above and use the MO coefficients and amplitudes from that same run.
+As in the smaller cases, `amplitudes[root][spin][i][a]` holds the PySCF X
+blocks in occupied–virtual order, with α before β. Keep the expanded JSON
+separate from the compact pin.
+
+For timing, repeat the original command with
 `--conv-tol 1e-13` to match the registered H32⁺ energy threshold.
 A small orbital error can move strength between nearby roots while leaving
 the total strength nearly unchanged. In particular, compare the individual
@@ -1311,8 +1316,7 @@ properties separately.
 
 Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and
 run once with `o2` and once with `water`. The CPU client also accepts
-`h32` for all 511 roots. For that case, retain the X blocks of PySCF's
-`td.xy` from the pin calculation for the subspace checks.
+`h32` for all 511 roots. Use the `--amplitudes` export above for its subspace checks.
 The final ten lines give UHF energy
 in Ha, occupations and row-major MO coefficients for each spin (α first),
 energies in eV, strengths, dipoles in atomic units, Xα and Xβ. The client
