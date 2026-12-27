@@ -20,12 +20,16 @@
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#endif
+
 namespace {
 using namespace ATV::cpu::gpw;
 
 // Keep Python results independent of the next solve without copying AO matrices.
 struct Summary {
-    double e_total;
+    double e_total, e_fermi, e_entropy, n_elec_occ;
     bool converged;
     int iters;
     std::vector<double> mulliken_spin;
@@ -39,7 +43,8 @@ struct Summary {
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : e_total(r.e_total), converged(r.converged), iters(r.iters),
+        : e_total(r.e_total), e_fermi(r.e_fermi), e_entropy(r.e_entropy),
+          n_elec_occ(r.n_elec_occ), converged(r.converged), iters(r.iters),
           mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
           k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta),
           f_k(r.f_k), f_k_beta(r.f_k_beta),
@@ -48,8 +53,9 @@ struct Summary {
 
 // A native build infers n_occ only once. Track the species used for that
 // inference and invalidate it before every rebuild, including failed ones.
+template <class Solver>
 struct PeriodicGpw {
-    GpwDft solver;
+    Solver solver;
     std::vector<int> species;
 
     PeriodicGpw(std::vector<Kind> kinds, double cutoff, const std::string& xc,
@@ -128,53 +134,18 @@ struct PeriodicGpw {
     }
 };
 template <class Spectrum>
-auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw& method,
+auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method,
                       nb::object frame) {
     auto ref = borrow_molpy_frame(frame);
     auto work = method.import_frame(*ref);
     nb::gil_scoped_release release;
     return spectrum.compute(method.solver, work);
 }
-} // namespace
-
-void bind_gpw(nb::module_& m) {
-    nb::class_<Kind>(
-        m, "Kind", "One species with a named Gaussian basis and GTH potential.")
-        .def(
-            "__init__",
-            [](Kind* self, int atomic_number, const std::string& basis,
-               const std::string& potential) {
-                if (atomic_number < 1 || atomic_number > 118)
-                    throw std::invalid_argument(
-                        "atomic_number must be in 1..118");
-                auto element = static_cast<molrs::Element>(atomic_number);
-                new (self) Kind(element, GaussianBasis(element, basis),
-                                GthPotential(element, potential));
-            },
-            nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
-        .def_prop_ro("atomic_number",
-                     [](const Kind& k) { return static_cast<int>(k.element); });
-    nb::class_<Summary>(
-        m, "GpwResult",
-        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
-        "and f_k_beta are empty for fixed occupations.")
-        .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
-        .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
-        .def_ro("mulliken_spin", &Summary::mulliken_spin,
-                "Alpha minus beta Mulliken populations in electrons, in atom "
-                "order. Empty for RKS.")
-        .def_ro("k_frac", &Summary::k_frac)
-        .def_ro("k_weights", &Summary::k_weights)
-        .def_ro("eps_k", &Summary::eps_k)
-        .def_ro("eps_k_beta", &Summary::eps_k_beta)
-        .def_ro("f_k", &Summary::f_k)
-        .def_ro("f_k_beta", &Summary::f_k_beta)
-        .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
-                "Doubly occupied columns per fixed RKS mesh point. Empty for "
-                "Gamma-only, UKS or smeared calculations.")
-        .def_ro("iters", &Summary::iters, "SCF iteration count.");
-    nb::class_<PeriodicGpw>(
-        m, "GpwDft",
+template <class Solver>
+void bind_method(nb::module_& m, const char* name) {
+    using Method = PeriodicGpw<Solver>;
+    nb::class_<Method>(
+        m, name,
         "Periodic GPW with one "
         "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is the "
         "Gaussian screening threshold. Set k_gamma_centered=True to include "
@@ -207,18 +178,17 @@ void bind_gpw(nb::module_& m) {
             nb::arg("local_pp_on_grid") = true,
             nb::arg("k_gamma_centered") = false,
             nb::arg("k_time_reversal") = true)
-        .def_prop_ro(
-            "xc",
-            [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })
+        .def_prop_ro("xc",
+                     [](const Method& self) { return xc_name(self.solver.xc); })
         .def_prop_ro(
             "last_result",
-            [](const PeriodicGpw& self) {
+            [](const Method& self) {
                 return Summary(self.solver.last_result());
             },
             "Spectrum and energy snapshot of the most recent SCF.")
         .def(
             "build",
-            [](PeriodicGpw& self, nb::object frame) {
+            [](Method& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 self.species.clear();
                 auto work = self.import_frame(*ref, true);
@@ -226,19 +196,22 @@ void bind_gpw(nb::module_& m) {
                 self.solver.n_occ = 0;
                 nb::gil_scoped_release release;
                 const auto& m = self.solver;
-                if (m.is_uks() && m.smearing == ATV::electronic::Smearing::none
-                    && m.k_points.empty() && m.k_mesh[0] == 1
-                    && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
-                    long long electrons = 0;
-                    for (const auto& atom :
-                         internal::GpwDftAccess::atoms_from_frame(m, work))
-                        electrons += static_cast<long long>(atom.z_val);
-                    if (static_cast<long long>(m.n_alpha) + m.n_beta
-                        != electrons)
-                        throw std::invalid_argument(
-                            "Set n_alpha + n_beta to the neutral valence "
-                            "electron count ("
-                            + std::to_string(electrons) + ")");
+                if constexpr (std::is_same_v<Solver, GpwDft>) {
+                    if (m.is_uks()
+                        && m.smearing == ATV::electronic::Smearing::none
+                        && m.k_points.empty() && m.k_mesh[0] == 1
+                        && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
+                        long long electrons = 0;
+                        for (const auto& atom :
+                             internal::GpwDftAccess::atoms_from_frame(m, work))
+                            electrons += static_cast<long long>(atom.z_val);
+                        if (static_cast<long long>(m.n_alpha) + m.n_beta
+                            != electrons)
+                            throw std::invalid_argument(
+                                "Set n_alpha + n_beta to the neutral valence "
+                                "electron count ("
+                                + std::to_string(electrons) + ")");
+                    }
                 }
                 self.solver.build(work);
                 self.species.assign(z, z + work.nlocal());
@@ -249,7 +222,7 @@ void bind_gpw(nb::module_& m) {
             "occupations. Rebuild if atomic numbers change.")
         .def(
             "run",
-            [](PeriodicGpw& self, nb::object frame) {
+            [](Method& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 {
@@ -264,7 +237,7 @@ void bind_gpw(nb::module_& m) {
             "converged before using the energy.")
         .def(
             "forces",
-            [](PeriodicGpw& self, nb::object frame) {
+            [](Method& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 std::vector<double> flat;
@@ -287,17 +260,17 @@ void bind_gpw(nb::module_& m) {
             "nonconvergence.")
         .def(
             "stress",
-            [](PeriodicGpw& self, nb::object frame) {
+            [](Method& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 auto& solver = self.solver;
-                if (solver.is_uks() || !solver.k_points.empty()
-                    || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
-                    || solver.k_mesh[2] != 1
-                    || solver.smearing != ATV::electronic::Smearing::none)
+                if (solver.smearing == ATV::electronic::Smearing::none
+                    && (solver.is_uks() || !solver.k_points.empty()
+                        || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
+                        || solver.k_mesh[2] != 1))
                     throw std::invalid_argument(
                         "GPW stress requires fixed-occupation Gamma RKS "
-                        "with the default k mesh and no explicit k points");
+                        "or Fermi-Dirac filling");
                 std::array<double, 6> sigma;
                 {
                     nb::gil_scoped_release release;
@@ -307,12 +280,59 @@ void bind_gpw(nb::module_& m) {
                 return to_vector_array(sigma);
             },
             nb::arg("frame"),
-            "Run fixed-occupation Gamma RKS and return compression-positive "
+            "Run Gamma RKS or metallic SCF and return compression-positive "
             "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
             "Shear entries are zero placeholders. Publish energy and the "
             "extensive virial (stress times volume) in the Frame's energy "
             "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
             "on nonconvergence.");
+}
+} // namespace
+
+void bind_gpw(nb::module_& m) {
+    nb::class_<Kind>(
+        m, "Kind", "One species with a named Gaussian basis and GTH potential.")
+        .def(
+            "__init__",
+            [](Kind* self, int atomic_number, const std::string& basis,
+               const std::string& potential) {
+                if (atomic_number < 1 || atomic_number > 118)
+                    throw std::invalid_argument(
+                        "atomic_number must be in 1..118");
+                auto element = static_cast<molrs::Element>(atomic_number);
+                new (self) Kind(element, GaussianBasis(element, basis),
+                                GthPotential(element, potential));
+            },
+            nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
+        .def_prop_ro("atomic_number",
+                     [](const Kind& k) { return static_cast<int>(k.element); });
+    nb::class_<Summary>(
+        m, "GpwResult",
+        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
+        "and f_k_beta are empty for fixed occupations.")
+        .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
+        .def_ro("e_fermi", &Summary::e_fermi, "Chemical potential in Hartree.")
+        .def_ro("e_entropy", &Summary::e_entropy,
+                "Entropic contribution −TS in Hartree.")
+        .def_ro("n_elec_occ", &Summary::n_elec_occ, "Weighted electron count.")
+        .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+        .def_ro("mulliken_spin", &Summary::mulliken_spin,
+                "Alpha minus beta Mulliken populations in electrons, in atom "
+                "order. Empty for RKS.")
+        .def_ro("k_frac", &Summary::k_frac)
+        .def_ro("k_weights", &Summary::k_weights)
+        .def_ro("eps_k", &Summary::eps_k)
+        .def_ro("eps_k_beta", &Summary::eps_k_beta)
+        .def_ro("f_k", &Summary::f_k)
+        .def_ro("f_k_beta", &Summary::f_k_beta)
+        .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
+                "Doubly occupied columns per fixed RKS mesh point. Empty for "
+                "Gamma-only, UKS or smeared calculations.")
+        .def_ro("iters", &Summary::iters, "SCF iteration count.");
+    bind_method<GpwDft>(m, "GpwDft");
+#ifdef ATV_HAS_CUDA
+    bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
+#endif
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
                             "then band. The beta channel is empty for RKS.")

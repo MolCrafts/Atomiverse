@@ -1,3 +1,4 @@
+#include "atomiverse/cuda/gpw/internal/metallic.cuh"
 /// @file cuda/gpw/internal/kpoint_diis_eigen.cu
 /// @brief Device multi-k Pulay DIIS + cuSOLVER complex Hermitian eigen.
 
@@ -471,7 +472,8 @@ void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control) {
 }
 
 void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik,
-                                                       ScfControl* control) {
+                                                       ScfControl* control,
+                                                       double* spectrum) {
     auto handle = static_cast<cublasHandle_t>(cublas_);
     auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
@@ -534,6 +536,12 @@ void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik,
                              d_X, n, d_Cp, m, &zero, t1, n),
                  "zgemm X Cp");
 
+    if (spectrum) {
+        commit_eigen<cuDoubleComplex><<<(n * m + 255) / 256, 256, 0, stream_>>>(
+            control, n, m, nullptr, t1, levels, nullptr, d_C, spectrum);
+        check_cuda(cudaGetLastError(), "commit thermal spectrum");
+        return;
+    }
     // P = occ * C_occ * C_occ†
     if (n_occ_ <= 0) {
         check_cuda(cudaMemsetAsync(as_z(d_t2_), 0,
@@ -550,6 +558,21 @@ void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik,
     commit_eigen<<<(n * n + 255) / 256, 256, 0, stream_>>>(
         control, n, m, as_z(d_t2_), t1, levels, d_P, d_C, d_eig);
     check_cuda(cudaGetLastError(), "commit eigenspace");
+}
+
+void KpointDiisEigenDevice::spectrum(Metallic& metal, int stride, int spin,
+                                     ScfControl* control) {
+    if (control)
+        diis_extrapolate_(control);
+    for (int k = 0; k < nk_; ++k)
+        diagonalize_and_density_k_(k, control, metal.levels(k * stride + spin));
+}
+
+void KpointDiisEigenDevice::project(const Metallic& metal, int stride, int spin,
+                                    const int* active) {
+    for (int k = 0; k < nk_; ++k)
+        metal.project(static_cast<cublasHandle_t>(cublas_), k * stride + spin,
+                      as_z(d_C_[k]), false, as_z(d_P_[k]), active);
 }
 
 void KpointDiisEigenDevice::advance(ScfControl* control) {

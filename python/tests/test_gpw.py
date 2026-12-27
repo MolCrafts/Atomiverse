@@ -210,7 +210,6 @@ def test_stress_publishes_virial_and_owns_array(h):
         dict(n_alpha=1, n_beta=1),
         dict(k_mesh=(1, 2, 1)),
         dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
-        dict(degauss_ry=0.01),
     ],
 )
 def test_stress_rejects_other_scf_paths(h, options):

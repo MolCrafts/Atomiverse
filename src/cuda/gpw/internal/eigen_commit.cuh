@@ -70,7 +70,7 @@ __global__ void commit_eigen(const ScfControl* control, int n, int m,
     if (control && !control->updating())
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n * n)
+    if (accepted_p && i < n * n)
         accepted_p[i] = p[i];
     if (i < n * m)
         accepted_c[i] = c[i];

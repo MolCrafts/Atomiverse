@@ -76,6 +76,7 @@
 #include "atomiverse/cuda/gpw/internal/kpoint_integrate.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_stvnl.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
+#include "atomiverse/cuda/gpw/internal/metallic.cuh"
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 
@@ -183,9 +184,21 @@ struct Energy {
     double electrostatic, xc, total;
 };
 
+__global__ void thermal_trial(ScfControl* control, int* active) {
+    *active = control->updating();
+}
+
+__global__ void thermal_status(ScfControl* control,
+                               const internal::Filling* filling,
+                               const int* active) {
+    if (*active && filling->status != internal::Filling::success)
+        control->error = -1;
+}
+
 __global__ void finish_energy(Energy* energy, KsEnergyView grid,
                               KsChainEnergies diagnostic, double self,
-                              double overlap) {
+                              double overlap,
+                              const internal::Filling* filling) {
     energy->kinetic += energy->beta_kinetic;
     energy->potential += energy->beta_potential;
     energy->potential += grid.local ? *grid.local : diagnostic.e_locgrid;
@@ -193,7 +206,7 @@ __global__ void finish_energy(Energy* energy, KsEnergyView grid,
         (grid.hartree ? *grid.hartree : diagnostic.e_hartree) - self + overlap;
     energy->xc = grid.xc ? *grid.xc : diagnostic.e_xc;
     energy->total = energy->kinetic + energy->potential + energy->electrostatic
-                    + energy->xc;
+                    + energy->xc + (filling ? filling->minus_ts : 0.0);
 }
 
 // Analytic core self-energy of one normalized Gaussian core: z²/(2 rloc √π).
@@ -458,9 +471,10 @@ class EnergyWorkspace {
         return storage_.as<Energy>();
     }
     void finish(KsEnergyView grid, double self, double overlap,
-                KsChainEnergies diagnostic = {}) {
+                KsChainEnergies diagnostic = {},
+                const internal::Filling* filling = nullptr) {
         finish_energy<<<1, 1, 0, stream_>>>(storage_.as<Energy>(), grid,
-                                            diagnostic, self, overlap);
+                                            diagnostic, self, overlap, filling);
         check_cuda(cudaGetLastError(), "finish GPW energy");
     }
     void check(ScfControl* state, const double* a, const double* b, double tol,
@@ -976,7 +990,8 @@ GpwDft::GpwDft(GpwDft&& other)
       k_points(std::move(other.k_points)),
       k_point_weights(std::move(other.k_point_weights)),
       k_time_reversal(other.k_time_reversal),
-      k_gamma_centered(other.k_gamma_centered),
+      k_gamma_centered(other.k_gamma_centered), smearing(other.smearing),
+      degauss(other.degauss), extra_bands(other.extra_bands),
       stress_strain_h(other.stress_strain_h), stress_axes(other.stress_axes),
       cell_{other.cell_[0], other.cell_[1], other.cell_[2]},
       result_(std::move(other.result_)), built_(other.built_),
@@ -1280,6 +1295,46 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     if (uks)
         kdiis_beta.build(stream, nk, nb, max_m, cfg.diis_depth, occ_beta,
                          occupation, weights);
+    const int spins = uks ? 2 : 1;
+    std::unique_ptr<internal::Metallic> metal;
+    DeviceBuf predicate;
+    std::vector<int> ranks;
+    if (smearing != electronic::Smearing::none) {
+        for (const auto& o : orth)
+            ranks.insert(ranks.end(), spins, static_cast<int>(o.X.shape(1)));
+        metal = std::make_unique<internal::Metallic>(
+            nb, ranks, weights, occupation * (occ_alpha + occ_beta),
+            0.5 * degauss, smearing, 1);
+        check_cuda(ATV::cuda::device_malloc(&predicate.p, sizeof(int)),
+                   "allocate filling predicate");
+    }
+    auto refill = [&](ScfControl* control) {
+        kdiis.spectrum(*metal, spins, 0, control);
+        if (uks)
+            kdiis_beta.spectrum(*metal, spins, 1, control);
+        int* active = control ? predicate.as<int>() : nullptr;
+        if (control)
+            thermal_trial<<<1, 1, 0, stream>>>(control, active);
+        metal->fill(stream, active);
+        if (control)
+            thermal_status<<<1, 1, 0, stream>>>(control, metal->result(),
+                                                active);
+        kdiis.project(*metal, spins, 0, active);
+        if (uks)
+            kdiis_beta.project(*metal, spins, 1, active);
+    };
+    auto read_filling = [&]() {
+        internal::Filling f;
+        check_cuda(cudaMemcpyAsync(&f, metal->result(), sizeof(f),
+                                   cudaMemcpyDeviceToHost, stream),
+                   "retrieve GPW filling");
+        check_cuda(cudaStreamSynchronize(stream),
+                   "finish GPW filling retrieval");
+        if (f.status != internal::Filling::success)
+            throw std::runtime_error(
+                "GPW: invalid thermal spectrum or chemical potential");
+        return f;
+    };
     for (int ik = 0; ik < nk; ++ik) {
         const int mk =
             static_cast<int>(orth[static_cast<std::size_t>(ik)].X.shape(1));
@@ -1287,6 +1342,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                           orth[static_cast<std::size_t>(ik)].X.data(), mk);
         const auto k = static_cast<std::size_t>(ik);
         const CplxMatrix H0k = T_k[k] + Vnl_k[k];
+        if (metal && !uks) {
+            kdiis.upload_H_k(ik, H0k.data());
+            continue;
+        }
         const auto C0k =
             std::get<1>(cpu::gpw::internal::diagonalize_k(H0k, orth[k]));
         const auto initial_density =
@@ -1297,6 +1356,19 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             const auto beta_density =
                 density_from_fixed_k(C0k, occ_beta, occupation);
             kdiis_beta.upload_P_k(ik, beta_density.data());
+        }
+    }
+
+    if (metal) {
+        if (!uks) {
+            refill(nullptr);
+            read_filling();
+        } else {
+            // The initial UKS density has integer occupations and zero entropy.
+            check_cuda(
+                cudaMemsetAsync(const_cast<internal::Filling*>(metal->result()),
+                                0, sizeof(internal::Filling), stream),
+                "initialize UKS entropy");
         }
     }
 
@@ -1416,7 +1488,8 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                                static_cast<int>(terms.size()), nb * nb,
                                partial.as<double>(), &energy->kinetic,
                                &energy->potential, stream);
-        energies.finish(e, e_self, e_overlap);
+        energies.finish(e, e_self, e_overlap, {},
+                        metal ? metal->result() : nullptr);
     };
 
     auto store_spin = [&](const KpointDiisEigenDevice& spin, int n_occ,
@@ -1464,6 +1537,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                        loop_->trace);
     };
     loop_->advance = [&]() {
+        if (metal) {
+            refill(loop_->criterion.device);
+            return;
+        }
         kdiis.advance(loop_->criterion.device);
         if (uks)
             kdiis_beta.advance(loop_->criterion.device);
@@ -1479,6 +1556,64 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         res.k_frac.push_back({kp.frac[0], kp.frac[1], kp.frac[2]});
     res.k_weights = weights;
     res.n_elec_occ = occupation * (occ_alpha + occ_beta);
+    if (metal) {
+        // Keep the accepted density for derivatives. The final KS eigenspace
+        // and occupations are evaluated without Pulay extrapolation.
+        res.e_entropy = read_filling().minus_ts;
+        auto save = [&](const auto& spin, auto& density) {
+            if (!res.converged)
+                return;
+            density.resize(nk);
+            for (int k = 0; k < nk; ++k) {
+                density[k].resize({size_t(nb), size_t(nb)});
+                spin.download_P_k(k, density[k].data());
+            }
+        };
+        save(kdiis, workspace.accepted_P_k);
+        if (uks)
+            save(kdiis_beta, workspace.accepted_P_k_beta);
+        refill(nullptr);
+        const auto f = read_filling();
+        res.e_fermi = f.mu;
+        res.n_elec_occ = f.alpha + f.beta;
+        auto retrieve = [&](const auto& spin, int channel, int nocc, auto& eps,
+                            auto& occ, auto& columns, auto& occupied,
+                            auto& density) {
+            eps.resize(nk);
+            occ.resize(nk);
+            columns.resize(nk);
+            occupied.resize(nk);
+            density.resize(nk);
+            for (int k = 0; k < nk; ++k) {
+                const int b = k * spins + channel;
+                const size_t m = ranks[b];
+                eps[k].resize(m);
+                occ[k].resize(m);
+                check_cuda(cudaMemcpyAsync(eps[k].data(), metal->levels(b),
+                                           m * sizeof(double),
+                                           cudaMemcpyDeviceToHost, stream),
+                           "retrieve levels");
+                check_cuda(cudaMemcpyAsync(occ[k].data(), metal->occupations(b),
+                                           m * sizeof(double),
+                                           cudaMemcpyDeviceToHost, stream),
+                           "retrieve occupations");
+                columns[k].resize({size_t(nb), m});
+                spin.download_C_k(k, columns[k].data());
+                occupied[k].resize(size_t(nb) * nocc);
+                for (int i = 0; i < nb; ++i)
+                    std::copy_n(columns[k].data() + i * m, nocc,
+                                occupied[k].begin() + i * nocc);
+                density[k].resize({size_t(nb), size_t(nb)});
+                spin.download_P_k(k, density[k].data());
+            }
+        };
+        retrieve(kdiis, 0, occ_alpha, res.eps_k, res.f_k, res.C_k, res.C_occ_k,
+                 res.P_k);
+        if (uks)
+            retrieve(kdiis_beta, 1, occ_beta, res.eps_k_beta, res.f_k_beta,
+                     res.C_k_beta, res.C_occ_k_beta, res.P_k_beta);
+        return res;
+    }
     store_spin(kdiis, occ_alpha, fine.d_veff(), res.eps_k, res.C_k, res.C_occ_k,
                res.P_k, workspace.accepted_P_k);
     if (uks)
@@ -1489,6 +1624,13 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
 }
 
 void GpwDft::validate_slice_() const {
+    if (extra_bands < 0
+        || (smearing != electronic::Smearing::none
+            && (smearing != electronic::Smearing::fermi_dirac || !(degauss > 0)
+                || !std::isfinite(degauss))))
+        throw std::invalid_argument(
+            "GPW requires nonnegative extra_bands and fixed or Fermi-Dirac "
+            "occupations with positive finite degauss [Ry]");
     if (!loop_)
         throw std::logic_error(
             "cuda::gpw::GpwDft: moved-from method has no loop");
@@ -2505,6 +2647,9 @@ cpu::gpw::GpwDft GpwDft::cpu_shell_() const {
     c.use_ot = m.use_ot;
     c.k_time_reversal = m.k_time_reversal;
     c.k_gamma_centered = m.k_gamma_centered;
+    c.smearing = m.smearing;
+    c.degauss = m.degauss;
+    c.extra_bands = m.extra_bands;
     c.stress_strain_h = m.stress_strain_h;
     c.stress_axes = m.stress_axes;
     c.k_points = m.k_points;

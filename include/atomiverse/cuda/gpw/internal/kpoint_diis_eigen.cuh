@@ -24,6 +24,7 @@ namespace internal {
 struct ScfControl;
 
 /// @brief Multi-k device Pulay DIIS + complex eigen + density (closed-shell).
+class Metallic;
 class KpointDiisEigenDevice {
   public:
     KpointDiisEigenDevice() = default;
@@ -119,12 +120,25 @@ class KpointDiisEigenDevice {
     void eigen_to_host(int ik, const std::complex<double>* H_host,
                        double* eig_host, std::complex<double>* C_host);
 
+    /// Diagonalize without overwriting the accepted density.
+    void spectrum(Metallic& metal, int stride, int spin, ScfControl* control);
+    /// Publish fractional densities after the joint spin solve.
+    void project(const Metallic& metal, int stride, int spin,
+                 const int* active);
+    void upload_H_k(int k, const std::complex<double>* h) {
+        host_rm_to_dev_cm_(h, d_H_.at(k), n_, n_);
+    }
+    void download_C_k(int k, std::complex<double>* c) const {
+        dev_cm_to_host_rm_(d_C_.at(k), c, n_, m_k_.at(k));
+    }
+
   private:
     void ensure_built_() const;
     void ensure_ik_(int ik) const;
     void form_error_k_(int ik);
     void diis_extrapolate_(ScfControl* control);
-    void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr);
+    void diagonalize_and_density_k_(int ik, ScfControl* control = nullptr,
+                                    double* spectrum = nullptr);
 
     void host_rm_to_dev_cm_(const std::complex<double>* rm, void* d_cm,
                             int rows, int cols) const;

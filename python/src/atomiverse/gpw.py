@@ -5,6 +5,8 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "gpw")
 Kind = _cpp.Kind
 GpwDft = _cpp.GpwDft
+if hasattr(_cpp, "CudaGpwDft"):
+    CudaGpwDft = _cpp.CudaGpwDft
 GpwResult = _cpp.GpwResult
 Bands = _cpp.GpwBands
 BandsResult = _cpp.GpwBandsResult
@@ -21,3 +23,5 @@ __all__ = [
     "DosResult",
     "integrate_dos_to",
 ]
+if hasattr(_cpp, "CudaGpwDft"):
+    __all__.append("CudaGpwDft")

@@ -2,7 +2,7 @@
 /// @brief `cuda::gpw::GpwDft` — concrete GPW DFT method on CUDA (product).
 ///
 /// Public twin of `cpu::gpw::GpwDft` for periodic Γ and multi-k DIIS with
-/// fixed occupations, Padé or PBE-family XC (PBE, PBEsol, RevPBE, RPBE), and
+/// fixed or Fermi–Dirac occupations, Padé or PBE-family XC (PBE, PBEsol, RevPBE, RPBE), and
 /// Monkhorst–Pack or explicit k points. RKS supports single-grid and
 /// REL_CUTOFF multigrid, and collinear UKS supports single-grid. Stages under
 /// `cuda/gpw/internal/` are composed inside `run()` and are never the user API.
@@ -128,6 +128,12 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @brief Center generated Monkhorst–Pack meshes on Γ (CP2K GAMMA_CENTERED).
     /// Use this option with k_mesh only.
     bool k_gamma_centered = false;
+    /// @brief Fermi–Dirac filling uses a common chemical potential across spins.
+    electronic::Smearing smearing = electronic::Smearing::none;
+    /// @brief Thermal width in Ry.
+    double degauss = 0.02;
+    /// @brief Additional bands requested. The full retained spectrum is used.
+    int extra_bands = 0;
     /// @brief Dimensionless central strain step used by `stress()` (fixed P).
     double stress_strain_h = 2e-3;
     /// @brief Per-axis stress mask (x,y,z); masked entries report zero.
@@ -167,8 +173,8 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
 
     /// @return true when multi-k sampling is requested (non-Γ mesh or explicit list).
     bool uses_kpath() const {
-        return !k_points.empty() || k_mesh[0] != 1 || k_mesh[1] != 1
-               || k_mesh[2] != 1;
+        return smearing != electronic::Smearing::none || !k_points.empty()
+               || k_mesh[0] != 1 || k_mesh[1] != 1 || k_mesh[2] != 1;
     }
 
     /// @brief DIIS SCF at the Frame geometry. Does not write the Frame.
