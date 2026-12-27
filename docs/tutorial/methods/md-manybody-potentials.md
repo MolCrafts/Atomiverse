@@ -72,7 +72,8 @@ driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
-Use `av.StillingerWeber("Si")` for silicon. Both tables include angles by
+Use `av.StillingerWeber("Si")` for silicon. Its equilibrium cosine is
+−0.333333333333, as distributed in LAMMPS `Si.sw`. Both tables include angles by
 default. Pass `threebody=False` for the pair term alone. The neighbour
 cutoff must cover `sw.neighbor_cutoff` before adding the skin. Forces
 are in eV/Å. The six stress entries are extensive virials in eV, ordered

@@ -18,8 +18,9 @@ table in `include/atomiverse/potentials/internal/sw_tables.h` transcribes
 their numerical parameters, with zero cutoff tolerance.
 
 - `Si.sw`, F. H. Stillinger and T. A. Weber, Phys. Rev. B **31**, 5262
-  (1985), DOI 10.1103/PhysRevB.31.5262. The public silicon lookup keeps
-  the exact cosine −1/3. The file rounds it to −0.333333333333.
+  (1985), DOI 10.1103/PhysRevB.31.5262. The CPU lookup uses the file's
+  −0.333333333333 cosine. Substituting exact −1/3 can shift small residual
+  forces when the angular contributions nearly cancel.
 - `GaN.sw`, A. Béré and A. Serra, Phil. Mag. **86**, 2159 (2006).
   Mixed legs use the file's rounded epsilon 1.6136914 eV. Both permutations
   use that same value.
@@ -98,7 +99,8 @@ matching molpy installed, run `python regressions/forcefield/sw/sw.py`.
 The client uses the same deck and tolerances as the C++ comparison. It
 permutes all atom columns together, checks the returned tags and compares
 both calls on the same frame to each of the 22 pins. It also checks all
-11 angular differences on each pass. Each JSON line gives the case, mode,
+11 angular differences on each pass. The replay defaults to warning-level logging.
+Each JSON line gives the case, mode,
 pass index (`repeat`), LAMMPS version and values in the order above.
 
 With LAMMPS 20250722 also importable, run
@@ -107,6 +109,5 @@ The standalone comparison uses displaced periodic Si (48,668 atoms at
 0.055 atoms/Å³) and zinc blende GaN (46,656 atoms). Each mode rebuilds
 neighbours with a 0.3 Å skin on every single point. One warmup precedes
 five alternating measurements. Setup and observable checks are outside
-the timed calls. For identical parameters the bulk comparison sets the
-Si equilibrium cosine to −1/3 in a temporary copy of Si.sw. The archived
-pins and their replay use the original rounded parameter.
+the timed calls. Both the bulk comparison and the pins
+use the unmodified LAMMPS files.

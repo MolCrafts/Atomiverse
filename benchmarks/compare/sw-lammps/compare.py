@@ -3,7 +3,6 @@
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import atomiverse as av
@@ -129,15 +128,6 @@ if __name__ == "__main__":
     with lammps.lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
             raise RuntimeError("Use LAMMPS 20250722 on one rank")
-        # Match the published tetrahedral cosine used by the Si lookup.
-        # The separate pin replay keeps the distributed files untouched.
-        with TemporaryDirectory() as tmp:
-            silicon = Path(tmp) / "Si.sw"
-            source = (POTENTIALS / "Si.sw").read_text()
-            silicon.write_text(source.replace("-0.333333333333", str(-1 / 3)))
-            for material, potential in (
-                ("Si", silicon),
-                ("GaN", POTENTIALS / "GaN.sw"),
-            ):
-                for angular in (True, False):
-                    compare(sim, material, angular, potential)
+        for material in ("Si", "GaN"):
+            for angular in (True, False):
+                compare(sim, material, angular, POTENTIALS / f"{material}.sw")

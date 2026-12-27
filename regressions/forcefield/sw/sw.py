@@ -1,7 +1,12 @@
 """Replay both angular settings twice through public CPU Evaluate."""
 
 import json
+import os
 from pathlib import Path
+
+# Keep native progress messages out of the JSON Lines stream by default.
+if __name__ == "__main__":
+    os.environ.setdefault("ATV_LOG_LEVEL", "warn")
 
 import atomiverse as av
 import molpy
@@ -95,7 +100,8 @@ def main():
                             lammps=pin["version"],
                             values=values.tolist(),
                         )
-                    )
+                    ),
+                    flush=True,
                 )
     if pins:
         raise ValueError(f"Unexpected SW records: {list(pins)}")
