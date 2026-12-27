@@ -50,7 +50,7 @@ struct PeriodicGpw {
                 std::array<int, 3> mesh,
                 std::vector<std::array<double, 3>> points,
                 std::vector<double> weights, int alpha, int beta, double width,
-                int extra, double mix)
+                int extra, double mix, double residual)
         : solver(std::move(kinds), cutoff, xc_from_name(xc)) {
         require_gpw_xc(solver.xc);
         if (solver.kinds.empty())
@@ -74,7 +74,9 @@ struct PeriodicGpw {
                 "nonnegative occupations, smearing and extra bands, and 0 < "
                 "mix <= 1");
         std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
-        solver.k_time_reversal = points.empty();
+        if (!std::isfinite(residual) || residual <= 0)
+            throw std::invalid_argument("Require positive finite residual_tol");
+        solver.residual_tol = residual;
         solver.k_points = std::move(points);
         solver.k_point_weights = std::move(weights);
         solver.n_alpha = alpha;
@@ -156,11 +158,12 @@ void bind_gpw(nb::module_& m) {
         "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is the "
         "Gaussian screening threshold. k_points and k_point_weights override "
         "the symmetry-reduced k_mesh. Set n_alpha and n_beta for UKS and "
-        "degauss_ry > 0 for Fermi-Dirac smearing.")
+        "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds the SCF "
+        "commutator residual.")
         .def(nb::init<std::vector<Kind>, double, const std::string&, double,
                       int, int, double, std::array<int, 3>,
                       std::vector<std::array<double, 3>>, std::vector<double>,
-                      int, int, double, int, double>(),
+                      int, int, double, int, double, double>(),
              nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
              nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
              nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
@@ -169,7 +172,7 @@ void bind_gpw(nb::module_& m) {
              nb::arg("k_point_weights") = std::vector<double>{},
              nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
              nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-             nb::arg("mix") = 0.5)
+             nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5)
         .def_prop_ro(
             "xc",
             [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })
