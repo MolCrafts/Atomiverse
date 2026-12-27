@@ -794,9 +794,9 @@ void bind_pw(nb::module_& m) {
             nb::rv_policy::move,
             "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
-    nb::class_<DfptPhonon>(
-        m, "DfptPhonon",
-        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+    nb::class_<DfptPhonon>(m, "DfptPhonon",
+                           "Gamma Sternheimer response for fixed occupations "
+                           "or restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
         .def_rw("response_tol", &DfptPhonon::response_tol,
                 "Volume-weighted response density L2 tolerance.")
@@ -811,14 +811,12 @@ void bind_pw(nb::module_& m) {
             "compute",
             [](const DfptPhonon& phonon, const PW& method,
                nb::object frame_obj) {
-                if (method.smearing == Smearing::methfessel_paxton)
+                if (method.smearing == Smearing::fermi_dirac
+                    || (method.spin_polarized
+                        && method.smearing != Smearing::none))
                     throw std::invalid_argument(
-                        "Python Gamma DFPT does not support signed "
-                        "Methfessel-Paxton occupations. Use smearing='none'.");
-                if (method.smearing != Smearing::none)
-                    throw std::invalid_argument(
-                        "Python Gamma DFPT requires fixed occupations "
-                        "(smearing='none')");
+                        "Python Gamma DFPT requires fixed occupations or "
+                        "restricted Gaussian or Methfessel-Paxton order 1");
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
                 nb::gil_scoped_release release;
