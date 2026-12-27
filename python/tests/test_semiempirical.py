@@ -860,7 +860,7 @@ def test_gfn1_thermal_water():
     frame = _make_water_frame(xyz, 30)
     cpu = av.GFN1(electronic_temperature=10000)
     cpu.scc_tol = 1e-11
-    forces = cpu.forces(frame)
+    cpu.forces(frame)
     # regressions/semiempirical/gfn1-xtb/thermal-pins.jsonl
     assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
                                                  abs=1e-4)
@@ -876,6 +876,11 @@ def test_gfn1_thermal_water():
         return
     gpu = av.GFN1(electronic_temperature=10000, device="cuda")
     gpu.scc_tol = cpu.scc_tol
+    # Single-precision CUDA stores positions as float32. Compare forces and
+    # electronic observables at exactly the same geometry on every build.
+    xyz = xyz.astype(np.float32)
+    frame = _make_water_frame(xyz, 30)
+    forces = cpu.forces(frame)
     other = _make_water_frame(xyz, 30)
     np.testing.assert_allclose(gpu.forces(other), forces, rtol=1e-9, atol=0)
     assert other.meta["energy"] == pytest.approx(frame.meta["energy"], rel=1e-9)
