@@ -76,3 +76,13 @@ the input density that generated the potential. The stopping test measures
 ‖ρ_out − ρ_in‖₂ before Pulay mixing, so damping a step cannot by itself
 satisfy the tolerance. Compare the two FP64 replays at 1e-9 relative per
 energy, force and stress component in addition to the QE limits above.
+
+The SCF band solve can use a smaller FFT for the local product Vψ.
+For each axis the transform length exceeds twice both the largest absolute
+potential index and the largest within-sphere difference |G − G′| across
+all k points. The periodic convolution therefore cannot wrap a potential
+coefficient onto a different requested difference. This reduces each
+transform to O(M log M) for the compact volume M. Density accumulation,
+XC quadrature and the final independent residual check retain the requested
+mesh. For timing, the periodic benchmark requests both derivatives from
+one SCF, matching QE with both printing flags enabled.

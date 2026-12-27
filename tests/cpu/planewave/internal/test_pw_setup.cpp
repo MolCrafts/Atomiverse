@@ -287,6 +287,28 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
     }
 }
 
+TEST(PwSetup, PrepareBandWorkspacePreservesExplicitQuadrature) {
+    const std::shared_ptr<const electronic::NormConservingPotential> provider =
+        std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
+        0;
+    frame.box = cpu::Box::cubic(4);
+    PWSetup setup;
+    PWWorkspace full, compact;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 2, setup, full,
+                     {24, 28, 30});
+    auto& bands = prepare_band_workspace(full, compact, setup.mesh.gv_k);
+    EXPECT_EQ(&bands, &compact);
+    EXPECT_EQ(bands.gvec, full.gvec);
+    EXPECT_LT(bands.nr, full.nr);
+    EXPECT_EQ((std::array{full.fft_nx, full.fft_ny, full.fft_nz}),
+              (std::array{24, 28, 30}));
+    PWWorkspace unused;
+    EXPECT_EQ(&prepare_band_workspace(bands, unused, setup.mesh.gv_k), &bands);
+}
+
 TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
     const std::shared_ptr<const electronic::NormConservingPotential> provider =
         std::make_shared<pwt::SampledNc>();

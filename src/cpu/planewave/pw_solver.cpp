@@ -427,9 +427,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
     auto& band_ws =
-        use_smear || spin_polarized
-            ? internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k)
-            : ws;
+        internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
     internal::DensityBuilder compact_density;
     const bool compact_spin = spin_polarized && compact.fft;
     if (compact_spin)
@@ -938,17 +936,29 @@ PWResult& PW::run(const cpu::Frame& frame) {
             [&]() {
                 poisson_->step(ws);
                 xc_->step(ws, xc);
-                veff_->step(ws);
+                veff_->step(ws, &band_ws);
             },
             /*diag=*/
             [&]() {
                 const auto saved_point = ws.point();
+                const auto band_point = band_ws.point();
                 density_->begin(ws);
                 e_band = 0;
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
-                    davidson_->step(ws);
+                    if (compact.fft) {
+                        compact.bind(prob.mesh.point(ik));
+                        std::swap(compact.wfc, ws.wfc);
+                    }
+                    davidson_->step(band_ws);
+                    // Density accumulation uses the requested grid and needs
+                    // both the Ritz vectors and their band count.
+                    if (compact.fft) {
+                        std::swap(compact.wfc, ws.wfc);
+                        std::swap(compact.eigenvalues, ws.eigenvalues);
+                        compact.bind(band_point);
+                    }
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_bands_r; ++b)
