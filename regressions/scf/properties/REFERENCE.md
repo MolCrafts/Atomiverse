@@ -429,3 +429,15 @@ For fixed angular order the work scales with primitive pairs times
 probes. Probe batches bound the partial sums to 64 MiB or one probe's
 tiles, whichever is larger. The dense design still uses one double per
 probe and site.
+
+### CUDA molecular ESP diagonalization
+
+The molecular fit uses the RHF density. For the device cyclic Jacobi solver,
+a resident cooperative grid partitions the disjoint 2×2 matrix tiles and
+eigenvector row pairs of each round. Each block reads the same pivots before
+a grid barrier. The owners then apply `A_pq ← J_pᵀ A_pq J_q` and
+`C_q ← C_q J_q` before the next barrier. This is the same orthogonal
+similarity transform and accumulated eigenbasis used to form the occupied
+density. Block reductions supply the global off-diagonal Frobenius norm.
+Matrix updates cost O(n³) per sweep with O(n²) storage. Each block also
+recomputes O(n²) rotation coefficients per sweep.
