@@ -1004,6 +1004,21 @@ def test_cuda_rhf_polish_matches_cpu_and_budget_is_exact():
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_rhf_spherical_forces_after_graph_replay():
+    # PySCF 2.15.1, regressions/scf/rhf/rhf_high_l.jsonl record 7.
+    method = scf.CudaRHF("def2-SVP", tol=1e-12, max_iter=200)
+    forces = method.forces(water_frame())
+    assert method.last_force_on_device()
+    assert method.energy() == pytest.approx(-75.96098398707998, abs=1e-8, rel=0)
+    gradient = -np.asarray(forces) * (0.529177210903 / 27.211386245988)
+    np.testing.assert_allclose(gradient, [
+        [0, 0, 0.01804450775620925],
+        [0, 0.011070319196242018, -0.009022253878106845],
+        [0, -0.011070319196242462, -0.00902225387810418],
+    ], atol=1e-6, rtol=0)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 def test_cuda_rhf_shifted_water_matches_pyscf():
     method = scf.CudaRHF("STO-3G", tol=1e-12, max_iter=200, level_shift=0.5)
     method.run(water_frame())

@@ -892,6 +892,10 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
     auto& s = *data_;
     auto b = s.b;
     if (b.transform) {
+        // Fock capture borrowed this handle on the WHILE body stream.
+        // The capture streams are gone when the force epilogue runs.
+        if (cublasSetStream(s.handle, stream) != CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("RHF: cannot bind shell force stream");
         transform(s.handle, b, s.temp, ws.P, b.p, true);
         transform(s.handle, b, s.temp, ws.d_W, b.w, true);
     }
