@@ -447,6 +447,14 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
         return kOverlapExponent
                / *std::min_element(ao.alp.begin(), ao.alp.end());
     });
+    const auto distance_squared = [](const double* Ri, const double* Rj) {
+        double r2 = 0;
+        for (int k = 0; k < 3; ++k) {
+            const double d = Ri[k] - Rj[k];
+            r2 += d * d;
+        }
+        return r2;
+    };
     // Each AO pair owns both symmetric entries. Distribute the triangular
     // rows cyclically to balance the number of overlap integrals.
 #pragma omp parallel for schedule(static, 1) if (nao > 64)
@@ -464,11 +472,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             const auto& ej = *el[static_cast<std::size_t>(v.atom)];
             const double* Ri = xyz[static_cast<std::size_t>(u.atom)].data();
             const double* Rj = xyz[static_cast<std::size_t>(v.atom)].data();
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k) {
-                const double d = Ri[k] - Rj[k];
-                r2 += d * d;
-            }
+            const double r2 = distance_squared(Ri, Rj);
             if (r2 > extent[mu] + extent[nu])
                 continue;
             const double r = std::sqrt(r2);
@@ -553,11 +557,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
             const auto& ej = *el[static_cast<std::size_t>(jat)];
             const double* Ri = xyz[static_cast<std::size_t>(iat)].data();
             const double* Rj = xyz[static_cast<std::size_t>(jat)].data();
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k) {
-                const double d = Ri[k] - Rj[k];
-                r2 += d * d;
-            }
+            const double r2 = distance_squared(Ri, Rj);
             if (r2 > extent[mu] + extent[nu])
                 continue;
             const double km =
@@ -626,8 +626,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
 
 double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
                    const StorageReal* y, const StorageReal* z, const int* type,
-                   int n_at, int chrg, bool want_grad,
-                   std::vector<Grad3>* grad_ha_bohr, const Workspace& work) {
+                   int n_at, int chrg, bool want_grad, std::vector<Grad3>& g,
+                   const Workspace& work) {
     std::vector<const Gfn0Element*> el;
     const auto n_elec = internal::resolve_elements(
         {type, static_cast<std::size_t>(n_at)}, chrg, el);
@@ -650,7 +650,8 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
                                                 * kAatoau};
     }
 
-    std::vector<Grad3> g(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
+    if (want_grad)
+        g.assign(static_cast<std::size_t>(n_at), Grad3{});
     std::vector<double> cn;
     std::vector<Grad3> dcndr;
     coordination_numbers(el, xyz, n_at, cn, want_grad, dcndr);
@@ -691,8 +692,6 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x,
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
     const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad,
                                    dSEdcn, dSEdq, dcndr, work, g);
-    if (want_grad && grad_ha_bohr)
-        *grad_ha_bohr = std::move(g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
 }
 
@@ -743,10 +742,10 @@ void GFN0::launch(const LaunchContext& ctx) {
     const bool do_f = with_forces && ctx.forces_requested;
     std::vector<Grad3> grad;
     std::vector<double> qat;
-    const double e_ha = energy_gfn0(
-        qat, x, y, z, type, n_at, charge, do_f, do_f ? &grad : nullptr,
-        {eeq_lu_, eeq_pivots_, residual_derivative_, extent_, gradient_,
-         cn_gradient_, lambda_});
+    const double e_ha =
+        energy_gfn0(qat, x, y, z, type, n_at, charge, do_f, grad,
+                    {eeq_lu_, eeq_pivots_, residual_derivative_, extent_,
+                     gradient_, cn_gradient_, lambda_});
     std::copy(qat.begin(), qat.end(), f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;
     energy_meta += energy_;
