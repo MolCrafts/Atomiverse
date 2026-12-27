@@ -25,7 +25,7 @@ def main():
     rows = {
         Path(r.model["oracle_input"]).parent.name: r
         for r in method_spec("pw").rows
-        if r.capability == "dft.pw.pz81"
+        if r.capability in ("dft.pw.pz81", "dft.pw.slater-pw92")
     }
     binary = args.pw.resolve()
     binary_hash = sha256(binary)
@@ -78,7 +78,7 @@ def main():
         records = list(pool.map(pin, dict.fromkeys(args.cases)))
     energies = {r["case"]: r["energy_hartree"] for r in records}
     for case, energy in energies.items():
-        control = case.removesuffix("-pz") + "-vwn"
+        control = case.removesuffix("-pz").removesuffix("-pw92") + "-vwn"
         if control in energies and abs(energy - energies[control]) <= 2e-5:
             raise ValueError(f"Indistinguishable control for {case}")
     args.output.write_text("".join(json.dumps(r) + "\n" for r in records))

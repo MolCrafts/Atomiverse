@@ -78,6 +78,7 @@ enum class XCType {
     WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
+    SlaterPW92, ///< Slater exchange with original PW92 correlation for PW.
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 

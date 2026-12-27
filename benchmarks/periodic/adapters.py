@@ -76,6 +76,7 @@ def check_qe_xc(output: str, xc: str) -> str:
         "PBE": [1, 4, 3, 4, 0, 0],
         "PZ": [1, 1, 0, 0, 0, 0],
         "SLA+VWN+NOGX+NOGC": [1, 2, 0, 0, 0, 0],
+        "SLA+PW+NOGX+NOGC": [1, 4, 0, 0, 0, 0],
     }
     if xc in ids and (xc != "PBE" or "(" in report):
         actual = report.partition("(")[2].removesuffix(")").split()

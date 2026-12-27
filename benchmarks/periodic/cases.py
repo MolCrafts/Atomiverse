@@ -11,7 +11,7 @@ from benchmarks.framework.specification import Check, Method, Participant, Row, 
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ROOT = Path(__file__).resolve().parents[2]
-QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC"}
+QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC","SLATERPW92": "SLA+PW+NOGX+NOGC"}
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
 ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 
@@ -241,7 +241,7 @@ def method_spec(method: str) -> Method:
             ("h2o-rks-skew", 0, ("PBE",)),
             ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
             ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
-            ("h2-empty", 2, ("PZ81",)),
+            ("h2-empty", 2, ("PZ81","SLATERPW92")),
             ("nc-upf-kb-force", 0, ("PBE",)),
         ]
         if pw
@@ -306,9 +306,10 @@ def method_spec(method: str) -> Method:
                 if xc == "BLYP":
                     path = ROOT / "regressions/pw/blyp/qe-inputs" / folder / "input.in"
                 if local_pw:
-                    suffix = "pz" if xc == "PZ81" else "vwn"
+                    suffix = {"PZ81":"pz","LSDA":"vwn","SLATERPW92":"pw92"}[xc]
+                    family = "pw92" if xc == "SLATERPW92" else "pz81"
                     case = f"{fixture_id.removesuffix('-local')}-{suffix}"
-                    path = ROOT / "regressions/pw/pz81/qe-inputs" / case / "input.in"
+                    path = ROOT / f"regressions/pw/{family}/qe-inputs" / case / "input.in"
                 if "deck" in data:
                     path = ROOT / data["deck"]
                 controls.update(data.get("controls", {}))
@@ -433,6 +434,7 @@ def method_spec(method: str) -> Method:
                     capability=(
                         "dft.pw.blyp" if xc == "BLYP"
                         else "dft.gpw.plus-u" if plus_u
+                        else "dft.pw.slater-pw92" if xc == "SLATERPW92"
                         else "dft.pw.pz81" if local_pw
                         else f"dft.{method}.periodic"
                     ),
@@ -461,7 +463,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only or xc == "BLYP"
+                            if cpu_only or xc in ("BLYP","SLATERPW92")
                             else [
                                 Participant(
                                     id="atv.cuda",

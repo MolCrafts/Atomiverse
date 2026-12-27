@@ -1217,7 +1217,7 @@ void PW::electronic_derivatives_(const Frame& frame,
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
         || (xc == cpu::xc::XCType::BLYP
             && smearing == electronic::Smearing::fermi_dirac)
-        || (xc == cpu::xc::XCType::PZ81
+        || ((xc == cpu::xc::XCType::PZ81 || xc == cpu::xc::XCType::SlaterPW92)
             && (smearing == electronic::Smearing::none
                 || smearing == electronic::Smearing::fermi_dirac));
     const bool empty_seed =

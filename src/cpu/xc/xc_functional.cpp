@@ -595,6 +595,7 @@ double hybrid_exchange_fraction(XCType type) {
     case XCType::LSDA:
     case XCType::PW92:
     case XCType::PZ81:
+    case XCType::SlaterPW92:
     case XCType::PADE:
         return 0.0;
     case XCType::PBE:
@@ -645,6 +646,7 @@ double hybrid_pt2_fraction(XCType type) {
     case XCType::LSDA:
     case XCType::PW92:
     case XCType::PZ81:
+    case XCType::SlaterPW92:
     case XCType::PADE:
     case XCType::PBE:
     case XCType::PBEsol:
@@ -670,6 +672,7 @@ bool is_gga(XCType type) {
     case XCType::LSDA:
     case XCType::PW92:
     case XCType::PZ81:
+    case XCType::SlaterPW92:
     case XCType::PADE:
         return false;
     case XCType::PBE:
@@ -935,10 +938,17 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
             "XC: WB97M requires tau; use the batch interface");
 
     XCOutput out{};
-    if (type == XCType::PW92) {
+    if (type == XCType::PW92 || type == XCType::SlaterPW92) {
         if (rho_a + rho_b >= kSpinDensMin)
             pw92_correlation<true, true>(rho_a, rho_b, out.energy_density,
                                          out.vrho_alpha, out.vrho_beta);
+        if (type == XCType::SlaterPW92 && rho_a + rho_b >= kSpinDensMin) {
+            double ex, va, vb;
+            slater_exchange(rho_a, rho_b, ex, va, vb);
+            out.energy_density += ex;
+            out.vrho_alpha += va;
+            out.vrho_beta += vb;
+        }
         return out;
     }
     if (type == XCType::PZ81) {

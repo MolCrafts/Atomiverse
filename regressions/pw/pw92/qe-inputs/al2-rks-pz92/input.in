@@ -1,0 +1,25 @@
+&CONTROL
+ calculation='scf', prefix='al2', pseudo_dir='./', outdir='./scratch',
+ tprnfor=.true., tstress=.true., verbosity='high'
+/
+&SYSTEM
+ ibrav=0, nat=2, ntyp=1, ecutwfc=16.0, ecutrho=64.0,
+ nr1=72, nr2=72, nr3=72, nr1s=72, nr2s=72, nr3s=72,
+ input_dft='SLA+PW+NOGX+NOGC', occupations='smearing', smearing='fermi-dirac',
+ degauss=0.02, nbnd=8,
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, electron_maxstep=250, mixing_beta=0.35,
+ diagonalization='david', diago_thr_init=1.0d-12
+/
+ATOMIC_SPECIES
+Al 26.9815385 Al_pz_nc.upf
+CELL_PARAMETERS angstrom
+4.2 0.0 0.0
+0.3 4.0 0.0
+0.2 0.1 3.8
+ATOMIC_POSITIONS angstrom
+Al 0.35 0.42 0.65
+Al 2.32 1.93 1.76
+K_POINTS gamma
