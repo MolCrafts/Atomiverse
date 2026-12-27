@@ -70,11 +70,9 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     int nn = n * n, leading = n;
     int padded = n + (n & 1), pairs = padded / 2;
     double* stats = A + nn;
-    double* cosine = stats + 3;
-    double* sine = cosine + pairs;
-    double* tangent = sine + pairs;
-    int* left = reinterpret_cast<int*>(tangent + pairs);
-    int* right = left + pairs;
+    // Alternate rotation buffers so the previous round's eigenvectors
+    // can advance while the next round's pivots are computed from A.
+    double* rotations = stats + 3;
     if (!tid) {
         status[0] = status[1] = 0;
         stats[0] = stats[1] = stats[2] = 0;
@@ -140,50 +138,75 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
         if (done || sweep == kMaxSweeps)
             break;
 
-        for (int round = 0; round < padded - 1; ++round) {
-            for (int pair = tid; pair < pairs; pair += stride) {
-                const int i =
-                    pair == 0 ? padded - 1 : (round + pair) % (padded - 1);
-                const int j = pair == 0
-                                  ? round
-                                  : (round - pair + padded - 1) % (padded - 1);
-                left[pair] = i;
-                right[pair] = j;
-                double t = 0, c = 1, s = 0;
-                if (i < n && j < n) {
-                    const double b = A[i + j * leading];
-                    if (fabs(b) > pivot_floor) {
-                        const double delta =
-                            0.5 * (A[j + j * leading] - A[i + i * leading]);
-                        t = b / (delta + copysign(hypot(delta, b), delta));
-                        c = 1.0 / sqrt(::fma(t, t, 1.0));
-                        s = t * c;
-                    }
+        // Reserve whole warps for pivot construction. The last pass
+        // drains the vector update before the convergence check.
+        const int pivot_threads = min(((pairs + 31) / 32) * 32, stride - 32);
+        for (int round = 0; round < padded; ++round) {
+            if (tid >= pivot_threads && round > 0) {
+                const double* cosine =
+                    rotations + ((round - 1) & 1) * 3 * pairs;
+                const double* sine = cosine + pairs;
+                const int* left = reinterpret_cast<const int*>(sine + pairs);
+                const int* right = left + pairs;
+                // Rows are the fast dimension: adjacent lanes read/write adjacent
+                // elements of the two eigenvector columns owned by this pair.
+                for (int task = tid - pivot_threads; task < n * pairs;
+                     task += stride - pivot_threads) {
+                    const int row = task % n, pair = task / n;
+                    // An odd-order bye always has zero sine as well.
+                    if (sine[pair] == 0)
+                        continue;
+                    const int i = left[pair], j = right[pair];
+                    const double x = C[row + i * leading];
+                    const double y = C[row + j * leading];
+                    C[row + i * leading] =
+                        fma(-sine[pair], y, cosine[pair] * x);
+                    C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
                 }
-                tangent[pair] = t;
-                cosine[pair] = c;
-                sine[pair] = s;
+            }
+            double* cosine = rotations + (round & 1) * 3 * pairs;
+            double* sine = cosine + pairs;
+            int* left = reinterpret_cast<int*>(sine + pairs);
+            int* right = left + pairs;
+            if (tid < pivot_threads && round < padded - 1) {
+                for (int pair = tid; pair < pairs; pair += pivot_threads) {
+                    const int i =
+                        pair == 0 ? padded - 1 : (round + pair) % (padded - 1);
+                    const int j =
+                        pair == 0 ? round
+                                  : (round - pair + padded - 1) % (padded - 1);
+                    left[pair] = i;
+                    right[pair] = j;
+                    double t = 0, c = 1, s = 0;
+                    if (i < n && j < n) {
+                        const double b = A[i + j * leading];
+                        if (fabs(b) > pivot_floor) {
+                            const double delta =
+                                0.5 * (A[j + j * leading] - A[i + i * leading]);
+                            t = b / (delta + copysign(hypot(delta, b), delta));
+                            c = 1.0 / sqrt(::fma(t, t, 1.0));
+                            s = t * c;
+                            // These entries belong exclusively to this pivot.
+                            A[i + i * leading] = fma(-t, b, A[i + i * leading]);
+                            A[j + j * leading] = fma(t, b, A[j + j * leading]);
+                            A[i + j * leading] = 0;
+                            A[j + i * leading] = 0;
+                        }
+                    }
+                    cosine[pair] = c;
+                    sine[pair] = s;
+                }
             }
             grid.sync();
+            if (round == padded - 1)
+                break;
 
             for (int task = tid; task < pairs * pairs; task += stride) {
                 const int r = task / pairs, q = task % pairs;
-                if (r > q || (sine[r] == 0 && sine[q] == 0))
+                if (r >= q || (sine[r] == 0 && sine[q] == 0))
                     continue;
                 const int i = left[r], j = right[r];
                 const int k = left[q], l = right[q];
-                if (r == q) {
-                    if (i < n && j < n) {
-                        const double b = A[i + j * leading];
-                        A[i + i * leading] =
-                            fma(-tangent[r], b, A[i + i * leading]);
-                        A[j + j * leading] =
-                            fma(tangent[r], b, A[j + j * leading]);
-                        A[i + j * leading] = 0;
-                        A[j + i * leading] = 0;
-                    }
-                    continue;
-                }
                 const double a00 = i < n && k < n ? A[i + k * leading] : 0;
                 const double a01 = i < n && l < n ? A[i + l * leading] : 0;
                 const double a10 = j < n && k < n ? A[j + k * leading] : 0;
@@ -207,19 +230,6 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 if (j < n && l < n)
                     A[j + l * leading] = A[l + j * leading] = b11;
             }
-            // Rows are the fast dimension: adjacent lanes read/write adjacent
-            // elements of the two eigenvector columns owned by this pair.
-            for (int task = tid; task < n * pairs; task += stride) {
-                const int row = task % n, pair = task / n;
-                // An odd-order bye always has zero sine as well.
-                if (sine[pair] == 0)
-                    continue;
-                const int i = left[pair], j = right[pair];
-                const double x = C[row + i * leading];
-                const double y = C[row + j * leading];
-                C[row + i * leading] = fma(-sine[pair], y, cosine[pair] * x);
-                C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
-            }
             grid.sync();
         }
     }
@@ -231,7 +241,7 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
 
     // Rank by (diagonal, original column). O(n^2) comparisons avoid
     // a separate sort dispatch and handle repeated eigenvalues.
-    int* permutation = left;
+    int* permutation = reinterpret_cast<int*>(rotations);
     for (int i = tid; i < n; i += stride) {
         const double x = A[i * (n + 1)];
         int rank = 0;
@@ -564,7 +574,7 @@ void EigenSolver::build(int n, double* vectors, double* values,
             blocks_ = std::min(sms * resident,
                                grid_size(n_ * ((n_ + 1) / 2), kThreads));
             device_work_bytes_ =
-                (static_cast<size_t>(n_) * n_ + 3 + 4 * ((n_ + 1) / 2))
+                (static_cast<size_t>(n_) * n_ + 3 + 6 * ((n_ + 1) / 2))
                 * sizeof(double);
         }
         if (device_work_bytes_ > 0)
