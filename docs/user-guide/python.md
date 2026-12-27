@@ -2343,6 +2343,44 @@ Components register through **categorical setters**, mirroring the C++
 - `sim.set_record(MrecRecorder(path, every))` — molrec (`*.mrec`)
   trajectory on CPU **and** CUDA (see *Trajectories: MrecRecorder* below)
 
+For local CUDA MD, choose thermo columns before the first run. Cadence
+alone selects the default columns. Include `press` to request the virial
+on reporting steps. For example, with KSPACE enabled, use the same Ewald
+splitting parameter for both halves of the electrostatic interaction.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([4.0, 6.0]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 5.0))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cuda", units="lj", dt=0.001)
+mesh = av.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="lj")
+sim.set_neighbor(av.NeighborList(3.4, 0.3))
+sim.set_evaluator(av.CoulLong(mesh.alpha, 3.4))
+sim.set_evaluator(mesh)
+sim.set_thermo(1, keywords=["pe", "press"])
+sim.run(frame, 0)
+print(frame.meta["stress"])  # Six configurational virial components
+```
+
+On CPU use `sim.set_thermo(1)`. Nonempty custom column lists raise
+`ValueError` there. On either device, an empty list selects the defaults.
+
 To relax a crowded starting configuration, use `NVELimit` in the integrator
 slot. Supply a positive finite timestep and maximum distance in the run’s
 units. After each half-kick, any speed above `xmax / dt` is reduced to that

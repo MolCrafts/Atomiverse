@@ -1,5 +1,6 @@
 """Single-rank ik PPPM on a neutral liquid, with and without x deformation."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -36,7 +37,9 @@ def atomiverse(lengths, xyz, v, charges, rate, device):
     md.set_neighbor(av.NeighborList(CUTOFF, SKIN))
     md.set_evaluator(av.CoulLong(p.alpha, CUTOFF))
     md.set_evaluator(p)
-    md.set_thermo(1)
+    md.set_thermo(
+        1, keywords=["step", "pe", "ke", "temp", "press"] if device == "cuda" else None
+    )
     if rate:
         md.set_deform("erate", rate, DT, axis=0)
     start = perf_counter()
@@ -102,8 +105,12 @@ thermo 1
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cuda", action="store_true", help="also time CUDA MD")
+    args = parser.parse_args()
     if os.environ.get("OMP_NUM_THREADS") != "1":
         raise ValueError("Set OMP_NUM_THREADS=1 for both engines")
+    devices = ("cpu", "cuda") if args.cuda else ("cpu",)
     lengths, xyz, v = liquid()
     charges = np.random.default_rng(812).permutation(
         np.tile([1.0, -1.0], len(xyz) // 2)
@@ -115,51 +122,54 @@ def main():
             before = os.getloadavg()
             trials = []
             for _ in range(5):
-                setup, t, cell, pe = atomiverse(lengths, xyz, v, charges, rate, "cpu")
+                trial = {}
+                for device in devices:
+                    setup, elapsed, cell, pe = atomiverse(
+                        lengths, xyz, v, charges, rate, device
+                    )
+                    np.testing.assert_allclose(cell, expected, rtol=1e-12, atol=0)
+                    if device == "cpu":
+                        cpu_cell = cell.tolist()
+                    prefix = "" if device == "cpu" else "cuda_"
+                    trial[device] = elapsed
+                    trial[prefix + "setup_s"] = setup
+                    trial[prefix + "pe"] = pe
                 init, ref, h, energy, refreshed = oracle(
                     sim, lengths, xyz, v, charges, rate
                 )
-                for final in (cell, h):
-                    np.testing.assert_allclose(final, expected, rtol=1e-12, atol=0)
-                trials.append(
-                    {
-                        "setup_s": setup,
-                        "oracle_setup_s": init,
-                        "cpu": t,
-                        "lammps": ref,
-                        "pe": pe,
-                        "oracle_pe": energy,
-                        "oracle_run0_pe": refreshed,
-                    }
+                np.testing.assert_allclose(h, expected, rtol=1e-12, atol=0)
+                trial.update(
+                    oracle_setup_s=init,
+                    lammps=ref,
+                    oracle_pe=energy,
+                    oracle_run0_pe=refreshed,
                 )
-            print(
-                json.dumps(
-                    {
-                        "atoms": len(xyz),
-                        "density": 0.8442,
-                        "threads": 1,
-                        "dt": DT,
-                        "steps": STEPS,
-                        "warm": WARM,
-                        "order": ORDER,
-                        "mesh": MESH,
-                        "cutoff": CUTOFF,
-                        "alpha": ALPHA,
-                        "skin": SKIN,
-                        "erate": rate,
-                        "cell": cell.tolist(),
-                        "load_before": before,
-                        "load_after": os.getloadavg(),
-                        "atomiverse": av.__version__,
-                        "lammps": sim.version(),
-                        "trials": trials,
-                        "t_s": min(r["cpu"] for r in trials),
-                        "t_oracle_s": min(r["lammps"] for r in trials),
-                    },
-                    allow_nan=False,
-                ),
-                flush=True,
-            )
+                trials.append(trial)
+            result = {
+                "atoms": len(xyz),
+                "density": 0.8442,
+                "threads": 1,
+                "dt": DT,
+                "steps": STEPS,
+                "warm": WARM,
+                "order": ORDER,
+                "mesh": MESH,
+                "cutoff": CUTOFF,
+                "alpha": ALPHA,
+                "skin": SKIN,
+                "erate": rate,
+                "cell": cpu_cell,
+                "load_before": before,
+                "load_after": os.getloadavg(),
+                "atomiverse": av.__version__,
+                "lammps": sim.version(),
+                "trials": trials,
+                "t_s": min(r["cpu"] for r in trials),
+                "t_oracle_s": min(r["lammps"] for r in trials),
+            }
+            if args.cuda:
+                result["t_cuda_s"] = min(r["cuda"] for r in trials)
+            print(json.dumps(result, allow_nan=False), flush=True)
 
 
 if __name__ == "__main__":

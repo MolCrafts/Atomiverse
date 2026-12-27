@@ -730,11 +730,12 @@ class MD:
         (LAMMPS ``thermo 0``).
 
         On CUDA use ``keywords=["step", "pe", "press"]`` to request the
-        pressure virial on printed steps. Omit for the default columns.
+        pressure virial on printed steps. Omit keywords or pass an empty
+        list for the default columns on either device.
         """
         if keywords:
             if self.device != "cuda":
-                raise ValueError("custom thermo keywords require CUDA")
+                raise ValueError("custom thermo keywords require local CUDA MD")
             self._cpp.set_thermo(int(every), keywords)
         else:
             self._cpp.set_thermo(int(every))
