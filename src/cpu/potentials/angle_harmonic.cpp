@@ -1,13 +1,14 @@
 /// @file cpu/potentials/angle_harmonic.cpp
 /// @brief CPU AngleHarmonic — V = K(θ − θ₀)² implementation.
 
+#include "atomiverse/core/internal/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <stdexcept>
+#include <string>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -18,13 +19,7 @@ namespace cpu {
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
     : K_(std::move(K)), theta0_(std::move(theta0)) {
-    if (K_.empty() || K_.size() != theta0_.size())
-        throw std::invalid_argument("AngleHarmonic: supply nonempty K and "
-                                    "theta0 tables of equal length");
-    for (std::size_t i = 0; i < K_.size(); ++i)
-        if (!std::isfinite(K_[i]) || !std::isfinite(theta0_[i]))
-            throw std::invalid_argument(
-                "AngleHarmonic: coefficients must be finite");
+    ATV::internal::validate_angle_harmonic(K_, theta0_);
 }
 
 void AngleHarmonic::build(const BuildContext& ctx) {
@@ -50,21 +45,24 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, k, type} per angle (j = centre/owner).
+    std::string invalid;
     if (cache_.stale(ctx)) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         const auto slots = f.meta.get(kAnglePerAtom);
-        for (int j = 0; j < nlocal; ++j) {
+        for (int j = 0; j < nlocal && invalid.empty(); ++j) {
             const int na = num_angle[j];
-            if (na < 0 || na > slots)
-                throw std::runtime_error(
-                    "AngleHarmonic: invalid angle count on Frame");
+            if (na < 0 || na > slots) {
+                invalid = "invalid angle count on Frame";
+                break;
+            }
             for (int m = 0; m < na; ++m) {
                 const int type = angle_type(j, m);
-                if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
-                    throw std::runtime_error("AngleHarmonic: angle type "
-                                             + std::to_string(type)
-                                             + " outside coefficient tables");
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size()) {
+                    invalid = "angle type " + std::to_string(type)
+                              + " outside coefficient tables";
+                    break;
+                }
                 const int i = rv.resolve(angle_atom(j, 2 * m + 0));
                 const int k = rv.resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0) {
@@ -77,10 +75,11 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(type);
             }
         }
-        cache_.mark_built(ctx);
+        if (invalid.empty())
+            cache_.mark_built(ctx);
         drops_.dropped += cache_.dropped_at_build;
     }
-    cache_.require_complete(ctx, "AngleHarmonic");
+    cache_.require_complete(ctx, "AngleHarmonic", invalid);
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 4;
     if (n_tuples == 0)
         return;

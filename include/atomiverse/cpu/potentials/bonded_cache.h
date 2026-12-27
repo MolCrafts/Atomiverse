@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/communication/domain.h"
@@ -70,14 +71,19 @@ struct BondedTupleCache {
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx,
-                          const char* kernel) const {
-        int missing = dropped_at_build != 0;
+    void require_complete(const cpu::LaunchContext& ctx, const char* kernel,
+                          std::string_view invalid = {}) const {
+        int missing = invalid.empty() ? int(dropped_at_build != 0) : 2;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
             MPI_Allreduce(MPI_IN_PLACE, &missing, 1, MPI_INT, MPI_MAX,
                           ctx.runtime.md.dd->cart_comm);
 #endif
+        if (missing == 2)
+            throw std::runtime_error(std::string(kernel) + ": "
+                                     + (invalid.empty()
+                                            ? "invalid topology on another rank"
+                                            : std::string(invalid)));
         if (missing)
             throw std::runtime_error(
                 std::string(kernel)

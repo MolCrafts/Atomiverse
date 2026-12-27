@@ -1,6 +1,7 @@
 /// @file cuda/potentials/angle_harmonic.cu
 /// @brief CUDA AngleHarmonic — V = K(θ − θ₀)² (kernel + class).
 
+#include "atomiverse/core/internal/angle_harmonic.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
@@ -11,7 +12,6 @@
 #include "internal/topology_types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
-#include <stdexcept>
 
 namespace ATV {
 namespace cuda {
@@ -19,19 +19,12 @@ namespace cuda {
 struct AngleHarmonic::State {
     force_t* d_K = nullptr;
     force_t* d_theta0 = nullptr; // in radians
-    int n_types = 0;
 };
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
     : K_(std::move(K)), theta0_(std::move(theta0)),
       state_(std::make_unique<State>()) {
-    if (K_.empty() || K_.size() != theta0_.size())
-        throw std::invalid_argument("AngleHarmonic: supply nonempty K and "
-                                    "theta0 tables of equal length");
-    for (std::size_t i = 0; i < K_.size(); ++i)
-        if (!std::isfinite(K_[i]) || !std::isfinite(theta0_[i]))
-            throw std::invalid_argument(
-                "AngleHarmonic: coefficients must be finite");
+    ATV::internal::validate_angle_harmonic(K_, theta0_);
 }
 
 AngleHarmonic::~AngleHarmonic() = default;
@@ -155,20 +148,8 @@ void AngleHarmonic::build(const BuildContext& ctx) {
     int nt = static_cast<int>(K_.size());
     internal::require_topology_types(name().c_str(), ctx.frame.angles.type,
                                      ctx.frame.n_angles(), nt);
-    state_->n_types = nt;
-
-    // theta0_ is already in RADIANS by API contract (matches the CPU
-    // sibling, which uses theta0_[type] directly and is tested via the
-    // PE benchmark passing `109.5° * π/180`). The previous extra
-    // multiplication by `kDegToRad` here shrank θ₀ by another factor of
-    // π/180, so e.g. 109.5°→1.91 rad became 1.91·0.01745≈0.0334 rad.
-    // Every angle then evaluated V ≈ K·(1.91)² instead of K·(0)² at
-    // equilibrium → ~9× over-count vs CPU/LAMMPS in stage 1 of the MSU
-    // PE deck, plus mis-aligned restoring forces.
-    std::vector<force_t> theta0_dev(nt);
+    const std::vector<force_t> theta0_dev(theta0_.begin(), theta0_.end());
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
-    for (int i = 0; i < nt; ++i)
-        theta0_dev[i] = static_cast<force_t>(theta0_[i]);
 
     ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
     ATV::cuda::device_malloc(&state_->d_theta0, nt * sizeof(force_t));

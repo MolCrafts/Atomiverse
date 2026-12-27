@@ -17,8 +17,8 @@ periodic and nearly straight bends in Å, eV and eV/Å. Lines 5–7 give two
 overlapping angles, their wrapped translation and a sparse type mapping
 in LJ units. Each angle lists endpoint, center and endpoint tags.
 The corresponding parameter row gives K and equilibrium degrees.
-Forces follow increasing tag order. The archived pressure-derived virial
-is supplementary.
+Forces follow increasing tag order. Frame stress is compared to the pressure-derived
+virial in LAMMPS order (xx, yy, zz, xy, xz, yz).
 
 With a CUDA build, append `--cuda` to the replay command to check both
 drivers on the device as well. Each thread evaluates one bend with the
@@ -26,7 +26,8 @@ same length product and squared-length denominators as the host. Device
 results must also match CPU results to 1e-9 relative with exact zeros.
 
 The replay passes radians to both drivers. It checks the returned tag set,
-total and angle energies and every Cartesian force with relative tolerance
+total and angle energies, every Cartesian force and all six virial components
+with relative tolerance
 1e-8 and zero absolute tolerance, including exact reference zeros.
 It repeats each case with zero-based, one-based and sparse IDs and
 a cyclic permutation of atom rows. Each driver must also give a different

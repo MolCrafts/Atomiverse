@@ -52,7 +52,12 @@ def evaluate(case, driver_type, ids, order, *, device="cpu", convert=True):
     tags = np.asarray(atoms["tag"])
     np.testing.assert_array_equal(np.sort(tags), case["tags"])
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[np.argsort(tags)]
-    result = np.r_[frame.meta["energy"], frame.meta["energy_angle"], forces.ravel()]
+    result = np.r_[
+        frame.meta["energy"],
+        frame.meta["energy_angle"],
+        forces.ravel(),
+        frame.meta["stress"],
+    ]
     if not np.isfinite(result).all():
         raise ValueError(f"Nonfinite result for {case['id']}")
     return result
@@ -68,7 +73,9 @@ if __name__ == "__main__":
         Path(__file__).with_name("lammps-20250722.jsonl").read_text().splitlines()
     ):
         case = json.loads(line)
-        expected = np.r_[case["energy"], case["energy"], np.ravel(case["forces"])]
+        expected = np.r_[
+            case["energy"], case["energy"], np.ravel(case["forces"]), case["virial"]
+        ]
         rows = np.arange(len(case["tags"]))
         count = len(case["angles"])
         for driver in (Evaluate, MD):
