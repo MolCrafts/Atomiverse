@@ -489,6 +489,8 @@ void bind_method(nb::module_& m, const char* name) {
              "Consecutive forces and stress calls with unchanged inputs "
              "share one SCF. PBE-family Fermi-Dirac stress supports both "
              "restricted and spin-polarized calculations.\n\n"
+             "BLYP uses analytic stress only with Fermi-Dirac smearing "
+             "for restricted and spin-polarized calculations.\n\n"
              "Collinear LSDA with first-order Methfessel-Paxton smearing "
              "uses the analytic tensor with signed occupations. Other "
              "settings may require strained diagonalizations.\n\n"
