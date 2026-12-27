@@ -478,21 +478,13 @@ struct LJCutSimdKernel : LJCutKernel {
             // Per-type coefficients and partial weights use the gathered loop below.
             for (; !Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
-                // Manual gather: pack the next W neighbor coords into the
-                // aligned stack buffers. j-indices are non-contiguous (NL
-                // is a permutation), so a true SIMD gather instruction
-                // would be needed for 1-cycle load -- on NEON64 there is
-                // no double-precision gather, so the scalar-load loop is
-                // the right thing here.
-                for (std::size_t lane = 0; lane < W; ++lane) {
-                    const int j = nb[jj + static_cast<int>(lane)];
-                    xj_buf[lane] = x[j];
-                    yj_buf[lane] = y[j];
-                    zj_buf[lane] = z[j];
-                }
-                batch_t v_xj = batch_t::load_aligned(xj_buf);
-                batch_t v_yj = batch_t::load_aligned(yj_buf);
-                batch_t v_zj = batch_t::load_aligned(zj_buf);
+                // Widen the row indices once for all three coordinate
+                // gathers. xsimd supplies scalar loads where needed.
+                using Indices = xsimd::batch<std::int64_t>;
+                const auto index = Indices::load_unaligned(nb + jj);
+                const auto v_xj = batch_t::gather(x, index);
+                const auto v_yj = batch_t::gather(y, index);
+                const auto v_zj = batch_t::gather(z, index);
 
                 batch_t v_dx = v_xi - v_xj;
                 batch_t v_dy = v_yi - v_yj;
