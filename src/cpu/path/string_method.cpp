@@ -12,6 +12,7 @@
 namespace ATV {
 namespace cpu {
 namespace path {
+using ATV::path::internal::CompensatedSum;
 
 namespace {
 
@@ -103,11 +104,11 @@ void StringMethod::image(int i, cpu::Frame& out) const {
 void StringMethod::reparameterize_() {
     const int N = n_images;
     auto& s = arc_;
-    ATV::path::internal::ArcLength length{};
+    CompensatedSum length{};
     for (int i = 1; i < N; ++i) {
         const auto& cur = evolved_[i];
         const auto& prev = evolved_[i - 1];
-        double d2 = 0;
+        CompensatedSum d2{};
         const int n = images_[0].nlocal();
         for (int a = 0; a < n; ++a) {
             const double dx = cur[a] - prev[a];
@@ -115,7 +116,7 @@ void StringMethod::reparameterize_() {
             const double dz = cur[2 * n + a] - prev[2 * n + a];
             d2 += std::fma(dz, dz, std::fma(dy, dy, std::fma(dx, dx, 0.0)));
         }
-        length = length + ATV::path::internal::ArcLength{std::sqrt(d2), 0};
+        length += std::sqrt(d2.high);
         s[i] = length.high;
     }
     const double L = s.back();
@@ -218,7 +219,7 @@ void StringMethod::evolve_once_() {
         auto& tau = projections_[i - 1];
         const auto [next_x, next_y, next_z] = positions_[i + 1];
         const auto [prev_x, prev_y, prev_z] = positions_[i - 1];
-        double tnorm = 0;
+        CompensatedSum chord2{};
         for (int a = 0; a < n; ++a) {
             const double tx = next_x[a] - prev_x[a];
             const double ty = next_y[a] - prev_y[a];
@@ -226,7 +227,7 @@ void StringMethod::evolve_once_() {
             tau[static_cast<size_t>(3 * a + 0)] = tx;
             tau[static_cast<size_t>(3 * a + 1)] = ty;
             tau[static_cast<size_t>(3 * a + 2)] = tz;
-            tnorm += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
+            chord2 += std::fma(tz, tz, std::fma(ty, ty, std::fma(tx, tx, 0.0)));
         }
         // Project against the same evaluated band for every image.
         auto& im = images_[static_cast<size_t>(i)];
@@ -234,14 +235,14 @@ void StringMethod::evolve_once_() {
         auto force_fy = im.span(kAtom_fy);
         auto force_fz = im.span(kAtom_fz);
         const auto [pos_x, pos_y, pos_z] = positions_[i];
-        double fdot = 0;
+        CompensatedSum dot{};
         for (int a = 0; a < n; ++a) {
-            fdot += std::fma(force_fz[a], tau[3 * a + 2],
-                             std::fma(force_fy[a], tau[3 * a + 1],
-                                      std::fma(force_fx[a], tau[3 * a], 0.0)));
+            dot += std::fma(force_fz[a], tau[3 * a + 2],
+                            std::fma(force_fy[a], tau[3 * a + 1],
+                                     std::fma(force_fx[a], tau[3 * a], 0.0)));
         }
-        fdot = tnorm > 0 ? fdot / tnorm : 0;
-        tnorm = std::sqrt(tnorm);
+        const double fdot = chord2.high > 0 ? dot.high / chord2.high : 0;
+        const double tnorm = std::sqrt(chord2.high);
         double fperp2 = 0;
         for (int a = 0; a < n; ++a) {
             const double fpx = std::fma(-fdot, tau[3 * a + 0], force_fx[a]);

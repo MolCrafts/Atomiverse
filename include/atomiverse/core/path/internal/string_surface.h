@@ -19,7 +19,7 @@ ATV_STRING_HD inline StringSample double_well(const double* xs,
                                               const double* zs, int a, int n,
                                               double coupling) {
     const double x = xs[a], y = ys[a], z = zs[a];
-    const double d = x * x - 1;
+    const double d = std::fma(x, x, -1.0);
     StringSample sample{d * d + 0.5 * (y * y + z * z), -4 * x * d, -y, -z};
     // Gather both spring forces locally and count each link at its left end.
     if (coupling > 0) {
@@ -27,9 +27,9 @@ ATV_STRING_HD inline StringSample double_well(const double* xs,
             if (j < 0 || j >= n)
                 continue;
             double dx = xs[j] - x, dy = ys[j] - y, dz = zs[j] - z;
-            sample.fx += coupling * dx;
-            sample.fy += coupling * dy;
-            sample.fz += coupling * dz;
+            sample.fx = std::fma(coupling, dx, sample.fx);
+            sample.fy = std::fma(coupling, dy, sample.fy);
+            sample.fz = std::fma(coupling, dz, sample.fz);
             if (j > a)
                 sample.energy += 0.5 * coupling * (dx * dx + dy * dy + dz * dz);
         }
@@ -37,11 +37,14 @@ ATV_STRING_HD inline StringSample double_well(const double* xs,
     return sample;
 }
 
-// Carry the lost low bits through the parallel prefix scan. Subtraction
-// of adjacent prefix lengths otherwise amplifies rounding on long bands.
-struct ArcLength {
+// Preserve small contributions through cancellation in the tangent dot
+// product and through differences of adjacent arc coordinates.
+struct CompensatedSum {
     double high, low;
-    ATV_STRING_HD ArcLength operator+(ArcLength other) const {
+    ATV_STRING_HD void operator+=(double value) {
+        *this = *this + CompensatedSum{value, 0};
+    }
+    ATV_STRING_HD CompensatedSum operator+(CompensatedSum other) const {
         double s = high + other.high, b = s - high;
         double error =
             ((high - (s - b)) + (other.high - b)) + (low + other.low);

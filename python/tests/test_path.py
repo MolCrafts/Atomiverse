@@ -238,3 +238,25 @@ def test_string_use_double_well_updates_neighbor_force(method):
     for invalid in (-1, np.inf, np.nan):
         with pytest.raises(ValueError, match="coupling"):
             string.use_double_well(invalid)
+
+
+@string_methods
+def test_string_projected_force_retains_small_tangent_contribution(method):
+    # All y chords are one. Opposing large forces in different tiles
+    # leave a dot product of -2**-30, divided by 1024 in the projection.
+    frames = []
+    for offset in (-0.5, 0.5):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "metal"
+        atoms = molpy.Block()
+        y = np.zeros(1024)
+        y[[0, 256, 512]] = [2**26, 2**-30, -(2**26)]
+        atoms.insert("x", np.zeros_like(y))
+        atoms.insert("y", y + offset)
+        atoms.insert("z", np.zeros_like(y))
+        frame["atoms"] = atoms
+        frames.append(frame)
+    string = method(3, max_iter=1)
+    string.use_double_well()
+    string.run(*frames)
+    assert string.projected_force(1)[-2] == 2**-40

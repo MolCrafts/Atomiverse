@@ -237,6 +237,13 @@ tolerance and $k=0.5$. Add $0.03\sin(1.7i)$ to each component of
 $(-0.9,0.25,-0.5)$ and $(0.8,0.375,-0.5)$ for rows 0 through 1023.
 Compare every returned energy and physical force against OpenMM at
 the same positions to the absolute bound above.
+Compare each interior projected force component to CPU at relative
+tolerance $10^{-9}$ across repeated runs. Both backends carry rounding
+residuals in the force dot chord, squared chord and squared segment length.
+CUDA reduces pairs of doubles per tile. Each tile uses the previous value
+returned by the atomic addition to recover the rounding error and adds
+that error and its local residual to a second accumulator. The next kernel
+combines both parts before division or square root.
 
 The CUDA replay also compares every interior Müller–Brown coordinate,
 physical force and last projection to CPU at relative tolerance $10^{-9}$.

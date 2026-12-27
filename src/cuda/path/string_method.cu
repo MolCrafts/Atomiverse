@@ -16,14 +16,13 @@ constexpr int width = 256;
 using Handle = cudaGraphConditionalHandle;
 using Control = minimizer::internal::State;
 constexpr BigInt chunk = minimizer::internal::TraceBlock::capacity;
-using ATV::path::internal::ArcLength;
+using ATV::path::internal::CompensatedSum;
 struct Band {
     int n, m, size, tiles;
-    double *x, *trial, *force, *p, *energy, *chord, *dot, *norm, *arc,
-        *fraction, *maximum;
+    double *x, *trial, *force, *p, *energy, *norm, *fraction, *maximum;
     int* left;
     Control* state;
-    ArcLength* prefix;
+    CompensatedSum *chord, *dot, *arc, *prefix;
     double coupling;
 };
 
@@ -34,6 +33,20 @@ __device__ void accumulate(double value, double* out) {
     double sum = Reduce(temp).Sum(value);
     if (threadIdx.x == 0)
         atomicAdd(out, sum);
+    __syncthreads();
+}
+// The atomic returns the preceding sum, so each tile can recover the
+// rounding error of its own addition without ordering tiles.
+__device__ void accumulate(double value, CompensatedSum* out) {
+    using Reduce = cub::BlockReduce<CompensatedSum, width>;
+    __shared__ typename Reduce::TempStorage temp;
+    auto sum = Reduce(temp).Sum(CompensatedSum{value, 0});
+    if (threadIdx.x == 0) {
+        double previous = atomicAdd(&out->high, sum.high);
+        auto addition =
+            CompensatedSum{previous, 0} + CompensatedSum{sum.high, 0};
+        atomicAdd(&out->low, addition.low + sum.low);
+    }
     __syncthreads();
 }
 __device__ int atom(Band b) {
@@ -88,7 +101,9 @@ __global__ void project(Band b) {
         return;
     double p2 = 0;
     if (a < b.n) {
-        double factor = b.chord[i] > 0 ? b.dot[i] / b.chord[i] : 0;
+        double chord = b.chord[i].high + b.chord[i].low;
+        double dot = b.dot[i].high + b.dot[i].low;
+        double factor = chord > 0 ? dot / chord : 0;
         for (int k = i * b.n + a; k < 3 * b.size; k += b.size) {
             double v = fma(-factor, b.p[k], b.force[k]);
             b.p[k] = v;
@@ -104,7 +119,7 @@ __global__ void advance(Band b, double step) {
     int i = j / b.n;
     if (!i || i == b.m - 1)
         return;
-    double c = sqrt(b.chord[i]), p = sqrt(b.norm[i]);
+    double c = sqrt(b.chord[i].high + b.chord[i].low), p = sqrt(b.norm[i]);
     if (!isfinite(c) || !isfinite(p))
         atomicExch(&b.state->failure, 1);
     double scale = p > 0 && c > 0 ? fmin(step, 0.25 * c / p) : step;
@@ -126,7 +141,7 @@ __global__ void distances(Band b) {
 __global__ void lengths(Band b) {
     int i = blockIdx.x * width + threadIdx.x;
     if (i < b.m)
-        b.prefix[i] = {sqrt(b.arc[i]), 0};
+        b.prefix[i] = {sqrt(b.arc[i].high + b.arc[i].low), 0};
 }
 __global__ void brackets(Band b) {
     int i = blockIdx.x * width + threadIdx.x;
@@ -250,11 +265,12 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
               images = (m + width - 1) / width;
     const size_t plane = 3ULL * size;
     if (!reuse) {
-        ATV_CUDA_CHECK(device_malloc(&w.data, (4 * plane + 8ULL * m + 1)
+        ATV_CUDA_CHECK(device_malloc(&w.data, (4 * plane + 11ULL * m + 1)
                                                   * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&w.left, m * sizeof(int)));
     }
     auto x = w.data, e = x + 4 * plane;
+    auto sums = reinterpret_cast<CompensatedSum*>(e + 2LL * m);
     Band b{n,
            m,
            size,
@@ -265,14 +281,14 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
            x + 3 * plane,
            e,
            e + m,
-           e + 2 * m,
-           e + 3 * m,
-           e + 4LL * m,
-           e + 5LL * m,
-           e + 6LL * m,
+           e + 10LL * m,
+           e + 11LL * m,
            w.left,
            w.batch.device,
-           reinterpret_cast<ArcLength*>(e + 6LL * m + 1),
+           sums,
+           sums + m,
+           sums + 2LL * m,
+           sums + 3LL * m,
            coupling_};
     images_ = {start, end};
     count_ = m;
@@ -305,7 +321,7 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
                 [&](Handle h) { enter<<<1, 1, 0, stream>>>(b.state, h); },
                 [&](cudaStream_t lane, Handle h) {
                     ATV_CUDA_CHECK(
-                        cudaMemsetAsync(e, 0, 5ULL * m * sizeof(double), lane));
+                        cudaMemsetAsync(e, 0, 8ULL * m * sizeof(double), lane));
                     evaluate<<<blocks, width, 0, lane>>>(b, double_well_,
                                                          false);
                     project<<<blocks, width, 0, lane>>>(b);
