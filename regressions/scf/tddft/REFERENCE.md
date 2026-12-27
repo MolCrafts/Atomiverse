@@ -1271,6 +1271,15 @@ roots above 0.001 Ha. Its `transition_dipole` and length-gauge
 | O₂ | 9, 7 | -147.6339467854503 | 30 | 0.1483832148153555 |
 | H₂O⁺ | 5, 4 | -74.65589871362087 | 22 | 0.08638101598126702 |
 
+The CPU builds each spin block from the last AO index first. With that
+index as the rows of T and column-major orbital coefficients C, each
+GEMM writes TᵀC directly in the next contraction's layout. Coulomb and
+exchange share the last virtual contraction. The β occupied–virtual
+half also supplies the right pair of the αβ block. This preserves the
+order of asymmetric input integrals and takes 16 contractions instead
+of 20 for two populated UHF singles spaces, with O(N⁵) work and O(N⁴)
+scratch for N basis functions. LSDA omits exchange.
+
 ### H32⁺ full-spectrum benchmark
 
 The [PySCF 2.15.1 record](uhf-tda-h32.json) uses 16 pairs at
