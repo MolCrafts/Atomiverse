@@ -215,7 +215,10 @@ def atomiverse(mode, style):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="The cuda and check-cuda modes accept only charmm and harmonic.",
+    )
     parser.add_argument(
         "mode",
         choices=[
@@ -234,8 +237,8 @@ if __name__ == "__main__":
     )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
-    if args.mode in ("cuda", "check-cuda") and args.style == "fourier":
-        parser.error("CUDA modes do not support --style fourier")
+    if args.mode in ("cuda", "check-cuda") and args.style in ("fourier", "table"):
+        parser.error(f"CUDA modes do not support --style {args.style}")
     N = args.atoms
     SIDE = (N / 0.8) ** (1 / 3) if N == 50001 else 36 / 0.8 ** (1 / 3)
     TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)

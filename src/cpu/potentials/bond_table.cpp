@@ -54,17 +54,9 @@ BondTable::BondTable(
         v.resize(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
-            double r = grid.lo + k * step;
-            while (i + 2 < n && x[i + 1] < r)
-                ++i;
-            double h = x[i + 1] - x[i], a = (x[i + 1] - r) / h,
-                   b = (r - x[i]) / h;
-            auto sample = [&](const auto& y, const auto& d) {
-                return a * y[i] + b * y[i + 1]
-                       + ((a * a * a - a) * d[i] + (b * b * b - b) * d[i + 1])
-                             * h * h / 6;
-            };
-            v[k] = {sample(e, de), sample(f, df), 0, 0};
+            const auto [energy, force] =
+                internal::sample_spline(x, e, f, de, df, grid.lo + k * step, i);
+            v[k] = {energy, force, 0, 0};
             if (k) {
                 v[k - 1].de = v[k].energy - v[k - 1].energy;
                 v[k - 1].df = v[k].force - v[k - 1].force;

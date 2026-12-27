@@ -1,4 +1,5 @@
 #pragma once
+#include <utility>
 #include <vector>
 namespace ATV::cpu::internal {
 // Clamped cubic spline. Eliminate the lower diagonal, then solve for
@@ -25,5 +26,22 @@ inline std::vector<double> curvature(const std::vector<double>& x,
     for (std::size_t i = n - 1; i > 0; --i)
         rhs[i - 1] -= upper[i - 1] * rhs[i];
     return rhs;
+}
+
+// Both columns share knots. Advance i only forward as the lookup grid grows.
+inline std::pair<double, double>
+sample_spline(const std::vector<double>& x, const std::vector<double>& e,
+              const std::vector<double>& f, const std::vector<double>& de,
+              const std::vector<double>& df, double r, std::size_t& i) {
+    while (i + 2 < x.size() && x[i + 1] < r)
+        ++i;
+    const double h = x[i + 1] - x[i], a = (x[i + 1] - r) / h,
+                 b = (r - x[i]) / h;
+    auto sample = [&](const auto& y, const auto& d) {
+        return a * y[i] + b * y[i + 1]
+               + ((a * a * a - a) * d[i] + (b * b * b - b) * d[i + 1]) * h * h
+                     / 6;
+    };
+    return {sample(e, de), sample(f, df)};
 }
 } // namespace ATV::cpu::internal

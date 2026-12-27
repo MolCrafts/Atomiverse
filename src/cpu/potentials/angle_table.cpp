@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <tuple>
 
 namespace ATV::cpu {
 AngleTable::AngleTable(
@@ -54,25 +55,18 @@ AngleTable::AngleTable(
         std::vector<double> theta(points), energy(points), force(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
-            const double r = theta[k] = k * step;
-            while (i + 2 < n && x[i + 1] < r)
-                ++i;
-            const double h = x[i + 1] - x[i], a = (x[i + 1] - r) / h,
-                         b = (r - x[i]) / h;
-            auto sample = [&](const auto& y, const auto& d) {
-                return a * y[i] + b * y[i + 1]
-                       + ((a * a * a - a) * d[i] + (b * b * b - b) * d[i + 1])
-                             * h * h / 6;
-            };
-            energy[k] = sample(e, de);
-            force[k] = sample(q, dq);
+            theta[k] = k * step;
+            std::tie(energy[k], force[k]) =
+                internal::sample_spline(x, e, q, de, dq, theta[k], i);
         }
         if (spline_) {
             de = internal::curvature(theta, energy, -force.front(),
                                      -force.back());
             dq = internal::curvature(theta, force, slopes[0], slopes[1]);
         }
-        auto& grid = grids_.emplace_back(points - 1);
+        auto& grid = grids_.emplace_back(points);
+        // A constant final entry avoids cancellation at the straight angle.
+        grid.back() = {{e.back()}, {q.back()}};
         for (int k = 0; k < points - 1; ++k) {
             // Expand the clamped cubic in the fractional interval coordinate.
             auto coefficients = [&](const auto& y, const auto& d) {
@@ -103,9 +97,9 @@ void AngleTable::launch(const LaunchContext& ctx) {
             ctx, cache_, drops_, grids_.size(), "AngleTable",
             [&]<bool Gradient>(int type, double cosine) {
                 const auto& grid = grids_[type];
-                const double u = std::acos(cosine) * inv_step_;
-                const auto i =
-                    std::min(static_cast<std::size_t>(u), grid.size() - 1);
+                const double u = cosine == -1 ? grid.size() - 1
+                                              : std::acos(cosine) * inv_step_;
+                const auto i = static_cast<std::size_t>(u);
                 const double b = u - i;
                 auto value = [&](const auto& c) {
                     if constexpr (Spline)

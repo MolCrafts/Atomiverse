@@ -46,7 +46,9 @@ cubic spline in fractional position b gives
 `y₀ + b ((y₁ − y₀ − 2L − R) + b (3L + b (R − L)))`.
 
 Storing both polynomials per interval takes O(M) space and gives constant
-time lookup. The final endpoint uses the last interval at b = 1.
+time lookup. At 180 degrees a constant final entry returns the supplied
+energy and signed force exactly after unit conversion. This avoids cancellation
+when the last polynomial would otherwise be evaluated at b = 1.
 For minimum-image legs u and v, clamp their normalized dot product c to
 [−1, 1]. Look up energy and signed force q at acos(c). With
 a = q / max(0.001, √(1 − c²)), the first force is

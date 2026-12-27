@@ -86,6 +86,17 @@ TEST_F(AngleTable, LaunchCoversBothEndsOfTwoPointSpline) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 0);
 }
 
+TEST_F(AngleTable, LaunchPreservesExactZeroAtStraightAngle) {
+    cpu::AngleTable angle({{0, 90, 180}}, {{1.1, 0.2, 0}}, {{0.02, 0.005, 0}},
+                          13, "spline");
+    angle.build({ctx, f});
+    f.span(kAtom_y)[2] = 0;
+    f.span(kAtom_x)[2] = -4;
+    angle.launch({ctx, f, 0, 0, true, true});
+    EXPECT_EQ(f.meta.get(kEnergyAngle), 0);
+    EXPECT_EQ(f.meta.get(kEnergy), 0);
+}
+
 TEST_F(AngleTable, LaunchRejectsInvalidTopologyAndZeroLegs) {
     cpu::AngleTable angle({{0, 180}}, {{1, 2}}, {{0, 0}}, 2);
     angle.build({ctx, f});
