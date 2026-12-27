@@ -709,12 +709,24 @@ or numerically unresolved curvature. Scale the direction to at most
 0.5 rad per component and halve uphill steps from the last accepted
 orbitals. The original orbital gradient still determines convergence.
 
-PySCF 2.15.1 gave RHF −98.5418927329103 Ha, CASSCF −98.5841911073249 Ha
-and correlation −0.04229837441459949 Ha in 30 macroiterations for this
-13-atom STO-3G input. Replay both public adapters at the row's 1e-8 Ha
-absolute limits.
+The 13-atom STO-3G CAS(6,6) calculation is sensitive to the orbital
+step size. The original PySCF 2.15.1 run took 30 macroiterations. With
+NumPy 2.5.5, SciPy 1.18.1 and OpenBLAS 0.3.34 (Cooperlake), the default
+step limit of 0.02 exhausted the 200 macroiterations. Reducing the limit
+to 0.005 in PySCF's one-step solver reproduced the same energies in
+32 macroiterations. The convergence thresholds above are unchanged.
+
+Run this block from the repository root in a fresh Python process with
+one OpenMP and BLAS thread. PySCF reads the step limit when it imports
+`mcscf.mc1step`. Check all three energies against the original pins as
+well as against each other, since convergence alone can select a different
+stationary point.
 
 ```python
+import pyscf
+
+pyscf.__config__.mcscf_mc1step_CASSCF_max_stepsize = 0.005
+
 from benchmarks.scf.bench_casscf import SPEC
 from benchmarks.scf.hf import atv_adapter, pyscf_adapter
 
@@ -728,10 +740,20 @@ system.positions_angstrom.extend(
 )
 cpu, oracle = row.participants
 actual = atv_adapter(row, system, cpu, 1)()["observables"]
-reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+result = pyscf_adapter(row, system, oracle, 1)()
+reference = result["observables"]
+print(pyscf.__version__, result["metadata"]["resolved_settings"]["macroiterations"])
 print(actual, reference)
+pins = {
+    "hf_energy_hartree": -98.5418927329103,
+    "energy_hartree": -98.5841911073249,
+    "correlation_energy_hartree": -0.04229837441459949,
+}
 for check in row.checks:
-    assert abs(actual[check.observable] - reference[check.observable]) <= check.atol
+    key = check.observable
+    assert abs(actual[key] - reference[key]) <= check.atol
+    assert abs(reference[key] - pins[key]) <= check.atol
+    assert abs(actual[key] - pins[key]) <= check.atol
 ```
 
 ## Public Python CASCI on fixed RHF orbitals
