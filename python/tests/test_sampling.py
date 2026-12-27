@@ -6,7 +6,7 @@ from unittest.mock import patch
 import molpy
 import numpy as np
 import pytest
-from _domains import needs, skip_module_unless
+from _domains import built, needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -57,9 +57,10 @@ def _assert_unchanged(frame, before):
 
 
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
+HARMONIC_DEVICES = DEVICES if built("ATV_BUILD_MD") else ["cpu"]
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
     a, b = (
         av.Evaluate(device, units="real").set_evaluator(
@@ -127,7 +128,7 @@ def test_bidirectional_work_invalid_input(frame, endpoint):
         list(bidirectional_work(endpoint, endpoint, samples, [], temperature=300))
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 @pytest.mark.parametrize(
     "change",
     [
@@ -211,7 +212,7 @@ def test_bidirectional_work_rejects_nonfinite_energy(frame, endpoint):
         list(bidirectional_work(endpoint, endpoint, [(1, frame)], [], temperature=300))
 
 
-@pytest.mark.skipif(not hasattr(_cpp, "_CudaEvaluate"), reason="needs ATV_BUILD_CUDA")
+@pytest.mark.skipif("cuda" not in HARMONIC_DEVICES, reason="needs CUDA Evaluate and MD")
 def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
     reverse = frame.copy()
     reverse["atoms"]["x"][1] = 31.5  # Minimum-image distance 2.5 across the box.
@@ -244,7 +245,7 @@ def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
         )
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, device):
     bonds = molpy.Block()
     bonds.insert("atomi", np.array([0, 2], dtype=np.uint32))
@@ -267,7 +268,7 @@ def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, dev
     assert (forward.work, reverse.work) == pytest.approx((0.25, -0.25), rel=1e-9)
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, device):
     bonds = molpy.Block()
     for key, values in (("atomi", [0, 1]), ("atomj", [1, 0]), ("type_id", [1, 2])):
@@ -290,7 +291,7 @@ def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, dev
     _assert_unchanged(frame, before)
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, device):
     a, b = (av.Evaluate(device, units="real") for _ in range(2))
     for rest in (0.0, 2.0):
@@ -310,7 +311,7 @@ def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, devi
     assert records[2].work == -6 / records[2].thermal_energy
 
 
-@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_rejects_missing_raw_bond_type(frame, device):
     a = av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([1], [0]))
     with pytest.raises((ValueError, RuntimeError), match="bond type"):

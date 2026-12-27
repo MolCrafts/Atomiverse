@@ -52,6 +52,9 @@ struct BondedTupleCache {
     /// @brief Tuples dropped at the last rebuild (partner outside halo).
     std::uint64_t dropped_at_build = 0;
 
+    /// @brief A resolved bond lacked coefficients at the last rebuild.
+    bool invalid_bond_type = false;
+
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
     bool stale(const cpu::LaunchContext& ctx) const {
@@ -72,13 +75,21 @@ struct BondedTupleCache {
     /// Called by every rank even when its cache has no local tuples.
     void require_complete(const cpu::LaunchContext& ctx,
                           const char* kernel) const {
-        int missing = dropped_at_build != 0;
+        // Reduce both failures together, giving invalid input precedence.
+        enum { complete, missing_partner, invalid_type };
+        int error = invalid_bond_type  ? invalid_type
+                    : dropped_at_build ? missing_partner
+                                       : complete;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
-            MPI_Allreduce(MPI_IN_PLACE, &missing, 1, MPI_INT, MPI_MAX,
+            MPI_Allreduce(MPI_IN_PLACE, &error, 1, MPI_INT, MPI_MAX,
                           ctx.runtime.md.dd->cart_comm);
 #endif
-        if (missing)
+        if (error == invalid_type)
+            throw std::invalid_argument(
+                std::string(kernel)
+                + " needs matching coefficients for every raw bond type");
+        if (error == missing_partner)
             throw std::runtime_error(
                 std::string(kernel)
                 + ": bonded partner is absent from owned/ghost rows; "
@@ -91,6 +102,7 @@ struct BondedTupleCache {
         flat.shrink_to_fit();
         rows = 0;
         dropped_at_build = 0;
+        invalid_bond_type = false;
         built_ = false;
         frame_ = nullptr;
     }
