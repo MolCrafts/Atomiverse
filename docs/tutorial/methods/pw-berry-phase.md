@@ -211,6 +211,10 @@ The CP2K input echo (same diamond geometry, PADE / LSD, multiplicity 1,
 - The cutoff and mesh illustrate the method. Check convergence with respect
   to cutoff, transverse sampling and string length for a production system.
   Use `k_perp >= 1` and `k_string >= 2`.
+- Each SCF k-point needs at least as many plane waves as requested bands.
+  Each Berry string point also needs room for one empty band above the
+  occupied bands in each spin channel. If either check raises `ValueError`,
+  increase `ecut_ry`.
 - Smearing and vanishing overlap determinants raise `ValueError`.
 - The spin example tests equal spin populations. The QE comparisons cover
   scalar norm-conserving pseudopotentials and fixed occupations.

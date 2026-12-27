@@ -759,6 +759,13 @@ class TestBerryPolarization:
             result.energy_ry = 0.
 
     @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_undersized_scf_basis(self, spin):
+        method = PW(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=0.2, k_mesh=2, xc="LSDA")
+        method.spin_polarized = spin
+        with pytest.raises(ValueError, match="too few plane waves.*increase ecut_ry"):
+            BerryPolarization().compute(method, _si2_frame(0.))
+
+    @pytest.mark.parametrize("spin", [False, True])
     def test_compute_rejects_fixed_occupation_band_overlap(self, spin):
         from atomiverse.pw import UpfPseudopotential
 

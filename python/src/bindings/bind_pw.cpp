@@ -270,7 +270,8 @@ void bind_pw(nb::module_& m) {
             nb::arg("method"), nb::arg("frame"),
             "Run SCF and frozen-potential strings without writing to the "
             "periodic Frame. Restricted calculations require an even number "
-            "of valence electrons.");
+            "of valence electrons. Increase ecut_ry if the basis cannot fit "
+            "the SCF bands or an extra empty band on the strings.");
 
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
