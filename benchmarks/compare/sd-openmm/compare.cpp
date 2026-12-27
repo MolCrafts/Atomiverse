@@ -113,12 +113,13 @@ int main() {
         if (iterations != steps || gpu_steps != steps || opt.converged()
             || gpu.converged())
             throw std::runtime_error("iteration budget mismatch");
-        const auto energy = device_result.meta.get(kEnergy);
+        const auto& actual = device_result;
+        const auto energy = frame.meta.get(kEnergy);
         const auto position = [&](int i, int d) {
-            return device_result.span(pos[d])[i];
+            return frame.span(pos[d])[i];
         };
         const auto component = [&](int i, int d) {
-            return device_result.span(force[d])[i];
+            return frame.span(force[d])[i];
         };
 #else
         context.setPositions(xyz);
@@ -132,6 +133,7 @@ int main() {
         if (iterations != steps || result.getStepCount() != steps
             || opt.converged())
             throw std::runtime_error("iteration budget mismatch");
+        const auto& actual = frame;
         const auto energy = result.getPotentialEnergy();
         const auto position = [&](int i, int d) {
             return result.getPositions()[i][d];
@@ -141,22 +143,22 @@ int main() {
         };
 #endif
         const auto close = [](double a, double b) {
-            return std::abs(a - b) <= 1e-9 * std::abs(b);
+            return std::isfinite(a) && std::isfinite(b)
+                   && std::abs(a - b) <= 1e-9 * std::abs(b);
         };
-        if (!close(frame.meta.get(kEnergy), energy))
+        if (!close(actual.meta.get(kEnergy), energy))
             throw std::runtime_error("energy mismatch");
         for (int i = 0; i < count; ++i)
             for (int d = 0; d < 3; ++d) {
                 const double tol =
                     input.span(minimizer::kAtomFixed)[i] ? 0 : 1e-9;
-                if (!(std::abs(frame.span(pos[d])[i] - position(i, d)) <= tol)
-                    || !close(frame.span(force[d])[i], component(i, d)))
+                if (!(std::abs(actual.span(pos[d])[i] - position(i, d)) <= tol)
+                    || !close(actual.span(force[d])[i], component(i, d)))
                     throw std::runtime_error("coordinate or force mismatch");
             }
 #ifdef __CUDACC__
         for (int d = 0; d < 6; ++d)
-            if (!close(device_result.meta.get(kStress)[d],
-                       frame.meta.get(kStress)[d]))
+            if (!close(actual.meta.get(kStress)[d], frame.meta.get(kStress)[d]))
                 throw std::runtime_error("virial mismatch");
         std::printf(
             R"({"atoms":%d,"threads":1,"early_stop":false,"cpu_steps":%lld,"cuda_steps":%lld,"t_s":%.9g,"t_cuda_s":%.9g})"
