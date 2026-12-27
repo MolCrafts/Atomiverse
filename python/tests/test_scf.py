@@ -960,6 +960,5 @@ def test_esp_grid_rejects_invalid_sites(name):
         model.grid(_make_frame([3], [6.94], [(0, 0, 0)]))
     with pytest.raises(RuntimeError):
         model.grid(molpy.Frame())
-    if name == "ChelpgCharges":
-        with pytest.raises(ValueError, match="at least one atom"):
-            model.grid(_make_frame([], [], []))
+    with pytest.raises(RuntimeError, match=r"atoms\.x.*missing or empty"):
+        model.grid(_make_frame([], [], []))

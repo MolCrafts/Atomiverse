@@ -136,6 +136,47 @@ cpu::ChelpgCharges chelpg;
 auto q_chelpg = chelpg.fit(rhf.result_handle(), frame);
 ```
 
+In Python, run all-electron RHF once and reuse the converged density for
+both fits. MK samples nested shells around each atom. CHELPG samples a
+cubic lattice. The two grids give slightly different hydrogen charges even
+for symmetric water.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-11
+rhf.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+
+for model in (scf.MKCharges(), scf.ChelpgCharges()):
+    print(len(model.grid(frame)), model.fit(rhf, frame))
+```
+
+The two lines give 364 and 8,485 probes, respectively, followed by the
+oxygen and two hydrogen charges in Frame order. With electronic units,
+`grid(frame)` returns coordinates in Å and `fit(rhf, frame)` returns charges
+in e. Both use the Frame's units. Grid generation needs no RHF result.
+Elements without a tabulated Bondi radius raise `ValueError`.
+
+Keep the geometry, species and atom order unchanged between the solve
+and the fit. The fit does not check that they match the density. Rerun RHF
+after any change. A failed or unconverged run makes the fit unavailable.
+
 With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
 runs once and evaluates the potential from the density on the device.
 This C++20 example fits neutral H₂ and prints both charges in units of e.

@@ -209,6 +209,17 @@ Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
 Each charge must be finite and within 1e-3 e, the absolute total within
 1e-10 e and the hydrogen difference at most 2e-3 e.
 
+### Python molecular replay
+
+With the HF extension installed, run
+`python regressions/scf/properties/h2o_esp.py` from the repository root.
+It uses one Cartesian RHF/6-31G* solve with the tight thresholds above.
+For each estimator it compares all ordered probe coordinates to the tight
+`.dat` file and the fitted charges to the corresponding `.residual` header
+using the bounds above. It also checks that both fits leave the RHF
+energy and iteration count unchanged. The C++ replay separately checks
+the supplied potentials and residuals.
+
 ### CUDA replay and density convergence
 
 For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
