@@ -6,13 +6,13 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cuda/potentials/angle.cuh"
+#include "atomiverse/cuda/component/potential.cuh"
 
 namespace ATV {
 namespace cuda {
 
 /// @brief Per-type K(C0 + C1 cos θ + C2 cos 2θ) on two nonzero legs.
-class AngleFourier : public Angle {
+class AngleFourier : public Potential {
   public:
     /// @brief Set equally sized finite tables indexed by zero-based angle type.
     /// @param K Energy scale in run units.
@@ -26,21 +26,43 @@ class AngleFourier : public Angle {
     /// @brief Copy coefficients from a local Fourier evaluator.
     /// @param rows Per-type scales in run energy units and dimensionless harmonics.
     explicit AngleFourier(const std::vector<ATV::internal::FourierRow>& rows);
+    /// @brief Release host coefficient storage after teardown.
     ~AngleFourier() override;
-    AngleFourier(AngleFourier&&) noexcept;
-    AngleFourier& operator=(AngleFourier&&) noexcept;
+    /// @brief Transfer coefficient storage.
+    /// @param other Source evaluator.
+    AngleFourier(AngleFourier&& other) noexcept;
+    /// @brief Replace coefficient storage by moving from another evaluator.
+    /// @param other Source evaluator.
+    /// @return This evaluator.
+    AngleFourier& operator=(AngleFourier&& other) noexcept;
 
+    /// @brief Identify this potential in diagnostics.
+    /// @return The style name.
     std::string name() const override { return "fourier_angle"; }
+    /// @brief Report CUDA graph support.
+    /// @return True because launch uses preallocated storage.
     bool graph_capturable() const override { return true; }
+    /// @brief Group angle work with bonded interactions.
+    /// @return The bonded profiling category.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
+    /// @brief Select the rRESPA level for bending forces.
+    /// @return The angle term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::angle;
+    }
 
-    /// @brief Upload coefficients and check every angle type against it (one D2H of the
-    ///        angle types, at build only).
+    /// @brief Validate angle types and upload coefficients.
+    /// @param ctx Setup context containing the device angle list.
     /// @throws std::invalid_argument on an angle type outside the coefficient table.
     void build(const BuildContext& ctx) override;
+    /// @brief Accumulate bending forces and requested energy and stress.
+    /// @param ctx Device frame, stream and requested observables.
+    void launch(const LaunchContext& ctx) final;
+    /// @brief Free device coefficients.
+    /// @param ctx Driver teardown context.
     void destroy(const DestroyContext& ctx) override;
-
-  protected:
-    void compute(const LaunchContext& ctx) override;
 
   private:
     struct State;

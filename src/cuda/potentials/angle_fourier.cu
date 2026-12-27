@@ -26,6 +26,13 @@ struct FourierRow {
 } // namespace
 
 struct AngleFourier::State {
+    explicit State(const std::vector<ATV::internal::FourierRow>& validated) {
+        rows.reserve(validated.size());
+        for (const auto& p : validated)
+            rows.push_back({force_t(p.scale), force_t(p.c0), force_t(p.c1),
+                            force_t(p.c2)});
+    }
+
     std::vector<FourierRow> rows;
     FourierRow* device = nullptr;
 };
@@ -34,18 +41,16 @@ AngleFourier::AngleFourier(const std::vector<double>& K,
                            const std::vector<double>& C0,
                            const std::vector<double>& C1,
                            const std::vector<double>& C2)
-    : AngleFourier(ATV::internal::fourier_rows(K, C0, C1, C2)) {}
+    : state_(
+          std::make_unique<State>(ATV::internal::fourier_rows(K, C0, C1, C2))) {
+}
 
-AngleFourier::AngleFourier(const std::vector<ATV::internal::FourierRow>& rows)
-    : state_(std::make_unique<State>()) {
+AngleFourier::AngleFourier(const std::vector<ATV::internal::FourierRow>& rows) {
     if (rows.empty())
         throw std::invalid_argument("AngleFourier: empty coefficient table");
-    state_->rows.reserve(rows.size());
-    for (const auto& p : rows) {
-        p.validate();
-        state_->rows.push_back(
-            {force_t(p.scale), force_t(p.c0), force_t(p.c1), force_t(p.c2)});
-    }
+    for (const auto& row : rows)
+        row.validate();
+    state_ = std::make_unique<State>(rows);
 }
 
 AngleFourier::~AngleFourier() = default;
@@ -167,7 +172,7 @@ void AngleFourier::build(const BuildContext& ctx) {
                               cudaMemcpyHostToDevice));
 }
 
-void AngleFourier::compute(const LaunchContext& ctx) {
+void AngleFourier::launch(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const int na = f.n_angles();
