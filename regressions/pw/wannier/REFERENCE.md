@@ -1,7 +1,39 @@
 # pw/wannier
 
-One case; every section below is run by `atv_regressions --case pw/wannier` and keeps its own oracle record.
+## Restricted Python replay
 
+From the repository root with QE 7.6 and Wannier90 3.1.0 on PATH,
+regenerate the external record and then run the PW-enabled Python package.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python tools/qe_oracle/pin_wannier.py --scratch "$TMPDIR/wannier" --output regressions/pw/wannier/qe-wannier90.jsonl
+python regressions/pw/wannier/replay.py
+```
+
+Use a writable `TMPDIR`. The input combines the ideal Si₂ cell and SCF
+template in `tools/qe_oracle/inputs/pw-berry-phase` with the explicit NSCF
+mesh, interface deck and localization template in `inputs/pw-wannier`.
+Both calculations use the same Si UPF, SLA VWN, 15/60 Ry, a 24³ FFT grid,
+eight unshifted k points and four doubly occupied bands. QE's
+`PW/src/electrons.f90` (electrons_scf) converges to 1e−10 Ry with mixing
+0.3. The Python calculation uses density tolerance 1e−6 and 100 SCF steps.
+The QE energy is −15.67138397 Ry. Require absolute error divided by two
+at most 1e−5 Ha. The Python replay gave −15.6713839435 Ry.
+
+QE's `PW/src/non_scf.f90` solves on the saved potential.
+`PP/src/pw2wannier90.f90` (compute_amn and compute_mmn) exports bond s
+projections and wrapped neighbor overlaps. Wannier90 uses the polar factor
+of the projection (overlap_project in `src/overlap.F90`) and minimizes the
+spread (wann_main in `src/wannierise.F90`). Its four centers and 4.10048303
+Å² total are in `qe-wannier90.jsonl`. The Gaussian trials and six-link
+weights below differ, so the comparison uses the geometric and localization
+gates below. Inversion exchanges each pair of bonded atoms and fixes its
+midpoint. For each pair of calculated and ideal centers minimize distance
+over periodic images, then minimize the largest distance over all 24
+assignments. The Python maximum was 0.82289 Å and its spread fell from
+43.90853 to 3.07960 Å². The native stopping flag alone does not establish
+gradient convergence.
 
 ## Reference — Periodic multi-k MLWF (Marzari–Vanderbilt), bulk Si
 
@@ -98,21 +130,6 @@ bond-midpoint geometry is the shared scientific content. Offline input echo:
 | \(\Omega_\mathrm{final}\) | 3.05 Å² (ratio 0.081) |
 | dmax → midpoints | 0.83 Å (< 0.90) |
 | ATV wall | ~8 s |
-
-### Performance
-
-| Item | Value |
-| ---- | ----- |
-| `perf_exempt` | **true** |
-| Reason | No CP2K binary / module on the build host for a fair wall twin this shift |
-| ATV twin wall (informative) | ~8 s (Release, ecut 15 / k=2 SCF+MLWF) |
-| `ratio_atv_over_cp2k` | n/a (exempt) |
-| `within_10x` | n/a (exempt; correctness gate only) |
-
-When a CP2K binary is available: time the same geometry with the oracle
-input, append \(r = T_\mathrm{atv}/T_\mathrm{cp2k}\) here, require
-\(r \le 10\).
-
 
 ## Reference — Collinear spin-polarized multi-k MLWF (Marzari–Vanderbilt), bulk Si
 

@@ -16,10 +16,63 @@ for pins and tests. The sections cover restricted and collinear spin-polarized
 Foster–Boys path is a separate method,
 [wannier-centers](scf-properties.md#wannier-centers).
 
-Case: `ctest -R '^pw/wannier$'` — sources and oracle record in [`regressions/pw/wannier/`](../../../regressions/pw/wannier/). One section of the case per `##` heading below: `atv_regressions --case pw/wannier --section <name>`.
+## Localize silicon bonds in Python
 
-Roadmap: [dft.md](../../roadmap/dft.md) §11 MLWF. Requires `ATV_BUILD_PW=ON`
-(CPU build environment `buildenv-gcc/2026.03-mpich`).
+Run this example from the repository root with a PW-enabled installation.
+Use a restricted insulator with fixed occupations. Spin polarization and
+smearing are rejected by this Python entry point. No separate `PW.run` is
+needed. The input frame is unchanged.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, PeriodicWannier, UpfPseudopotential
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+frame["atoms"] = atoms
+
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+method.fft_grid = [24] * 3
+method.mix_beta = 0.3
+method.tol = 1e-6
+method.max_iter = 100
+
+mlwf = PeriodicWannier()
+mlwf.k_mesh = 2
+mlwf.max_iter = 200
+mlwf.tol = 1e-10
+mlwf.step = 0.15
+mlwf.use_projection = True
+mlwf.proj_alpha_ang = 1.0
+result = mlwf.compute(method, frame)
+print(result.scf_converged, result.energy_ry)
+print(result.iterations, result.converged, result.n_wann)
+print(result.total_spread_initial, result.total_spread)
+for center, spread in zip(result.centers, result.spreads):
+    print(center, spread)
+```
+
+The result owns its data. Centers are Cartesian coordinates in Å and
+spreads are in Å². The initial spread uses the identity gauge before
+projection. For other structures supply `mlwf.trial_centers` as a list
+of distinct Cartesian triples in Å, one per occupied band. The automatic
+diamond trials assume the two-atom, four-band geometry above. Other sizes
+default to coincident trials at the origin.
+
+Check `scf_converged` first. The localization flag `converged` also covers a
+line search that found no acceptable step or a disabled polish
+(`max_iter = 0`). Inspect the spread reduction and bond positions to assess
+localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 
 ## Method
 
