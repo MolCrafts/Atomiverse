@@ -140,7 +140,11 @@ two corrections if the largest band residual has decreased. These orbitals
 only predict a density for the next Hamiltonian. Before accepting a density
 the solver restores independent seeds and applies the final residual target.
 The frozen-band calculation uses the same compact grid criterion and
-certifies the final residuals independently.
+reapplies H to each final band with an independent, unpruned FFT. The
+local matrix element is V_eff(G − G′), so the same bound prevents aliases
+in this check and reduces its FFT cost to O(M log M) per band. The check
+still includes the kinetic and nonlocal terms and uses the original
+residual threshold.
 
 For each Davidson expansion the CPU solver projects the normalized
 preconditioned residuals as a block D. With V the fixed orthonormal basis,
