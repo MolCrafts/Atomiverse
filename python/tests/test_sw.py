@@ -59,6 +59,17 @@ def test_run_requires_gan_species(numbers):
         driver.set_evaluator(StillingerWeber("GaN")).run(_trimer(numbers))
 
 
+@pytest.mark.parametrize("style", ["real", "lj"])
+def test_run_rejects_nonmetal_units(style):
+    driver = av.Evaluate(units="metal").set_neighbor(av.NeighborList(4, 0.3))
+    driver.set_evaluator(StillingerWeber("GaN"))
+    driver.set_units(style)
+    frame = _trimer([31, 7, 31])
+    frame.meta["units_style"] = style
+    with pytest.raises(ValueError, match='units="metal"'):
+        driver.run(frame)
+
+
 def test_run_rejects_cutoff_consuming_skin():
     sw = StillingerWeber("Si")
     driver = av.Evaluate(units="metal").set_evaluator(sw)

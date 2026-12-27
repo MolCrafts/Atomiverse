@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "Redundant internal-coordinate minimization"
+scope = "Single-rank fixed-cell C++ Minimize with ordered bonds, angles, proper torsions and optional fixed atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived OpenMM and analytical cases in regressions/minimizer/internal-coordinates and native minimize.internal_coordinates.cpu and minimize.internal_coordinates.cuda timing cases."

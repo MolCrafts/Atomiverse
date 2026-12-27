@@ -99,6 +99,7 @@ class Evaluate:
         self.device = device
         self._gasteiger = None
         self._has_terms = False
+        self._has_sw = False
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -136,9 +137,22 @@ class Evaluate:
                 return self
         self._cpp.set_evaluator(method)
         self._has_terms = True
+        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
+            self._has_sw = True
         if self.device == "cpu" and self._charge_source is None:
             if (
-                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
+                (
+                    has_domain("potentials")
+                    and isinstance(
+                        method,
+                        (
+                            _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJCutTip4pCut,
+                            _cpp.PairCoulCut,
+                            _cpp.CoulLong,
+                        ),
+                    )
+                )
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
@@ -158,6 +172,8 @@ class Evaluate:
         return self
 
     def build(self) -> None:
+        if self._has_sw and self.units_style != "metal":
+            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
         self._cpp.build()
         self._built = True
 

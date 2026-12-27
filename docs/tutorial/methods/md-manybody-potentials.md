@@ -43,7 +43,7 @@ energies by the unit tests, not by the case.
 
 ## Evaluate a Stillinger–Weber cluster in Python
 
-Use metal units (Å and eV). The silicon table treats every atom as Si.
+Python Evaluate requires metal units (Å and eV) and rejects other styles at build time. The silicon table treats every atom as Si.
 For GaN, set `atomic_number` to 31 for Ga and 7 for N on every row.
 The force-field index `type_id` does not select the species.
 

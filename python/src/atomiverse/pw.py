@@ -27,7 +27,9 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+BerryPolarization = _cpp.BerryPolarization
+BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
-__all__ = ["PW", "PWResult", "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential"]
+__all__ = ["PW", "PWResult", "BerryPolarization", "BerryPolarizationResult", "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential"]

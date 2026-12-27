@@ -23,17 +23,6 @@
 
 namespace ATV {
 namespace cpu {
-namespace {
-// Si.sw rounds the tetrahedral cosine. Even the last digits matter when
-// angular forces nearly cancel in liquid silicon.
-constexpr auto silicon = []() consteval {
-    auto row = potentials::internal::si;
-    row.cos_theta0 = -0.333333333333;
-    return potentials::internal::SWTable{row, row, row, row.eps};
-}();
-} // namespace
-
-double SWPotential::cos_theta0() const { return silicon.angle[0][0][0].cosine; }
 
 SWPotential::SWPotential(molrs::Element element, std::string_view name) {
     if (element == molrs::Element::Si && name == "stillinger-weber")
@@ -44,7 +33,7 @@ SWPotential::SWPotential(molrs::Element element, std::string_view name) {
 }
 
 StillingerWeber::StillingerWeber(SWPotential, bool threebody)
-    : table_(&silicon), threebody_(threebody) {}
+    : table_(&potentials::internal::sw_si), threebody_(threebody) {}
 
 StillingerWeber::StillingerWeber(std::string_view name, bool threebody)
     : table_(&potentials::internal::sw_gan), threebody_(threebody) {
