@@ -73,7 +73,9 @@ BondTable::BondTable(
                 "BondTable: use finite endpoint derivatives");
         auto de = curvature(x, e, -f.front(), -f.back()),
              df = curvature(x, f, slopes[0], slopes[1]);
-        Grid grid{x.front(), step, 1 / step, {}};
+        Grid grid{x.front(),       step,
+                  1 / step,        std::max(0., x.front() - step),
+                  x.back() + step, {}};
         auto& v = grid.entries;
         v.resize(points);
         std::size_t i = 0;
@@ -222,14 +224,17 @@ void BondTable::launch(const LaunchContext& ctx) {
                 }
 
                 const auto& grid = grids_[type];
-                double r = std::sqrt(rsq);
-                double u = (r - grid.lo) * grid.inverse;
-                // Truncation toward zero admits one open interval below lo.
-                if (!(r > 0 && u > -1 && u < grid.entries.size())) {
+                const double r = std::sqrt(rsq);
+                // Reciprocal rounding can move either open endpoint into a cell.
+                if (!(r > grid.lower_limit && r < grid.upper_limit)) {
                     invalid.store(true, std::memory_order_relaxed);
                     continue;
                 }
-                int k = static_cast<int>(u);
+                // A distance just inside a limit can round to an exterior index.
+                const double u = (r - grid.lo) * grid.inverse;
+                const int k =
+                    std::clamp(static_cast<int>(u), 0,
+                               static_cast<int>(grid.entries.size()) - 1);
                 double fraction =
                     (r - (grid.lo + k * grid.step)) * grid.inverse;
                 const auto& p = grid.entries[k];

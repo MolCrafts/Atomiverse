@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/bond_table.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -65,6 +66,18 @@ TEST_F(BondTable, LaunchExtrapolatesOnlyWithinOpenEndCells) {
         f.span(kAtom_x)[0] = r;
         EXPECT_THROW(bond.launch({ctx, f, 0, 0}), std::runtime_error);
     }
+
+    // The reciprocal of 49/64 rounds down.
+    cpu::BondTable table{
+        {{1.5, 2.265625, 3.03125}}, {{1, 4, 9}}, {{4, 3, 1}}, 3};
+    table.build({ctx, f});
+    for (double limit : {0.734375, 3.796875}) {
+        f.span(kAtom_x)[0] = limit;
+        EXPECT_THROW(table.launch({ctx, f, 0, 0}), std::runtime_error);
+        f.span(kAtom_x)[0] = std::nextafter(limit, 2.);
+        EXPECT_NO_THROW(table.launch({ctx, f, 0, 0}));
+    }
+    table.destroy({ctx, f});
 }
 TEST_F(BondTable, LaunchRejectsMissingTypesAndPartners) {
     f.span(kAtom_bond_type)(0, 0) = 2;

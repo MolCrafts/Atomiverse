@@ -54,7 +54,7 @@ class BondTable final : public Potential {
         double energy, force, de, df;
     };
     struct Grid {
-        double lo, step, inverse;
+        double lo, step, inverse, lower_limit, upper_limit;
         std::vector<Entry> entries;
     };
     std::vector<Grid> grids_;
