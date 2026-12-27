@@ -203,8 +203,9 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 } // namespace
 
-Frame internal::materialize(const molrs::FrameRef& src,
-                            EmptyHost empty_host) try {
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            std::optional<std::string_view> target_profile,
+                            TagIndex* previous_index) try {
     validate_exchange_schema(src);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
@@ -275,9 +276,24 @@ Frame internal::materialize(const molrs::FrameRef& src,
             image(i, d) = input[i];
     }
 
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, n);
-    if (frame.meta.get(kTagIndex).size() != x.size())
+    // A repeated evaluation can transfer the whole index. Check every
+    // row, including implicit tags: equal sizes alone miss permutations
+    // and duplicates. No molpy storage survives the borrow.
+    auto& index = frame.meta.get(kTagIndex);
+    if (previous_index && previous_index->size() == x.size()) {
+        const auto* tags = frame.span(kAtom_tag).data();
+        int row = 0;
+        for (; row < n; ++row) {
+            const auto it = previous_index->find(tags[row]);
+            if (it == previous_index->end() || it->second != row)
+                break;
+        }
+        if (row == n)
+            index.swap(*previous_index);
+    }
+    if (index.empty())
+        frame.rebuild_tag_index(0, n);
+    if (index.size() != x.size())
         throw std::runtime_error(
             "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
     const int nb = topology_rows(src, "bonds");
@@ -372,7 +388,9 @@ Frame internal::materialize(const molrs::FrameRef& src,
         }
     }
     internal::decode_molpy_meta(src, frame.meta);
-    (void)ATV::units::frame_profile(frame); // Validate declared styles.
+    const auto source_profile = ATV::units::frame_profile(frame);
+    if (target_profile && source_profile != *target_profile)
+        return ATV::units::convert(std::move(frame), *target_profile);
     return frame;
 } catch (const ::rust::Error& e) {
     throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
@@ -388,13 +406,8 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile) {
-    auto work = from_molpy(src);
-    // The materializer requires a source declaration; matching run units
-    // avoid a second traversal of the newly materialized buffers.
-    if (ATV::units::has_frame_units(work)
-        && ATV::units::frame_profile(work) != target_profile)
-        return ATV::units::convert(std::move(work), target_profile);
-    return work;
+    return internal::materialize(src, internal::EmptyHost::reject,
+                                 target_profile);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,

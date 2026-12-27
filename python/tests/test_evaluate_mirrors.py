@@ -40,6 +40,19 @@ def _frame(topology=None, *, typed=True, charges=None):
     return f
 
 
+def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
+    ev = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    for tags in ([81, 4, 32, 17], [81, 4, 32, 17], [81, 32, 4, 17]):
+        frame = _frame("bonds")
+        frame["atoms"].insert("tag", np.array(tags, dtype=np.int32))
+        ev.run(frame)
+        assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
+    frame = _frame("bonds")
+    frame["atoms"].insert("tag", np.array([81, 32, 4, 4], dtype=np.int32))
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        ev.run(frame)
+
+
 def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"

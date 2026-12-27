@@ -233,6 +233,7 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MD
         bool charging_work = false;
 #endif
+        ATV::cpu::TagIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
@@ -336,7 +337,8 @@ NB_MODULE(_atomiverse, m) {
                     [&](ATV::cpu::Frame& work) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
-                    });
+                    },
+                    &self.previous_index);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif
