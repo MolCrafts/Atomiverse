@@ -1,6 +1,7 @@
 #include "../../../../src/cuda/gpw/internal/scf_window.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include <gtest/gtest.h>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -60,14 +61,14 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse) {
         window.finish();
         EXPECT_FALSE(window.acquire());
         const auto text = testing::internal::GetCapturedStderr();
-        std::size_t pos = 0;
+        std::istringstream rows(text);
+        std::string line;
         for (int i = 0; i < budget; ++i) {
-            const auto line =
-                text.find("E=" + std::to_string(i) + ".0000000000", pos);
-            ASSERT_NE(line, std::string::npos);
-            pos = line + 1;
+            ASSERT_TRUE(std::getline(rows, line));
+            EXPECT_NE(line.find(" E=" + std::to_string(i) + ".0000000000 "),
+                      std::string::npos);
         }
-        EXPECT_EQ(text.find("E=", pos), std::string::npos);
+        EXPECT_FALSE(std::getline(rows, line));
     }
     ATV_CUDA_CHECK(cudaFree(device));
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
