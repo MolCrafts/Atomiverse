@@ -62,6 +62,12 @@ def main():
         else:
             check(origin, pin["origin_bohr"])
             if case == "rotated_water":
+                rotation = np.array([[1, 8, 4], [8, 1, -4], [-4, 4, -7]]) / 9
+                _, water_mu, water_theta = results["water"]
+                tensor = np.empty((3, 3))
+                tensor[PACK] = tensor[PACK[::-1]] = water_theta
+                check(mu, rotation @ water_mu)
+                check(theta, (rotation @ tensor @ rotation.T)[PACK])
                 swapped = theta.copy()
                 swapped[[1, 2]] = theta[[2, 1]]
                 with np.testing.assert_raises(AssertionError):

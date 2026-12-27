@@ -406,6 +406,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             elif row.task == "hessian":
                 solver.set_threads(threads)
                 h = getattr(scf, prefix + "RHFHessian")(solver).run(frame)
+            elif row.task == "multipoles":
+                from atomiverse import Evaluate
+
+                frame.meta["units_style"] = "metal"
+                frame.box = molpy.Box.cube(2 * float(np.ptp(xyz, axis=0).max()) + 40)
+                solver.with_gradient(False)
+                solver.conv_tol_dm = row.model["conv_tol_dm"]
+                Evaluate(units="metal").set_evaluator(solver, multipoles=True).run(frame)
             elif row.task == "polarizability":
                 alpha = solver.polarizability(frame)
                 if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
@@ -437,6 +445,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
+            if row.task == "multipoles":
+                for order, key in enumerate(("dipole", "quadrupole"), start=1):
+                    observables[key] = (np.asarray(frame.meta[key]) / BOHR_IN_ANGSTROM**order).tolist()
             if row.task == "polarizability":
                 directions = np.asarray(row.model["directions"])
                 directions = directions / np.linalg.norm(directions, axis=1, keepdims=True)
@@ -541,9 +552,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ri=bool(getattr(result, "ri", False)))
             if participant.backend == "cpu":
                 observed.update({key: getattr(solver, key) for key in ["max_memory_mb", "init_guess", "damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]})
+                if row.task == "multipoles":
+                    observed["conv_tol_dm"] = solver.conv_tol_dm
                 if "level_shift" in row.model:
                     observed["level_shift"] = solver.level_shift
-                observed["density_criterion"] = "not_exposed"
+                observed["density_criterion"] = "Frobenius" if row.task == "multipoles" else "not_exposed"
             else:
                 tol = observed["tol"]
                 orbital_limit = 1e-11 if row.task == "polarizability" else math.sqrt(tol)
@@ -671,6 +684,15 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             raise ScientificFailure("GPU oracle returned a non-GPU solver")
         mf.conv_tol = row.model["conv_tol"]
         mf.conv_tol_grad = row.model["conv_tol_grad"]
+        if row.task == "multipoles":
+            mf.chkfile = None
+
+            def converged(env):
+                return (abs(env["e_tot"] - env["last_hf_e"]) < row.model["conv_tol"]
+                        and env["norm_gorb"] < row.model["conv_tol_grad"]
+                        and env["norm_ddm"] < row.model["conv_tol_dm"])
+
+            mf.check_convergence = converged
         mf.max_cycle = row.model["max_cycle"]
         mf.diis_space = row.model["diis_space"]
         mf.diis_start_cycle = row.model["diis_start_cycle"]
@@ -901,6 +923,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.task == "multipoles":
+                settings["conv_tol_dm"] = row.model["conv_tol_dm"]
+                density = mf.make_rdm1()
+                z = mol.atom_charges()
+                args = dict(dm=density, origin=z @ mol.atom_coords() / z.sum(), unit="AU", verbose=0)
+                observables["dipole"] = mf.dip_moment(**args).tolist()
+                observables["quadrupole"] = mf.quad_moment(**args)[np.triu_indices(3)].tolist()
             if row.task == "polarizability":
                 settings["max_step_difference"] = sensitivity
             if row.model.get("x2c"):

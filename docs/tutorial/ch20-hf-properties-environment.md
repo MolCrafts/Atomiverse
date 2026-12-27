@@ -102,6 +102,9 @@ const auto origin = frame.meta.get(kMultipoleOrigin); // Å
 ```
 
 In Python, request both moments from one all-electron RHF evaluator.
+Nested RHF computes forces by default. Call `rhf.with_gradient(False)` before
+registration to omit them, or `rhf.with_gradient(True)` to enable them again.
+The switch returns the same method and leaves standalone `forces(frame)` unchanged.
 The driver keeps the method alive. It clears previous moments on each call
 and publishes new values only after convergence. Ghost centres, explicit
 ECPs and bases with default ECPs are unsupported.
@@ -125,6 +128,8 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
 rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
+rhf.with_gradient(False)  # Skip analytic forces for this property calculation.
+rhf.conv_tol_dm = 1e-6
 driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
 driver.run(frame)
 if not rhf.converged():

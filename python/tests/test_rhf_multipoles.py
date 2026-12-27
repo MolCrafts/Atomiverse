@@ -63,3 +63,21 @@ def test_run_rejects_ecp_added_after_registration_and_removes_old_moments():
     with pytest.raises(ValueError, match="ECP"):
         driver.run(frame)
     assert all(key not in frame.meta for key in KEYS)
+
+
+def test_with_gradient_controls_nested_forces_without_changing_moments():
+    method = av.RHF("STO-3G")
+    moments = []
+    for enabled in (None, False, True):
+        if enabled is not None:
+            assert method.with_gradient(enabled) is method
+        frame = h2_frame()
+        frame.meta["units_style"] = "metal"
+        av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
+        assert method.converged()
+        moments.append(np.concatenate([frame.meta[key] for key in KEYS]))
+        if enabled is False:
+            np.testing.assert_array_equal(frame["atoms"]["fz"], 0)
+        else:
+            assert np.linalg.norm(frame["atoms"]["fz"]) > 0
+    np.testing.assert_allclose(moments[1:], [moments[0]] * 2, atol=1e-12, rtol=0)
