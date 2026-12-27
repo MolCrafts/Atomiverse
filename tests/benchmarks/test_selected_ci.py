@@ -30,6 +30,7 @@ def test_selection_and_pruning_pairs_preserve_the_small_system_matrix():
             "H8",
         ]
         assert [s.id for s in row.systems if "smoke" in s.tiers] == ["H2"]
+        assert any(p.id == "atv.cuda" and p.available for p in row.participants)
         assert [p.id for p in row.participants if p.required] == [
             "atv.cpu",
             "pyscf.cpu",

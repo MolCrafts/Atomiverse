@@ -3,6 +3,10 @@
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/selected_ci.cuh"
+#include "bind_selected_ci.h"
+#endif
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
@@ -172,6 +176,8 @@ void bind_cuda_scf(nb::module_& m) {
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
 
+    bind_selected_ci<ATV::cuda::scf::SelectedCI, CudaHfHandle<RHF>, 32,
+                     CudaHfHandle<RHF>::require_local>(m, "CudaSelectedCI");
     using FullCI = ATV::cuda::scf::FCI<RHF>;
     nb::class_<FullCI>(m, "CudaFCI",
                        "Full CI on a retained CudaRHF reference with up to "

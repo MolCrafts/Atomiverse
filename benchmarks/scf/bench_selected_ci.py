@@ -60,7 +60,9 @@ for label, (select, prune) in zip(
                 "ci": ci,
             },
             systems=cases,
-            participants=[p for p in _rhf.participants if p.backend == "cpu"],
+            participants=[
+                p for p in _rhf.participants if p.backend == "cpu" or p.id == "atv.cuda"
+            ],
             reference=_rhf.reference,
             checks=[
                 *_rhf.checks,

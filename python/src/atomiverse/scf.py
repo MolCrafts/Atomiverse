@@ -401,3 +401,16 @@ if hasattr(_cpp, "CudaRHF"):
         "cuda_backend_info",
         "cuda_synchronize",
     ]
+
+
+if hasattr(_cpp, "CudaSelectedCI"):
+    CudaSelectedCI = _cpp.CudaSelectedCI
+    __all__.append("CudaSelectedCI")
+
+    class SelectedCI(_cpp.SelectedCI):
+        """Variational selected CI on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf, **controls):
+            if isinstance(rhf, CudaRHF):
+                return CudaSelectedCI(rhf, **controls)
+            return super().__new__(cls)
