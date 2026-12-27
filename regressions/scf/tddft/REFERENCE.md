@@ -1310,7 +1310,10 @@ properties separately.
 ### Public replay and method
 
 Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and
-run once with `o2` and once with `water`. The final ten lines give UHF energy
+run once with `o2` and once with `water`. The CPU client also accepts
+`h32` for all 511 roots. For that case, retain the X blocks of PySCF's
+`td.xy` from the pin calculation for the subspace checks.
+The final ten lines give UHF energy
 in Ha, occupations and row-major MO coefficients for each spin (α first),
 energies in eV, strengths, dipoles in atomic units, Xα and Xβ. The client
 calls `UHF::run(frame)`, then `TDA<UHF>::run(n_states)` and `amplitudes()`.

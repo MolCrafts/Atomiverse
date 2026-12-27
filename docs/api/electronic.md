@@ -82,6 +82,34 @@ Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
+In Python, `UHFTDA` retains the UHF reference. The dense calculation
+allows at most 512 occupied–virtual pairs across both spins, even when
+requesting just one root. The following example requests the lowest three
+roots above 0.001 Ha for triplet oxygen.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 15.999]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+mf = av.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+mf.init_guess = "minao"
+mf.conv_tol_grad = 1e-12
+mf.run(frame)
+roots = av.UHFTDA(mf).run(n_states=3)
+print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+```
+
 ::: ATV::cpu::scf::ExcitationChannel
 
 ::: ATV::cpu::scf::ExcitedStatesResult
