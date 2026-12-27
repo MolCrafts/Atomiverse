@@ -1,6 +1,7 @@
 """KS benchmark contracts; no electronic-structure solves in unit tests."""
 
 import importlib
+from collections import Counter
 
 import pytest
 
@@ -113,3 +114,31 @@ def test_standard_cam_uses_the_independent_full_functional():
         assert {item.model["basis"] for item in cam} == {"STO-3G", "def2-SVP"}
         assert {item.task for item in cam} == {"energy", "forces"}
         assert all(item.model["pyscf_xc"] == "HYB_GGA_XC_CAM_B3LYP" for item in cam)
+
+
+@pytest.mark.parametrize(
+    "spec, task, rows, systems",
+    [
+        (RKS, "energy", 13, {"water": 12, "wb97m_water": 1}),
+        (
+            RKS,
+            "forces",
+            10,
+            {"water": 6, "water_asymmetric": 6, "h2_stretched": 3, "wb97m_water": 1},
+        ),
+        *[
+            (UKS, task, 11, {"h2_plus": 10, "o2_triplet": 10, "wb97m_water_cation": 1})
+            for task in ("energy", "forces")
+        ],
+    ],
+)
+def test_ks_acceptance_system_coverage(spec, task, rows, systems):
+    selected = [row for row in spec.rows if row.task == task]
+    assert len(selected) == rows
+    pairs = {
+        (row.id, system.id)
+        for row in selected
+        for system in row.systems
+        if "acceptance" in system.tiers
+    }
+    assert Counter(system for _, system in pairs) == systems
