@@ -5,7 +5,7 @@
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
-#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/internal/rrho.h"
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -69,14 +69,36 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
         * inv[j / 3];
 }
 
-__global__ void wavenumbers(double* values, int m, double scale, int* count) {
+using cpu::vib::internal::Rrho;
+
+// Convert each eigenvalue once and accumulate the positive-mode terms
+// of PySCF hessian/thermo.py::thermo in the same pass.
+__global__ void wavenumbers(double* values, int m, double scale, int* count,
+                            double temperature, double* sums) {
+    using Terms = ::cuda::std::array<double, 3>;
+    using Reduce = cub::BlockReduce<Terms, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage storage;
+    Terms terms{};
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= m)
-        return;
-    double lambda = values[i];
-    if (lambda < 0)
-        atomicAdd(count, 1);
-    values[i] = copysign(sqrt(fabs(lambda)) * scale, lambda);
+    if (i < m) {
+        double lambda = values[i];
+        if (lambda < 0)
+            atomicAdd(count, 1);
+        double freq = copysign(sqrt(fabs(lambda)) * scale, lambda);
+        values[i] = freq;
+        if (freq > 0) {
+            auto [theta, energy, entropy] = Rrho::mode(freq, temperature);
+            terms = {theta, energy, entropy};
+        }
+    }
+    auto partial = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
+    if (threadIdx.x == 0)
+        for (int j = 0; j < 3; ++j)
+            atomicAdd(sums + j, partial[j]);
+}
+
+__global__ void rrho(Rrho model, const double* sum, double* out) {
+    model.totals(sum, out);
 }
 
 void solver_check(cusolverStatus_t code) {
@@ -85,12 +107,13 @@ void solver_check(cusolverStatus_t code) {
                                  + std::to_string(code));
 }
 
-// One contiguous result prefix (H, lifted modes, frequencies) and trailing
+// One contiguous result prefix (H, modes, frequencies, RRHO) and trailing
 // device scratch. Each solver invocation owns a distinct info word.
 struct Workspace {
     cpu::vib::HessianResult output;
     int n = 0, r = 0, m = 0, lwork = 0;
-    size_t outputs = 0;
+    size_t freq_offset = 0, thermal_offset = 0, outputs = 0;
+    Rrho model;
     double *matrix = nullptr, *modes = nullptr, *freq = nullptr,
            *weighted = nullptr, *small = nullptr, *qr = nullptr, *tau = nullptr,
            *ref = nullptr, *inv = nullptr, *scratch = nullptr, *host = nullptr;
@@ -109,7 +132,9 @@ struct Workspace {
             cudaFreeHost(host);
     }
 
-    void prepare(cpu::Frame& frame, cudaStream_t s) {
+    void prepare(cpu::Frame& frame, cudaStream_t s,
+                 const units::PhysicalUnits& profile, double t, double p,
+                 int spin, int symmetry) {
         stream = s;
         int atoms = frame.nlocal();
         n = 3 * atoms;
@@ -121,19 +146,22 @@ struct Workspace {
             xyz[3 * i + 2] = frame.span(kAtom_z)[i];
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
+        model.prepare(rigid, profile, t, p, spin, symmetry);
         r = rigid.rank;
         m = n - r;
         for (auto& x : mass)
             x = 1 / std::sqrt(x);
-        outputs = size_t(n) * n + n * m + m;
+        freq_offset = size_t(n) * n + n * m;
+        thermal_offset = freq_offset + m;
+        outputs = thermal_offset + Rrho::FieldCount;
         size_t total = outputs + n * n + m * m + n * r + r + n + atoms;
         ATV_CUDA_CHECK(
             device_malloc(&matrix, total * sizeof(double) + 6 * sizeof(int)));
         ATV_CUDA_CHECK(
             cudaMallocHost(&host, outputs * sizeof(double) + 6 * sizeof(int)));
         modes = matrix + n * n;
-        freq = modes + n * m;
-        weighted = freq + m;
+        freq = matrix + freq_offset;
+        weighted = matrix + outputs;
         small = weighted + n * n;
         qr = small + m * m;
         tau = qr + n * r;
@@ -200,10 +228,19 @@ struct Workspace {
             solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N,
                                           n, m, r, qr, n, tau, modes, n,
                                           scratch, lwork, info + 4));
+        }
+        // The mass-weighted matrix is dead after projection. Reuse its
+        // first three entries even for an atom with no internal modes.
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(weighted, 0, 3 * sizeof(double), stream));
+        if (m) {
             wavenumbers<<<grid_size(m), kDefaultBlock, 0, stream>>>(
-                freq, m, cpu::vib::nist::au2wavenumber(), info + 5);
+                freq, m, cpu::vib::nist::au2wavenumber(), info + 5,
+                model.temperature, weighted);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
+        rrho<<<1, 1, 0, stream>>>(model, weighted, matrix + thermal_offset);
+        ATV_CUDA_CHECK(cudaGetLastError());
         ATV_CUDA_CHECK(cudaMemcpyAsync(host, matrix, outputs * sizeof(double),
                                        cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(status, info, 6 * sizeof(int),
@@ -241,6 +278,7 @@ struct Hessian::Pass final : Component {
                                          + std::to_string(ws->status[i]));
         int n = ws->n, m = ws->m;
         auto& output = ws->output;
+        Rrho::publish(ws->host + ws->thermal_offset, output);
         output.n_atoms = n / 3;
         output.is_linear = ws->r == 5;
         output.n_imaginary = ws->status[5];
@@ -249,14 +287,18 @@ struct Hessian::Pass final : Component {
         output.frequencies.resize(std::array<size_t, 1>{size_t(m)});
         std::copy_n(ws->host, n * n, output.hessian.begin());
         for (int j = 0; j < m; ++j) {
-            output.frequencies(j) = ws->host[ws->outputs - m + j];
+            output.frequencies(j) = ws->host[ws->freq_offset + j];
             for (int i = 0; i < n; ++i)
                 output.normal_modes(i, j) = ws->host[size_t(n) * n + j * n + i];
         }
     }
 };
 
-Hessian::Hessian() : pass_(std::make_unique<Pass>()) {
+Hessian::Hessian(double temperature, double pressure, int multiplicity,
+                 int symmetry_number)
+    : temperature_(temperature), pressure_(pressure),
+      multiplicity_(multiplicity), symmetry_number_(symmetry_number),
+      pass_(std::make_unique<Pass>()) {
     set_units("metal");
     on(Phase::displace).add_ref(*pass_);
     on(Phase::force)
@@ -347,7 +389,9 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame) {
     pass_->ws = &ws;
     try {
         setup_pass(work);
-        ws.prepare(work, static_cast<cudaStream_t>(backend_->context().stream));
+        ws.prepare(work, static_cast<cudaStream_t>(backend_->context().stream),
+                   units().physical(), temperature_, pressure_, multiplicity_,
+                   symmetry_number_);
         // Instantiate the conditional rebuild graph once on the reference
         // geometry, after all tile consumers have installed their hooks.
         backend_->prepare_run();

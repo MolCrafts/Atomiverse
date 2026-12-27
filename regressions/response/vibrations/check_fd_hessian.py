@@ -30,6 +30,15 @@ def spectrum(xyz, mass, k):
             yield scale * k / mass[0], basis / np.linalg.norm(basis, axis=0)
 
 
+def client_input(case):
+    data = [len(case["Z"]), len(case["edges"]), case["k"], case["rest"]]
+    for z, position in zip(case["Z"], case["xyz"], strict=True):
+        data.extend([z, *position])
+    for edge in case["edges"]:
+        data.extend(edge)
+    return " ".join(map(str, data))
+
+
 def richardson(d):
     coarse = (4 * d[1] - d[0]) / 3
     fine = (4 * d[2] - d[1]) / 3

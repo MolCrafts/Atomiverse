@@ -53,6 +53,10 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[1], 1);
     EXPECT_TRUE(actual.is_linear);
     EXPECT_EQ(actual.n_imaginary, 1);
+    EXPECT_EQ(actual.zpe, 0);
+    EXPECT_EQ(actual.s_vib, 0);
+    EXPECT_NEAR(actual.g_thermal, expected.g_thermal,
+                1e-9 * std::abs(expected.g_thermal));
     ASSERT_EQ(actual.frequencies.size(), 1u);
     EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0),
                 rel * std::abs(expected.frequencies(0)));
@@ -65,6 +69,37 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
                             * expected.normal_modes(j, 0),
                         1e-9);
         }
+}
+
+TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = 8;
+        frame.span(kAtom_mass)[i] = 16;
+    }
+    frame.span(kAtom_z)[1] = 1;
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 2);
+    frame.add_bond(1, 2, 0);
+    frame.build_special_list();
+
+    cpu::vib::Hessian host(350, 2.5, 3, 2, "", "");
+    host.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {0}});
+    host.build();
+    auto expected = host.run(frame);
+    ATV::cuda::vib::Hessian device(350, 2.5, 3, 2);
+    device.set_evaluator(ATV::cuda::BondHarmonic{{2}, {0}});
+    auto actual = device.run(frame);
+    using Result = cpu::vib::HessianResult;
+    constexpr double rel = sizeof(ATV::cuda::force_t) == 8 ? 1e-9 : 2e-4;
+    for (auto field :
+         {&Result::zpe, &Result::u_tot, &Result::h_tot, &Result::s_elec,
+          &Result::s_trans, &Result::s_rot, &Result::s_vib, &Result::s_tot,
+          &Result::g_tot, &Result::g_thermal})
+        EXPECT_NEAR(actual.*field, expected.*field,
+                    rel * std::abs(expected.*field));
 }
 
 #ifdef ATV_HAS_NEIGHBOR

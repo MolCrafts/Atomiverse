@@ -2,7 +2,7 @@
 /// @brief Device grid force product for CUDA GPW (Γ RKS first slice).
 ///
 /// Gamma RKS single-grid cold geometry provides compact AO Pulay coefficients;
-/// accepted device P and physical final-H W supply their device contraction.
+/// Canonical final-H P and W supply their device contraction.
 /// Device Hellmann–Feynman / grid-Pulay terms consume resident V_eff / V_es:
 ///   * grid V_eff term −2 Σ_μ∈A Σ_g w V_eff χ_{dμ} (Pχ)_μ
 ///   * ionic HF +∫ V_es ∂n_c^A/∂R
@@ -92,7 +92,7 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
 
 /// @brief Local GTH short-range PP Hellmann–Feynman on the grid.
 ///
-/// Twin of `cpu::gpw::add_local_pp_hf_forces`. Skips atoms with n_cloc==0.
+/// Local term of `cpu::gpw::internal::add_ionic_grid_forces`. Skips atoms with n_cloc==0.
 ///
 /// @param grid    Orthorhombic grid.
 /// @param d_atoms Device atoms, length n_atoms.
@@ -113,7 +113,7 @@ struct AoForceEntry {
     int force_lane = 0;
     int matrix_index = 0;
     double overlap = 0;  ///< coefficient multiplying physical W
-    double one_body = 0; ///< coefficient multiplying accepted P
+    double one_body = 0; ///< coefficient multiplying canonical P
 };
 
 /// Cold geometry owns immutable sparse AO/grid tables and bounded force scratch.
@@ -133,6 +133,13 @@ class GpwForceWorkspace {
                const std::vector<AoForceEntry>& ao_entries,
                const std::vector<gaussian_core::Pair>& core_pairs,
                cudaStream_t stream);
+    /// Upload only the compact basis for energy and stress requests.
+    void build_grid(const cpu::gpw::CompactBasisGrid& cbg, int nb,
+                    cudaStream_t stream);
+    /// Contract the symmetric AO density into the resident grid.
+    void collocate(const double* d_P);
+    /// Project the grid potential into a symmetric column-major AO matrix.
+    void integrate(const double* d_veff, double* d_V) const;
     void evaluate(const double* d_P, const double* d_W, const double* d_veff,
                   const double* d_v_es, bool local_pp_on_grid);
     const double* d_forces() const;

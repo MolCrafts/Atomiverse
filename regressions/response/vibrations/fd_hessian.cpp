@@ -1,4 +1,5 @@
 // Standalone public driver client for check_fd_hessian.py.
+#include <array>
 #include <iomanip>
 #include <iostream>
 #include <stdexcept>
@@ -105,9 +106,10 @@ class Samples : public engine::Observer {
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool rrho = argc == 2 && std::string_view(argv[1]) == "--rrho";
     const bool general = argc == 2 && std::string_view(argv[1]) == "general";
-    if (argc != 1 && !general)
-        throw std::invalid_argument("usage: fd_hessian [general]");
+    if (argc != 1 && !general && !rrho)
+        throw std::invalid_argument("usage: fd_hessian [general|--rrho]");
     // Keep the numeric records separate from CUDA runtime diagnostics.
     log_init({.console = false});
     std::cin.exceptions(std::ios::failbit | std::ios::badbit);
@@ -151,10 +153,16 @@ int main(int argc, char** argv) {
     frame.build_special_list();
     const auto original = frame;
     Samples samples(n);
+    double temperature = 298.15, pressure = 1.01325;
+    int multiplicity = 1, symmetry = 1;
+    if (rrho)
+        std::cin >> temperature >> pressure >> multiplicity >> symmetry;
 #ifdef __CUDACC__
-    engine::vib::Hessian driver;
+    ATV::cuda::vib::Hessian driver(temperature, pressure, multiplicity,
+                                   symmetry);
 #else
-    engine::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    cpu::vib::Hessian driver(temperature, pressure, multiplicity, symmetry, "",
+                             "");
 #endif
     auto configure = [&](auto& target, auto phase) {
         auto forces = target.on(phase);
@@ -220,6 +228,30 @@ int main(int argc, char** argv) {
             std::cout << x << ' ';
         std::cout << '\n';
     };
+    if (rrho) {
+        const auto thermal = [](const cpu::vib::HessianResult& r) {
+            return std::array{r.zpe,   r.u_tot, r.h_tot, r.s_elec, r.s_trans,
+                              r.s_rot, r.s_vib, r.s_tot, r.g_tot,  r.g_thermal};
+        };
+        const auto& cached = driver.last_result();
+        const auto matches_cache = [&](const cpu::vib::HessianResult& r) {
+            return thermal(r) == thermal(cached)
+                   && r.frequencies == cached.frequencies
+                   && r.is_linear == cached.is_linear
+                   && r.n_imaginary == cached.n_imaginary;
+        };
+        if (!matches_cache(result))
+            throw std::runtime_error("last_result mismatch");
+        auto changed = original;
+        auto& species = changed.span(kAtom_atomic_number)[0];
+        species = species == 7 ? 8 : 7;
+        auto next = driver.run(changed);
+        if (next.s_trans == result.s_trans || !matches_cache(next))
+            throw std::runtime_error("last_result not replaced");
+        print(result.frequencies);
+        print(thermal(result));
+        return 0;
+    }
     print(samples.values);
     print(result.hessian);
     print(result.frequencies);

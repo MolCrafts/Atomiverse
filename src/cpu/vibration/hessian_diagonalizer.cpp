@@ -94,6 +94,8 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
     const int dim = 3 * n;
     const Rotor rotor(mass, r0);
     rank = rotor.rank;
+    mass_sum = rotor.mass_sum;
+    constants = rotor.constants;
     const auto& coords = rotor.coords;
     const auto& paxes_rev = rotor.axes;
     std::vector<double> massp(n);
