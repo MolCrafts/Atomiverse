@@ -4,9 +4,10 @@ from ._binding import has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+EigenvectorFollowing = require_cpp().EigenvectorFollowing
 NEB = require_cpp().NEB
 StringMethod = require_cpp().StringMethod
-__all__ = ["NEB", "StringMethod"]
+__all__ = ["EigenvectorFollowing", "NEB", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

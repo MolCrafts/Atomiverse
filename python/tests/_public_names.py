@@ -85,6 +85,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult"),
     "EAADC2Result": ("atomiverse.scf", "EAADC2Result"),
     "DistanceCV": ("atomiverse.bias", "DistanceCV"),
+    "EigenvectorFollowing": ("atomiverse.path", "EigenvectorFollowing"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver"),
     "ElasticSolid": ("atomiverse.multiscale", "ElasticSolid"),
     "ElectrodeChargeObserver": ("atomiverse.md", "ElectrodeChargeObserver"),

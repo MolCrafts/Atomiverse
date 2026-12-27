@@ -1,0 +1,56 @@
+#pragma once
+#include "atomiverse/cpu/frame/frame.h"
+#include <functional>
+#include <vector>
+
+namespace ATV::cpu::path {
+/// @brief Trust-region search for a first-order saddle on free Cartesian axes.
+/// Use atoms.fixed for whole atoms or fixed_axes (integer tag, x, y, z)
+/// with one for each frozen axis. Coordinates are packed in atom then xyz order.
+class EigenvectorFollowing {
+  public:
+    /// @brief Configure the finite differences, step bounds and saddle test.
+    /// @param displacement Outer probe distance [length].
+    /// @param radius Initial Euclidean step bound [length].
+    /// @param max_radius Maximum step bound [length].
+    /// @param gradient_tol Free gradient norm limit [force].
+    /// @param curvature_tol Negative curvature magnitude threshold [force/length].
+    /// @param initial_mode Zero-based ascending eigenvalue ordinal at the start.
+    explicit EigenvectorFollowing(double displacement = 1e-3,
+                                  double radius = .1, double max_radius = .5,
+                                  double gradient_tol = 1e-8,
+                                  double curvature_tol = 1e-8,
+                                  int initial_mode = 0);
+    /// @brief Install the physical evaluator.
+    /// @param fn Writes energy and all force components in run units without moving atoms.
+    void set_force_fn(std::function<void(Frame&)> fn);
+    /// @brief Search and certify the last accepted point, including on budget exit.
+    /// @param frame Physical geometry, energy and forces including reactions.
+    /// @param max_iter Maximum accepted moves (zero evaluates only).
+    /// @return Number of accepted moves.
+    BigInt run(Frame& frame, BigInt max_iter);
+    /// @brief Saddle test. @return True for a stationary index-one saddle on the followed mode.
+    bool converged() const { return converged_; }
+    /// @brief Search progress. @return Number of accepted moves.
+    BigInt iterations() const { return iterations_; }
+    /// @brief Model failures. @return Number of rejected moves.
+    BigInt rejections() const { return rejections_; }
+    /// @brief Free gradient. @return Euclidean norm [force].
+    double gradient_norm() const { return gradient_norm_; }
+    /// @brief Followed direction. @return Rayleigh quotient [force/length].
+    double curvature() const { return curvature_; }
+    /// @brief Free Cartesian Hessian. @return Ascending eigenvalues [force/length].
+    const std::vector<double>& spectrum() const { return spectrum_; }
+    /// @brief Tracked mode. @return Unit vector in free coordinate order.
+    const std::vector<double>& mode() const { return mode_; }
+
+  private:
+    double h_, radius_, max_radius_, gradient_tol_, curvature_tol_;
+    int initial_mode_;
+    std::function<void(Frame&)> evaluate_;
+    bool converged_ = false;
+    BigInt iterations_ = 0, rejections_ = 0;
+    double gradient_norm_ = 0, curvature_ = 0;
+    std::vector<double> spectrum_, mode_;
+};
+} // namespace ATV::cpu::path
