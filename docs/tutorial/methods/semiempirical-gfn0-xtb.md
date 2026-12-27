@@ -66,9 +66,13 @@ case's `REFERENCE.md`. See also [Ch. 17 Semiempirical AM1](../ch17-semiempirical
 (SE product surface; GFN-xTB is a sibling family) and
 [Ch. 14 Vibrations](../ch14-vibrations.md) (`cpu::vib::Hessian` FD driver).
 
-To check the five archived xTB 6.8.0 cases, follow the
-[Python replay instructions](../../../regressions/semiempirical/gfn0-xtb/REFERENCE.md#python-replay).
-Use `--cuda` to compare both devices on the same geometries.
+Run the five archived xTB 6.8.0 cases from the repository root.
+Add `--cuda` after `public.py` to compare both devices on the same geometries.
+
+```bash
+cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
+python regressions/semiempirical/gfn0-xtb/public.py "${cases[@]}"
+```
 
 ## Method
 
