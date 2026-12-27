@@ -168,6 +168,7 @@ struct CudaEvaluateHandle {
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
+    cpu::TagIndex previous_index;
     bool charging_work = false;
     bool requires_charge = false;
     bool requires_type = false;
@@ -210,13 +211,16 @@ struct CudaEvaluateHandle {
             special = SpecialList::omit;
 #endif
         auto work = cpu::internal::materialize(
-            *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
-            {}, cpu::internal::FixedAtoms::reject, special);
+            *frame, cpu::internal::EmptyHost::reject, std::move(previous_index),
+            driver.units().name(), {}, cpu::internal::FixedAtoms::reject,
+            special);
         {
             nb::gil_scoped_release release;
             driver.run(work);
         }
         cpu::to_molpy(work, *frame);
+        // materialize validates every tag and row before reusing this map.
+        previous_index.swap(work.meta.get(cpu::kTagIndex));
 #ifdef ATV_HAS_MD
         soft_run.success = true;
 #endif
