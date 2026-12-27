@@ -170,8 +170,11 @@ void check_cbmc_trees(bool bridge) {
     for (double bias : {0., 1.}) {
         Move move({path}, 2, 0.3, bias, true);
         static_cast<cpu::Component&>(move).build({h.ctx, f});
+        const auto capacity = h.txn.patch().capacity();
+        EXPECT_GE(capacity, f.nlocal());
         h.rng.seed(191);
         move.launch(h.launch());
+        EXPECT_EQ(h.txn.patch().capacity(), capacity);
         EXPECT_EQ(calls, bias == 0 ? 0 : 8);
         EXPECT_EQ(h.txn.size(), bridge ? 6u : 7u);
         check(false);

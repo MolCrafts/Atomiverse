@@ -1097,6 +1097,8 @@ void CBMCMove::build(const BuildContext& ctx) {
     parent_.reserve(ctx.frame.capacity());
     const auto rows =
         move_branches_ ? ctx.frame.capacity() : offsets_.size() - 1;
+    if (auto* proposal = ctx.runtime.mc.proposal)
+        proposal->reserve_rows(ctx.frame, static_cast<int>(rows));
     moving_.reserve(rows);
     deltas_.reserve(rows);
     original_.reserve(rows);

@@ -38,6 +38,7 @@ struct CandidateEnergy : cpu::Potential {
     void launch(const cpu::LaunchContext& ctx) override {
         ++calls;
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
+        EXPECT_GE(ctx.runtime.mc.proposal->patch().capacity(), 1);
         EXPECT_FALSE(ctx.forces_requested);
         if (fail)
             throw std::runtime_error("candidate score failed");
