@@ -8,11 +8,13 @@ Hamiltonian \(\bar{H} = e^{-T} H e^{T}\) of a converged ground-state coupled
 cluster wavefunction. Each channel is a method on the concrete ground-state
 cluster type, which drives the SCF reference itself:
 `cpu::scf::CCSD<RHF>::eom_ee_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd` (closed-shell
-excitation, ionization, attachment), `cpu::scf::CCSD<UHF>::eom_sf_ccsd`
+excitation, ionization, attachment), `cvs_eom_ip_ccsd` (core ionization),
+`cpu::scf::CCSD<UHF>::eom_sf_ccsd`
 (open-shell spin-flip) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
 amplitudes). Every call forces ERI construction, runs SCF and the ground-state
 amplitudes, refuses a non-converged reference (no silent fallback), then
-diagonalizes the dense EOM Jacobian.
+solves the EOM eigenproblem. CVS-IP restricts the space to configurations
+with a core hole.
 
 The sections cover CPU only and pin energies only: H₂, H₂O and triplet O₂ in
 STO-3G, each gating the ground-state CC energy and the lowest EOM root(s).
@@ -32,7 +34,7 @@ Ground state: cluster operator \(T = T_1 + T_2\) on a reference determinant
 \]
 
 EOM: target states solve \(\bar{H} R_k = \omega_k R_k\) with a channel-specific
-right operator \(R_k = R_1 + R_2\) in spin orbitals. ATV builds the full
+right operator \(R_k = R_1 + R_2\) in spin orbitals. Except for CVS-IP, ATV builds the full
 non-symmetric spin-orbital Jacobian (Gauss–Stanton / PySCF `gintermediates`
 intermediates) and diagonalizes it densely with `dgeev`; \(\omega\) is reported
 in eV via the \(E_{\mathrm{h}}\rightarrow\mathrm{eV}\) conversion in
@@ -102,10 +104,10 @@ large-\(N\) predictor.
 - **Energies only** — no left eigenvectors, transition moments / oscillator
   strengths, Dyson orbitals, \(\Lambda\), densities, or analytic EOM
   gradients/Hessians.
-- **Dense Jacobian** diagonalization; no large-system iterative Davidson
-  \(\sigma\) product path.
+- **EOM space** — ordinary channels diagonalize the full dense Jacobian.
+  CVS-IP uses a restricted spatial-orbital basis and block Davidson.
 - **Canonical MO integrals** — no DF/CD/F12/local CC or STEOM; full
-  MO \(O(N^6)\) ground state + dense EOM space.
+  MO \(O(N^6)\) ground state.
 - No DIP/DEA channels, no EOM-MP2.
 - **CUDA / Kokkos:** ○ (CPU only).
 
@@ -242,6 +244,12 @@ Both calls publish the CCSD total to the Frame. The result reports
 `e_ccsd_ha`, `e_corr_ha`, `ccsd_iterations` and `converged`. Ionization
 energies retain spatial multiplicities. Selecting all occupied orbitals
 restores the complete restricted IP space.
+
+The solver caches Jacobian–vector products and diagonalizes the Jacobian
+projected onto the Davidson basis. If the core-hole space fits within
+`max(48, 8 * n_states)` vectors, the initial basis spans it in full.
+For larger spaces, the solver expands the basis with residual corrections
+and restarts when the next expansion would exceed that limit.
 
 Use molecular all-electron RHF with exact integrals and at least one
 virtual orbital. A core boundary within 1e-9 Ha of the next occupied

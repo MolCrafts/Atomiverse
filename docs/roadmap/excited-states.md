@@ -46,7 +46,7 @@ Response and many-body methods on HF/KS references. Legend:
 | CVS-EOM-IP-CCSD | ✓ | ○ | Restricted core-hole ionization with all-electron CCSD amplitudes. [evidence](../../regressions/scf/eom-cc/cvs-ip) |
 | EOM-SF-CCSD | ✓ | ○ | `CCSD<UHF>::eom_sf_ccsd` |
 | EOM-CC2 | ✓ | ○ | `CC2<RHF>::eom_cc2` |
-| EOM-DIP / DEA / CVS / STEOM / gradients | ○ | ○ | |
+| EOM-DIP / DEA / other CVS channels / STEOM / gradients | ○ | ○ |  |
 
 ## 4. Simplified / tight-binding response
 
