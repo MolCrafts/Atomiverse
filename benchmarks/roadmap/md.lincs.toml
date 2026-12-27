@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "LINCS distance constraints"
+scope = "One force-free Verlet step with coupled bonds and a 1–3 distance, orders 1, 4 and 8. Includes periodic images and the initial and step virials of a rotating square."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."

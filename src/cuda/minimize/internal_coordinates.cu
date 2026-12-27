@@ -1,10 +1,12 @@
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 #include "atomiverse/cuda/minimize/internal_coordinates.cuh"
 #include "internal_coordinates.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
+#include <limits>
 
 namespace ATV::cuda::minimizer::internal {
 namespace {
@@ -41,29 +43,29 @@ struct View {
     mixed_t* previous;
     int count;
     State* batch = nullptr;
+    WilsonTeam* teams = nullptr;
+    int team_size = 1;
 
     __device__ bool stopped() const {
         return batch && batch->decision.result() != Verdict::Continue;
     }
 };
 
-__global__ void capture(View v) {
-    if (v.stopped())
-        return;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i == 0) {
+template <bool Grid>
+__device__ void capture(View v, int index, WilsonStep<Grid> s) {
+    if (!index && !s.matrix.rank()) {
         v.state->origin = *v.scalars;
         v.state->evaluate = false;
     }
-    const auto f = v.fragments[blockIdx.x];
-    auto s = v.work.view(f);
+    const auto f = v.fragments[index];
+
     auto a = v.a;
     pos_t* pos[] = {a.x, a.y, a.z};
     pos_t* corr[] = {a.x_corr, a.y_corr, a.z_corr};
     fixed_t* force[] = {a.fx, a.fy, a.fz};
     double peak = 0;
     bool valid = true;
-    for (int j = threadIdx.x; j < f.atoms; j += blockDim.x) {
+    for (int j = s.matrix.rank(); j < f.atoms; j += s.matrix.width()) {
         int row = v.atoms[f.first_atom + j];
         auto& saved = v.saved[row];
         valid &= !a.tag || saved.tag == a.tag[row];
@@ -81,22 +83,22 @@ __global__ void capture(View v) {
         }
         peak = fmax(peak, norm3d(s.g[3 * j], s.g[3 * j + 1], s.g[3 * j + 2]));
     }
-    valid = __syncthreads_and(valid);
-    peak = WilsonBlock::reduce(peak, ::cuda::maximum<>{});
-    if (!threadIdx.x)
-        v.partial[blockIdx.x] = {peak, 0, 0, !valid};
+    valid = s.matrix.all(valid);
+    peak = s.matrix.reduce(peak, ::cuda::maximum<>{});
+    if (!s.matrix.rank())
+        v.partial[index] = {peak, 0, 0, !valid};
 }
 
-__global__ void directions(View v, Box box, const Summary* gradient) {
-    if (v.stopped())
-        return;
+template <bool Grid>
+__device__ void directions(View v, int index, WilsonStep<Grid> s, Box box,
+                           const Summary* gradient) {
     if (gradient->invalid || gradient->peak == 0)
         return;
-    auto s = v.work.view(v.fragments[blockIdx.x]);
+
     double peak = 0;
     bool ok = s.direction(box, peak);
-    if (!threadIdx.x)
-        v.partial[blockIdx.x] = {peak, 0, s.matrix.iterations, !ok};
+    if (!s.matrix.rank())
+        v.partial[index] = {peak, 0, s.matrix.iterations, !ok};
 }
 
 __global__ void begin_search(View v, const Summary* sum, double inverse,
@@ -112,25 +114,24 @@ __global__ void begin_search(View v, const Summary* sum, double inverse,
                                      : fmin(inverse, cap / sum->peak)};
 }
 
-template <bool Endpoint>
-__global__ void slopes(View v, Box box, double cap) {
-    if (v.stopped())
-        return;
+template <bool Endpoint, bool Grid>
+__device__ void slopes(View v, int index, WilsonStep<Grid> s, Box box,
+                       double cap) {
     const auto& t = *v.state;
     if (Endpoint ? !t.evaluate : !t.search.active())
         return;
-    const auto f = v.fragments[blockIdx.x];
-    auto s = v.work.view(f);
+    const auto f = v.fragments[index];
+
     if constexpr (!Endpoint) {
         if (!s.transform(box, t.search.step, cap)) {
-            if (!threadIdx.x)
-                v.partial[blockIdx.x] = {0, 0, s.matrix.iterations, true};
+            if (!s.matrix.rank())
+                v.partial[index] = {0, 0, s.matrix.iterations, true};
             return;
         }
     }
     double slope = 0, peak = 0;
     fixed_t* force[] = {v.a.fx, v.a.fy, v.a.fz};
-    for (int k = threadIdx.x; k < s.matrix.n; k += blockDim.x) {
+    for (int k = s.matrix.rank(); k < s.matrix.n; k += s.matrix.width()) {
         int row = v.atoms[f.first_atom + k / 3];
         if (v.fixed && v.fixed[row])
             continue;
@@ -141,12 +142,10 @@ __global__ void slopes(View v, Box box, double cap) {
         slope += g * delta;
         peak = fmax(peak, fabs(delta));
     }
-    slope =
-        WilsonBlock::reduce(slope, [](double a, double b) { return a + b; });
-    peak = WilsonBlock::reduce(peak, ::cuda::maximum<>{});
-    if (!threadIdx.x)
-        v.partial[blockIdx.x] = {peak, slope, s.matrix.iterations,
-                                 !isfinite(slope)};
+    slope = s.matrix.reduce(slope, [](double a, double b) { return a + b; });
+    peak = s.matrix.reduce(peak, ::cuda::maximum<>{});
+    if (!s.matrix.rank())
+        v.partial[index] = {peak, slope, s.matrix.iterations, !isfinite(slope)};
 }
 
 __global__ void decide(View v, const Summary* sum) {
@@ -154,33 +153,31 @@ __global__ void decide(View v, const Summary* sum) {
         return;
     auto& t = *v.state;
     t.evaluate = false;
-    if (v.batch)
-        v.batch->enabled = 0;
+    if (t.batch)
+        t.batch->enabled = 0;
     if (!t.search.active())
         return;
     t.iterations += sum->iterations;
     t.slope = sum->slope;
     t.evaluate = t.search.needs_force(!sum->invalid, t.slope, sum->peak);
-    if (v.batch)
-        v.batch->enabled = t.evaluate;
+    if (t.batch)
+        t.batch->enabled = t.evaluate;
 }
 
-template <bool Restore>
-__global__ void publish(View v, Box box) {
-    if (v.stopped())
-        return;
+template <bool Restore, bool Grid>
+__device__ void publish(View v, int index, WilsonStep<Grid> s, Box box) {
     const auto& t = *v.state;
     if (Restore ? t.search.accepted : !t.evaluate)
         return;
-    if (Restore && !blockIdx.x && !threadIdx.x)
+    if (Restore && !index && !s.matrix.rank())
         *v.scalars = t.origin;
-    const auto f = v.fragments[blockIdx.x];
-    auto s = v.work.view(f);
+    const auto f = v.fragments[index];
+
     auto a = v.a;
     pos_t* pos[] = {a.x, a.y, a.z};
     pos_t* corr[] = {a.x_corr, a.y_corr, a.z_corr};
     fixed_t* force[] = {a.fx, a.fy, a.fz};
-    for (int j = threadIdx.x; j < f.atoms; j += blockDim.x) {
+    for (int j = s.matrix.rank(); j < f.atoms; j += s.matrix.width()) {
         int row = v.atoms[f.first_atom + j];
         if (!Restore && v.fixed && v.fixed[row])
             continue;
@@ -213,6 +210,59 @@ __global__ void publish(View v, Box box) {
         }
     }
 }
+
+enum class Stage { save, direction, proposal, endpoint, move, restore };
+
+template <Stage stage, bool Grid>
+__global__ void process(View v, int first, int end, Box box, double cap,
+                        const Summary* gradient) {
+    if constexpr (stage == Stage::save)
+        if (!first && !blockIdx.x && !threadIdx.x)
+            v.state->batch = v.batch;
+    if (v.stopped())
+        return;
+    // Small components run independently. For a long connected molecule
+    // the resident grid tiles both matrix dimensions and shares each norm.
+    const int team = Grid ? blockIdx.x / v.team_size : blockIdx.x;
+    const int stride = Grid ? gridDim.x / v.team_size : gridDim.x;
+    for (int index = first + team; index < end; index += stride) {
+        auto s = v.work.view<Grid>(v.fragments[index]);
+        if constexpr (Grid) {
+            s.matrix.team = v.teams + team;
+            s.matrix.blocks = v.team_size;
+        }
+        if constexpr (stage == Stage::save)
+            capture(v, index, s);
+        else if constexpr (stage == Stage::direction)
+            directions(v, index, s, box, gradient);
+        else if constexpr (stage == Stage::proposal || stage == Stage::endpoint)
+            slopes<stage == Stage::endpoint>(v, index, s, box, cap);
+        else
+            publish<stage == Stage::restore>(v, index, s, box);
+        if constexpr (Grid)
+            s.matrix.sync();
+    }
+}
+
+#ifndef ATV_GPU_HIP
+__global__ void init_teams(WilsonTeam* teams, int count, int blocks) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count)
+        new (teams[i].storage) WilsonTeam::Barrier(blocks);
+}
+
+template <bool Endpoint>
+__global__ void gate(TrialState* t, cudaGraphConditionalHandle handle) {
+    auto* batch = t->batch;
+    bool run = batch->decision.result() == Verdict::Continue
+               && (Endpoint ? t->evaluate : t->search.active());
+    if (!Endpoint && !run) {
+        t->evaluate = false;
+        batch->enabled = 0;
+    }
+    cudaGraphSetConditional(handle, run);
+}
+#endif
 
 __global__ void accept(View v, const Summary* sum) {
     if (v.stopped())
@@ -249,16 +299,56 @@ struct WilsonTrials::Storage {
     thrust::device_vector<unsigned char> temp;
     size_t bytes = 0;
     View view;
+    int small = 0, blocks = 0;
+    thrust::device_vector<WilsonTeam> teams;
+    GraphRing proposal, endpoint;
 
-    Storage(const Frame& f, const int* fixed, const WilsonLayout& layout,
+    bool launch_trial(GraphRing& ring, cudaStream_t stream) {
+        if (!view.batch || !ring.ready() || !stream
+            || graph_capture::active(stream))
+            return false;
+        ATV_CUDA_CHECK(ring.launch(stream));
+        return true;
+    }
+
+    template <Stage stage>
+    void enqueue(cudaStream_t stream, Box box = {}, double cap = 0) {
+        int end = fragments.size();
+        const Summary* gradient = total.data().get();
+        if (small)
+            process<stage, false><<<small, WilsonBlock<>::threads, 0, stream>>>(
+                view, 0, small, box, cap, gradient);
+        if (blocks) {
+            void* args[] = {&view, &small, &end, &box, &cap, &gradient};
+#ifdef ATV_GPU_HIP
+            ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+                reinterpret_cast<void*>(process<stage, true>), blocks,
+                WilsonBlock<>::threads, args, 0, stream));
+#else
+            ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
+                process<stage, true>, blocks, WilsonBlock<>::threads, args, 0,
+                stream));
+#endif
+        }
+    }
+
+    template <Stage stage>
+    void limit(int sms) {
+        int resident;
+        ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+            &resident, process<stage, true>, WilsonBlock<>::threads, 0));
+        blocks = std::min(blocks, sms * resident);
+    }
+
+    Storage(const Frame& f, const int* fixed, WilsonLayout& layout,
             cudaStream_t stream)
-        : fragments(layout.fragments),
-          rows(std::max<size_t>(1, layout.rows.size())), atoms(layout.atoms),
-          offsets(layout.offsets), incidence(layout.incidence),
-          jacobian(12 * rows.size()), scratch(layout.workspace),
-          cartesian(15 * atoms.size()), primitive(4 * rows.size()),
-          previous(3 * atoms.size()), saved(atoms.size()), state(1),
-          partial(fragments.size()), total(1),
+        : fragments(), rows(std::max<size_t>(1, layout.rows.size())),
+          atoms(layout.atoms), offsets(layout.offsets),
+          incidence(layout.incidence), jacobian(12 * rows.size()),
+          scratch(layout.workspace), cartesian(15 * atoms.size()),
+          primitive(4 * rows.size()), previous(3 * atoms.size()),
+          saved(atoms.size()), state(1), partial(layout.fragments.size()),
+          total(1),
           view{{rows.data().get(), offsets.data().get(), incidence.data().get(),
                 jacobian.data().get(), scratch.data().get(),
                 cartesian.data().get(), primitive.data().get()},
@@ -273,6 +363,49 @@ struct WilsonTrials::Storage {
                f.force_fault,
                previous.data().get(),
                f.n_atoms()} {
+        auto& groups = layout.fragments;
+        auto split =
+            std::partition(groups.begin(), groups.end(), [](Fragment f) {
+                return std::max(3 * f.atoms, f.rows) <= WilsonBlock<>::threads;
+            });
+        small = split - groups.begin();
+        fragments = groups;
+        view.fragments = fragments.data().get();
+        if (split != groups.end()) {
+            int device, sms;
+            ATV_CUDA_CHECK(cudaGetDevice(&device));
+            ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+                &sms, cudaDevAttrMultiProcessorCount, device));
+            int tiles = 0;
+            for (auto it = split; it != groups.end(); ++it)
+                tiles = std::max(
+                    tiles, cuda::grid_size(std::max(3 * it->atoms, it->rows),
+                                           WilsonBlock<>::threads));
+            blocks = std::numeric_limits<int>::max();
+            limit<Stage::save>(sms);
+            limit<Stage::direction>(sms);
+            limit<Stage::proposal>(sms);
+            limit<Stage::endpoint>(sms);
+            limit<Stage::move>(sms);
+            limit<Stage::restore>(sms);
+            if (!blocks)
+                throw std::runtime_error(
+                    "Wilson cooperative grid cannot reside on this device");
+            int count = 1;
+#ifndef ATV_GPU_HIP
+            count =
+                std::min(int(groups.end() - split), std::max(1, blocks / 2));
+#endif
+            view.team_size = std::min(tiles, blocks / count);
+            blocks = count * view.team_size;
+            teams.resize(count);
+            view.teams = teams.data().get();
+#ifndef ATV_GPU_HIP
+            if (count > 1)
+                init_teams<<<cuda::grid_size(count), cuda::kDefaultBlock, 0,
+                             stream>>>(view.teams, count, view.team_size);
+#endif
+        }
         if (!layout.rows.empty())
             ATV_CUDA_CHECK(cudaMemcpy(rows.data().get(), layout.rows.data(),
                                       layout.rows.size() * sizeof(WilsonRow),
@@ -315,34 +448,78 @@ void WilsonTrials::direction(Box box, double inverse, double cap,
                              cudaStream_t stream, State* batch) {
     auto& s = *storage;
     s.view.batch = batch;
-    const int count = s.fragments.size();
-    capture<<<count, WilsonBlock::threads, 0, stream>>>(s.view);
+    s.enqueue<Stage::save>(stream);
     s.reduce(stream);
-    directions<<<count, WilsonBlock::threads, 0, stream>>>(
-        s.view, box, s.total.data().get());
+    s.enqueue<Stage::direction>(stream, box);
     s.reduce(stream);
     begin_search<<<1, 1, 0, stream>>>(s.view, s.total.data().get(), inverse,
                                       cap);
 }
 void WilsonTrials::propose(Box box, double cap, cudaStream_t stream) {
     auto& s = *storage;
-    const int count = s.fragments.size();
-    slopes<false><<<count, WilsonBlock::threads, 0, stream>>>(s.view, box, cap);
+    if (s.launch_trial(s.proposal, stream))
+        return;
+    s.enqueue<Stage::proposal>(stream, box, cap);
     s.reduce(stream);
     decide<<<1, 1, 0, stream>>>(s.view, s.total.data().get());
-    publish<false><<<count, WilsonBlock::threads, 0, stream>>>(s.view, box);
+    s.enqueue<Stage::move>(stream, box);
 }
 void WilsonTrials::judge(cudaStream_t stream) {
     auto& s = *storage;
-    slopes<true><<<s.fragments.size(), WilsonBlock::threads, 0, stream>>>(
-        s.view, Box{}, 0);
+    if (s.launch_trial(s.endpoint, stream))
+        return;
+    s.enqueue<Stage::endpoint>(stream);
     s.reduce(stream);
     accept<<<1, 1, 0, stream>>>(s.view, s.total.data().get());
 }
 void WilsonTrials::restore(cudaStream_t stream) {
-    auto& s = *storage;
-    publish<true><<<s.fragments.size(), WilsonBlock::threads, 0, stream>>>(
-        s.view, Box{});
+    storage->enqueue<Stage::restore>(stream);
+}
+
+// The batch pointer becomes available only after build. The save kernel
+// publishes it for the gate and decision nodes before each fixed-cell move.
+void WilsonTrials::prepare(Box box, double cap, cudaStream_t stream) {
+#ifndef ATV_GPU_HIP
+    if (!stream || graph_capture::active(stream))
+        return;
+    cudaStream_t side;
+    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
+    auto build = [&]<bool Endpoint>(GraphRing& ring) {
+        ring.build([&](int) {
+            cudaGraph_t graph = nullptr;
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(
+                stream, cudaStreamCaptureModeThreadLocal));
+            try {
+                graph_capture::splice_conditional(
+                    stream, side, cudaGraphCondTypeIf,
+                    [&](cudaGraphConditionalHandle handle) {
+                        gate<Endpoint><<<1, 1, 0, stream>>>(device(), handle);
+                    },
+                    [&](cudaStream_t body, cudaGraphConditionalHandle) {
+                        if constexpr (Endpoint)
+                            judge(body);
+                        else
+                            propose(box, cap, body);
+                    });
+            } catch (...) {
+                cudaStreamEndCapture(stream, &graph);
+                if (graph)
+                    cudaGraphDestroy(graph);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+            return graph;
+        });
+    };
+    try {
+        build.template operator()<false>(storage->proposal);
+        build.template operator()<true>(storage->endpoint);
+    } catch (...) {
+        cudaStreamDestroy(side);
+        throw;
+    }
+    ATV_CUDA_CHECK(cudaStreamDestroy(side));
+#endif
 }
 } // namespace ATV::cuda::minimizer::internal
 
@@ -379,6 +556,8 @@ std::vector<DefaultBinding> InternalCoordinates::default_bindings() const {
 void InternalCoordinates::build(const BuildContext& ctx) {
     iterations_ = 0;
     state_ = std::make_unique<State>(ctx);
+    state_->trials.prepare(ctx.runtime.host_box, cap_,
+                           static_cast<cudaStream_t>(ctx.runtime.stream));
 }
 
 void InternalCoordinates::launch(const LaunchContext& ctx) {

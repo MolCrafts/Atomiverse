@@ -1,4 +1,18 @@
 {
+  "ar": {
+    "id": "ar",
+    "label": "Argon",
+    "atomic_numbers": [18],
+    "positions_angstrom": [[0, 0, 0]],
+    "tiers": ["acceptance"]
+  },
+  "hcl": {
+    "id": "hcl",
+    "label": "Stretched HCl, 1.35 Angstrom",
+    "atomic_numbers": [17, 1],
+    "positions_angstrom": [[0, 0, 0], [0, 0, 1.35]],
+    "tiers": ["acceptance"]
+  },
   "he": {
     "id": "he",
     "label": "Helium",

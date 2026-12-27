@@ -26,6 +26,8 @@
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
+#include "atomiverse/cpu/gpw/internal/gth_integrals.h"
+#include "atomiverse/cpu/linalg/density.h"
 
 using namespace ATV;
 using namespace ATV::cpu::gpw;
@@ -113,6 +115,49 @@ struct ShadowDensityCase {
 };
 
 } // namespace
+
+TEST(GpwForces, VppImagesSelectsNearestProjectorAcrossHalfCell) {
+    internal::GpwAtom center;
+    center.nonlocal.push_back({0, 0.5, 1, {2.5}});
+    const GridBasisFunction s{{0.25}};
+    const auto dz = internal::deriv_bf(s, 2);
+    const double cell[] = {12., 11., 10.};
+    const int images[] = {1, 1, 1};
+    // The odd bra makes an image switch visible as a sign change. At
+    // exactly half a cell, nearbyint rounds the image index to even.
+    center.pos[2] = 5.;
+    const double expected =
+        0.5
+        * gth_nonlocal(Prim{0.25, {}, {0, 0, 1}}, Prim{0.25}, center.pos,
+                       center.nonlocal.front());
+    ASSERT_GT(expected, 0.);
+    EXPECT_DOUBLE_EQ(
+        internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+        expected);
+    center.pos[2] = std::nextafter(5., 4.);
+    EXPECT_NEAR(internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+                expected, expected * 1e-13);
+    center.pos[2] = std::nextafter(5., 6.);
+    EXPECT_NEAR(internal::vpp_images(dz, s, {&center}, cell, images, 1., false),
+                -expected, expected * 1e-13);
+}
+
+TEST(GpwForces, EnergyWeightedGammaUsesOnlyCanonicalOccupiedOrbitals) {
+    // One doubly occupied orbital, as in the tilted H2 PBEsol case.
+    const RealMatrix C = {{0.6, 0.8}, {-0.8, 0.6}};
+    const std::vector<double> eps = {-0.5, 3.0};
+    const auto P = cpu::linalg::build_density_matrix(C, 1, 2, 2.0);
+    const auto W = internal::energy_weighted_gamma(C, eps, 1, 2.0);
+    const auto empty = internal::energy_weighted_gamma(C, {}, 0, 1.0);
+    const RealMatrix expected = {{0.72, -0.96}, {-0.96, 1.28}};
+    for (int i = 0; i < 2; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            EXPECT_NEAR(P(i, j), expected(i, j), 1e-15);
+            EXPECT_NEAR(W(i, j), eps[0] * expected(i, j), 1e-15);
+            EXPECT_EQ(empty(i, j), 0.0);
+        }
+    }
+}
 
 TEST(GpwForces, GpwForcesAtDensityIsRepeatableAcrossThreadCounts) {
     ShadowDensityCase s;

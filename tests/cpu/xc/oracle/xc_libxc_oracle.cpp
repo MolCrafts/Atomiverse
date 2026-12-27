@@ -136,11 +136,12 @@ void run_lda_single(int func_id, double rho_a, double rho_b,
 
 } // namespace
 
-::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b) {
+::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b, bool pz81) {
     if (rho_a + rho_b < kRhoMin)
         return zero_output();
     ::ATV::cpu::xc::XCOutput out = zero_output();
-    run_lsda_pair(XC_LDA_X, XC_LDA_C_VWN, rho_a, rho_b, out);
+    run_lsda_pair(XC_LDA_X, pz81 ? XC_LDA_C_PZ : XC_LDA_C_VWN, rho_a, rho_b,
+                  out);
     return out;
 }
 

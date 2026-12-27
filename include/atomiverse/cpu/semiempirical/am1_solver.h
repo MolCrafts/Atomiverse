@@ -43,7 +43,8 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
 
     /// @brief Construct with SCF parameters assigned immediately.
     /// @param charge Total molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
+    /// @param multiplicity Spin multiplicity 2S+1. Values above one select
+    /// standalone UHF with a density tolerance capped at 1e-13.
     /// @param max_iter SCF iteration cap (dimensionless).
     /// @param density_tol Density residual tolerance (dimensionless).
     /// @param energy_tol Energy residual tolerance [eV].
@@ -122,6 +123,7 @@ class AM1 : public NddoMethod, public cpu::QmEngine {
                  bool accumulate) override;
 
   private:
+    void validate_nested_() const override;
     void sync_engine_();
     std::unique_ptr<NDDOSolver> engine_;
 };
