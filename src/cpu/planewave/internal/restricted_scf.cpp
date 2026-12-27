@@ -298,6 +298,7 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
 
     PoissonSolver poisson;
     XCBuilder xc;
+    xc.configure_spin(method);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bs, band_residual_target(method.tol), 40);

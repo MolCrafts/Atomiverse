@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
 namespace ATV {
@@ -16,11 +17,11 @@ namespace {
 
 /// @brief Free-atom α₀, C₆, R_vdW for atomic number Z (throws if unsupported).
 void free_atom_params(int Z, double& alpha, double& c6, double& rvdw) {
-    if (!ts_supports_element(Z))
+    if (!ATV::dispersion::internal::ts_supports_element(Z))
         throw std::runtime_error(
             "GPW TS: element Z=" + std::to_string(Z)
             + " is not in the in-tree free-atom table (no fallback)");
-    const double* row = kTsFreeAtom[Z - 1];
+    const double* row = ATV::dispersion::internal::kTsFreeAtom[Z - 1];
     alpha = row[0];
     c6 = row[1];
     rvdw = row[2];
