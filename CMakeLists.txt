@@ -526,6 +526,9 @@ if(ATV_BUILD_FEM)
 endif()
 
 if(ATV_BUILD_MINIMIZER)
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/minimize/minima_hopping.cpp)
+    endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/minimize/basin_hopping.cpp
         src/cpu/minimize/lbfgs.cpp
