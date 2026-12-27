@@ -16,13 +16,13 @@
 /// **69**, 399 (1987).
 #pragma once
 
-#include "atomiverse/cpu/linalg/matrix.h"
+#include <xtensor/containers/xtensor.hpp>
 
 namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief Closed-shell CASSCF ground-state energy on an RHF reference.
+/// @brief Stationary closed-shell CASSCF energy and density on an RHF reference.
 struct CASSCFResult {
     /// @brief Total CASSCF energy E_CASSCF [Hartree] (nuclear + core + active).
     double e_casscf = 0.0;
@@ -41,7 +41,7 @@ struct CASSCFResult {
     /// @brief True when the orbital gradient fell below the method tolerance.
     bool converged = false;
     /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
-    linalg::RealMatrix density;
+    xt::xtensor<double, 2> density;
 };
 
 // SC-NEVPT2 reuses the orbital driver with a private BFGS update.

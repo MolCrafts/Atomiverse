@@ -70,7 +70,7 @@ struct CasscfCycle {
 
     /// @brief Transform the optimized active and core densities to the AO basis.
     /// @return Spin-summed AO density in electrons.
-    linalg::RealMatrix ao_density();
+    xt::xtensor<double, 2> ao_density();
 
     /// @brief max |g_pq| from the last `gradient` [Hartree].
     /// @return Orbital-gradient residual. A large sentinel before the

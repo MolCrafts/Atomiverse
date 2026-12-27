@@ -611,13 +611,13 @@ void CasscfCycle::casci() {
     e_cas = ci.ground.energy;
 }
 
-linalg::RealMatrix CasscfCycle::ao_density() {
+xt::xtensor<double, 2> CasscfCycle::ao_density() {
     // Full active space skips the orbital gradient and its RDM construction.
     if (pairs.empty())
         make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     using linalg::internal::gemm;
     const int ao = static_cast<int>(C.shape(0));
-    auto result = linalg::RealMatrix::from_shape({C.shape(0), C.shape(0)});
+    auto result = xt::xtensor<double, 2>::from_shape({C.shape(0), C.shape(0)});
     // BLAS sees the row-major coefficients as C^T. Reuse the rotation
     // workspace for gamma C_active^T after the final macroiteration.
     first.resize(C.size());
