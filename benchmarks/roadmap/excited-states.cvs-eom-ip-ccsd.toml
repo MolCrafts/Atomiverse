@@ -3,5 +3,5 @@ label = "CVS-EOM-IP-CCSD"
 scope = "Restricted all-electron core ionizations of water and formaldehyde."
 rows = []
 cpu = "pending_migration"
-cuda = "open"
+cuda = "not_implemented"
 reason = "PySCF projected IP references live in regressions/scf/eom-cc/cvs-ip. The campaign lacks a CVS-EOM adapter."

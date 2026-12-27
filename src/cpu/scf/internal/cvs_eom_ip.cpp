@@ -171,7 +171,7 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
     linalg::internal::gemm('N', 'N', v, 1, n - c, 1, g.data(), v, x.data() + c,
                            n - c, 0, u.data(), v);
     const int pairs = (n - c) / v;
-    linalg::internal::gemm('N', 'T', pairs, v, v, 1, x.data() + c, pairs,
+    linalg::internal::gemm('N', 'N', pairs, v, v, 1, x.data() + c, pairs,
                            lvv.data(), v, 0, y.data() + c, pairs);
     // Pack all spectator holes of the same partner width together. Each
     // column contains both orientations, followed by the exchange combination.
