@@ -163,57 +163,66 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
         // Dirichlet second difference couples every adjacent pair of blocks.
         // Eigenvalues are 2 - 2 cos(j pi/(n+1)), spectral norm below four.
         std::vector<double> a(n * n), vectors(n * n), values(n);
-        for (int i = 0; i < n; ++i) {
-            a[i * n + i] = 2.;
-            if (i + 1 < n)
-                a[i * n + i + 1] = -1.;
-        }
         const auto bytes = a.size() * sizeof(double);
-        ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
-                                  cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
         sei::NddoMetrics status{};
-        ASSERT_EQ(cudaMemcpyAsync(&status, work.metrics, sizeof(status),
-                                  cudaMemcpyDeviceToHost, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(values.data(), work.eigenvalues,
-                                  n * sizeof(double), cudaMemcpyDeviceToHost,
-                                  stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes,
-                                  cudaMemcpyDeviceToHost, stream),
-                  cudaSuccess);
-        const double one = 1., zero = 0.;
-        sei::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n,
-                                    n, &one, work.c, n, work.c, n, &zero,
-                                    work.f, n));
-        ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes,
-                                  cudaMemcpyDeviceToHost, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-        ASSERT_EQ(status.eigen_info, 0);
-        ASSERT_TRUE(std::is_sorted(values.begin(), values.end()));
-        double orthogonal = 0., residual = 0.;
-        for (int j = 0; j < n; ++j) {
-            ASSERT_NEAR(values[j],
-                        2. - 2. * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
-                        1.e-11);
-            double norm = 0.;
+        // Reverse the coupling on replay. The spectrum is unchanged but
+        // the orbitals must follow the new matrix.
+        for (double coupling : {-1., 1.}) {
+            std::fill(a.begin(), a.end(), 0.);
             for (int i = 0; i < n; ++i) {
-                const int k = j * n + i;
-                const double r = (2. - values[j]) * vectors[k]
-                                 - (i ? vectors[k - 1] : 0.)
-                                 - (i + 1 < n ? vectors[k + 1] : 0.);
-                norm += r * r;
-                ASSERT_TRUE(std::isfinite(a[k]));
-                orthogonal = std::max(orthogonal, std::abs(a[k] - (i == j)));
+                a[i * n + i] = 2.;
+                if (i + 1 < n)
+                    a[i * n + i + 1] = coupling;
             }
-            ASSERT_TRUE(std::isfinite(norm));
-            residual = std::max(residual, std::sqrt(norm) / 4.);
+            ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
+                                      cudaMemcpyHostToDevice, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+
+            ASSERT_EQ(cudaMemcpyAsync(&status, work.metrics, sizeof(status),
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaMemcpyAsync(values.data(), work.eigenvalues,
+                                      n * sizeof(double),
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes,
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            const double one = 1., zero = 0.;
+            sei::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n,
+                                        n, n, &one, work.c, n, work.c, n, &zero,
+                                        work.f, n));
+            ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes,
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+            ASSERT_EQ(status.eigen_info, 0);
+            ASSERT_TRUE(std::is_sorted(values.begin(), values.end()));
+            double orthogonal = 0., residual = 0.;
+            for (int j = 0; j < n; ++j) {
+                ASSERT_NEAR(
+                    values[j],
+                    2. - 2. * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
+                    1.e-11);
+                double norm = 0.;
+                for (int i = 0; i < n; ++i) {
+                    const int k = j * n + i;
+                    const double r =
+                        (2. - values[j]) * vectors[k]
+                        + coupling * (i ? vectors[k - 1] : 0.)
+                        + coupling * (i + 1 < n ? vectors[k + 1] : 0.);
+                    norm += r * r;
+                    ASSERT_TRUE(std::isfinite(a[k]));
+                    orthogonal =
+                        std::max(orthogonal, std::abs(a[k] - (i == j)));
+                }
+                ASSERT_TRUE(std::isfinite(norm));
+                residual = std::max(residual, std::sqrt(norm) / 4.);
+            }
+            EXPECT_LT(orthogonal, 1.e-12);
+            EXPECT_LT(residual, 1.e-11);
         }
-        EXPECT_LT(orthogonal, 1.e-12);
-        EXPECT_LT(residual, 1.e-11);
 
         a[0] = std::numeric_limits<double>::quiet_NaN();
         ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,

@@ -395,7 +395,11 @@ invalidates stream capture. For larger Fock matrices, a nested device loop
 uses block Jacobi diagonalization. Each round pairs disjoint block columns
 in a round-robin schedule. The batched solver diagonalizes their principal
 submatrices. For the resulting block rotation Q, update A ← Qᵀ A Q and
-V ← V Q, starting with A = F and V = I. Each sweep visits every pair.
+V ← V Q. Start with V = I on a new workspace or after a failed solve.
+Otherwise use the preceding polar-corrected eigenvectors as V. Form
+A = Vᵀ F V in the pairing scratch space with two O(n³) products. This
+orthogonal change of basis preserves the spectrum and starts closer to
+diagonal when F changes little. Each sweep still visits every pair.
 The graph rejects failed pivots and failure to reduce the maximum
 off-diagonal entry to 1e-15 eV in 32 sweeps. Sort the diagonal and gather
 the matching eigenvectors, discarding padding above the spectrum. One

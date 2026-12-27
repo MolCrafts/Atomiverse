@@ -97,7 +97,13 @@ __global__ void padding_bound(int n, const double* f, double* bound) {
         atomic_max_nonneg(bound, sum);
 }
 
-__global__ void start_jacobi(BlockJacobi b, int n, const double* f,
+__global__ void initialize_basis(int n, double* c) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
+    if (i < n)
+        c[i + j * n] = i == j;
+}
+
+__global__ void start_jacobi(BlockJacobi b, int n, const double* c,
                              NddoMetrics* metrics,
                              cudaGraphConditionalHandle loop) {
     int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
@@ -109,12 +115,12 @@ __global__ void start_jacobi(BlockJacobi b, int n, const double* f,
         cudaGraphSetConditional(loop, 1);
     }
     const auto k = i + std::size_t(j) * b.size;
-    const double value = i < n && j < n ? f[max(i, j) + n * min(i, j)]
+    const double value = i < n && j < n ? b.packed[max(i, j) + n * min(i, j)]
                                         : (i == j ? 2. * b.levels[0] + 1. : 0.);
     if (!isfinite(value))
         atomicExch(&metrics->eigen_info, 1);
     b.a[k] = isfinite(value) ? value : 0.;
-    b.vectors[k] = i == j;
+    b.vectors[k] = i < n && j < n ? c[i + n * j] : double(i == j);
 }
 
 __global__ void pack_pairs(BlockJacobi b) {
@@ -186,7 +192,7 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c,
     int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y;
     if (i < n)
         c[i + j * n] = m->eigen_info
-                           ? 0.
+                           ? double(i == j)
                            : b.vectors[i + std::size_t(b.order[j]) * b.size];
 }
 
@@ -206,6 +212,13 @@ void NddoWorkspace::setup_solver() {
             "CUDA NDDO requires a device-only eigensolver");
     const auto extra =
         n > capture_limit ? BlockJacobi::bytes(order * batches) : 0;
+    if (n > capture_limit) {
+        cudaStream_t stream;
+        check_blas(cublasGetStream(blas, &stream));
+        initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
+            n, c);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
     if (eigen_bytes + extra)
         ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes + extra));
 }
@@ -240,7 +253,14 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         padding_bound<<<n, kDefaultBlock, 0, stream>>>(n, f, b.levels);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, f, metrics, inner);
+    // Start in the previous orthonormal basis. Only the lower triangle of
+    // F is defined. Both scratch matrices are free until the first pairing.
+    const double one = 1, zero = 0;
+    check_blas(cublasDsymm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, n, n,
+                           &one, f, n, c, n, &zero, b.product, n));
+    check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n,
+                           b.product, n, &zero, b.packed, n));
+    start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, c, metrics, inner);
     const cudaGraphNode_t* tails = nullptr;
     std::size_t count = 0;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr,
@@ -267,7 +287,6 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     solve(width, batches, b.pivots, b.levels, b.info);
     // Right multiply both A and V by the block diagonal rotation.
     // Left multiply only the upper (A) rows by its transpose.
-    const double one = 1, zero = 0;
     const int ld = 2 * b.size;
     check_blas(cublasDgemmStridedBatched(
         blas, CUBLAS_OP_N, CUBLAS_OP_N, ld, width, width, &one, b.packed, ld,
