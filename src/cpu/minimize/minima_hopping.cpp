@@ -233,6 +233,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     Frame initial(frame);
     local_.run(initial, iterations_);
     policy_.converged = local_.converged();
+    last_steps_ = 0;
     start_outcome_(initial, context);
     internal::BasinSnapshots snapshots{std::move(initial)};
     for (BigInt step = 0; step < attempts; ++step) {
@@ -274,7 +275,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
                     dynamics.set_evaluator_ref(*potential);
             dynamics.add_criterion_ref(stop);
             dynamics.build();
-            dynamics.run(trial, steps_);
+            last_steps_ = dynamics.run(trial, steps_);
         }
         policy_.escaped = stop.remaining == 0;
         if (policy_.escaped) {

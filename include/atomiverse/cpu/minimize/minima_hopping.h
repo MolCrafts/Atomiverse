@@ -36,24 +36,28 @@ class MinimaHopping final : private Driver<ATV::sampling::Phase> {
     /// @return Accepted escapes excluding the initial quench.
     BigInt run(Frame& frame, BigInt attempts,
                std::span<const Frame> directions = {});
-    /// @brief Search state. @return current_energy (energies in run units).
+    /// @brief Search state. @return Last accepted energy in run units.
     double current_energy() const { return policy_.current; }
-    /// @brief Search state. @return best_energy (energies in run units).
+    /// @brief Search state. @return Lowest accepted energy in run units.
     double best_energy() const { return policy_.best; }
-    /// @brief Search state. @return last_trial_energy (energies in run units).
+    /// @brief Search state. @return Last quench energy in run units or NaN without a quench.
     double last_trial_energy() const { return policy_.trial; }
-    /// @brief Search state. @return escape_energy (energies in run units).
+    /// @brief Search state. @return Kinetic energy for the next launch in run units.
     double escape_energy() const { return policy_.k; }
-    /// @brief Search state. @return threshold (energies in run units).
+    /// @brief Search state. @return Strict uphill limit for the next discovery in run units.
     double threshold() const { return policy_.d; }
-    /// @brief Search state. @return attempts (energies in run units).
+    /// @brief Search state. @return Number of attempted escapes.
     BigInt attempts() const { return policy_.attempts; }
-    /// @brief Search state. @return accepted (energies in run units).
+    /// @brief Search state. @return Number of accepted escapes.
     BigInt accepted() const { return policy_.accepted; }
-    /// @brief Search state. @return outcome (energies in run units).
+    /// @brief Search state. @return Last decision or initial before the first escape.
     const char* outcome() const { return policy_.result; }
 
+    /// @brief Last NVE segment. @return Steps including the confirming rise.
+    BigInt last_md_steps() const { return last_steps_; }
+
   private:
+    BigInt last_steps_ = 0;
     void validate_components() const override;
     Minimize& local_;
     double dt_;

@@ -1037,6 +1037,9 @@ void bind_minimizer(nb::module_& m) {
             "best_energy",
             [](const MinimaHandle& h) { return h.search.best_energy(); })
         .def_prop_ro(
+            "last_md_steps",
+            [](const MinimaHandle& h) { return h.search.last_md_steps(); })
+        .def_prop_ro(
             "last_trial_energy",
             [](const MinimaHandle& h) { return h.search.last_trial_energy(); })
         .def_prop_ro(
