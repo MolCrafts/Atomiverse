@@ -185,46 +185,14 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3],
     }
 }
 
-/// @brief Derivative of nuclear attraction w.r.t. nuclear position C.
-///
-/// The nucleus C appears in the Coulomb potential |r-C|^{-1}.
-/// d/dC_d V(a,b;C) is computed by finite difference of the McMurchie-Davidson
-/// R integrals w.r.t. C. Equivalently:
-///   d/dC_d V = -d/dP_d V (for the P-C dependence only, keeping K_AB constant)
-///
-/// For the McMurchie-Davidson scheme:
-///   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}(P-C)
-///
-/// d/dC_d only affects R^0_{tuv} via its PC dependence:
-///   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d = -(R^0_{t+delta_dx, u+delta_dy, v+delta_dz})
-///     at next order = -R^0 with shifted index
-///
-/// Actually, the simplest correct approach: dV/dC_d = -dV/dP_d (for R dependence).
-/// But dV/dP_d acts on both E and R. For the nuclear derivative w.r.t. C:
-///   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * dR^0_{tuv}/dPC_d
-/// where dR^0_{tuv}/dPC_d = R^0_{t+delta_dx, u+delta_dy, v+delta_dz} (at the bumped index).
-///
-/// More precisely: R^0_{tuv} depends on PC, and the derivative is:
-///   dR^0_{0,0,0}/dPC_d = R^1_{1_d, 0, 0} (via the downward recurrence)
-///   But since we build R^0 from R^m, a cleaner way is:
-///     dR^0_{tuv}/dC_d = -R^0_{t+delta_d(x), u+delta_d(y), v+delta_d(z)}  -- NO, this is wrong.
-///
-/// The correct way: from dV_pq^C/dC_d, the result is:
-///   dV/dC_d = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * R^0_{t+delta_dx, u+delta_dy, v+delta_dz}
-/// where delta_dx = (d==0), etc. This comes from differentiating the Hermite Coulomb integral
-/// R^0_{tuv}(T) w.r.t. C_d.
-///
-/// Actually, the simplest and most correct formula uses translational invariance:
-/// For a two-center integral V^C_ab summed over C:
-///   d(total V)/dC_d = (contribution from C as a Gaussian center if C hosts a shell)
-///                   + (contribution from C as a nuclear charge center)
-///
-/// The nuclear contribution dV_pq^C/dC_d has already been derived. We compute it
-/// via a direct formula using Boys functions.
-void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
-                                    double alpha_a, const double A[3],
-                                    double alpha_b, const double B[3],
-                                    const double C[3], double dV_dC[3]) {
+namespace {
+
+/// Evaluate both Gaussian derivatives with one product center and prefactor.
+void nuclear_center_derivatives(const int a_ang[3], const int b_ang[3],
+                                double alpha_a, const double A[3],
+                                double alpha_b, const double B[3],
+                                const double C[3], double dV_dA[3],
+                                double dV_dB[3]) {
     const double gamma = alpha_a + alpha_b;
     const double mu = alpha_a * alpha_b / gamma;
     const double R2_AB = (A[0] - B[0]) * (A[0] - B[0])
@@ -240,37 +208,7 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
         PC[dd] = P[dd] - C[dd];
     }
 
-    // The derivative dV/dC_d of the McMurchie-Davidson nuclear integral
-    // w.r.t. nuclear position C is obtained by differentiating R^0_{tuv}:
-    //   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d
-    // where dR^0_{tuv}/dPC_d involves the next-order R integrals.
-    //
-    // For the complete integral:
-    //   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}
-    //
-    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
-    //   where d_x = (d==0), d_y = (d==1), d_z = (d==2).
-    //
-    // This requires R^0 built to one higher order in direction d.
-    // We implement this by evaluating V with a bumped angular momentum
-    // on a fictitious direction, using the identity:
-    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
-    //
-    // This equals: -V_prim(a_ang, b_ang + delta_d) evaluated with
-    //   modified E coefficients for the b side... Actually this is not quite right.
-    //
-    // Simpler: just use the translational invariance of the total integral.
-    // For a given nucleus C:
-    //   d/dA_d V_C + d/dB_d V_C + d/dC_d V_C = 0  (translational invariance)
-    // so:
-    //   d/dC_d V_C = -(d/dA_d V_C + d/dB_d V_C)
-    //
-    // d/dA_d V_C uses angular momentum raising on center A.
-    // d/dB_d V_C uses angular momentum raising on center B.
-    // This is the cleanest approach.
-
     // Compute d/dA_d V_C (raising on center A)
-    double dV_dA[3];
     for (int d = 0; d < 3; ++d) {
         int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
         a_plus[d] += 1;
@@ -288,7 +226,6 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
     }
 
     // Compute d/dB_d V_C (raising on center B)
-    double dV_dB[3];
     for (int d = 0; d < 3; ++d) {
         int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
         b_plus[d] += 1;
@@ -304,7 +241,34 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
         }
         dV_dB[d] = result;
     }
+}
 
+/// @brief Add `coeff` times the nuclear derivatives of one ⟨a|1/r_C|b⟩ term.
+void accumulate_nuclear_term(const int a_ang[3], const int b_ang[3],
+                             double coeff, double aa, const double* A,
+                             double ab, const double* B, const double* C,
+                             double dA[3], double dB[3], double dC[3]) {
+    if (coeff == 0.0)
+        return;
+    double da[3], db[3];
+    nuclear_center_derivatives(a_ang, b_ang, aa, A, ab, B, C, da, db);
+    // Translating both Gaussians and the nucleus leaves the integral unchanged.
+    for (int k = 0; k < 3; ++k) {
+        dA[k] += coeff * da[k];
+        dB[k] += coeff * db[k];
+        dC[k] -= coeff * (da[k] + db[k]);
+    }
+}
+
+} // namespace
+
+void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
+                                    double alpha_a, const double A[3],
+                                    double alpha_b, const double B[3],
+                                    const double C[3], double dV_dC[3]) {
+    double dV_dA[3], dV_dB[3];
+    nuclear_center_derivatives(a_ang, b_ang, alpha_a, A, alpha_b, B, C, dV_dA,
+                               dV_dB);
     // Translational invariance: dV/dC = -(dV/dA + dV/dB)
     for (int d = 0; d < 3; ++d) {
         dV_dC[d] = -(dV_dA[d] + dV_dB[d]);
@@ -463,61 +427,18 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
             // Nuclear attraction derivatives: contributions from each nucleus
             for (int c = 0; c < natm; ++c) {
                 double dV_center_i[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
-
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dA (center of shell i) -- angular momentum raising on A
-                        double dV_dA[3];
-                        nuclear_deriv_prim_center_general(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dA);
-
-                        // d/dC (nuclear position) -- via translational invariance
-                        double dV_dC[3];
-                        nuclear_deriv_prim_nuc_general(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dC);
-
-                        for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dA[d];
-                            dV_nuc_c[d] += ci * cj * (-atoms[c].Z) * dV_dC[d];
-                        }
-                    }
-                }
-
-                // For V, the Gaussian center derivative d/dA_d applies to atom_i.
-                // The derivative d/dB_d (center of shell j) is obtained via
-                // translational invariance: dV/dA + dV/dB + dV/dC = 0
-                // so dV/dB = -(dV/dA + dV/dC).
-                // But we already computed dV/dC via translational invariance too.
-                // Actually: dV_dC above already uses d/dC = -(d/dA + d/dB).
-                // So we need dV/dB separately.
-                //
-                // Compute d/dB (center of shell j) by angular momentum raising on B.
                 double dV_center_j[3] = {0, 0, 0};
+                double dV_nuc_c[3] = {0, 0, 0};
                 for (int p = 0; p < shells[i].n_prim; ++p) {
                     for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dB uses raising on center B -- swap roles of A and B
-                        double dV_dB[3];
-                        nuclear_deriv_prim_center_general(
-                            b_ang, a_ang, shells[j].alpha[q], shells[j].center,
-                            shells[i].alpha[p], shells[i].center, atoms[c].pos,
-                            dV_dB);
-
-                        for (int d = 0; d < 3; ++d) {
-                            dV_center_j[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dB[d];
-                        }
+                        const double coeff = shells[i].coeff[p]
+                                             * shells[j].coeff[q]
+                                             * (-atoms[c].Z);
+                        accumulate_nuclear_term(
+                            a_ang, b_ang, coeff, shells[i].alpha[p],
+                            shells[i].center, shells[j].alpha[q],
+                            shells[j].center, atoms[c].pos, dV_center_i,
+                            dV_center_j, dV_nuc_c);
                     }
                 }
 
@@ -574,23 +495,6 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
 namespace {
 
-/// @brief Add `coeff` times the nuclear derivatives of one ⟨a|1/r_C|b⟩ term.
-void acc_pvp_term(const int a_ang[3], const int b_ang[3], double coeff,
-                  double aa, const double* A, double ab, const double* B,
-                  const double* C, double dA[3], double dB[3], double dC[3]) {
-    if (coeff == 0.0)
-        return;
-    double da[3], db[3], dc[3];
-    nuclear_deriv_prim_center_general(a_ang, b_ang, aa, A, ab, B, C, da);
-    nuclear_deriv_prim_center_general(b_ang, a_ang, ab, B, aa, A, C, db);
-    nuclear_deriv_prim_nuc_general(a_ang, b_ang, aa, A, ab, B, C, dc);
-    for (int k = 0; k < 3; ++k) {
-        dA[k] += coeff * da[k];
-        dB[k] += coeff * db[k];
-        dC[k] += coeff * dc[k];
-    }
-}
-
 /// @brief Nuclear derivatives of Σ_d ⟨∂_d g_a | 1/r_C | ∂_d g_b⟩ (no −Z).
 ///
 /// Same four-term Gaussian-derivative expansion as `pvp_prim_dir` in
@@ -607,27 +511,27 @@ void pvp_prim_deriv(const int a_ang[3], const int b_ang[3], double aa,
         int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
         a_plus[d] += 1;
         b_plus[d] += 1;
-        acc_pvp_term(a_plus, b_plus, 4.0 * aa * ab, aa, A, ab, B, C, dA, dB,
-                     dC);
+        accumulate_nuclear_term(a_plus, b_plus, 4.0 * aa * ab, aa, A, ab, B, C,
+                                dA, dB, dC);
         if (b_ang[d] > 0) {
             int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
             b_minus[d] -= 1;
-            acc_pvp_term(a_plus, b_minus,
-                         -2.0 * aa * static_cast<double>(b_ang[d]), aa, A, ab,
-                         B, C, dA, dB, dC);
+            accumulate_nuclear_term(a_plus, b_minus,
+                                    -2.0 * aa * static_cast<double>(b_ang[d]),
+                                    aa, A, ab, B, C, dA, dB, dC);
         }
         if (a_ang[d] > 0) {
             int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
             a_minus[d] -= 1;
-            acc_pvp_term(a_minus, b_plus,
-                         -static_cast<double>(a_ang[d]) * 2.0 * ab, aa, A, ab,
-                         B, C, dA, dB, dC);
+            accumulate_nuclear_term(a_minus, b_plus,
+                                    -static_cast<double>(a_ang[d]) * 2.0 * ab,
+                                    aa, A, ab, B, C, dA, dB, dC);
             if (b_ang[d] > 0) {
                 int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
                 b_minus[d] -= 1;
-                acc_pvp_term(a_minus, b_minus,
-                             static_cast<double>(a_ang[d] * b_ang[d]), aa, A,
-                             ab, B, C, dA, dB, dC);
+                accumulate_nuclear_term(
+                    a_minus, b_minus, static_cast<double>(a_ang[d] * b_ang[d]),
+                    aa, A, ab, B, C, dA, dB, dC);
             }
         }
     }
