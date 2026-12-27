@@ -20,7 +20,7 @@ namespace cpu {
 
 AngleCosineSquared::AngleCosineSquared(std::vector<double> K,
                                        std::vector<double> theta0)
-    : K_(std::move(K)), cos0_(std::move(theta0)) {
+    : K_(std::move(K)), theta0_(std::move(theta0)), cos0_(theta0_) {
     if (K_.empty() || K_.size() != cos0_.size())
         throw std::invalid_argument(
             "AngleCosineSquared: K and theta0 must have equal nonzero length");
