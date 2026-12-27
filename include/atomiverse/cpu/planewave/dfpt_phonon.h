@@ -18,9 +18,8 @@
 /// direct finite-\(q\) Sternheimer. **Collinear spin + metallic smearing**
 /// (shared \(\mu\), spinor \(f\)) is allowed at Γ, commensurate
 /// \(\mathbf{q}\) (supercell Γ path), and **direct** finite-\(q\) Sternheimer
-/// (no \(\delta\mu\) at \(q\neq 0\)). Hybrids and Methfessel–Paxton response
-/// are rejected; signed MP ground-state weights require a different
-/// response treatment. Default
+/// (no \(\delta\mu\) at \(q\neq 0\)). Hybrids are rejected. Signed first-order
+/// Methfessel–Paxton (MP1) response requires restricted Γ. Default
 /// `q_frac = {0,0,0}` is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
 /// \(2\times1\times1\)) is evaluated as Γ-DFPT on that supercell plus IFC
@@ -81,6 +80,10 @@ struct DfptPhononResult {
     bool scf_converged = false;
 
     /// @brief Whether every one of the `3N` response SCFs converged.
+    /// The Γ solver also requires all inner CG solves to converge for
+    /// restricted Gaussian and MP1 smearing. This includes the commensurate
+    /// supercell Γ path. For direct finite-q Gaussian calculations, check
+    /// the log for CG warnings even when this flag is true.
     bool response_converged = false;
 
     /// @brief Max |C − C†|/2 before Hermitian projection [eV/Å²].
@@ -128,9 +131,9 @@ class DfptPhonon {
     /// \(\mathbf{q}\), and direct finite-\(q\) Sternheimer. Collinear spin
     /// (fixed occupations or metallic smear) is allowed at Γ, commensurate
     /// \(\mathbf{q}\), and incommensurate \(\mathbf{q}\).
-    /// Methfessel–Paxton is rejected before any SCF or supercell work:
-    /// signed quasi-occupation response is not implemented. Ground-state
-    /// PW energies, forces and stress retain MP support.
+    /// Methfessel–Paxton requires restricted Γ and `mp_order=1`. Set
+    /// `degauss` in Ry and converge the empty tail with `extra_bands`.
+    /// The response conserves charge across the electronic k mesh.
     ///
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.

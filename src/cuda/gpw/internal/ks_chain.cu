@@ -2,7 +2,7 @@
 /// @brief Composed device KS stage: collocate → Poisson → XC → V_eff → integrate.
 ///
 /// All scientific loops are device kernels. Host only owns the plan/workspace
-/// object and D2H of energy scalars at the end of `run`. Restricted/collinear GGA
+/// object. Energy readback is explicit. Restricted/collinear GGA
 /// reuses shared `cuda::xc` point laws and `SpectralFftDevice` (CPU
 /// `gradient` / `divergence` conventions). Multigrid path reuses
 /// `MultigridTransferDevice` (CPU `prolong_fft` / `restrict_fft`).
@@ -10,7 +10,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/ks_chain.cuh"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
-#include "energy_sum.cuh"
+#include "grid_energy.cuh"
 
 #if defined(ATV_HAS_PW)
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
@@ -33,7 +33,7 @@ namespace internal {
 
 namespace {
 
-constexpr int kBlock = energy_threads;
+constexpr int kBlock = 256;
 
 void check_cuda(cudaError_t e, const char* what) {
     if (e != cudaSuccess)
@@ -134,7 +134,7 @@ __global__ void assemble_veff_uks_kernel(
             __syncthreads();
         }
         if (threadIdx.x == 0)
-            atomicAdd(e_loc_acc, s[0]);
+            e_loc_acc[blockIdx.x] = s[0];
     }
 }
 
@@ -164,7 +164,18 @@ __global__ void vxc_sub_div_kernel(double* __restrict__ vxc,
         vxc[i] -= div[i];
 }
 
-__global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
+// PBE uses the prepared spin densities before V_eff replaces them.
+__global__ void xc_partials(const double* alpha, const double* beta,
+                            const double* exc, int nr, double* partial) {
+    using Sum = cub::BlockReduce<double, kBlock, cub::BLOCK_REDUCE_RAKING>;
+    __shared__ Sum::TempStorage storage;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const double value =
+        i < nr ? (alpha[i] + (beta ? beta[i] : 0.0)) * exc[i] : 0.0;
+    const double total = Sum(storage).Sum(value);
+    if (threadIdx.x == 0)
+        partial[blockIdx.x] = total;
+}
 
 GpwGridDesc to_poisson_grid(const CollocateGridDesc& c) {
     GpwGridDesc g;
@@ -406,11 +417,10 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid,
     compact_ = std::move(state);
 }
 
-KsChainEnergies KsChainDevice::run_compact_uks(const double* pa,
-                                               const double* pb,
-                                               const double* ions,
-                                               const double* local, double* va,
-                                               double* vb) {
+KsEnergyView KsChainDevice::run_compact_uks(const double* pa, const double* pb,
+                                            const double* ions,
+                                            const double* local, double* va,
+                                            double* vb) {
     if (!compact_)
         throw std::logic_error("compact UKS grid was not prepared");
     auto& s = *compact_;
@@ -441,7 +451,8 @@ KsChainEnergies KsChainDevice::run_compact_uks(const double* pa,
                       0, stream_>>>(s.nb, va, vb);
         check_cuda(cudaGetLastError(), "compact spin mirror");
     }
-    return read_uks_energies_(local != nullptr);
+    return {poisson_.last_e_hartree_device(), d_e_xc_,
+            local ? d_e_loc_ : nullptr, stream_};
 }
 
 KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
@@ -457,9 +468,10 @@ KsChainDevice::KsChainDevice(const CollocateGridDesc& coll, cudaStream_t stream)
     check_cuda(ATV::cuda::device_malloc(&d_vxc_, bytes), "malloc vxc");
     check_cuda(ATV::cuda::device_malloc(&d_exc_, bytes), "malloc exc");
     check_cuda(ATV::cuda::device_malloc(&d_veff_, bytes), "malloc veff");
-    check_cuda(ATV::cuda::device_malloc(&d_e_xc_, sizeof(double)),
+    const auto partial_bytes = ((ntot_ + kBlock - 1) / kBlock) * sizeof(double);
+    check_cuda(ATV::cuda::device_malloc(&d_e_xc_, partial_bytes),
                "malloc e_xc");
-    check_cuda(ATV::cuda::device_malloc(&d_e_loc_, sizeof(double)),
+    check_cuda(ATV::cuda::device_malloc(&d_e_loc_, partial_bytes),
                "malloc e_loc");
     check_cuda(ATV::cuda::device_malloc(&d_gx_, bytes), "malloc gx");
     check_cuda(ATV::cuda::device_malloc(&d_gy_, bytes), "malloc gy");
@@ -523,7 +535,7 @@ void KsChainDevice::require_uks_fields_(cpu::xc::XCType xc) const {
             "KsChainDevice: call prepare_uks(xc) before a spin build");
 }
 
-KsChainEnergies
+KsEnergyView
 KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
                             const double* d_v_loc, const DeviceProduct* d_prods,
                             int nprod, double* d_acc, cpu::xc::XCType xc) {
@@ -567,16 +579,16 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
                                     "unsupported cpu::xc::XCType");
     }
 
-    // Poisson has consumed n_tot. Reuse it for the block partials, before
-    // V_eff overwrites the prepared PBE density.
-    energy_products<<<grid_dim, energy_threads, 0, stream_>>>(
-        pbe ? d_veff_ : d_rho_, d_exc_, ntot_, d_n_tot_);
-    finish_energy(d_n_tot_, grid_dim, weight_, d_e_xc_, stream_);
+    xc_partials<<<grid_dim, kBlock, 0, stream_>>>(pbe ? d_veff_ : d_rho_,
+                                                  nullptr, d_exc_, nr, d_e_xc_);
+    finish_grid_energy<kBlock>(d_e_xc_, grid_dim, weight_, stream_);
+
+    // 5. Assemble V_eff; optional ∫ρ V_loc
     assemble_veff_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_v_loc, d_rho_, d_veff_,
-        (d_v_loc != nullptr) ? d_n_tot_ : nullptr, ntot_);
+        (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        finish_energy(d_n_tot_, grid_dim, weight_, d_e_loc_, stream_);
+        finish_grid_energy<kBlock>(d_e_loc_, grid_dim, weight_, stream_);
 
     // 6. Optional integrate on this grid
     if (d_acc != nullptr) {
@@ -586,27 +598,13 @@ KsChainDevice::run_from_rho(const double* d_rho_in, const double* d_n_ion,
         integrate_products(coll_grid_, d_prods, nprod, d_veff_, d_acc, stream_);
     }
 
-    KsChainEnergies out;
-    check_cuda(cudaMemcpyAsync(&out.e_hartree, poisson_.last_e_hartree_device(),
-                               sizeof(double), cudaMemcpyDeviceToHost, stream_),
-               "D2H e_hartree");
-    check_cuda(cudaMemcpyAsync(&out.e_xc, d_e_xc_, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H e_xc");
-    if (d_v_loc != nullptr) {
-        check_cuda(cudaMemcpyAsync(&out.e_locgrid, d_e_loc_, sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream_),
-                   "D2H e_loc");
-    } else {
-        out.e_locgrid = 0.0;
-    }
-    check_cuda(cudaStreamSynchronize(stream_), "sync energies");
-    return out;
+    return {poisson_.last_e_hartree_device(), d_e_xc_,
+            d_v_loc ? d_e_loc_ : nullptr, stream_};
 }
 
-KsChainEnergies KsChainDevice::run(const DeviceProduct* d_prods, int nprod,
-                                   const double* d_n_ion, const double* d_v_loc,
-                                   double* d_acc, cpu::xc::XCType xc) {
+KsEnergyView KsChainDevice::run(const DeviceProduct* d_prods, int nprod,
+                                const double* d_n_ion, const double* d_v_loc,
+                                double* d_acc, cpu::xc::XCType xc) {
     if (d_prods == nullptr || nprod <= 0)
         throw std::runtime_error(
             "cuda::gpw KsChainDevice::run: need ≥1 product");
@@ -628,12 +626,11 @@ KsChainEnergies KsChainDevice::run(const DeviceProduct* d_prods, int nprod,
     return run_from_rho(d_rho_, d_n_ion, d_v_loc, d_prods, nprod, d_acc, xc);
 }
 
-KsChainEnergies KsChainDevice::run_uks(const DeviceProduct* d_prods_a,
-                                       int nprod_a,
-                                       const DeviceProduct* d_prods_b,
-                                       int nprod_b, const double* d_n_ion,
-                                       const double* d_v_loc, double* d_acc_a,
-                                       double* d_acc_b, cpu::xc::XCType xc) {
+KsEnergyView KsChainDevice::run_uks(const DeviceProduct* d_prods_a, int nprod_a,
+                                    const DeviceProduct* d_prods_b, int nprod_b,
+                                    const double* d_n_ion,
+                                    const double* d_v_loc, double* d_acc_a,
+                                    double* d_acc_b, cpu::xc::XCType xc) {
     if (nprod_a < 0 || nprod_b < 0)
         throw std::invalid_argument(
             "cuda::gpw KsChainDevice::run_uks: nprod_a/b must be >= 0");
@@ -669,14 +666,15 @@ KsChainEnergies KsChainDevice::run_uks(const DeviceProduct* d_prods_a,
     if (d_acc_b != nullptr)
         integrate_products(coll_grid_, d_prods_b, nprod_b, d_veff_b_, d_acc_b,
                            stream_);
-    return read_uks_energies_(d_v_loc != nullptr);
+    return {poisson_.last_e_hartree_device(), d_e_xc_,
+            d_v_loc ? d_e_loc_ : nullptr, stream_};
 }
 
-KsChainEnergies KsChainDevice::run_uks_from_rho(const double* d_rho_a,
-                                                const double* d_rho_b,
-                                                const double* d_n_ion,
-                                                const double* d_v_loc,
-                                                cpu::xc::XCType xc) {
+KsEnergyView KsChainDevice::run_uks_from_rho(const double* d_rho_a,
+                                             const double* d_rho_b,
+                                             const double* d_n_ion,
+                                             const double* d_v_loc,
+                                             cpu::xc::XCType xc) {
     if (d_rho_a == nullptr || d_rho_b == nullptr)
         throw std::invalid_argument(
             "cuda::gpw KsChainDevice::run_uks_from_rho: need both spin "
@@ -685,7 +683,8 @@ KsChainEnergies KsChainDevice::run_uks_from_rho(const double* d_rho_a,
     device_copy_field(d_rho_a, d_rho_a_, ntot_, stream_);
     device_copy_field(d_rho_b, d_rho_b_, ntot_, stream_);
     build_uks_fields_(d_n_ion, d_v_loc, xc);
-    return read_uks_energies_(d_v_loc != nullptr);
+    return {poisson_.last_e_hartree_device(), d_e_xc_,
+            d_v_loc ? d_e_loc_ : nullptr, stream_};
 }
 
 void KsChainDevice::build_uks_fields_(const double* d_n_ion,
@@ -736,37 +735,33 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion,
         check_cuda(cudaGetLastError(), "beta spin GGA divergence subtraction");
 #endif
     }
-    ::ATV::cuda::xc::xc_energy_lsd(xc_a, xc_b, d_exc_, nr, weight_, d_e_xc_,
-                                   stream_);
+
+    xc_partials<<<grid_dim, kBlock, 0, stream_>>>(xc_a, xc_b, d_exc_, nr,
+                                                  d_e_xc_);
+    finish_grid_energy<kBlock>(d_e_xc_, grid_dim, weight_, stream_);
 
     // 5. Dual V_eff; optional ∫ρ V_loc on total ρ
-    if (d_v_loc != nullptr)
-        check_cuda(cudaMemsetAsync(d_e_loc_, 0, sizeof(double), stream_),
-                   "zero e_loc");
     assemble_veff_uks_kernel<<<grid_dim, kBlock, 0, stream_>>>(
         d_v_es_, d_vxc_, d_vxc_b_, d_v_loc, d_rho_a_, d_rho_b_, d_veff_,
         d_veff_b_, (d_v_loc != nullptr) ? d_e_loc_ : nullptr, ntot_);
     if (d_v_loc != nullptr)
-        scale_scalar_kernel<<<1, 1, 0, stream_>>>(d_e_loc_, weight_);
+        finish_grid_energy<kBlock>(d_e_loc_, grid_dim, weight_, stream_);
     check_cuda(cudaGetLastError(), "assemble_veff_uks");
 }
 
-KsChainEnergies KsChainDevice::read_uks_energies_(bool has_local_pp) {
+KsChainEnergies KsEnergyView::download() const {
     KsChainEnergies out;
-    check_cuda(cudaMemcpyAsync(&out.e_hartree, poisson_.last_e_hartree_device(),
-                               sizeof(double), cudaMemcpyDeviceToHost, stream_),
+    check_cuda(cudaMemcpyAsync(&out.e_hartree, hartree, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
                "D2H e_hartree");
-    check_cuda(cudaMemcpyAsync(&out.e_xc, d_e_xc_, sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
+    check_cuda(cudaMemcpyAsync(&out.e_xc, xc, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
                "D2H e_xc");
-    if (has_local_pp) {
-        check_cuda(cudaMemcpyAsync(&out.e_locgrid, d_e_loc_, sizeof(double),
-                                   cudaMemcpyDeviceToHost, stream_),
+    if (local)
+        check_cuda(cudaMemcpyAsync(&out.e_locgrid, local, sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream),
                    "D2H e_loc");
-    } else {
-        out.e_locgrid = 0.0;
-    }
-    check_cuda(cudaStreamSynchronize(stream_), "sync uks energies");
+    check_cuda(cudaStreamSynchronize(stream), "sync KS energies");
     return out;
 }
 
@@ -830,7 +825,7 @@ KsMultiGridChainDevice::~KsMultiGridChainDevice() {
     cudaFree(d_prolong_scratch_);
 }
 
-KsChainEnergies
+KsEnergyView
 KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
                             const int* nprod_by_level, const double* d_n_ion,
                             const double* d_v_loc,
@@ -880,8 +875,8 @@ KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
     }
 
     // 3–5. Fine-grid KS (no fine integrate — done per-level below).
-    KsChainEnergies out = fine_->run_from_rho(d_rho_fine_, d_n_ion, d_v_loc,
-                                              nullptr, 0, nullptr, xc);
+    KsEnergyView out = fine_->run_from_rho(d_rho_fine_, d_n_ion, d_v_loc,
+                                           nullptr, 0, nullptr, xc);
 
     // 6. Restrict V_eff + integrate per level.
     if (d_acc_by_level != nullptr) {
@@ -901,7 +896,6 @@ KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_level,
                                nprod_by_level[l], d_V, d_acc_by_level[l],
                                stream_);
         }
-        check_cuda(cudaStreamSynchronize(stream_), "sync integrate");
     }
     return out;
 }

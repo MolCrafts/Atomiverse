@@ -1,7 +1,7 @@
 chapter = "observables.md"
 label = "Classical polarization"
-scope = "End-of-step itinerant dipole and polarization on all three axes for an orthorhombic periodic cell."
+scope = "End-of-step itinerant dipole and polarization on all three axes for orthorhombic and triclinic periodic cells."
 rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "The Cox–Sprik public MD replay in md/electric-fields has no benchmark row."
+cpu = "implemented"
+cuda = "implemented"
+reason = "Exact charge moments via public MD in regressions/md/classical-polarization. No live benchmark row."

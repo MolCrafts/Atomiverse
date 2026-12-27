@@ -8,6 +8,7 @@
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
 ::: ATV::cuda::LowdinOutputs
+::: ATV::cuda::mc::KMC
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
 ::: ATV::cuda::MKCharges

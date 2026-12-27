@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <gtest/gtest.h>
 #include <utility>
 
@@ -133,6 +134,27 @@ TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce) {
 TEST_F(ClassicalPolarization, BuildRejectsInvalidCell) {
     runtime.host_box.cell[0] = 0;
     EXPECT_THROW(observer.build({runtime, empty}), std::runtime_error);
-    runtime.host_box.ortho = false;
-    EXPECT_THROW(observer.build({runtime, empty}), std::runtime_error);
+}
+
+TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages) {
+    thrust::device_vector<ATV::cuda::Box> resident(1, runtime.host_box);
+    runtime.host_box.resident = resident.data().get();
+    observer.build({runtime, device});
+    observer.launch({runtime, device, 0, 0});
+    observer.on_retrieve({runtime, device});
+    EXPECT_EQ(observer.dipole(), ref.dipole());
+
+    const ATV::cuda::geom_t cell[] = {8, 2, -1, 0, 12, 2, 0, 0, 16};
+    ATV::cuda::Box tilted{};
+    tilted.assign_cell(cell);
+    resident[0] = tilted;
+    observer.launch({runtime, device, 0, 1});
+    observer.on_retrieve({runtime, device});
+    runtime.host_box.resident = nullptr;
+    // Net charge 129, mean image (-1, 0, 1), wrapped position (1, 2, 3).
+    constexpr double position[] = {-8, 4, 19};
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_EQ(observer.dipole()[d], 129 * position[d]);
+        EXPECT_DOUBLE_EQ(observer.P()[d], 129 * position[d] / 1536);
+    }
 }

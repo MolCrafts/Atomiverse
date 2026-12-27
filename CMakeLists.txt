@@ -425,6 +425,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
+        src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
     )
 endif()
@@ -669,6 +670,7 @@ if(ATV_BUILD_GPU)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
         if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/kmc.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/observe/widom.cu)
         endif()
     endif()
@@ -755,6 +757,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/mndo_solver.cu
             src/cuda/semiempirical/pm3_solver.cu)
         if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/nddo_graph.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
             list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/dftb0.cu)
         endif()
@@ -1169,6 +1172,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
+        src/cpu/planewave/internal/metallic_response.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
         src/cpu/planewave/internal/poisson.cpp
         src/cpu/planewave/internal/xc_builder.cpp
