@@ -91,6 +91,7 @@ def check_timings(files, repeats):
         if line.startswith("{")
     ]
     reference = next(r for r in rows if r["device"] == "pyscf")
+    cpu = next(r for r in rows if r["device"] == "cpu")
     for device in ("pyscf", "cpu", "cuda"):
         batch = [r for r in rows if r["device"] == device]
         if not batch and device == "cuda" and len(files) == 1:
@@ -104,8 +105,6 @@ def check_timings(files, repeats):
                 compare(row[key], reference[key], key)
                 if device == "cuda":
                     compare(row[key], cpu[key], key)
-        if device == "cpu":
-            cpu = batch[0]
         print(
             device,
             batch[0]["version"],
