@@ -193,3 +193,28 @@ def test_b2plyp_requires_both_energy_stages():
     assert {p.id for p in item.participants if p.required} == {"atv.cpu", "pyscf.cpu"}
     with pytest.raises(ValueError, match="unsupported"):
         row("UKS", "B2PLYP", "double_hybrid", ["water"])
+
+
+def test_b2plyp_adapter_rejects_inconsistent_spin_scaling(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock
+
+    from benchmarks.scf.bench_b2plyp import SPEC
+    from benchmarks.scf.hf import ScientificFailure
+
+    (item,) = SPEC.rows
+    cpu = next(p for p in item.participants if p.id == "atv.cpu")
+    native = MagicMock()
+    solver = native.RKS.return_value
+    solver.xc = "B2PLYP"
+    solver.energy.return_value = -10.0
+    result = solver.b2plyp.return_value
+    result.e_corr_os, result.e_corr_ss = -0.8, -0.2
+    result.e_corr, result.e_tot = -1.0, -11.0
+    monkeypatch.setitem(sys.modules, "atomiverse.scf", native)
+    monkeypatch.setitem(sys.modules, "molpy", MagicMock())
+    monkeypatch.setitem(sys.modules, "threadpoolctl", MagicMock())
+    with pytest.raises(ScientificFailure, match="decomposition"):
+        atv_adapter(item, item.systems[0], cpu, 1)()
+    solver.b2plyp.assert_called_once()
+    solver.run.assert_not_called()

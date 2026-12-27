@@ -75,7 +75,8 @@ def row(
         "method": method,
         "xc": xc,
         "pyscf_xc": "0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP"
-        if double_hybrid else PYSCF_XC[xc],
+        if double_hybrid
+        else PYSCF_XC[xc],
         "basis": basis,
         "cartesian": basis in {"STO-3G", "6-31G", "6-31G*"},
         "comparison_class": "matched_accuracy",
@@ -141,7 +142,9 @@ def row(
     return Row(
         id=f"{method.lower()}.{xc.lower()}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
         label=f"{method} {xc}/{basis} {task}",
-        capability="dft.b2plyp.energy" if double_hybrid else f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
+        capability="dft.b2plyp.energy"
+        if double_hybrid
+        else f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
         task=task,
         model=model,
         systems=selected,
@@ -195,6 +198,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         raise BindingMissing(
             "Public KS method with an explicit integration-grid control is required"
         )
+    if row.task == "double_hybrid" and not hasattr(cls, "b2plyp"):
+        raise BindingMissing("The B2PLYP benchmark requires RKS.b2plyp(frame)")
     limits = threadpoolctl.threadpool_limits(limits=threads)
     backend = scf.cuda_backend_info() if cuda else scf.backend_info()
     meta = _metadata(
@@ -372,6 +377,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     gto = importlib.import_module("pyscf.gto")
     dft = importlib.import_module("pyscf.dft")
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "tda" else None
+    mp = importlib.import_module("pyscf.mp") if row.task == "double_hybrid" else None
     gen_grid = importlib.import_module("pyscf.dft.gen_grid")
     radi = importlib.import_module("pyscf.dft.radi")
     threadpoolctl = importlib.import_module("threadpoolctl")
@@ -441,8 +447,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
             if row.task == "double_hybrid":
-                mp2 = importlib.import_module("pyscf.mp").MP2(solver)
-                full = float(mp2.kernel(with_t2=False)[0])
+                full = float(mp.MP2(solver).kernel(with_t2=False)[0])
+                if not np.isfinite(full):
+                    raise ScientificFailure("Nonfinite PySCF MP2 correlation energy")
                 observables.update(
                     ks_hartree=energy,
                     mp2_hartree=full,
