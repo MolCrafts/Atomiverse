@@ -36,7 +36,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import D2, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
+    from atomiverse.pw import D2, TS, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -195,6 +195,20 @@ def _h_atom_frame() -> "molpy.Frame":
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwKnobDefaults:
     """The new members carry the C++ defaults of pw_solver.h:117-139."""
+
+    def test_ts_constructor(self) -> None:
+        args = dict(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
+        assert TS().shell_tolerance_ha == 1e-8
+        for cls in [PW] + ([_cpp.CudaPW] if hasattr(_cpp, "CudaPW") else []):
+            method = cls(**args, dispersion=TS(shell_tolerance_ha=2e-9))
+            assert method.dispersion.shell_tolerance_ha == 2e-9
+            result = method.last_result
+            assert result.ts_energy_ha == 0
+            assert result.ts_volumes == result.ts_ratios == []
+            with pytest.raises(AttributeError):
+                result.ts_energy_ha = 1
+            with pytest.raises(ValueError, match="TS"):
+                cls(**args, dispersion=TS(0))
 
     def test_d2_constructor(self) -> None:
         method = _si2_method()

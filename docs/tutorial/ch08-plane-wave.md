@@ -331,7 +331,19 @@ correction in
 `ts_volumes` gives effective volumes in Bohr³ in atom order and
 `ts_ratios` divides them by the corresponding free-atom volumes.
 
-For a runnable silicon example, link this C++20 program against Atomiverse
+In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
+`atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
+read-only on the result of `run(frame)` and on `solver.last_result`.
+Without TS the correction is zero and both site lists are empty.
+From the source root, run the asymmetric silicon example with
+
+```bash
+python regressions/pw/ts-dispersion/replay.py PW tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in
+```
+
+Replace `PW` with `CudaPW` for the device solve.
+
+For a runnable silicon example in C++, link this C++20 program against Atomiverse
 with PW enabled and run it from the source root with the repository root
 on the compiler include path. The example reads the same asymmetric Si₃
 deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).

@@ -1,4 +1,4 @@
-"""CPU plane-wave DFT with immutable norm-conserving potentials.
+"""Periodic plane-wave DFT with immutable norm-conserving potentials.
 
 Construct a physical provider once and share it between independent methods::
 
@@ -8,12 +8,17 @@ Construct a physical provider once and share it between independent methods::
     result = pw.run(frame)
     forces = pw.forces(frame)
 
+Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
+Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
+in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
+
 Omit ``dispersion`` for no correction. ``D2(scale=0.75, cutoff_bohr=200)``
 uses PBE's s6 and the inclusive image cutoff in Bohr. Optional ``elements``
 maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
-valence and physical channels. Both providers use the same CPU PW operators.
+valence and physical channels. Both providers use the same PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
 USPP, PAW and spin-orbit potentials are refused. Gamma phonons also exclude
@@ -32,6 +37,7 @@ from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
 D2 = _cpp.D2
+TS = _cpp.TS
 DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
@@ -42,7 +48,10 @@ NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
 __all__ = [
-    "D2", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
 ]
+if hasattr(_cpp, "CudaPW"):
+    CudaPW = _cpp.CudaPW
+    __all__.append("CudaPW")

@@ -64,6 +64,16 @@ units and divides printed volumes for the ratios.
 
 ## Public replay and limits
 
+For Python, run the [public client](replay.py) from the repository root
+and pass the resulting records to the same checker as the C++ replay.
+
+```bash
+D=tools/qe_oracle/inputs/pw-ts-dispersion
+python regressions/pw/ts-dispersion/replay.py PW "$D"/*.in | grep '^{"case"' > "$B/native.jsonl"
+python regressions/pw/ts-dispersion/replay.py CudaPW "$D"/*.in | grep '^{"case"' > "$B/device.jsonl"
+python -m tools.qe_oracle.pin_ts_dispersion check --pins regressions/pw/ts-dispersion/pins.jsonl --native "$B/device.jsonl" --cpu "$B/native.jsonl"
+```
+
 Link [cpu.cpp](cpu.cpp) against atomiverse as a C++20 executable. Run
 `ts_replay "$D"/*.in | grep '^{"case"' > "$B/native.jsonl"`, then
 `python -m tools.qe_oracle.pin_ts_dispersion check --pins regressions/pw/ts-dispersion/pins.jsonl --native "$B/native.jsonl"`.
