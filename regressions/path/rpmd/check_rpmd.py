@@ -58,9 +58,10 @@ def read(f, key):
 
 def check(actual, expected):
     expected = np.asarray(expected)
-    np.testing.assert_allclose(
-        actual, expected, rtol=1e-9, atol=0 if np.all(expected) else 1e-12
-    )
+    actual = np.asarray(actual)
+    zero = expected == 0
+    np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=1e-9, atol=0)
+    np.testing.assert_allclose(actual[zero], 0.0, rtol=0, atol=1e-12)
     return np.max(np.abs((actual - expected) / np.where(expected, expected, 1)))
 
 
@@ -75,19 +76,26 @@ def replay():
             driver, f = setup(data, factor)
         driver.run(f, pin["step"] * factor - driver.steps)
         copies = [driver.bead(i) for i in range(data["beads"])]
+        pin["state"] = {}
         for key, col in zip(("q", "v", "f"), ("", "v", "f")):
-            errors.append(check([read(b, col) for b in copies], pin[key]))
+            pin["state"][key] = [read(b, col) for b in copies]
+            errors.append(check(pin["state"][key], pin[key]))
             errors.append(check(read(f, col), np.mean(pin[key], axis=0)))
-        errors.append(check([b.meta["energy"] for b in copies], pin["potential"]))
+        pin["state"]["potential"] = [b.meta["energy"] for b in copies]
+        pin["state"]["H"] = driver.total_energy
+        errors.append(check(pin["state"]["potential"], pin["potential"]))
         errors.append(check(driver.total_energy, pin["H"]))
-        pin["actual"] = driver.total_energy
+
     for key in ("q", "v", "f", "potential", "H"):
         x = np.array([r[key] for r in records]).reshape(3, -1)
         a, b = np.max(np.abs(np.diff(x, axis=0)), axis=1)
         assert 3.8 < a / b < 4.2, (key, a, b)
-        assert np.max(abs(x[0] - x[2])) <= 4 * a / 3 + 1e-9 * np.max(abs(x))
-    h = np.array([r["actual"] for r in records]).reshape(3, -1)
+        measured = np.array([r["state"][key] for r in records]).reshape(3, -1)
+        assert np.max(abs(measured[0] - x[2])) <= 4 * a / 3 + 1e-9 * np.max(abs(x))
+    h = np.array([r["state"]["H"] for r in records]).reshape(3, -1)
     drift = np.max(abs(h - h[:, :1]), axis=1)
+    oracle = np.max(abs(x - x[:, :1]), axis=1)
+    assert np.all(abs(drift - oracle) <= 1e-9 * np.max(abs(x)))
     for ratio in drift[:-1] / drift[1:]:
         assert 3.8 < ratio < 4.2, drift
     print(
@@ -95,5 +103,45 @@ def replay():
     )
 
 
+def analytic():
+    # Superpose a translating centroid, cosine and (except at P=2) sine.
+    m = np.array([1.0, 2.0])[:, None]
+    a = np.array([[0.32, -0.25, 0.14], [-0.22, 0.19, 0.33]])
+    u = np.array([[0.21, 0.12, 0.31], [0.14, 0.28, -0.13]])
+    errors = []
+    for p, trap in ((2, 0.0), (3, 1.5), (4, 0.0), (5, 2.0)):
+        phase = 2 * np.pi * np.arange(p)[:, None, None] / p
+        wave = np.cos(phase) * u + np.sin(phase) * a
+
+        def state(time):
+            q = v = 0.0
+            for x, y, link in ((a, u, 0.0), (wave, 0.3 * wave, 2 * np.sin(np.pi / p))):
+                w = np.sqrt((link * p * 2 * np.pi * 0.7) ** 2 + trap / m)
+                q += x * np.cos(w * time) + y * time * np.sinc(w * time / np.pi)
+                v += y * np.cos(w * time) - x * w * np.sin(w * time)
+            return q, v
+
+        q, v = state(0)
+        beads = [frame(x, y, m[:, 0], False) for x, y in zip(q, v)]
+        d = Rpmd(p, 0.7, 0.001, trap, units="lj")
+        d.initialize(beads)
+        centroid = beads[0].copy()
+        d.run(centroid, 0)
+        expected = 0.5 * np.sum(
+            m * v * v
+            + trap * q * q
+            + m * (p * 2 * np.pi * 0.7) ** 2 * (q - np.roll(q, 1, axis=0)) ** 2
+        )
+        for step in (7, 23):
+            d.run(centroid, step - d.steps)
+            q, v = state(step * 0.001)
+            for key, value in (("", q), ("v", v), ("f", -trap * q)):
+                errors.append(check([read(d.bead(b), key) for b in range(p)], value))
+                errors.append(check(read(centroid, key), value.mean(axis=0)))
+            errors.append(check(d.total_energy, expected))
+    print("Analytic max relative", max(errors), flush=True)
+
+
 if __name__ == "__main__":
+    analytic()
     replay()

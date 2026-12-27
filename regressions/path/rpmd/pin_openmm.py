@@ -28,6 +28,20 @@ def context(data, factor, platform):
 if __name__ == "__main__":
     with open(sys.argv[1]) as stream:
         data = json.load(stream)
+    calibration = dict(
+        data,
+        beads=2,
+        mass=[1.0],
+        q=[[0.0, 0.0, 0.0]],
+        v=[[0.0, 0.0, 0.0]],
+        dq=[[1.0, 0.0, 0.0]],
+        dv=[[0.0, 0.0, 0.0]],
+    )
+    ctx, integrator = context(calibration, 1, "Reference")
+    energy = integrator.getTotalEnergy()._value
+    print(mm.__version__, "two-copy energy", energy, "kJ/mol", file=sys.stderr)
+    assert abs(np.sqrt(energy) / 2 - data["omega_per_bead_ps"]) < 1e-12
+    del ctx, integrator
     for factor in (1, 2, 4):
         ctx, integrator = context(data, factor, "Reference")
         last = 0
