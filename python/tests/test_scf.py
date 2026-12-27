@@ -52,6 +52,7 @@ an extension without it ``atomiverse.scf`` does not import.
 
 from __future__ import annotations
 
+import importlib
 import math
 
 import numpy as np
@@ -615,6 +616,12 @@ def test_delta_scf_repeated_neutral_doublet(z, mass, basis, ecp, alpha):
 
 
 def test_delta_scf_optional_lowdin_and_result_lifetime():
+    if not _HAS_HF:
+        hint = "ATV_BUILD_HF" if extension_available() else "is not installed"
+        with pytest.raises(ImportError, match=hint):
+            importlib.import_module("atomiverse.scf")
+        return
+
     from atomiverse.scf import DeltaScfResult, MomStyle
 
     frame = _h2o_pyscf_frame()
