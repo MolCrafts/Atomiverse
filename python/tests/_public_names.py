@@ -135,6 +135,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "InsertDeleteMove": ("atomiverse.montecarlo", "InsertDeleteMove"),
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
     "IPEA": ("atomiverse.semiempirical", "IPEA"),
+    "Irc": ("atomiverse.path", "Irc"),
     "IsotropicCellRelax": ("atomiverse.minimizer", "IsotropicCellRelax"),
     "JointIsotropicRelax": ("atomiverse.minimizer", "JointIsotropicRelax"),
     "k3obHubbardDerivsHa": ("atomiverse.semiempirical", "k3obHubbardDerivsHa"),
