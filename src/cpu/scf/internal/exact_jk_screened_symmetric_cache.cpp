@@ -1,5 +1,6 @@
 // Keep the compact screened traversal separate from the dense hot loop.
 #include <algorithm>
+#include <xsimd/xsimd.hpp>
 
 #include "exact_jk_contraction.h"
 #include "exact_jk_symmetric_exchange.h"
@@ -89,39 +90,75 @@ bool try_contract_screened_symmetric_cache(
             double* const kb = k + b * n;
             const double* const pa = pk + a * n;
             const double* const pb = pk + b * n;
-            for (const auto& [c, first, last, base] : runs) {
-                if (base + first >= ab)
-                    break;
-                const int stop = c == a ? std::min(last, b) : last;
-                double ac = 0., bc = 0.;
-                // Accumulate one pair ordering. The transpose is folded
-                // once per thread below. A diagonal cd has only one ordering.
-                for (int d = first; d < std::min(stop, c); ++d) {
-                    const auto cd = base + d;
-                    const double v = row[cd];
-                    j_ab += v * p[cd];
-                    j[cd] += v * p_ab;
-                    const double w = v * sk[0];
-                    ac += w * pb[d];
-                    ka[d] += w * pb[c];
-                    if (a != b) {
-                        bc += w * pa[d];
-                        kb[d] += w * pa[c];
+            // Lane reductions regroup sums within the literal J/K test's
+            // 2e-10 absolute tolerance. Dispatch equal bra indices once.
+            const auto contract = [&]<bool distinct>() {
+                using Vec = xsimd::batch<double>;
+                constexpr int width = Vec::size;
+                Vec vj(0.);
+                for (const auto& [c, first, last, base] : runs) {
+                    if (base + first >= ab)
+                        break;
+                    const int stop = c == a ? std::min(last, b) : last;
+                    double ac = 0., bc = 0.;
+                    // Accumulate one pair ordering. The transpose is folded
+                    // once per thread below. A diagonal cd has only one ordering.
+                    int d = first;
+                    const int end_d = std::min(stop, c);
+                    if (end_d - d >= width) {
+                        Vec vac(0.), vbc(0.);
+                        for (; d + width <= end_d; d += width) {
+                            const auto cd = base + d;
+                            const auto v = Vec::load_unaligned(row + cd);
+                            vj += v * Vec::load_unaligned(p.data() + cd);
+                            (Vec::load_unaligned(j + cd) + v * p_ab)
+                                .store_unaligned(j + cd);
+                            const auto w = v * sk[0];
+                            vac += w * Vec::load_unaligned(pb + d);
+                            (Vec::load_unaligned(ka + d) + w * pb[c])
+                                .store_unaligned(ka + d);
+                            if constexpr (distinct) {
+                                vbc += w * Vec::load_unaligned(pa + d);
+                                (Vec::load_unaligned(kb + d) + w * pa[c])
+                                    .store_unaligned(kb + d);
+                            }
+                        }
+                        ac = xsimd::reduce_add(vac);
+                        if constexpr (distinct)
+                            bc = xsimd::reduce_add(vbc);
                     }
+                    for (; d < end_d; ++d) {
+                        const auto cd = base + d;
+                        const double v = row[cd];
+                        j_ab += v * p[cd];
+                        j[cd] += v * p_ab;
+                        const double w = v * sk[0];
+                        ac += w * pb[d];
+                        ka[d] += w * pb[c];
+                        if constexpr (distinct) {
+                            bc += w * pa[d];
+                            kb[d] += w * pa[c];
+                        }
+                    }
+                    if (stop > c) {
+                        const auto cd = base + c;
+                        const double v = row[cd];
+                        j_ab += v * p[cd];
+                        j[cd] += v * p_ab;
+                        ac += v * sk[0] * pb[c];
+                        if constexpr (distinct)
+                            bc += v * sk[0] * pa[c];
+                    }
+                    ka[c] += ac;
+                    if constexpr (distinct)
+                        kb[c] += bc;
                 }
-                if (stop > c) {
-                    const auto cd = base + c;
-                    const double v = row[cd];
-                    j_ab += v * p[cd];
-                    j[cd] += v * p_ab;
-                    ac += v * sk[0] * pb[c];
-                    if (a != b)
-                        bc += v * sk[0] * pa[c];
-                }
-                ka[c] += ac;
-                if (a != b)
-                    kb[c] += bc;
-            }
+                j_ab += xsimd::reduce_add(vj);
+            };
+            if (a == b)
+                contract.template operator()<false>();
+            else
+                contract.template operator()<true>();
             const double diagonal = row[ab];
             if (diagonal != 0.0)
                 j_ab += diagonal * p_ab;
