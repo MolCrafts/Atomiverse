@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/component.h"
@@ -55,6 +56,37 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1.0e-9)
         << "end-atom shifted by " << dr
         << " Å along bond axis should give K*Δr² = " << v_expected;
+}
+
+TEST(BondHarmonic,
+     LaunchCoincidentBondPreservesAdjacentZeroRestForceAndVirial) {
+    for (double rest : {0.0, 1.2}) {
+        auto f = pot_test::jittered_chain(3, 1.0, 12.0);
+        f.span(kAtom_bond_type)(1, 0) = 1;
+        for (int i = 0; i < 2; ++i)
+            f.span(kAtom_x)[i] = f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 4;
+        f.span(kAtom_x)[2] = 4.75;
+        f.span(kAtom_y)[2] = 4.5;
+        f.span(kAtom_z)[2] = 4.25;
+
+        cpu::Context ctx;
+        cpu::md::ChunkForces arena;
+        ctx.md.chunk_forces = &arena;
+        cpu::BondHarmonic bond({2, 3}, {rest, 0});
+        bond.build({ctx, f});
+        f.meta.get(kEnergyBond) = 0;
+        const auto result = pot_test::evaluate_with_arena(bond, ctx, arena, f);
+        bond.destroy({ctx, f});
+
+        EXPECT_DOUBLE_EQ(result.energy, 2 * rest * rest + 2.625);
+        EXPECT_EQ(f.meta.get(kEnergyBond), result.energy);
+        EXPECT_EQ(result.fx, (std::vector<double>{0, 4.5, -4.5}));
+        EXPECT_EQ(result.fy, (std::vector<double>{0, 3, -3}));
+        EXPECT_EQ(result.fz, (std::vector<double>{0, 1.5, -1.5}));
+        const double virial[] = {-3.375, -1.5, -0.375, -2.25, -1.125, -0.75};
+        for (int i = 0; i < 6; ++i)
+            EXPECT_EQ(result.stress[i], virial[i]);
+    }
 }
 
 TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
