@@ -1466,12 +1466,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // Same ri/aux as the loop's Fock build: the de-shifted orbital
         // energies must diagonalize the SAME (possibly fitted) Fock the
         // SCF converged, or ε would carry the fit error as an artifact.
-        deshift.prepare(ints, is_hf, grid_level, n_radial, n_angular,
-                        fixed_grid, ri, aux_basis, coulomb, cfmm_order,
-                        cfmm_threshold, max_memory_mb, mpi);
-        internal::FockResult fock = deshift.step(
-            ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_alpha_,
-            P_beta_, xc_functional_.get());
+        deshift.prepare(ints, is_hf, xc_type_, hybrid_alpha_override,
+                        grid_level, n_radial, n_angular, fixed_grid, ri,
+                        aux_basis, coulomb, cfmm_order, cfmm_threshold,
+                        max_memory_mb, mpi);
+        internal::FockResult fock = deshift.step(ints, restricted, P_alpha_,
+                                                 P_beta_, xc_functional_.get());
         std::tie(eig_alpha_, C_alpha_) = diagonalize(fock.F_alpha);
         if (restricted) {
             eig_beta_ = eig_alpha_;
@@ -1861,12 +1861,11 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
 
     // 4. One Fock/KS build at that fixed density.
     internal::HamiltonianBuilder hb;
-    hb.prepare(ints, is_hf, grid_level, n_radial, n_angular, fixed_grid, ri,
-               aux_basis, coulomb, cfmm_order, cfmm_threshold, max_memory_mb,
-               mpi);
+    hb.prepare(ints, is_hf, xc_type_, hybrid_alpha_override, grid_level,
+               n_radial, n_angular, fixed_grid, ri, aux_basis, coulomb,
+               cfmm_order, cfmm_threshold, max_memory_mb, mpi);
     const internal::FockResult fock =
-        hb.step(ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_a,
-                P_b, xc_functional_.get());
+        hb.step(ints, restricted, P_a, P_b, xc_functional_.get());
     F_alpha_ = fock.F_alpha;
     F_beta_ = fock.F_beta;
     J_ = fock.J;
