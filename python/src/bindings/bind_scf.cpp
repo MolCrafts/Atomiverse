@@ -738,6 +738,8 @@ void bind_scf(nb::module_& m) {
             self.method.conv_tol_dm = value;
         },
         "Maximum Frobenius norm of the total AO density change in electrons. "
+        "Undamped, unshifted ground-state CDIIS finishes on the physical "
+        "Fock below the square root of this limit. "
         "Zero (default) disables the additional convergence check.");
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;

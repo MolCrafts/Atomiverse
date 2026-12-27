@@ -375,6 +375,41 @@ cpu::vib::HessianResult H =
     cpu::scf::Hessian<cpu::scf::RHF>{rhf}.run(frame); // [eV/Å²]
 ```
 
+For small force components, check the change in the density as well as
+the energy. This water dimer uses two independent solves.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(40.0)
+frame.meta["units_style"] = "electronic"
+frame["atoms"] = molpy.Block(dict(
+    atomic_number=np.array([8, 1, 1] * 2, dtype=np.uint32),
+    mass=np.tile([15.999, 1.008, 1.008], 2),
+    x=np.repeat([0.0, 4.0], 3),
+    y=np.tile([0.0, 0.7572, -0.7572], 2),
+    z=np.tile([0.1173, -0.4692, -0.4692], 2),
+))
+for operation in ("run", "forces"):
+    method = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    method.conv_tol_dm = 1e-12
+    method.conv_tol_grad = 1e-6
+    result = getattr(method, operation)(frame)
+    assert method.converged()
+    print(method.energy())  # Hartree
+    if operation == "forces":
+        print(result)  # eV/Å
+```
+
+With these settings RHF stops extrapolating the Fock matrix once the
+density change falls below the square root of `conv_tol_dm`. It still
+checks the full density, energy and residual limits. Leaving
+`conv_tol_dm` at zero disables this behavior. Small longitudinal forces
+in longer chains can lose relative precision even at converged energy.
+
 `Polarizability<RHF>::run()` does not take a Frame: call `rhf.run(frame)`
 first, then read the 3×3 tensor [a.u.]. Continuum solvent is
 `WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}.run(frame)`.
