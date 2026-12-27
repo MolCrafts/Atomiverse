@@ -9,6 +9,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::scf::MP2
+
+::: ATV::cpu::scf::MP2Result
+
 ::: ATV::cpu::RESPCharges
 
 ::: ATV::cpu::scf::DirectRPA

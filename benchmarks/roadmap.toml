@@ -168,6 +168,17 @@ cuda = "implemented"
 reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
 
 [[capabilities]]
+id = "post-hf.ri-mp2.energy"
+chapter = "post-hf.md"
+label = "Closed-shell molecular RI-MP2 energy"
+scope = "Fitted RHF and all-electron RI-MP2 for water and eight waters with spherical def2-SVP and def2-universal-jkfit."
+rows = ["ri_mp2.def2svp.energy"]
+cpu_rows = ["ri_mp2.def2svp.energy"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MP2 on RI-JK RHF matches PySCF DFRMP2 for five energies within 1e-8 Ha. Frozen-core and RI-J pins are in regressions/scf/ri-mp2."
+
+[[capabilities]]
 id = "post-hf.selected-ci.energy"
 chapter = "post-hf.md"
 label = "Variational selected CI"

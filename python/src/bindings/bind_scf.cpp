@@ -420,9 +420,12 @@ auto run_ci(Method& method, nb::object frame) {
 void bind_scf(nb::module_& m) {
 
 #ifdef ATV_HAS_HF
+    using ATV::cpu::scf::aux_basis_name;
+    using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
     using ATV::cpu::scf::RHF;
+    using ATV::cpu::scf::RI;
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
@@ -475,6 +478,37 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+    rhf.def_prop_rw(
+        "ri",
+        [](const MethodHandle<RHF>& self) {
+            const auto mode = self.method.ri;
+            return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
+        },
+        [](MethodHandle<RHF>& self, const std::string& mode) {
+            if (mode == "none")
+                self.method.ri = RI::None;
+            else if (mode == "J")
+                self.method.ri = RI::J;
+            else if (mode == "JK")
+                self.method.ri = RI::JK;
+            else
+                throw std::invalid_argument("ri must be 'none', 'J' or 'JK'");
+        },
+        "Use exact RHF ('none', default), fit Coulomb ('J') or fit Coulomb and "
+        "exchange ('JK'). Both fits enable RI-MP2 energies.");
+    rhf.def_prop_rw(
+        "aux_basis",
+        [](const MethodHandle<RHF>& self) {
+            return aux_basis_name(self.method.aux_basis);
+        },
+        [](MethodHandle<RHF>& self, const std::string& name) {
+            if (name != aux_basis_name(AuxBasis::Def2JKFIT))
+                throw std::invalid_argument(
+                    std::string("aux_basis must be ")
+                    + aux_basis_name(AuxBasis::Def2JKFIT));
+            self.method.aux_basis = AuxBasis::Def2JKFIT;
+        },
+        "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
@@ -563,7 +597,8 @@ void bind_scf(nb::module_& m) {
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
-    nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
+    nb::class_<MP2Result>(m, "MP2Result",
+                          "Canonical or fitted RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
@@ -571,7 +606,9 @@ void bind_scf(nb::module_& m) {
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
-        m, "MP2", "Canonical MP2 on a CPU RHF reference.");
+        m, "MP2",
+        "Closed-shell MP2. Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "
+        "fit.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
     using ATV::cpu::scf::IPADC2Result;

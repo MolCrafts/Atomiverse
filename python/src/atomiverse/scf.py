@@ -15,7 +15,7 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
-CPU HF uses one automatic exact J/K strategy with eightfold integral caching
+By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``init_guess`` (``"hcore"`` or ``"minao"``),
@@ -62,7 +62,10 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    Closed-shell Hartree-Fock. For energies set ``rhf.ri`` to ``"J"`` to fit
+    Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
+    for exact integrals. The supported ``rhf.aux_basis`` is
+    ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
@@ -101,6 +104,8 @@ Constructors
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
+    On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
+    and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
     ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
@@ -235,7 +240,7 @@ __all__ += ["RESPCharges"]
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
         class MP2(_cpp.MP2):
-            """Canonical MP2 on the backend of the supplied RHF reference."""
+            """MP2 on the supplied RHF reference, including fitted CPU references."""
 
             def __new__(cls, rhf, frozen=0):
                 if isinstance(rhf, CudaRHF):
