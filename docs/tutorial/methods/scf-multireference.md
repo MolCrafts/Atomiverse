@@ -371,6 +371,15 @@ class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Twin:
 contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2; no CASPT2
 product path (no stock PySCF oracle; OpenMolcas / external).
 
+Strong contraction assigns a separate energy denominator to each spatial
+occupation pattern. Rotating degenerate core or virtual orbitals can therefore
+change the correction even when the CASSCF energy is unchanged. Within each
+block, Atomiverse resolves levels spanning at most \(10^{-10}\) Ha in atomic
+orbital (AO) order. For comparisons use the same AO ordering and convention
+in both programs. The PySCF participant in `benchmarks/scf/hf.py` applies
+this convention after canonicalization. A default PySCF calculation can pick
+different axes for a linear molecule.
+
 ### Water with a nonempty external space
 
 Choose two active orbitals and two active electrons. Four doubly occupied

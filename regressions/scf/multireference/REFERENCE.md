@@ -595,6 +595,46 @@ H₂ has exactly zero correction and the identity with CASSCF holds within
 prints −0.03271671780405728 Ha for PT2 and −74.99699348841582 Ha for the
 total. The earlier water CASSCF correlation measures a different difference.
 
+### Degenerate external orbitals in acetylene–CO
+
+Use one thread and Cartesian 6-31G*, neutral singlet CAS(4,4), with 12 core
+and 48 external orbitals. Replay from the repository root with both packages
+available and the thread settings above.
+
+```python
+import pyscf
+from benchmarks.framework.specification import System
+from benchmarks.scf.bench_nevpt2 import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0].model_copy(deep=True)
+row.model.update(ncas=4, nelecas=4, basis="6-31G*", init_guess="minao")
+system = System(id="HCCH_CO", label="HCCH_CO", atomic_numbers=[1, 6, 6, 1, 6, 8],
+                positions_angstrom=[[0, 0, z] for z in (-1.665, -.60, .60, 1.665, 7., 8.128)])
+values = [adapter(row, system, participant, 1)()["observables"]
+          for adapter, participant in zip((atv_adapter, pyscf_adapter), row.participants)]
+print(pyscf.__version__, values[1])
+for check in row.checks:
+    assert abs(values[0][check.observable] - values[1][check.observable]) < check.atol
+```
+
+PySCF 2.15.1 prints PT2 −0.5229377185299993 Ha and total
+−190.07759548498893 Ha using the common axes. The absolute limit remains
+1e-8 Ha for each. With arbitrary eigensolver axes, the original PySCF run
+printed −0.5229364986196101 Ha and −190.07759426507855 Ha. The difference
+comes from Srs, where a rotation changes how the norm and moment are
+partitioned among pairs before division.
+
+For each core or virtual eigenvalue cluster spanning at most 1e-10 Ha,
+take the first AO coefficient row with at least half the maximum row norm
+in the remaining subspace. Align one orbital to this row and repeat in its
+orthogonal complement. Row norms are invariant under orthogonal changes of
+basis. The projected direction is unique up to sign, which cancels in the
+quadratic forms below. Atomiverse uses Householder reflections and PySCF
+uses NumPy QR on its own coefficients after `NEVPT.canonicalize`. Neither
+program reads the other's orbitals. For a block of size n and cluster of
+size d, repeated AO projections cost O(n_AO n d²).
+
 ### Determinant evaluation of the eight classes
 
 PySCF `pyscf/mrpt/nevpt2.py` uses `NEVPT.kernel`, `_ERIS`, `_contract4pdm`
