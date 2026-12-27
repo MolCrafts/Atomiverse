@@ -30,6 +30,13 @@ def _dimer(numbers=(14, 14), style="metal"):
     return frame
 
 
+def test_constructor_checks_declared_units():
+    header = "# DATE: 2025-07-22 UNITS: "
+    assert Tersoff(header + "metal\n" + TEXT, {14: "Si"}).neighbor_cutoff == 3.25
+    with pytest.raises(ValueError, match="UNITS: metal"):
+        Tersoff(header + "real\n" + TEXT, {14: "Si"})
+
+
 def test_set_evaluator_retains_term():
     assert av.Tersoff is Tersoff
     driver = av.Evaluate(units="metal").set_neighbor(av.NeighborList(3.25, 0.3))

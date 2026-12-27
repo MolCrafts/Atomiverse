@@ -115,7 +115,9 @@ void bind_potentials(nb::module_& m) {
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
     nb::class_<cpu::Tersoff>(
         m, "Tersoff",
-        "Original Tersoff in metal units. Supply parameter file text, a "
+        "Original Tersoff in metal units. File units must be metal if "
+        "declared. "
+        "Supply parameter file text, a "
         "mapping from atomic_number to label and an optional radial shift in "
         "angstrom.")
         .def(nb::init<const std::string&, const std::map<int, std::string>&,

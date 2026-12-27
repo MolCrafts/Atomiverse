@@ -87,6 +87,10 @@ to show the format. For a material calculation use a fitted table, for
 example `av.Tersoff(Path("SiC.tersoff").read_text(), {14: "Si", 6: "C"})`
 with `Path` from `pathlib`. Each ordered triple of selected labels must
 appear once. Comments start with `#` and records can span lines.
+The constructor assumes metal units (eV and Å) for untagged files and
+rejects any `UNITS:` declaration other than `UNITS: metal`. Convert the
+energy coefficients A and B to eV before using a real-units file and
+update its header accordingly.
 
 ```python
 import atomiverse as av

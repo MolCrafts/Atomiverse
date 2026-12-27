@@ -42,8 +42,21 @@ Tersoff::Tersoff(const std::string& text,
     std::istringstream lines(text);
     std::stringstream records;
     std::string line, i, j, k;
-    while (std::getline(lines, line))
-        records << line.substr(0, line.find('#')) << '\n';
+    while (std::getline(lines, line)) {
+        const auto comment = line.find('#');
+        if (comment != std::string::npos) {
+            std::istringstream header(line.substr(comment + 1));
+            std::string token;
+            while (header >> token)
+                if (token == "UNITS:"
+                    && (!(header >> token) || token != "metal"))
+                    throw std::invalid_argument(
+                        "Tersoff: supply a metal parameter file (UNITS: metal, "
+                        "eV and angstrom)");
+            line.resize(comment);
+        }
+        records << line << '\n';
+    }
     while (records >> i) {
         double a[14];
         if (!(records >> j >> k))
