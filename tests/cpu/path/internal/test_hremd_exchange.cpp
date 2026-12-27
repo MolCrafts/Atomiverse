@@ -22,12 +22,18 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance) {
         return 0.5 * k * x * x;
     };
     a.meta.get(kEnergy) = b.meta.get(kEnergy) = 2;
+    a.meta.set(kThermostatEnergy, 3.);
+    b.meta.set(kThermostatEnergy, -2.);
+    auto refresh = [](int, cpu::Frame& frame) {
+        double v = frame.span(kAtom_vx)[frame.span(kAtom_tag)[0] == 73 ? 0 : 1];
+        frame.meta.get(kKinetic) = 0.5 * v * v;
+    };
     int attempts = 0, accepts = 0;
     // Delta U = 4.5. The first draw rejects, the second accepts.
     for (double draw : {0.5, 0.001}) {
         exchange::hremd_exchange_round(
-            band, 1., true, energy, nullptr, [draw] { return draw; }, attempts,
-            accepts);
+            band, 1., true, energy, nullptr, [draw] { return draw; }, refresh,
+            attempts, accepts);
         EXPECT_NEAR(a.meta.get(kEnergy), energy(a, 1, nullptr), 1e-12);
         EXPECT_NEAR(b.meta.get(kEnergy), energy(b, 4, nullptr), 1e-12);
         EXPECT_DOUBLE_EQ(a.span(kAtom_x)[0], draw == 0.5 ? 2 : 1);
@@ -36,7 +42,9 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance) {
     }
     EXPECT_EQ(attempts, 2);
     EXPECT_EQ(accepts, 1);
-    EXPECT_EQ(f.nlocal(), 2);
+    EXPECT_EQ(a.nlocal(), 2);
+    EXPECT_DOUBLE_EQ(a.meta.get(kConserved), 0.5 + 24.5 + 3.);
+    EXPECT_DOUBLE_EQ(b.meta.get(kConserved), 8. + 12.5 - 2.);
 }
 
 TEST(HRemdExchange, OrderedOutputPreservesLiveReplicaOrder) {

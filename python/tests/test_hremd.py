@@ -48,6 +48,17 @@ def test_run_energy_and_replay(dt, steps, accepted):
         r = math.hypot(*(math.remainder(np.diff(atoms[a])[0], 30) for a in "xyz"))
         energy = frame.meta["energy"]
         assert energy == pytest.approx(0.5 * (r - 4) ** 2, abs=1e-12, rel=1e-12)
+        if accepted:
+            m = frame.meta
+            assert sum(m["stress"][:3]) == pytest.approx(
+                -r * (r - 4), abs=1e-12, rel=1e-12
+            )
+            assert sum(m["stress_kinetic"][:3]) == pytest.approx(
+                2 * m["kinetic"], abs=1e-12, rel=1e-12
+            )
+            assert m["conserved"] == pytest.approx(
+                energy + m["kinetic"] + m["thermostat_energy"], abs=1e-12, rel=1e-12
+            )
         results.append((r, energy))
     assert results[0] == results[1]
 

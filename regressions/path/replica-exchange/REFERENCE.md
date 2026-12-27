@@ -231,6 +231,14 @@ With three replicas the even/odd schedule attempts (0,1) on even rounds and
 (1,2) on odd ones, so over `n_ex` rounds each edge is tried `n_ex/2` times and
 every round attempts exactly one edge.
 
+### Soft-core driver replay
+
+Compile `check_hremd_soft.cpp` as a C++20 executable linked to `atomiverse`
+with MD, path, potentials and Evaluate enabled. Run it without arguments.
+The two-atom PairLJSoft ladder evaluates cross energies with independent
+Evaluate calls. Four rounds must attempt at least two exchanges and return
+two atoms.
+
 ### Public harmonic replay
 
 From the repository root with the MD and path modules installed, run

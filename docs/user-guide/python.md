@@ -2309,7 +2309,10 @@ print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"
 Each call starts with even pairs such as (0, 1) and (2, 3), then alternates
 with odd pairs such as (1, 2). Counters accumulate across calls. The Frame receives
 slot zero's coordinates in input tag order and its potential energy under
-`lambdas[0]`, including after a swap. Replica velocities stay internal.
+`lambdas[0]`, including after a swap. On acceptance, the virial and kinetic
+tensor describe the incoming configuration. The bath keeps its accumulated
+heat, so `conserved` equals `energy + kinetic + thermostat_energy`.
+Replica velocities stay internal.
 Continue on that unchanged Frame or construct a new ladder for new inputs.
 
 ## Free and trapped ring polymers

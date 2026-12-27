@@ -166,7 +166,11 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges) {
         built_ = true;
         internal::hremd_exchange_round(
             *band_, beta, r % 2 == 0, energy_fn_, energy_user_,
-            [&] { return u01(exchange_rng_); }, attempts_, accepts_);
+            [&] { return u01(exchange_rng_); },
+            // MD setup refreshes the force, virial, energy components and
+            // post-CSVR kinetic tensor without advancing either bath.
+            [&](int slot, Frame& f) { programs_[slot]->run(f, 0); }, attempts_,
+            accepts_);
     }
     auto ordered = internal::ordered_output(*band_, frame);
     if (ordered.empty())
