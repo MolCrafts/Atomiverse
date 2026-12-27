@@ -19,6 +19,7 @@ class BondPass final : public Driver<ATV::evaluate::Phase> {
         on(ATV::evaluate::Phase::prepare).add(ZeroEnergy{}, -999);
         on(ATV::evaluate::Phase::prepare).add(ZeroStress{}, -998);
         set_evaluator(BondHarmonic{K, r0});
+        build();
     }
     using Driver::setup_pass;
     using Driver::teardown_pass;
