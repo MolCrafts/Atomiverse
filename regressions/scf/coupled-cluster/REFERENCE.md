@@ -438,6 +438,40 @@ print(e_corr)   # -0.049438563031963
 - all three paths report `converged == true`; runs in < 60 s; no live third-party call.
 
 
+## Python restricted CC2 on H₂ and water
+
+The public cases in `benchmarks/scf/bench_cc2.py` and
+`python/tests/test_hf_bindings.py` use the geometries below. Reproduce the
+PySCF 2.15.1 pins with one thread from the repository root.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for geom in h2 water; do
+    for mode in --cc2-diis --no-cc2-diis; do
+        python tools/pyscf_oracle/pin_scf.py cc2 --geom "$geom" --basis sto-3g --cart --conv-tol 1e-12 "$mode"
+    done
+done
+python tools/pyscf_oracle/pin_scf.py mp2 --geom water --basis sto-3g --cart --conv-tol 1e-12
+```
+
+Neutral singlets, all electrons, Cartesian STO-3G. RHF uses the one-electron
+guess, energy and gradient thresholds of 1e-12 and 1e-8, and 200 cycles.
+PySCF `cc.rccsd.RCCSD` with `cc2=True` uses 100 cycles and 1e-12 for
+both the energy change and packed amplitude increment norm. DIIS space
+is eight. All calculations converged. Energies are in Hartree.
+
+| Input | Update | RHF cycles | CC2 cycles | RHF | Correlation | Total |
+|---|---|---:|---:|---:|---:|---:|
+| h2 | DIIS | 1 | 1 | -1.1167593073964255 | -0.013138073589533015 | -1.1298973809859585 |
+| h2 | Jacobi | 1 | 1 | -1.1167593073964255 | -0.013138073589533015 | -1.1298973809859585 |
+| water | DIIS | 8 | 48 | -74.96302313846289 | -0.035668770408161674 | -74.99869190887105 |
+| water | Jacobi | 8 | 30 | -74.96302313846289 | -0.035668770408125036 | -74.99869190887101 |
+
+Compare each energy within 1e-6 Ha. Water must differ from the PySCF MP2
+correlation of -0.03554565164691782 Ha by more than 1e-6 Ha. The Python
+case also checks the sum to 1e-12 Ha, the Frame total to 1e-8 eV and the
+failure of a one-cycle water solve.
+
 ## H2 CC2/STO-3G — correlation + total energy pin
 
 Closed-shell **CC2** on H₂ / STO-3G. Product API: `CC2<RHF>{rhf}.run(frame)`

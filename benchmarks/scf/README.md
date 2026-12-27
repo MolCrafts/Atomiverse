@@ -113,6 +113,13 @@ all-electron canonical MP3. It compares the RHF, total, correlation, second-orde
 and third-order energies against PySCF RHF and MO integrals with the NumPy
 [spatial MP3 diagram sum](../../tools/pyscf_oracle/mp3.py).
 
+`--method cc2` runs fresh RHF and restricted CC2 with DIIS and Jacobi
+updates on H₂, water and chains of eight and sixteen waters. It checks the
+RHF, correlation and total energies against PySCF `rccsd.RCCSD` with
+`cc2=True` to 1e-6 Ha. Both methods use Cartesian STO-3G and a 100-cycle
+amplitude cap. Atomiverse tests the maximum amplitude change at 1e-12.
+PySCF tests the packed increment norm and energy change at 1e-12.
+
 `--method selected-ci` compares fresh RHF and one adaptive CI root with
 PySCF. Acceptance covers the six [selection and pruning pairs](../../tools/pyscf_oracle/inputs/selected_ci.json)
 on H₂, H₆ and H₈. The energy tolerance is 1e-8 Ha and both ordered mask
