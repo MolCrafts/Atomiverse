@@ -37,7 +37,9 @@ secants. A forward cursor locates successive nodes in O(N + M) total time.
 
 Store E and G = F/r with their forward differences at each interval.
 For q = r² in the active range, k = floor((q − q₀)/Δ) and
-t = (q − qₖ)/Δ. The two independent linear interpolants yield energy
+t = (q − qₖ)/Δ. The cutoff itself is excluded. If rounding maps an
+interior distance to the final node, use the last interval (k = M − 2).
+The two independent linear interpolants yield energy
 w(Eₖ + tΔEₖ) and force w(Gₖ + tΔGₖ)(rᵢ − rⱼ) for shell weight w.
 This takes constant work per neighbor. The off-knot case distinguishes
 this rule from dividing an interpolated radial force by r.

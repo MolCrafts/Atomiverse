@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 
 #include "atomiverse/cpu/potentials/pair_table.h"
@@ -64,6 +65,21 @@ TEST(PairTable, LaunchResamplesClampedCubicsAtInternalNodes) {
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, 8);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 12);
+}
+
+TEST(PairTable, LaunchIncludesLastRepresentableDistanceBelowCutoff) {
+    PairTable pair({0.5, 3}, {1, 1}, {0, 0}, 10);
+    for (double r : {std::nextafter(3., 0.), 3.}) {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_x)[1] = r;
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        EXPECT_EQ(energy, r < 3 ? 1 : 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+    }
 }
 
 TEST(PairTable, LaunchSelectsReversedTypeAndExcludesAtPairCutoff) {

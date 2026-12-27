@@ -45,15 +45,15 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs,
     grids_.resize(width_ * width_);
     for (const auto& [key, samples] : coeffs) {
         auto [i, j] = key;
-        grids_[i * width_ + j] = grids_[j * width_ + i] =
-            append(samples, length);
+        grids_[i * width_ + j] = grids_[j * width_ + i] = append(samples);
         const auto& grid = grids_[i * width_ + j];
         common_grid_ &= grid.inner == grids_.front().inner
                         && grid.outer == grids_.front().outer;
     }
 }
 
-PairTable::Grid PairTable::append(const Samples& samples, int length) {
+PairTable::Grid PairTable::append(const Samples& samples) {
+    const int length = bins_ + 1;
     const auto& [radii, e, f, cut, slope, rsq] = samples;
     const auto n = radii.size();
     if (n < 2 || e.size() != n || f.size() != n)
@@ -208,12 +208,13 @@ void PairTable::launch(const LaunchContext& ctx) {
                 const auto& grid = Common ? shared : pair;
                 if (!Common && q >= grid.outer)
                     return {};
-                const double u = (q - grid.inner) * grid.inverse;
-                if (!(q >= grid.inner && u < bins)) {
+                if (!(q >= grid.inner)) {
                     invalid.store(true, std::memory_order_relaxed);
                     return {};
                 }
-                const int k = static_cast<int>(u);
+                // Inside the cutoff, rounding can still put u on the last node.
+                const double u = (q - grid.inner) * grid.inverse;
+                const int k = std::min(static_cast<int>(u), bins - 1);
                 const double t =
                     (q - (grid.inner + k * grid.step)) * grid.inverse;
                 const auto& v = data[pair.offset + k];

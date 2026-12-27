@@ -84,7 +84,7 @@ class PairTable final : public Potential, public NeighborConsumer {
         double inner, outer, step, inverse;
         std::size_t offset;
     };
-    Grid append(const Samples& samples, int length);
+    Grid append(const Samples& samples);
     AccReal cutoff_ = 0;
     std::vector<Grid> grids_;
     std::vector<Interval> intervals_;
