@@ -483,3 +483,48 @@ Derived quantities are **Observer** components that any driver can carry: radial
 distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
+
+## Finding a barrier with climbing-image NEB
+
+This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
+using six images. The initial interpolation misses the saddle at 2 Å.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondClass2, BondClass2Coeff
+from atomiverse.path import NEB
+
+
+def endpoint(r):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+    atoms.insert("x", np.array([-r / 2, r / 2]))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band.run(endpoint(1), max_iter=250)
+if not band.converged:
+    raise RuntimeError("The band needs more iterations")
+saddle = band.images[band.climbing_image]
+print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+The endpoints stay fixed. Each image contains the physical energy and
+**projected** forces at the last evaluated positions. Inspect `converged`
+even when `run` returns the full budget. With `climbing=False` the band
+can converge with the saddle between images, underestimating the barrier.
