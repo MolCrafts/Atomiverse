@@ -262,6 +262,22 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid) {
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
         0;
     frame.box = cpu::Box::cubic(4);
+    PWSetup automatic;
+    PWWorkspace automatic_ws;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic,
+                     automatic_ws);
+    const auto& gv = automatic.gv0;
+    for (int axis = 0; axis < 3; ++axis) {
+        SCOPED_TRACE(axis);
+        std::array grid{gv.nx, gv.ny, gv.nz};
+        grid[axis] -= 2;
+        ASSERT_GT(grid[axis], 0);
+        PWSetup setup;
+        PWWorkspace workspace;
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1,
+                                      setup, workspace, grid),
+                     std::invalid_argument);
+    }
     for (int extent : {0, 2, 17, 10000000}) {
         PWSetup setup;
         PWWorkspace workspace;
@@ -287,6 +303,12 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
     setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid,
                      explicit_ws, {16, 18, 20});
     EXPECT_TRUE(explicit_grid.gv0.explicit_fft_grid);
+    EXPECT_EQ((std::array{explicit_grid.gv0.nx, explicit_grid.gv0.ny,
+                          explicit_grid.gv0.nz}),
+              (std::array{16, 18, 20}));
+    EXPECT_EQ((std::array{explicit_ws.fft_nx, explicit_ws.fft_ny,
+                          explicit_ws.fft_nz}),
+              (std::array{16, 18, 20}));
     EXPECT_EQ(explicit_ws.nr, 16 * 18 * 20);
     EXPECT_EQ(explicit_grid.gv0.count(), automatic.gv0.count());
 
@@ -298,6 +320,11 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid) {
     setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5,
                                  1, sample, sample_ws);
     EXPECT_TRUE(sample.gv0.explicit_fft_grid);
+    EXPECT_EQ((std::array{sample.gv0.nx, sample.gv0.ny, sample.gv0.nz}),
+              (std::array{16, 18, 20}));
+    EXPECT_EQ(
+        (std::array{sample_ws.fft_nx, sample_ws.fft_ny, sample_ws.fft_nz}),
+        (std::array{16, 18, 20}));
     EXPECT_EQ(sample_ws.nr, explicit_ws.nr);
 }
 
