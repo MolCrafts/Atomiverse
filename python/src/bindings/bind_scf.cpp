@@ -59,6 +59,7 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "npa.h"
 #include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
@@ -727,6 +728,15 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+    bind_npa<ATV::cpu::scf::NPA>(rhf);
+    rhf.def_prop_rw(
+        "conv_tol_dm",
+        [](const MethodHandle<RHF>& self) { return self.method.conv_tol_dm; },
+        [](MethodHandle<RHF>& self, double value) {
+            self.method.conv_tol_dm = value;
+        },
+        "Maximum Frobenius norm of the total AO density change in electrons. "
+        "Zero (default) disables the additional convergence check.");
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
@@ -1520,6 +1530,7 @@ void bind_scf(nb::module_& m) {
         "Return this UHF instance and enable excited-state Löwdin charge and "
         "spin for subsequent delta_scf calls. Pass False to disable.");
     bind_single_point(uhf);
+    bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(

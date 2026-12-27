@@ -93,6 +93,66 @@ unconverged solve raises `RuntimeError`. See the
 
 ## Spin-conserving UHF excitations
 
+Natural population analysis runs the borrowed molecular RHF or UHF
+reference and writes one row per atom. Use an all-electron basis
+without ghost centers. NPA accepts only s, p, d and f shells. A basis
+containing g or higher shells is excluded even when HF supports it.
+CUDA UHF further requires STO-3G with only s and p shells on every atom.
+CUDA restricted NPA starts from a projected MINAO density for uniform
+s/p shells with tabulated elements. Other restricted cases start from
+the core Hamiltonian. Restricted CUDA NPA caps the orbital gradient
+at 1e-8 and uses one shared population per spin, giving exactly zero spin.
+
+For a matched restricted calculation, use `hf = scf.RHF("STO-3G", tol=1e-12)`
+with `hf.conv_tol_grad = 1e-8` and `hf.conv_tol_dm = 1e-12` before
+`hf.npa(frame)`. The latter requires the Frobenius norm of the change in
+total AO density below the specified limit in electrons. Zero disables
+this extra check by default. CUDA RHF already checks density against
+`tol`.
+
+CUDA NPA skips force assembly even when the reference has `compute_force`
+enabled. Existing force columns on the host Frame keep their previous
+values. CUDA UHF also releases the converged reference after NPA.
+Call `uhf.run(frame)` again before a response calculation that needs it.
+
+Population and alpha minus beta spin are in electrons. Charge uses the
+Frame charge unit. Repeating NPA on the same Frame replaces all three
+columns after a successful solve, including when the geometry needs
+unit conversion. A deficient overlap or an ambiguous shell partition
+raises an exception. See the [tested bases and references](../roadmap/multiscale.md#1-atomic-charges).
+
+This CUDA example prints the oxygen charge of the OH doublet.
+
+```cpp
+#include "atomiverse/cuda/scf/npa.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame oh(2);
+    oh.box = cpu::Box::cubic(40);
+    oh.span(kAtom_atomic_number)[0] = 8;
+    oh.span(kAtom_atomic_number)[1] = 1;
+    oh.span(kAtom_mass)[0] = 15.999;
+    oh.span(kAtom_mass)[1] = 1.008;
+    oh.span(kAtom_z)[1] = 0.96966;
+    cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
+    cuda::scf::NPA{hf}.run(oh);
+    std::cout << oh.span(cpu::scf::kNpaCharge)[0] << '\n';
+}
+```
+
+::: ATV::cpu::scf::NPA
+
+::: ATV::cuda::scf::NPA
+
+::: ATV::cpu::scf::kNpaPopulation
+
+::: ATV::cpu::scf::kNpaCharge
+
+::: ATV::cpu::scf::kNpaSpin
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.

@@ -29,7 +29,7 @@ namespace {
 constexpr int kThreads = 256;
 // Above one warp, batched syevj downloads the off-diagonal norm and
 // synchronizes the stream between sweeps on CUDA 13.
-constexpr int kLibraryLimit = 32;
+constexpr int kLibraryLimit = EigenSolver::library_limit;
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 constexpr int kMaxSweeps = 100;
@@ -66,7 +66,8 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n,
 /// pair. Barriers separate every round. CUB owns reductions and final sorting.
 /// Each block replicates the small rotation table before any tile changes.
 __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
-                                     double* eig, int n, int* status) {
+                                     double* eig, int n, int* status,
+                                     bool sorted) {
     using Reduce = cub::BlockReduce<double, kThreads>;
     using Sort = cub::BlockRadixSort<double, kThreads, 1, int>;
     __shared__ union {
@@ -252,6 +253,11 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     grid.sync();
     if (*status != 0)
         return;
+    if (!sorted) {
+        if (rank < n)
+            eig[tid] = key[0];
+        return;
+    }
     Sort(storage.sort).Sort(key, column);
     permutation[tid] = column[0];
     if (rank < n)
@@ -269,6 +275,33 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
 }
 } // namespace
 
+int EigenSolver::jacobi_blocks(int n) {
+    int device = 0, sms = 0, per_sm = 0;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        &per_sm, cyclic_jacobi_kernel, kThreads, 0));
+    const int tiles = (n * n + kThreads - 1) / kThreads;
+    const int blocks = std::min({tiles, sms * per_sm, kThreads});
+    if (!blocks)
+        throw std::runtime_error("No resident blocks for SCF Jacobi");
+    return blocks;
+}
+void EigenSolver::launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,
+                                int blocks, double* work, int* status,
+                                bool sorted) {
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    void* args[] = {&ws.H, &work, &ws.C, &ws.eig, &ws.n, &status, &sorted};
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+        reinterpret_cast<void*>(cyclic_jacobi_kernel), blocks, kThreads, args,
+        0, stream));
+#else
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(cyclic_jacobi_kernel, blocks,
+                                               kThreads, args, 0, stream));
+#endif
+}
 void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
     if (d_info_)
         throw std::logic_error("CUDA SCF eigensolver: build called twice");
@@ -317,16 +350,7 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
                 static_cast<std::size_t>(library_work_elements_)
                 * sizeof(double);
         } else {
-            int device = 0, sms = 0, per_sm = 0;
-            ATV_CUDA_CHECK(cudaGetDevice(&device));
-            ATV_CUDA_CHECK(cudaDeviceGetAttribute(
-                &sms, cudaDevAttrMultiProcessorCount, device));
-            ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                &per_sm, cyclic_jacobi_kernel, kThreads, 0));
-            const int tiles = (n_ * n_ + kThreads - 1) / kThreads;
-            jacobi_blocks_ = std::min({tiles, sms * per_sm, kThreads});
-            if (!jacobi_blocks_)
-                throw std::runtime_error("No resident blocks for SCF Jacobi");
+            jacobi_blocks_ = jacobi_blocks(n_);
             device_work_bytes_ = (n_ * n_ + jacobi_blocks_) * sizeof(double);
         }
         if (device_work_bytes_ > 0)
@@ -390,15 +414,8 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
                          "cusolverDnDsyevd");
         }
     } else {
-        void* args[] = {&ws.H, &d_work_, &ws.C, &ws.eig, &n_, &status};
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
-            reinterpret_cast<void*>(cyclic_jacobi_kernel), jacobi_blocks_,
-            kThreads, args, 0, stream));
-#else
-        ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
-            cyclic_jacobi_kernel, jacobi_blocks_, kThreads, args, 0, stream));
-#endif
+        launch_jacobi(ctx, ws, jacobi_blocks_, static_cast<double*>(d_work_),
+                      status, true);
     }
 }
 

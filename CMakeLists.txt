@@ -892,6 +892,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/gradient.cpp
 
         src/cpu/scf/mp2.cpp
+        src/cpu/scf/npa.cpp
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
@@ -953,6 +954,7 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
+            src/cuda/scf/npa.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
