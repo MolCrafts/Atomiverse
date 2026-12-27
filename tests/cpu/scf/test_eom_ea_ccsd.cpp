@@ -13,14 +13,14 @@ class EomEa : public testing::Test {
 };
 
 TEST_F(EomEa, ApplyContractsIncomingHoleAndKeepsOrderedParticles) {
-    // Only Loo[0,1] is nonzero off the diagonal. Input (0,0,1)
-    // couples to (1,0,1) but not (1,1,0).
+    // Loo[0,1] = 1 cancels the Wovov contribution at (1,0,1).
+    // Exchange through Wovvo contributes +1 at (1,1,0).
     s(0, 0) = 1;
     eri(0, 2, 0, 1) = 1;
     Operator op(eri, s, t, eps);
     Operator::Vector x(10);
     x[3] = 1;
-    EXPECT_EQ(op.apply(x), (Operator::Vector{0, 0, 0, 9, 0, 0, 0, -1, 0, 0}));
+    EXPECT_EQ(op.apply(x), (Operator::Vector{0, 0, 0, 9, 0, 0, 0, 0, 1, 0}));
 }
 TEST_F(EomEa, DiagonalMatchesActionOnEveryCoordinate) {
     for (size_t i = 0; i < eri.size(); ++i)
