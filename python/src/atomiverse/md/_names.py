@@ -12,7 +12,6 @@ from ._sites import VirtualSites as VirtualSites
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
-ClassicalPolarization = _cpp.ClassicalPolarization
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
 FixGravity = _cpp.FixGravity
