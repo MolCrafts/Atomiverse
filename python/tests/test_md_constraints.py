@@ -72,7 +72,7 @@ def test_rattle_projects_before_forces_and_continues(bonded_frame, device):
         with pytest.raises(ValueError, match="integration precision floor"):
             md.set_observer(FixRattle(.001, tolerance=1e-12))
         fix = FixRattle(.001)
-        tolerance = 64 * np.finfo(np.float32).eps
+        tolerance = 64 * _cpp._CudaMD._integration_epsilon
     else:
         tolerance = 1e-12
         fix = FixRattle(.001, tolerance=tolerance)
@@ -95,6 +95,6 @@ def test_rattle_projects_before_forces_and_continues(bonded_frame, device):
                 # Force kernels see only the primary FP32 coordinate, even in
                 # mixed mode. Allow for rounding in the LJ powers and sum.
                 dx = float(np.float32(x[1, 0])) - 1.
-                force_rtol = 32 * np.finfo(np.float32).eps
+                force_rtol = 32 * _cpp._CudaMD._force_epsilon
             expected = sum(24 * dx * (2 / q**7 - 1 / q**4) for q in (1 + dx**2, 2 + dx**2))
             assert np.asarray(atoms["fx"])[order[1]] == pytest.approx(expected, rel=force_rtol)
