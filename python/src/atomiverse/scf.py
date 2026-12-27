@@ -303,6 +303,9 @@ from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
+if hasattr(_cpp, "QmmmMechanical"):
+    QmmmMechanical = _cpp.QmmmMechanical
+    __all__.append("QmmmMechanical")
 
 class TDA(_cpp.TDA):
     """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
