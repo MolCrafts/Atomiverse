@@ -122,21 +122,3 @@ and storage retain the dense costs above.
 {"pyscf": "2.15.1", "case": "asymmetric", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -76.0078188581466, "atoms": ["O", "H", "H"], "alpha": [4.487690463952999, 0.25706630577355505, 0.2552432302734504], "beta": [4.487690463952999, 0.25706630577355505, 0.2552432302734504], "population": [8.975380927905999, 0.5141326115471101, 0.5104864605469008], "charge": [-0.9753809279060004, 0.4858673884528898, 0.48951353945309917], "spin": [0.0, 0.0, 0.0], "residual": [8.881784197001252e-15, -1.1435297153639112e-14, 0.0], "orth": 2.4160118725288917e-14}
 {"pyscf": "2.15.1", "case": "permuted", "method": "RHF", "guess": "minao", "tol": 1e-12, "grad": 1e-08, "restored": true, "converged": true, "energy_Ha": -76.00781885814669, "atoms": ["H", "O", "H"], "alpha": [0.25524323027387774, 4.48769046395225, 0.257066305773871], "beta": [0.25524323027387774, 4.48769046395225, 0.257066305773871], "population": [0.5104864605477555, 8.9753809279045, 0.514132611547742], "charge": [0.4895135394522445, -0.9753809279045029, 0.48586738845225796], "spin": [0.0, 0.0, 0.0], "residual": [-3.552713678800501e-15, -4.440892098500626e-16, 0.0], "orth": 1.8962706345835104e-14}
 ```
-
-### Direct s/p primitive contraction
-
-For an unraised quartet the Coulomb Gaussian transform with Boys variable
-\(x=t^2\) leaves at most four linear Cartesian factors. Write \(g,h\) for
-the pair exponent sums, \(P,Q\) for the product centers and \(D=g+h\).
-Completing the square shifts the two means by \(-hx(P-Q)/D\) and
-\(gx(P-Q)/D\). Per axis the variances become \((1-hx/D)/(2g)\) and
-\((1-gx/D)/(2h)\), with covariance \(x/(2D)\) between electrons.
-Different axes are independent. An s factor is one.
-
-Wick's formula gives the product of the two within-pair second moments,
-plus each cross covariance times the two remaining means, plus the two
-possible products of cross covariances. Integrating each power \(x^m\)
-gives the same Boys moment \(F_m(gh|P-Q|^2/D)\) as the Hermite recurrence.
-This replaces the indexed recurrence tables with constant scalar work per
-primitive quartet, retaining the Gaussian prefactor and screening. Raised
-derivative integrals still use the general recurrence.
