@@ -1977,12 +1977,13 @@ void bind_scf(nb::module_& m) {
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
-        [](MethodHandle<UKS>& self, nb::handle frame, int from, int to) {
+        [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
             {
                 nb::gil_scoped_release release;
+                self.completed = false;
                 result = self.method.delta_scf(work, from, to);
             }
             self.mark_completed();
@@ -1999,6 +2000,10 @@ void bind_scf(nb::module_& m) {
         uks.def_prop_ro(
             name,
             [spin](const MethodHandle<UKS>& self) {
+                if (!self.completed || !self.method.has_result()
+                    || !self.method.converged())
+                    throw std::runtime_error(
+                        "UKS occupations require a converged result");
                 const auto& f = self.method.determinant().occupations(spin);
                 return to_vector_array({f.data(), f.size()});
             },
