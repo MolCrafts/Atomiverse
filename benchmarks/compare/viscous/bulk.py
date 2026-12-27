@@ -15,7 +15,7 @@ GAMMA = 0.4
 SCALE = 1.5
 
 
-def lammps_run(types, x, v):
+def lammps_run(types, x, v, *, fix=f"fix drag all viscous {GAMMA} scale 2 {SCALE}"):
     from lammps import lammps
 
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
@@ -40,14 +40,14 @@ timestep {DT}
         if created != N:
             raise RuntimeError(f"LAMMPS created {created} atoms, expected {N}")
         sim.command("fix step all nve")
-        sim.command(f"fix drag all viscous {GAMMA} scale 2 {SCALE}")
+        sim.commands_string(fix)
         sim.command("run 0 post no")
         start = perf_counter()
         sim.command(f"run {STEPS} post no")
         return perf_counter() - start, sim.get_thermo("pe")
 
 
-def cpu_run(types, x, v):
+def cpu_run(types, x, v, *, evaluator=None):
     import molpy
     from atomiverse.md import MD, FixViscous
     from atomiverse.neighbor import NeighborList
@@ -67,7 +67,9 @@ def cpu_run(types, x, v):
     sim = MD(device="cpu", units="lj", dt=DT)
     sim.set_neighbor(NeighborList(2.5, 0.3))
     sim.set_evaluator(LJCut(1, 1, 2.5, energy_shift=False))
-    sim.set_evaluator(FixViscous(GAMMA, scales={2: SCALE}))
+    sim.set_evaluator(
+        FixViscous(GAMMA, scales={2: SCALE}) if evaluator is None else evaluator
+    )
     sim.run(frame, 0)
     start = perf_counter()
     sim.run(frame, STEPS)

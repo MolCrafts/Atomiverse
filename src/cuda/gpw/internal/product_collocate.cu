@@ -6,7 +6,6 @@
 /// the storage index into the primary cell (cuda-gpw-product-collocate-pbc).
 /// Non-periodic: full-grid raw continuous formula (tests / foothold).
 #include "product_window.cuh"
-#include "scatter_sum.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -59,19 +58,20 @@ collocate_products_fullgrid_kernel(const DeviceProduct* __restrict__ prods,
 }
 
 struct DensityScatter {
-    ScatterSum rho;
+    double* rho;
     double weight;
 
     __device__ void operator()(long i, double shape) {
         const double value = weight * shape;
         if (value != 0.0)
-            rho.add(i, value);
+            atomicAdd(rho + i, value);
     }
 };
 
 __global__ void
 collocate_products_sphere_kernel(const DeviceProduct* __restrict__ products,
-                                 CollocateGridDesc grid, ScatterSum rho) {
+                                 CollocateGridDesc grid,
+                                 double* __restrict__ rho) {
     const DeviceProduct product = products[blockIdx.x];
     if (product.weight == 0.0)
         return;
@@ -111,7 +111,7 @@ __global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
 
 void collocate_products(const CollocateGridDesc& grid,
                         const DeviceProduct* d_prods, int nprod, double* d_rho,
-                        cudaStream_t stream, unsigned long long* fraction) {
+                        cudaStream_t stream) {
     if (nprod <= 0)
         return;
     const long ntot = grid.npts();
@@ -123,11 +123,8 @@ void collocate_products(const CollocateGridDesc& grid,
         if (!(window_grid.eps_win > 0.0))
             window_grid.eps_win = 1e-14;
         collocate_products_sphere_kernel<<<nprod, kProductWindowBlock, 0,
-                                           stream>>>(
-            d_prods, window_grid, ScatterSum{d_rho, fraction});
-        if (fraction)
-            finish_scatter<<<(ntot + 255) / 256, 256, 0, stream>>>(
-                ScatterSum{d_rho, fraction}, ntot);
+                                           stream>>>(d_prods, window_grid,
+                                                     d_rho);
     } else {
         constexpr int kBlock = 256;
         const int grid_dim =

@@ -63,6 +63,7 @@
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_force_projection.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
@@ -104,6 +105,7 @@
 #include "atomiverse/cpu/observe/species_density_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "charging_work.h"
 #include "dfield.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
@@ -891,18 +893,8 @@ void bind_md(nb::module_& m) {
             "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
             "engineering rate [1/time], direction 0..5, chain length tchain.");
 
-    nb::class_<cpu::electrodes::ChargingWork>(
-        m, "ChargingWork",
-        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
-        "solving charges. Supply unique electrode_types (atoms.type_id) and "
-        "matching potential_V in volts. Unlisted types contribute zero. "
-        "Requires "
-        "atoms.charge in e, metal units and a local run.")
-        .def(nb::init<std::vector<int>, std::vector<double>>(),
-             nb::arg("electrode_types"), nb::arg("potential_V"))
-        .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
-                     "Charging work at the last evaluation [eV].");
-
+    ATV::python::bind_charging_work<cpu::electrodes::ChargingWork>(
+        m, "ChargingWork", "cpu");
     ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
 
     using Gravity = cpu::md::FixGravity;
@@ -1774,6 +1766,26 @@ void bind_md(nb::module_& m) {
              nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
            nb::arg("comp"), nb::keep_alive<1, 2>());
+    auto bind_projection = [&]<typename Fix>(const char* name,
+                                             const char* doc) {
+        nb::class_<Fix>(m, name, doc)
+            .def(nb::init<double, double, double, std::optional<int>>(),
+                 nb::arg("dx"), nb::arg("dy"), nb::arg("dz"),
+                 nb::arg("type_id") = nb::none())
+            .def_prop_ro("device", [](const Fix&) { return "cpu"; });
+        md.def("set_evaluator", &MdHandle::set_wall<Fix>, nb::arg("projection"),
+               nb::keep_alive<1, 2>());
+    };
+    bind_projection.operator()<cpu::md::FixLineForce>(
+        "FixLineForce",
+        "Keep force parallel to finite nonzero (dx, dy, dz) from the first "
+        "kick. Optional positive type_id selects current rows. Dimensionless "
+        "direction. Velocities are never projected.");
+    bind_projection.operator()<cpu::md::FixPlaneForce>(
+        "FixPlaneForce",
+        "Remove force parallel to finite nonzero (dx, dy, dz) from the first "
+        "kick. Optional positive type_id selects current rows. Dimensionless "
+        "normal. Velocities are never projected.");
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",
@@ -2047,6 +2059,12 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::Tersoff& term) {
+            self.set_local_evaluator(term, "tersoff");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::PairMieCut& pair) {

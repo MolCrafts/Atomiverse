@@ -282,12 +282,70 @@ if hasattr(_cpp, "_CudaMinimize"):
         with pytest.raises(ValueError, match="set_optimizer already configured"):
             opt.set_optimizer(av.CG(fixed_fletcher_reeves=True))
 
+    def test_cuda_cell_registration() -> None:
+        opt = Minimize(device="cuda")
+        with pytest.raises(TypeError, match="StressConverged"):
+            opt.add_criterion(av.PressureConverged())
+        with pytest.raises(ValueError, match="at least one axis"):
+            opt.add_criterion(
+                av.StressConverged(check_x=False, check_y=False, check_z=False)
+            )
+        opt.add_criterion(av.StressConverged())
+        opt.set_optimizer(
+            av.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False)
+        )
+        opt.set_evaluator(BondHarmonic([2.0], [2.25]))
+        with pytest.raises(ValueError, match="active axis"):
+            opt.run(_periodic_bond(), 1)
+
+
+def _periodic_bond(axis="x") -> molpy.Frame:
+    frame = _dimer_frame(0, 16)
+    np.asarray(frame["atoms"][axis])[1] = 14
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
+@pytest.mark.parametrize("axis", "xyz")
+@pytest.mark.parametrize("relax", [False, True])
+@pytest.mark.parametrize("check", [False, True])
+def test_anisotropic_periodic_bond(device, axis, relax, check):
+    """The 2 Å minimum image gives axial virial 2 and uncapped strain 1/16."""
+    frame = _periodic_bond(axis)
+    opt = Minimize(device=device, units="lj")
+    opt.set_optimizer(
+        av.AnisotropicCellRelax(
+            alpha0=256, max_scale=0.125, bulk_mod=2, **{f"relax_{axis}": relax}
+        )
+    )
+    opt.set_evaluator(BondHarmonic([2.0], [2.25]))
+    opt.add_criterion(av.StressConverged(stol=1e-12, **{f"check_{axis}": check}))
+    result = opt.run(frame, 1)
+    edges = [16] * 3
+    virial = [0.0] * 6
+    index = "xyz".index(axis)
+    edges[index] = 17 if relax else 16
+    virial[index] = 1.0625 if relax else 2
+    np.testing.assert_array_equal(frame.box.lengths, edges)
+    np.testing.assert_array_equal(frame.meta["stress"], virial)
+    assert result.converged is (not check)
+    assert result.iterations == 1
+
 
 if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
 
     @pytest.mark.parametrize("method", ["AM1", "RM1", "MNDO", "PM3"])
     @pytest.mark.parametrize("optimizer_first", [True, False])
-    @pytest.mark.parametrize("optimizer", [av.CG(fixed_fletcher_reeves=True), av.FIRE()])
+    @pytest.mark.parametrize(
+        "optimizer",
+        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax()],
+    )
     def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
         from atomiverse.minimizer import SteepestDescent
 

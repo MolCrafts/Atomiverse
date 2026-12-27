@@ -21,7 +21,7 @@ under `md`.
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |
 | Constant charge (conq) | ✓ | ✓ | Prescribed totals, mixed control and solved potentials. [Python evidence](../../regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero targets, superseded by conq |
-| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. |
+| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
 | Electrode atom forces / charging work | ✓ | ✓ | Point-ion force and applied-potential work, checked separately from Gaussian pair forces. [Evidence](../../regressions/md/electrode-observables) |

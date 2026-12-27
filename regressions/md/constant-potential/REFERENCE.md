@@ -1025,7 +1025,7 @@ pair energy, every force by tag and all six virials. FP64 tolerance is
 1e-9 relative for every nonzero value and 1e-12 absolute in the reported
 units for exact zeros.
 
-Replay the same pins through CPU Python `Evaluate` from the repository
+Replay the same pins through Python `Evaluate` from the repository
 root with the native extension, molpy and mpmath available.
 
 ```sh
@@ -1034,9 +1034,20 @@ root with the native extension, molpy and mpmath available.
  python -B regressions/md/constant-potential/gaussian-coul-python.py
 ```
 
-The replay reads the independent JSON Lines directly, checks all 22
-evaluations against the bounds above, and checks the energy difference
-against the pinned diagonal. A final isolated type outside a nonempty
+The command above defaults to CPU. To compare both devices in one process, run
+
+```sh
+(cd tools/metalwalls_oracle/inputs/metalwalls/gaussian-electrode-charge &&
+ python -B pin_gaussian_coul.py cases.json) |
+ python -B regressions/md/constant-potential/gaussian-coul-python.py both
+```
+
+Use `cuda` in place of `both` for a single GPU replay. Each device checks
+22 evaluations against the bounds above, including the energy difference
+against the pinned diagonal. The paired run also checks CUDA directly
+against CPU. The five-site plate adds a total and pair energy check at
+1.938689719471535629908 eV, with the original 1e-9 eV absolute check after
+rescaling to the historical prefactor. An isolated type outside a nonempty
 table must raise even with self energy disabled.
 
 ### Geometry — toy \(Q\) vs point-charge \(A\)

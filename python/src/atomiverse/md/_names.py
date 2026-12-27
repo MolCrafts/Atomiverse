@@ -4,6 +4,7 @@
 """
 
 from atomiverse._binding import _cpp
+from ._charging_work import ChargingWork as ChargingWork
 from ._dfield import FixDfield as FixDfield
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import FixWallLJ93 as FixWallLJ93
@@ -11,12 +12,13 @@ from ._sites import VirtualSites as VirtualSites
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
-ChargingWork = _cpp.ChargingWork  # electrode work in eV from fixed potentials [V] and current charges [e]
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
+FixLineForce = _cpp.FixLineForce
 FixOscillatingEfield = _cpp.FixOscillatingEfield
+FixPlaneForce = _cpp.FixPlaneForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake

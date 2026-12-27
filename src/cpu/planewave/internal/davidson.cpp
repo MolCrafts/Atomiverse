@@ -392,7 +392,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     // Bound the subspace: once another expansion would exceed this many
     // columns, restart from the current Ritz block and its cached images.
-    const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     auto& H_sub_vectors = applied_;
     H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
@@ -409,7 +409,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
-
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
         const auto offset = static_cast<std::size_t>(computed) * ng;
@@ -515,7 +514,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         // block forward after two corrections instead of converging empty
         // states of this temporary H. Stagnation and accepting sweeps still
         // use the full solver with independent seeds.
-        if (warm && idavid == 0)
+        if (idavid == 0)
             initial_worst = worst;
         if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
             return;
@@ -525,8 +524,20 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const int unconverged = static_cast<int>(
             std::count_if(residual_norm2.begin(), residual_norm2.end(),
                           [&](AccReal r2) { return r2 > tolerance2; }));
-        if (idavid < max_david - 1 && capacity < ng
-            && n_sub + unconverged > capacity) {
+        // A thin restart can repeatedly discard the nearby roots needed
+        // to resolve a cluster. If progress lags the geometric path to tol,
+        // retain those directions through the remaining sweeps. The basis remains
+        // bounded by the sphere and the original sweep budget.
+        const bool needs_restart = idavid < max_david - 1 && capacity < ng
+                                   && n_sub + unconverged > capacity;
+        if (needs_restart && adaptive_restart_) {
+            const AccReal fraction = AccReal(idavid) / (max_david - 1);
+            if (worst >= initial_worst
+                             * std::pow(tolerance2 / initial_worst, fraction))
+                capacity = ng;
+        }
+        // A thin restart needs no new H·ψ for its retained Ritz block.
+        if (needs_restart && capacity < ng) {
             sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
             H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
             for (int b = 0; b < nb; ++b)

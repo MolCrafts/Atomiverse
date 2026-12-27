@@ -6,7 +6,6 @@
 /// matching `cpu::linalg::RealMatrix` / `AoDiisEigenDevice::d_P()`.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
-#include "energy_sum.cuh"
 
 #include <stdexcept>
 #include <string>
@@ -144,7 +143,29 @@ scatter_acc_kernel(const DeviceProductGeom* __restrict__ geom,
     }
 }
 
-constexpr int kBlock = energy_threads;
+/// @brief Block-reduce Σ P_i M_i into d_out (atomic).
+__global__ void frobenius_kernel(const double* __restrict__ P,
+                                 const double* __restrict__ M, long n,
+                                 double* __restrict__ out) {
+    __shared__ double s[256];
+    const long i = static_cast<long>(blockIdx.x) * blockDim.x
+                   + static_cast<long>(threadIdx.x);
+    double v = 0.0;
+    if (i < n)
+        v = P[i] * M[i];
+    s[threadIdx.x] = v;
+    __syncthreads();
+    for (int stride = static_cast<int>(blockDim.x) / 2; stride > 0;
+         stride >>= 1) {
+        if (static_cast<int>(threadIdx.x) < stride)
+            s[threadIdx.x] += s[threadIdx.x + stride];
+        __syncthreads();
+    }
+    if (threadIdx.x == 0)
+        atomicAdd(out, s[0]);
+}
+
+constexpr int kBlock = 256;
 
 } // namespace
 
@@ -165,12 +186,8 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
     d_contribs_ = d_contribs;
     v_bytes_ = static_cast<size_t>(ncells) * nb * nb * sizeof(double);
     check_cuda(ATV::cuda::device_malloc(&d_V_, v_bytes_), "malloc d_V");
-    check_cuda(
-        ATV::cuda::device_malloc(
-            &d_reduce_,
-            energy_storage((static_cast<size_t>(nb) * nb + kBlock - 1) / kBlock)
-                * sizeof(double)),
-        "malloc d_reduce");
+    check_cuda(ATV::cuda::device_malloc(&d_reduce_, sizeof(double)),
+               "malloc d_reduce");
     built_ = true;
 }
 
@@ -241,11 +258,11 @@ double ProductWeightPackDevice::frobenius(const double* d_P,
     if (d_P == nullptr || d_M == nullptr)
         return 0.0;
     const long n = static_cast<long>(nb_) * static_cast<long>(nb_);
+    check_cuda(cudaMemsetAsync(d_reduce_, 0, sizeof(double), stream_),
+               "zero d_reduce");
     const int blocks = static_cast<int>((n + kBlock - 1) / kBlock);
-    energy_products<<<blocks, energy_threads, 0, stream_>>>(d_P, d_M, n,
-                                                            d_reduce_);
-    finish_energy(d_reduce_, blocks, 1.0, d_reduce_, stream_);
-    check_cuda(cudaGetLastError(), "frobenius reduction");
+    frobenius_kernel<<<blocks, kBlock, 0, stream_>>>(d_P, d_M, n, d_reduce_);
+    check_cuda(cudaGetLastError(), "frobenius_kernel");
     double h = 0.0;
     check_cuda(cudaMemcpyAsync(&h, d_reduce_, sizeof(double),
                                cudaMemcpyDeviceToHost, stream_),

@@ -1,4 +1,4 @@
-"""Run DFTB+ 26.1 on the polar multi-k deck and archive its tagged observables."""
+"""Run DFTB+ 26.1 on the polar Γ or multi-k deck and archive its tagged observables."""
 
 import argparse
 import hashlib
@@ -30,6 +30,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("executable", "sk-dir", "input", "geometry", "scratch", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument(
+        "--gamma", action="store_true", help="Pin Γ and three simple shears"
+    )
     args = parser.parse_args()
     sk = args.sk_dir.resolve()
     deck = args.input.read_text().replace("PLACEHOLDER_SK_DIR", str(sk))
@@ -77,15 +80,21 @@ def main():
                 float, processed.split("KPointsAndWeights = {")[1].split("}")[0].split()
             )
         )
-        if points != [-1 / 3, 0, 0, 1, 0, 0, 0, 1, 1 / 3, 0, 0, 1]:
+        expected = (
+            [0, 0, 0, 1]
+            if args.gamma
+            else [-1 / 3, 0, 0, 1, 0, 0, 0, 1, 1 / 3, 0, 0, 1]
+        )
+        if points != expected:
             raise ValueError(points)
         weights = list(
             map(float, re.findall(r"KWEIGHT\s+(\S+)", (work / "band.out").read_text()))
         )
-        if weights != [1 / 3] * 3:
+        nk = 1 if args.gamma else 3
+        if weights != [1 / nk] * nk:
             raise ValueError(weights)
-        eigen = tagged(tag, "eigenvalues", (48, 3, 1))
-        if tagged(tag, "filling", (48, 3, 1)) != ([2] * 32 + [0] * 16) * 3 or max(
+        eigen = tagged(tag, "eigenvalues", (48, nk, 1))
+        if tagged(tag, "filling", (48, nk, 1)) != ([2] * 32 + [0] * 16) * nk or max(
             eigen[31::48]
         ) >= min(eigen[32::48]):
             raise ValueError("Expected 32 doubly occupied bands and a common gap")
@@ -107,24 +116,32 @@ def main():
             forces_eV_A=[x * HA / BOHR for x in forces],
             stress_eV_A3=[x * HA / BOHR**3 for x in stress],
         )
-        # Give Gamma half the weight instead of a third.
-        wrong = re.sub(r"(?m)^\s*0\s+0 0 1$", "    0 0 0 2", deck)
-        wrong_tag, _ = solve(wrong, geometry)
-        record["wrong_weights_eV"] = tagged(wrong_tag, "mermin_energy", ())[0] * HA
-        # Generate independent xy strain decks at fixed fractional positions.
-        for mode in ("simple", "symmetric"):
+        if args.gamma:
+            strains = ("simple_xy", "simple_xz", "simple_yz")
+        else:
+            # Give Gamma half the weight instead of a third.
+            wrong = re.sub(r"(?m)^\s*0\s+0 0 1$", "    0 0 0 2", deck)
+            wrong_tag, _ = solve(wrong, geometry)
+            record["wrong_weights_eV"] = tagged(wrong_tag, "mermin_energy", ())[0] * HA
+            strains = ("simple_xy", "symmetric_xy")
+        for mode in strains:
+            i, j = ("xyz".index(axis) - 3 for axis in mode[-2:])
             energies = []
             for h in (-1e-4, 1e-4):
                 lines = geometry.splitlines()
-                for i in range(2, len(lines)):
-                    row = lines[i].split()
-                    x, y = map(float, row[-3:-1])
-                    dx, dy = (h * y, 0) if mode == "simple" else (h * y / 2, h * x / 2)
-                    row[-3:-1] = [str(x + dx), str(y + dy)]
-                    lines[i] = " ".join(row)
+                for line in range(2, len(lines)):
+                    row = lines[line].split()
+                    x, y = float(row[i]), float(row[j])
+                    dx, dy = (
+                        (h * y, 0)
+                        if mode.startswith("simple")
+                        else (h * y / 2, h * x / 2)
+                    )
+                    row[i], row[j] = str(x + dx), str(y + dy)
+                    lines[line] = " ".join(row)
                 strained, _ = solve(deck, "\n".join(lines) + "\n")
                 energies.extend(tagged(strained, "mermin_energy", ()))
-            record[mode + "_xy_Ha"] = energies
+            record[mode + "_Ha"] = energies
     args.output.write_text(json.dumps(record, indent=2, allow_nan=False) + "\n")
 
 

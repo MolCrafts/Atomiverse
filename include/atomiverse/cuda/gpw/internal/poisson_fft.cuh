@@ -53,7 +53,7 @@ class PoissonFftDevice {
     cufftDoubleComplex* d_cbuf_ =
         nullptr; ///< half-complex work (r2c out / c2r in)
     cufftDoubleComplex* d_c_scratch_ = nullptr; ///< preserves c2r input
-    double* d_e_scratch_ = nullptr; ///< Hartree block sums and result
+    double* d_e_scratch_ = nullptr;             ///< single-slot Hartree energy
 
   public:
     /// @brief Build cuFFT plans + scratch for grid shape / cell.
