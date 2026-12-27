@@ -1215,7 +1215,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             init_guess == InitGuess::MINAO && !valid_guess_alpha;
         int missing_z = 0;
         const bool want_minao =
-            request_minao && minao_supported(ints, &missing_z);
+            request_minao
+            && minao_supported(ints, &missing_z, restricted && !is_hf);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);

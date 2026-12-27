@@ -2591,6 +2591,47 @@ print(result.energy)      # [Ry]
 print(result.converged, result.iterations)
 ```
 
+### Periodic Grimme D2
+
+Pass `dispersion=D2()` to add the periodic correction to the total energy,
+forces and cell stress. Omitting `dispersion` or passing `None` leaves it off.
+This example uses the displaced SiC cell and overrides from the QE fixture.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import D2, PW, GthPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix([
+    [0.03, 2.21, 2.18], [2.17, 0.01, 2.20], [2.19, 2.16, -0.02]
+]))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([14, 6], dtype=np.uint32))
+for axis, offset in zip("xyz", [1.173, 1.037, 1.129]):
+    atoms.insert(axis, np.array([0.0, offset]))
+frame["atoms"] = atoms
+
+model = D2(scale=0.82, cutoff_bohr=17.3, elements={14: (120, 3.1), 6: (32, 2.6)})
+pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)],
+        ecut_ry=16, k_mesh=1, dispersion=model)
+pw.fft_grid = (16, 16, 16)
+pw.mix_beta = 0.3
+pw.tol = 1e-9
+pw.max_iter = 200
+forces = pw.forces(frame)
+assert pw.last_result.converged
+print(pw.last_result.energy_ha, forces, pw.stress(frame))
+```
+
+`scale` is dimensionless and nonnegative. Its default is 0.75 for PBE.
+Choose the scale explicitly for other functionals. The inclusive image
+cutoff must be positive and defaults to 200 Bohr. The optional `elements`
+mapping replaces table entries by atomic number (1–86). Each pair gives
+a nonnegative C6 in Ry Bohr⁶ and a positive radius in Bohr. Zero C6 turns
+off pairs involving that element. The method copies the model at construction.
+
 A plane-wave basis *is* the set of plane waves commensurate with the
 simulation cell, so `frame.box` is not optional: every entry point
 (`build`, `run`, `forces`, `stress`) raises `RuntimeError` naming the box
@@ -2690,7 +2731,7 @@ the electrons re-converged at every geometry the nuclei reach, with analytic
 forces from the converged density. It takes no `NeighborList` (a plane-wave
 Hamiltonian is not a pair style), needs the frame's `atomic_number` [Z] and
 `mass` [amu] columns and a box, and the driver borrows the same method instance, keeping its Python owner
-alive. Per-step results land on both the frame and the method's `last_result()`. Cost is the thing to
+alive. Per-step results land on both the frame and the method's `last_result` property. Cost is the thing to
 plan around: a step is *one* SCF solve (the analytic forces reuse the
 converged density), seconds of work at production settings. A
 Python-side run therefore wants a small cell, a low `ecut_ry` and a modest

@@ -253,6 +253,110 @@ class TestRHF:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestLowdin:
+    # PySCF 2.15.1 ordinary Löwdin pins in regressions/scf/properties/REFERENCE.md.
+    @pytest.mark.parametrize(
+        "basis, charge, spin",
+        [
+            ("STO-3G", [-0.253021726353, 0.126510863177, 0.126510863177], [0, 0, 0]),
+            ("6-31G", [-0.581565406663, 0.290782703331, 0.290782703331], [0, 0, 0]),
+            ("6-31G*", [-0.728401533746, 0.364200766873, 0.364200766873], [0, 0, 0]),
+            ("6-31+G*", [-0.840765782204, 0.420382891102, 0.420382891102], [0, 0, 0]),
+            ("STO-3G", [-0.109597147227, 0.109597147227], [1.055914870210, -0.055914870210]),
+        ],
+        ids=["water-minimal", "water-split", "water-polarized", "water-diffuse", "OH"],
+    )
+    def test_populations(self, basis, charge, spin):
+        if sum(spin):
+            frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+            solver = UHF(basis, 5, 4, tol=1e-12, max_iter=200)
+        else:
+            frame = _h2o_pyscf_frame()
+            solver = RHF(basis, tol=1e-12, max_iter=200)
+        solver.conv_tol_grad = 1e-12
+        solver.run(frame)
+        assert solver.converged()
+        energy = frame.meta["energy"]
+        atoms = frame["atoms"]
+        before = {key: np.array(atoms[key], copy=True) for key in atoms.keys()}
+        for observe, expected, total in (
+            (solver.lowdin_charge, charge, 0),
+            (solver.lowdin_spin, spin, sum(spin)),
+        ):
+            values = observe(frame)
+            assert values.shape == (len(expected),)
+            assert values.dtype == np.float64
+            assert np.isfinite(values).all()
+            np.testing.assert_allclose(values, expected, atol=1e-6, rtol=0)
+            assert abs(values.sum() - total) <= 1e-10
+            if not any(expected):
+                assert (values == 0).all()
+            again = observe(frame)
+            np.testing.assert_array_equal(values, again)
+            assert not np.shares_memory(values, again)
+        assert frame.meta["energy"] == energy
+        assert set(frame["atoms"].keys()) == set(before)
+        for key, column in before.items():
+            np.testing.assert_array_equal(frame["atoms"][key], column)
+
+    def test_metric_follows_latest_geometry(self):
+        solver = RHF("STO-3G", tol=1e-12)
+        solver.conv_tol_grad = 1e-12
+        solver.run(_h2o_pyscf_frame())
+        solver.lowdin_spin(_h2o_pyscf_frame())
+        frame = _h2o_libretexts_frame()
+        solver.run(frame)
+        fresh = RHF("STO-3G", tol=1e-12)
+        fresh.conv_tol_grad = 1e-12
+        fresh.run(frame)
+        np.testing.assert_allclose(
+            solver.lowdin_charge(frame), fresh.lowdin_charge(frame), atol=1e-10, rtol=0
+        )
+
+    def test_ecp_charge_uses_retained_solve(self):
+        frame = _make_frame([79, 1], [196.97, 1.008], [(0, 0, 0), (0, 0, 1.524)])
+        solver = RHF("def2-SVP", tol=1e-12, max_iter=200)
+        solver.ecp = "def2-ECP"
+        solver.run(frame)
+        assert solver.converged() and solver.electron_count == 20
+        solver.ecp = ""  # Only the next solve should change.
+        charge = solver.lowdin_charge(frame)
+        np.testing.assert_allclose(charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0)
+        assert abs(charge.sum()) <= 1e-10
+        assert (solver.lowdin_spin(frame) == 0).all()
+        np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [79, 1])
+
+    def test_result_lifetime(self):
+        frame = _h2o_pyscf_frame()
+        solver = RHF("STO-3G")
+
+        def check_unavailable():
+            for observe in (solver.lowdin_charge, solver.lowdin_spin):
+                with pytest.raises(RuntimeError, match="converged"):
+                    observe(frame)
+
+        check_unavailable()
+        for solve in (solver.run, solver.forces):
+            solve(frame)
+            for observe in (solver.lowdin_charge, solver.lowdin_spin):
+                assert observe(frame).shape == (3,)
+                with pytest.raises(RuntimeError, match="center matches no atom"):
+                    observe(_h2o_libretexts_frame())
+            with pytest.raises(RuntimeError, match="molpy.Frame"):
+                solve(object())
+            check_unavailable()
+
+    def test_nonconvergence(self):
+        solver = UHF("STO-3G", 9, 7, max_iter=1)
+        frame = _o2_frame()
+        solver.run(frame)
+        assert not solver.converged()
+        for observe in (solver.lowdin_charge, solver.lowdin_spin):
+            with pytest.raises(RuntimeError, match="converged"):
+                observe(frame)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestSpinSquare:
     @staticmethod
     def _assert_spin_unavailable(solver):
