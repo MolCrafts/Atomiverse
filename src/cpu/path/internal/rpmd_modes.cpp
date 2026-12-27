@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 #include <cmath>
+#include <unordered_map>
 
 namespace ATV::cpu::path::internal {
 RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap,
@@ -22,21 +23,38 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap,
     v_.resize(q_.size());
     const int width = trapped_ ? n_ : 1;
     rows_.resize(size_t(p_) * width);
+    // Only the frequency depends on mass. Accumulate one rotation per
+    // distinct mass, sharing the cyclic basis across all of them.
+    std::unordered_map<double, int> first;
+    std::vector<int> source(width);
     for (int i = 0; i < width; ++i)
-        for (int j = 0; j < p_; ++j) {
-            double w = std::hypot(omega * PimdModes::link(j, p_),
-                                  std::sqrt(trap * inverse_mass_[i]));
+        source[i] = first.try_emplace(mass[i], i).first->second;
+    std::vector<double> weights(p_);
+    for (int j = 0; j < p_; ++j) {
+        const double link = omega * PimdModes::link(j, p_);
+        const double origin = PimdModes::basis(0, j, p_);
+        for (int b = 0; b < p_; ++b)
+            weights[b] = origin * PimdModes::basis(b, j, p_);
+        for (const auto& [m, i] : first) {
+            double w = std::hypot(link, std::sqrt(trap * inverse_mass_[i]));
             double c = std::cos(w * time), s = std::sin(w * time);
             if (!std::isfinite(c))
                 throw std::invalid_argument("Rpmd: invalid phase");
             for (int b = 0; b < p_; ++b) {
-                double weight =
-                    PimdModes::basis(0, j, p_) * PimdModes::basis(b, j, p_);
+                double weight = weights[b];
                 auto& row = rows_[size_t(b) * width + i];
                 row.c += weight * c;
                 row.d += weight * (w ? s / w : time);
                 row.k -= weight * w * s;
             }
+        }
+    }
+    // Expand at setup so advance still reads contiguous atoms.
+    if (first.size() < source.size())
+        for (int b = 0; b < p_; ++b) {
+            auto* row = rows_.data() + size_t(b) * width;
+            for (int i = 0; i < width; ++i)
+                row[i] = row[source[i]];
         }
 }
 void RpmdModes::advance(double half_dt) {

@@ -30,3 +30,24 @@ TEST(RpmdModes, AdvanceRotatesCyclicWavesAndDriftsCentroid) {
         }
     }
 }
+
+TEST(RpmdModes, AdvanceUsesEachTrappedMassForInterleavedAtoms) {
+    cpu::Frame f(3);
+    auto mass = f.span(kAtom_mass);
+    mass[0] = mass[2] = 2;
+    mass[1] = 8;
+    for (int i = 0; i < 3; ++i)
+        f.span(kAtom_x)[i] = i + 1;
+    cpu::ReplicaSet ring(f, cpu::IdentityReplication(std::vector<double>(5)));
+    RpmdModes modes(ring, 3, .2, 8, 1);
+    modes.advance(0);
+    // Coincident beads excite only the centroid, with frequency sqrt(K/m).
+    for (int b = 0; b < ring.size(); ++b)
+        for (int i = 0; i < 3; ++i) {
+            double w = std::sqrt(8 / mass[i]);
+            EXPECT_NEAR(ring.frame(b).span(kAtom_x)[i],
+                        (i + 1) * std::cos(.2 * w), 1e-13);
+            EXPECT_NEAR(ring.frame(b).span(kAtom_vx)[i],
+                        -(i + 1) * w * std::sin(.2 * w), 1e-13);
+        }
+}
