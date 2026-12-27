@@ -20,9 +20,8 @@ __device__ void unwrap(Frame::Atoms a, int i, Box box, double* r) {
             r[d] += box.cell[3 * d + j] * a.image[3 * i + j];
 }
 
-template <class Origin>
 __global__ void snapshot(Frame::Atoms a, int n, Box box, bool all, int type,
-                         Origin* origins, int* rows) {
+                         internal::SpringOrigin* origins, int* rows) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
@@ -42,11 +41,10 @@ __device__ int lookup(std::int64_t tag, const std::int64_t* keys,
 
 // Sort the incoming tags only at run boundaries. A newly added atom has
 // no spring. Every initially selected atom must still occur exactly once.
-template <class Origin>
 __global__ void match_tags(const std::int64_t* keys, const int* sorted, int n,
-                           const Origin* origins, int count, int* rows,
-                           int* invalid, const std::int64_t* original,
-                           const int* index) {
+                           const internal::SpringOrigin* origins, int count,
+                           int* rows, int* invalid,
+                           const std::int64_t* original, const int* index) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n && i && keys[i] == keys[i - 1])
         atomicOr(invalid, 1);
@@ -57,8 +55,8 @@ __global__ void match_tags(const std::int64_t* keys, const int* sorted, int n,
         rows[sorted[i]] = lookup(keys[i], original, index, count);
 }
 
-template <class Origin>
-__global__ void tether(Frame::Atoms a, int n, Box box, const Origin* origins,
+__global__ void tether(Frame::Atoms a, int n, Box box,
+                       const internal::SpringOrigin* origins,
                        const std::int64_t* keys, const int* sorted, int count,
                        int* rows, double k, int mask, bool forces,
                        ForceFault* fault, double* sum, acc_t* energy) {

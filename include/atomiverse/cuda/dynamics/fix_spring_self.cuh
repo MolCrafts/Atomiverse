@@ -14,6 +14,14 @@
 
 namespace ATV::cuda::md {
 
+namespace internal {
+struct SpringOrigin {
+    std::int64_t tag;
+    double r[3];
+    bool selected;
+};
+} // namespace internal
+
 /// @brief Harmonic springs to individual initial unwrapped positions.
 ///
 /// Selection and origins persist across continued Verlet runs. Each spring
@@ -61,12 +69,7 @@ class FixSpringSelf final : public cuda::Potential {
     const double k_;
     const std::optional<int> type_;
     const std::array<bool, 3> axes_;
-    struct Origin {
-        std::int64_t tag;
-        double r[3];
-        bool selected;
-    };
-    thrust::device_vector<Origin> origins_;
+    thrust::device_vector<internal::SpringOrigin> origins_;
     thrust::device_vector<std::int64_t> keys_;
     thrust::device_vector<int> sorted_, rows_;
     thrust::device_vector<double> sum_;

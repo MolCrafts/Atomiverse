@@ -62,7 +62,7 @@ timestep {DT}
         )
 
 
-def cpu_run(path):
+def atomiverse_run(path, device):
     import molpy
     from atomiverse.md import MD, FixSpringSelf
     from atomiverse.md.integrator import VelocityVerlet
@@ -80,11 +80,11 @@ def cpu_run(path):
         for d, axis in enumerate("xyz"):
             atoms.insert(prefix + axis, data[:, d].copy())
     frame["atoms"] = atoms
-    sim = MD(device="cpu", units="lj")
+    sim = MD(device=device, units="lj")
     sim.set_neighbor(NeighborList(2.5, 0.3))
     sim.set_integrator(VelocityVerlet(DT))
     sim.set_evaluator(LJCut(1, 1, 2.5, energy_shift=False))
-    spring = FixSpringSelf(K)
+    spring = FixSpringSelf(K, device=device)
     sim.set_evaluator(spring)
     sim.enable_profiling("off")
     start = perf_counter()
@@ -94,12 +94,12 @@ def cpu_run(path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["prepare", "cpu", "lammps"])
+    parser.add_argument("mode", choices=["prepare", "cpu", "cuda", "lammps"])
     parser.add_argument("input", help="Shared liquid .npy file")
     args = parser.parse_args()
     result = (
-        cpu_run(args.input)
-        if args.mode == "cpu"
+        atomiverse_run(args.input, args.mode)
+        if args.mode in ("cpu", "cuda")
         else lammps_run(args.mode == "prepare", args.input)
     )
     if result:
