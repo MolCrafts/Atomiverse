@@ -54,6 +54,23 @@ void column(molrs::FrameRef& fr, const char* block, const char* key,
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
 }
 
+TEST(MolpyExchange, FromMolpyPreservesBondOrderWithinEachOwner) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {2, 0, 2});
+    column(*fr, "bonds", "atomj", {3, 2, 1});
+    column(*fr, "bonds", "type_id", {8, 7, 6});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_EQ(f.span(kAtom_num_bond)[2], 2);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(2, 0), 17);
+    EXPECT_EQ(f.span(kAtom_bond_type)(2, 0), 8);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(2, 1), 4);
+    EXPECT_EQ(f.span(kAtom_bond_type)(2, 1), 6);
+    ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 91);
+    EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 7);
+}
+
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     using namespace ATV;
     auto fr = tagged_chain();
