@@ -9,6 +9,9 @@
 /// Triclinic fractional partitions ported from LAMMPS src/domain.cpp,
 /// checkout a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
 ///
+/// Single-rank tag map reuse follows LAMMPS src/atom_map.cpp, Atom::map_set,
+/// checkout e8c4c278a8599165a0321ebfcb4e4046ef79ad79.
+///
 /// Copyright (2003) Sandia Corporation.  Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software.  This software is distributed under
@@ -36,13 +39,23 @@ void DomainDecomposition::bind(const Frame& frame) {
     const int n = frame.nlocal();
     partitioned = false;
 
-    tag_to_local.clear();
     // The tag→local map exists solely for bonded-tuple resolution; pure
     // pairwise systems never query it. Skipping the fill (and freeing any
     // prior buckets) saves ~50 B/atom of hash-node heap.
     if (frame.has_bonded()) {
-        tag_to_local.reserve(static_cast<std::size_t>(n));
         const TagInt* __restrict sp_tag = frame.span(kAtom_tag);
+        // A new Frame may have the same ordering. Check the inverse mapping
+        // directly, without hashing or allocating a node per atom. Distinct
+        // keys matching n in-range rows necessarily cover every row once.
+        if (tag_to_local.size() == static_cast<std::size_t>(n)
+            && std::all_of(tag_to_local.begin(), tag_to_local.end(),
+                           [&](const auto& entry) {
+                               const auto [tag, row] = entry;
+                               return row >= 0 && row < n && sp_tag[row] == tag;
+                           }))
+            return;
+        tag_to_local.clear();
+        tag_to_local.reserve(static_cast<std::size_t>(n));
         for (int i = 0; i < n; ++i) {
             tag_to_local.emplace(sp_tag[i], i);
         }

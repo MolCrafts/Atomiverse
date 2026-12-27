@@ -522,6 +522,20 @@ def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
     assert Minimize().set_optimizer(optimizer) is not None
 
 
+def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
+    """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
+    from atomiverse.minimizer import StressConverged, TriclinicCellRelax
+
+    frame = _dimer_frame(2.0, box_length=24.0)
+    frame["atoms"].insert("y", np.array([4.0, 6.0]))
+    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
+    opt = _cell_relax_minimize(optimizer, StressConverged())
+    assert opt.run(frame, 1).iterations == 1
+    h = np.asarray(frame.box.matrix)
+    assert h[0, 1] == h[1, 0] > 0
+    np.testing.assert_array_equal(h[2], [0, 0, 24])
+
+
 def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
     """JointIsotropicRelax constructs with cell AND atom step knobs.
 
