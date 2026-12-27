@@ -544,7 +544,7 @@ void bind_pw(nb::module_& m) {
         .def_ro("scf_converged", &PeriodicWannierResult::scf_converged,
                 "Density SCF convergence.")
         .def_ro("energy_ry", &PeriodicWannierResult::energy_ry,
-                "SCF total energy [Ry].")
+                "SCF total energy [Ry], including D2 when configured.")
         .def_ro("n_wann", &PeriodicWannierResult::n_wann,
                 "Occupied band count.");
     nb::class_<PeriodicWannier>(
@@ -558,7 +558,7 @@ void bind_pw(nb::module_& m) {
         .def_rw("tol", &PeriodicWannier::tol, "Gradient tolerance (1e-8).")
         .def_rw("step", &PeriodicWannier::step, "Initial descent step (0.5).")
         .def_rw("proj_alpha_ang", &PeriodicWannier::proj_alpha_ang,
-                "Gaussian width [Å] (1.0).")
+                "Positive exponent α [Å⁻²] in exp(−α|r−τ|²) (default 1.0).")
         .def_rw("use_projection", &PeriodicWannier::use_projection,
                 "Start from Gaussian projections (True).")
         .def_rw("trial_centers", &PeriodicWannier::trial_centers,
@@ -575,7 +575,7 @@ void bind_pw(nb::module_& m) {
             },
             nb::arg("method"), nb::arg("frame"),
             "Run SCF once and localize fixed occupations without changing "
-            "frame.");
+            "frame. Self-consistent TS dispersion is unsupported.");
 
     using ATV::cpu::pw::BerryPolarization;
     using ATV::cpu::pw::BerryPolarizationResult;

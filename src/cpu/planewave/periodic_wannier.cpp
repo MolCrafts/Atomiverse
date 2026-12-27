@@ -11,6 +11,8 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/kpoint.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d2.h"
+#include "atomiverse/cpu/planewave/internal/periodic_d3.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
@@ -839,6 +841,9 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
                                                const cpu::Frame& frame) const {
     using internal::DavidsonSolver;
 
+    if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
+        throw std::invalid_argument("PeriodicWannier::compute: self-consistent "
+                                    "TS dispersion is unsupported");
     if (method.smearing != ATV::electronic::Smearing::none)
         throw std::invalid_argument(
             "PeriodicWannier::compute: requires an insulator (no metallic "
@@ -1063,7 +1068,14 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
     // ── Restricted closed-shell path ────────────────────────────────────
     internal::PWSetup prob;
     internal::PWWorkspace ws;
-    const PWResult scf = internal::run_restricted_scf(frame, method, prob, ws);
+    PWResult scf = internal::run_restricted_scf(frame, method, prob, ws);
+    // Geometry-only corrections leave the occupied manifold unchanged.
+    if (const auto* d2 = std::get_if<ATV::pw::D2>(&method.dispersion))
+        internal::add_dispersion_energy(
+            internal::periodic_d2(frame, *d2).energy_ha, scf);
+    else if (const auto* d3 = std::get_if<ATV::pw::D3>(&method.dispersion))
+        internal::add_dispersion_energy(
+            internal::periodic_d3(frame, *d3).energy_ha, scf);
     const int n_wann = prob.n_bands;
     if (n_wann < 1)
         throw std::invalid_argument(

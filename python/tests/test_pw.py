@@ -1156,6 +1156,19 @@ class TestPeriodicWannier:
             with pytest.raises(AttributeError):
                 setattr(result, name, getattr(result, name))
 
+    def test_compute_includes_d2_energy_shift(self):
+        frame = _si2_frame(0.)
+        mlwf = PeriodicWannier()
+        mlwf.max_iter = 0
+        plain = _si2_method()
+        corrected = PW(potentials=plain.potentials, ecut_ry=plain.ecut_ry,
+                       k_mesh=plain.k_mesh, xc="PBE", dispersion=D2())
+        corrected.tol, corrected.max_iter = plain.tol, plain.max_iter
+        shift = mlwf.compute(corrected, frame).energy_ry - mlwf.compute(plain, frame).energy_ry
+        expected = corrected.run(frame).energy - plain.run(frame).energy
+        assert expected < 0
+        assert shift == pytest.approx(expected, rel=1e-9)
+
     def test_compute_rejects_invalid_inputs(self):
         method, frame = _si2_method(), _si2_frame(0.)
         mlwf = PeriodicWannier()
@@ -1169,6 +1182,10 @@ class TestPeriodicWannier:
         with pytest.raises(ValueError, match="smearing"):
             mlwf.compute(method, frame)
         method.smearing = "none"
+        ts = PW(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=1,
+                xc="PBE", dispersion=TS())
+        with pytest.raises(ValueError, match="TS dispersion"):
+            mlwf.compute(ts, frame)
         mlwf.k_mesh = 0
         with pytest.raises(ValueError, match="k_mesh"):
             mlwf.compute(method, frame)

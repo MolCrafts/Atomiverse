@@ -69,6 +69,10 @@ of distinct Cartesian triples in Å, one per occupied band. The automatic
 diamond trials assume the two-atom, four-band geometry above. Other sizes
 default to coincident trials at the origin.
 
+With `PW(dispersion=D2(), ...)`, `energy_ry` includes the D2 correction.
+It depends only on geometry and leaves the orbitals unchanged. The frozen
+potential workflow rejects self-consistent TS dispersion.
+
 Check `scf_converged` first. The localization flag `converged` also covers a
 line search that found no acceptable step or a disabled polish
 (`max_iter = 0`). Inspect the spread reduction and bond positions to assess
@@ -109,7 +113,9 @@ with Souza–Marzari–Vanderbilt (SMV) weights \(w_b = 3/(N_b b^2)\)
 (`total_spread_initial`, `total_spread`).
 
 **Initialization.** Default projection onto \(n_\mathrm{wann}\) real-space
-Gaussians of width `proj_alpha_ang` [Å] at the diamond Si–Si bond midpoints
+Gaussians \(\exp(-\alpha|\mathbf r-\boldsymbol\tau|^2)\). The positive exponent
+`proj_alpha_ang` [Å⁻²] defaults to 1.0. Increasing it narrows the orbital.
+The default centers \(\boldsymbol\tau\) are the diamond Si–Si bond midpoints
 (`diamond_bond_midpoints`, automatic for 2-atom Si-like cells with 4 WFs per
 spin; optional `trial_centers`). Identity gauge when `use_projection = false`.
 

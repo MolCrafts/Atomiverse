@@ -64,7 +64,7 @@ struct PeriodicWannierResult {
     bool converged = false;
     /// Whether the preceding SCF converged.
     bool scf_converged = false;
-    /// SCF total energy [Ry] (0 if not evaluated on the spin foothold path).
+    /// SCF total energy including D2 or D3 [Ry] (0 on the spin path).
     double energy_ry = 0.0;
     /// Number of Wannier functions (restricted: occupied bands;
     /// spin: \(n_\uparrow+n_\downarrow\)).
@@ -94,8 +94,8 @@ class PeriodicWannier {
     /// @brief SD step length \(\alpha\) in \(U\leftarrow U\exp(-\alpha G)\)
     ///        (dimensionless).
     double step = 0.5;
-    /// @brief Gaussian width for projection trial orbitals [Å]
-    ///        (default 1.0 — order of a Si–Si bond half-length).
+    /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
+    ///        trial orbitals centered at τ (default 1.0).
     double proj_alpha_ang = 1.0;
     /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
     ///        bond-centered Gaussians (diamond auto midpoints, or
