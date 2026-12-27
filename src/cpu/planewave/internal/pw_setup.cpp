@@ -384,7 +384,7 @@ static void setup_pw_problem_impl(
     std::vector<std::shared_ptr<const NcPotentialData>> species,
     NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out,
     PWWorkspace& ws, const PWStrainReference* reference,
-    std::array<int, 3> fft_grid = {}) {
+    std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {}) {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
             "PW setup requires a positive cutoff and k-mesh");
@@ -449,8 +449,18 @@ static void setup_pw_problem_impl(
     out.gv0 = reference ? strained_g_vectors(reference->density_modes, box_bohr,
                                              Vec3::zeros())
                         : internal::enumerate_g_vectors(
-                              box_bohr, AccReal(4) * ecut_ht, Vec3::zeros());
+                              box_bohr,
+                              AccReal(0.5) * ecutrho_ry.value_or(4 * ecut_ry),
+                              Vec3::zeros());
     auto& gv0 = out.gv0;
+    // The largest automatic XC quadrature triples each extent. Packed
+    // complex counts are bounded by the real count for even dimensions.
+    static_assert(std::numeric_limits<std::size_t>::max()
+                      / sizeof(std::complex<AccReal>)
+                  >= std::numeric_limits<int>::max());
+    if (!gv0.explicit_fft_grid && fft_grid == std::array<int, 3>{}
+        && gv0.nx > std::numeric_limits<int>::max() / 27 / gv0.ny / gv0.nz)
+        throw std::invalid_argument("PW padded XC mesh exceeds integer range");
     if (fft_grid != std::array<int, 3>{}) {
         const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
         int points = 1;
@@ -701,7 +711,11 @@ void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
-                      std::array<int, 3> fft_grid) {
+                      std::array<int, 3> fft_grid,
+                      std::optional<double> ecutrho_ry) {
+    if (ecutrho_ry
+        && (!std::isfinite(*ecutrho_ry) || *ecutrho_ry < 4 * ecut_ry))
+        throw std::invalid_argument("Invalid PW ecutrho_ry");
     auto composition = assign_nc_species(frame, potentials);
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
@@ -711,7 +725,8 @@ void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
     setup_pw_problem_impl(frame, std::move(species), std::move(composition),
-                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid);
+                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid,
+                          ecutrho_ry);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame,

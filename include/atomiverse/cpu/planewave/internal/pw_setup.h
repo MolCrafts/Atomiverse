@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -156,10 +157,12 @@ void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
 /// @param k_mesh    Monkhorst-Pack mesh size per dimension.
 /// @param out       Operator data to assemble (must outlive the workspace).
 /// @param workspace Mutable SCF state seeded on the density sphere.
+/// @param ecutrho_ry Charge cutoff [Ry], default four times the orbital cutoff.
 /// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out,
-                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {});
+                      PWWorkspace& workspace, std::array<int, 3> fft_grid = {},
+                      std::optional<double> ecutrho_ry = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///

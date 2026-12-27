@@ -24,6 +24,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -114,6 +115,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
         potentials;
     /// @brief Wavefunction cutoff [Ry].
     const double ecut_ry;
+    /// @brief Resolved charge-density cutoff [Ry].
+    const double ecutrho_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
     /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
@@ -168,6 +171,7 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
+    /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
     /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
@@ -175,7 +179,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false);
+       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false,
+       std::optional<double> ecutrho_ry = {});
 
     ~PW();
     PW(PW&&);
