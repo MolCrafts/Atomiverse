@@ -48,7 +48,20 @@ class Box {
 
     /// @brief Construct from a row-major 3×3 cell matrix.
     /// @param cell Cell matrix [Angstrom]; columns are lattice vectors a, b, c.
-    explicit Box(const Mat3& cell) { set_cell(cell); }
+    /// @param periodic Periodic axes. Open axes require a positive diagonal cell.
+    explicit Box(const Mat3& cell,
+                 std::array<bool, 3> periodic = {true, true, true}) {
+        set_cell(cell);
+        if (!ortho_ && periodic != std::array<bool, 3>{true, true, true})
+            throw std::invalid_argument(
+                "Box: open axes require an orthorhombic cell");
+        if (volume() > 0)
+            periodic_ = periodic;
+    }
+
+    /// @brief Boundary flags in lattice order.
+    /// @return True for each axis with periodic images.
+    const std::array<bool, 3>& periodic() const noexcept { return periodic_; }
 
     Box(const Box&) noexcept = default;
     Box(Box&&) noexcept = default;
@@ -141,7 +154,7 @@ class Box {
     /// An absent cell leaves d unchanged.
     [[gnu::always_inline]] inline void min_image(double& dx, double& dy,
                                                  double& dz) const noexcept {
-        if (ortho_ && inv_lx_ > 0.0) {
+        if (ortho_ && periodic_[0] && periodic_[1] && periodic_[2]) {
             // Fully periodic orthorhombic cell: the cached inverses turn
             // three divisions into multiplications (bonded and constraint
             // kernels call this per tuple, per iteration).
@@ -149,18 +162,18 @@ class Box {
             dy -= cell_(1, 1) * std::nearbyint(dy * inv_ly_);
             dz -= cell_(2, 2) * std::nearbyint(dz * inv_lz_);
         } else if (ortho_) {
-            if (cell_(0, 0) > 0)
+            if (periodic_[0])
                 dx -= cell_(0, 0) * std::nearbyint(dx / cell_(0, 0));
-            if (cell_(1, 1) > 0)
+            if (periodic_[1])
                 dy -= cell_(1, 1) * std::nearbyint(dy / cell_(1, 1));
-            if (cell_(2, 2) > 0)
+            if (periodic_[2])
                 dz -= cell_(2, 2) * std::nearbyint(dz / cell_(2, 2));
         } else if (!(dx * dx + dy * dy + dz * dz < mic_interior_sq_)) {
             min_image_triclinic_(dx, dy, dz);
         }
     }
 
-    /// @brief Wrap a single Cartesian coordinate into `[0, L_d)`.
+    /// @brief Wrap a Cartesian coordinate only if its axis is periodic.
     ///
     /// Orthorhombic only. Used by MPI domain decomposition (`Rebalance`,
     /// `Comm::exchange`) and 1-D histogramming. Use wrap_into for triclinic
@@ -168,12 +181,12 @@ class Box {
     ///
     /// @param q Coordinate value [Angstrom].
     /// @param d Axis index in `[0, 2]`.
-    /// @return `q` shifted by an integer multiple of `L_d` to lie in `[0, L_d)`.
-    ///         If `L_d <= 0`, returns `q` unchanged.
+    /// @return On a periodic axis, `q` shifted by a multiple of `L_d` into
+    ///         `[0, L_d)`. On an open axis, `q` is unchanged even if `L_d > 0`.
     [[gnu::always_inline]] inline double wrap_axis(double q,
                                                    int d) const noexcept {
         const double L = cell_(d, d);
-        if (L <= 0.0)
+        if (!periodic_[d])
             return q;
         const double inv_L = (d == 0) ? inv_lx_ : (d == 1) ? inv_ly_ : inv_lz_;
         double w = q - std::floor(q * inv_L) * L;
@@ -184,8 +197,11 @@ class Box {
         return w;
     }
 
-    /// @brief Wrap a Cartesian point into the primary fractional cell [0,1)^3
-    ///        by whole lattice vectors, counting them into image flags.
+    /// @brief Wrap only periodic fractional coordinates into `[0, 1)` and
+    ///        update their image counters.
+    ///
+    /// Open axes retain both their coordinates and their image counters,
+    /// even when the axis length is positive.
     ///
     /// LAMMPS `Domain::pbc` bookkeeping, mirrored by CUDA
     /// `BoxGeometry::wrap_position`: the point moves by \(-H\mathbf n\) and
@@ -324,6 +340,7 @@ class Box {
     std::array<long double, 9> mic_q_{};
     std::array<long double, 9> mic_r_{};
     bool ortho_{true};
+    std::array<bool, 3> periodic_{};
     std::uint64_t revision_{1};
 
     void min_image_triclinic_(double& dx, double& dy,

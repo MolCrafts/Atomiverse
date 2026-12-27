@@ -113,13 +113,14 @@ inline cpu::PairBorn make_pair_born(const PairBornParams& p) {
 ///          LJ rows, r⁻⁴ rows, tail and shift flags).
 /// @return The configured component.
 /// @throws std::invalid_argument on an ambiguous mirror or bad rows.
-inline cpu::PairLJCut make_pair_lj_cut(const PairLJCutParams& p) {
+template <class Pair = cpu::PairLJCut>
+Pair make_pair_lj_cut(const PairLJCutParams& p) {
     if (!p.typed())
-        return cpu::PairLJCut{p.epsilon, p.sigma, p.cutoff}
+        return Pair{p.epsilon, p.sigma, p.cutoff}
             .set_special_bonds(p.s12, p.s13, p.s14)
             .set_energy_shift(p.energy_shift)
             .set_tail_correction(p.tail);
-    cpu::PairLJCut pair{p.coeffs, p.cutoff};
+    Pair pair{p.coeffs, p.cutoff};
     if (!p.r4.empty())
         pair.set_r4_attraction(p.r4);
     return std::move(pair)

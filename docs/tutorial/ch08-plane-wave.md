@@ -359,6 +359,60 @@ PW owns all transforms, force contractions and electronic iteration. The
 [independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md)
 demonstrates that extension without a new Driver or a copied solver.
 
+## Self-consistent TS dispersion
+
+Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
+is the absolute image-shell energy threshold in Hartree. Use restricted
+Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
+atomic density for each element (H through Ar).
+
+TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
+reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
+and keep the built-in resident plan with a positive iteration budget.
+Adding components or supplying a custom convergence criterion disables
+that plan and causes the TS solve to fail. CUDA TS runs only as a
+standalone method. A parent driver rejects it during setup because
+rebuilding the periodic grid for moving ions requires a host wait.
+
+Python `CudaPW` uses resident SCF even when dispersion is off. Use
+`k_mesh=1`, positive `max_iter` and set `smearing="fermi_dirac"` before
+calling `run`, `forces` or `stress`. The default `"none"` is supported
+only for fixed spin occupations (`spin_polarized=True`) without TS.
+
+The dispersion potential changes the density during SCF. The explicit
+correction in
+`last_result().ts_energy_ha` is already included in the total energy.
+`ts_volumes` gives effective volumes in Bohr³ in atom order and
+`ts_ratios` divides them by the corresponding free-atom volumes.
+
+In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
+`atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
+read-only on the result of `run(frame)` and on `solver.last_result`.
+Without TS the correction is zero and both site lists are empty.
+From the source root, run the asymmetric silicon example with
+
+```bash
+python regressions/pw/ts-dispersion/replay.py PW tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in
+```
+
+Replace `PW` with `CudaPW` for the device solve.
+
+For a runnable silicon example in C++, link this C++20 program against Atomiverse
+with PW enabled and run it from the source root with the repository root
+on the compiler include path. The example reads the same asymmetric Si₃
+deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).
+
+```cpp
+#include "regressions/pw/ts-dispersion/case.h"
+
+int main() {
+    char program[] = "silicon";
+    char deck[] = "tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in";
+    char* args[] = {program, deck};
+    return replay<ATV::cpu::pw::PW>(2, args);
+}
+```
+
 ## Implementation outline
 
 ```

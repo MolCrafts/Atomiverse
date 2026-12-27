@@ -626,3 +626,103 @@ set PLTEST to 0.001 independently of SCFCRT. The energy test uses heat
 changes in kcal/mol with a rounding floor. These controls differ from
 Atomiverse's spin and total density tests and eV energy threshold, so
 the two timings cannot establish equal-threshold performance.
+
+## Python AM1 NVE against OpenMOPAC 23.2.5
+
+Use OpenMOPAC for the native AM1 Hamiltonian. The comparison uses the
+same distorted water, keywords and energy convention as the initial pin.
+At each sampled geometry, compare U(t)−U(0) within 1e-6 eV and each force
+component within 1e-5 eV/Å. The AUX extractor divides the printed total
+energy and negated Cartesian gradients by 23.060547830619029 kcal/mol per eV.
+Over 42 records the maximum errors were 3.711e-7 eV and 4.177e-7 eV/Å.
+The samples test the potential and forces along the path. OpenMOPAC does
+not advance the trajectory.
+
+Replay from the repository root with the native Python package installed.
+To regenerate the independent single points, set MOPAC to the OpenMOPAC
+23.2.5 executable and run the last command. The archive includes each
+input deck and its hash, the binary hash and the extracted AUX values.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/tb_oracle/inputs/mopac/live-23.2.5/am1-bomd.jsonl \
+    --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/tb_oracle/pin_am1_bomd.py --mopac "$MOPAC" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-mopac.jsonl"
+```
+
+### SQM compatibility check
+
+From the repository root with the native Python package installed, use
+one thread for the replay. The pin command requires the conda AmberTools
+installation so it can record the package build alongside the executable hash.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/sqm_oracle/pin_am1_bomd.py --sqm "$AMBERHOME/bin/sqm" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-sqm.jsonl"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/sqm_oracle/outputs/am1-bomd-sqm.jsonl
+```
+
+The first command checks the two fixed-duration trajectories above. The last
+command uses `AM1(sqm=True)` and `MD.run(frame, 0)` to recompute energies
+and forces at the native trajectory coordinates. It checks the same 42 sample times
+and positions (1e-10 Å coordinate tolerance), all nine force components
+(1e-5 eV/Å each) and the potential changes from the common origin (1e-6 eV).
+The pin generator reads only coordinates and times. It runs the original
+`tools/sqm_oracle/inputs/am1-water/sqm.in` once at zero and replaces only
+coordinates thereafter. Each JSON line preserves the complete deck, hashes,
+cycle count, total SCF energy and three printed gradient lines.
+
+The Python trajectory uses metal units, multiplying Å/fs by 1000 for the
+Frame and dividing fs by 1000 for Velocity Verlet. The independent kinetic
+check uses the unrounded physical factor
+`(1e-3 / 6.02214076e23) * 1e10 / 1.602176634e-19` for amu (Å/fs)² in eV.
+The archived 103.6427 is rounded. In the current code the default LJ
+conversion is unity, so a literal replay of that C++ scale would not describe
+these physical velocities. The initial OpenMOPAC 23.2.5 energy
+−348.56200724457074 eV and forces passed at 1e-6 eV and 1e-5 eV/Å.
+Maximum sampled drifts at 0.1 and 0.05 fs were 1.01556438e-5 and
+2.53708976e-6 eV respectively, with ratio 0.249821.
+
+AmberTools 26.0 (SQM 19, build cuda_None_nompi_py312h6f73be3_101)
+printed the following at time zero.
+
+```text
+ Total SCF energy    =      -8038.16227920 kcal/mol  (     -348.56087243 eV)
+QMMM: Atm      1:     3.97153242963652   -1.90982990151728   -0.20535805392657
+```
+
+As in `tools/sqm_oracle/README.md`, multiply the printed gradient by
+−1/23.061. Oxygen Fx is −0.1722185694 eV/Å versus −0.1703189427 for
+OpenMOPAC. Comparing native Slater overlaps directly against SQM over the two trajectories the maximum force error was
+0.0025677221 eV/Å and the maximum error in U(t)−U(0) was 6.5307353e-5 eV.
+Subtracting the initial energy cannot reconcile these geometry-dependent
+differences. The native analytic Slater overlap and SQM STO-6G expansion
+also differ in how their derivatives enter the force. For algorithm context
+see AmberClassic 76b00b2e9d7dc41ab1ce7c7aa2fe52b3608ec002,
+`src/sqm/qm2_h1elec.F90`, `qm2_scf.F90` and
+`qm2_get_qm_forces.F90` (functions named after the files). This reference
+revision is independent of the installed binary.
+
+The SQM option uses 0.529177249 Å/Bohr and 27.21 eV/Hartree, including
+the monopole, dipole and quadrupole screening parameters. For each 1s,
+2s or 2p shell pair it contracts the 36 normalized Gaussian primitive
+pairs of Stewart's STO-6G expansion (JCP 52, 431, 1970). For exponents
+$a,b$ scaled by the respective squared Slater exponents, let
+$t=1/(a+b)$, $n=2t\sqrt{ab}$ and $R=B-A$ in Bohr. The s overlap is
+$n^{3/2}\exp(-abt|R|^2)$. The Gaussian product center gives factors
+$2\sqrt a\,btR_i$ for p on A and $-2\sqrt b\,atR_j$ for p on B.
+For two p functions the factor is $n(\delta_{ij}-2abtR_iR_j)$.
+The existing NDDO derivative type differentiates these same expressions.
+The shell work per atom pair is bounded, so the overlap stage is quadratic
+in atom count before distance screening.
+
+With matched conventions the maximum errors against the archived SQM 19
+samples are 8.68e-9 eV in potential changes and 4.72e-11 eV/Å in forces.
+The native replay continues to use the OpenMOPAC pins.

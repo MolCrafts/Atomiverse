@@ -1,5 +1,6 @@
 """Check public FIRE prefixes against the archived analytic offsets."""
 
+import argparse
 import json
 from fractions import Fraction
 from pathlib import Path
@@ -28,11 +29,41 @@ for case, count in counts.items():
         )
 
 
-def replay(case, cap, budgets, *, early=False):
+# OpenMM evaluates one stiffness per system. Restore the original bond order.
+pins = {}
+for line in (here / "openmm.jsonl").read_text().splitlines():
+    pin = json.loads(line)
+    group = pins.setdefault((pin["case"], pin["move"]), [])
+    if pin["bond"] != len(group):
+        raise AssertionError("unexpected OpenMM bond order")
+    group.append(pin)
+
+references = {}
+for case, path in paths.items():
+    for move, offsets in enumerate(path):
+        group = pins[case, move]
+        k = np.asarray(deck["K"][: len(offsets)])
+        q = np.asarray(offsets)
+        forces = np.zeros((2 * len(q), 3))
+        forces[::2, 0] = 4 * k * q
+        forces[1::2, 0] = -4 * k * q
+        reference = {
+            "energy": sum(b["energy_eV"] for b in group),
+            "force": np.concatenate([b["force_eV_A"] for b in group]),
+        }
+        np.testing.assert_allclose(
+            reference["energy"], np.sum(4 * k * q**2), rtol=1e-9, atol=0
+        )
+        np.testing.assert_allclose(reference["force"], forces, rtol=1e-9, atol=0)
+        references[case, move] = reference
+
+
+def replay(device, case, cap, budgets, *, early=False, cpu=None):
+    states = {}
     path = paths[case]
     k = np.array(deck["K"][: len(path[0])])
     n = 2 * len(k)
-    opt = Minimize(device="cpu", units=deck["units"])
+    opt = Minimize(device=device, units=deck["units"])
     params = {
         key: float(Fraction(deck[key]))
         for key in ("dt0", "dt_max", "f_inc", "f_dec", "alpha0", "f_alpha")
@@ -89,6 +120,7 @@ def replay(case, cap, budgets, *, early=False):
         for key in ("energy", "stress"):
             actual[key] = np.asarray(frame.meta[key])
         row = dict(
+            device=device,
             case=case,
             budget=budget,
             completed=result.iterations,
@@ -110,17 +142,32 @@ def replay(case, cap, budgets, *, early=False):
                 f"{case} budget {budget}: expected (iterations, converged, reason) "
                 f"{target}, got {termination}"
             )
-        for key, value in expected.items():
-            np.testing.assert_allclose(
-                actual[key],
-                value,
-                rtol=0 if key == "velocity" else 1e-9,
-                atol=0,
-                equal_nan=False,
-                err_msg=f"{case} move {step} {key}",
-            )
+        targets = [expected, references[case, step]]
+        if cpu is not None:
+            targets.append(cpu[budget])
+        for target_values in targets:
+            for key, value in target_values.items():
+                np.testing.assert_allclose(
+                    actual[key],
+                    value,
+                    rtol=0 if key == "velocity" else 1e-9,
+                    atol=0,
+                    equal_nan=False,
+                    err_msg=f"{device} {case} move {step} {key}",
+                )
+        states[budget] = actual
+    return states
 
 
-for name, cap in zip(paths, deck["caps"], strict=True):
-    replay(name, cap, range(len(paths[name])))
-replay("free", deck["caps"][0], [4, 2**40], early=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--cuda", action="store_true", help="also compare CUDA with CPU")
+args = parser.parse_args()
+runs = [
+    (name, cap, range(len(paths[name])), False)
+    for name, cap in zip(paths, deck["caps"], strict=True)
+]
+runs.append(("free", deck["caps"][0], [4, 2**40], True))
+for name, cap, budgets, early in runs:
+    cpu = replay("cpu", name, cap, budgets, early=early)
+    if args.cuda:
+        replay("cuda", name, cap, budgets, early=early, cpu=cpu)

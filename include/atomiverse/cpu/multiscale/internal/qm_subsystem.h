@@ -20,8 +20,9 @@ namespace internal {
 
 /// @brief Resolved link bond (user-frame rows + private-frame H index).
 struct ResolvedLink {
-    int qm_row = -1;    ///< User-frame row of QM host.
-    int mm_row = -1;    ///< User-frame row of MM partner.
+    int qm_row = -1; ///< User-frame row of QM host.
+    int mm_row = -1; ///< User-frame row of MM partner.
+    TagInt qm_tag, mm_tag;
     int fqm_h_row = -1; ///< Private QM frame row of link H.
 };
 
@@ -125,10 +126,10 @@ class QmSubsystem {
 
     int n_qm_real_ = 0;
     int n_fqm_ = 0;
-    int built_n_qm_ = -1; ///< Frozen QM count after first build.
+    std::vector<TagInt>
+        qm_tags_; ///< Prepared model order, stable across row moves.
 
     std::unique_ptr<Frame> qm_frame_;
-    std::vector<EmbeddingSite> sites_;
     std::vector<int> site_user_rows_; ///< User-frame row per collected site.
 
     std::array<double, 3> force_residual_{{0, 0, 0}};

@@ -206,10 +206,11 @@ struct XCOutput {
 /// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for local functionals).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
+/// @param qe_pw92 Use QE 7.6 PW92 coefficients for pure PBE-family correlation.
 /// @return XCOutput with energy density and potential derivatives.
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
                      double sigma_aa = 0, double sigma_ab = 0,
-                     double sigma_bb = 0);
+                     double sigma_bb = 0, bool qe_pw92 = false);
 
 /// @brief Built-in semi-local XC provider, using the existing native math kernels.
 class BuiltinXc final : public ATV::electronic::XcFunctional {

@@ -185,6 +185,8 @@ def _fixture(
             "h3-uks-local": "Magnetic H₃ UKS Γ, skew",
             "h2-empty": "Fully polarized H₂ UKS Γ, skew",
             "si2-rks": "Si₂ RKS Γ",
+            "si32-rks": "Displaced diamond Si₃₂ RKS Γ",
+            "si16-rks": "Displaced diamond Si₁₆ RKS Γ",
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",

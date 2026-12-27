@@ -10,6 +10,9 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 from atomiverse import ElectrodeChargeObserver, units
+from atomiverse._binding import _cpp
+
+devices = pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -32,15 +35,16 @@ def cell(types, charges, omit=None):
     return frame
 
 
-def test_run_replaces_totals_and_preserves_inputs():
+@devices
+def test_run_replaces_totals_and_preserves_inputs(device):
     types = [3, 8, 4, 2, 7, 3, 1]
     charges = [0.2, -1.0, 0.6, -0.4, 0.1, -0.3, 0.8]
     frame = cell(types, charges)
     order = [7, 2, 9, 1, 3, 4]
-    obs = ElectrodeChargeObserver(electrode_types=order)
+    obs = ElectrodeChargeObserver(electrode_types=order, device=device)
     assert obs.n_electrodes == len(order)
     assert [obs.electrode_type(i) for i in range(obs.n_electrodes)] == order
-    sim = MD(units="metal").set_observer(obs)
+    sim = MD(device=device, units="metal").set_observer(obs)
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     for step in range(3):
@@ -66,8 +70,9 @@ def test_run_replaces_totals_and_preserves_inputs():
     assert snapshot[3] == 0.8
 
 
-def test_set_observer_keeps_temporary_alive():
-    sim = MD(units="metal").set_observer(ElectrodeChargeObserver([2]))
+@devices
+def test_set_observer_keeps_temporary_alive(device):
+    sim = MD(device=device, units="metal").set_observer(ElectrodeChargeObserver([2], device=device))
     gc.collect()
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
@@ -77,11 +82,12 @@ def test_set_observer_keeps_temporary_alive():
 
 
 @pytest.mark.parametrize("column", ["charge", "type_id"])
-def test_run_requires_columns_without_coulomb_evaluator(column):
+@devices
+def test_run_requires_columns_without_coulomb_evaluator(device, column):
     from atomiverse.neighbor import NeighborList
     from atomiverse.potentials.pair import LJCut
 
-    sim = MD(units="metal").set_observer(ElectrodeChargeObserver([1]))
+    sim = MD(device=device, units="metal").set_observer(ElectrodeChargeObserver([1], device=device))
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_neighbor(NeighborList(3.0, 0.3))
     sim.set_evaluator(LJCut(0.01, 1.0, 3.0))
@@ -91,15 +97,35 @@ def test_run_requires_columns_without_coulomb_evaluator(column):
         assert "Frame's source units" in str(exc.value)
 
 
-def test_invalid_requests():
+@devices
+def test_invalid_requests(device):
     with pytest.raises(ValueError, match="at least one"):
-        ElectrodeChargeObserver([])
+        ElectrodeChargeObserver([], device=device)
     with pytest.raises(ValueError, match="distinct"):
-        ElectrodeChargeObserver([1, 1])
-    obs = ElectrodeChargeObserver([1])
+        ElectrodeChargeObserver([1, 1], device=device)
+    obs = ElectrodeChargeObserver([1], device=device)
     for getter in (obs.electrode_type, obs.total_charge):
         with pytest.raises(IndexError):
             getter(1)
-    sim = MD(units="metal").set_observer(obs)
+    sim = MD(device=device, units="metal").set_observer(obs)
     with pytest.raises(ValueError, match="already registered"):
         sim.set_observer(obs)
+
+
+@devices
+def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units(device):
+    frame = cell([1, 2, 1], [0.25, -0.75, 0.5])
+    first = ElectrodeChargeObserver([1, 3, 2], device=device)
+    last = ElectrodeChargeObserver([2], device=device)
+    sim = MD(device=device, units="si").set_observer(first).set_observer(last)
+    sim.set_integrator(VelocityVerlet(1e-16))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.run(frame, 0)
+    assert "electrode_charge" not in frame.meta
+    sim.run(frame, 1)
+    charge = 0.75 * 1.602176634e-19
+    assert first.total_charges == pytest.approx([charge, 0, -charge], rel=1e-12, abs=0)
+    assert last.total_charge(0) == pytest.approx(-charge, rel=1e-12, abs=0)
+    assert frame.meta["electrode_charge"] == pytest.approx(
+        [-0.75, 0, 0], rel=1e-12, abs=0
+    )

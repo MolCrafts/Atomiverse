@@ -44,8 +44,7 @@ def test_cpu_backend_info_reports_compiler_and_observed_team():
     assert info["compiler"] and info["compiler_id"] and info["compiler_version"]
     assert info["compiler_executable"]
     assert 1 <= info["openmp_threads"] <= info["openmp_max_threads"]
-    if not info["openmp"]:
-        assert info["openmp_threads"] == info["openmp_max_threads"] == 1
+    assert info["openmp"] and info["openmp_version"] > 0
 
 
 @pytest.mark.parametrize("name,args", [("RHF", {}), ("UHF", {"n_alpha": 1, "n_beta": 1}),
@@ -342,6 +341,119 @@ def water_frame():
     return frame
 
 
+def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
+    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
+    gc.collect()
+    first = method.run(h2_frame())
+    second = method.run(h2_frame(1.1))
+    assert isinstance(first, scf.CASSCFResult)
+    assert first.converged and first.iterations == 1
+    assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
+    assert first.e_casscf != second.e_casscf
+    for field in ("e_casscf", "e_corr", "ncore", "ncas", "nelecas", "converged", "iterations"):
+        with pytest.raises(AttributeError):
+            setattr(first, field, getattr(first, field))
+
+
+@pytest.mark.parametrize("style,ev_factor", [("electronic", 1.0), ("real", 23.060547830619)])
+def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
+    frame = water_frame()
+    frame.meta["units_style"] = style
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    result = scf.CASSCF(rhf, 2, 2).run(frame)
+    assert result.converged and result.iterations >= 2
+    assert (result.ncore, result.ncas, result.nelecas) == (4, 2, 2)
+    assert result.e_corr < 0
+    assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["units_style"] == style
+    assert frame.meta["energy"] == pytest.approx(result.e_casscf * 27.211386245988 * ev_factor, abs=1e-8)
+
+
+def test_cpu_casscf_refreshes_reference_populations():
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    method = scf.CASSCF(rhf, 2, 2)
+    hydrogen = h2_frame()
+    method.run(hydrogen)
+    np.testing.assert_allclose(rhf.lowdin_charge(hydrogen), [0, 0], atol=1e-12)
+
+    water = water_frame()
+    method.run(water)
+    charges = rhf.lowdin_charge(water)
+    rhf.run(water)
+    np.testing.assert_allclose(charges, rhf.lowdin_charge(water), atol=1e-12)
+
+
+def test_cpu_casscf_rejects_invalid_reference_and_active_space():
+    with pytest.raises(TypeError):
+        scf.CASSCF(scf.UHF("STO-3G", n_alpha=1, n_beta=1), 2, 2)
+    rhf = scf.RHF("STO-3G")
+    with pytest.raises(ValueError, match="ncas"):
+        scf.CASSCF(rhf, 0, 2)
+    with pytest.raises(ValueError, match="nelecas"):
+        scf.CASSCF(rhf, 2, 1)
+    with pytest.raises(ValueError, match="orb_tol"):
+        scf.CASSCF(rhf, 2, 2, orb_tol=0, max_macro=1)
+    with pytest.raises(ValueError, match="exceeds n_mo"):
+        scf.CASSCF(rhf, 3, 2).run(h2_frame())
+    # A nonzero core makes ncore + INT_MAX overflow a signed int.
+    with pytest.raises(ValueError, match="exceeds n_mo"):
+        scf.CASSCF(rhf, np.iinfo(np.intc).max, 0).run(h2_frame())
+
+
+def test_cpu_casscf_exhausted_macroiterations_preserve_frame():
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(h2_frame())
+    method = scf.CASSCF(rhf, 2, 2, orb_tol=1e-8, max_macro=1)
+    with pytest.raises(ValueError, match="orbital gradient did not converge"):
+        method.run(frame)
+    assert frame.meta["energy"] == -314.15
+    with pytest.raises(RuntimeError, match="requires a converged solve"):
+        rhf.lowdin_charge(frame)
+
+
+def shifted_water(basis, shift, cycles):
+    method = scf.RHF(basis, tol=1e-12, max_iter=cycles)
+    method.init_guess = "hcore"
+    method.damping = 0.0
+    method.diis_space = 8
+    method.diis_start_cycle = 1
+    method.conv_tol_grad = 1e-8
+    method.level_shift = shift
+    method.run(water_frame())
+    return method
+
+
+# PySCF 2.15.1, regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+@pytest.mark.parametrize("basis, reference", [
+    ("STO-3G", -74.96302313846289),
+    ("6-31G", -75.98397447272188),
+])
+def test_rhf_level_shift_preserves_physical_energy(basis, reference):
+    energies = []
+    for shift in (0.0, 0.5, 2.0):
+        method = shifted_water(basis, shift, 200)
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert method.energy() == pytest.approx(reference, abs=1e-8)
+        energies.append(method.energy())
+    assert max(energies) - min(energies) < 1e-9
+
+
+@pytest.mark.parametrize("basis, first", [
+    ("STO-3G", [-74.94578796107844, -74.79911550040602, -74.06075985372465]),
+    ("6-31G", [-70.82779716915411, -73.53958112325125, -74.98557329804144]),
+])
+def test_rhf_level_shift_changes_first_update(basis, first):
+    # Iteration one evaluates the core guess. Two evaluates its successor.
+    for shift, reference in zip((0.0, 0.5, 2.0), first, strict=True):
+        method = shifted_water(basis, shift, 2)
+        assert not method.converged() and method.iterations() == 2
+        assert method.energy() == pytest.approx(reference, abs=1e-8)
+    assert abs(first[0] - first[2]) > 0.1
+    assert shifted_water(basis, 0.0, 2).energy() != pytest.approx(first[2], abs=1e-8)
+
+
 @pytest.mark.parametrize("space,start,budget", [(2, 1, 5), (8, 4, 4)])
 def test_rhf_run_refreshes_diis_controls(space, start, budget):
     reused, fresh = (scf.RHF("def2-SVP", tol=1e-12, max_iter=budget) for _ in range(2))
@@ -491,8 +603,18 @@ def test_rhf_damping_changes_early_density_but_preserves_water_energy():
     assert abs(plain[3] - damped[3]) < 1e-8
 
 
-def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
-    method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
+@pytest.fixture(
+    params=[("FCI", "RHF")] + ([("FCI", "CudaRHF"), ("CudaFCI", "CudaRHF")] if _HAS_CUDA else []),
+    ids=str,
+)
+def fci_classes(request):
+    method, reference = request.param
+    return getattr(scf, method), getattr(scf, reference)
+
+
+def test_fci_keeps_temporary_reference_alive_and_recomputes_geometry(fci_classes):
+    fci, reference = fci_classes
+    method = fci(reference("STO-3G", tol=1e-12))
     gc.collect()
     first = method.run(h2_frame())
     second = method.run(h2_frame(1.1))
@@ -504,13 +626,59 @@ def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
             setattr(first, field, 0.0)
 
 
-def test_cpu_fci_leaves_reference_energy_on_frame():
+def test_fci_leaves_reference_energy_on_frame(fci_classes):
+    fci, reference = fci_classes
     frame = h2_frame()
-    rhf = scf.RHF("STO-3G", tol=1e-12)
-    result = scf.FCI(rhf).run(frame)
+    rhf = reference("STO-3G", tol=1e-12)
+    result = fci(rhf).run(frame)
+    for key, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
+        np.testing.assert_array_equal(frame["atoms"][key], np.full(2, value))
     assert rhf.converged() and result.e_corr < 0
     assert result.e_fci == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
+
+
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("FCI", ()),
+        ("CASCI", (2, 2)),
+        ("CASSCF", ()),
+        ("CC2", ()),
+        ("NEVPT2", (2, 2)),
+        ("MP2Hessian", ()),
+        ("SelectedCI", ()),
+        ("CCSD", ()),
+        ("MP2", ()),
+        ("MP3", ()),
+        ("RTTDHF", ()),
+    ],
+)
+@pytest.mark.parametrize("prior", ["fresh", "water", "water_with_populations"])
+def test_mulliken_tracks_rhf_reference(name, args, prior):
+    rhf = scf.RHF("STO-3G")
+    if prior != "fresh":
+        rhf.run(water_frame())
+    if prior == "water_with_populations":
+        assert rhf.mulliken()[0].shape == (3,)
+
+    if name == "CASSCF":
+        method = scf.CASSCF(rhf, 2, 2)
+    elif name == "MP2Hessian":
+        method = scf.MP2Hessian(scf.MP2(rhf))
+    elif name == "RTTDHF":
+        method = scf.RTTDHF(rhf, 0.01, 1, [0, 0, 0])
+    else:
+        method = getattr(scf, name)(rhf)
+    method.run(h2_frame(), *args)
+    assert rhf.converged()
+    charges, spins = rhf.mulliken()
+    np.testing.assert_allclose(charges, np.zeros(2), atol=1e-12)
+    np.testing.assert_array_equal(spins, np.zeros(2))
+    with pytest.raises(RuntimeError, match="molpy.Frame"):
+        method.run(object(), *args)
+    with pytest.raises(RuntimeError, match="converged"):
+        rhf.mulliken()
 
 
 def test_cpu_fci_requires_closed_shell_rhf():
@@ -530,6 +698,28 @@ def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
     frame.meta["energy"] = -314.15
     with pytest.raises(ValueError, match=reason):
         scf.FCI(scf.RHF(basis, tol=1e-12, max_iter=cycles)).run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_fci_requires_cuda_rhf_without_frozen_orbitals():
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.RHF("STO-3G"))
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.CudaUHF("STO-3G", n_alpha=1, n_beta=1))
+    with pytest.raises(TypeError):
+        scf.CudaFCI(scf.CudaRHF("STO-3G"), frozen=1)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_fci_failure_does_not_publish_reference():
+    frame = diatomic_frame(1.1, element=7, mass=14.007)
+    with pytest.raises(ValueError, match="N_det=14400"):
+        scf.CudaFCI(scf.CudaRHF("STO-3G")).run(frame)
+    assert frame.meta["energy"] == -314.15
+    frame = h2_frame()
+    with pytest.raises(RuntimeError, match="converge"):
+        scf.CudaFCI(scf.CudaRHF("STO-3G", max_iter=1)).run(frame)
     assert frame.meta["energy"] == -314.15
 
 

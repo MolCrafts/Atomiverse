@@ -741,3 +741,25 @@ TEST(Box, WrapIntoKeepsTinyNegativeFractionAtLowerFace) {
     }
     EXPECT_DOUBLE_EQ(x, 0);
 }
+
+TEST(Box, WrapIntoLeavesOpenAxisAndImageUnchanged) {
+    Box box(Mat3::cubic(8), {true, false, true});
+    double x = -1, y = 8, z = 9;
+    ATV::ImageInt images[3]{};
+    box.wrap_into(x, y, z, images);
+    EXPECT_EQ(x, 7);
+    EXPECT_EQ(y, 8);
+    EXPECT_EQ(z, 1);
+    EXPECT_EQ(images[0], -1);
+    EXPECT_EQ(images[1], 0);
+    EXPECT_EQ(images[2], 1);
+}
+
+TEST(Box, MinImagePreservesSeparationAcrossOpenFaces) {
+    Box box(Mat3::cubic(8), {false, true, true});
+    double x = 7, y = -7, z = 7;
+    box.min_image(x, y, z);
+    EXPECT_EQ(x, 7);
+    EXPECT_EQ(y, 1);
+    EXPECT_EQ(z, -1);
+}

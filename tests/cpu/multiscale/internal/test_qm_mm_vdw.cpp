@@ -151,3 +151,10 @@ TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
+
+TEST(QmMmVdw, LaunchEmptyTableNeedsNoTypes) {
+    QmMmVdw vdw({}, 5);
+    cpu::Frame f(2);
+    f.block("atoms").erase(kAtom_type.key);
+    EXPECT_EQ(vdw.launch(f, {0}, true), 0);
+}

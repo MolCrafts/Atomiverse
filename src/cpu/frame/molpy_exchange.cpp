@@ -204,27 +204,36 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
     }
 }
 
-} // namespace
+std::span<const std::int32_t> read_i32(const molrs::FrameRef& src,
+                                       const internal::AtomViews& views,
+                                       std::size_t count, const char* key,
+                                       ::rust::Vec<std::int32_t>& owned) {
+    std::span<const std::int32_t> values;
+    if (auto it = views.integer.find(key); it != views.integer.end()) {
+        values = it->second;
+    } else {
+        owned = molrs::frame_column_i32(src, "atoms", key);
+        values = {owned.data(), owned.size()};
+    }
+    if (values.size() != count)
+        throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
+                                 + std::string(key)
+                                 + "' has the wrong dtype or row count");
+    return values;
+}
 
-Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
-                            TagIndex index,
-                            std::optional<std::string_view> run_profile,
-                            std::span<const std::string_view> elsewhere,
-                            FixedAtoms fixed, SpecialList special, bool qm_mask,
-                            const AtomViews& views,
-                            std::span<const TagInt> indexed_tags) try {
-    const auto columns =
-        validate_exchange_schema(src, elsewhere, fixed, qm_mask);
-    const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
-    const int n = checked_int(count, "atom count");
-    Frame frame(n);
-    if (views.direct_bonded)
-        internal::decode_molpy_meta(src, frame.meta);
-    const bool direct = views.direct_bonded && run_profile
-                        && ATV::units::frame_profile(frame) == *run_profile;
-
+void copy_geometry(const molrs::FrameRef& src, Frame& frame,
+                   const Columns& columns, internal::EmptyHost empty_host,
+                   const internal::AtomViews& views,
+                   std::span<StorageReal> staging,
+                   std::array<bool, 3> reflecting, bool direct) {
+    const int n = frame.nlocal();
+    const auto count = static_cast<std::size_t>(n);
+    if (!staging.empty() && staging.size() != 3 * count)
+        throw std::invalid_argument("coordinate staging size mismatch");
     // Copy once into the private Frame. Keep the owned reader for native
     // calls, noncontiguous inputs and molcxx's dtype diagnostics.
+    std::size_t offset = 0;
     const auto copy_real = [&](auto key, bool required = false) {
         if (!required && !has_column(columns, key.key))
             return;
@@ -236,7 +245,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             owned = molrs::frame_column_f64(src, "atoms", key.key);
             values = {owned.data(), owned.size()};
         }
-        if (required && values.empty() && empty_host == EmptyHost::reject)
+        if (required && values.empty()
+            && empty_host == internal::EmptyHost::reject)
             throw std::runtime_error("cpu::from_molpy: required field 'atoms."
                                      + std::string(key.key)
                                      + "' is missing or empty");
@@ -248,7 +258,12 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         // a borrowed spectator column will stay on the molpy Frame.
         if (direct && !required && views.real.contains(key.key))
             return;
-        std::copy_n(values.data(), n, frame.span(key).data());
+        auto* destination = frame.span(key).data();
+        if (required && !staging.empty()) {
+            destination = staging.data() + offset;
+            offset += count;
+        }
+        std::copy_n(values.data(), n, destination);
     };
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         copy_real(key, true);
@@ -256,6 +271,93 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         copy_real(key);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
+
+    // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
+    // exact width of ATV's per-component `ImageInt`, so images cross with no
+    // narrowing; `frame_column_i32` rejects any other column dtype.
+    static_assert(std::is_same_v<ImageInt, std::int32_t>,
+                  "molpy image columns are i32; ImageInt must match");
+    auto* image = frame.span(kAtom_image).data();
+    const char* axes[3] = {"ix", "iy", "iz"};
+    for (int d = 0; d < 3; ++d) {
+        if (!has_column(columns, axes[d]))
+            continue;
+        ::rust::Vec<std::int32_t> owned;
+        const auto data = read_i32(src, views, count, axes[d], owned);
+        if (direct && views.integer.contains(axes[d]))
+            continue;
+        for (int i = 0; i < n; ++i)
+            image[3 * std::size_t(i) + d] = data[i];
+    }
+
+    frame.box = Box{};
+    if (molrs::frame_has_box(src)) {
+        const auto box_data = molrs::frame_box(src);
+        const auto& cell_values = box_data.h;
+        if (cell_values.size() == 9u) {
+            for (const auto value : box_data.origin)
+                if (value != 0.0)
+                    throw std::runtime_error(
+                        "cpu::from_molpy: nonzero box origin is unsupported; "
+                        "translate positions and set origin to zero");
+            std::array<bool, 3> periodic{};
+            for (int d = 0; d < 3; ++d) {
+                periodic[d] = box_data.pbc[d];
+                if (!periodic[d] && !reflecting[d])
+                    throw std::runtime_error(
+                        "cpu::from_molpy: a defined cell requires periodicity "
+                        "or a reflecting wall on each axis");
+                if (periodic[d] && reflecting[d])
+                    throw std::invalid_argument(
+                        "FixWallReflect: make the wall axis nonperiodic");
+            }
+            Mat3 cell;
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
+            frame.box = Box(cell, periodic);
+        }
+    }
+}
+
+} // namespace
+
+void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
+                                std::span<StorageReal> staging) try {
+    const auto columns =
+        validate_exchange_schema(src, {}, FixedAtoms::reject, false);
+    if (molrs::frame_block_n_rows(src, "atoms")
+        != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error("cpu::from_molpy: atom count changed");
+    copy_geometry(src, frame, columns, EmptyHost::reject, {}, staging, {},
+                  false);
+    // Validate each snapshot independently, without inheriting metadata.
+    Frame metadata;
+    decode_molpy_meta(src, metadata.meta);
+    (void)ATV::units::frame_profile(metadata);
+} catch (const ::rust::Error& e) {
+    throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
+}
+
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            TagIndex index,
+                            std::optional<std::string_view> run_profile,
+                            std::span<const std::string_view> elsewhere,
+                            FixedAtoms fixed, SpecialList special, bool qm_mask,
+                            const AtomViews& views,
+                            std::span<const TagInt> indexed_tags,
+                            std::array<bool, 3> reflecting) try {
+    const auto columns =
+        validate_exchange_schema(src, elsewhere, fixed, qm_mask);
+    const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
+    const int n = checked_int(count, "atom count");
+    Frame frame(n);
+    if (views.direct_bonded)
+        internal::decode_molpy_meta(src, frame.meta);
+    const bool direct = views.direct_bonded && run_profile
+                        && ATV::units::frame_profile(frame) == *run_profile;
+    copy_geometry(src, frame, columns, empty_host, views, {}, reflecting,
+                  direct);
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -294,43 +396,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         }
     }
 
-    const auto read_i32 = [&](const char* key,
-                              ::rust::Vec<std::int32_t>& owned) {
-        std::span<const std::int32_t> values;
-        if (auto it = views.integer.find(key); it != views.integer.end()) {
-            values = it->second;
-        } else {
-            owned = molrs::frame_column_i32(src, "atoms", key);
-            values = {owned.data(), owned.size()};
-        }
-        if (values.size() != count)
-            throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
-                                     + std::string(key)
-                                     + "' has the wrong dtype or row count");
-        return values;
-    };
     if (has_column(columns, "tag")) {
         ::rust::Vec<std::int32_t> owned;
-        const auto tags = read_i32("tag", owned);
+        const auto tags = read_i32(src, views, count, "tag", owned);
         std::copy_n(tags.data(), n, frame.span(kAtom_tag).data());
-    }
-
-    // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
-    // exact width of ATV's per-component `ImageInt`, so images cross with no
-    // narrowing; `frame_column_i32` rejects any other column dtype.
-    static_assert(std::is_same_v<ImageInt, std::int32_t>,
-                  "molpy image columns are i32; ImageInt must match");
-    auto* image = frame.span(kAtom_image).data();
-    const char* axes[3] = {"ix", "iy", "iz"};
-    for (int d = 0; d < 3; ++d) {
-        if (!has_column(columns, axes[d]))
-            continue;
-        ::rust::Vec<std::int32_t> owned;
-        const auto data = read_i32(axes[d], owned);
-        if (direct && views.integer.contains(axes[d]))
-            continue;
-        for (int i = 0; i < n; ++i)
-            image[3 * std::size_t(i) + d] = data[i];
     }
 
     const int nb = topology_rows(src, "bonds");
@@ -440,27 +509,6 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     if (special == SpecialList::build)
         frame.build_special_list();
 
-    if (molrs::frame_has_box(src)) {
-        const auto box_data = molrs::frame_box(src);
-        const auto& cell_values = box_data.h;
-        if (cell_values.size() == 9u) {
-            for (const auto value : box_data.origin)
-                if (value != 0.0)
-                    throw std::runtime_error(
-                        "cpu::from_molpy: nonzero box origin is unsupported; "
-                        "translate positions and set origin to zero");
-            for (const auto periodic : box_data.pbc)
-                if (!periodic)
-                    throw std::runtime_error("cpu::from_molpy: a defined cell "
-                                             "requires periodicity on "
-                                             "all three axes");
-            Mat3 cell;
-            for (int i = 0; i < 3; ++i)
-                for (int j = 0; j < 3; ++j)
-                    cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
-            frame.box.set_cell(cell);
-        }
-    }
     if (!views.direct_bonded)
         internal::decode_molpy_meta(src, frame.meta);
     const auto profile = ATV::units::frame_profile(frame);
@@ -483,9 +531,12 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere) {
-    return internal::materialize(src, internal::EmptyHost::reject, {},
-                                 target_profile, elsewhere);
+                         std::span<const std::string_view> elsewhere,
+                         std::array<bool, 3> reflecting) {
+    return internal::materialize(
+        src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
+        internal::FixedAtoms::reject, internal::SpecialList::build, false, {},
+        {}, reflecting);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,
@@ -581,8 +632,7 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst,
             dst, ::rust::Slice<const double>(h.data(), h.size()),
             ::rust::Slice<const double>(
                 std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(
-                std::array<bool, 3>{true, true, true}.data(), 3));
+            ::rust::Slice<const bool>(src.box.periodic().data(), 3));
     }
 
     auto entries = internal::encode_molpy_meta(src.meta);

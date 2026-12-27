@@ -6,3 +6,7 @@ TEST(PairLJSoft, LaunchMatchesCpu) {
     radial::compare(ATV::cpu::PairLJSoft{1, 1, 3},
                     ATV::cuda::PairLJSoft{1, 1, 3});
 }
+
+TEST(PairLJSoft, LaunchChecksCoincidentSites) {
+    radial::overlap(ATV::cuda::PairLJSoft{1, 1, 3}, false);
+}

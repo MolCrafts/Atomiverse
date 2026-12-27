@@ -231,6 +231,28 @@ TEST(DeviceBandSolver, EnqueueFinalBandsCertifiesFreeElectronSpectrum) {
     EXPECT_LT(result.max_normalization_error, 1e-12);
 }
 
+TEST(DeviceBandSolver, SolveFinalBandsResolvesSubThresholdFourierCoupling) {
+    FinalDensityCase fixture;
+    auto& gpu = fixture.gpu;
+    // A point potential gives every Fourier pair an 8e-15 Ha coupling.
+    // Ignoring entries below 1e-14 Ha cannot certify either Ritz vector.
+    fixture.actual[0] = kNr * 8e-15;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(fixture.veff, fixture.actual.data(),
+                                   kNr * sizeof(double), cudaMemcpyHostToDevice,
+                                   gpu.stream));
+    std::vector<double> norms(4);
+    dev::FinalBandDestination output{3,
+                                     2,
+                                     gpu.allocate<cuDoubleComplex>(6),
+                                     gpu.allocate<cuDoubleComplex>(6),
+                                     gpu.allocate<double>(4),
+                                     norms};
+    const auto result = fixture.solver.solve_final_bands(fixture.eigenvalues,
+                                                         output, 5e-15, 40);
+    ASSERT_TRUE(result.complete);
+    EXPECT_LE(result.max_residual_ha, 5e-15);
+}
+
 struct DeviceGrids {
     cudaStream_t stream;
     AccReal* rho = nullptr;
