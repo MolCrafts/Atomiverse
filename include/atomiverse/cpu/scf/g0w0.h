@@ -7,7 +7,7 @@
 /// screening of W — `pyscf.gw.gw_exact.GWExact(mf).kernel`, which builds
 /// `tdscf.dRPA` inside the kernel when no TD object was supplied. HF
 /// reference (the `xc='hf'` density `GWExact` requires). Quasiparticle
-/// equation solved orbit-by-orbit (non-linear Newton, not linearized).
+/// equation solved orbit-by-orbit (nonlinear secant iteration, not linearized).
 ///
 /// References: Hybertsen & Louie, Phys. Rev. B 34, 5390 (1986),
 /// DOI 10.1103/PhysRevB.34.5390; van Setten et al., JCTC 11, 5665 (2015);
@@ -42,7 +42,7 @@ struct G0W0Result {
     /// @brief Number of occupied spatial MOs (closed-shell).
     int n_occ = 0;
 
-    /// @brief true when every orbital's Newton QP solve converged.
+    /// @brief true when every orbital's QP solve converged.
     bool converged = false;
 };
 
