@@ -2969,7 +2969,7 @@ driver.run(frame)
 print(frame.meta["energy_bond"], frame["atoms"]["fx"])
 ```
 
-For a zero-step MD evaluation, call
+For a zero-step CUDA MD evaluation, call
 `driver.set_thermo(1, keywords=["pe", "press"])` before `driver.run(frame, 0)`
 to request the virial in `frame.meta["stress"]`.
 
