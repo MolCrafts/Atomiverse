@@ -1181,6 +1181,30 @@ gives a derivative of −2.804598407587943e-11 Ha/Bohr with respect to
 the z coordinate of B.
 
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
+Compile it as C++20 and run `./rhf_high_l` without arguments. For each
+entry point the client prints the completed cycle count and convergence
+flag. It also repeats record 3 with a 0.5 Ha virtual level shift. The shift
+changes the path to the solution, so compare the final energy and all
+nine gradient components with the same unshifted pin. Cycle counts are
+diagnostics specific to the solver and starting density.
+
+An independent water check uses the same coordinates and PySCF's default
+orbital threshold for the requested energy tolerance.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py rhf --geom water --basis sto-3g --grad --conv-tol 1e-12
+```
+
+PySCF 2.15.1 printed −74.96302313846292 Ha and the following gradient
+in Ha/Bohr (O, H, H).
+
+```text
+-1.4660945042186874e-16 -5.863365348801608e-16 -0.06142775911808629
+ 5.2415591549687385e-17 -0.02364133873479979    0.030713879559044477
+ 9.419385887218158e-17   0.023641338734800676   0.030713879559044255
+```
+
+The client uses the tighter through-g settings above.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
 and converts Frame eV and eV/Å to Ha and negative Ha/Bohr. Absolute limits
 are 1e-8 Ha and 1e-6 Ha/Bohr for each component including symmetry zeros.

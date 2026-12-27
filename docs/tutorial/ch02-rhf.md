@@ -217,6 +217,18 @@ cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
 maximum number of pairs independently. A full history replaces its oldest
 pair. A depth of 1 leaves no second pair for extrapolation.
 
+For `scf.RHF`, the first cycle establishes the energy baseline. Later cycles
+require both $|\Delta E|$ below `tol` in Hartree and the orbital residual
+norm below `conv_tol_grad` (by default $\sqrt{\mathrm{tol}}$). Set
+`rhf.conv_tol_dm = 1e-8` to require the change in the total AO density
+to have Frobenius norm below $10^{-8}$ electrons too. Zero disables this
+additional check. Equality at any active threshold means another cycle
+is needed.
+
+The last allowed cycle can succeed. Check `rhf.converged()` before using
+the energy, since `rhf.iterations() == rhf.max_iter` also occurs when
+the budget runs out.
+
 Each call to `run` starts with an empty history and reads the current
 controls. A compatible converged density can still seed the next run.
 To compare iteration counts from the same initial guess, construct a fresh
@@ -243,6 +255,7 @@ rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
 rhf.init_guess = "hcore"
 rhf.damping = 0.0
 rhf.conv_tol_grad = 1e-8
+rhf.conv_tol_dm = 1e-8
 for depth, start in [(2, 1), (8, 4)]:
     rhf.diis_space = depth
     rhf.diis_start_cycle = start

@@ -142,7 +142,7 @@ int main() {
            -0.0068588332543466635}}},
     };
     bool ok = true;
-    auto evaluate = [&](const Pin& pin) {
+    auto evaluate = [&](const Pin& pin, double shift) {
         const auto& [basis, charge, energy, grad, control, positions] = pin;
         const bool zn = basis == BasisSet::Def2TZVPPD
                         || basis == BasisSet::Def2TZVPPDCartesian;
@@ -151,8 +151,8 @@ int main() {
         const auto* pos = control ? positions
                           : zn    ? zinc
                                   : (h2 ? hydrogen : water);
-        std::printf("%s %s\n", cpu::scf::basis_set_name(basis),
-                    control ? control : "original");
+        std::printf("%s %s shift %.1f Ha\n", cpu::scf::basis_set_name(basis),
+                    control ? control : "original", shift);
         cpu::Frame frame(n);
         frame.box = cpu::Box::cubic(20.);
         for (int a = 0; a < n; ++a) {
@@ -164,9 +164,10 @@ int main() {
                             Length::Angstrom);
         }
 #ifdef __CUDACC__
-        ATV::cuda::scf::RHF rhf{basis, charge, 1e-12, 200};
+        ATV::cuda::scf::RHF rhf{basis, charge, 1e-12, 200, shift};
 #else
         cpu::scf::RHF rhf{basis, charge, 1e-12, 200};
+        rhf.level_shift = shift;
         rhf.conv_tol_grad = 1e-11;
 #endif
         auto check = [&](const char* entry) {
@@ -214,7 +215,9 @@ int main() {
     };
     for (const auto& pin : pins) {
         try {
-            evaluate(pin);
+            evaluate(pin, 0.);
+            if (pin.basis == BasisSet::STO3G)
+                evaluate(pin, 0.5);
         } catch (const std::exception& e) {
             std::fprintf(stderr, "%s charge %d failed, %s\n",
                          cpu::scf::basis_set_name(pin.basis), pin.charge,
