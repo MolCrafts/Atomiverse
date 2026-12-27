@@ -430,7 +430,7 @@ TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
     Mat3 h = Mat3::diagonal(10, 10, 12);
     h(0, 1) = 4;
     const Box box(h);
-    // Babai selects b for the first point and zero for the second.
+    // Babai selects b for (0, 5.25, 0) and zero for (4, 4.875, 0).
     // Enumeration must reverse both choices. At exactly a/2 nearbyint
     // retains the even seed, independently of the minimum norm.
     for (auto r :
