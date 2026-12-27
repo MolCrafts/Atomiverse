@@ -25,21 +25,26 @@ initial = cases["initial"]
 wide = 1 << 40
 
 
+def atom_frame(start, edge, units):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = units
+    frame.box = molpy.Box.cube(edge)
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", start.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("tag", np.arange(1, len(start) + 1, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(len(start), dtype=np.uint32))
+    atoms.insert("mass", np.full(len(start), 12.0))
+    frame["atoms"] = atoms
+    return frame
+
+
 def replay(name, budget):
     combined = name == "combined"
     units = "lj" if combined or name == "reduced" else "metal"
     conversion = 1 if units == "lj" else 1602176.634
     start = np.array([[1, 1, 1], [3, 1, 1]] if combined else initial["xyz_A"], float)
-    frame = molpy.Frame()
-    frame.meta["units_style"] = units
-    frame.box = molpy.Box.cube(initial["box_A"][0])
-    atoms = molpy.Block()
-    for axis, column in zip("xyz", start.T, strict=True):
-        atoms.insert(axis, column.copy())
-    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
-    atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
-    atoms.insert("mass", np.full(2, 12.0))
-    frame["atoms"] = atoms
+    frame = atom_frame(start, initial["box_A"][0], units)
 
     opt = Minimize(device="cpu", units=units)
     if name in ("lj", "outside", "inside"):
@@ -145,15 +150,7 @@ def masked_equilibrium(budget):
     # One axial spring per direction. The constrained z spring stays compressed.
     start = np.repeat([1.0, 5.0, 9.0], 2)[:, None] * np.ones(3)
     start[1::2] += 2 * np.eye(3)
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "metal"
-    frame.box = molpy.Box.cube(16)
-    atoms = molpy.Block()
-    for axis, column in zip("xyz", start.T, strict=True):
-        atoms.insert(axis, column.copy())
-    atoms.insert("mass", np.full(6, 12.0))
-    atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
-    frame["atoms"] = atoms
+    frame = atom_frame(start, 16, "metal")
     bonds = molpy.Block()
     kinds = np.arange(3, dtype=np.uint32)
     bonds.insert("atomi", 2 * kinds)
