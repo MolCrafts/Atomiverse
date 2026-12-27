@@ -151,3 +151,26 @@ TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
+
+TEST(QmMmVdw,
+     CrossScreensFreeSpaceIntervalsWithoutDroppingInteriorOrTailSites) {
+    QmMmVdw pairs({}, 4);
+    cpu::Frame frame(40);
+    for (int i = 0; i < 40; ++i) {
+        frame.span(kAtom_charge)[i] = 1;
+        frame.span(kAtom_x)[i] = 8;
+    }
+    frame.span(kAtom_x)[0] = 0;
+    frame.span(kAtom_x)[19] = 16;
+    frame.span(kAtom_x)[6] = -2;
+    frame.span(kAtom_x)[13] = 3;
+    frame.span(kAtom_y)[13] = 3;
+    frame.span(kAtom_x)[23] = 17;
+    frame.span(kAtom_x)[39] = 18;
+    const auto [lj, coul] = pairs.cross(frame, {0, 19}, true, 1);
+    EXPECT_EQ(lj, 0);
+    EXPECT_EQ(coul, 2);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], .25);
+    EXPECT_EQ(frame.span(kAtom_fx)[19], -1.25);
+    EXPECT_EQ(frame.span(kAtom_fx)[39], .25);
+}
