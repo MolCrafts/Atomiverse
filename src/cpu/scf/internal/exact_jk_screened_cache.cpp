@@ -71,19 +71,25 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
                         std::uint8_t{1});
         }
     }
-    // Prefer the screened worker when the omitted rows account for at least
-    // half of the packed slots.
+    // The symmetric worker skips both inactive rows and inactive columns.
+    // Its traversal is the packed triangle of the surviving pairs, regardless
+    // of where the omitted pairs occurred in the original ordering.
+    if (mk == 1) {
+        const std::size_t active =
+            std::count(active_rows.begin(), active_rows.end(), std::uint8_t{1});
+        if (active * (active + 1) / 2 <= eri.size() / 2
+            && try_contract_screened_symmetric_cache(
+                n, rank, ranks, eri, pj, pk, sk, js, ks, active_rows))
+            return true;
+    }
+
+    // Other workers skip only whole rows.
     std::size_t skipped = 0;
     for (std::size_t ab = 0; ab < active_rows.size(); ++ab)
         if (!active_rows[ab])
             skipped += ab + 1;
     if (skipped < eri.size() - skipped)
         return false;
-
-    if (mk == 1
-        && try_contract_screened_symmetric_cache(n, rank, ranks, eri, pj, pk,
-                                                 sk, js, ks, active_rows))
-        return true;
 
     using Worker = decltype(&contract_screened_rows<1>);
     const Worker worker = mk == 1   ? contract_screened_rows<1>
