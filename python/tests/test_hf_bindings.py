@@ -342,6 +342,28 @@ def water_frame():
     return frame
 
 
+def test_mp2_frozen_water_publishes_canonical_spin_sum():
+    frame = water_frame()
+    rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+    rhf.init_guess = "hcore"
+    rhf.conv_tol_grad = 1e-8
+    result = scf.MP2(rhf, frozen=1).run(frame)
+
+    assert rhf.converged()
+    assert result.frozen == 1 and not result.ri
+    for energy in (result.e_corr, result.e_corr_os, result.e_corr_ss):
+        assert np.isfinite(energy) and energy < 0
+    assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-10)
+    hf_energy = rhf.energy()
+    assert result.e_tot == pytest.approx(hf_energy + result.e_corr, abs=1e-10)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-10)
+
+    all_electron = scf.MP2(rhf, frozen=0).run(frame)
+    assert rhf.converged()
+    assert rhf.energy() == pytest.approx(hf_energy, abs=1e-8)
+    assert result.e_corr - all_electron.e_corr > 0.002
+
+
 def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
     method = scf.RHF("STO-3G")
     assert method.damping == 0.0

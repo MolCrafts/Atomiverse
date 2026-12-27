@@ -450,7 +450,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
     };
 
     if (cached_jk && ints.ERI.size() == 0) {
-        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound()) {
+        if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound()) {
             const xt::xtensor<double, 2> Co =
                 xt::view(C, xt::all(), xt::range(0, n_active));
             const xt::xtensor<double, 2> Cv =
@@ -459,37 +459,49 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
             const auto result =
                 evaluate(ao2mo_cached_ov(*cached_jk, Co, Cv, Co, Cv));
 
-            // Bound the Frobenius norm of the omitted Cartesian AO tensor by
-            // n_cart² * schwarz, and propagate through each coefficient block.
-            // For spherical bases the effective coefficients are c2s * C.
-            const double occ_norm =
-                ints.spherical()
-                    ? coefficient_norm_squared(xt::linalg::dot(ints.c2s, Co))
-                    : coefficient_norm_squared(Co);
-            const double vir_norm =
-                ints.spherical()
-                    ? coefficient_norm_squared(xt::linalg::dot(ints.c2s, Cv))
-                    : coefficient_norm_squared(Cv);
-            const double n_cart = ints.n_ao_cart();
-            const double e_occ =
+            // For h = max occupied energy and d_a = eps_a - h,
+            // |D_iajb| >= d_a + d_b >= 2 sqrt(d_a d_b). Absorb the
+            // resulting fourth-root weights into the virtual coefficients.
+            const double h =
                 *std::max_element(eps.data() + n_frozen, eps.data() + n_occ);
-            const double e_vir =
-                *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
-            const double min_denom =
-                -mp_denominator(e_occ, e_occ, e_vir, e_vir);
-            const double delta = n_cart * n_cart * *schwarz * occ_norm
-                                 * vir_norm / std::sqrt(min_denom);
+            auto occ = Co;
+            auto vir = Cv;
+            if (ints.spherical()) {
+                occ = xt::linalg::dot(ints.c2s, Co);
+                vir = xt::linalg::dot(ints.c2s, Cv);
+            }
+            for (int a = 0; a < n_vir; ++a) {
+                const double e = eps(n_occ + a);
+                xt::view(vir, xt::all(), a) /=
+                    std::sqrt(std::sqrt(-mp_denominator(h, h, e, e)));
+            }
+            // Each AO pair is symmetric. The squared operator norm of
+            // X -> sym(occ X vir^T) is bounded by half the sum of
+            // ||occ||² ||vir||² and ||occ^T vir||². Apply it to both pairs.
+            const auto norm2 = [](const xt::xtensor<double, 2>& x) {
+                return xt::amax(xt::linalg::eigvalsh(
+                    xt::linalg::dot(xt::transpose(x), x)))();
+            };
+            const double delta =
+                *ao_error * 0.5
+                * (norm2(occ) * norm2(vir)
+                   + norm2(xt::linalg::dot(xt::transpose(vir), occ)));
             // In the denominator-weighted norm, OS = -||ovov||² and
             // SS = -2||antisymmetrize(ovov)||². Antisymmetrization is an
             // orthogonal projection, so its perturbation is no larger.
             const double os_error =
                 delta * (2.0 * std::sqrt(-result.e_corr_os) + delta);
+            const double ss_error =
+                2.0 * delta
+                * (std::sqrt(2.0 * std::abs(result.e_corr_ss)) + delta);
             const double error =
-                os_error
-                * std::max(2.0, std::abs(os_scale) + 2.0 * std::abs(ss_scale));
+                std::max({os_error, ss_error,
+                          std::abs(os_scale) * os_error
+                              + std::abs(ss_scale) * ss_error});
             // Reserve most of the 1e-6 Ha oracle tolerance for other errors.
             constexpr double screening_budget_ha = 1e-7;
-            const bool reuse = error <= screening_budget_ha
+            const bool reuse = result.e_corr_ss <= 0.0
+                               && error <= screening_budget_ha
                                && std::isfinite(result.e_corr)
                                && std::isfinite(result.e_corr_ss);
             ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}",
