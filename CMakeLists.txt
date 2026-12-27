@@ -805,6 +805,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp

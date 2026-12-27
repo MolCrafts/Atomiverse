@@ -55,3 +55,13 @@ def test_run_retains_reference_and_returns_owned_arrays(cis):
     np.testing.assert_array_equal(triplet.oscillator_strength, 0)
     assert 0 < triplet.energy_ev[0] < energy[0]
     np.testing.assert_array_equal(cis.run(1).energy_ev, energy)
+
+
+@pytest.mark.parametrize("pair", [(0, 0), (-1, 0), (0, 1)])
+def test_nac_rejects_invalid_h2_pair(cis, pair):
+    frame = h2_frame()
+    original = cis.run(1).energy_ev
+    for method in (cis.nac_vectors, cis.nac_strength):
+        with pytest.raises(ValueError):
+            method(frame, *pair)
+    np.testing.assert_array_equal(cis.run(1).energy_ev, original)
