@@ -433,12 +433,6 @@ void FixSettle::settle_velocities_(Frame& f) const {
             tangent[c] = {omega * t.x + vn * normal.x,
                           omega * t.y + vn * normal.y,
                           omega * t.z + vn * normal.z};
-            const double along =
-                dot(r[c], tangent[c]) / std::sqrt(dot(r[c], r[c]));
-            const double ratio =
-                std::fabs(along)
-                / std::sqrt(dot(tangent[c], tangent[c]) + 1e-300);
-            worst = std::max(worst, std::isfinite(ratio) ? ratio : 1e300);
         }
         // Recover one shared translation by conservation of momentum.
         // Add it last so a pure stretch gives three identical velocities.
@@ -455,6 +449,15 @@ void FixSettle::settle_velocities_(Frame& f) const {
         store(vx, &Vec3::x);
         store(vy, &Vec3::y);
         store(vz, &Vec3::z);
+        // Check the actual Frame after reconstruction and storage rounding.
+        for (int c = 0; c < 3; ++c) {
+            const int i = atom[pc[c]], j = atom[qc[c]];
+            const Vec3 stored{vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
+            const double along = dot(r[c], stored) / std::sqrt(dot(r[c], r[c]));
+            const double ratio =
+                std::fabs(along) / std::sqrt(dot(stored, stored) + 1e-300);
+            worst = std::max(worst, std::isfinite(ratio) ? ratio : 1e300);
+        }
     }
     if (singular)
         throw std::runtime_error(
