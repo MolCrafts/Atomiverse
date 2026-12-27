@@ -1,13 +1,14 @@
 """Print JSON lines from AmberTools resp for the archived single-stage decks."""
 
 import argparse
+import gzip
 import json
 import math
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 
 def main():
@@ -24,7 +25,13 @@ def main():
         esp = deck.with_name(text.splitlines()[0] + ".esp")
         with tempfile.TemporaryDirectory(dir=args.scratch) as work:
             shutil.copyfile(deck, Path(work) / "case.in")
-            shutil.copyfile(esp, Path(work) / "case.esp")
+            if esp.exists():
+                shutil.copyfile(esp, Path(work) / "case.esp")
+            else:
+                with gzip.open(esp.with_suffix(".esp.gz")) as src:
+                    (Path(work) / "case.esp").write_bytes(src.read())
+            with (Path(work) / "case.esp").open() as stream:
+                atoms = int(stream.read(5))
             subprocess.run(
                 [
                     exe,
@@ -52,20 +59,16 @@ def main():
                 r"\b(nmol|iqopt|irstrnt|ihfree|qwt)\s*=\s*([\d.]+)", report
             )
         }
-        if settings != {
-            k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", text)
-        }:
+        if settings != {k: float(v) for k, v in re.findall(r"(\w+)=([\d.]+)", text)}:
             raise ValueError(f"{deck}: inconsistent control parameters")
         converged = re.search(r"Convergence in\s+(\d+) iterations", report)
         if (settings["qwt"] and not converged) or re.search(
-            r"singular|failed|not converged", report, re.I
+            r"singular|failed|not converged", report, re.IGNORECASE
         ):
             raise ValueError(f"{deck}: solve failed")
         charges = [
             float(row[i : i + 10]) for row in rows for i in range(0, len(row), 10)
         ]
-        with esp.open() as stream:
-            atoms = int(stream.read(5))
         if len(charges) != atoms or not all(map(math.isfinite, charges)):
             raise ValueError(f"{deck}: invalid qout")
         print(
