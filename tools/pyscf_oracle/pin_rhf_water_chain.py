@@ -9,12 +9,12 @@ import sys
 from functools import partial
 from pathlib import Path
 
+import numpy as np
 import pyscf
 from pyscf import gto, scf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
-
 
 
 def solve(settings, waters, width=None):
@@ -26,7 +26,25 @@ def solve(settings, waters, width=None):
             for i, (number, (_, y, z)) in enumerate(geometry)
             for w in [i // 3]
         ]
+    mode = getattr(settings, "mode", None)
+    symmetry = bool(mode and width is None)
+    positions = np.array([xyz for _, xyz in geometry])
+    if symmetry:
+        centered = positions - [positions[:, 0].mean(), 0, 0]
+        indices = np.arange(len(geometry)).reshape(-1, 3)
+        species = np.array([z for z, _ in geometry])
+        for mapping, signs in (
+            (indices[::-1], [-1, 1, 1]),
+            (indices[:, [0, 2, 1]], [1, -1, 1]),
+        ):
+            np.testing.assert_array_equal(species[mapping.ravel()], species)
+            np.testing.assert_array_equal(centered[mapping.ravel()], centered * signs)
+        np.testing.assert_array_equal(
+            centered[:, None] - centered, positions[:, None] - positions
+        )
+        geometry = list(zip(species.tolist(), centered.tolist(), strict=True))
     mol = gto.M(
+        symmetry="C2v" if symmetry else False,
         atom=geometry,
         unit="Angstrom",
         basis=settings.basis,
@@ -36,6 +54,12 @@ def solve(settings, waters, width=None):
         verbose=0,
     )
     mf = scf.RHF(mol)
+    if mode:
+        mf.direct_scf_tol = 1e-16
+        if mode == "direct":
+            mf.max_memory = 0
+        else:
+            mol.incore_anyway = True
     mf.chkfile = None
     mf.init_guess = settings.guess
     mf.conv_tol = settings.tol
@@ -86,7 +110,35 @@ def solve(settings, waters, width=None):
         raise RuntimeError(
             f"{waters} waters failed after {len(history)} cycles: {history[-2:]}"
         )
+    gradient = mf.nuc_grad_method()
+    diagnostics = {}
+    if mode:
+        raw = -(gradient.grad_elec() + gradient.grad_nuc())
+        forces = gradient.symmetrize(raw) if symmetry else raw
+        dm = mf.make_rdm1()
+        fock = mf.get_hcore() + mf.get_veff(mol, dm)
+        fds = fock @ dm @ mf.get_ovlp()
+        diagnostics = dict(
+            mode=mode,
+            group=mol.groupname,
+            cached=mf._eri is not None,
+            screening=mf.direct_scf_tol,
+            raw_au=raw.tolist(),
+            correction_au=(forces - raw).tolist(),
+            net_au=forces.sum(axis=0).tolist(),
+            torque_au=np.cross(mol.atom_coords(), forces).sum(axis=0).tolist(),
+            physical_commutator=np.linalg.norm(fds - fds.T),
+        )
+        if symmetry:
+            left = raw.reshape(waters, 3, 3)[: waters // 2, :, 0]
+            right = raw.reshape(waters, 3, 3)[::-1][: waters // 2, :, 0]
+            diagnostics["bounds"] = (
+                abs(left + right) / (abs(left) + abs(right))
+            ).tolist()
+    else:
+        forces = -gradient.kernel()
     return {
+        **diagnostics,
         "pyscf": pyscf.__version__,
         "threads": pyscf.lib.num_threads(),
         "history": history,
@@ -109,7 +161,7 @@ def solve(settings, waters, width=None):
         "last": history[-2],
         "canonical": history[-1],
         "energy_ha": mf.e_tot,
-        "forces_au": (-mf.nuc_grad_method().kernel()).tolist(),
+        "forces_au": forces.tolist(),
     }
 
 
@@ -133,10 +185,15 @@ def run_case(settings, line):
 
 if __name__ == "__main__":
     args = arguments()
-    with multiprocessing.get_context("spawn").Pool(
-        int(os.environ.get("PIN_WORKERS", 1)), maxtasksperchild=1
-    ) as pool, args.out.open("x") as output:
-        for case in pool.imap(partial(run_case, args), args.inputs.read_text().splitlines()):
+    with (
+        multiprocessing.get_context("spawn").Pool(
+            int(os.environ.get("PIN_WORKERS", 1)), maxtasksperchild=1
+        ) as pool,
+        args.out.open("x") as output,
+    ):
+        for case in pool.imap(
+            partial(run_case, args), args.inputs.read_text().splitlines()
+        ):
             record = json.dumps(case, allow_nan=False)
             print(record, file=output, flush=True)
             print(record, flush=True)
