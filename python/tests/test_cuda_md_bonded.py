@@ -311,7 +311,7 @@ def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
     sim.set_evaluator(
         av.DihedralCharmm([0.0], [1], [0.0], [1.0], [av.LJTypeCoeff(0, 0, 1, 1)])
     )
-    with pytest.raises(RuntimeError, match="Coulomb.*charge"):
+    with pytest.raises(RuntimeError, match="requires.*charge"):
         if driver == "Evaluate":
             sim.run(bonded_frame)
         else:

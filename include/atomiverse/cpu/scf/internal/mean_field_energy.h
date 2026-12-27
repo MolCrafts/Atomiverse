@@ -5,14 +5,12 @@
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
 ///
 /// This is the energy expression `DensityStage` evaluates once per SCF
-/// iteration, lifted out verbatim because Car–Parrinello needs the same
-/// functional at a density that no SCF iteration produced (the propagated
-/// orbitals of `electronic::Cpmd`). The two callers are the reason it exists:
-/// a single-use block would have stayed inline in the stage.
+/// iteration. Car–Parrinello evaluates the same functional at the
+/// density of the propagated orbitals of `electronic::Cpmd`.
 ///
-/// Both HF and KS use the density that produced the physical operators.
-/// In particular the KS traces, grid energy and exchange must describe
-/// the same state for the energy to be stationary at self-consistency.
+/// Use the density that produced the Fock, Coulomb and XC terms. Mixing
+/// the next density into the one-electron and Coulomb traces introduces
+/// a first-order energy error near a stationary KS solution.
 ///
 /// References: Szabo & Ostlund, *Modern Quantum Chemistry*, eq. (3.184)
 /// (RHF/UHF half-trace energy); Parr & Yang, *DFT of Atoms and Molecules*,

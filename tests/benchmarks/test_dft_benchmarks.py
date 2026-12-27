@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 
+from benchmarks.__main__ import capabilities
 from benchmarks.scf.bench_rks import SPEC as RKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 from benchmarks.scf.dft import PYSCF_XC, atv_adapter, row, systems
@@ -19,6 +20,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "PBEsol",
         "RevPBE",
         "RPBE",
+        "PW86PBE",
         "PBE0",
         "BLYP",
         "B3LYP",
@@ -77,6 +79,7 @@ def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monke
 
 def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases():
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
+    assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
     assert "0.25*HF" in PYSCF_XC["PBE0"]
     with pytest.raises(ValueError, match="unsupported"):
@@ -158,3 +161,62 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
     cpu = next(p for p in item.participants if p.id == "atv.cpu")
     assert cpu.required and cpu.available and cpu.backend == "cpu"
     assert cpu.entrypoint == "benchmarks.scf.dft:atv_adapter"
+
+
+@pytest.mark.parametrize("spec", [RKS, UKS])
+@pytest.mark.parametrize("task, suffix", [("energy", "energy"), ("forces", "gradient")])
+def test_ks_acceptance_system_coverage(spec, task, suffix):
+    capability = f"dft.{spec.id}.{suffix}"
+    entry = next(c for c in capabilities() if c["id"] == capability)
+    selected = [row for row in spec.rows if row.task == task]
+    assert sorted(row.id for row in selected) == sorted(entry["cpu_rows"])
+    for item in selected:
+        assert item.capability == capability
+        if item.model["xc"] == "WB97M":
+            expected = {"wb97m_water" if spec is RKS else "wb97m_water_cation"}
+        elif spec is UKS:
+            expected = {"h2_plus", "o2_triplet"}
+        elif task == "energy":
+            expected = {"water"}
+        elif item.model["basis"] == "def2-SVP":
+            expected = {"water", "water_asymmetric"}
+        elif item.model["xc"] in {"PBE", "PBE0", "CAMB3LYP"}:
+            expected = {"h2_stretched", "water"}
+        else:
+            expected = {"water_asymmetric"}
+        assert {s.id for s in item.systems if "acceptance" in s.tiers} == expected, item.id
+
+
+def test_uks_tddft_matches_spin_conserving_response_dimensions():
+    from benchmarks.scf.bench_uks_tddft import SPEC
+
+    oxygen, cluster = SPEC.rows
+    assert oxygen.model["n_states"] == 5
+    assert cluster.model["n_states"] == 24 * (31 - 24) + 22 * (31 - 22)
+    for item in SPEC.rows:
+        assert item.task == "tddft" and item.systems[0].spin == 2
+        assert item.model["method"] == "UKS" and item.model["xc"] == "LSDA"
+        assert {c.observable: c.atol for c in item.checks} == {
+            "energy_hartree": 1e-8,
+            "excitation_ev": 1e-4,
+        }
+
+
+def test_uks_tddft_standalone_report_uses_its_catalog_entry(monkeypatch, tmp_path):
+    import runpy
+    from unittest.mock import Mock
+
+    from benchmarks.scf import bench_uks_tddft
+
+    campaign = Mock()
+    campaign.return_value.summary = {"complete": True}
+    monkeypatch.setattr("benchmarks.framework.execution.run_campaign", campaign)
+    monkeypatch.setattr("benchmarks.framework.reporting.report", Mock())
+    monkeypatch.setattr("sys.argv", ["bench_uks_tddft", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(bench_uks_tddft.__file__, run_name="__main__")
+    assert exit_info.value.code == 0
+    entry, = campaign.call_args.kwargs["catalog"]["capabilities"]
+    assert entry["id"] == "excited-states.uks-tddft"
+    assert entry["chapter"] == "excited-states.md" and entry["scope"]
+    assert entry["cpu"] == "implemented" and entry["cuda"] == "not_implemented"

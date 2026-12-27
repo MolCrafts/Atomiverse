@@ -18,6 +18,7 @@ SPEC = Method(
                 "PBEsol",
                 "RevPBE",
                 "RPBE",
+                "PW86PBE",
                 "BLYP",
                 "B3LYP",
                 "PBE0",
@@ -30,7 +31,7 @@ SPEC = Method(
         ],
         *[
             row("RKS", xc, "forces", ["water_asymmetric"])
-            for xc in ["PBEsol", "RevPBE", "RPBE"]
+            for xc in ["PBEsol", "RevPBE", "RPBE", "PW86PBE"]
         ],
         *[
             row(

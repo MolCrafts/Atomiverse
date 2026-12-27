@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Linear damping"
+scope = "Damping control-grid rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Damping control-grid rows not migrated."

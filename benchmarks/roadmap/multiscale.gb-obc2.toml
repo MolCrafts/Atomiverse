@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "Classical OBC-II and ACE implicit solvent"
+scope = "Single-rank C++ Evaluate and repeated CPU Python Evaluate with shuffled molpy rows. Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc2."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "The archived C++ and Python comparisons, benchmarks/compare/gb-obc2 and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."

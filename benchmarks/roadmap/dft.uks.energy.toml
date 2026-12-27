@@ -1,0 +1,41 @@
+chapter = "dft.md"
+label = "UKS molecular energy"
+scope = "STO-3G plus spherical def2-SVP for PBE/PBEsol/revPBE/RPBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion. Scalar CAM evidence including vacant spins is in regressions/scf/cam-scalar-extremes/REFERENCE.md."
+rows = [
+    "uks.lsda.sto3g.energy",
+    "uks.pbe.sto3g.energy",
+    "uks.pbesol.sto3g.energy",
+    "uks.revpbe.sto3g.energy",
+    "uks.rpbe.sto3g.energy",
+    "uks.pw86pbe.sto3g.energy",
+    "uks.pbe0.sto3g.energy",
+    "uks.camb3lyp.sto3g.energy",
+    "uks.pbe.def2svp.energy",
+    "uks.pbesol.def2svp.energy",
+    "uks.revpbe.def2svp.energy",
+    "uks.rpbe.def2svp.energy",
+    "uks.pbe0.def2svp.energy",
+    "uks.camb3lyp.def2svp.energy",
+    "uks.wb97m.def2tzvppd.energy",
+]
+cpu_rows = [
+    "uks.lsda.sto3g.energy",
+    "uks.pbe.sto3g.energy",
+    "uks.pbesol.sto3g.energy",
+    "uks.revpbe.sto3g.energy",
+    "uks.rpbe.sto3g.energy",
+    "uks.pw86pbe.sto3g.energy",
+    "uks.pbe0.sto3g.energy",
+    "uks.camb3lyp.sto3g.energy",
+    "uks.pbe.def2svp.energy",
+    "uks.pbesol.def2svp.energy",
+    "uks.revpbe.def2svp.energy",
+    "uks.rpbe.def2svp.energy",
+    "uks.pbe0.def2svp.energy",
+    "uks.camb3lyp.def2svp.energy",
+    "uks.wb97m.def2tzvppd.energy",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
