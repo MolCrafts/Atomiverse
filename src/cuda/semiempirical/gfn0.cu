@@ -11,11 +11,11 @@
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
-#include <algorithm>
 #include <cub/warp/warp_reduce.cuh>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
 #include <limits>
+#include <utility>
 
 namespace ATV::cuda::semiempirical {
 namespace {
@@ -244,31 +244,32 @@ struct GFN0::Workspace {
                                         batch + 6, m, info + 2, 1));
         check_info<<<1, 1, 0, stream>>>(s.error, info + 2, 3);
         const double one = 1, two = 2, zero = 0;
+        System matrices = s;
         auto triangular = [&](cublasSideMode_t side, cublasOperation_t op) {
             library(cublasDtrsm(blas, side, CUBLAS_FILL_MODE_LOWER, op,
-                                CUBLAS_DIAG_NON_UNIT, m, m, &one, s.overlap, m,
-                                s.h, m));
+                                CUBLAS_DIAG_NON_UNIT, m, m, &one,
+                                matrices.overlap, m, matrices.h, m));
         };
         triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        eigen.launch(m, s.h, s.p, s.eps, stream, info + 3);
+        eigen.launch(m, matrices.h, matrices.p, s.eps, stream, info + 3);
         check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
         check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
         // Keep the eigenvectors in place and reuse the input for density.
-        std::swap(s.h, s.p);
+        std::swap(matrices.h, matrices.p);
         if constexpr (Grad)
             triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
         occupied_levels<Grad>
-            <<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(s);
+            <<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(matrices);
         if constexpr (Grad) {
             // C now occupies H. Recycle the Cholesky storage for W.
             library(cublasDsyrk(blas, CUBLAS_FILL_MODE_UPPER, CUBLAS_OP_N, m, o,
-                                &two, s.h, m, &zero, s.p, m));
+                                &two, matrices.h, m, &zero, matrices.p, m));
             library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, m, m, o, &two,
-                                s.w, m, s.h, m, &zero, s.overlap, m));
-            System density = s;
-            density.w = s.overlap;
-            ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(density, ao);
+                                matrices.w, m, matrices.h, m, &zero,
+                                matrices.overlap, m));
+            matrices.w = matrices.overlap;
+            ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(matrices, ao);
             solve(true, stream);
             pair_response<<<rows, 128, 0, stream>>>(s, pair);
             d4_response<<<blocks, 128, 0, stream>>>(s, d4);
