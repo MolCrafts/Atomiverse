@@ -720,3 +720,20 @@ reductions sum eight products pairwise and carry Neumaier compensation
 between groups. This takes linear work in the number of products and
 constant extra space per thread. It preserves small terms when larger
 contributions cancel between successive physical energies.
+
+### Spherical MINAO projection
+
+For the spherical target, transform the Cartesian target index of the
+cross overlap with the transpose of the Cartesian-to-spherical matrix
+before solving in the target overlap metric. The density trace is
+independent of AO normalization. On the unit test water geometry,
+PySCF printed `2.15.1 9.986265399988273` for the following calculation.
+Compare Tr(PS) within 1e-9 electrons.
+
+```python
+import pyscf,numpy as np
+from pyscf import gto,scf
+m=gto.M(atom="O 0 0 0.117; H 0 0.757 -0.468; H 0 -0.757 -0.468",basis="def2-SVP",cart=False)
+p=scf.hf.init_guess_by_minao(m)
+print(pyscf.__version__,np.trace(p@m.intor("int1e_ovlp")))
+```
