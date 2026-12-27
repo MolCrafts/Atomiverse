@@ -2,6 +2,7 @@
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
