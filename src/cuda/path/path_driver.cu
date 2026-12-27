@@ -152,7 +152,8 @@ void PathDriver::validate_components() const {
         auto& c = *binding.component;
         bool supported =
             binding.phase == slot_of(Phase::force)
-                ? (typeid(c) == typeid(BondHarmonic)
+                ? (dynamic_cast<const BandOperation*>(&c) != nullptr
+                   || typeid(c) == typeid(BondHarmonic)
                    || typeid(c) == typeid(ZeroForces)
                    || typeid(c) == typeid(ZeroEnergy)
                    || typeid(c) == typeid(ZeroStress))
@@ -293,11 +294,22 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion,
             stream, node.conditional.phGraph_out[0], nullptr, nullptr, 0,
             cudaStreamCaptureModeThreadLocal));
         try {
-            for (auto& f : views) {
-                active = f;
+            const bool batched = std::any_of(
+                pending_.begin(), pending_.end(), [](const auto& binding) {
+                    return binding.phase == slot_of(Phase::force)
+                           && dynamic_cast<const BandOperation*>(
+                                  binding.component)
+                                  != nullptr;
+                });
+            if (batched) {
                 backend_->execute_phases(0, slot_of(Phase::force),
                                          slot_of(Phase::couple));
-            }
+            } else
+                for (auto& f : views) {
+                    active = f;
+                    backend_->execute_phases(0, slot_of(Phase::force),
+                                             slot_of(Phase::couple));
+                }
             active = owner;
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(band.converged, 0, m * sizeof(int), stream));

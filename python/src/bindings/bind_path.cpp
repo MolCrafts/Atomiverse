@@ -18,6 +18,9 @@
 #endif
 #include "atomiverse/cpu/units/frame.h"
 
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/path/internal/neb.h"
+#endif
 using namespace ATV;
 
 namespace ATV::cpu::path {
@@ -216,6 +219,7 @@ struct NEB {
     double ftol;
     double max_step;
     int memory;
+    bool gpu;
     nb::object evaluator;
     int iterations = 0;
     bool converged = false;
@@ -225,8 +229,13 @@ struct NEB {
     NEB(nb::object end, int n, double k, bool climbing, int after, double tol,
         double step, int m, const std::string& device)
         : final(endpoint(end)), count(n), spring(k), climb(climbing),
-          warmup(after), ftol(tol), max_step(step), memory(m) {
-        if (device != "cpu")
+          warmup(after), ftol(tol), max_step(step), memory(m),
+          gpu(device == "cuda") {
+        if (device != "cpu"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+            && !gpu
+#endif
+        )
             throw std::invalid_argument("NEB device unavailable: " + device);
         if (n < 3 || after < 0 || m < 1
             || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
@@ -264,6 +273,68 @@ struct NEB {
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
 
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+        if (gpu) {
+            std::vector<BondClass2Coeff> rows;
+            bool harmonic =
+                nb::isinstance<cpu::task::BondHarmonicParams>(evaluator);
+            if (harmonic) {
+                const auto& p =
+                    nb::cast<const cpu::task::BondHarmonicParams&>(evaluator);
+                for (size_t t = 0; t < std::min(p.K.size(), p.r0.size()); ++t)
+                    rows.push_back({int(t), p.r0[t], p.K[t], 0, 0});
+            }
+#ifdef ATV_HAS_CLASS2
+            else {
+                const auto& params =
+                    nb::cast<const cpu::BondClass2&>(evaluator).rows();
+                rows.resize(size_t(params.back().type_id) + 1,
+                            {-1, 0, 0, 0, 0});
+                for (auto row : params)
+                    rows[row.type_id] = row;
+            }
+#endif
+            for (auto bond : topology) {
+                size_t t = bond[2];
+                if (t >= rows.size() || rows[t].type_id < 0
+                    || !std::isfinite(rows[t].k2) || !std::isfinite(rows[t].r0))
+                    throw std::invalid_argument(
+                        "NEB requires finite coefficients for each bond type");
+            }
+            cpu::LinearInterpolation expansion(std::move(end), count);
+            ATV::cuda::internal::EvaluatedBand result;
+            {
+                nb::gil_scoped_release release;
+                result.run(initial, expansion, rows, harmonic, spring, climb,
+                           warmup, ftol, max_step, memory, budget);
+            }
+            nb::list output;
+            for (int i = 0; i < count; ++i) {
+                initial.meta.get(kEnergy) = initial.meta.get(kEnergyBond) =
+                    result.energy[i];
+                initial.meta.get(kStress) = result.stress[i];
+                constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
+                constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
+                for (int d = 0; d < 3; ++d) {
+                    auto x = initial.span(positions[d]);
+                    auto f = initial.span(forces[d]);
+                    for (int j = 0; j < n; ++j) {
+                        int k = (i * n + j) * 3 + d;
+                        x[j] = result.x[k];
+                        f[j] = -result.g[k];
+                    }
+                }
+                auto image = start.attr("copy")();
+                cpu::to_molpy(initial, *borrow_molpy_frame(image));
+                output.append(image);
+            }
+            images = nb::tuple(output);
+            iterations = result.steps;
+            converged = result.converged;
+            climbing_image = result.climber;
+            return iterations;
+        }
+#endif
         using path::Phase;
         cpu::LinearInterpolation expansion(std::move(end), count);
         cpu::path::NebCoupling coupling(spring, climb, warmup);

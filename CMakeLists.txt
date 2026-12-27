@@ -556,7 +556,7 @@ endif()
 
 if(ATV_BUILD_PATH)
     if(ATV_BUILD_CUDA)
-        list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu src/cuda/path/neb.cu)
         if(ATV_BUILD_MD)
             list(APPEND ATOMIVERSE_SRCS
                 src/cuda/path/pimd.cu
