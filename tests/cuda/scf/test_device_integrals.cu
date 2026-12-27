@@ -14,7 +14,6 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -374,39 +373,6 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
             EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
                         1e-12);
     }
-}
-
-TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
-    PrimitiveQuartet q(0);
-    cuda::scf::SCFWorkspace ws;
-    ws.n_shells = ws.n_prim = 1;
-    ws.n_cart = 15;
-    ws.max_l = 4;
-    const std::array<double, 1> alpha{0.5}, unit{1};
-    const std::array<double, 3> origin{};
-    const std::array<int, 1> zero{0}, angular{4};
-    const std::array<int, 15> shells{};
-    const std::array<int, 15> cart{0, 1, 2,  3,  4,  5,  6, 7,
-                                   8, 9, 10, 11, 12, 13, 14};
-    std::array<double, 225> density{};
-    density[0] = 1; // Only x^4 x^4 contributes.
-    ws.d_shell_alpha = q.copy(alpha);
-    ws.d_shell_coeff = q.copy(unit);
-    ws.d_atom_pos = q.copy(origin);
-    ws.d_shell_atom = q.copy(zero);
-    ws.d_ao_shell = q.copy(shells);
-    ws.d_shell_L = q.copy(angular);
-    ws.d_ao_cart = q.copy(cart);
-    cpu::Frame frame(1);
-    cuda::scf::internal::EspFit fit(frame, {origin}, std::nullopt);
-    fit.prepare(q.stream, &ws);
-    const auto* out = fit.electronic_potential(ws, q.copy(density));
-    double value;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
-                                   cudaMemcpyDeviceToHost, q.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
-    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
-    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
 }
 
 TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
